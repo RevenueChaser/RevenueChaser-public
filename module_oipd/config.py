@@ -50,7 +50,7 @@ MAX_REL_SPREAD = 0.5
 
 # ── Expiry map (#1842): display only, so not part of ``fit_config`` ──────────────
 MAP_STRIKES = 20           # strike rows drawn: the largest gross exposure, plus every expiry's leading strike
-MAP_LOW_COVERAGE = 0.10    # the coverage line turns amber when more open interest than this has no greek
+MAP_LOW_COVERAGE = 0.10    # the coverage line turns amber when a larger share has no greek or no open interest figure
 
 # ── Density grid (review N13) ───────────────────────────────────────────────
 # The log-moneyness grid ProbCurve integrates on: half-width = clamp(SD_MULT * sd, MIN_HALF_WIDTH, HALF_CAP).

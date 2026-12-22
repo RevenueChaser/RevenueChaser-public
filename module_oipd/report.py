@@ -339,24 +339,25 @@ def _share_price(spot) -> str:
 def _money(v: float) -> str:
     """A signed compact figure for a cell: ``+944K``, ``-1.24B``. The ``$`` is said once, in the unit line."""
     a = abs(v)
+    if a < 0.9995:
+        return "0"
     for size, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K"), (1, "")):
         if a >= size * 0.9995:
             a /= size
             break
-    if a < 0.5 and not unit:
-        return "0"
     digits = 0 if a >= 99.95 or not unit else 1 if a >= 9.995 else 2
     return f"{'+' if v > 0 else '-'}{a:.{digits}f}{unit}"
 
 
-def _day(iso: str) -> str:
+def _day(iso: str, year: str) -> str:
+    """``15 Jan``, with the year when it is not ``year`` (the session's)."""
     d = date.fromisoformat(iso)
-    return f"{d.day} {d:%b}" + (f" '{d:%y}" if d.year != date.today().year else "")
+    return f"{d.day} {d:%b}" + (f" '{d:%y}" if iso[:4] != year else "")
 
 
-def _measure_html(m: dict, xm: dict, first: bool) -> str:
+def _measure_html(m: dict, xm: dict, asof: str, first: bool) -> str:
     """One measure's leaders, table and coverage line."""
-    spot, days = xm["spot"], [_day(e["date"]) for e in xm["expiries"]]
+    spot, days = xm["spot"], [_day(e["date"], asof[:4]) for e in xm["expiries"]]
     peak = max((abs(v) for r in m["rows"] for v in r["cells"] if v), default=0)
     leaders = sorted(((k, v, day) for ld, day in zip(m["leaders"], days) if ld for k, v in [ld]),
                      key=lambda x: -abs(x[1]))
@@ -400,9 +401,9 @@ def _measure_html(m: dict, xm: dict, first: bool) -> str:
         gaps.append(f'no open interest figure on {xm["no_oi"]:,}')
     if xm["roots_dropped"]:
         gaps.append("left out separate contracts " + _html.escape(", ".join(xm["roots_dropped"])))
-    low = " low" if lost is not None and lost > config.MAP_LOW_COVERAGE else ""
+    low = " low" if max(lost or 0, xm["no_oi"] / xm["contracts"]) > config.MAP_LOW_COVERAGE else ""
     return f"""<div class="xmeasure" id="x-{m['key']}"{'' if first else ' hidden'}>
-      <div class="kpis">{tile("Largest leader", leaders[:1])}{tile("Nearest leader above the share price", [x for x in leaders if x[0] > spot])}{tile("Nearest leader below the share price", [x for x in leaders if x[0] < spot])}</div>
+      <div class="kpis">{tile("Largest leader", leaders[:1])}{tile("Nearest leader above the share price", [x for x in leaders if x[0] > spot])}{tile("Nearest leader at or below the share price", [x for x in leaders if x[0] <= spot])}</div>
       <table class="mini xmap"><caption class="xnote">Net {m['label'].lower()}, {m['unit']}</caption>
         <thead><tr><th scope="col">Strike $</th>{head}</tr></thead><tbody>{''.join(body)}</tbody>
         <tfoot><tr><td>All strikes</td>{foot}</tr></tfoot></table>
@@ -425,7 +426,7 @@ def _map_html(payload: dict, hidden: bool) -> str:
     <div class="xhead"><h2 style="margin:0">Expiry map</h2><div class="tabs">{buttons}</div></div>
     <p class="xnote" style="margin:0 0 12px">Each column is one expiry. ★ marks the strike with the largest net exposure in that expiry.
       Green is net positive, red is net negative, stronger colour is larger. Measured from the {asof} close{oi}; it changes with the next update.</p>
-    {''.join(_measure_html(m, xm, i == 0) for i, m in enumerate(xm['measures']))}
+    {''.join(_measure_html(m, xm, str(payload.get("asof") or ""), i == 0) for i, m in enumerate(xm['measures']))}
   </div>"""
 
 

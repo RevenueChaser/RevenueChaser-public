@@ -12,7 +12,8 @@ from . import config, uw_chain
 
 
 def _d1(c: dict, spot: float, years: float) -> tuple[float, float]:
-    """``(d1, sigma sqrt T)`` at the rate the stored IV was solved with (``alpaca_chain.ours``)."""
+    """``(d1, sigma sqrt T)`` at the rate our stored IV was solved with (``alpaca_chain.ours``). A vendor's IV (old UW
+    sessions, a ThetaData contract without a mid) was solved on its own rate, so vega and vanna are approximate there."""
     st = c["iv"] * math.sqrt(years)
     return (math.log(spot / c["strike"]) + config.RISK_FREE_RATE * years) / st + st / 2, st
 

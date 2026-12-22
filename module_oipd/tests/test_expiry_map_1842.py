@@ -96,12 +96,18 @@ def test_the_view_switch_needs_a_map():
     assert "Nothing to show yet." in _page(None, error="No stored chain")
 
 
+def test_a_leader_at_the_share_price_is_on_the_lower_side():
+    html = _page(_map([_c(100)]))
+    assert '<div class="v">$100</div><div class="l">Nearest leader at or below the share price' in html
+
+
 def test_the_low_coverage_line_turns_amber():
+    assert 'class="xnote low"' in _page(_map([_c(90), _c(95, oi=None)]))
     assert 'class="xnote low"' in _page(_map([_c(90, oi=80), _c(95, oi=20, gamma=None)]))
     assert 'class="xnote low"' not in _page(_map([_c(90, oi=95), _c(95, oi=5, gamma=None)]))
 
 
-@pytest.mark.parametrize("value, text", [(944272, "+944K"), (-1.2399e6, "-1.24M"), (999960, "+1.00M"), (0.2, "0"),
+@pytest.mark.parametrize("value, text", [(944272, "+944K"), (-1.2399e6, "-1.24M"), (999960, "+1.00M"), (0.2, "0"), (0.7, "0"),
                                          (12345, "+12.3K"), (-321, "-321")])
 def test_money_is_compact(value, text):
     assert report._money(value) == text
