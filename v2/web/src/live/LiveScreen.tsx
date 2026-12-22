@@ -42,10 +42,8 @@ export function feedLine(feed: Feed, reached: boolean, open: boolean, lastMs: nu
     return { tone: 'amber', text: `Feed down${from}${feed.last_error ? ` · ${feed.last_error}` : ''}` };
   }
   if (feed.state === 'stale') return { tone: 'amber', text: 'Feed stale · the ingest stopped answering' };
-  const cap = Object.values(feed.not_live).map((why) => /over the (\d+)-line cap/.exec(why)?.[1]).find(Boolean);
-  const few = cap === undefined ? '' : ` · at most ${cap} lines now`; // 90, and 5 while the nightly option jobs run
-  if (!open) return { tone: 'muted', text: `Market closed${lastMs === null ? '' : ` · last quote ${amsterdamTime(lastMs)}`}${few}` };
-  return { tone: 'pos', text: `Live · ${feed.lines_used || 0} lines${few}` };
+  if (!open) return { tone: 'muted', text: lastMs === null ? 'Market closed' : `Market closed · last quote ${amsterdamTime(lastMs)}` };
+  return { tone: 'pos', text: `Live · ${feed.lines_used || 0} lines` };
 }
 
 function quoteTime(tsSeconds: number, nowMs: number): string {

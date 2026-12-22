@@ -123,7 +123,6 @@ describe('feedLine', () => {
     expect(feedLine({ ...LIVE, state: 'stale' }, true, true, null).text).toMatch(/stale/);
     expect(feedLine(LIVE, true, false, null).text).toBe('Market closed');
     expect(feedLine(LIVE, true, true, null).text).toBe('Live · 3 lines');
-    expect(feedLine({ ...LIVE, not_live: { A: 'over the 5-line cap', B: 'refused' } }, true, false, null).text).toBe('Market closed · at most 5 lines now');
   });
 });
 
