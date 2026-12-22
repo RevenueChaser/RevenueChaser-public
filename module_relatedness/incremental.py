@@ -10,7 +10,9 @@ the pairs that cannot have moved, not hours.
 The rule this module implements, and the reason it is exact on the embedding path:
 
 * The blended score of a pair (``similarity.Blend``) is built from the two profiles only -- their vectors, their
-  customer/supplier sets and their structure fields. No run-wide quantity enters it, so a pair of **unchanged**
+  customer/supplier sets and their structure fields. No run-wide quantity enters it (but for the spine's company
+  names, which resolve a customer to its ticker: a renamed company waits for the next full scoring), so a
+  pair of **unchanged**
   profiles scores exactly what it scored before. (The tag cosine is different: its idf is run-wide, so every pair
   moves when any profile moves. The incremental path is therefore offered on the embedding path alone.)
 * A ticker's own top-``top`` list can only move if a changed profile is in it, or wants into it, or if a name it

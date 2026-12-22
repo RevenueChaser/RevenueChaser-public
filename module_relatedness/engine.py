@@ -359,7 +359,7 @@ def _changed_since(as_of, profiles: dict[str, dict], stored: set[str]) -> tuple[
 
 
 def _incremental_peers(profiles: dict[str, dict], pjs: dict[str, dict], vectors: dict, sectors: dict,
-                       reuse: dict):
+                       reuse: dict, names: dict | None = None):
     """``(peers, fresh, counts)`` from the saved payload plus the rows a changed profile touches (#1132), or
     ``None`` when the full matrix has to be scored after all: an unreadable payload date, or more of the board
     changed than ``config.INCREMENTAL_MAX_SHARE``."""
@@ -379,7 +379,7 @@ def _incremental_peers(profiles: dict[str, dict], pjs: dict[str, dict], vectors:
         return None
     logger.info("relatedness: %d changed profiles, %d of %d rows scored, %d lists carried",
                 len(changed), len(rows), len(tickers), len(tickers) - len(rows))
-    blend = similarity.Blend(profiles, pjs, vectors, sectors)
+    blend = similarity.Blend(profiles, pjs, vectors, sectors, names)
     peers, fresh = incremental.peer_lists(blend, stored_peers, rows, changed, config.TOP_PEERS)
     return peers, fresh, {"changed": len(changed), "rows": len(rows), "carried": len(tickers) - len(rows)}
 
@@ -394,6 +394,8 @@ def _peers(profiles: dict[str, dict], companies: list[dict], write: bool, reuse:
     made, and what it scored. The tag cosine never takes it -- its idf is run-wide, so no pair's score survives a
     changed profile.
     """
+    from revenuechaser.module_value_chain import aliases
+    from revenuechaser.rcdata import read
     from . import embeddings, store
     pjs = store.load_profile_json(list(profiles))
     try:
@@ -405,9 +407,10 @@ def _peers(profiles: dict[str, dict], companies: list[dict], write: bool, reuse:
         # "Unclassified" is no sector two companies share (review of #680).
         sectors = {c["ticker"]: c["sector"] for c in companies if c["sector"] != "Unclassified"}
         try:
+            names = aliases.spine_names(read.identity())       # the customers and suppliers, as tickers (#2396)
             if reuse is not None and len(profiles) > 1:
                 try:
-                    out = _incremental_peers(profiles, pjs, vectors, sectors, reuse)
+                    out = _incremental_peers(profiles, pjs, vectors, sectors, reuse, names)
                 except Exception as exc:  # noqa: BLE001 - a saved payload this run cannot use costs time, not
                     # the board: the full matrix below scores it, and the tag cosine is not reached.
                     logger.warning("relatedness incremental scoring failed, scoring every pair: %s", exc)
@@ -415,7 +418,8 @@ def _peers(profiles: dict[str, dict], companies: list[dict], write: bool, reuse:
                 if out is not None:
                     peers, fresh, counts = out
                     return peers, None, "embedding", pjs, (fresh, counts)
-            peers, scores = similarity.blended_peer_lists(profiles, pjs, vectors, sectors, config.TOP_PEERS)
+            peers, scores = similarity.blended_peer_lists(profiles, pjs, vectors, sectors, config.TOP_PEERS,
+                                                           names=names)
             return peers, scores, "embedding", pjs, None
         except Exception as exc:  # noqa: BLE001 - a bad cached vector must not empty the board
             logger.warning("relatedness similarity v2 failed, scoring on tags: %s", exc)
@@ -528,6 +532,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         "n_pairs": n_pairs,
         "n_scored": n_scored,
         "similarity": method,
+        "score_rule": config.SCORE_RULE,
         "fields": list(config.PROFILE_FIELDS),
         # Plan 16 Nov step 12 (V3): profiles that name no customer, supplier or competitor at all (live: 900, MSFT
         # and AAPL among them). Value Chain gets no edge from them; the prompt fix waits for #894.
@@ -601,7 +606,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
 
     ``only_if_new`` skips the day whose profiles are all older than the saved payload (the comparison
     ``_reusable_payload`` makes); the answer then carries ``skipped`` and nothing is written. ``--force`` rescores
-    anyway. It holds the board's job lock, as a Fetch does, because it writes.
+    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). It holds the board's job lock, as a Fetch does, because it writes.
     """
     from . import store
     provider = provider or config.default_writer()
@@ -610,7 +615,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
             raise AlreadyRunning("Another Relatedness run is already in progress.")
         if only_if_new:
             cached = _reusable_payload(provider, model)
-            if cached is not None:
+            if cached is not None and cached.get("score_rule") == config.SCORE_RULE:
                 logger.info("relatedness score: no profile is newer than the saved payload (%s); nothing rescored",
                             cached.get("as_of"))
                 return {**cached, "skipped": "no profile is newer than the saved payload"}
@@ -710,12 +715,15 @@ def _reusable_payload(provider: str, model: str | None) -> dict | None:
 
 def _incremental_base() -> dict | None:
     """The saved payload a whole-board Refresh can score incrementally against (#1132), or ``None`` when it cannot:
-    no payload, no score grid (one written before #1132), or a payload the tag cosine scored -- its idf is run-wide,
-    so a changed profile moves every pair."""
+    no payload, no score grid (one written before #1132), a payload the tag cosine scored -- its idf is run-wide,
+    so a changed profile moves every pair -- or one scored under another ``config.SCORE_RULE`` (#2396): its carried
+    scores would sit beside this rule's in one list."""
     payload = load_payload()
     if not payload.get("as_of") or not payload.get("companies") or not payload.get("peers"):
         return None
     if payload.get("similarity") != "embedding" or not payload.get("score_quantiles"):
+        return None
+    if payload.get("score_rule") != config.SCORE_RULE:
         return None
     return payload
 

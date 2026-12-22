@@ -452,7 +452,8 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
 
 
 # A profile field and the relation its companies have to the filer (rcdata/sec_profile.py).
-_PROFILE_RELATIONS = (("customers", "customer"), ("suppliers", "supplier"), ("named_competitors", "competitor"))
+# A named competitor is no edge (#2370): the board never served one, and Relatedness reads the profiles themselves.
+_PROFILE_RELATIONS = (("customers", "customer"), ("suppliers", "supplier"))
 
 
 def _prior_year_share(share_year, period_end: str) -> bool:
@@ -477,18 +478,17 @@ def _prior_year_share(share_year, period_end: str) -> bool:
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
                   accession: str | None = None, refused: dict[str, int] | None = None,
                   period_end: str = "") -> list[dict]:
-    """``chain_mentions`` rows of one Relatedness profile (#410): each named customer, supplier and competitor, with
+    """``chain_mentions`` rows of one Relatedness profile (#410): each named customer and supplier, with
     its quote and stated share, resolved to a ticker through ``aliases.resolve``; a name it cannot resolve stays as
     text with an empty ``dst_ticker``. The filer itself is no edge. ``accession`` is the filing the profile was
     written from (plan v31 step 1(d)), carried onto every edge.
 
     A customer or supplier edge whose own quote states another relation is dropped (``edge_quotes.refuse``, #1142):
     the census of 20 Nov 2026 found 23 such edges in 195. ``refused`` is an optional counter the caller passes to
-    collect ``{reason: n}``; a competitor edge is not checked, because the board does not serve one.
+    collect ``{reason: n}``.
 
-    A competitor edge's ``snippet`` is always empty (#2332): the profile keeps competitors as names only
-    (``rcdata/sec_profile.py`` ``named_competitors: [str]``), so there is no quote to store. The edge is kept for
-    Relatedness, never served here (``config.SERVED_RELATIONS``); a quote would need the profiles re-extracted."""
+    The profile's ``named_competitors`` give no edge (#2370): they were 25,940 of 46,450 stored rows, carried no
+    quote, and no board read them. The names stay in the SEC reading service's answer."""
     me, out = aliases.issuer(ticker), []
     for field, relation in _PROFILE_RELATIONS:
         for p in profile.get(field) or []:
@@ -505,7 +505,7 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
                     "relation": relation, "snippet": p.get("quote") or "", "filed": filed,
                     "share_pct": round(float(share) * 100, 2) if isinstance(share, (int, float)) else None,
                     "source": "profile", "accession": accession or None}
-            reason = edge_quotes.refuse(edge) if relation in config.SERVED_RELATIONS else None
+            reason = edge_quotes.refuse(edge)
             if reason:
                 if refused is not None:
                     refused[reason] = refused.get(reason, 0) + 1
@@ -698,6 +698,9 @@ def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = 
     rows: a failed or missing SEC read must not retire what the last good read stated (#2273 item 5). Its other
     rows sync as usual, and a new edge on the same key replaces the stored profile row.
 
+    The ``competitor`` rows stored before #2370 stay: no run writes one any more, and removing them is avo's word
+    ("sil"), not a side effect of a sync.
+
     A row stored before #2371 has no ``counterparty`` yet. A covered filer's such rows are replaced in the same
     transaction, so the move to the new key is the normal sync, never a whole-table rewrite; a filer the run did not
     cover keeps them (the board dedupes them when it serves, ``_one_per_pair``)."""
@@ -710,13 +713,14 @@ def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = 
         gone = [(src, cp, rel) for src, cp, rel, source in tx.execute(
                     "SELECT src, counterparty, relation, source FROM chain_mentions "
                     "WHERE counterparty IS NOT NULL").fetchall()
-                if src in covered and (src, cp, rel) not in new
+                if src in covered and (src, cp, rel) not in new and rel != "competitor"
                 and not (src in no_profile and source == "profile")]
         srcs, unkeyed = sorted(covered), 0
         for i in range(0, len(srcs), 500):
             chunk = srcs[i:i + 500]
             keep = [t for t in chunk if t in no_profile]
-            where = "counterparty IS NULL AND src IN (" + ", ".join("?" * len(chunk)) + ")"
+            where = ("counterparty IS NULL AND relation IS DISTINCT FROM 'competitor' AND src IN ("
+                     + ", ".join("?" * len(chunk)) + ")")
             if keep:
                 where += (" AND NOT (source IS NOT DISTINCT FROM 'profile' AND src IN ("
                           + ", ".join("?" * len(keep)) + "))")

@@ -835,7 +835,7 @@ MANIFEST: dict[str, dict] = {
     "chain_mentions": {
         "history_mode": "latest_cache",
         # src = filing issuer, dst_name = the mentioned company, relation in
-        # supplier / customer / competitor / other. dst_ticker is empty when the
+        # supplier / customer; rows stored before #2370 may be competitor / other. dst_ticker is empty when the
         # name is private/unresolved. Keyed by counterparty, not by spelling (#2371).
         "key": ["src", "counterparty", "relation"],
         "columns": [
@@ -846,8 +846,8 @@ MANIFEST: dict[str, dict] = {
             # existing store, and to the value_chain_edges_history mirror, by ``_reconcile_table``
             # (ALTER TABLE ADD COLUMN) on the first store call.
             "share_pct DOUBLE",
-            # #410: where the edge came from: ``profile`` (the Relatedness profile's customers / suppliers /
-            # competitors), ``xbrl`` (the annual report's major customers) or ``regex`` (sentences and keywords);
+            # #410: where the edge came from: ``profile`` (the company profile's customers / suppliers),
+            # ``xbrl`` (the annual report's major customers) or ``regex`` (sentences and keywords);
             # NULL on an edge stored before the column. Added like ``share_pct``.
             "source TEXT",
             # Plan v31 step 1(d): the filing a ``profile`` edge was read from (its profile's accession), and since
