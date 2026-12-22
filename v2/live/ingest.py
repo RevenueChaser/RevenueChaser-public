@@ -115,6 +115,7 @@ class Ingest:
         self.opened_seen: dict[str, float] = {}
         self.no_chart: dict[str, float] = {}   # refused chart -> when it may be asked again
         self.bars: dict[str, dict[int, tuple]] = {}
+        self.drawn: set[str] = set()           # the charts with a key in Redis, also a refused one
 
     # ── state ──
     def _down(self, now: float, why: str) -> None:
@@ -195,6 +196,7 @@ class Ingest:
                 self._up(now)
         if self.connected:
             self._sync(now)
+            self._write_symbols()     # before the events: a client skips past a quote whose symbol is not in the set yet
             self._events(now)
             if self.flow is not None:
                 self.flow.write(self.r, self.p, now, live=self.state == "up")
@@ -232,8 +234,10 @@ class Ingest:
         charts = {s for s in opened if s not in self.no_chart}
         for sym in sorted(self.charting - charts):
             self.source.unsubscribe_bars(sym)
+        for sym in sorted(self.drawn.difference(opened)):
             self.bars.pop(sym, None)
             self.r.delete(f"{self.p}:bars:{sym}")     # reopened later, it must not start from an old chart
+            self.drawn.discard(sym)
         self.refused = {s: why for s, why in self.refused.items() if s in order}
         # The first of the order hold the lines, so a ticker opened now gets one from the end of a full list.
         asked = [s for s in order if s not in self.refused]
@@ -366,6 +370,7 @@ class Ingest:
         self._write_bars(sym, now)
 
     def _write_bars(self, sym: str, now: float, *, error: str = "") -> None:
+        self.drawn.add(sym)
         rows = list(self.bars.get(sym, {}).values())
         doc = {k: [row[i] for row in rows] for i, k in enumerate("tohlcv")}
         self.r.set(f"{self.p}:bars:{sym}", json.dumps({**doc, "ts": now, **({"error": error} if error else {})}),

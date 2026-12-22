@@ -416,6 +416,31 @@ def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):
     assert src.charts == {"A"}                                            # asked again a minute later
 
 
+def test_a_refused_chart_closed_before_its_retry_leaves_no_old_chart(r):
+    src, ing, c, p, opened = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
+    ing.step(T0 + 1)
+    opened.clear()
+    for t in range(2, 30):
+        ing.step(T0 + t)
+    src.push(("bar_error", "A", 162, "Historical Market Data Service error message"))
+    for t in range(30, ingest.RELEASE_S + 2 * ingest.SYMBOLS_EVERY_S + 1):
+        ing.step(T0 + t)
+    assert bars(c, p, "A") is None
+
+
+def test_a_new_symbol_is_in_the_doors_set_before_its_first_quote_is_written(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    seen = []
+    ing._quote = lambda *a: seen.append(c.smembers(f"{p}:symbols"))
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0)
+    assert seen == [{"A"}]
+
+
 def test_a_competing_session_reported_on_a_chart_pauses_the_feed_and_keeps_the_chart(r):
     src, ing, c, p, _ = chart(r, "A")
     want(c, p, T0, "A")
