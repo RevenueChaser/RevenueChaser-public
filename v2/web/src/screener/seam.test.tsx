@@ -60,8 +60,9 @@ describe('the shared screener files', () => {
     expect(files.filter((f) => f.endsWith('.tsx') || /import (?!type )[^;]*['"]react/.test(readFileSync(f, 'utf8')))).toEqual([]);
   });
 
-  it('every board the web draws has both halves of its kit', () => {
-    expect(SCREENER_BOARDS.filter((key) => !DATA_KITS[key] || !SCREEN_KITS[key])).toEqual([]);
+  it('every board the web draws has both halves of its kit, and no other board has one', () => {
+    expect(Object.keys(DATA_KITS)).toEqual([...SCREENER_BOARDS]);
+    expect(Object.keys(SCREEN_KITS)).toEqual([...SCREENER_BOARDS]);
   });
 });
 
