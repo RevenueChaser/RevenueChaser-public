@@ -122,11 +122,12 @@ def test_debt_with_the_lease_liabilities_is_leases(con):
 
 
 def test_eps_with_an_agreeing_net_income_is_a_split_when_the_ratio_repeats_else_per_share(con):
-    for day, sec, compustat in ((Q[0], 0.50, 1.00), (Q[1], 0.60, 1.20), (Q[2], 0.70, 0.75)):
+    for day, sec, compustat in ((Q[0], 0.50, 1.00), (Q[1], 0.60, 1.20), (Q[2], 0.70, 0.75),
+                                (Q[3], 0.50, 2.50)):
         _sec(con, "net_income", 10e6, day)
         _sec(con, "eps_diluted", sec, day)
         _compustat(con, day, niq=10.0, epsfxq=compustat)
-    assert _reasons(con) == [("split",), ("split",), ("per_share",)]
+    assert _reasons(con) == [("split",), ("split",), ("per_share",), ("per_share",)]
 
 
 def test_eps_whose_net_income_differs_too_names_it(con):
