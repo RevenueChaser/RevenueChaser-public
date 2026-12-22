@@ -567,10 +567,10 @@ function edgeRows(links){
       '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share + fund +
       (l.hop === 2 ? ' <span class="chip">2-hop</span>' : '') + flag + '</div>' +
       '<div class="snip">“'+rcEsc(l.snippet)+'”</div>' +
-      '<div class="meta">'+(l.source === "profile" ? "from the company profile (LLM reading)"
-        : l.source === "xbrl" ? "from the filing's XBRL"
-        : l.source === "compustat" ? "from Compustat customer data, not the filing" : "auto-extracted, unverified") +
-      ' · source: '+rcEsc((FILINGS[l.src] || {}).form || "annual report")+', '+rcEsc((FILINGS[l.src] || {}).filed || "")+'</div></div>';
+      '<div class="meta">'+(l.source === "compustat" ? "from Compustat customer data, not the filing"
+        : (l.source === "profile" ? "from the company profile (LLM reading)"
+        : l.source === "xbrl" ? "from the filing's XBRL" : "auto-extracted, unverified") +
+      ' · source: '+rcEsc((FILINGS[l.src] || {}).form || "annual report")+', '+rcEsc((FILINGS[l.src] || {}).filed || ""))+'</div></div>';
   }).join("");
 }
 function loadGraph(ticker){

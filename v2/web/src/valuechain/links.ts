@@ -86,14 +86,13 @@ export function fundTitle(m: PrivateMark): string {
 
 /** v1 `edgeRows`' provenance line; `filing` is the filer's form and date from its picker row. */
 export function sourceLine(l: Link, filing: { form?: string | null; filed?: string | null } | undefined): string {
+  if (l.source === 'compustat') return 'from Compustat customer data, not the filing';
   const how =
     l.source === 'profile'
       ? 'from the company profile (LLM reading)'
       : l.source === 'xbrl'
         ? "from the filing's XBRL"
-        : l.source === 'compustat'
-          ? 'from Compustat customer data, not the filing'
-          : 'auto-extracted, unverified';
+        : 'auto-extracted, unverified';
   return `${how} · source: ${filing?.form || 'annual report'}, ${filing?.filed || ''}`;
 }
 

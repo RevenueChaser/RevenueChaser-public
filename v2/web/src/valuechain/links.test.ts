@@ -150,10 +150,10 @@ describe('v1 parity (V5)', () => {
   });
 
   it('never says the filing names a customer that Compustat states (#1863)', () => {
-    const l = link({ src: 'PLTR', dst: 'US government', dst_ticker: '', source: 'compustat', share_pct: 42.45 });
-    expect(sentence(l)).toBe('US government is a customer of PLTR');
+    const l = link({ src: 'ACME', dst: 'US government', dst_ticker: '', source: 'compustat', share_pct: 30 });
+    expect(sentence(l)).toBe('US government is a customer of ACME');
     expect(sentence(l)).toBe(v1.sentence(l));
-    expect(sourceLine(l, undefined)).toBe('from Compustat customer data, not the filing · source: annual report, ');
+    expect(sourceLine(l, undefined)).toBe('from Compustat customer data, not the filing');
   });
 });
 

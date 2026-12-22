@@ -291,10 +291,10 @@ fun fundTitle(m: PrivateMark): String {
 
 /** v1 `edgeRows`' provenance line; `filing` is the filer's form and date from its picker row. */
 fun sourceLine(l: Link, filing: Company?): String {
+    if (l.source == "compustat") return "from Compustat customer data, not the filing"
     val how = when (l.source) {
         "profile" -> "from the company profile (LLM reading)"
         "xbrl" -> "from the filing's XBRL"
-        "compustat" -> "from Compustat customer data, not the filing"
         else -> "auto-extracted, unverified"
     }
     val form = filing?.form?.takeIf { it.isNotEmpty() } ?: "annual report"

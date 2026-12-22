@@ -17,21 +17,28 @@ from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401  (fix
 
 @pytest.mark.parametrize("name", [
     "U.S. Government", "US government", "U. S. Government", "U.S.Government", "The United States Government",
-    "U.S. federal government", "Federal Government", "U.S. Government and its agencies", "Federal Government Agencies",
-    "Agencies Of US Federal Government", "Federal Governmentandits Agencies", "U.S. Federal Government (Incl.U.S. Navy&U.S.Coast)"])
+    "U.S. federal government", "U.S. Government and its agencies", "Agencies Of US Federal Government",
+    "U.S. Federal Government (incl. Army & Navy)"])
 def test_a_spelling_of_the_whole_government(name):
     assert aliases.us_government(name)
 
 
 @pytest.mark.parametrize("name", [
     "", None, "Government", "Government Agencies", "U.S. Government contractors", "Other U.S. Government",
-    "Non-U.S. government", "Brazilian Government", "UK Government", "Government Of Canada", "State of Texas",
-    "U.S. Navy", "U.S. Department of Defense", "Medicare", "Federal State And Local Government Customers",
+    "Non-U.S. government", "UK Government", "Government Of Canada", "State of Texas", "U.S. Navy",
+    "U.S. Department of Defense", "Medicare", "Federal State And Local Government Customers",
     "Federal Express Corporation"])
 def test_another_party_is_not_the_government(name):
-    assert not aliases.us_government(name)
+    assert not aliases.us_government(name, "10-K")
 
 
+def test_a_bare_federal_government_is_the_us_one_in_a_10k_only():
+    assert aliases.us_government("Federal Government Agencies", "10-K")
+    assert aliases.us_government("Federal Government", "10-K/A")
+    assert not any(aliases.us_government("Federal Government", form) for form in ("20-F", "40-F", "", None))
+
+
+# Every company, label and number below is made up.
 def _wrds(customer, share, period_end="2025-12-31", ctype="GOVDOM"):
     return {"customer": customer, "share": share, "period_end": period_end, "customer_type": ctype,
             "source": "wrds/segments"}
@@ -39,34 +46,46 @@ def _wrds(customer, share, period_end="2025-12-31", ctype="GOVDOM"):
 
 def _tagged(customer, share, member=None):
     return {"customer": customer, "share": share, "period_end": "2025-12-31", "member": member,
-            "source": "sec/filings", "form": "10-K", "accession": "0000040545-26-000001"}
+            "source": "sec/filings", "form": "10-K", "accession": "0000000001-26-000001"}
 
 
-def _edges(*rows, filed="2026-02-10"):
-    return engine.filing_edges("LMT", "", filed, list(rows))
+def _edges(*rows, filed="2026-02-10", form="10-K"):
+    return engine.filing_edges("AAA", "", filed, list(rows), form=form)
 
 
 def test_the_filings_own_tag_wins_over_compustat():
-    (e,) = _edges(_wrds("U.S. Government", 0.9), _tagged("Government", 0.57, "kbr:U.S.GovernmentMember"),
-                  _tagged("UK Government", 0.09, "kbr:UKGovernmentMember"))
-    assert (e["src"], e["dst_name"], e["dst_ticker"], e["relation"]) == ("LMT", "US government", "", "customer")
-    assert (e["share_pct"], e["source"], e["accession"]) == (57.0, "xbrl", "0000040545-26-000001")
+    (e,) = _edges(_wrds("U.S. Government", 0.9), _tagged("Government", 0.5, "aaa:U.S.GovernmentMember"),
+                  _tagged("UK Government", 0.1, "aaa:UKGovernmentMember"))
+    assert (e["src"], e["dst_name"], e["dst_ticker"], e["relation"]) == ("AAA", "US government", "", "customer")
+    assert (e["share_pct"], e["source"], e["accession"]) == (50.0, "xbrl", "0000000001-26-000001")
     assert "period ending 2025-12-31" in e["snippet"]
 
 
-@pytest.mark.parametrize("label, member", [("Agencies Of Government", "amtm:AgenciesOfU.S.GovernmentMember"),
-                                           ("Government Agencies", "ge:U.S.GovernmentAgenciesMember"),
-                                           ("U.S. Government", "lmt:U.S.GovernmentMember")])
+@pytest.mark.parametrize("label, member", [("Agencies Of Government", "aaa:AgenciesOfU.S.GovernmentMember"),
+                                           ("Federal Governmentandits Agencies",
+                                            "aaa:U.S.FederalGovernmentanditsAgenciesMember"),
+                                           ("U.S. Government", "aaa:U.S.GovernmentMember")])
 def test_a_label_that_lost_the_country_its_member_keeps(label, member):
-    (e,) = _edges(_tagged(label, 0.8, member))
+    (e,) = _edges(_tagged(label, 0.8, member), form="20-F")
     assert (e["dst_name"], e["share_pct"]) == ("US government", 80.0)
 
 
+def test_a_compustat_row_without_a_type_is_never_called_the_filings_tag():
+    # The typed row beside it is the positive control.
+    (e,) = _edges(_wrds("U.S. Government", 0.9, ctype=None), _wrds("U.S. Government", 0.3))
+    assert (e["source"], e["share_pct"]) == ("compustat", 30.0)
+
+
+def test_a_foreign_filers_federal_government_is_no_edge():
+    assert _edges(_wrds("Federal Government", 0.3), form="20-F") == []
+    assert len(_edges(_wrds("Federal Government", 0.3))) == 1
+
+
 def test_compustat_adds_the_segments_of_one_label_and_never_two_labels():
-    (e,) = _edges(_wrds("U. S. Government", 0.257), _wrds("U. S. Government", 0.17), _wrds("U.S. Government", 0.4),
-                  _wrds("U.S. Navy", 0.177), _wrds("Non-U.S. government", 0.2, ctype="GOVFRN"))
-    assert (e["dst_name"], e["share_pct"], e["source"], e["accession"]) == ("US government", 42.7, "compustat", None)
-    assert e["snippet"] == ("Compustat customer data: U. S. Government 42.7% of revenue (fiscal year ending "
+    (e,) = _edges(_wrds("U. S. Government", 0.3), _wrds("U. S. Government", 0.2), _wrds("U.S. Government", 0.4),
+                  _wrds("U.S. Navy", 0.1), _wrds("Non-U.S. government", 0.2, ctype="GOVFRN"))
+    assert (e["dst_name"], e["share_pct"], e["source"], e["accession"]) == ("US government", 50.0, "compustat", None)
+    assert e["snippet"] == ("Compustat customer data: U. S. Government 50% of revenue (fiscal year ending "
                             "2025-12-31; customer sales over the SEC annual revenue)")
 
 
@@ -79,13 +98,13 @@ def test_a_compustat_share_that_is_old_undated_or_over_the_revenue_is_no_edge():
 
 
 def _profile(share):
-    return {"src": "LMT", "dst_name": "U.S. Government", "dst_ticker": "", "relation": "customer",
+    return {"src": "AAA", "dst_name": "U.S. Government", "dst_ticker": "", "relation": "customer",
             "snippet": "our quote", "filed": "2026-02-10", "share_pct": share, "source": "profile"}
 
 
 def test_a_profile_share_wins_over_compustat_and_a_profile_without_one_does_not():
     for profile_share, winner in ((None, "compustat"), (40.0, "profile")):
-        merged = engine.merge_profile(_edges(_wrds("U.S. Government", 0.72)), [_profile(profile_share)])
+        merged = engine.merge_profile(_edges(_wrds("U.S. Government", 0.6)), [_profile(profile_share)])
         assert [e["source"] for e in engine._one_per_pair(merged)] == [winner]
 
 
@@ -94,7 +113,7 @@ def test_a_failed_profile_read_does_not_hand_a_stored_share_to_compustat(rawstor
     def boom(*a, **k):
         raise RuntimeError("catalog error")
 
-    stored = [{**_profile(71.0), "src": "AMKR"}, {**_profile(None), "src": "NVTS"}]
+    stored = [{**_profile(55.0), "src": "AMKR"}, {**_profile(None), "src": "NVTS"}]
     rawstore.ensure_table("chain_mentions")
     rawstore.write_rows("chain_mentions", [{**e, "counterparty": aliases.counterparty(e)} for e in stored])
     _filing()
@@ -105,16 +124,20 @@ def test_a_failed_profile_read_does_not_hand_a_stored_share_to_compustat(rawstor
     engine.build_edges()
     # NVTS's stored row states no share, so there Compustat's does win.
     assert {(r["src"], r["source"], r["share_pct"]) for r in rawstore.get_all("chain_mentions")} == {
-        ("AMKR", "profile", 71.0), ("NVTS", "compustat", 42.0)}
+        ("AMKR", "profile", 55.0), ("NVTS", "compustat", 42.0)}
 
 
 def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore_tmp_db):
-    rows = [{**_profile(71.0), "dst_name": "United States Government"},
+    rows = [{**_profile(55.0), "dst_name": "United States Government"},
             {**_profile(None), "dst_name": "U.S. government"},
-            {**_profile(75.0), "src": "LHX", "dst_name": "U.S. federal government"},
-            {**_profile(None), "src": "LHX", "dst_name": "U.S. Navy"}]
+            {**_profile(65.0), "src": "BBB", "dst_name": "U.S. federal government"},
+            {**_profile(None), "src": "BBB", "dst_name": "U.S. Navy"},
+            {**_profile(45.0), "src": "AMKR", "dst_name": "Federal Government"},
+            {**_profile(35.0), "src": "CCC", "dst_name": "Federal Government"}]
     rawstore.ensure_table("chain_mentions")
     rawstore.write_rows("chain_mentions", rows)
+    _filing()                   # AMKR files a 10-K; no filing says which country CCC's is
     served = {(e["src"], e["dst_name"], e["share_pct"]) for e in engine.load_payload()["edges"]}
-    assert served == {("LMT", "US government", 71.0), ("LHX", "US government", 75.0), ("LHX", "U.S. Navy", None)}
+    assert served == {("AAA", "US government", 55.0), ("BBB", "US government", 65.0), ("BBB", "U.S. Navy", None),
+                      ("AMKR", "US government", 45.0), ("CCC", "Federal Government", 35.0)}
     assert {r["dst_name"] for r in rawstore.get_all("chain_mentions")} == {r["dst_name"] for r in rows}

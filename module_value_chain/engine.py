@@ -417,7 +417,7 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
 _COMPUSTAT_MAX_AGE = timedelta(days=400)
 
 
-def _government_edge(customers: list[dict], filed: str = "") -> dict | None:
+def _government_edge(customers: list[dict], filed: str = "", form: str = "") -> dict | None:
     """The filer's one "US government" customer edge from its ``customer_share`` rows, or None (#1863).
 
     The filing's own tagged row first, the biggest share when it tags two spellings of the same total (GE). An XBRL
@@ -432,12 +432,8 @@ def _government_edge(customers: list[dict], filed: str = "") -> dict | None:
                 "snippet": f"{label} {pct:g}% of revenue ({basis})", "filed": filed, "share_pct": pct, "source": source,
                 "accession": accession}
 
-    def whole(c: dict) -> bool:
-        label = c.get("customer") or ""
-        return aliases.us_government(label) or (
-            "U.S." in (c.get("member") or "") and aliases.us_government(label.replace("Government", "U.S. Government")))
-
-    tagged = [c for c in customers if not c.get("customer_type") and whole(c)]
+    tagged = [c for c in customers if c.get("source") == "sec/filings"
+              and aliases.us_government(c.get("customer"), form, c.get("member"))]
     if tagged:
         c = max(tagged, key=lambda r: float(r["share"]))
         return edge(float(c["share"]), "xbrl", f"Annual report XBRL: {c['customer']}",
@@ -445,7 +441,7 @@ def _government_edge(customers: list[dict], filed: str = "") -> dict | None:
                     c.get("accession") or None)
     sums: dict[tuple[str, str], float] = {}
     for c in customers:
-        if c.get("customer_type") == "GOVDOM" and aliases.us_government(c.get("customer")):
+        if c.get("customer_type") == "GOVDOM" and aliases.us_government(c.get("customer"), form):
             k = (str(c["customer"]), str(c.get("period_end") or "")[:10])
             sums[k] = sums.get(k, 0.0) + float(c["share"])
     if not sums:
@@ -481,7 +477,7 @@ def _spine_names() -> dict:
 
 
 def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] | None = None,
-                 names: dict | None = None) -> list[dict]:
+                 names: dict | None = None, form: str = "") -> list[dict]:
     """Edges one filing states on its own, without a model: its XBRL major customers.
 
     ``customers`` (the filer's ``customer_share`` rows, G6) each give a ``customer`` edge with the share of revenue
@@ -493,7 +489,7 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
     shares the second put on the board 9 were right. ``text`` is kept in the signature for the callers; nothing
     reads it here.
     """
-    government = _government_edge(customers or [], filed)
+    government = _government_edge(customers or [], filed, form)
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
              "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
@@ -709,7 +705,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
             anon = [str(c["customer"]) for c in customers.get(t) or [] if aliases.unnamed(c.get("customer"))]
             if anon:
                 unnamed[t] = anon
-            found = filing_edges(t, text, filed, customers.get(t), names)
+            found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
             edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
                                                                           accessions.get(t), refused,
                                                                           f.get("period_end") or ""))
@@ -851,8 +847,10 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     # Rows stored before #2371 can hold two spellings of one counterparty until a sync covers their filer; the board
     # serves one. The US government is one party under one name, however a filer spells it (#1863); the store keeps
     # the filer's own words.
+    forms = {f["ticker"]: f.get("form") for f in filings}
     edges = _one_per_pair([{**e, "dst_name": aliases.US_GOVERNMENT}
-                           if not e.get("dst_ticker") and aliases.us_government(e.get("dst_name")) else e
+                           if not e.get("dst_ticker")
+                           and aliases.us_government(e.get("dst_name"), forms.get(e.get("src"))) else e
                            for e in edges])
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
     # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there

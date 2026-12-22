@@ -463,17 +463,20 @@ def issuer(ticker: str) -> str:
 US_GOVERNMENT = "US government"
 
 # The whole label, never a part of it: a contractor, a state, "Other U.S. Government" and a single agency (the
-# Department of Defense, Medicare) are other parties, and a bare "Government" names no country. The last form is
-# Compustat's label for HII. "ANDITS" is how an XBRL member name runs the words together (J's).
-_US_GOVERNMENT = re.compile(
-    r"(AGENCIES OF )?((U ?S|UNITED STATES) )?FEDERAL GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
-    r"(AGENCIES OF )?(U ?S|UNITED STATES) GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
-    r"U S FEDERAL GOVERNMENT INCL U S NAVY U S COAST")
+# Department of Defense, Medicare) are other parties. "INCL ..." lists parts of the same whole. "ANDITS" is how an
+# XBRL member name runs the words together.
+_GOVERNMENT = re.compile(r"(AGENCIES OF )?(?P<us>(U ?S|UNITED STATES) )?(?P<federal>FEDERAL )?"
+                         r"GOVERNMENT( ITS|ANDITS)?( AGENCIES)?( INCL( [A-Z]+)+)?")
 
 
-def us_government(name: str | None) -> bool:
-    """True when ``name`` is a spelling of the US federal government as a whole."""
-    return bool(_US_GOVERNMENT.fullmatch(_clean(name or "")))
+def us_government(name: str | None, form: str | None = "", member: str | None = "") -> bool:
+    """True when ``name`` is a spelling of the US federal government as a whole.
+
+    The label names the country itself, or its XBRL ``member`` does ("Government" of ``U.S.GovernmentMember``). A
+    bare "Federal Government" is the US one only in a 10-K: a 20-F or 40-F filer's can be another country's, and an
+    unknown ``form`` proves nothing."""
+    m = _GOVERNMENT.fullmatch(_clean(name or ""))
+    return bool(m) and bool(m["us"] or "U.S." in (member or "") or (m["federal"] and (form or "").startswith("10-K")))
 
 
 def counterparty(edge: dict) -> str:

@@ -59,8 +59,8 @@ class ValueChainTest {
         )
         assertEquals("AMZN mentions OTHER", sentence(link("AMZN", "OTHER", "affiliate")))
         assertEquals(
-            "US government is a customer of PLTR",
-            sentence(link("PLTR", "US government", "customer").copy(source = "compustat")),
+            "US government is a customer of ACME",
+            sentence(link("ACME", "US government", "customer").copy(source = "compustat")),
         )
     }
 
