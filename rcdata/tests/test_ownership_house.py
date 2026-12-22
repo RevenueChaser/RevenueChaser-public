@@ -113,6 +113,17 @@ def test_a_run_types_the_reports_it_has_and_lists_the_others(src):
         ("20035757", "ok", 4, "SPHR", None, "spouse")]
 
 
+def test_the_reader_gives_the_trades_and_the_paper_reports_filed_since_a_day(src):
+    """#1864: a report with no trade read yet (``missing``) is not a paper report, and a file with no Senate table
+    gives the House rows alone."""
+    from revenuechaser.rcdata import read
+    _run("2026-11-20")
+    got = read.congress_reports(date(2026, 1, 1))
+    assert {(r["chamber"], r["report_id"], r["office"], r["status"]) for r in got} == {
+        ("House", "20035757", "IL01", "ok"), ("House", "9115001", "CA01", "paper")}
+    assert {r["report_id"] for r in read.congress_reports(date(2026, 11, 13))} == {"20035757"}
+
+
 def test_a_report_published_later_is_asked_again_and_a_stored_one_is_not(src):
     _run("2026-11-20")
     src.add("/ptr-pdfs/2026/20033783.pdf", b"pdf-20033783")

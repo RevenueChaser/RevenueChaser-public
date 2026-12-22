@@ -1233,6 +1233,72 @@ def reported_by_view(rows: list[dict], top: int = 25) -> dict:
     return {"filers": out[:top], "total": len(out)}
 
 
+# The Congress tab (#1864). A link is kept only for the two offices' own hosts; the tag names what is not a plain stock.
+CONGRESS_HOSTS = ("https://disclosures-clerk.house.gov/", "https://efdsearch.senate.gov/")
+CONGRESS_STOCK = ("", "ST", "STOCK")
+CONGRESS_ASSETS = {"OP": "option", "STOCK OPTION": "option", "CS": "bond", "CORPORATE BOND": "bond", "EF": "ETF",
+                   "RS": "restricted stock"}
+
+
+def _band(lo: float | None, hi: float | None, raw: str | None) -> str:
+    """A report's amount band in short form: ``$15K–50K``, ``over $50M``, an exact figure as itself."""
+    def short(v: float) -> str:
+        if v >= 1e6:
+            return f"{v / 1e6:.1f}".rstrip("0").rstrip(".") + "M"
+        return f"{v / 1e3:.0f}K" if v >= 1e3 else f"{v:,.0f}"
+    if lo is None:
+        return raw or "—"
+    if hi is None:
+        return f"over ${short(lo)}"
+    return f"${lo:,.0f}" if lo == hi else f"${short(lo)}–{short(hi)}"
+
+
+def congress_view(rows: list[dict]) -> dict:
+    """The Congress tab's trades (#1864) from ``ownership.congress_reports``: every trade with a ticker, newest
+    filing first. A trade two reports carry is shown once, from the report filed first (two equal lines of one report
+    are two trades). A trade date after its filing date cannot be right: it is left out and marked ``date_bad``.
+    ``no_ticker`` and ``repeats`` count what is not listed; ``paper`` lists the scanned reports nobody parsed."""
+    def link(r: dict) -> str | None:
+        url = r.get("url") or ""
+        return url if url.startswith(CONGRESS_HOSTS) else None
+
+    def office(r: dict) -> str:
+        seat = r.get("office") or ""
+        return f"House · {seat[:2]}-{seat[2:]}" if r["chamber"] == "House" and len(seat) > 2 else r["chamber"]
+
+    first: dict[tuple, str] = {}
+    out, no_ticker, repeats = [], 0, 0
+    trades = [r for r in rows if r["status"] == "ok"]
+    for r in sorted(trades, key=lambda r: (r["filing_date"], str(r["report_id"]), r["line"] or 0)):
+        key = tuple(r.get(k) for k in ("chamber", "filer_name", "owner", "ticker", "asset_name", "txn_type",
+                                       "transaction_date", "amount_range"))
+        if first.setdefault(key, r["report_id"]) != r["report_id"]:
+            repeats += 1
+            continue
+        if not r.get("ticker"):
+            no_ticker += 1
+            continue
+        traded, filed = r.get("transaction_date"), r["filing_date"]
+        bad = traded is not None and traded > filed
+        kind = (r.get("asset_type") or "").strip()
+        out.append({
+            "ticker": r["ticker"], "asset": r.get("asset_name"),
+            "tag": None if kind.upper() in CONGRESS_STOCK else CONGRESS_ASSETS.get(kind.upper(), kind),
+            "member": r.get("filer_name"), "office": office(r),
+            "owner": None if r.get("owner") == "self" else r.get("owner"),
+            "type": r.get("txn_type"), "type_raw": r.get("txn_type_raw"),
+            "amount": _band(r.get("amount_min"), r.get("amount_max"), r.get("amount_range")),
+            "traded": None if bad else traded, "date_bad": bad, "filed": filed,
+            "lag": None if bad or traded is None
+            else (datetime.fromisoformat(filed) - datetime.fromisoformat(traded)).days,
+            "url": link(r)})
+    out.sort(key=lambda t: (t["member"] or "", t["ticker"]))
+    out.sort(key=lambda t: (t["filed"], t["traded"] or ""), reverse=True)
+    paper = sorted(({"member": r.get("filer_name"), "office": office(r), "filed": r["filing_date"], "url": link(r)}
+                    for r in rows if r["status"] == "paper"), key=lambda p: p["filed"], reverse=True)
+    return {"rows": out, "no_ticker": no_ticker, "repeats": repeats, "paper": paper}
+
+
 SECTOR_COLS = 3          # small multiples per row; 11 GICS sectors and Unclassified fill four rows
 
 
@@ -1716,7 +1782,8 @@ INVESTORS_JS = r"""<script>
   function tab(name){
     document.querySelectorAll('.tabs button').forEach(function(b){ b.setAttribute('aria-selected', String(b.dataset.tab === name)); });
     $('pane-tickers').hidden = name !== 'tickers'; $('pane-investors').hidden = name !== 'investors';
-    $('pane-etfs').hidden = name !== 'etfs';
+    $('pane-etfs').hidden = name !== 'etfs'; $('pane-congress').hidden = name !== 'congress';
+    if(name === 'congress' && typeof window.rcCongressOpen === 'function'){ window.rcCongressOpen(); }
     if(name === 'etfs' && typeof window.rcEtfsOpen === 'function'){ window.rcEtfsOpen(); }
     if(name === 'investors' && typeof window.rcInvExtrasOpen === 'function'){ window.rcInvExtrasOpen(); }
     if(name === 'investors' && !LOADED){ LOADED = true; var c = DEFAULT_FILER; try { c = localStorage.getItem(KEY) || c; } catch(e) {} load(c); }
@@ -1812,6 +1879,7 @@ INVESTORS_JS = r"""<script>
     document.addEventListener('click', function(e){ if(!e.target.closest('#inv-find')){ $('inv-hits').hidden = true; } });
     if(location.hash === '#investors'){ tab('investors'); }
     if(location.hash === '#etfs'){ tab('etfs'); }
+    if(location.hash === '#congress'){ tab('congress'); }
   });
 })();
 </script>"""
@@ -1958,6 +2026,103 @@ ETFS_JS = r"""<script>
       this.textContent = t.classList.contains('all') ? 'Show top ' + SHOWN : 'Show all ' + t.querySelectorAll('tbody tr').length;
     });
     document.addEventListener('click', function(e){ if(!e.target.closest('#etf-find')){ $('etf-hits').hidden = true; } });
+  });
+})();
+</script>"""
+
+
+# The Congress tab (#1864; avo, 22 Dec 2026 21:41 Amsterdam, option C): the trades members of Congress reported in the
+# last year, from the House Clerk and the Senate eFD. The ETFs tab's table; a middle column is centred and the last one
+# right-aligned (ui-design "Cell grid").
+CONGRESS_CSS = """<style>
+#cg-table td:first-child{text-align:left}#cg-table .tk{flex-wrap:nowrap}#cg-table .tk .etf-tag{margin-left:4px}
+#cg-table th:not(:first-child),#cg-table td:not(:first-child){text-align:center}
+#cg-table th:last-child,#cg-table td:last-child{text-align:right}
+#cg-table td:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+#cg-table a,#cg-paper a{color:var(--accent)}
+#cg-q{width:100%;height:var(--touch);padding:0 var(--sp-3);margin-bottom:var(--sp-3);border:1px solid var(--input-border);
+  border-radius:var(--r-sm);background:var(--input-bg);color:var(--fg);font:inherit}
+#cg-more{width:100%;min-height:var(--touch);margin-top:var(--sp-3);border:1px solid var(--input-border);
+  border-radius:var(--r-sm);background:var(--input-bg);color:var(--fg);font:600 var(--fs-sm) var(--font-sans);cursor:pointer}
+#cg-paper{margin-top:var(--sp-3);font-size:var(--fs-sm)}#cg-paper summary{cursor:pointer;color:var(--muted)}
+@media (max-width: 900px){
+  #cg-table td:not(:first-child),#cg-table td:last-child{display:flex;justify-content:space-between;text-align:left;white-space:normal}
+  #cg-table td:not(:first-child)::before{content:attr(data-l);color:var(--muted)}
+}
+</style>"""
+CONGRESS_HTML = ('<div id="pane-congress" hidden><section class="inv-card"><h2>Trades by members of Congress</h2>'
+                 '<p class="inv-cap" id="cg-cap" aria-live="polite"></p>'
+                 '<input type="search" id="cg-q" placeholder="Search a ticker, company or member" autocomplete="off" '
+                 'spellcheck="false" aria-label="Search a ticker, company or member">'
+                 '<table class="etf-table" id="cg-table"><thead><tr><th>Ticker</th><th>Member</th><th>Trade</th>'
+                 '<th>Amount</th><th>Traded</th></tr></thead><tbody></tbody></table>'
+                 '<button type="button" id="cg-more" hidden></button>'
+                 '<details id="cg-paper" hidden><summary></summary><ul></ul></details>'
+                 '<p class="inv-cap" style="margin-top:var(--sp-3)">From the Periodic Transaction Reports of the House '
+                 'Clerk and the Senate eFD. A report is due within 45 days of the trade, and many are late. Amounts are '
+                 'the bands on the report, not exact figures. Sometimes the owner is a spouse or a child, or an adviser '
+                 'made the trade. The Senate site may refuse a link opened outside the US. The law forbids commercial '
+                 'use of these reports (5 U.S.C. § 13107(c)).</p></section></div>')
+CONGRESS_JS = r"""<script>
+(function(){
+  var LOADED = false, ALL = [], HITS = [], SHOWN = 0, STEP = 50, CAP = '';
+  var TYPES = {buy: ['Buy', 'pos'], sell: ['Sell', 'neg'], sell_partial: ['Sell (partial)', 'neg'], exchange: ['Exchange', 'zero']};
+  function $(id){ return document.getElementById(id); }
+  function node(tag, cls, text){ var x = document.createElement(tag); if(cls){ x.className = cls; } if(text !== undefined && text !== null){ x.textContent = text; } return x; }
+  function day(iso){ if(!iso){ return '—'; } var d = new Date(iso + 'T00:00:00Z'), o = {day: 'numeric', month: 'short', timeZone: 'UTC'};
+    if(d.getUTCFullYear() !== new Date().getUTCFullYear()){ o.year = 'numeric'; } return d.toLocaleDateString('en-US', o); }
+  function link(url, text){ if(!url){ return node('span', '', text); } var a = node('a', '', text); a.href = url; a.target = '_blank'; a.rel = 'noopener'; return a; }
+  function cell(label, main, sub, cls){ var td = node('td'); td.setAttribute('data-l', label); var s = node('span');
+    s.appendChild(node('span', cls || '', main)); if(sub){ s.appendChild(node('span', 'nm', sub)); } td.appendChild(s); return td; }
+  function row(t){
+    var tr = node('tr'), td = node('td'), tk = node('div', 'tk'), name = node('div'), type = TYPES[t.type] || [t.type_raw || '—', 'zero'];
+    tk.insertAdjacentHTML('beforeend', rcWatchButtons(t.ticker)); name.appendChild(node('b', '', t.ticker));
+    if(t.tag){ name.appendChild(node('span', 'etf-tag', t.tag)); }
+    name.appendChild(node('span', 'nm', t.asset || '')); tk.appendChild(name); td.appendChild(tk); tr.appendChild(td);
+    tr.appendChild(cell('Member', t.member || '—', t.office + (t.owner ? ' · ' + t.owner : '')));
+    tr.appendChild(cell('Trade', type[0], null, type[1]));
+    tr.appendChild(cell('Amount', t.amount));
+    var when = cell('Traded', day(t.traded)), sub = node('span', 'nm', t.date_bad ? 'date unreadable · ' : '');
+    sub.appendChild(link(t.url, 'filed ' + day(t.filed)));
+    if(t.lag !== null){ sub.appendChild(document.createTextNode(' · ' + t.lag + ' d')); }
+    when.firstChild.appendChild(sub); tr.appendChild(when);
+    return tr;
+  }
+  function more(){
+    var tb = $('cg-table').querySelector('tbody');
+    HITS.slice(SHOWN, SHOWN + STEP).forEach(function(t){ tb.appendChild(row(t)); });
+    SHOWN = Math.min(SHOWN + STEP, HITS.length);
+    if(typeof rcWatchSync === 'function'){ rcWatchSync(tb); }
+    $('cg-more').hidden = SHOWN >= HITS.length;
+    $('cg-more').textContent = 'Show ' + Math.min(STEP, HITS.length - SHOWN) + ' more of ' + HITS.length.toLocaleString('en-US');
+  }
+  function find(text){
+    var q = text.trim().toLowerCase();
+    HITS = !q ? ALL : ALL.filter(function(t){ return [t.ticker, t.asset, t.member].some(function(s){ return (s || '').toLowerCase().indexOf(q) >= 0; }); });
+    $('cg-table').querySelector('tbody').innerHTML = ''; SHOWN = 0; more();
+    $('cg-cap').textContent = !ALL.length ? 'No Congress trades stored yet.' : !HITS.length ? 'No trade matches.' : (q ? HITS.length.toLocaleString('en-US') + ' of ' : '') + CAP;
+  }
+  function load(){
+    $('cg-cap').textContent = 'Loading…';
+    fetch('/api/sec_13f/congress').then(function(r){ return r.json(); }).then(function(d){
+      if(!d.ok){ throw new Error(d.error); }
+      function n(v){ return v.toLocaleString('en-US'); }
+      ALL = d.rows;
+      CAP = n(ALL.length) + ' trades reported in the last ' + d.days + ' days, newest report first.'
+        + (d.no_ticker ? ' Not listed: ' + n(d.no_ticker) + ' in assets with no US ticker (municipal and Treasury bonds, private firms).' : '')
+        + (d.repeats ? ' ' + n(d.repeats) + ' repeated on a later report, shown once.' : '');
+      var box = $('cg-paper'), ul = box.querySelector('ul');
+      box.hidden = !d.paper.length;
+      box.querySelector('summary').textContent = 'Paper reports, not read (' + d.paper.length + ')';
+      d.paper.forEach(function(p){ var li = node('li', '', p.member + ' (' + p.office + '), '); li.appendChild(link(p.url, 'filed ' + day(p.filed))); ul.appendChild(li); });
+      find($('cg-q').value);
+    }).catch(function(){ LOADED = false; $('cg-cap').textContent = 'The Congress trades could not be read. Open the tab again to retry.'; });
+  }
+  window.rcCongressOpen = function(){ if(LOADED){ return; } LOADED = true; load(); };
+  document.addEventListener('DOMContentLoaded', function(){
+    var wait = null;
+    $('cg-q').addEventListener('input', function(e){ clearTimeout(wait); wait = setTimeout(function(){ if(ALL.length){ find(e.target.value); } }, 150); });
+    $('cg-more').addEventListener('click', more);
   });
 })();
 </script>"""
@@ -2272,14 +2437,14 @@ def _render_page(quarters: list, entries: list, fields: list, kit_notice: str | 
 <title>RevenueChaser — SEC 13F Ownership</title>
 <script>{THEME_JS}</script><style>{THEME_CSS}</style>
 <script>var PLOTLY_URL = {script_json(PLOTLY_CDN_URL)};</script>
-{CSS}{FILTERS_CSS}{INVESTORS_CSS}{ETFS_CSS}{EXTRAS_CSS}</head><body>
+{CSS}{FILTERS_CSS}{INVESTORS_CSS}{ETFS_CSS}{CONGRESS_CSS}{EXTRAS_CSS}</head><body>
 <div class="header"><h1>SEC 13F — Total Institutional Ownership</h1>
 <div class="meta">{len(entries)} tickers · all 13F filers (incl. BlackRock/Vanguard/State Street) · quarterly · click a row for the chart</div>
 {status_html}</div>
 {provider_health_html(provider_health)}{notice_html(notice)}{notice_html(kit_notice)}{notice_html(INSIDER_OFF)}
 {help_block}
 
-<div class="tabs" role="tablist"><button type="button" role="tab" data-tab="tickers" aria-selected="true">Tickers</button><button type="button" role="tab" data-tab="investors" aria-selected="false">Investors</button><button type="button" role="tab" data-tab="etfs" aria-selected="false">ETFs</button></div>
+<div class="tabs" role="tablist"><button type="button" role="tab" data-tab="tickers" aria-selected="true">Tickers</button><button type="button" role="tab" data-tab="investors" aria-selected="false">Investors</button><button type="button" role="tab" data-tab="etfs" aria-selected="false">ETFs</button><button type="button" role="tab" data-tab="congress" aria-selected="false">Congress</button></div>
 <div id="pane-tickers">
 {filters_bar_html("rc-filters")}
 <div class="kit-count" id="kit-count" aria-live="polite"></div>
@@ -2316,6 +2481,7 @@ does not change.
 </div>
 {investors_html(types_html)}
 {ETFS_HTML}
+{CONGRESS_HTML}
 <div id="breaks" role="dialog" aria-modal="true" aria-labelledby="breaks-title"><div id="breaks-card">
 <div id="breaks-head"><span id="breaks-title"></span><button type="button" id="breaks-close" aria-label="Close">×</button></div>
 <div id="breaks-note">These filers are left out of the flow. Newest first; shares on today's basis.</div>
@@ -2326,7 +2492,7 @@ does not change.
 <div id="chart"></div>
 </div></div>
 <footer>RevenueChaser — SEC 13F · SEC EDGAR bulk data · {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</footer>
-{payload_js}{meta_js}<script>{FILTERS_JS}</script>{watchlist_html("sec_13f")}{js}<script>var DEFAULT_FILER = {script_json(DEFAULT_FILER)}; var DEFAULT_ETF = {script_json(DEFAULT_ETF)};</script>{INVESTORS_JS}{ETFS_JS}{EXTRAS_JS}</body></html>"""
+{payload_js}{meta_js}<script>{FILTERS_JS}</script>{watchlist_html("sec_13f")}{js}<script>var DEFAULT_FILER = {script_json(DEFAULT_FILER)}; var DEFAULT_ETF = {script_json(DEFAULT_ETF)};</script>{INVESTORS_JS}{ETFS_JS}{CONGRESS_JS}{EXTRAS_JS}</body></html>"""
 
 
 def _pct(cur, prev):
