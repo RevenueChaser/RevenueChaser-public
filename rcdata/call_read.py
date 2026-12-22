@@ -135,6 +135,14 @@ _SPACE = re.compile(r"\s+")
 #: the quote, not the point.
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
                     r"|\$\d[\d.,]*\s*,\s*\$\d|plus or minus|\u00b1|\b(?:low|mid|high)-(?:\s*to\s*(?:low|mid|high)-)?\s*\d", re.IGNORECASE)
+#: "77% to $18 billion": a percent and a dollar level are never the two ends of one range, in an outlook either
+#: (#2266 LA4-F3). ``check`` leaves the percent out before it looks for a range; ``earnings.against`` does not yet.
+_PCT_TO_LEVEL = re.compile(r"\d[\d.,]*\s*(?:%|percent)\s*to\s*(?=\$\d)", re.IGNORECASE)
+#: A word about the future: it makes a decline a risk ahead rather than a result, and two amounts a range.
+_FUTURE = re.compile(r"(?:\b(?:expect\w*|will|would|should|likely|going to|anticipat\w*|could|may|might|outlook|"
+                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*|going forward)|['\u2019]ll)\b", re.IGNORECASE)
+#: Words that make two amounts a span even behind "from" or a change verb ("anywhere from $50 to $70 million").
+_SPAN = re.compile(r"\b(?:anywhere|somewhere|between|range[sd]?|ranging)\b", re.IGNORECASE)
 #: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``); a
 #: beat or miss against an expectation (``_EXPECTED``) is compared too.
 _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
@@ -416,6 +424,39 @@ def numbers_written(values, quote: str) -> bool:
     return all(any(abs(abs(v) - h) <= 1e-9 * max(1.0, h) for h in have) for v in values if v is not None)
 
 
+#: What may stand just before a "<number> to <number>" that is a move, not a range: "by $7 million to $17.7
+#: million", "from $105 million to", or a past change verb, "increased $20 million to $125 million". Only ever
+#: before a second amount in dollars, joined by "to", in a quote that names nothing ahead.
+_TO = re.compile(r"\bto\s*\$?\d$", re.IGNORECASE)
+_MOVE_BY = re.compile(r"\b(?:by|from)\s*\$?\s*$", re.IGNORECASE)
+_MOVE_VERB = re.compile(r"\b(?:increased|decreased|rose|fell|grew|declined|dropped|climbed|jumped|improved|"
+                        r"slipped|gained|lost)\s*\$?\s*$", re.IGNORECASE)
+
+
+def a_range(quote: str, ahead: bool = False) -> bool:
+    """Whether ``quote`` gives a range (:data:`_RANGE`), leaving out the result-and-its-change shapes the
+    pattern also hits (#2266 LA3-F2, LA4-M1, LA3-D10: HOFT dropped 11 and kept 1): a percent move to a money level
+    ("fell 3% to $1.2 billion"), a "by" or "from" amount, and a change verb before two amounts. Hits may overlap:
+    "from $9 billion to $7 billion to $8 billion" holds the range "$7 billion to $8". ``ahead``: the amounts are an
+    outlook whether or not the quote says so (a guide), so "from $7 billion to $8 billion" is a range."""
+    ahead, at = ahead or bool(_FUTURE.search(quote)), 0
+    while m := _RANGE.search(quote, at):
+        at = m.start() + 1
+        hit, before = m.group(0), quote[:m.start()]
+        if before and (before[-1].isdigit() or before[-1] in ".,"):
+            continue                                    # a hit inside a number the scan already judged
+        if not hit[:1].isdigit():
+            return True                                 # "plus or minus", "±", "mid- to high-": a range
+        if not hit.rstrip("0123456789").endswith("$"):
+            return True                                 # "5 to 7%", "by 5 to 7%": a range, whatever stands before
+        if ahead or not _TO.search(hit) or _SPAN.search(before[-40:]):
+            return True                                 # "expect ... by $50 million to $70 million", "$20-$25"
+        if "%" in hit or "percent" in hit.lower() or _MOVE_BY.search(before) or _MOVE_VERB.search(before):
+            continue                                    # a move to a dollar level
+        return True
+    return False
+
+
 #: The roles a field's source may have.
 #: IR may carry the guide: on many calls the IR officer reads it (the first pass dropped 25 items as "source is ir").
 _ROLES = {"guide": ("release", "management", "ir"), "guide_direction": ("release", "management", "ir"),
@@ -510,7 +551,8 @@ def check(answer: dict | None, message: str) -> dict | None:
                           ("analyst_figures", "value", "value_high")):
         for it in out[field]:
             one = it.get(lo) is not None and it.get(hi) in (None, it.get(lo)) and not it.get("spread")
-            it["range_in_quote"] = one and bool(_RANGE.search(it.get("quote") or ""))
+            quote = _PCT_TO_LEVEL.sub("", it.get("quote") or "")
+            it["range_in_quote"] = one and a_range(quote, ahead=field == "guide")
     for it in out["segment_kpis"]:
         quote = it.get("quote") or ""
         it["compared"] = bool(_COMPARED.search(quote))
