@@ -106,7 +106,9 @@ def test_the_builder_cli_builds_market_series_and_a_second_run_calls_nothing(cli
     assert all(len(line.split(" note=")[0]) <= 120 for line in r.stdout.splitlines())
     first = len(seen)
     assert first > 0 and not any("cli-test-key" in line for line in (r.stdout + r.stderr).splitlines())
-    assert sorted(p for p in seen if p.startswith("/yahoo/")) == ["/yahoo/%5EMOVE.json", "/yahoo/ZW%3DF.json"]
+    assert sorted(p for p in seen if p.startswith("/yahoo/")) == [
+        "/yahoo/%5EMOVE.json", "/yahoo/AUDJPY%3DX.json", "/yahoo/GC%3DF.json", "/yahoo/HG%3DF.json",
+        "/yahoo/ZW%3DF.json"]
 
     market = tmp_path / "market" / "market.duckdb"
     con = duckdb.connect(str(market), read_only=True)

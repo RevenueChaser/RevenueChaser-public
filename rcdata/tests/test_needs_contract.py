@@ -360,4 +360,4 @@ def test_a_market_series_need_declares_the_provider_whose_source_writes_its_seri
         assert set(need.providers) == expected, name
         checked.append(name)
     assert {"market.vix", "market.spx_close", "market.cot", "market.cot_release", "market.cot_stress",
-            "macro.dgs10"} <= set(checked)
+            "market.risk_score", "macro.dgs10"} <= set(checked)

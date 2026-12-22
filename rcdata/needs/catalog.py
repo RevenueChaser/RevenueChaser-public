@@ -169,6 +169,11 @@ _NEEDS = (
                         "cftc:disagg:067651:m_money_positions_long_all",
                         "cftc:disagg:067651:m_money_positions_short_all"),
          providers=("cftc",)),
+    # #1820 step 6: the risk score's inputs. This age is the newest row of all six; ``module_welcome/risk.py`` holds
+    # the same 4 sessions against the one day every input has (FRED posts the spread a day late, as ``macro.dgs10``).
+    Need("market.risk_score", "market_series", "market_series", "obs_date", "series_id", 4, ask_param="series_ids",
+         filter_values=("SPX", "VIX", "BAMLH0A0HYM2", "AUDJPY", "COPPERF", "GOLDF"),
+         providers=("cboe", "fred", "yfinance")),
     # CFTC's release schedule (#227): days from each COT report to its release, keyed on the report. The page lists
     # the whole year at once, so its newest row is a report weeks ahead and the lag reads 0 until the stored year runs
     # out: the 14 days catch that, not a missed weekly fetch (the builder's own check row reports that one).

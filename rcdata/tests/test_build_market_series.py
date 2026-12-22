@@ -504,6 +504,16 @@ def test_yahoo_skips_the_bar_of_a_day_whose_session_is_not_over(fixture_text):
     assert {r["series_id"] for r in rows} == {"WHEATF"}
 
 
+@pytest.mark.parametrize("series, kept", [("MOVE", ["2026-10-26", "2026-10-27"]), ("AUDJPY", ["2026-10-26"]),
+                                          ("COPPERF", ["2026-10-26"]), ("GOLDF", ["2026-10-26"])])
+def test_yahoo_keeps_no_unfinished_or_later_bar(series, kept):
+    """#1820 step 6: at 18:25 New York the currency and the metals still trade, and the next day's bar may be open."""
+    import json
+    fetched = datetime(2026, 10, 27, 22, 25, tzinfo=timezone.utc).timestamp()     # 27 Oct 18:25 in New York
+    doc = json.dumps({"bars": [[f"2026-10-{d}", 1.0, 1.0, 1.0, 1.0] for d in (26, 27, 28)]})
+    assert [r["obs_date"].isoformat() for r in yahoo.parse(doc, {"series": series, "fetched_at": fetched})] == kept
+
+
 def test_yahoo_is_counted_under_yfinance_and_served_by_series(sources):
     """Yahoo's chart endpoint refuses the builder's User-Agent and answers ``range=max`` monthly (measured
     29 Oct 2026), so the series come through the yfinance library, counted under its provider and day cap."""

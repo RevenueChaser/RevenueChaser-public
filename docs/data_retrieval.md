@@ -517,7 +517,7 @@ whole app at a local server:
 | `RC_FED_BASE` | Federal Reserve site, the FOMC calendar page (`rcdata/build/sources/fed.py`) |
 | `RC_BLS_BASE` | BLS site, the release calendar `.ics` (`rcdata/build/sources/bls.py`) |
 | `RC_CFTC_SCHEDULE_BASE` | CFTC site, the COT release schedule page (`rcdata/build/sources/cftc_schedule.py`) |
-| `RC_YAHOO_BASE` | Unset in production: Yahoo is read through yfinance, which has no base URL. When set, the MOVE and wheat history is read as `<base>/<quoted symbol>.json` instead (the CLI test's loopback mock; `rcdata/build/sources/yahoo.py`) |
+| `RC_YAHOO_BASE` | Unset in production: Yahoo is read through yfinance, which has no base URL. When set, the `yahoo` source's history is read as `<base>/<quoted symbol>.json` instead (the CLI test's loopback mock; `rcdata/build/sources/yahoo.py`) |
 | `RC_FDA_OOPD_BASE` | FDA Office of Orphan Products Development (OOPD) search |
 | `RC_DEEPSEEK_BASE` | DeepSeek chat API (`core/providers/deepseek.py`; read at call time; default the LiteLLM gate `http://127.0.0.1:9720/v1`) |
 | `RC_EVREN_BASE` | EVREN chat API, the default Relatedness writer (`core/providers/evren.py`, #360; read at call time). Default the LiteLLM gate `http://127.0.0.1:9720/v1`, which names the models `evren-<model>`; the model is `RC_EVREN_MODEL` or the job's chosen model (`core/llm_jobs.py`, #404) |
@@ -548,7 +548,7 @@ whole app at a local server:
 session with cookie+crumb auth, and impersonates a browser TLS fingerprint —
 there is no URL to redirect. It must be faked at the Python boundary
 (`yf.Ticker` / `yf.screen`); see [`e2e_testing.md`](e2e_testing.md). The market store's
-`yahoo` source (MOVE and wheat for Sector Rotation, PR 9) goes through it too, behind the
+`yahoo` source (MOVE and wheat for Sector Rotation, PR 9; AUD/JPY, copper and gold for the risk score, #1820) goes through it too, behind the
 `rcdata/build/sources/yahoo._history` seam: Yahoo's chart endpoint answers the builder's own
 User-Agent with HTTP 429, and its `range=max` with monthly bars (measured 29 Oct 2026).
 
