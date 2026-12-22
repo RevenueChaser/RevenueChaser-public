@@ -11,7 +11,7 @@ earlier cells in one transaction; an ``unreadable`` report is read again on ever
 taken oldest first by mtime and each stored report gets a later ``run_at``, so of two files of one report date the
 newer PDF is the one stored last (#2521). A file changed
 in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way (a
-file that is gone or cannot be read is left the same way, and the others are still stored); a reading passed in
+file that is gone or cannot be read is left too, as ``could_not_read`` in the job's note); a reading passed in
 ``fresh`` (just written by the reader) skips that wait.
 
 Page text comes from ``pdftotext -layout`` (poppler), the reader step 0b measured on homesrv; no Python PDF library
@@ -65,7 +65,8 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
     A reading path in ``fresh`` (written by this pass's reader) is not held back by the SETTLE_SECONDS check.
     """
     folder = Path(folder) if folder is not None else inbox()
-    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, OTHER_LAYOUT: 0, "unchanged": 0, "settling": 0}
+    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, OTHER_LAYOUT: 0, "unchanged": 0, "settling": 0,
+              "could_not_read": 0}
     if not folder.is_dir():
         return counts
     known = _known()
@@ -76,7 +77,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
         try:
             work.append((pdf.stat().st_mtime, pdf.name, pdf))
         except OSError:                  # gone since the listing: the next pass looks again
-            counts["settling"] += 1
+            counts["could_not_read"] += 1
     for mtime, _, pdf in sorted(work):
         if now - mtime < SETTLE_SECONDS:
             counts["settling"] += 1
@@ -90,7 +91,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
                 continue
             reading_sha = _sha256(reading) if read_already else None
         except OSError:                  # one file that cannot be read never stops the others (#2352 F11)
-            counts["settling"] += 1
+            counts["could_not_read"] += 1
             continue
         before = known.get(sha) or {}
         at = now + 0.001 * stored   # strictly later per stored report: the board breaks a date tie on it (#2521)

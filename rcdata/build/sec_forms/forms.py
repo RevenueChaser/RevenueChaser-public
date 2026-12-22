@@ -150,8 +150,7 @@ def targets(cik: str) -> list[tuple[dict, Path, str]]:
             continue
         found = _documents(cik, f)
         if not found:
-            stored = [r for r in rows if r["form"] in forms and filings._doc_path(cik, r["accession"]).exists()]
-            f = filings.pick(stored, forms)
+            f = filings.pick([r for r in rows if r["form"] in forms and _documents(cik, r)], forms)
             found = _documents(cik, f) if f is not None else []
         out += found
     release = filings.pick_release(rows)
