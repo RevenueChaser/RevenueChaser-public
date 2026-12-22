@@ -1,9 +1,9 @@
 """#725: ``merge_profile`` keys the profile's edges by (counterparty, relation), not by counterparty alone.
 
-``chain_mentions`` is keyed ``(src, dst_name, relation)``, so one company can be both a customer and a competitor
+``chain_mentions`` is keyed ``(src, dst_name, relation)``, so one company can be both a customer and a supplier
 of the same filer. Keying only by the company made the profile's first edge swallow every other relation of that
 company: an XBRL customer edge (with its share of revenue) vanished whenever the profile named the same company as
-a competitor, and a profile edge in a second relation could never pick up a stated share.
+a competitor (no edge at all since #2370), and a profile edge in a second relation could never pick up a stated share.
 """
 from __future__ import annotations
 
@@ -23,10 +23,9 @@ def test_an_xbrl_customer_survives_a_profile_that_calls_the_same_company_a_compe
     assert _by_key(regex)[("INTC", "customer")]["share_pct"] == 20.0      # the input really holds it
 
     got = _by_key(engine.merge_profile(regex, engine.profile_edges("AMKR", profile, "2026-02-01")))
-    assert set(got) == {("INTC", "competitor"), ("INTC", "customer")}
+    assert set(got) == {("INTC", "customer")}                             # a competitor is no edge (#2370)
     assert got[("INTC", "customer")]["source"] == "xbrl"
     assert got[("INTC", "customer")]["share_pct"] == 20.0
-    assert got[("INTC", "competitor")]["source"] == "profile"
 
 
 def test_for_a_pair_both_state_the_xbrl_row_is_kept_and_no_share_is_copied():

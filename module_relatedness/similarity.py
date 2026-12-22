@@ -143,23 +143,28 @@ def peer_lists(profiles: dict[str, dict], top: int = 25, min_score: float = conf
 
 # --- Similarity v2 (#669, plan 2026-10-30 Step 2): embeddings + customer/supplier + structure -----------------
 
-_SUFFIXES = {"inc", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "llc", "lp", "sa", "ag", "nv",
-             "group", "holdings", "the"}
 STRUCT_FIELDS = ("business_model", "channel", "stage", "sector")
 
 
-def party_name(name) -> str:
-    """A customer/supplier name compared across profiles: lower case, punctuation and company suffixes dropped."""
-    words = "".join(c if c.isalnum() else " " for c in str(name or "").lower()).split()
-    return " ".join(w for w in words if w not in _SUFFIXES)
+def party_key(name, names: dict | None = None) -> str | None:
+    """Who a profile's customer or supplier is, by Value Chain's own rule (#2396): the issuer's ticker when
+    ``aliases.resolve`` finds one (``names``: ``aliases.spine_names``), so two spellings of one company are one party;
+    else ``name:`` and its strict key. None for a name that is no company ("Customer A", "retailers")."""
+    name = str(name or "").strip()
+    if not name or aliases.unnamed(name):
+        return None
+    hit = aliases.resolve(name, names)
+    if hit is None and not aliases.spine_candidate(name):
+        return None
+    return aliases.counterparty({"dst_ticker": hit["ticker"] if hit else "", "dst_name": name})
 
 
-def chain_sets(pj: dict | None) -> tuple[set[str], set[str]]:
-    """``(types, names)`` of a v3 profile's customers (``c:``) and suppliers (``s:``).
+def chain_sets(pj: dict | None, names: dict | None = None) -> tuple[set[str], set[str]]:
+    """``(types, parties)`` of a v3 profile's customers (``c:``) and suppliers (``s:``); a party is its ``party_key``.
 
     A party the filing does not name ("Customer A", "undisclosed customer") keeps its type and gives no name: two
     companies that both withhold a name share no counterparty (#2273 item 17)."""
-    types, names = set(), set()
+    types, parties = set(), set()
     for side, key in (("c", "customers"), ("s", "suppliers")):
         for p in (pj or {}).get(key) or []:
             if not isinstance(p, dict):
@@ -167,10 +172,10 @@ def chain_sets(pj: dict | None) -> tuple[set[str], set[str]]:
             t = str(p.get("type") or "").strip().lower()
             if t:
                 types.add(f"{side}:{t}")
-            n = party_name(p.get("name"))
-            if n and not aliases.unnamed(str(p.get("name"))):
-                names.add(n)
-    return types, names
+            key = party_key(p.get("name"), names)
+            if key:
+                parties.add(key)
+    return types, parties
 
 
 def _binary(sets: list[set[str]]):
@@ -191,10 +196,13 @@ class Blend:
     tag weights; ``block`` scores a band of rows against every ticker and ``top`` cuts one row to its peers. Both
     ``blended_peer_lists`` (every row) and the incremental Refresh (only the rows a changed profile touches) read
     the same matrix through it, so the two paths cannot drift apart.
+
+    Each ticker's parties hold its own issuer too, so the shared-party bonus also goes to a direct edge (A names B),
+    not only to two companies that name the same third one (#2396). ``names`` is ``aliases.spine_names``.
     """
 
     def __init__(self, profiles: dict[str, dict], pjs: dict[str, dict], vectors: dict,
-                 sectors: dict | None = None):
+                 sectors: dict | None = None, names: dict | None = None):
         import numpy as np
 
         self.tickers = sorted(profiles)
@@ -205,8 +213,9 @@ class Blend:
         for i, t in enumerate(self.tickers):
             if t in vectors:
                 self._E[i] = vectors[t]
-        chains = [chain_sets(pjs.get(t)) for t in self.tickers]
-        self._T, self._N = _binary([c[0] for c in chains]), _binary([c[1] for c in chains])
+        chains = [chain_sets(pjs.get(t), names) for t in self.tickers]
+        self._T = _binary([c[0] for c in chains])
+        self._N = _binary([c[1] | {aliases.issuer(t)} for t, c in zip(self.tickers, chains)])
         self._t_size = np.asarray(self._T.sum(axis=1)).ravel()
         self._codes = []
         for f in STRUCT_FIELDS:
@@ -267,16 +276,15 @@ class Blend:
 
 
 def blended_peer_lists(profiles: dict[str, dict], pjs: dict[str, dict], vectors: dict, sectors: dict | None = None,
-                       top: int = 25, chunk: int = 256):
+                       top: int = 25, chunk: int = 256, names: dict | None = None):
     """Top-``top`` peers per ticker on ``W_DO s_do + W_CHAIN s_chain + W_STRUCT s_struct`` -> ``(peers, scores)``.
 
     ``s_do`` is the cosine of the company vectors (``embeddings.company_vectors``; a ticker without one scores 0 on
     it). ``s_chain`` = ``W_CHAIN_TYPES`` x Jaccard of the customer/supplier types + ``W_CHAIN_NAMES`` when the two
-    name a customer or supplier in common. ``s_struct`` is the share of ``STRUCT_FIELDS`` both fill with the same
-    value. ``scores`` is the upper triangle (i < j) as one float32 array, for the percentile. The pairs are scored in
+    name a customer or supplier in common or one names the other. ``s_struct`` is the share of ``STRUCT_FIELDS``
+    both fill with the same value. ``scores`` is the upper triangle (i < j) as one float32 array, for the percentile. The pairs are scored in
     row chunks, so memory stays ``chunk x n``, never ``n x n``. Each peer keeps the shared tags as evidence.
-    shortcut: names are matched as normalised text, not resolved to tickers through Value Chain's aliases, and the
-    direct edge (A names B) is not scored; upgrade when Value Chain's resolver (#410) lands.
+    ``names`` (``aliases.spine_names``) resolves the parties to tickers; without it only the hand-kept aliases do.
     """
     import numpy as np
 
@@ -284,7 +292,7 @@ def blended_peer_lists(profiles: dict[str, dict], pjs: dict[str, dict], vectors:
     n = len(tickers)
     if n < 2:
         return {t: [] for t in tickers}, np.zeros(0, dtype="float32")
-    blend = Blend(profiles, pjs, vectors, sectors)
+    blend = Blend(profiles, pjs, vectors, sectors, names)
     peers: dict[str, list] = {}
     upper = []
     for a in range(0, n, chunk):
