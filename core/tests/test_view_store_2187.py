@@ -57,7 +57,7 @@ def test_a_bad_name_is_refused(backend, name):
 
 @pytest.mark.parametrize("view", [
     None, [], {"v": 2, "screen": {}}, {"v": 1}, {"v": 1, "screen": {}, "density": "tight"},
-    {"v": 1, "screen": {"layout": []}}, {"v": 1, "screen": {"hidden": []}},
+    {"v": 1, "screen": {"layout": []}},
     {"v": 1, "screen": {"thresholds": {"ROIC_MIN": float("nan")}}},
     {"v": 1, "screen": {"thresholds": {"a b": 1}}},
     {"v": 1, "screen": {"thresholds": {"ROIC_MIN": True}}},
@@ -111,6 +111,22 @@ def test_the_grid_edges_themselves_are_allowed_and_a_panel_twice_is_not():
     twice = [{"i": "a", "x": 0, "y": 0, "w": 6, "h": 1}, {"i": "a", "x": 6, "y": 0, "w": 6, "h": 1}]
     with pytest.raises(view_store.ViewError, match="twice"):
         view_store.validate("dashboard", {"v": 1, "screen": {"layout": twice}})
+
+
+@pytest.mark.parametrize("screen, ids", [("dashboard", ["ag-top", "price-history"]), (FUND, ["rev_growth_ttm", "period"])])
+def test_the_hidden_list_is_kept_and_its_bounds_are_enforced(backend, screen, ids):
+    """#2198: the panels or columns ADD took off the screen; ids only, each once, at most 40."""
+    for hidden in ([], ids, [f"c{n}" for n in range(view_store.HIDDEN_MAX)]):
+        view = {"v": 1, "screen": {"hidden": hidden}}
+        view_store.save(screen, "h", view, by="avo")
+        assert view_store.views(screen) == {"h": view}
+    for bad in (None, "period", {}, [1], [""], ["a b"], ["a/b"], ["x" * 41], [ids[0], ids[0]],
+                [f"c{n}" for n in range(view_store.HIDDEN_MAX + 1)]):
+        with pytest.raises(view_store.ViewError, match="hidden"):
+            view_store.validate(screen, {"v": 1, "screen": {"hidden": bad}})
+    for other in ("module_value_chain", "module_watchlists"):
+        with pytest.raises(view_store.ViewError, match="do not keep"):
+            view_store.validate(other, {"v": 1, "screen": {"hidden": []}})
 
 
 def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():

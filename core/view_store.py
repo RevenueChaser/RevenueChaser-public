@@ -17,8 +17,8 @@ import unicodedata
 
 #: The v2 screens that keep views, and the keys each screen's ``screen`` object may carry. A new screen is one line.
 SCREENS: dict[str, frozenset[str]] = {
-    "dashboard": frozenset({"layout"}),
-    "module_fundamentals": frozenset({"tab", "sort", "filters", "query", "thresholds"}),
+    "dashboard": frozenset({"layout", "hidden"}),
+    "module_fundamentals": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
@@ -39,6 +39,7 @@ GRID_COLS = 12
 GRID_Y_MAX = 200
 GRID_H_MAX = 60
 GRID_ITEMS_MAX = 20
+HIDDEN_MAX = 40
 TEXT_MAX = 60
 
 
@@ -165,6 +166,13 @@ def _sort(v, errors: list[str]) -> None:
         errors.append('sort must be null or {key, direction: "asc"|"desc"}')
 
 
+def _hidden(v, pattern: re.Pattern, errors: list[str]) -> None:
+    """The panels or columns the ADD menu took off the screen (#2198): ids, each once."""
+    if (not isinstance(v, list) or len(v) > HIDDEN_MAX or not all(isinstance(k, str) and pattern.match(k) for k in v)
+            or len(set(v)) != len(v)):
+        errors.append(f"hidden must be a list of at most {HIDDEN_MAX} ids, each once")
+
+
 def _dump(view) -> str:
     return json.dumps(view, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
@@ -188,6 +196,7 @@ def validate(screen: str, view) -> dict:
         "focal": lambda v: _text(v, "focal", errors, segment=True, allow_none=True),
         "query": lambda v: _text(v, "query", errors),
         "sort": lambda v: _sort(v, errors),
+        "hidden": lambda v: _hidden(v, _ID if screen == "dashboard" else _KEY, errors),
         "filters": lambda v: _filters(v, errors),
         "thresholds": lambda v: _thresholds(v, errors),
         "allEvidence": lambda v: None if isinstance(v, bool) else errors.append("allEvidence must be true or false"),
