@@ -2,7 +2,12 @@
 For each name in names.csv (symbol, spot): every SMART expiry within MAX_DAYS, every strike (avo 3 Dec 21:39),
 one reqContractDetails per (name, expiry), appended to contracts_all.csv; done_all.csv records finished (name, expiry) so a
 rerun continues. Stops at the first timeout: the gateway's contract-detail service stalls after a few thousand
-contracts (1-2 Dec) and only a gateway restart clears it; restart, then run again."""
+contracts (1-2 Dec) and only a gateway restart clears it; restart, then run again.
+An expiry has few strikes when it opens and IBKR adds more as the price moves, so after the new expiries the run reads
+the near ones again, the longest unread first, and adds the contracts the list does not hold. Nothing is removed. A
+failure there ends the run as done (0): the loop around this script restarts the gateway on 3, which would cut the live
+prices.
+The nightly run uses the copy in the data folder, beside the three csv files it reads and writes."""
 import csv, datetime as dt, sys
 from pathlib import Path
 from ib_async import IB, Stock, Option
@@ -10,6 +15,8 @@ from ib_async import IB, Stock, Option
 OUT = Path(__file__).resolve().parent
 NAMES, CONTRACTS, DONE = OUT / "names.csv", OUT / "contracts_all.csv", OUT / "done_all.csv"  # every strike from 3 Dec 21:40 (avo); contracts.csv/done.csv are the +-30 % first pass
 MAX_DAYS = None  # no filter at all (avo 3 Dec 22:19: "hic filtre yapmadan")
+REREAD_DAYS = 28
+REREAD_CONTRACTS = 15_000  # a night; the gateway hung after 34 to 37 thousand (3-4 Dec), and 28 days hold about 66,500
 FIELDS = ["conId", "symbol", "expiry", "right", "strike", "tradingClass", "multiplier", "added"]
 
 
@@ -20,10 +27,19 @@ def log(msg):
         f.write(line + "\n")
 
 
+def reread_queue(done_rows, today):
+    """The (symbol, expiry) pairs of the next REREAD_DAYS days, the longest unread first."""
+    first, last = (d.strftime("%Y%m%d") for d in (today, today + dt.timedelta(days=REREAD_DAYS)))
+    read_at = {(r["symbol"], r["expiry"]): r["at"] for r in done_rows if first <= r["expiry"] <= last}
+    return sorted(read_at, key=lambda pair: (read_at[pair], pair))
+
+
 def main():
     today = dt.date.today()
     last = "99991231" if MAX_DAYS is None else (today + dt.timedelta(days=MAX_DAYS)).strftime("%Y%m%d")
-    done = {(r["symbol"], r["expiry"]) for r in csv.DictReader(open(DONE))} if DONE.exists() else set()
+    done_rows = list(csv.DictReader(open(DONE))) if DONE.exists() else []
+    done = {(r["symbol"], r["expiry"]) for r in done_rows}
+    held = {int(r["conId"]) for r in csv.DictReader(open(CONTRACTS))} if CONTRACTS.exists() else set()
     names = [(r["symbol"], float(r["spot"])) for r in csv.DictReader(open(NAMES)) if r["spot"]]
     new_c, new_d = not CONTRACTS.exists(), not DONE.exists()
     ib = IB(); ib.RequestTimeout = 90
@@ -33,6 +49,19 @@ def main():
         wc, wd = csv.writer(fc), csv.writer(fd)
         if new_c: wc.writerow(FIELDS)
         if new_d: wd.writerow(["symbol", "expiry", "kept", "at"])
+
+        def read(sym, e):
+            """One request; appends the contracts the list does not hold and returns (read, added)."""
+            got = [cd.contract for cd in ib.reqContractDetails(Option(sym, e, 0, "", "SMART", currency="USD"))]
+            new = [o for o in got if o.conId not in held]
+            for o in new:
+                wc.writerow([o.conId, o.symbol, o.lastTradeDateOrContractMonth, o.right, o.strike, o.tradingClass,
+                             o.multiplier, today.isoformat()])
+            held.update(o.conId for o in new)
+            wd.writerow([sym, e, len(got), dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")])
+            fc.flush(); fd.flush()
+            return len(got), len(new)
+
         for sym, spot in names:
             try:
                 stk = Stock(sym, "SMART", "USD"); ib.qualifyContracts(stk)
@@ -46,16 +75,24 @@ def main():
                 if (sym, e) in done:
                     continue
                 try:
-                    cds = ib.reqContractDetails(Option(sym, e, 0, "", "SMART", currency="USD"))
+                    added += read(sym, e)[1]
                 except Exception as err:  # timeout: the contract service stalled
                     log(f"{sym} {e}: failed ({err!r}); stopping, {added} contracts added"); return 3
-                keep = [cd.contract for cd in cds]
-                for o in keep:
-                    wc.writerow([o.conId, o.symbol, o.lastTradeDateOrContractMonth, o.right, o.strike, o.tradingClass,
-                                 o.multiplier, today.isoformat()])
-                wd.writerow([sym, e, len(keep), dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")])
-                fc.flush(); fd.flush(); added += len(keep)
             log(f"{sym}: {len(exps)} expiries, total added so far {added}")
+        queue, seen, late = reread_queue(done_rows, today), 0, 0
+        for n, (sym, e) in enumerate(queue):
+            if seen >= REREAD_CONTRACTS:
+                break
+            try:
+                got, new = read(sym, e)
+            except Exception as err:
+                log(f"re-read {sym} {e}: failed ({err!r}); the rest waits for the next night"); break
+            seen, late = seen + got, late + new
+        else:
+            n = len(queue)
+        if queue:
+            log(f"re-read {n} of {len(queue)} near expiries, {seen} contracts, {late} new")
+        added += late
     ib.disconnect()
     log(f"all names done, {added} contracts added")
     return 0
