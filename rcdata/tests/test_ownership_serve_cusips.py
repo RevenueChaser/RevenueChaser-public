@@ -356,3 +356,46 @@ def test_an_etf_twin_of_a_ticker_does_not_lift_the_reused_ticker_refusal(store):
     assert _serve()["result"] != "failed"
     assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map WHERE cusip = ?",
                    OLD_VYLR) == [(None, "refused", "VYLR")]
+
+
+def test_a_replaced_lines_cusip_is_the_new_lines_ticker_in_its_share_units(store, monkeypatch):
+    """#1749: AstraZeneca's ADS (2 to a share, until January 2026) was unnamed, so AZN read as 57 holders at the end of
+    2025 and 1,340 a quarter later. Here NOBODY's CUSIP (50 units, $500) is MSFT's old line, 2 units to a share."""
+    monkeypatch.setattr(serve, "LINE_MOVES", ((NOBODY, "012141", "01", date(2026, 7, 1), Q3, 2.0),), raising=False)
+    before = _served("SELECT shares, value, holders FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?", Q3)
+    _serve(allow_shrink=True)
+    assert _served("SELECT ticker, map_source, candidate_ticker, value FROM sec13f_cusip_map WHERE cusip = ?",
+                   NOBODY) == [("MSFT", "line_moved", None, 500.0)]
+    shares, value, holders = before[0]
+    assert _served("SELECT shares, value, holders FROM sec13f_ticker_period WHERE ticker = 'MSFT' AND period = ?",
+                   Q3) == [(shares + 25, value + 500, holders + 1)]
+
+
+def test_a_holder_that_crosses_the_line_move_is_not_a_new_holder(store, monkeypatch):
+    """#1749: 1,263 AZN holders of March 2026 read as new, because their December rows were the unnamed ADS. Here filer
+    1 holds 500 of ETN's CUSIP in Q2, read as HEI's old line (5 to a share), and 100 HEI in Q3; filer 2 leaves."""
+    flow = "SELECT new_holders, exited_holders, buy_flow, sell_flow FROM sec13f_ticker_period " \
+           "WHERE ticker = 'HEI' AND period = ?"
+    assert _served(flow, Q3) == [(1, 0, 100.0, 0.0)]
+    monkeypatch.setattr(serve, "LINE_MOVES", (("G29183103", "005567", "01", date(2020, 1, 1), Q2, 5.0),), raising=False)
+    _serve(allow_shrink=True)
+    assert _served(flow, Q3) == [(0, 1, 0.0, 20.0)]
+    # the old CUSIP after its last period is not the new line's
+    assert _served("SELECT period, ticker FROM sec13f_cusip_map WHERE cusip = 'G29183103' ORDER BY period") == [
+        (Q2, "HEI"), (Q3, "ETN")]
+
+
+def test_option_lines_on_a_replaced_line_count_in_the_new_lines_shares(store, monkeypatch):
+    """#1749: the put on 400 of MSFT's CUSIP is a put on 200 HEI when that CUSIP is HEI's old line, 2 to a share."""
+    monkeypatch.setattr(serve, "LINE_MOVES", (("594918104", "005567", "01", Q3, Q3, 2.0),), raising=False)
+    _serve(allow_shrink=True)
+    assert _served("SELECT sum(shares), sum(value) FROM sec13f_option_exposure WHERE ticker = 'HEI' AND period = ?",
+                   Q3) == [(200.0, 90_000.0)]
+
+
+def test_astrazenecas_line_move_is_the_prices_builds_own():
+    """One fact in two builds: the last ADS day and the ratio after 2015 are the prices build's ``PREDECESSORS``."""
+    from revenuechaser.rcdata.build.prices import wrds_history
+    (sid, _gid, last, ratio), = wrds_history.PREDECESSORS
+    *_, (_cusip, gvkey, iid, _first, period, units) = serve.LINE_MOVES
+    assert (f"{gvkey}:{iid}", ratio) == (sid, units) and period <= last < serve.shift(period, 1)
