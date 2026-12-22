@@ -10,8 +10,9 @@ holds the reading's sha256 and ``extract.FIREWALL`` (``<sha256>:fw<n>``, #2520).
 earlier cells in one transaction; an ``unreadable`` report is read again on every pass. Within one pass the PDFs are
 taken oldest first by mtime and each stored report gets a later ``run_at``, so of two files of one report date the
 newer PDF is the one stored last (#2521). A file changed
-in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way; a
-reading passed in ``fresh`` (just written by the reader) skips that wait.
+in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way (a
+file that is gone or cannot be read is left the same way, and the others are still stored); a reading passed in
+``fresh`` (just written by the reader) skips that wait.
 
 Page text comes from ``pdftotext -layout`` (poppler), the reader step 0b measured on homesrv; no Python PDF library
 is added. The job writes only this board's file and reads nothing else of the store.
@@ -70,13 +71,25 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
     known = _known()
     run_id, now = rawstore.writer_run_id(), time.time()
     stored = 0
-    for pdf in sorted(folder.glob("*.pdf"), key=lambda p: (p.stat().st_mtime, p.name)):
-        if now - pdf.stat().st_mtime < SETTLE_SECONDS:
+    work: list[tuple[float, str, Path]] = []
+    for pdf in folder.glob("*.pdf"):
+        try:
+            work.append((pdf.stat().st_mtime, pdf.name, pdf))
+        except OSError:                  # gone since the listing: the next pass looks again
+            counts["settling"] += 1
+    for mtime, _, pdf in sorted(work):
+        if now - mtime < SETTLE_SECONDS:
             counts["settling"] += 1
             continue
-        sha = _sha256(pdf)
-        reading = folder / f"{sha}.extract.json"
-        if reading.is_file() and reading not in fresh and now - reading.stat().st_mtime < SETTLE_SECONDS:
+        try:
+            sha = _sha256(pdf)
+            reading = folder / f"{sha}.extract.json"
+            read_already = reading.is_file()
+            if read_already and reading not in fresh and now - reading.stat().st_mtime < SETTLE_SECONDS:
+                counts["settling"] += 1
+                continue
+            reading_sha = _sha256(reading) if read_already else None
+        except OSError:                  # one file that cannot be read never stops the others (#2352 F11)
             counts["settling"] += 1
             continue
         before = known.get(sha) or {}
@@ -84,7 +97,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
         report = {"sha256": sha, "file_name": pdf.name, "run": None, "report_date": None, "pages": None,
                   "status": WAITING, "cells": 0, "rejected": 0, "reason": None, "extract_sha256": None,
                   "run_id": run_id, "run_at": at}
-        if not reading.is_file():
+        if reading_sha is None:
             if before:
                 counts["unchanged"] += 1
             else:
@@ -93,7 +106,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
                 stored += 1
                 counts[WAITING] += 1
             continue
-        report["extract_sha256"] = f"{_sha256(reading)}:fw{extract.FIREWALL}"
+        report["extract_sha256"] = f"{reading_sha}:fw{extract.FIREWALL}"
         # An unreadable report is read again on every pass: the cause (a missing pdftotext, a timeout) may be gone.
         if before.get("extract_sha256") == report["extract_sha256"] and before.get("status") != UNREADABLE:
             counts["unchanged"] += 1
