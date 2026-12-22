@@ -96,7 +96,7 @@ describe('VIX board data', () => {
       vix_close: [15.55, null],
     };
     expect(termSentences({ term, history })).toEqual({
-      atm: 'Front expiry Dec 23: ATM IV 81.2%.',
+      atm: 'Front expiry Dec 23: ATM IV 81.2% · farthest expiry Dec 30: 76.4%.',
       oi: 'All expiries: Calls 131,300 · Puts 155,300 contracts.',
       front: 'Session 2026-12-18: front-month Calls 114,011 contracts.',
       close: 'Last close: VIX 15.55 on 2026-12-17.',

@@ -108,7 +108,9 @@ for (const theme of ['light', 'dark'] as const) {
     expect(page.url()).toContain('tab=term');
     await expect(page.locator('[data-rc="vix-term"] [data-rc="chart-block"] canvas')).toHaveCount(4);
     // Every chart panel ends in a sentence of its own numbers (contract §10, #2567).
-    await expect(page.locator('[data-rc="vix-term-atm-sentence"]')).toHaveText('Front expiry Dec 23: ATM IV 81.2%.');
+    await expect(page.locator('[data-rc="vix-term-atm-sentence"]')).toHaveText(
+      'Front expiry Dec 23: ATM IV 81.2% · farthest expiry Mar 17: 75.2%.',
+    );
     await expect(page.locator('[data-rc="vix-term-oi-sentence"]')).toHaveText(
       'All expiries: Calls 242,700 · Puts 268,100 contracts.',
     );

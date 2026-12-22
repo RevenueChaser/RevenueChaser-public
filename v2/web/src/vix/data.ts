@@ -111,11 +111,14 @@ export function termSentences(
   const { expiries } = data.term;
   const { sessions, front_call_oi, vix_close } = data.history;
   const front = expiries[0];
+  // The chart's legend prints the last point; naming its expiry keeps the two figures from reading as a contradiction.
+  const far = expiries.filter((expiry) => atmPercent(expiry.atm_iv) !== null).at(-1);
+  const farText = far && far !== front ? ` · farthest expiry ${shortExpiry(far.expiry)}: ${percentLabel(far.atm_iv)}` : '';
   const last = sessions.length - 1;
   let lastClose = last;
   while (lastClose >= 0 && (vix_close[lastClose] ?? null) === null) lastClose -= 1;
   return {
-    atm: `Front expiry ${front ? shortExpiry(front.expiry) : MISSING}: ATM IV ${percentLabel(front?.atm_iv ?? null)}.`,
+    atm: `Front expiry ${front ? shortExpiry(front.expiry) : MISSING}: ATM IV ${percentLabel(front?.atm_iv ?? null)}${farText}.`,
     oi: `All expiries: Calls ${num(sumDefined(expiries.map((e) => e.call_oi)))} · Puts ${num(sumDefined(expiries.map((e) => e.put_oi)))} contracts.`,
     front: `Session ${sessions[last] ?? MISSING}: front-month Calls ${num(front_call_oi[last] ?? null)} contracts.`,
     close: `Last close: VIX ${price(vix_close[lastClose] ?? null)} on ${sessions[lastClose] ?? MISSING}.`,
