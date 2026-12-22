@@ -710,7 +710,7 @@ def _split_products(con: duckdb.DuckDBPyConnection, ciks=None) -> None:
         start, revenue, revenue_unit = group[0][7:]
         rate = 1.0 if unit == revenue_unit else None
         if rate is None and revenue_unit == fx_rates.USD and unit in fx:
-            rate = facts._rate(fx, unit, None, str(end))
+            rate = facts._rate(fx, unit, start and str(start), str(end))
         # by member, not by label: two members of one filing can read the same (``us-gaap:`` and the filer's own)
         labels = segment_split.split([{"axis": "product", "segment": r[3], "value": r[4], "report_tables": r[5]}
                                       for r in group], revenue / rate if rate else None)
