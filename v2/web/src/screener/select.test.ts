@@ -196,10 +196,9 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
     expect(r.cells.ro40).toBe(39.96); // the sort keeps the number
   });
 
-  it('an FY EBITDA card shows no FCF margin: its figure is the EBITDA margin that stood in (#2175 M5)', () => {
+  it('an FY EBITDA card shows its margin and names it: the EBITDA margin that stood in (#2175 M5)', () => {
     const rows = rowsFor(MAIN, { rows: [{ ticker: 'APP', ro40_basis: 'FY EBITDA', fcf_margin: 0.6 }, { ticker: 'X', ro40_basis: 'TTM', fcf_margin: 0.2 }] }, NOW, FUND_DATA);
-    expect('fcf_margin' in rows[0].cells && rows[0].cells.fcf_margin).toBeNull();
-    expect(rows[1].cells.fcf_margin).toBe(0.2);
+    expect(rows.map((r) => [r.cells.fcf_margin, r.cells._ebitda])).toEqual([[0.6, 'EBITDA'], [0.2, undefined]]);
   });
 
   it('the commodity key is on a row only when the payload says commodity', () => {
@@ -230,7 +229,7 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
 
   it('puts the first badge on the cell and the rest under it, each in full in the title', () => {
     const x = cells({ distorted: true, corporate_event: event, audit });
-    expect([x.flags, x._flags]).toEqual(['DISTORTED', '8-K 4.01, 5.02 · Restatement · 2026-03 · CEO/CFO change · 2026-02']);
+    expect([x.flags, x._flags]).toEqual(['DISTORTED', '8-K 4.01, 5.02 +2']);
     expect(String(x['title.flags']).split('\n')).toHaveLength(3);
     expect(x['title.flags']).toContain('8-K items 4.01 · 5.02 2026-11-02');
     expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');

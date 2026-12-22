@@ -201,3 +201,13 @@ test('the toolbar buttons stand on one line and no column header is cut (VD1, VD
     all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
   expect(cut).toEqual([]);
 });
+
+test('at 1187 px the list cuts no figure and no period line beside the Flags column', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  await expect(page.locator('.rc-tr-head')).toContainText('Flags');
+  // A company's name may end in "…" (its title has it whole); nothing else in a row may.
+  const cut = await page.locator('.rc-tr[data-clickable="true"]').evaluateAll((rows) =>
+    rows.slice(0, 12).flatMap((row) => [...row.querySelectorAll('.rc-td')].slice(2).flatMap((td) =>
+      [...td.querySelectorAll('.rc-td-figure, .rc-td-detail, .rc-price-value')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))));
+  expect(cut).toEqual([]);
+});

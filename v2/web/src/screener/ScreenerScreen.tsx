@@ -264,7 +264,12 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       .catch(() => (detailsAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  const columns = useMemo(() => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(kit.added?.[body.rowsFrom ?? ''] ?? [])]), [body, wide, kit]);
+  // Beside the open detail rail a 1187 px table has no room for the added column, and the rail says it in full.
+  const railOpen = row !== undefined && !wide;
+  const columns = useMemo(
+    () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(railOpen ? [] : kit.added?.[body.rowsFrom ?? ''] ?? [])]),
+    [body, wide, kit, railOpen],
+  );
   // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
   const withPool = showPool && pool.length > 0;
   const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);

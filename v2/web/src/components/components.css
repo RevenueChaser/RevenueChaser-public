@@ -540,7 +540,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
    fixed-height row instead of being clipped by it. */
 .rc-td .rc-chip { min-height: 0; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
-.rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
+.rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1); }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
 .rc-th-button, .rc-th-sub {
@@ -575,7 +575,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  padding: var(--sp-1) var(--sp-2);
+  padding: var(--sp-1);
   font-size: var(--fs-row);
   /* A cell never overlaps the next column (contract §11). */
   overflow: hidden;

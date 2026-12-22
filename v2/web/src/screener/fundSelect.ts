@@ -86,7 +86,7 @@ const ADR_TITLE = "ADR: the cap is the issuer's and ignores the depositary ratio
 
 /** v1's face badges in one cell: OLD YEAR, DISTORTED, the 8-K items, then one badge per audit kind, then
  * v2's own "newer 10-Q" (avo, 11 Dec 2026). The first is the
- * figure, the rest the second line, and the cell's title says each in full. */
+ * figure, the next one and how many more the second line, and the cell's title says each in full. */
 function flagCells(c: Payload): Row['cells'] {
   const event = eventLine(c);
   const audit = auditLines(c).badges;
@@ -107,7 +107,7 @@ function flagCells(c: Payload): Row['cells'] {
     ...(audit.length ? [`${audit.join(', ')}. ${AUDIT_TITLE}`] : []),
     ...(newer === null ? [] : [latestQuarterLine(c) ?? newer]),
   ].join('\n');
-  return { flags: first, _flags: rest.join(' · ') || null, 'title.flags': title, 'title._flags': title };
+  return { flags: first, _flags: rest.length ? `${rest[0] === newer ? 'newer 10-Q' : rest[0].split(' · ')[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
 }
 const DISTORTED_TITLE = 'DISTORTED: figures that need a manual look';
 function oldTitle(c: Payload): string {
@@ -126,7 +126,7 @@ export function cellTone(column: ColumnSpec, row: Row): Tone | null {
 }
 
 // The second lines W8 puts under a figure, from row keys v1 already reads.
-const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr', status: '_reasons' };
+const DETAIL: Record<string, string> = { period: '_age', fcf_margin: '_ebitda', market_cap: '_adr', status: '_reasons' };
 
 // v1 `TURN_WHY`: a pool row's reasons, in words.
 const TURN_WHY: Record<string, string> = {
@@ -236,8 +236,12 @@ function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, now
   if (c.old_period) cells['title.period'] = oldTitle(c);
   if (c.distorted) cells['title.rev_growth_ttm'] = DISTORTED_TITLE;
   if (from === 'rows') Object.assign(cells, flagCells(c));
-  // #2175 M5: on an "FY EBITDA" card the scan's `fcf_margin` is the EBITDA margin that stood in: not an FCF margin.
-  if ('fcf_margin' in drawn && String(c.ro40_basis ?? '').includes('EBITDA')) cells.fcf_margin = null;
+  // #2175 M5: on an "FY EBITDA" card the scan's `fcf_margin` is the EBITDA margin that stood in: shown as v1 shows it,
+  // and named for what it is.
+  if (!isMissing(drawn.fcf_margin as Value) && String(c.ro40_basis ?? '').includes('EBITDA')) {
+    cells._ebitda = 'EBITDA';
+    cells['title._ebitda'] = 'The EBITDA margin: it stood in for the FCF margin in the Rule of 40';
+  }
   if (c.commodity) cells.commodity = COMMODITY;
   const gates = c.gates as Record<string, Gate> | undefined;
   for (const k of GATES) {
