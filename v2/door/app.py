@@ -231,6 +231,9 @@ async def _answer(decision: proxy.Decision, request: Request) -> tuple[Response,
         # dashboard would be a way to spend the dashboard's memory through the door.
         return JSONResponse({"detail": f"a press carries at most {proxy.MAX_BODY_BYTES} bytes"},
                             status_code=413), 413
+    if not proxy.body_allowed(decision.upstream_path, request.headers, body):
+        return JSONResponse({"detail": "this press takes one form body only: no_fetch=1 (Refresh)"},
+                            status_code=400), 400
     try:
         status, headers, out = await run_in_threadpool(
             proxy.forward, request.method, decision.upstream_path, request.url.query,
