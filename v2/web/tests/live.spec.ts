@@ -1,0 +1,108 @@
+/** The browser tier for the live screen: 1187 x 800, light and dark, under the door's own CSP, against a mocked door.
+ * The prices are invented. The stream answers once per connection, so the browser's own reconnect is exercised too.
+ */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { expect, test, type Page } from '@playwright/test';
+
+/** `v2/door/app.py` `_csp()` with no Grafana origin. */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
+const NOW = Math.floor(Date.now() / 1000);
+
+function bars(n: number, base: number) {
+  const t = Array.from({ length: n }, (_, i) => Math.floor(NOW / 60) * 60 - (n - 1 - i) * 60);
+  const c = t.map((_, i) => base + Math.sin(i / 9) * 2);
+  const o = c.map((v, i) => (i === 0 ? v : c[i - 1]));
+  return { t, o, c, h: c.map((v, i) => Math.max(v, o[i]) + 0.2), l: c.map((v, i) => Math.min(v, o[i]) - 0.2), v: t.map((_, i) => 1_000 + i), ts: NOW };
+}
+
+const FRAME = {
+  seq: 5,
+  feed: { state: 'live', since: String(NOW - 600), lines_used: '3', last_error: '', not_live: { CCC: 'over the 90-line cap' } },
+  quotes: {
+    AAA: { last: 101.5, bid: 101.4, ask: 101.6, vol: 1_200_000, ts: NOW, seq: 4 },
+    BBB: { last: 20.25, bid: 20.2, ask: 20.3, vol: 300_000, ts: NOW, seq: 5 },
+  },
+};
+
+async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Promise<void> {
+  await page.context().route(/\/api\/v1\/quotes\/stream/, (r) =>
+    streamStatus === 200
+      ? r.fulfill({ status: 200, contentType: 'text/event-stream', body: `retry: 1000\ndata: ${JSON.stringify(FRAME)}\n\n` })
+      : r.fulfill({ status: streamStatus, body: '' }),
+  );
+  await page.context().route(/\/api\/v1\/quotes\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FRAME) }));
+  await page.context().route(/\/api\/v1\/bars\//, (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bars(120, r.request().url().includes('BBB') ? 20 : 100)) }),
+  );
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) =>
+    r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, lists: [{ id: 'sample', name: 'Sample', group: 'Sample', job: false, count: 3, tickers: ['AAA', 'BBB', 'CCC'] }] }),
+    }),
+  );
+  await page.route(/\/\?view=live/, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, headers: { ...res.headers(), 'content-security-policy': CSP } });
+  });
+  await page.addInitScript((t) => {
+    window.localStorage.setItem('rc-theme', t);
+    (window as unknown as { __csp: string[] }).__csp = [];
+    document.addEventListener('securitypolicyviolation', (e) =>
+      (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`),
+    );
+  }, theme);
+  await page.setViewportSize({ width: 1187, height: 800 });
+  await page.goto('/?view=live');
+  await expect(page.locator('tr[data-sym="AAA"]')).toContainText('101.50');
+}
+
+const refusals = (page: Page) => page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`live screen, ${theme}: prices, candles, another ticker, no scroll, no CSP refusal`, async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    await open(page, theme);
+    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('not live (line cap)');
+
+    const chart = page.locator('.rc-live-chart');
+    await expect(chart.locator('[data-rc="candle-last"]')).toBeVisible();
+    const before = await chart.locator('canvas').first().boundingBox();
+    expect(before!.width).toBeGreaterThan(200);
+    expect(before!.height).toBeGreaterThan(100);
+
+    await page.getByRole('button', { name: 'Expanded' }).click();
+    await expect.poll(async () => (await chart.locator('canvas').first().boundingBox())!.height).toBeGreaterThan(before!.height);
+
+    await page.locator('tr[data-sym="BBB"]').click();
+    expect(page.url()).toContain('sym=BBB');
+    await expect(page.locator('tr[data-sym="BBB"]')).toHaveAttribute('data-on', 'true');
+    await expect(chart.locator('.rc-live-last')).toContainText('$20.25');
+    await expect(chart.locator('[data-rc="candle-last"]')).toBeVisible();
+
+    expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: join(SHOTS, `live-${theme}.png`), fullPage: true });
+    expect(await refusals(page)).toEqual([]);
+  });
+}
+
+test('a door that refuses the stream is polled instead', async ({ page }) => {
+  await open(page, 'light', 503);
+  await expect(page.locator('tr[data-sym="BBB"]')).toContainText('20.25');
+  expect(await refusals(page)).toEqual([]);
+});

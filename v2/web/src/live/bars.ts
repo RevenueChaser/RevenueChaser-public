@@ -1,0 +1,54 @@
+/** The 1-minute bars of one opened ticker (#1684), polled from the door's `GET /api/v1/bars/<sym>`.
+ *
+ * The ingest streams bars only for a ticker a screen marks with `sym=` on its quotes request, so this read never
+ * asks IBKR for anything: a 404 means the first answer is still on its way.
+ */
+export interface Bars {
+  /** Bar start, epoch seconds; the columns are aligned. */
+  t: number[];
+  o: number[];
+  h: number[];
+  l: number[];
+  c: number[];
+  v: number[];
+  /** The ingest's receipt time, seconds. */
+  ts: number;
+  /** Why IBKR gives no bars for this ticker, in its own words. */
+  error?: string;
+}
+
+export const BARS_MS = 5_000;
+/** Until the first answer: a chart just opened should not wait a whole turn for it. */
+export const FIRST_BARS_MS = 1_000;
+
+/** True while the last bar's minute was still running when the ingest wrote it: its numbers will still move. */
+export function lastIsForming(bars: Bars): boolean {
+  const last = bars.t.at(-1);
+  return last !== undefined && bars.ts < last + 60;
+}
+
+/** Poll one ticker until `stop()`. `onBars` hears every new answer; a failed read keeps the bars on screen. */
+export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: typeof fetch = fetch): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let since = 0;
+  const tick = async () => {
+    try {
+      const resp = await fetchFn(`/api/v1/bars/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store' });
+      if (resp.status === 200) {
+        const bars = (await resp.json()) as Bars;
+        if (stopped) return;
+        since = bars.ts;
+        onBars(bars);
+      }
+    } catch {
+      // The feed line above the table already says the door is away.
+    }
+    if (!stopped) timer = setTimeout(tick, since === 0 ? FIRST_BARS_MS : BARS_MS);
+  };
+  void tick();
+  return () => {
+    stopped = true;
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}

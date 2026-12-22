@@ -9,6 +9,7 @@ export { Panel, PanelFooter, Tile, JudgementCard, Legend, FilterBar } from './pa
 export { DataTable, RowCard, cellText, sortValue } from './table';
 export { SortableHeader, SymbolTile, WatchListMenu, PriceStack, RangeBar, HeatCell, Sparkline } from './cells';
 export { ChartBlock } from './chart';
+export { CandleChart } from './candles';
 export {
   Chip,
   Badge,

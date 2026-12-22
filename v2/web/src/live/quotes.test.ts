@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { feedLine, marketOpen } from './LiveScreen';
-import { QuoteStore, quotesUrl, startPolling, type Feed, type Frame } from './quotes';
+import { lastIsForming, startBars, type Bars } from './bars';
+import { QuoteStore, quotesUrl, SILENCE_MS, startPolling, startStream, type Feed, type Frame } from './quotes';
 
 const LIVE: Feed = { state: 'live', since: '1', lines_used: '3', last_error: '', not_live: {} };
 
@@ -43,6 +44,7 @@ describe('quotesUrl', () => {
   it('sends seq and what the screen needs', () => {
     expect(quotesUrl(7, { list: '1-buyume-motoru' })).toBe('/api/v1/quotes?since=7&list=1-buyume-motoru');
     expect(quotesUrl(0, { list: null, board: 'module_swing_potential' })).toBe('/api/v1/quotes?since=0&board=module_swing_potential');
+    expect(quotesUrl(7, { list: 'x', sym: 'BRK.B' }, '/api/v1/quotes/stream')).toBe('/api/v1/quotes/stream?since=7&list=x&sym=BRK.B');
   });
 });
 
@@ -107,6 +109,9 @@ describe('feedLine', () => {
   it('names the down moment, a stale ingest, a closed market and a live feed', () => {
     expect(feedLine(LIVE, false, true, null).text).toBe('Connecting to the live feed');
     expect(feedLine({ ...LIVE, state: 'down', since: '0' }, true, true, null).tone).toBe('amber');
+    expect(feedLine({ ...LIVE, state: 'down', since: '1766437200', last_error: 'connect: refused' }, true, true, null).text).toBe(
+      'Feed down since 22:00 · connect: refused',
+    );
     expect(feedLine({ ...LIVE, state: 'stale' }, true, true, null).text).toMatch(/stale/);
     expect(feedLine(LIVE, true, false, null).text).toBe('Market closed');
     expect(feedLine(LIVE, true, true, null).text).toBe('Live · 3 lines');
@@ -119,5 +124,104 @@ describe('marketOpen', () => {
     expect(marketOpen(Date.parse('2026-12-04T14:00:00Z'))).toBe(false); // Fri 09:00
     expect(marketOpen(Date.parse('2026-12-04T21:30:00Z'))).toBe(false); // Fri 16:30
     expect(marketOpen(Date.parse('2026-12-06T16:00:00Z'))).toBe(false); // Sunday
+  });
+});
+
+class FakeEvents {
+  static readonly CLOSED = 2;
+  static last: FakeEvents;
+  readyState = 0;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  close = vi.fn(() => {
+    this.readyState = 2;
+  });
+  constructor(readonly url: string) {
+    FakeEvents.last = this;
+  }
+}
+
+describe('startStream', () => {
+  const stopPoll = vi.fn();
+  const poll = vi.fn(() => stopPoll) as unknown as typeof startPolling & ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('EventSource', FakeEvents);
+    vi.clearAllMocks();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('applies frames and leaves a dropped connection to the browser', () => {
+    const { store, run } = manual();
+    const stop = startStream(store, { list: 'x', sym: 'A' }, poll);
+    expect(FakeEvents.last.url).toBe('/api/v1/quotes/stream?since=0&list=x&sym=A');
+    FakeEvents.last.onmessage?.({ data: JSON.stringify({ seq: 4, feed: LIVE, quotes: { A: { last: 7, ts: 1, seq: 4 } } }) });
+    run();
+    expect(store.quote('A')?.last).toBe(7);
+    FakeEvents.last.onerror?.(); // still CONNECTING: EventSource tries again by itself
+    expect(poll).not.toHaveBeenCalled();
+    stop();
+    vi.advanceTimersByTime(SILENCE_MS * 2);
+    expect(poll).not.toHaveBeenCalled();
+  });
+
+  it('polls once when the door refuses the stream, and stops the poll with it', () => {
+    const stop = startStream(manual().store, { sym: 'A' }, poll);
+    FakeEvents.last.readyState = FakeEvents.CLOSED; // a 503
+    FakeEvents.last.onerror?.();
+    vi.advanceTimersByTime(SILENCE_MS * 2);
+    expect(poll).toHaveBeenCalledTimes(1);
+    stop();
+    expect(stopPoll).toHaveBeenCalledTimes(1);
+  });
+
+  it('polls when no frame came for longer than the heartbeat', () => {
+    const stop = startStream(manual().store, { sym: 'A' }, poll);
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    FakeEvents.last.onmessage?.({ data: JSON.stringify({ seq: 1, feed: LIVE, quotes: {} }) });
+    vi.advanceTimersByTime(SILENCE_MS - 1);
+    expect(poll).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(poll).toHaveBeenCalledTimes(1);
+    expect(FakeEvents.last.close).toHaveBeenCalled();
+    stop();
+  });
+});
+
+describe('startBars', () => {
+  const BARS: Bars = { t: [600, 660], o: [1, 2], h: [3, 3], l: [1, 1], c: [2, 1], v: [10, 20], ts: 700 };
+
+  it('asks every second until the first bars, then every five, and drops an answer that lands after the stop', async () => {
+    vi.useFakeTimers();
+    const urls: string[] = [];
+    const answers = [new Response('{}', { status: 404 }), new Response(JSON.stringify(BARS)), new Response(null, { status: 204 }), new Response(JSON.stringify(BARS))];
+    const fetchFn = vi.fn((url: string) => {
+      urls.push(url);
+      return Promise.resolve(answers[urls.length - 1]);
+    }) as unknown as typeof fetch;
+    const seen = vi.fn();
+    const stop = startBars('BRK.B', seen, fetchFn);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(seen).toHaveBeenCalledWith(BARS);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(urls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(urls[2]).toBe('/api/v1/bars/BRK.B?since=700');
+    vi.advanceTimersByTime(5_000);
+    stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('calls the last bar forming only while its own minute ran', () => {
+    expect(lastIsForming(BARS)).toBe(true);
+    expect(lastIsForming({ ...BARS, ts: 720 })).toBe(false);
+    expect(lastIsForming({ ...BARS, t: [] })).toBe(false);
   });
 });
