@@ -1306,6 +1306,7 @@ SOURCE_WORDS = {
     "alpaca": "Alpaca (market data)",
     "cftc": "Commodity Futures Trading Commission",
     "deepseek": "DeepSeek (paid writer)",
+    "dol": "US Department of Labor (H-1B applications)",
     "evren": "EVREN (paid writer)",
     "finra": "FINRA",
     "invesco": "Invesco (fund files)",

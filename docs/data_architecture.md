@@ -1026,7 +1026,10 @@ UW's **calendar**-day count, while `spx_gamma_expiry_strike.dte` counts NYSE ses
 different measures of different endpoints and are never substituted) and `market_series` (key series id, observation date,
 source; `value`, OHLC for the index files, `frequency`, `session_date`, provenance; since #1908 also SSGA's daily
 shares outstanding of the 11 Select Sector SPDRs, `<TICKER>.shares_outstanding` from `navhist-us-en-<ticker>.xlsx`,
-which the Sector Rotation board's Net creations reads for those funds), `economic_event` (the economic
+which the Sector Rotation board's Net creations reads for those funds; since #1866 also `LCA_H1B.<TICKER>`, the
+certified H-1B applications (LCA) of the largest companies a fiscal quarter, on its last day, 0 included, from the
+Department of Labor's workbooks by the employer numbers in `rcdata/build/dol_employers.py`: applications, not
+hires), `economic_event` (the economic
 calendar, hourly: key snapshot day, event time as epoch seconds, event, type and, since market 6 (#1433), `source`;
 `forecast`, `prev` and `reported_period` as text; each day is the newest fetch of that New York day, so a same-day
 revision is kept; the keyless `public/economic_calendar` builds it (TradingView and the Fed in one run,

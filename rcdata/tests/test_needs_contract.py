@@ -342,7 +342,7 @@ def test_a_need_that_names_its_own_rows_is_not_refused_an_empty_ask():
 def test_a_market_series_need_declares_the_provider_whose_source_writes_its_series():
     """#335: a need's ``providers`` is the provider of the builder source that writes its series, so the Settings flow
     chart and ``/needs`` name the real provider (``market.vix`` said yfinance; its rows come from Cboe)."""
-    from revenuechaser.rcdata.build.sources import cboe, cftc, cftc_schedule, fred, yahoo
+    from revenuechaser.rcdata.build.sources import cboe, cftc, cftc_schedule, dol, fred, yahoo
     writers = {**{s: cboe for s in cboe.SYMBOLS}, **{s: fred for s in fred.SERIES}, **{s: yahoo for s in yahoo.SYMBOLS},
                cftc_schedule.SERIES: cftc_schedule}
     provider = lambda src: getattr(src, "PROVIDER", src.SOURCE)     # noqa: E731 - Yahoo counts under yfinance
@@ -351,8 +351,8 @@ def test_a_market_series_need_declares_the_provider_whose_source_writes_its_seri
         if need.table != "market_series" or not (need.filter_values or need.filter_prefix):
             continue                                        # market.series names its series per call
         if need.filter_prefix:
-            assert need.filter_prefix.startswith(f"{cftc.SOURCE}:"), name
-            expected = {provider(cftc)}
+            assert need.filter_prefix == dol.PREFIX or need.filter_prefix.startswith(f"{cftc.SOURCE}:"), name
+            expected = {provider(dol if need.filter_prefix == dol.PREFIX else cftc)}
         else:
             # #64: ``market.cot_stress`` names CFTC report fields one by one (four contracts share no prefix).
             expected = {provider(cftc) if s.startswith(f"{cftc.SOURCE}:") else provider(writers[s])

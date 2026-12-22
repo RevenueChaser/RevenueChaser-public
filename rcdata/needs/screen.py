@@ -519,6 +519,8 @@ PROVIDERS: dict[str, ProviderWords] = {
                                   "one request a fund and run, two a second out of politeness",
                                   "no key, no account and no quota published (CC BY 4.0, attribution required)"),
     "wrds": ProviderWords("WRDS", "Compustat and CRSP", "run by hand: a login and Duo each time"),
+    "dol": ProviderWords("Department of Labor", "the largest companies' H-1B applications",
+                         "one page a week, one workbook a quarter", "none published"),
     "treasury": ProviderWords("Treasury", "yields and auctions"),
     "cboe": ProviderWords("Cboe", "VIX and the index series"),
     "cftc": ProviderWords("CFTC", "futures positioning"),
