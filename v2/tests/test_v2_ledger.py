@@ -38,6 +38,7 @@ DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
 FILE_LINE = re.compile(r"[\w/.-]+\.[a-z]\w*:\d+")
 AVO_DATE = re.compile(r"\bavo,? \d{1,2} [A-Z][a-z]{2} 20\d\d\b")
+OFF = r"\b(?:mark|unittest)\.(?:skip|xfail|live|skipif\(True)\b"
 TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?)")
 
 
@@ -52,35 +53,43 @@ def _read() -> dict:
 
 
 def _python_case(text: str, name: str) -> bool:
-    """A test function of that name that CI runs: no skip, xfail or live on it, on its class, on its module or in it."""
+    """A test function of that name that pytest collects: no skip, xfail or live on it, its class, its module or in it.
+
+    A skip on a condition (``skipif``, ``importorskip``) is accepted: CI has the Redis and the packages they ask for.
+    """
+    off = [OFF]
+
+    def is_off(*nodes) -> bool:
+        return any(re.search(mark, ast.unparse(node)) for node in nodes for mark in off)
+
+    def names(node) -> list[str]:
+        targets = node.targets if isinstance(node, ast.Assign) else []
+        return [target.id for target in targets if isinstance(target, ast.Name)]
+
     tree = ast.parse(text)
-    held = ["skip", "xfail", "mark.live"]
     scopes = [(tree.body, [])]
     for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            scopes.append((node.body, node.decorator_list))
-        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            source = ast.unparse(node)
-            if "importorskip" in source or ("pytestmark" in source and any(word in source for word in held)):
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            marks = [line for line in node.body if "pytestmark" in names(line)]
+            scopes.append((node.body, node.decorator_list + marks))
+        elif names(node) and is_off(node):
+            if "pytestmark" in names(node):
                 return False
-            if isinstance(node, ast.Assign) and "pytest.mark." in source and any(word in source for word in held):
-                held += [target.id for target in node.targets if isinstance(target, ast.Name)]    # a mark by a name
-
-    def runs(node, marks) -> bool:
-        body = "\n".join(ast.unparse(line) for line in node.body)
-        return (not any(word in ast.unparse(mark) for mark in [*marks, *node.decorator_list] for word in held)
-                and not any(call in body for call in ("pytest.skip(", "pytest.xfail(", "importorskip(")))
+            off += [rf"\b{re.escape(mark)}\b" for mark in names(node)]    # a mark by a name
 
     return name.startswith("test_") and any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name and runs(node, marks)
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+        and not is_off(*marks, *node.decorator_list)
+        and not any(re.search(r"\bpytest\.(?:skip|xfail)\(", ast.unparse(line)) for line in node.body)
         for body, marks in scopes for node in body)
 
 
 def _web_case(text: str, name: str) -> bool:
-    """The title of a ``test(`` or ``it(`` call, plain or with ``.each``; not one in a comment."""
+    """The title of a ``test(`` or ``it(`` call, plain or with ``.each``; not one in a comment or a skipped describe."""
     text = re.sub(r"^\s*/\*.*?\*/", "", text, flags=re.M | re.S)
+    text = re.sub(r"^([ \t]*)(?:test\.)?describe\.(?:skip|fixme)\b.*?^\1\}\)", "", text, flags=re.M | re.S)
     call = rf"^[^\n]*?(?<![\w.$])(?:test|it)(?:\.each\([^)]*\))?\(\s*(['\"`]){re.escape(name)}\1\s*,"
-    return any(not re.search(r"//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
+    return any(not re.search(r"(?<!:)//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
 
 
 def _case_exists(proof: str) -> bool:
@@ -169,8 +178,9 @@ def test_every_v1_tab_has_a_part_in_the_ledger():
     assert set(_read()["boards"]) == tabs | {"shell", "module_vix"}
 
 
-# Which ids stand on which board, and how many shared pieces it uses. An id is added, moved, split or taken away only
-# together with its line here, so none leaves a board unseen. One entry a line: every port edits its own.
+# Which ids stand on which board, and which shared pieces it uses (``SH9abd``: only those letters of a split id). An id
+# is added, moved, split or taken away only together with its line here, so none leaves a board unseen. One entry a
+# line: every port edits its own.
 IDS = {
     "shell": "SH1-24 VD1 VD5",
     "module_welcome": "WE1-10 VD2-4 KWE1-8",
@@ -194,26 +204,28 @@ IDS = {
     "module_vix": "VD10 KVX1",
 }
 USES = {
-    "module_welcome": 5,
-    "module_watchlists": 6,
-    "module_news": 11,
-    "module_earnings_radar": 21,
-    "module_spx_gamma": 5,
-    "module_oipd": 22,
-    "module_financials": 22,
-    "module_credit_report": 2,
-    "module_comovement": 22,
-    "module_value_chain": 24,
-    "module_relatedness": 20,
-    "module_sector_rotation": 10,
-    "module_asymmetric_growth": 22,
-    "module_swing_potential": 22,
-    "module_fundamentals": 24,
-    "module_sec_13f": 20,
-    "module_leaps": 8,
-    "module_settings": 6,
-    "module_vix": 1,
+    "module_welcome": "SH6l SH9ab SH11 VD1",
+    "module_watchlists": "SH9ace SH11 VD1 VD5",
+    "module_news": "SH6k SH9ab SH10-12 SH16",
+    "module_earnings_radar": "SH6m SH9abc SH10-12 SH13abcd SH14-15",
+    "module_spx_gamma": "SH6c SH9ab SH10-11",
+    "module_oipd": "SH6j SH9ab SH10-16",
+    "module_financials": "SH6d SH9ab SH10-16",
+    "module_credit_report": "SH9a SH11",
+    "module_comovement": "SH6h SH9ab SH10-16",
+    "module_value_chain": "SH6i SH9ab SH10-16 VD1 VD5",
+    "module_relatedness": "SH9ab SH10-12 SH13abce SH14-16",
+    "module_sector_rotation": "SH6b SH9ab SH10-12",
+    "module_asymmetric_growth": "SH6e SH9abd SH10-15",
+    "module_swing_potential": "SH6f SH9abd SH10-15",
+    "module_fundamentals": "SH6g SH9abd SH10-15 VD1 VD5",
+    "module_sec_13f": "SH6a SH9ac SH10-12 SH13abcd SH14-15",
+    "module_leaps": "SH9ac SH11-12",
+    "module_settings": "SH9ab SH10-11 SH16 VD1",
+    "module_vix": "VD1",
 }
+# The items that name a tooltip, so a case has to show it.
+TOOLTIPS = "CO8 ER6abcdefghijklmnopqrstuvwx FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
 # The last letter of every id that is split.
 SPLIT = {
     "SH3": "d",
@@ -248,9 +260,10 @@ SPLIT = {
 def _wanted(spans: str) -> list[str]:
     out = []
     for span in spans.split():
-        prefix, first, last = re.fullmatch(r"([A-Z]+)(\d+)(?:-(\d+))?", span).groups()
+        prefix, first, last, letters = re.fullmatch(r"([A-Z]+)(\d+)(?:-(\d+))?([a-z]*)", span).groups()
         for id_ in (f"{prefix}{number}" for number in range(int(first), int(last or first) + 1)):
-            out += [id_ + chr(n) for n in range(ord("a"), ord(SPLIT[id_]) + 1)] if id_ in SPLIT else [id_]
+            every = [chr(n) for n in range(ord("a"), ord(SPLIT[id_]) + 1)] if id_ in SPLIT else [""]
+            out += [id_ + letter for letter in letters or every]
     return sorted(out)
 
 
@@ -261,7 +274,13 @@ def test_every_board_holds_its_own_ids_and_none_is_dropped():
 
 
 def test_no_board_lost_a_shared_piece():
-    assert {board: len(part["shell"]) for board, part in _read()["boards"].items() if board != "shell"} == USES
+    assert {board: sorted(part["shell"]) for board, part in _read()["boards"].items() if board != "shell"} == {
+        board: _wanted(spans) for board, spans in USES.items()}
+
+
+def test_no_item_lost_its_tooltip():
+    assert sorted(id_ for part in _read()["boards"].values() for id_, entry in part["ids"].items()
+                  if "tooltip" in entry["item"].lower()) == _wanted(TOOLTIPS)
 
 
 CASE = "v2/tests/test_v2_ledger.py::test_the_ledger_has_no_problem"
@@ -336,7 +355,10 @@ def test_a_complete_board_needs_its_commit_and_its_shared_pieces(change, said):
     ("# def test_x():\n", False),
     ("needs = pytest.mark.skipif(True, reason='')\n@needs\ndef test_x():\n    pass\n", False),
     ("def test_x():\n    pytest.skip('later')\n", False),
-    ("redis = pytest.importorskip('redis')\ndef test_x():\n    pass\n", False),
+    ("redis = pytest.importorskip('redis')\ndef test_x():\n    pass\n", True),
+    ("pytestmark = pytest.mark.skipif(not os.getenv('A'), reason='')\ndef test_x():\n    pass\n", True),
+    ("class TestA:\n    pytestmark = pytest.mark.skip\n    def test_x(self):\n        pass\n", False),
+    ("class Helper:\n    def test_x(self):\n        pass\n", False),
     ("@pytest.mark.live\ndef test_x():\n    pass\n", False),
 ])
 def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
@@ -357,6 +379,9 @@ def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
     ("xit('a b', () => {", False),
     ("it.skip.each([1])('a b', () => {", False),
     ("test(\n  'a b',\n  async () => {", True),
+    ("it.each(['http://x'])('a b', () => {", True),
+    ("describe.skip('c', () => {\n  test('a b', () => {\n  })\n})", False),
+    ("describe.skip('c', () => {\n  test('d', () => {\n  })\n})\ntest('a b', () => {", True),
 ])
 def test_a_skipped_or_commented_web_case_proves_nothing(source, there):
     assert _web_case(source, "a b") is there
