@@ -145,6 +145,7 @@ class TestFromTheBuild:
         assert "Implied Probability" in html
         assert _TICKER in html
         assert "Risk-neutral" in html
+        assert 'id="xmap"' in html and "Net vega" in html
 
     @SHARED
     def test_provenance_reports_the_chain_s_session(self, built):
