@@ -1598,14 +1598,14 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "earnings_reported": None, "earnings_report_history": None,
                          "earnings_transcript": "alphavantage/earnings_transcripts",
                          "fiscal_calendar": "alphavantage/earnings",
-                         "audit_flag": "wrds/audit"})
+                         "audit_flag": "wrds/audit", "source_difference": None})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
                                                   "recommendation_trend",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
                                                   "fiscal_calendar",
-                                                  "audit_flag")})
+                                                  "audit_flag", "source_difference")})
 
 
 def _cik(cik) -> str:
@@ -1986,6 +1986,18 @@ def revisions(cik=None, since=None) -> list[dict]:
         sql += " AND new_as_of >= ?"
         params.append(_day(since))
     return _rows("fundamental_revision", sql + " ORDER BY new_as_of DESC, cik, datadate, item", params)
+
+
+def source_differences(cik=None, unexplained: bool = False) -> list[dict]:
+    """``source_difference`` rows (of ``cik``, or every company): Compustat's value or a feed's EPS beside the SEC's,
+    with the ``reason`` of the gap; ``unexplained``: only the rows no reason explains."""
+    sql, params = "SELECT * FROM source_difference WHERE true", []
+    if cik is not None:
+        sql += " AND cik = ?"
+        params.append(_cik(cik))
+    if unexplained:
+        sql += " AND reason IS NULL"
+    return _rows("source_difference", sql + " ORDER BY cik, period_end DESC, period_type, field, source", params)
 
 
 def price_source_diff(comparison: str | None = None) -> list[dict]:
