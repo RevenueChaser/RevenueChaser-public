@@ -2,12 +2,11 @@
 
 Three parts, each upserted from what changed since the **rows it already holds**; nothing is deleted.
 
-There is no incremental mark, and the ``welcome_meta`` table the plan designed for one has **no writer** (#643,
-found while building PR 5b/PR 6 in #1200). Comparing the stored rows is not a shortcut around a mark, it is the
+There is no incremental mark (#643, found while building PR 5b/PR 6 in #1200). Comparing the stored rows is not a shortcut around a mark, it is the
 stronger rule: a mark that drifts from the rows — a failed write after the mark moved, a row edited by hand, a
 store restored from a backup — re-reads nothing and the drift is permanent, while a comparison converges on the
-next pass. The table is left in place rather than dropped here, because dropping a board table is a store change
-that carries its own backup and rollback.
+next pass. The ``welcome_meta`` table the plan designed for a mark is retired (``rawstore.RETIRED_TABLES``, #2395);
+its old rows leave the live file with ``scripts/purge_welcome_legacy.py``, on avo's word only.
 
 - **Snapshot**: the last stored close of SPX, VIX, MOVE and the US 10-year yield (and, for the Dashboard's macro
   widgets, the series of ``WIDGET_SERIES``, #1820), with the change on the session
@@ -52,9 +51,8 @@ logger = logging.getLogger(__name__)
 NY = ZoneInfo("America/New_York")
 #: The board's table names and every read of its file are the reader's (#217). They are re-exported here because
 #: this module has been their home since S16 and ``report.py``, the tests and ``app/runners.py`` reach them
-#: through it. ``META`` is the table the plan designed for the incremental marks and nothing writes; see this
-#: module's docstring and the reader's.
-SNAPSHOT, EARNINGS, FRESHNESS, BREADTH, META = sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.BREADTH, sr.META
+#: through it.
+SNAPSHOT, EARNINGS, FRESHNESS, BREADTH = sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.BREADTH
 SPARK_DAYS = 20
 
 #: series -> (need, its id in ``market_series``). The four share one table in ``market.duckdb``, so each is asked

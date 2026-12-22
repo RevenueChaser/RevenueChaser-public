@@ -54,6 +54,10 @@ UNUSABLE_STOP = 5
 #: itself stops: one slow company must not end every hourly run at the same place (the board's own five,
 #: ``module_relatedness.engine``). A company given up on is no attempt and is asked again by the next run.
 TRANSIENT_STOP = 5
+#: A reply cut at ``max_tokens`` after it had begun its answer is asked once more with this many times the budget
+#: (#2362). A cut with no content is not: hidden reasoning spent the budget, and 12,000 tokens did not help (17 Dec
+#: 2026, 9 of 10 rows).
+CUT_RETRY_TIMES = 2
 #: The one lock every asking run holds, whoever started it (the builder's pass, the service's own unit, a Fetch
 #: press, a command by hand): two askers would break EVREN's one request and rewrite one Parquet partition.
 ASK_LOCK = "sec_reads_ask"
@@ -202,7 +206,7 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
             return None
         run["calls"][q.id] = run["calls"].get(q.id, 0) + n
     try:
-        reply = _ask_chunks(ctx, job, lock)
+        reply = _ask_chunks(ctx, job, lock, run)
     except deepseek.DeepSeekTransientError:
         with lock:
             run["calls"][q.id] -= n     # nothing was answered: the reservation goes back to the run
@@ -221,7 +225,10 @@ def _ask_filled(ctx: base.RunContext, job: Job, started: float, lock: threading.
     return reply
 
 
-def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
+def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict) -> Reply:
+    """The company's chunks, in order. A chunk whose reply was cut after its answer began is asked once more
+    (:data:`CUT_RETRY_TIMES`), inside the question's ``max_calls``; the first reply stands when that second call
+    fails or may not be sent. One raw reply is kept per chunk (``reads.recheck`` pairs them)."""
     q = job.question
     client = CLIENTS[q.provider]
     parts: list[tuple[dict, int]] = []      # each usable answer with the length of the message it answered
@@ -237,13 +244,14 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         if result != OK:
             sent["error"] = result
 
-    for i, chunk in enumerate(chunks):
+    def send(i: int, chunk: str, max_tokens: int) -> tuple[str, dict | None, bool]:
+        """One call, booked and logged: ``(the reply, its answer or None, whether it was cut after it began)``."""
         failed, usage, t0 = 0, {}, time.monotonic()
         try:
             with lock:
                 ctx.check_cap(q.provider)
-            with spend.owned_by_caller():       # this loop books the call with ctx.count below: one row, once
-                reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=q.max_tokens,
+            with spend.owned_by_caller():       # this call is booked with ctx.count below: one row, once
+                reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=max_tokens,
                                         use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage)
         except (base.Paused, base.CapReached, *_STOP) as e:
             if not isinstance(e, (base.Paused, base.CapReached, deepseek.PeakHoursError,
@@ -252,9 +260,7 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
                     ctx.count(q.provider, calls=1, failures=1, logged=True)
                     log(i, _why(e), t0)
                 sent["calls"] += 1
-            if not parts:
-                raise
-            return Reply(job, PARTIAL, q.merge(parts), raws, missing + list(range(i, len(chunks))), stop=e, **sent)
+            raise
         except deepseek.DeepSeekError as e:     # EVREN's errors are its subclasses: no content, a bad status
             reply, failed = "", 1
             with lock:
@@ -262,14 +268,50 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         sent["calls"] += 1
         sent["tokens_in"] += int(usage.get("prompt_tokens") or 0)
         sent["tokens_out"] += int(usage.get("completion_tokens") or 0)
-        raws.append(reply)
         parsed = _parse(q, reply, chunk) if reply else None
+        cut = bool(reply) and parsed is None and usage.get("finish_reason") == "length"
         with lock:
             ctx.count(q.provider, calls=1, failures=failed, logged=True)
             if not failed:
                 log(i, OK if parsed is not None else
-                    "unusable reply, cut at max_tokens" if usage.get("finish_reason") == "length" else
+                    "unusable reply, cut at max_tokens" if cut else
                     "unusable reply", t0)
+        return reply, parsed, cut
+
+    def may_retry() -> bool:
+        """Whether one more call fits the question's ``max_calls``; it is reserved when it does."""
+        with lock:
+            if q.max_calls is not None and run["calls"].get(q.id, 0) >= q.max_calls:
+                return False
+            run["calls"][q.id] = run["calls"].get(q.id, 0) + 1
+        return True
+
+    for i, chunk in enumerate(chunks):
+        before = sent["error"]
+        try:
+            reply, parsed, cut = send(i, chunk, q.max_tokens)
+        except (base.Paused, base.CapReached, *_STOP) as e:
+            if not parts:
+                raise
+            return Reply(job, PARTIAL, q.merge(parts), raws, missing + list(range(i, len(chunks))), stop=e, **sent)
+        if cut and may_retry():
+            first = sent["error"]
+            try:
+                # The floor is what EVREN is really sent for a small budget, so the second call is always a larger one.
+                again, parsed, _ = send(i, chunk, CUT_RETRY_TIMES * max(q.max_tokens, evren.MIN_OUTPUT_TOKENS))
+                reply = again or reply
+                if parsed is not None:
+                    sent["error"] = before
+            except (base.Paused, base.CapReached, *_STOP) as e:
+                sent["error"] = first           # the first reply stands; the next call meets the same stop
+                if isinstance(e, deepseek.DeepSeekTransientError):
+                    with lock:                  # counted like a first call's, so a writer that is down ends the run
+                        run["transient"] += 1
+                        if run["transient"] >= TRANSIENT_STOP and not run["halt"]:
+                            run["halt"] = True
+                            ctx.notes.append(f"{q.id}: {run['transient']} calls failed in this run (last: "
+                                             f"{_why(e)}); the rest waits for the next run")
+        raws.append(reply)
         if parsed is None:
             missing.append(i)
         else:

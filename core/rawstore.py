@@ -698,6 +698,8 @@ RETIRED_TABLES: dict[str, str] = {
     "swing_ohlc": "prices: the Swing/Fundamentals bar cache of the old raw store; price_bars_daily replaced it (#379, #860)",
     "ticker_payload_cache": "Financials: the per-ticker payload cache of the old raw store (#860)",
     "vendor_valuation": "Financials: vendor valuation rows of the old raw store; the fundamentals build serves them (#860)",
+    "welcome_meta": "Welcome: the incremental marks of boards/welcome.duckdb; the build compares the rows it holds and "
+                    "nothing reads or writes a mark (#643, #2395)",
 }
 
 
@@ -835,7 +837,7 @@ MANIFEST: dict[str, dict] = {
     "chain_mentions": {
         "history_mode": "latest_cache",
         # src = filing issuer, dst_name = the mentioned company, relation in
-        # supplier / customer / competitor / other. dst_ticker is empty when the
+        # supplier / customer; rows stored before #2370 may be competitor / other. dst_ticker is empty when the
         # name is private/unresolved. Keyed by counterparty, not by spelling (#2371).
         "key": ["src", "counterparty", "relation"],
         "columns": [
@@ -846,8 +848,8 @@ MANIFEST: dict[str, dict] = {
             # existing store, and to the value_chain_edges_history mirror, by ``_reconcile_table``
             # (ALTER TABLE ADD COLUMN) on the first store call.
             "share_pct DOUBLE",
-            # #410: where the edge came from: ``profile`` (the Relatedness profile's customers / suppliers /
-            # competitors), ``xbrl`` (the annual report's major customers) or ``regex`` (sentences and keywords);
+            # #410: where the edge came from: ``profile`` (the company profile's customers / suppliers),
+            # ``xbrl`` (the annual report's major customers) or ``regex`` (sentences and keywords);
             # NULL on an edge stored before the column. Added like ``share_pct``.
             "source TEXT",
             # Plan v31 step 1(d): the filing a ``profile`` edge was read from (its profile's accession), and since
@@ -1397,11 +1399,6 @@ MANIFEST: dict[str, dict] = {
             "decliners INTEGER", "above_50d INTEGER", "above_50d_of INTEGER", "near_high INTEGER",
             "near_high_of INTEGER", "run_id TEXT", "run_at DOUBLE",
         ],
-        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
-    },
-    "welcome_meta": {
-        "key": ["key"],
-        "columns": ["key TEXT PRIMARY KEY", "value TEXT", "run_at DOUBLE"],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
     },
     # Credit report board (#63): its own file boards/credit_report.duckdb, written only by

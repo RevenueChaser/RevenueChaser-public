@@ -210,9 +210,8 @@ def test_a_plus_or_minus_guide_keeps_its_spread_and_an_ir_turn_may_carry_it():
     g = {"metric": "revenue", "period": "Q3", "low": 12.2, "high": 12.2, "spread": 5, "spread_unit": "%",
          "unit": "USD million", "source": "T4", "quote": "revenue of approximately $12.2 million plus or minus 5%"}
     got = audit_answer(guide=[g])["guide"][0]
-    assert got["spread"] == 5 and got["range_in_quote"] is False
-    point = audit_answer(guide=[{**g, "spread": None}])["guide"][0]
-    assert point["range_in_quote"] is True                     # one point kept from a range: the page shows the quote
+    assert got["spread"] == 5 and "range_in_quote" not in got    # read when shown, not stored (#2363)
+    assert cr.a_range(got["quote"])                              # without its spread the page shows the quote
 
 
 def test_a_worded_range_has_no_number_and_its_words_must_be_in_the_quote():
@@ -226,8 +225,7 @@ def test_a_worded_range_has_no_number_and_its_words_must_be_in_the_quote():
 def test_an_analyst_range_keeps_both_ends():
     f = {"figure": "share", "value": 29, "value_high": 30, "unit": "%", "source": "T5", "quote": "29% to 30% share"}
     got = audit_answer(analyst_figures=[f])["analyst_figures"][0]
-    assert (got["value"], got["value_high"], got["range_in_quote"]) == (29, 30, False)
-    assert audit_answer(analyst_figures=[{**f, "value_high": None}])["analyst_figures"][0]["range_in_quote"] is True
+    assert (got["value"], got["value_high"]) == (29, 30)
     assert audit_answer(analyst_figures=[{**f, "value_high": 31}])["analyst_figures"] == []
 
 

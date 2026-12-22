@@ -108,3 +108,13 @@ def test_a_sync_over_more_than_one_chunk_of_filers(rawstore_tmp_db):
     engine._sync_mentions([_edge("TSMC", src=s) for s in srcs[:700]], set(srcs))
     rows = _rows()
     assert len(rows) == 700 and all(r["counterparty"] for r in rows)
+
+
+def test_a_sync_leaves_the_stored_competitor_rows(rawstore_tmp_db):
+    """#2370: no run writes a competitor any more; the rows stored before stay, keyed or not, until avo's "sil"."""
+    rival = {**_edge("Intel", dst_ticker="INTC"), "relation": "competitor"}
+    _old({**rival, "dst_name": "Old Rival", "dst_ticker": ""}, _edge("Old Part Co", dst_ticker=""))
+    rawstore.write_rows("chain_mentions", [{**rival, "counterparty": "INTC"}])
+    assert engine._sync_mentions([_edge("TSMC")], {"NVDA"}) == 1             # only the old supplier retires
+    assert {(r["dst_name"], r["relation"]) for r in _rows("NVDA")} == {
+        ("Old Rival", "competitor"), ("Intel", "competitor"), ("TSMC", "supplier")}

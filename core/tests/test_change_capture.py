@@ -29,6 +29,6 @@ def store(rawstore_tmp_db):
 def test_a_transaction_refuses_a_table_of_another_file(store):
     with pytest.raises(rawstore.RawStoreError, match="one transaction, one file"):
         with rawstore.transaction(db="news") as tx:
-            tx.write_rows("welcome_meta", [{"key": "k", "value": "v"}])  # lives in welcome
+            tx.write_rows("welcome_freshness", [{"job": "k"}])  # lives in welcome
     with pytest.raises(rawstore.RawStoreError, match="one transaction, one file"):
         rawstore.atomic(lambda tx: tx.write_rows("news_meta", [{"key": "k", "value": "v"}]), db="welcome")

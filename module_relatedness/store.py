@@ -184,8 +184,7 @@ def stale_tickers(tickers: list[str] | None = None, writer: tuple[str, str] | No
 
 
 def score_rows(peers: dict[str, list[dict]]) -> list[dict]:
-    """The ``relatedness_scores`` rows of ``{ticker: [{peer, score}, ...]}`` (its result history,
-    ``relatedness_scores_history``, is their mirror)."""
+    """The ``relatedness_scores`` rows of ``{ticker: [{peer, score}, ...]}``."""
     return [{"ticker": t, "peer": p["peer"], "score": p["score"]}
             for t, scored in peers.items() for p in scored]
 
@@ -195,9 +194,8 @@ def save_scores(peers: dict[str, list[dict]]) -> int:
 
     The table is the **record** of what was scored, not a read path (#594, avo's "tut" of 19 Nov 2026):
     the board's neighbours come from the run's own payload, so no board reads these rows back. It is
-    kept because it is the only durable record of which pair scored what -- ``relatedness_scores_history``
-    mirrors it, the guard below stops a run that scored nothing from wiping it, and the incremental
-    scoring of #884 would read it as the previous score.
+    kept because it is the only durable record of which pair scored what (its history mirror went with
+    ``history.duckdb``, #860), and the guard below stops a run that scored nothing from wiping it.
     """
     rows = score_rows(peers)
     if not rows:
