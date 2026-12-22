@@ -183,6 +183,10 @@ def test_the_door_set_is_the_symbols_on_a_line_and_a_dashboard_restart_keeps_the
     for t in range(1, 400):
         ing.step(T0 + t)
     assert src.subscribed == {"A", "B"} and "watch lists" in feed(c, p)["last_error"]
+    ing.symbols = lambda: ["A", "B"]
+    for t in range(400, 401 + ingest.SYMBOLS_EVERY_S):
+        ing.step(T0 + t)
+    assert feed(c, p)["last_error"] == ""
 
 
 def test_a_symbol_off_the_lists_is_released_about_a_minute_after_the_read_that_drops_it(r):
@@ -234,6 +238,58 @@ def test_a_tick_already_on_its_way_does_not_end_a_pause(r):
     src.push(("error", "A", 10197, COMPETING), ("quote", "B", {"last": 1.0}))
     ing.step(T0 + 1)
     assert feed(c, p)["state"] == "down"
+
+
+def test_a_quote_before_the_set_was_asked_for_again_does_not_end_a_pause(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("error", "A", 10197, COMPETING))
+    ing.step(T0 + 1)
+    src.push(("quote", "B", {"last": 1.0}))
+    ing.step(T0 + 30)
+    assert feed(c, p)["state"] == "down"
+    ing.step(T0 + 61)
+    src.push(("quote", "B", {"last": 1.1}))
+    ing.step(T0 + 62)
+    assert feed(c, p)["state"] == "up"
+
+
+BROKEN = ("error", None, 2103, "Market data farm connection is broken:usfarm")
+
+
+@pytest.mark.parametrize("quoted_before", [True, False])
+def test_a_healthy_farms_quotes_do_not_hide_the_lines_a_broken_farm_froze(r, quoted_before):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    if quoted_before:
+        src.push(("quote", "A", {"last": 1.0}), ("quote", "B", {"last": 1.0}))
+        ing.step(T0 + 1)
+    src.push(BROKEN)
+    ing.step(T0 + 2)
+    for t in range(3, 200):
+        src.push(("quote", "A", {"last": float(t)}), *([BROKEN] if t == 150 else []))
+        ing.step(T0 + t)
+    assert feed(c, p)["state"] == "down"
+    src.push(("quote", "B", {"last": 2.0}))                              # 2104 never came, but every line moves again
+    ing.step(T0 + 200)
+    assert feed(c, p)["state"] == "up"
+
+
+def test_a_line_that_was_quiet_before_the_fault_does_not_hold_the_feed_down(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}), ("quote", "B", {"last": 1.0}))
+    ing.step(T0 + 1)
+    src.push(("quote", "A", {"last": 2.0}))
+    ing.step(T0 + 100)
+    src.push(BROKEN)
+    ing.step(T0 + 101)
+    src.push(("quote", "A", {"last": 3.0}))
+    ing.step(T0 + 110)
+    assert feed(c, p)["state"] == "up"
 
 
 def test_one_farm_coming_back_does_not_end_the_fault_of_another(r):
@@ -370,6 +426,14 @@ def test_charts_are_capped_and_take_their_lines_from_the_same_90(r):
     assert src.charts == set(syms[:ingest.MAX_CHARTS])
     assert len(src.subscribed) == ingest.MAX_LINES - ingest.MAX_CHARTS
     assert feed(c, p)["lines_used"] == str(ingest.MAX_LINES)
+
+
+def test_an_opened_ticker_keeps_a_line_for_its_price_when_the_cap_is_small(r):
+    src, ing, c, p, _ = chart(r, "A", "B", "C", "D")
+    ing.cap = lambda: 5
+    want(c, p, T0, "A", "B", "C", "D")
+    ing.step(T0)
+    assert src.charts == {"A", "B"} and src.subscribed == {"A", "B", "C"}
 
 
 def test_the_evening_leaves_the_lines_to_the_option_jobs_and_keeps_the_opened_ticker(r, monkeypatch):
