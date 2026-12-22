@@ -68,6 +68,37 @@ def test_a_reverse_split_does_not_inflate_short_pct(monkeypatch):
     assert (got["AAA"]["short_pct"], got["OLD"]["short_pct"]) == (pytest.approx(10.0), pytest.approx(10.0))
 
 
+@pytest.mark.parametrize("after, count, want, factor", [
+    ([1.0, 1.02], 1_000.0, 3.0, 1.0),                  # no close shows it: nothing is divided (BOLD, POLA, IMTE)
+    ([1.0, 1.0, 1.0, 29.0], 1_000.0 / 30, 3.0, 30.0),  # it trades three sessions late: everything is
+    ([31.0], 1_000.0, 0.1, 30.0),                      # traded, the count as filed fits cap ÷ price: new stock (RUBI)
+])
+def test_a_split_no_close_shows_divides_neither_the_count_nor_the_short(monkeypatch, after, count, want, factor):
+    """22 Dec 2026: the share count stood as filed while the short was divided by a split that had not happened."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    today, ex = date.today(), date.today() - timedelta(days=8)
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: "sec:1" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {"sec:1": [
+        {"valid_from": None, "valid_to": ex, "split_factor": 30.0}]})
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None, basis="nominal": [
+        {"security_id": "sec:1", "session_date": ex + timedelta(days=i), "close": c,
+         "split_factor": 30.0 if i < 0 else 1.0}
+        for i, c in enumerate([1.0, 1.0, *after], start=-2) if start <= ex + timedelta(days=i) <= end])
+    monkeypatch.setattr(read, "shares", lambda ids, measure=None: [
+        {"security_id": "sec:1", "value": 1_000.0, "as_of": ex - timedelta(days=60)}])
+    monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "AAA", "security_type": "common"}])
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {
+        "AAA": {"market_cap": count * after[-1], "price": after[-1]}})
+    got = ownership.shares_outstanding(["AAA"])["AAA"]["shares"]
+    assert got == pytest.approx(count)
+    pct = ownership.short_pct({"AAA": (30.0, ex - timedelta(days=20), got, today)})["AAA"]
+    assert pct == pytest.approx(want)
+    quarter = (ex - timedelta(days=1)).isoformat()                      # the 13F shares over the same count
+    assert ownership.split_factors_13f({"AAA": [quarter]}) == {"AAA": {quarter: pytest.approx(factor)}}
+
+
 @pytest.mark.parametrize("enr, text, note", [
     ({"short_pct": 5.0, "short_pct_as_of": "2026-10-31", "shares_outstanding": 1000.0, "shares_source": "cover"},
      "5.0%", "settlement 2026-10-31"),
