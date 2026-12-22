@@ -198,30 +198,23 @@ def test_a_float_wins_over_the_shares_outstanding(store):
 
 @pytest.mark.parametrize("yahoo_day", [date(2026, 10, 30), date(2026, 11, 6)])
 def test_tradingviews_float_wins_over_yahoos_of_the_same_day_or_newer(store, yahoo_day):
-    """#1413: Yahoo is only the check. WATR on 27 Nov 2026: Yahoo 5,776 shares, TradingView 17,865,241."""
-    store["finra"] = [_finra("WATR", SETTLED, 1_786_524, 4.5)]
-    store["ids"] = {"WATR": "sec:1"}
+    """#1413: Yahoo is only the check. WATR on 27 Nov 2026: Yahoo 5,776 shares, TradingView 17,865,241. Guard in the
+    same red-first test: a name TradingView does not have still reads Yahoo's newest (AAPL here)."""
+    store["finra"] = [_finra("WATR", SETTLED, 1_786_524, 4.5), _finra("AAPL", SETTLED, 3_000_000, 4.5)]
+    store["ids"] = {"WATR": "sec:1", "AAPL": "sec:2"}
     store["floats"] = [{"security_id": "sec:1", "measure": "float", "as_of": date(2026, 10, 30),
                         "value": 17_865_241.0, "source": "tradingview/float"},
                        {"security_id": "sec:1", "measure": "float", "as_of": yahoo_day, "value": 5_776.0,
-                        "source": "yfinance/float"}]                    # ``read.shares`` order: the day, then the source
+                        "source": "yfinance/float"},                    # ``read.shares`` order: the day, then the source
+                       {"security_id": "sec:2", "measure": "float", "as_of": date(2026, 10, 1), "value": 20e6,
+                        "source": "yfinance/float"},
+                       {"security_id": "sec:2", "measure": "float", "as_of": yahoo_day, "value": 10e6,
+                        "source": "yfinance/float"}]
 
-    rows, _ = store_reads.short_interest(["WATR"], today=TODAY)
+    rows, _ = store_reads.short_interest(["WATR", "AAPL"], today=TODAY)
 
     assert rows["WATR"]["si_pct"] == pytest.approx(10.0, abs=0.01)
-
-
-def test_yahoos_newest_float_is_read_when_tradingview_has_none(store):
-    store["finra"] = [_finra("AAPL", SETTLED, 3_000_000, 4.5)]
-    store["ids"] = {"AAPL": "sec:1"}
-    store["floats"] = [{"security_id": "sec:1", "measure": "float", "as_of": day, "value": value,
-                        "source": "yfinance/float"}
-                       for day, value in ((date(2026, 10, 1), 20e6), (date(2026, 10, 30), 10e6))]
-
-    rows, _ = store_reads.short_interest(["AAPL"], today=TODAY)
-
-    assert rows["AAPL"]["si_pct"] == pytest.approx(30.0)
-    assert rows["AAPL"]["si_basis"] == "float"
+    assert (rows["AAPL"]["si_pct"], rows["AAPL"]["si_basis"]) == (pytest.approx(30.0), "float")
 
 
 def test_the_reason_names_shares_outstanding_when_that_was_the_base():
