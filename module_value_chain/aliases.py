@@ -415,9 +415,11 @@ def spine_candidate(name: str) -> bool:
 
 
 # A customer a filing withholds the name of: "Customer A", "Customer 1", "One customer", "big customer" (D, owner
-# 17 Nov 2026). The D2 measurement's rule, with a few more lead words.
+# 17 Nov 2026). The D2 measurement's rule, with a few more lead words; the ones that say
+# the party is withheld or unrelated name nobody either ("Undisclosed customer", "Two Customers"; #2273 item 17).
 _UNNAMED = re.compile(
-    r"^\s*(?:(?:one|a|an|our|the|its|largest|large|major|significant|single|big|key|another|other|second|third)\s+)*"
+    r"^\s*(?:(?:one|a|an|our|the|its|largest|large|major|significant|single|big|key|another|other|second|third|"
+    r"undisclosed|unaffiliated|non[- ]?affiliated|two|three|four|five)\s+)*"
     r"(?:customer|client|distributor|wholesaler|retailer|reseller|partner|payer|tenant|oem|supplier|vendor)s?"
     r"(?:\s+(?:[A-Z]|[0-9]{1,2}|one|two|three|four|five|no\.?\s*[0-9]{1,2}|#\s*[0-9]{1,2}))?\s*$", re.I)
 
