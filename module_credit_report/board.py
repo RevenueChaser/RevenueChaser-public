@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from revenuechaser.core import rawstore
+from revenuechaser.core import calendar, rawstore
 from revenuechaser.core.html_safe import esc
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
 from revenuechaser.module_credit_report import ai_debt, extract, ingest, numbers, own_debt
@@ -91,7 +91,7 @@ def _status_list(reports: list[dict]) -> str:
 
 
 def render_html(data: dict, today: date | None = None) -> str:
-    today = today or date.today()
+    today = today or calendar.today_ny()
     sections = "".join(_section(k, data["cells"]) for k in extract.SECTIONS) if data["latest"] else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
