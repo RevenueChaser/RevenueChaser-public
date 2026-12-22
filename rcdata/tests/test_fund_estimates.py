@@ -1,4 +1,4 @@
-"""``yfinance/estimates`` (build plan PR 12): analyst estimates per Tier A company, asked weekly, one request each
+"""``yfinance/estimates`` (build plan PR 12): analyst estimates per Tier A company, each asked weekly, one request each
 (``core/providers/yfinance.get_earnings_trend``, the yfinance library faked at its ``Ticker``, never Yahoo); the
 newest snapshot served as ``estimate_latest`` and the old ``estimate_snapshots`` shape."""
 from __future__ import annotations
@@ -11,7 +11,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.core.providers import spend
 from revenuechaser.rcdata import ops
-from revenuechaser.rcdata.build import due, ticker_history
+from revenuechaser.rcdata.build import base, due, ticker_history
 from revenuechaser.rcdata.build.fundamentals import estimates, tables
 
 from . import fund_fixture as fx
@@ -164,9 +164,20 @@ def test_the_companies_a_stopped_run_left_are_asked_the_next_day(yf, monkeypatch
     assert asked[2:] == ["MSFT", "ORCL", "TM"]                    # the rest only, HEI is a day old
 
 
+def test_the_night_build_does_not_put_off_the_next_fetch(monkeypatch):
+    """#2636: live, the fetch pass stages and the night build writes its own check row; under the weekly cadence that
+    row started the week again (13 Dec 2026)."""
+    ops.record_check(estimates.NAME, "skipped", source_as_of="2026-10-27", next_check_due="2026-10-28",
+                     checked_on="2026-10-27", note=base.NO_DUCKDB_NOTE)
+    ops.record_check(estimates.NAME, "changed", source_as_of="2026-10-27", next_check_due="2026-10-29",
+                     checked_on="2026-10-28")
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 28, 15, 0, tzinfo=timezone.utc))
+    assert due.is_due(estimates.DATASET, "parquet")[0] is True
+
+
 def test_a_days_few_leftovers_that_all_fail_do_not_fail_the_run(yf):
     asked, answers = yf
-    answers["MSFT"] = RuntimeError("404 Not Found")
+    answers["MSFT"] = RuntimeError("Too Many Requests. Rate limited. Try after a while.")
     fx.run(estimates.NAME, "2026-10-28")
     check = fx.run(estimates.NAME, "2026-10-29")                  # only MSFT is due
     assert asked[4:] == ["MSFT"]
@@ -175,7 +186,6 @@ def test_a_days_few_leftovers_that_all_fail_do_not_fail_the_run(yf):
 
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):
     """avo, 23 Nov 2026 (#1473): no rate limit of ours on Yahoo."""
-    from revenuechaser.rcdata.build import base
     asked = []
     monkeypatch.setattr(base, "run_pacer", lambda ctx, provider: asked.append(provider))
     fx.run(estimates.NAME, "2026-10-28")
