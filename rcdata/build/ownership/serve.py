@@ -1155,7 +1155,7 @@ class OwnershipServe:
                                          ("last", "DATE"), ("units", "DOUBLE")],
                          [dict(zip(("cusip", "gvkey", "iid", "first", "last", "units"), m)) for m in LINE_MOVES])
         _by_period(con, periods, "_held", """
-            SELECT l.cik, l.period, l.cusip, sum(l.shares / coalesce(v.units, 1)), sum(l.value_usd * p.value_factor),
+            SELECT l.cik, l.period, l.cusip, sum(l.shares), sum(l.value_usd * p.value_factor),
                    min(l.name_of_issuer)
             FROM _long l JOIN sec13f_filer_period p ON p.cik = l.cik AND p.period = l.period
             LEFT JOIN _moved v ON v.cusip = l.cusip AND l.period BETWEEN v.first AND v.last
