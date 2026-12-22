@@ -198,7 +198,7 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
 
   it('an FY EBITDA card shows its margin and names it: the EBITDA margin that stood in (#2175 M5)', () => {
     const rows = rowsFor(MAIN, { rows: [{ ticker: 'APP', ro40_basis: 'FY EBITDA', fcf_margin: 0.6 }, { ticker: 'X', ro40_basis: 'TTM', fcf_margin: 0.2 }] }, NOW, FUND_DATA);
-    expect(rows.map((r) => [r.cells.fcf_margin, r.cells._ebitda])).toEqual([[0.6, 'EBITDA'], [0.2, undefined]]);
+    expect(rows.map((r) => [r.cells.fcf_margin, r.cells._ebitda])).toEqual([[0.6, 'EBITDA'], [0.2, null]]);
   });
 
   it('the commodity key is on a row only when the payload says commodity', () => {
