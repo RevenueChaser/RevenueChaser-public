@@ -20,8 +20,9 @@ def test_the_fundamentals_kind_is_served_at_its_version():
     4 since ``report_tables`` (#1048); 5 since ``earnings_report_history`` (#1181);
     6 since ``audit_flag`` (#1181 step C); 7 since ``earnings_transcript`` and the fiscal columns of
     ``earnings_report_history`` (#1214); 8 since ``recommendation_trend`` (#1856);
-    9 since the ``ytd`` period type; 10 since ``segment_revenue.revenue_split`` (#2208)."""
-    assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 10 and "fundamentals" in serving.KINDS
+    9 since the ``ytd`` period type; 10 since ``segment_revenue.revenue_split`` (#2208);
+    11 since ``source_difference`` (#2207)."""
+    assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 11 and "fundamentals" in serving.KINDS
 
 
 def test_every_fundamentals_dataset_starts_by_hand_and_the_served_tables_build_last():

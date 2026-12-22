@@ -17,9 +17,8 @@ from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
-from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, finnhub_earnings, fsds,
-               fx_rates, recommendation, segment_split,
-               transcripts, uw_frozen, wrds_fund, yf_earnings)
+from . import (KIND, av_earnings, common, companyfacts, differences, earnings, estimates, facts, filings,
+               finnhub_earnings, fsds, fx_rates, recommendation, segment_split, transcripts, uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 
@@ -175,6 +174,7 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "estimate_latest": ESTIMATE,
     "recommendation_trend": RECOMMENDATION,
     "peer_group": PEER_GROUP,
+    "source_difference": differences.SCHEMA,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
     # Every row is annual, quarterly or a filer's year to date (``facts.YTD``), and a non-preliminary row carries its
@@ -188,6 +188,7 @@ TABLE_CHECKS: dict[str, list[str]] = {
     "segment_revenue": ["CHECK (axis IN ('business', 'product', 'geographic'))",
                         "CHECK (revenue_split IN ('part', 'overlap', 'over', 'under'))"],
     "audit_flag": [f"CHECK (kind IN {wrds_fund.AUDIT.KINDS})"],
+    "source_difference": [differences.CHECK],
     "customer_share": ["CHECK (share IS NULL OR (share >= 0 AND share <= 1))"],
 }
 TABLES = tuple(SCHEMAS)
@@ -198,6 +199,7 @@ TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "filing_item": ("cik", "accession", "item"),
     "earnings_event": ("cik", "report_date", "source"),
     "customer_share": ("cik", "period_end", "customer", "source"),
+    "source_difference": ("cik", "source", "field", "period_type", "period_end"),
     "estimate_latest": ("cik", "ticker", "period"),
     "recommendation_trend": ("cik", "period", "source"),
 }
@@ -212,7 +214,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     finnhub_earnings.STAGING: finnhub_earnings.SCHEMA,
     transcripts.STAGING: transcripts.SCHEMA,
     **{d.revision_staging: wrds_fund.REVISION for d in wrds_fund.DATASETS if d.revisions},
-    wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
+    **{d.staging: d.schema + wrds_fund.PROVENANCE for d in (wrds_fund.FUNDQ, wrds_fund.FUNDA)},
     uw_frozen.STAGING: uw_frozen.SCHEMA,
     av_earnings.STAGING: av_earnings.SCHEMA,
     av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
@@ -661,6 +663,13 @@ def _geo_members(con: duckdb.DuckDBPyConnection) -> str:
         GROUP BY g.gvkey, g.datadate, g.sid
         HAVING count(DISTINCT upper(trim(g.gareag))) = 1""")
     return "_seg_geo_member"
+
+
+def _differences(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``source_difference``: made whole from this build's facts, reported EPS and Compustat snapshots (#2207)."""
+    _clear(con, "source_difference", ciks, "true")
+    differences.load(con)
+    return common.count(con, "source_difference")
 
 
 def _segments(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
@@ -1127,6 +1136,7 @@ class FundamentalsTables:
         counts["estimate_latest"] = _estimates(con, ciks)
         counts["recommendation_trend"] = _recommendations(con, ciks)
         counts["peer_group"] = _peers(con, run_id=ctx.run_id, ciks=ciks)
+        counts["source_difference"] = _differences(con, ciks)
         _views(con)
         _submission_view(con)
         _calendar_view(con)
@@ -1145,7 +1155,8 @@ class FundamentalsTables:
                                              "fundamental_company", cols)
         n_issues = len(ctx.pending.get(NAME, []))
         ctx.notes.append(f"{common.count(con, 'fundamental_company')} Tier A tickers, "
-                         f"{common.count(con, 'fundamental_fact')} facts; {n_issues} build issues found")
+                         f"{common.count(con, 'fundamental_fact')} facts; {n_issues} build issues found; "
+                         f"{differences.note(con)}")
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (ctx.as_of or self.default_as_of()).isoformat(),
                 "rows": common.count(con, "fundamental_company"), "added": added, "removed": removed}
