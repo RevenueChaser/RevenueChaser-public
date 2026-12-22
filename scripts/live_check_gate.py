@@ -1,0 +1,108 @@
+"""Does a pull request that changes a board's calculation say it was read on the live data?
+
+Green CI proves the code path on invented rows, not the numbers a board shows: on 22 Dec 2026 PR #2620 and PR #2631 passed
+CI and put wrong Short% values on the live 13F page (claude-coordinator
+``vault-memory/inbox/claude-b/2026-12-22-proposals.md`` P1; avo 23 Dec 2026 00:03 Amsterdam, "A (önerim): Zorunlu olsun").
+
+In scope: a non-test Python file that a board's numbers are computed in is added, changed or removed (``calculates``). Such
+a pull request passes when its body has one of these lines:
+
+  Live check: <commit>, <N> names changed, <N> above the limit
+        the commit the live read ran on. It is the head, or an older commit after which none of these files changed.
+  Live check: n/a - <reason>
+        the counted escape, for a change that moves no shown number.
+
+shortcut: it reads that the line is there and names the code, not that the read was done; and it does not cover the
+builders under ``rcdata/build/``, whose output changes only with the next build. Widen it if one of those puts a wrong number live.
+
+Usage:
+  python scripts/live_check_gate.py BASE_REF      the checked-out pull request against its merge-base with BASE_REF. Body and
+                                                  head commit come from the environment (PR_BODY, PR_HEAD). Prints one JSON
+                                                  line and, under GitHub Actions, writes the outputs ``live`` (pass |
+                                                  fail | skipped) and ``live_note``. Always exits 0: job ``merge-gate``
+                                                  reads the output.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+# Shared calculations in core/ whose result a board shows.
+CORE = {f"core/{name}.py" for name in (
+    "gex", "gex_profile", "liquidity", "option_prints", "options", "ownership", "price_hygiene", "reaction_anchor",
+    "risk_free", "screen_common", "trailing_year", "vol_metrics")}
+# Board folders that compute no company number, and files of the other boards that only draw, store or start things. Every
+# other file of a board counts, so a new calculation file is in scope from its first day.
+NO_NUMBERS = {"module_testing", "module_settings", "module_news"}
+NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "head", "importer", "layout", "render",
+                     "report", "run", "settings", "store", "v2_layout", "v2_split"}
+
+LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Live check\**\s*:\**\s*(.+?)\s*$", re.I | re.M)
+READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
+NA = re.compile(r"^n/?a\s*[-:–—]\s*\S", re.I)
+
+
+def calculates(path: str) -> bool:
+    """Whether a board's shown numbers are computed in this file."""
+    parts = path.split("/")
+    stem = parts[-1].removesuffix(".py")
+    if not path.endswith(".py") or "tests" in parts or stem.startswith(("test_", "conftest")):
+        return False
+    return path in CORE or (parts[0].startswith("module_") and parts[0] not in NO_NUMBERS and stem not in NOT_A_CALCULATION)
+
+
+def verdict(files: list[str], body: str, unchanged_since) -> dict:
+    """``unchanged_since(commit)`` says whether the head still computes with the code of ``commit``."""
+    if not files:
+        return {"live": "skipped", "note": "no board calculation changed"}
+    values = LINE.findall(body or "")
+    problem = "no 'Live check:' line in the PR body" if not values else "the 'Live check:' line is not in the form asked for"
+    for value in values:
+        if NA.match(value):
+            return {"live": "pass", "note": value}
+        read = READ.match(value)
+        if read and unchanged_since(read[1]):
+            return {"live": "pass", "note": value}
+        if read:
+            problem = f"the live read ran on {read[1]}, and a calculation file differs between that commit and the head"
+    return {"live": "fail", "note": (
+        f"a board calculation changed ({', '.join(files)}): {problem}. Run the new code over the live data, then add "
+        "'Live check: <commit>, <N> names changed, <N> above the limit', or 'Live check: n/a - <reason>'.")}
+
+
+def _git(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], capture_output=True, text=True)
+
+
+def from_checkout(base_ref: str, body: str, head: str) -> dict:
+    # --no-renames: a moved calculation file shows under its old and its new name.
+    diff = _git("diff", "--name-only", "--no-renames", f"{base_ref}...{head}")
+    diff.check_returncode()
+    files = [path for path in diff.stdout.splitlines() if calculates(path)]
+    # An unknown commit (a typo, a force-push) makes git exit 128, which is not "unchanged".
+    return verdict(files, body, lambda commit: _git("diff", "--quiet", commit, head, "--", *files).returncode == 0)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 1:
+        print(__doc__)
+        return 2
+    try:
+        result = from_checkout(argv[0], os.environ.get("PR_BODY", ""), os.environ.get("PR_HEAD") or "HEAD")
+    except Exception as error:  # the gate must never hide the test results of the same run
+        result = {"live": "fail", "note": f"live_check_gate.py could not read the diff: {error}"}
+    print(json.dumps(result))
+    note = " ".join(result["note"].split())
+    for name, text in (("GITHUB_OUTPUT", f"live={result['live']}\nlive_note={note}\n"),
+                       ("GITHUB_STEP_SUMMARY", f"\n**Live check: {result['live']}** - {note}\n")):
+        if os.environ.get(name):
+            with open(os.environ[name], "a", encoding="utf-8") as handle:
+                handle.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
