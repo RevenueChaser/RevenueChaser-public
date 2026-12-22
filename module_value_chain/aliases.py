@@ -463,10 +463,12 @@ def issuer(ticker: str) -> str:
 US_GOVERNMENT = "US government"
 
 # The whole label, never a part of it: a contractor, a state, "Other U.S. Government" and a single agency (the
-# Department of Defense, Medicare) are other parties. "INCL ..." lists parts of the same whole. "ANDITS" is how an
-# XBRL member name runs the words together.
+# Department of Defense, Medicare) are other parties. A tail "INCL ..." may list the armed forces only: "incl.
+# prime contractors" or "incl. state and local" is more than the federal government. "ANDITS" is how an XBRL member
+# name runs the words together.
 _GOVERNMENT = re.compile(r"(AGENCIES OF )?(?P<us>(U ?S|UNITED STATES) )?(?P<federal>FEDERAL )?"
-                         r"GOVERNMENT( ITS|ANDITS)?( AGENCIES)?( INCL( [A-Z]+)+)?")
+                         r"GOVERNMENT( ITS|ANDITS)?( AGENCIES)?"
+                         r"( INCL( (U|S|US|ARMY|NAVY|AIR|FORCE|MARINE|CORPS|COAST|GUARD))+)?")
 
 
 def us_government(name: str | None, form: str | None = "", member: str | None = "") -> bool:

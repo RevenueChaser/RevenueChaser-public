@@ -25,6 +25,7 @@ def test_a_spelling_of_the_whole_government(name):
 
 @pytest.mark.parametrize("name", [
     "", None, "Government", "Government Agencies", "U.S. Government contractors", "Other U.S. Government",
+    "U.S. Government incl. prime contractors", "Federal Government incl. state and local",
     "Non-U.S. government", "UK Government", "Government Of Canada", "State of Texas", "U.S. Navy",
     "U.S. Department of Defense", "Medicare", "Federal State And Local Government Customers",
     "Federal Express Corporation"])
@@ -113,18 +114,18 @@ def test_a_failed_profile_read_does_not_hand_a_stored_share_to_compustat(rawstor
     def boom(*a, **k):
         raise RuntimeError("catalog error")
 
-    stored = [{**_profile(55.0), "src": "AMKR"}, {**_profile(None), "src": "NVTS"}]
+    stored = [{**_profile(55.0), "src": "DDD"}, {**_profile(None), "src": "EEE"}]
     rawstore.ensure_table("chain_mentions")
     rawstore.write_rows("chain_mentions", [{**e, "counterparty": aliases.counterparty(e)} for e in stored])
-    _filing()
-    _filing("NVTS", cik="2")
+    _filing("DDD")
+    _filing("EEE", cik="2")
     monkeypatch.setattr(read, "sec_reads", boom)
     monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [
         {**_profile(42.0), "src": t, "dst_name": "US government", "source": "compustat"}])
     engine.build_edges()
-    # NVTS's stored row states no share, so there Compustat's does win.
+    # EEE's stored row states no share, so there Compustat's does win.
     assert {(r["src"], r["source"], r["share_pct"]) for r in rawstore.get_all("chain_mentions")} == {
-        ("AMKR", "profile", 55.0), ("NVTS", "compustat", 42.0)}
+        ("DDD", "profile", 55.0), ("EEE", "compustat", 42.0)}
 
 
 def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore_tmp_db):
@@ -132,12 +133,14 @@ def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore
             {**_profile(None), "dst_name": "U.S. government"},
             {**_profile(65.0), "src": "BBB", "dst_name": "U.S. federal government"},
             {**_profile(None), "src": "BBB", "dst_name": "U.S. Navy"},
-            {**_profile(45.0), "src": "AMKR", "dst_name": "Federal Government"},
-            {**_profile(35.0), "src": "CCC", "dst_name": "Federal Government"}]
+            {**_profile(45.0), "src": "DDD", "dst_name": "Federal Government"},
+            {**_profile(35.0), "src": "CCC", "dst_name": "Federal Government"},
+            {**_profile(25.0), "src": "CCC", "dst_name": "US Government", "dst_ticker": "ZZZ"}]
     rawstore.ensure_table("chain_mentions")
     rawstore.write_rows("chain_mentions", rows)
-    _filing()                   # AMKR files a 10-K; no filing says which country CCC's is
+    _filing("DDD")                   # DDD files a 10-K; no filing says which country CCC's is
     served = {(e["src"], e["dst_name"], e["share_pct"]) for e in engine.load_payload()["edges"]}
     assert served == {("AAA", "US government", 55.0), ("BBB", "US government", 65.0), ("BBB", "U.S. Navy", None),
-                      ("AMKR", "US government", 45.0), ("CCC", "Federal Government", 35.0)}
+                      ("DDD", "US government", 45.0), ("CCC", "Federal Government", 35.0),
+                      ("CCC", "US Government", 25.0)}      # a name with a ticker is a company, and keeps its own
     assert {r["dst_name"] for r in rawstore.get_all("chain_mentions")} == {r["dst_name"] for r in rows}

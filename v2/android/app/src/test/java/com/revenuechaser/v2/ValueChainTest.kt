@@ -6,6 +6,7 @@ import com.revenuechaser.v2.repo.graphPartKey
 import com.revenuechaser.v2.repo.headOf
 import com.revenuechaser.v2.repo.pack
 import com.revenuechaser.v2.repo.sentence
+import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -62,6 +63,12 @@ class ValueChainTest {
             "US government is a customer of ACME",
             sentence(link("ACME", "US government", "customer").copy(source = "compustat")),
         )
+    }
+
+    @Test fun sourceLineOfACompustatRowDoesNotNameTheAnnualReport() {
+        val l = link("ACME", "US government", "customer")
+        assertEquals("from Compustat customer data, not the filing", sourceLine(l.copy(source = "compustat"), null))
+        assertEquals("from the filing's XBRL · source: annual report, ", sourceLine(l.copy(source = "xbrl"), null))
     }
 
     @Test fun suspiciousNamesTheListTheSnippetReadsLike() {

@@ -391,8 +391,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
     (``source = 'sec/filings'``), which names a company by construction (#1145).
 
     ``filed`` is the corpus filing's date, the same date a profile edge of that filing carries (#2410, #2261 F1):
-    a Compustat row has no document date, and its period end (2021 for TNK's Shell) is no filing date. The period
-    stays in the snippet.
+    a Compustat row has no document date, and its period end, which can be years old, is no filing date. The
+    period stays in the snippet.
     """
     me, out = aliases.issuer(ticker), {}
     for c in customers:
