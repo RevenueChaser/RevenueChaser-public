@@ -443,9 +443,14 @@ def _union_parties(profs, key: str, with_share: bool) -> list[dict]:
     return list(by.values())[:MAX_LIST]
 
 
+#: Shares that add up to this much still read as one breakdown, rounded.
+SHARES_FULL = 1.01
+
+
 def _union_segments(profs) -> list[dict]:
     by: dict[str, dict] = {}
     weight: dict[str, float] = {}
+    length: dict[str, int] = {}
     for _i, p, n in profs:
         for s in p.get("segments") or []:
             k = resolve_key(s.get("name")) or s.get("name", "").lower()
@@ -455,10 +460,15 @@ def _union_segments(profs) -> list[dict]:
                 row[f] += [v for v in s.get(f) or [] if v not in row[f]]
             if s.get("share") is not None:
                 weight[k] = weight.get(k, 0.0) + float(s["share"]) * n
+                length[k] = length.get(k, 0) + n
+    # A share is of the company's revenue, so shares that cover only part of it stay as the report gives them (avo
+    # 22 Dec 2026; #2266 LA1-M1-r). Above 1 the chunks hold several breakdowns: scaled to 1, a longer chunk more.
+    share = {k: w / length[k] for k, w in weight.items() if length[k]}
     total = sum(weight.values())
-    for k, row in by.items():
-        if k in weight and total > 0:
-            row["share"] = round(weight[k] / total, 4)
+    if sum(share.values()) > SHARES_FULL:
+        share = {k: w / total for k, w in weight.items()}
+    for k, v in share.items():
+        by[k]["share"] = round(v, 4)
     return list(by.values())[:MAX_LIST]
 
 
@@ -466,7 +476,7 @@ def merge_chunks(chunks: list[tuple[dict | None, int]]) -> tuple[dict | None, di
     """One profile from the chunks' ``(profile, chunk length)``, and per field where its value came from.
 
     summary: the first chunk's. segments: the first chunk with a segment whose ``source`` is ``table``, else the union
-    by name with each share weighted by its chunk's length and renormalised to 1. customers / suppliers /
+    by name with each share weighted by its chunk's length, scaled down when they sum above 1. customers / suppliers /
     named_competitors: the union by resolved name. Enum fields: the longest chunk that has a value. keywords: the
     union, the most frequent first (then first seen), capped at 15. An unusable chunk is left out; none usable is
     ``(None, {})``.
