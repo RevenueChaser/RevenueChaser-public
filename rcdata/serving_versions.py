@@ -103,7 +103,7 @@ SERVING_SCHEMA_VERSION = {"market": 9, "spine": 13, "ownership": 13}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 9
+SERVING_SCHEMA_VERSION["fundamentals"] = 10
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -132,6 +132,10 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 9
 # fundamentals 9: ``fundamental_fact`` takes ``period_type`` ``ytd``, the filer's own year to date where a quarter of it
 #                 is missing (avo 11 Dec 2026, CRMD, rule C13); the CHECK of a live table cannot be altered, so the
 #                 file is built whole once. Its own PR, with a fundamentals backup.
+# fundamentals 10: ``segment_revenue`` gains ``revenue_split``: which rows of an annual report's product axis add up to
+#                 the company's revenue, which are the same money again, and where nothing adds up
+#                 (``build/fundamentals/segment_split.py``, #2208, avo 22 Dec 2026). No row is dropped and every other
+#                 column is built as before. Its own PR, with a fundamentals backup.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,
