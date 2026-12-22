@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
@@ -15,6 +15,9 @@ from revenuechaser.rcdata.build.sources import dol
 
 from . import dol_fixture
 from .test_build_market_series import sources  # noqa: F401 - the fixture that mocks every source
+
+#: The end of fiscal 2026 Q4, July to September.
+Q4 = date(2026, 9, 30)
 
 
 def _run(as_of="2026-10-27"):
@@ -45,14 +48,22 @@ def test_only_certified_h1b_cases_count_wherever_the_columns_stand(tmp_path):
     for heads, title in ((dol_fixture.HEADS, "Sheet1"), (tuple(reversed(dol_fixture.HEADS)), "LCA_FY2026")):
         path = tmp_path / f"{title}.xlsx"
         path.write_bytes(dol_fixture.workbook(heads=heads, title=title))
-        assert dol.count_cases(path) == want
+        assert dol.count_cases(path, Q4) == want
+
+
+def test_a_case_decided_in_an_earlier_quarter_is_not_counted_again(tmp_path):
+    path = tmp_path / "FY2026_Q4.xlsx"
+    case = ("Certified", "H-1B", "GOOGLE LLC", "77-0493581")
+    decided = [datetime(2026, 6, 30), datetime(2026, 7, 1), datetime(2026, 9, 30), datetime(2026, 10, 1)]
+    path.write_bytes(dol_fixture.workbook([case] * 4, decided=decided))
+    assert dol.count_cases(path, Q4) == {"770493581": 2}
 
 
 def test_a_workbook_without_the_columns_is_refused(tmp_path):
     path = tmp_path / "FY2026_Q4.xlsx"
     path.write_bytes(dol_fixture.workbook(heads=("CASE_NUMBER", "CASE_STATUS", "VISA_CLASS")))
     with pytest.raises(base.SourceError, match="EMPLOYER_FEIN"):
-        dol.count_cases(path)
+        dol.count_cases(path, Q4)
 
 
 def test_the_employer_list_names_each_number_once_and_writes_a_share_class_with_a_dash():
@@ -92,7 +103,7 @@ def test_an_edited_employer_list_reaches_the_stored_quarters_without_a_download(
 def test_a_new_counting_rule_reads_the_stored_workbooks_again(sources, monkeypatch):  # noqa: F811
     _run()
     monkeypatch.setattr(dol, "RULE", dol.RULE + 1)
-    monkeypatch.setattr(dol, "count_cases", lambda path: {"710794409": 7})
+    monkeypatch.setattr(dol, "count_cases", lambda path, end: {"710794409": 7})
     calls = len(sources.calls("dol.test"))
     _run()
     assert set(_served("WMT").values()) == {7.0} and len(sources.calls("dol.test")) == calls
@@ -121,7 +132,7 @@ def test_an_error_in_the_middle_of_the_rows_is_a_source_error(tmp_path):
     path = tmp_path / "FY2026_Q4.xlsx"
     path.write_bytes(_damaged())
     with pytest.raises(base.SourceError, match="cannot be read"):
-        dol.count_cases(path)
+        dol.count_cases(path, Q4)
 
 
 def test_a_damaged_download_is_not_kept_and_costs_its_own_quarter_only(sources):  # noqa: F811
