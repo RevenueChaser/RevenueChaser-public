@@ -85,18 +85,25 @@ class Wants:
         self._lists: dict[str, list[str]] = {}
         self._lists_at = float("-inf")
         self._boards: dict[str, tuple[float, list[str]]] = {}
-        self.opened: list[str] = []      # the tickers opened on their own at the last read, newest mark first
+        self.opened: list[str] = []      # the tickers opened on their own at the last read, the last opened first
+        self._seen: list[tuple[str, str]] = []
 
     def needs(self) -> list[tuple[str, str]]:
+        """Every live need in the order the set is built in; the tickers opened on their own, the last opened first."""
         found = []
         for k in self.r.scan_iter(f"{self.p}:want:*"):
             k = k.decode() if isinstance(k, bytes) else k
             kind, _, key = k[len(self.p) + len(":want:"):].partition(":")
             if kind in KINDS and key:
-                # A ticker the reader left stops being renewed, so its TTL is the shorter one: newest first.
-                age = -self.r.pttl(k) if kind == "sym" else 0
-                found.append((KINDS.index(kind), age, key, kind))
-        return [(kind, key) for _, _, key, kind in sorted(found)]
+                found.append((kind, key))
+        # The order they were first seen in, not their TTL: two open screens renew theirs in turn. New at the same
+        # read (a restart): the shorter TTL is the older one.
+        held = [need for need in self._seen if need in found]
+        new = [need for need in found if need not in held]
+        new.sort(key=lambda need: self.r.pttl(f"{self.p}:want:{need[0]}:{need[1]}"))
+        self._seen = held + new
+        lists = sorted((n for n in found if n[0] != "sym"), key=lambda n: (KINDS.index(n[0]), n[1]))
+        return [n for n in reversed(self._seen) if n[0] == "sym"] + lists
 
     def __call__(self) -> list[str]:
         now, out = self.clock(), {}

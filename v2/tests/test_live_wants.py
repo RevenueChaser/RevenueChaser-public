@@ -108,6 +108,10 @@ def test_the_opened_ticker_comes_before_the_lists_and_is_the_one_charted(r):
     client.pexpire(f"{p}:want:sym:BRK.B", 4000)                            # the ticker opened before this one
     wants.mark(client, "sym", "TSLA", prefix=p)
     assert w() == ["TSLA", "BRK.B", "NVDA", "AAPL"] and w.opened == ["TSLA", "BRK.B"]
+    client.pexpire(f"{p}:want:sym:TSLA", 3000)                             # the other screen renews its own first
+    wants.mark(client, "sym", "BRK.B", prefix=p)
+    w()
+    assert w.opened == ["TSLA", "BRK.B"]                                   # still the last one opened
     client.delete(f"{p}:want:sym:TSLA", f"{p}:want:sym:BRK.B")
     assert w() == ["NVDA", "AAPL"] and w.opened == []
 

@@ -17,11 +17,11 @@ from revenuechaser.v2.live.ingest import MAX_LINES, Ingest
 from revenuechaser.v2.live.wants import Wants
 
 
-EVENING_FROM, EVENING_LINES = dtime(16, 14), 10
+EVENING_FROM, EVENING_LINES = dtime(16, 14), 5
 
 
 def lines() -> int:
-    """90, and 10 on a trading day's evening in New York: the nightly option jobs take up to 90 of IBKR's 100 lines
+    """90, and 5 on a trading day's evening in New York: the nightly option jobs take up to 90 of IBKR's 100 lines
     from 16:15 (``rcdata/build/options/ibkr_far_contracts.py``, ``ibkr_spx_chain.py``), and a refused batch stops the
     SPX run, whose evening cannot be read again."""
     now = calendar.now_ny()
