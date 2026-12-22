@@ -5,9 +5,9 @@ never a guess, so a row with no reason is a mismatch nobody has explained yet. T
 (``wrds_fund.agreement``: period ends within ``PERIOD_DAYS``, money ``MONEY_TOLERANCE``, EPS ``EPS_TOLERANCE``,
 ``funda`` against the first-reported value, IFRS filers left out of all and financials out of revenue).
 
-Measured 22 Dec 2026 on the live store's backup: 213,788 differences, 149,616 with a reason. Most are not errors: a
-feed's EPS is the company's adjusted one (68,039, a second feed gives the same number) and Compustat's debt holds the
-lease liabilities (44,259, to the twentieth of a percent). Over half of the unexplained rows are debt.
+Measured 22 Dec 2026 on the live store's backup: about 208,000 differences, 142,000 with a reason. Most are not errors:
+a feed's EPS is the company's adjusted one (67,000, a second feed gives the same number) and Compustat's debt holds the
+lease liabilities (44,000, to the thousandth). Over half of the unexplained rows are debt.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ REASONS = {
     "leases": "debt: the value is a debt line of the filing with its lease liabilities, or another of its debt lines",
     "split": "EPS: one ratio repeats over the company's periods (and against Compustat the net income agrees)",
     "per_share": "EPS: the net income agrees, so the gap is the share count or what is taken off before it",
-    "net_income": "EPS: it is off by the ratio the period's net income is off by, which has a row of its own",
+    "net_income": "EPS: the net income's ratio closes three quarters of the gap or all but a cent; it has its own row",
     "adjusted_eps": "a feed's EPS that a second feed gives as well: the company's adjusted figure, not GAAP",
 }
 SCHEMA = [("cik", "TEXT NOT NULL"), ("source", "TEXT NOT NULL"), ("field", "TEXT NOT NULL"),
@@ -39,7 +39,8 @@ RATIO_TOLERANCE = 0.05
 EXACT = 0.001
 #: A ratio closer to 1 than this is not a split.
 SPLIT_RATIO = 1.4
-#: A currency this near the dollar (EUR, CHF, GBP at times) proves nothing: its rate looks like any small gap.
+#: A currency this near the dollar (EUR, CHF, GBP at times) proves nothing: its rate looks like any small gap. Such a
+#: filer's converted values stay without a reason, and a rate that crosses this line changes the label by period.
 NEAR_PARITY = 1.25
 FEED_SPLIT_PERIODS = 3
 DEBT_LINES = ("total_debt", "debt_and_lease_total", "lt_debt_total", "debt_combined_total")
@@ -142,7 +143,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
             WHEN {split} AND n.cik IS NULL AND {whole} AND {repeats} >= {FEED_SPLIT_PERIODS} THEN 'split'
             WHEN d.field = 'eps_diluted' AND n.cik IS NOT NULL AND x.cik IS NULL THEN 'per_share'
             WHEN d.field = 'eps_diluted' AND abs(d.value - d.sec_value * x.ratio)
-                                             <= greatest({wrds_fund.EPS_TOLERANCE}, {RATIO_TOLERANCE} * abs(d.value))
+                                             <= greatest({wrds_fund.EPS_TOLERANCE}, abs(d.value - d.sec_value) / 4)
                 THEN 'net_income'
             WHEN d.source NOT IN ('{wrds_fund.FUNDQ.name}', '{wrds_fund.FUNDA.name}') AND EXISTS (
                 SELECT 1 FROM (SELECT cik, period_end, eps_reported, '{av_earnings.NAME}' AS source

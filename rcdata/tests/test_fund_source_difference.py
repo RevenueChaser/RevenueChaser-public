@@ -157,7 +157,10 @@ def test_eps_whose_net_income_differs_too_names_it(con):
     _sec(con, "net_income", 10e6, Q[2])
     _sec(con, "eps_diluted", 0.50, Q[2])
     _compustat(con, Q[2], niq=10.1, epsfxq=2.00)       # one percent of net income does not make EPS four times
-    assert _reasons(con, "eps_diluted") == [(None,), ("net_income",)]
+    _sec(con, "net_income", 100e6, Q[1])
+    _sec(con, "eps_diluted", 0.50, Q[1])
+    _compustat(con, Q[1], niq=99.4, epsfxq=0.48)       # 0.6 percent explains a third of a cent of the two
+    assert _reasons(con, "eps_diluted") == [(None,), (None,), ("net_income",)]
 
 
 def test_a_feeds_eps_is_adjusted_only_when_a_second_feed_gives_it_too(con):
