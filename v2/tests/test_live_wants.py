@@ -134,3 +134,15 @@ def test_a_failed_read_keeps_what_was_read_and_is_not_repeated_at_once(r):
     clock["t"] += wants.RETRY_S
     with pytest.raises(OSError):
         w()
+
+
+@needs_redis
+def test_an_open_flow_names_one_ticker_and_keeps_its_price_live_before_the_list(r):
+    client, p, w, calls, _ = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    wants.mark(client, "flow", "MSFT", prefix=p)
+    client.pexpire(f"{p}:want:flow:MSFT", 4000)                            # opened before this one
+    wants.mark(client, "flow", "TSLA", prefix=p)
+    assert w() == ["TSLA", "MSFT", "NVDA", "AAPL"] and w.flow == "TSLA" and w.opened == []
+    client.delete(f"{p}:want:flow:TSLA", f"{p}:want:flow:MSFT")
+    assert w() == ["NVDA", "AAPL"] and w.flow is None

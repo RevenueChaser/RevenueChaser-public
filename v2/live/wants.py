@@ -1,8 +1,8 @@
 """What the screens want live (Brain, 6 Dec 2026 19:15 Amsterdam; avo's Q1 = A: the open watch list and the board on
 screen, at most 90 lines).
 
-The door marks a need and nothing else: a client's ``GET /api/v1/quotes?list=<id>&board=<key>&sym=<ticker>`` sets
-``<p>:want:list:<id>``, ``<p>:want:board:<key>`` and ``<p>:want:sym:<ticker>`` with a short TTL, and every poll renews
+The door marks a need and nothing else: a client's ``GET /api/v1/quotes?list=<id>&board=<key>&sym=<ticker>&flow=<ticker>`` sets
+``<p>:want:list:<id>``, ``<p>:want:board:<key>`` ``<p>:want:sym:<ticker>`` and ``<p>:want:flow:<ticker>`` with a short TTL, and every poll renews
 it. The ingest is the only one that turns needs into symbols and lines: :class:`Wants` is its ``symbols`` callable. The
 ticker opened on its own (#1684: any ticker goes live when avo opens it) comes first and also gets a chart
 (``Wants.opened``), then the lists, each in its own order, then boards; the ingest cuts the result at 90, so an over-long list keeps its first 90 and names the rest
@@ -20,7 +20,7 @@ import urllib.request
 from typing import Callable
 
 WANT_TTL_S = 10           # a 1 s poll renews it; a closed screen lapses within 10 s, then RELEASE_S frees the lines
-KINDS = ("sym", "list", "board")  # the order the set is built in: the opened ticker, the open list, the board
+KINDS = ("sym", "flow", "list", "board")  # the order the set is built in: the opened tickers first
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")  # anchored: the door also hands it to FastAPI
 LISTS_EVERY_S = 60         # how often the watch lists are read from the dashboard
 RETRY_S = 30               # after a failed read; what was read before stays in use meanwhile
@@ -87,6 +87,7 @@ class Wants:
         self._boards: dict[str, tuple[float, list[str]]] = {}
         self.opened: list[str] = []      # the tickers opened on their own at the last read, the last opened first
         self._seen: list[tuple[str, str]] = []
+        self.flow: str | None = None     # the last one whose option flow was opened: it takes most of the lines
 
     def needs(self) -> list[tuple[str, str]]:
         """Every live need in the order the set is built in; the tickers opened on their own, the last opened first."""
@@ -102,18 +103,19 @@ class Wants:
         new = [need for need in found if need not in held]
         new.sort(key=lambda need: self.r.pttl(f"{self.p}:want:{need[0]}:{need[1]}"))
         self._seen = held + new
-        lists = sorted((n for n in found if n[0] != "sym"), key=lambda n: (KINDS.index(n[0]), n[1]))
-        return [n for n in reversed(self._seen) if n[0] == "sym"] + lists
+        opened = sorted((n for n in reversed(self._seen) if n[0] in ("sym", "flow")), key=lambda n: KINDS.index(n[0]))
+        return opened + sorted((n for n in found if n not in opened), key=lambda n: (KINDS.index(n[0]), n[1]))
 
     def __call__(self) -> list[str]:
         now, out = self.clock(), {}
         needs = self.needs()
         self.opened = [key.upper() for kind, key in needs if kind == "sym"]
+        self.flow = next((key.upper() for kind, key in needs if kind == "flow"), None)
         if any(kind == "list" for kind, _ in needs) and now - self._lists_at >= LISTS_EVERY_S:
             self._lists_at = now - LISTS_EVERY_S + RETRY_S      # holds if the read below fails
             self._lists, self._lists_at = self.lists(), now
         for kind, key in needs:
-            if kind == "sym":
+            if kind in ("sym", "flow"):       # flow needs the ticker's own price too, to choose its strikes
                 tickers = [key.upper()]
             elif kind == "list":
                 tickers = self._lists.get(key, [])

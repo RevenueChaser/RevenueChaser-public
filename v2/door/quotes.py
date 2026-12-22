@@ -135,9 +135,12 @@ def register(app, api: str) -> None:
 
     def wanted(list_id: str | None = Query(None, alias="list", pattern=WANT_KEY.pattern),
                board: str | None = Query(None, pattern=WANT_KEY.pattern),
-               sym: str | None = Query(None, pattern=WANT_KEY.pattern)) -> list[tuple[str, str]]:
-        """What this screen needs live (Brain 19:15): the open list, the board, the ticker opened on its own."""
-        named = (("list", list_id), ("board", board), ("sym", sym and sym.upper()))
+               sym: str | None = Query(None, pattern=WANT_KEY.pattern),
+               flow: str | None = Query(None, pattern=WANT_KEY.pattern)) -> list[tuple[str, str]]:
+        """What this screen needs live (Brain 19:15): the open list, the board, the ticker opened on its own and
+        the one whose option flow is open."""
+        named = (("list", list_id), ("board", board), ("sym", sym and sym.upper()),
+                 ("flow", flow and flow.upper()))
         return [(kind, key) for kind, key in named if key is not None]
 
     @app.get(f"{api}/quotes")
@@ -167,15 +170,24 @@ def register(app, api: str) -> None:
                                      media_type="text/event-stream", headers={**headers, "X-Accel-Buffering": "no"})
         return lane(read, needs)
 
-    @app.get(f"{api}/bars/{{sym}}")
-    def get_bars(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:
-        """200 with the 1-minute bars, 204 when they did not change after ``since`` (a frame's ``ts``), 404 when the
-        ingest has none: the ticker was not opened, or its first answer is still on its way."""
+    def stored(kind: str, sym: str, since: float) -> Response:
+        """200 with what the ingest wrote, 204 when it did not change after ``since`` (its ``ts``), 404 when there is
+        none: the ticker was not opened, or its first answer is still on its way."""
         def read(r):
-            raw = r.get(f"{PREFIX}:bars:{sym.upper()}")
+            raw = r.get(f"{PREFIX}:{kind}:{sym.upper()}")
             if raw is None:
-                return refuse(404, f"no bars for {sym.upper()}")
+                return refuse(404, f"no {kind} for {sym.upper()}")
             if json.loads(raw)["ts"] <= since:
                 return Response(status_code=204, headers=headers)
             return Response(raw, media_type="application/json", headers=headers)
         return lane(read)
+
+    @app.get(f"{api}/bars/{{sym}}")
+    def get_bars(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:
+        """The 1-minute bars of a ticker opened with ``sym=``."""
+        return stored("bars", sym, since)
+
+    @app.get(f"{api}/flow/{{sym}}")
+    def get_flow(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:
+        """The option flow of the ticker opened with ``flow=`` (``v2/live/flow.py``)."""
+        return stored("flow", sym, since)

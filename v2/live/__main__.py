@@ -12,6 +12,7 @@ from datetime import time as dtime
 import redis
 
 from revenuechaser.core import calendar, ibkr_login
+from revenuechaser.v2.live.flow import OptionFlow
 from revenuechaser.v2.live.ibkr import POLL_WINDOW_S, IbkrSource
 from revenuechaser.v2.live.ingest import MAX_LINES, Ingest
 from revenuechaser.v2.live.wants import Wants
@@ -28,11 +29,17 @@ def lines() -> int:
     return EVENING_LINES if calendar.is_trading_day(now.date()) and now.time() >= EVENING_FROM else MAX_LINES
 
 
+def options_open() -> bool:
+    now = calendar.now_ny()
+    return calendar.is_trading_day(now.date()) and dtime(9, 30) <= now.time() < EVENING_FROM
+
+
 def main() -> None:
     r = redis.Redis.from_url(os.environ["RC_REDIS_URL"], decode_responses=True, socket_timeout=5.0,
                              socket_connect_timeout=5.0)
     wants = Wants(r)
-    ingest = Ingest(IbkrSource(*ibkr_login.target()), r, wants, charts=lambda: wants.opened, cap=lines)
+    ingest = Ingest(IbkrSource(*ibkr_login.target()), r, wants, charts=lambda: wants.opened, cap=lines,
+                    flow=OptionFlow(lambda: wants.flow, options_open, calendar.today_ny))
     said = None
     while True:
         started = time.monotonic()
