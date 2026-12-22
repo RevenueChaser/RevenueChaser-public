@@ -2681,7 +2681,8 @@ def insider_reported(tickers: Iterable[str], as_of=None) -> dict[str, dict]:
 
 
 def _split_factors(security_ids_set: set[str]) -> dict[str, list[dict]]:
-    """``{security_id: [adj_factor periods]}``, newest period last. ``split_factor`` is splits and stock
+    """``{security_id: [adj_factor periods]}`` by ``valid_from``, the oldest period (it has no start) last, so sort
+    by ``valid_to`` where the order matters. ``split_factor`` is splits and stock
     dividends only - ``tr_factor`` is the one that also carries cash dividends, and a dividend does not change a
     share count (``rcdata/build/prices/serving.py:15-18``)."""
     if not security_ids_set:
