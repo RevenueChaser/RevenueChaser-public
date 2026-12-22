@@ -11,7 +11,7 @@ from __future__ import annotations
 from revenuechaser.core import rawstore
 
 from . import settings as swing_settings
-from .ranking import execution_levels, ma_alignment, percentile_ranks, quality_403030
+from .ranking import execution_levels, ma_alignment, quality_403030, return_ranks
 from .screeners import evaluate_direction, evaluate_minervini, evaluate_qullamaggie, evaluate_weinstein
 
 
@@ -27,9 +27,9 @@ def _known(gate: dict) -> int:
     return sum(1 for r in gate.get("rules", []) if r.get("passed") is True)
 
 
-def _evaluated(results: list[dict], eff=None) -> tuple[list[dict], list[dict]]:
+def _evaluated(results: list[dict], eff=None, rank_pool: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
     e = eff or swing_settings.effective()
-    rs_pct = percentile_ranks([(r["ticker"], r["ind"].get("rs_vs_spy_12m")) for r in results])
+    rs_pct = return_ranks(results, "rs_vs_spy_12m", rank_pool)
 
     scores: list[dict] = []
     gates: list[dict] = []
@@ -76,10 +76,11 @@ def gate_rows(results: list[dict], eff=None) -> list[dict]:
     return _evaluated(results, eff=eff)[1]
 
 
-def persist(results: list[dict], sink: dict | None = None, eff=None) -> dict:
+def persist(results: list[dict], sink: dict | None = None, eff=None, rank_pool: list[dict] | None = None) -> dict:
     """Incremental write of both tables (``rawstore.sync_rows``: upsert, retire only dropped keys). ``sink`` (a dict) receives the rows just written under ``scores`` and
-    ``gates``, so the result history (``history.record``) records exactly what the latest tables got (#278)."""
-    srows, grows = _evaluated(results, eff=eff)
+    ``gates``, so the result history (``history.record``) records exactly what the latest tables got (#278).
+    ``rank_pool`` is the board's (``ranking.return_ranks``), so the stored rating is the card's."""
+    srows, grows = _evaluated(results, eff=eff, rank_pool=rank_pool)
     rawstore.sync_rows("swing_scores", srows)
     rawstore.sync_rows("swing_gates", grows)
     if sink is not None:

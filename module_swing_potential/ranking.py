@@ -25,6 +25,12 @@ def percentile_ranks(pairs: list[tuple]) -> dict:
     return out
 
 
+def return_ranks(results: list[dict], key: str, rank_pool: list[dict] | None = None) -> dict:
+    """``percentile_ranks`` of the returns value ``key`` over the scored names and the ``rank_pool`` (#2401: the names
+    the price and volume floors cut), so moving a floor moves who gets a card and never a rating."""
+    return percentile_ranks([(r["ticker"], r["ind"].get(key)) for r in [*results, *(rank_pool or [])]])
+
+
 def _count_less(sorted_vals: list[float], v: float) -> int:
     import bisect
     return bisect.bisect_left(sorted_vals, v)
