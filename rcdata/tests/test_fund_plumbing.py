@@ -20,7 +20,7 @@ def test_the_fundamentals_kind_is_served_at_version_8():
     4 since ``report_tables`` (#1048); 5 since ``earnings_report_history`` (#1181);
     6 since ``audit_flag`` (#1181 step C); 7 since ``earnings_transcript`` and the fiscal columns of
     ``earnings_report_history`` (#1214); 8 since ``recommendation_trend`` (#1856);
-    10 since ``segment_revenue.revenue_split`` (#2208)."""
+    9 since the ``ytd`` period type; 10 since ``segment_revenue.revenue_split`` (#2208)."""
     assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 10 and "fundamentals" in serving.KINDS
 
 

@@ -79,9 +79,10 @@ def build(monkeypatch, http_mock):
     monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
     fx.spine()
 
-    def _run(report: str) -> dict:
+    def _run(report: str, facts_first: bool = True) -> dict:
         fx.sec_routes(http_mock, {"789019": fx.msft_facts()})
-        fx.run(companyfacts.NAME, mode="backfill", to="2026-10-26")
+        if facts_first:
+            fx.run(companyfacts.NAME, mode="backfill", to="2026-10-26")
         fx.filing_routes(http_mock, {"789019": fx.submissions(789019, fx.MSFT_FILINGS)},
                          {"msft-10k.htm": report, "msft-def14a.htm": fx.proxy()})
         check = fx.run(filings.NAME, mode="backfill", to="2026-10-28")
@@ -107,3 +108,20 @@ def test_a_report_in_its_own_currency_is_compared_in_that_currency(build, monkey
 def test_a_currency_with_no_rate_is_not_labelled(build, monkeypatch):
     monkeypatch.setattr(tables.fx_rates, "held_rates", dict)
     assert set(build(_report("CNY", Pumps="1,000,000", Valves="405,000")).values()) == {None}
+
+
+def test_the_labels_follow_a_revenue_that_arrives_after_the_report(build):
+    report = _report("USD", Equipment="200,000", Pumps="150,000", Valves="50,000", Repair="81,000")
+    assert set(build(report, facts_first=False).values()) == {None}
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-29")
+    assert dict(fx.q("SELECT segment, revenue_split FROM segment_revenue")) == {
+        "Equipment": "overlap", "Pumps": "part", "Valves": "part", "Repair": "part", "US": None}
+
+
+def test_two_members_that_read_the_same_are_labelled_apart(build):
+    """``us-gaap:EquipmentMember`` (the parent) and the filer's own ``msft:EquipmentMember`` are both "Equipment"."""
+    report = _report("USD", Total="200,000", Equipment="150,000", Valves="50,000", Repair="81,000")
+    build(report.replace("msft:TotalMember", "us-gaap:EquipmentMember"))
+    assert dict(fx.q("SELECT member, revenue_split FROM segment_revenue WHERE axis = 'product'")) == {
+        "us-gaap:EquipmentMember": "overlap", "msft:EquipmentMember": "part", "msft:ValvesMember": "part",
+        "msft:RepairMember": "part"}

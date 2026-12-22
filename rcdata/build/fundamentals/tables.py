@@ -691,9 +691,10 @@ def _segments(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 def _split_products(con: duckdb.DuckDBPyConnection, ciks=None) -> None:
     """``segment_revenue.revenue_split`` of the annual reports' product rows (#2208), the dirty companies' on a live
     copy. The served revenue is in USD (``facts._in_usd``) and a row in its filing's currency, so the revenue is turned
-    back with the rate of the row's own period; a currency with no rate stays unlabelled."""
+    back with the rate of the row's own period; a currency with no rate stays unlabelled. A filing tagged in two
+    currencies is two lists, each against the whole revenue (none on 22 Dec 2026)."""
     rows = con.execute(f"""
-        SELECT s.cik, s.period_end, s.accession, s.member, s.segment, s.value, s.report_tables, s.unit, s.period_start,
+        SELECT s.cik, s.period_end, s.accession, s.member, s.value, s.report_tables, s.unit, s.period_start,
                r.value AS revenue, r.unit AS revenue_unit
         FROM segment_revenue s JOIN fundamental_fact r
           ON r.cik = s.cik AND r.field = 'revenue' AND r.period_type = '{facts.ANNUAL}' AND NOT r.preliminary
@@ -702,15 +703,16 @@ def _split_products(con: duckdb.DuckDBPyConnection, ciks=None) -> None:
         QUALIFY row_number() OVER (PARTITION BY s.cik, s.period_end, s.accession, s.member
                                    ORDER BY abs(date_diff('day', r.period_end, s.period_end)), r.period_end) = 1
         ORDER BY s.cik, s.period_end, s.accession, s.unit, s.member""").fetchall()
-    fx = fx_rates.held_rates() if any(r[7] != r[10] for r in rows) else {}
+    fx = fx_rates.held_rates() if any(r[6] != r[9] for r in rows) else {}
     found = []
-    for (cik, end, accession, unit), group in itertools.groupby(rows, key=lambda r: (*r[:3], r[7])):
+    for (cik, end, accession, unit), group in itertools.groupby(rows, key=lambda r: (*r[:3], r[6])):
         group = list(group)
-        start, revenue, revenue_unit = group[0][8:]
+        start, revenue, revenue_unit = group[0][7:]
         rate = 1.0 if unit == revenue_unit else None
         if rate is None and revenue_unit == fx_rates.USD and unit in fx:
             rate = facts._rate(fx, unit, start and str(start), str(end))
-        labels = segment_split.split([{"axis": "product", "segment": r[4], "value": r[5], "report_tables": r[6]}
+        # by member, not by label: two members of one filing can read the same (``us-gaap:`` and the filer's own)
+        labels = segment_split.split([{"axis": "product", "segment": r[3], "value": r[4], "report_tables": r[5]}
                                       for r in group], revenue / rate if rate else None)
         found += [(cik, end, accession, r[3], label) for r, label in zip(group, labels) if label]
     if found:
