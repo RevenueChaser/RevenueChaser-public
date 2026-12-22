@@ -206,3 +206,10 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
                      "company_news", "etf_class")
+# The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
+# stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
+# From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every
+# ``market`` table at 18 Dec (#2569). avo, 21 Dec 2026 18:26 Amsterdam, #2600 option C ("ikisi birden"): they may
+# empty, and home-server's alert "RC news window running dry" (``rc_news_window_newest_timestamp_seconds``) fires
+# before they do.
+EMPTIES_BY_CHOICE = ("market_news", "company_news")

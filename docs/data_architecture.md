@@ -1099,7 +1099,9 @@ one-session window and swapped 20 sessions away). A table whose row count the so
 accumulates is named in `serving.SHRINKS_BY_CHOICE` (`my_universe`; `economic_event` since 14 Nov 2026, because UW's
 calendar is a forward window and a snapshot day's partition is replaced whole by that day's newest fetch;
 `fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9): it may
-shrink by any amount and still may not empty. A build also refuses
+shrink by any amount and still may not empty, except the tables of `serving.EMPTIES_BY_CHOICE` (`market_news`,
+`company_news`: a 7-day window of one feed, which a feed stopped for 7 days empties; #2600, avo 21 Dec 2026), whose
+alert on the newest story's age fires first. A build also refuses
 a missing Parquet root (the raw disk not mounted). `prices` adds a guard of its own before the swap (`rcdata/build/prices/serving.py` `_refuse_shrink`): `price_bar_daily` is compared with the live file **per security id** as well as over the file, so a name it goes on serving with fewer bars refuses the build even when the table grows (#1096, avo 19 Nov 2026). The per-id check has a tolerance of `5` bars (`PER_ID_SHRINK_BARS`), which is what a source restating the last days of one name costs; a shortfall within it is named in the build note instead of refused, and the file total may not shrink at all whatever the per-id counts are. A name no source returns a bar for at all keeps its stored bars, carried over from the live file (#1088). Then the live file is copied to `<kind>.prev.duckdb` under
 `serving_prev/` of the raw root (the HDD; `RC_SERVING_PREV_DIR` moves it) and
 `os.replace` moves the new file over the live name, so the live name is never missing. A build does not start when the live files' disk has less free space than

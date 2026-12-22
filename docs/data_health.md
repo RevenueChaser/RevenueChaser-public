@@ -1055,7 +1055,8 @@ code:
 | `rc_news_lane_fresh_timestamp_seconds` | `lane` | when the newest headline of a News lane (`market`, `stocks`, `x`) was fetched; absent for a lane with no row |
 | `rc_news_lane_ok_timestamp_seconds` | `lane` | when a News lane last came back with nothing refused; the `market` lane's is the listener's own last write |
 | `rc_news_lane_late_after_seconds` | `lane` | how long that lane may go without one, from its own cadence (`market`: the listener's own staleness); the Grafana rule reads it instead of a limit of its own |
-| `rc_threshold` | `name` | the page's alarm thresholds, from `control.py`, so an alert rule does not retype them; the spine health alerts read `spine_coverage_min` (the screen's coverage target), `spine_tier_a_unknown_max` and `spine_issues_rise_share` |
+| `rc_news_window_newest_timestamp_seconds` | `table` | the newest story of a served news window (`market_news`, `company_news`) in the live market file, 0 when it is empty; read once per market file. These windows may empty without refusing the `market` swap (#2600), so the Grafana rule "RC news window running dry" fires first |
+| `rc_threshold` | `name` | the page's alarm thresholds, from `control.py`, so an alert rule does not retype them; the spine health alerts read `spine_coverage_min` (the screen's coverage target), `spine_tier_a_unknown_max` and `spine_issues_rise_share`, the news window alert `news_window_alert_days` |
 | `rc_metrics_read_errors_total` | `part` | readers that failed since the dashboard started |
 | `rc_metrics_build_seconds` | | what the scrape cost |
 
