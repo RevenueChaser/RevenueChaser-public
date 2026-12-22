@@ -239,6 +239,24 @@ def test_a_split_between_the_settlement_and_the_float_s_day_puts_both_on_one_bas
         "BLNK": pytest.approx(10.0), "AAPL": pytest.approx(10.0), "WATR": pytest.approx(10.0)}
 
 
+def test_a_float_not_restated_for_the_split_stays_on_finras_basis(store):
+    """FULC, 22 Dec 2026: TradingView still served 73.8 million shares after the split day, so dividing FINRA's count
+    by the split read 0.41 % for 12.2 %. BLNK's float did change, so it is on the new basis."""
+    split = date(2026, 10, 26)
+    factor = [{"security_id": "x", "valid_from": None, "valid_to": split, "split_factor": 30.0}]
+    store["finra"] = [_finra("FULC", SETTLED, 9_000_000, 4.5), _finra("BLNK", SETTLED, 9_000_000, 4.5)]
+    store["ids"] = {"FULC": "sec:1", "BLNK": "sec:2"}
+    store["splits"] = {"sec:1": factor, "sec:2": factor}
+    store["floats"] = [{"security_id": i, "measure": "float", "as_of": day, "value": v, "source": "tradingview/float"}
+                       for i, day, v in (("sec:1", date(2026, 10, 23), 74e6), ("sec:1", date(2026, 10, 27), 75e6),
+                                         ("sec:1", date(2026, 11, 6), 75e6), ("sec:2", date(2026, 10, 23), 75e6),
+                                         ("sec:2", date(2026, 11, 6), 2.5e6))]
+
+    rows, _ = store_reads.short_interest(["FULC", "BLNK"], today=TODAY)
+
+    assert {t: r["si_pct"] for t, r in rows.items()} == {"FULC": pytest.approx(12.0), "BLNK": pytest.approx(12.0)}
+
+
 def test_the_reason_names_shares_outstanding_when_that_was_the_base():
     from revenuechaser.module_earnings_radar.rules import rule5_positioning
 

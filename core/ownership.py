@@ -514,7 +514,11 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
     """``{ticker: shares short as a percent of a share count}`` for ``{ticker: (short, settlement, count, as_of)}``,
     both counts put on one split basis first: FINRA's count is of its settlement day, so a reverse split between the
     two days showed BLNK (1-for-30, 11 Dec 2026) at 333 % of its float. A ticker whose factors the prices store
-    cannot give keeps the plain ratio; an unreadable store is a warning, never a failed board."""
+    cannot give keeps the plain ratio; an unreadable store is a warning, never a failed board.
+
+    Only a count newer than the settlement is converted. An older one is a cover ``shares_outstanding`` found close to
+    today's cap ÷ price, or could not check: a name that split and then sold new stock has such a count, and carrying
+    it over the splits made RUBI 1,621,952 % (22 Dec 2026)."""
     from revenuechaser.rcdata import read
     ids, periods = {}, {}
     try:
@@ -524,8 +528,8 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
         logger.warning("short interest split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
     out = {}
     for t, (short, settled, count, as_of) in rows.items():
-        known = periods.get(ids.get(t), [])
-        a, b = (read._adjust(1.0, day, known) if day else None for day in (settled, as_of))
+        known = periods.get(ids.get(t), []) if as_of and as_of > settled else []
+        a, b = read._adjust(1.0, settled, known), read._adjust(1.0, as_of, known) if known else 1.0
         out[t] = 100.0 * float(short) / float(count) * (a / b if a and b else 1.0)
     return out
 
