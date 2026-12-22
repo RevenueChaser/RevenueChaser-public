@@ -105,6 +105,7 @@ class OptionFlow:
                  contracts: Callable[[str], list[tws.OptionContract]] = listed):
         self.want, self.is_open, self.today, self.contracts = want, is_open, today, contracts
         self.shown: str | None = None      # whose key is in Redis
+        self.swept = False
         self._start(None, None)
 
     def _start(self, sym: str | None, day: date | None) -> None:
@@ -173,6 +174,10 @@ class OptionFlow:
     def write(self, r, prefix: str, now: float, *, live: bool) -> None:
         """``<p>:flow:<SYM>``, at most once a second while open and once more at the close; gone with the panel.
         Nothing while the feed is down (``live``): its ``ts`` then says how old the figures are."""
+        if not self.swept:                 # an earlier process's figures would stay "open" for days
+            self.swept = True
+            for key in list(r.scan_iter(f"{prefix}:flow:*")):
+                r.delete(key)
         if self.shown not in (None, self.sym):
             r.delete(f"{prefix}:flow:{self.shown}")
         self.shown = self.sym

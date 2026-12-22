@@ -208,6 +208,13 @@ def test_a_broken_option_farm_stops_the_flows_clock_and_not_the_prices(lane, bac
 
 
 @needs_redis
+def test_figures_an_earlier_process_left_are_removed(lane):
+    lane.r.set(f"{lane.p}:flow:AMD", json.dumps({"ts": T0 - 9_000, "open": True, "contracts": []}))
+    lane.open()
+    assert lane.doc("AMD") is None and lane.doc()["open"]
+
+
+@needs_redis
 def test_new_strikes_are_chosen_only_after_two_strikes_and_a_minute(lane):
     lane.open()
     held = set(lane.src.options)
