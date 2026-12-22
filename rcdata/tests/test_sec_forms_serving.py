@@ -207,6 +207,39 @@ def test_a_new_filing_reaches_the_served_table(sec):
     assert q("SELECT count(*) FROM filing_note WHERE accession = ?", NEW_K) == [(1,)]
 
 
+def test_a_newer_annual_report_not_yet_fetched_keeps_last_years_rows(sec):
+    """#2431 SC050-P6i-I2: the list names a new 10-K whose document is not on disk (the archive answered 404). The
+    company was then cut from its proxy and release alone, which dropped last year's ``whole`` and ``business``."""
+    _stored(sec)
+    _cut()
+    _refiled(sec, [(NEW_K, "10-K", "2026-07-30", "2026-06-30", "msft-10k-26.htm", ""), *fx.MSFT_FILINGS], {})
+    assert not filings._doc_path(MSFT, NEW_K).exists()
+    assert fx.K25 in {f["accession"] for f, _, _ in forms.targets(MSFT)}
+    forms.DATASET.to_parquet_all(base.RunContext(run_id="t", dataset=forms.NAME),
+                                 [p for _, p, _ in forms.targets(MSFT)])
+    docs, _ = forms.held()
+    assert fx.K25 in {accession for accession, _ in docs[MSFT]}, "a cut keeps last year's report"
+    assert "0 of" in (_cut().get("note") or ""), "and the company is not cut again on every run"
+
+    base.write_raw(filings._doc_path(MSFT, NEW_K), annual(6_000).encode())
+    assert _cut()["result"] != "failed"
+    assert q("SELECT DISTINCT accession FROM filing_section WHERE cik = ? AND form = '10-K'", MSFT) == [(NEW_K,)]
+
+
+def test_a_40f_with_only_its_exhibit_stored_is_not_replaced(sec):
+    """The newest 40-F has something on disk (its Annual Information Form), so last year's does not stand in."""
+    cik, new, old = "1094517", "0001193125-26-150000", "0001193125-25-150000"
+    raw = filings._subs_dir(cik) / f"{AS_OF}.json.gz"
+    base.write_raw_json(raw, fx.submissions(1094517, [
+        (new, "40-F", "2026-06-25", "2026-03-31", "tm-40f.htm", ""),
+        (old, "40-F", "2025-06-25", "2025-03-31", "tm-40f-25.htm", "")]))
+    base.write_raw(filings._doc_path(cik, old), fx.ten_k().encode())
+    base.write_raw_json(filings._exhibit_path(cik, new, "index.json"),
+                        {"directory": {"item": [{"name": "ex99-1aif.htm", "size": "500000"}]}})
+    base.write_raw(filings._exhibit_path(cik, new, "ex99-1aif.htm"), fx.ten_k().encode())
+    assert [(f["accession"], kind) for f, _, kind in forms.targets(cik)] == [(new, forms.AIF_DOC)]
+
+
 def _age_the_stored_rows(version: str = "ours-0") -> None:
     """Rewrite the stored sections partition as if an older rule had cut it.
 
