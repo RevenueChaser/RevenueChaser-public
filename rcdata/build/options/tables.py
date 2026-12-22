@@ -409,10 +409,9 @@ def _load(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions:
     files = ", ".join(base.sql_path(p) for p in parts)
     names_sql = ", ".join(f'"{c}"' for c in t.columns)
     keys = ", ".join(f'"{k}"' for k in t.key)
-    rules = ["session_date IN (SELECT unnest(?::DATE[]))"] if sessions is not None else []
-    if t.keep is not None:
-        rules.append(t.keep)
-    where = f"WHERE {' AND '.join(rules)} " if rules else ""
+    where = "WHERE session_date IN (SELECT unnest(?::DATE[])) " if sessions is not None else ""
+    # After the pick of the newest row, so an older answer never stands in for one ``keep`` leaves out.
+    keep = f" AND {t.keep}" if t.keep is not None else ""
     # A column no partition holds yet (added after the Parquet was written) is read as NULL.
     src = base.with_all(con, t.schema, f"read_parquet([{files}], union_by_name = true)")
     if t.owner is not None:
@@ -422,7 +421,7 @@ def _load(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions:
         src = (f"(SELECT * EXCLUDE (_rank, _best) FROM (SELECT *, {rank} AS _rank, "
                f"min({rank}) OVER (PARTITION BY session_date) AS _best FROM {src}) WHERE _rank = _best)")
     con.execute(f'INSERT INTO "{t.name}" SELECT {names_sql} FROM {src} '
-                f"{where}QUALIFY row_number() OVER (PARTITION BY {keys} ORDER BY fetched_at DESC) = 1",
+                f"{where}QUALIFY row_number() OVER (PARTITION BY {keys} ORDER BY fetched_at DESC) = 1{keep}",
                 (sessions,) if sessions is not None else None)
 
 
