@@ -239,8 +239,8 @@ def _short_status() -> str:
     return _status(SHORT_DATASET)
 
 
-def _floats(names: list[str]) -> dict[str, tuple[float, str]]:
-    """``{ticker: (shares, "float" | "outstanding")}``: TradingView's newest float of each name, Yahoo's when
+def _floats(names: list[str]) -> dict[str, tuple[float, str, date]]:
+    """``{ticker: (shares, "float" | "outstanding", as of)}``: TradingView's newest float of each name, Yahoo's when
     TradingView has none (#1413: Yahoo gave WATR 5,776 shares beside TradingView's 17.9 million), else its newest
     shares outstanding (the SEC cover).
 
@@ -257,7 +257,7 @@ def _floats(names: list[str]) -> dict[str, tuple[float, str]]:
     for t, sid in ids.items():
         for measure in ("float", "outstanding"):
             if (sid, measure) in newest:
-                out[t] = (newest[sid, measure][1], measure)
+                out[t] = (newest[sid, measure][1], measure, newest[sid, measure][0][1])
                 break
     return out
 
@@ -310,12 +310,13 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
         return {}, _missing("the short interest", None, f"read failed: {type(exc).__name__}", source=SHORT_SOURCE,
                             status=_short_status())
     floats, fees = _extra(_floats, names, "float"), _extra(_fees, names, "borrow fee")
+    pct = ownership.short_pct({t: (r["current_short"], r["settlement_date"], floats[t][0], floats[t][2])
+                               for t, r in best.items() if r.get("current_short") is not None and t in floats})
     out: dict[str, dict] = {}
     for ticker, r in best.items():
-        short, dtc = r.get("current_short"), r.get("days_to_cover")
-        base, basis = floats.get(ticker) or (None, None)
-        si = 100.0 * short / base if short is not None and base else None
-        out[ticker] = {"si_pct": si, "si_basis": basis if si is not None else None,
+        si, dtc = pct.get(ticker), r.get("days_to_cover")
+        basis = floats[ticker][1] if si is not None else None
+        out[ticker] = {"si_pct": si, "si_basis": basis,
                        "days_to_cover": None if dtc is None else float(dtc), "borrow_fee": fees.get(ticker),
                        "settlement_date": r["settlement_date"].isoformat()}
     if not out:

@@ -46,6 +46,23 @@ def test_load_inputs_puts_short_over_the_shares_outstanding(monkeypatch):
     assert "short_pct" not in got["BBB"]                             # no shares: no Short%, never 0
 
 
+def test_a_reverse_split_after_the_settlement_does_not_inflate_short_pct(monkeypatch):
+    """FINRA's pre-split 300 shares over a post-split count of 100: 10 %, not 300 % (1-for-30 on 11 Nov 2026)."""
+    from revenuechaser.module_sec_13f import store
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: "sec:1" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {"sec:1": [
+        {"valid_from": None, "valid_to": date(2026, 11, 11), "split_factor": 30.0}]})
+    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, today=None: {
+        "AAA": {"shares": 100.0, "as_of": date(2026, 11, 13), "source": "cover", "note": None}})
+    monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
+        "AAA": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)}})
+    monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, quarters: {})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted: {})
+    monkeypatch.setattr(store, "read_breaks", lambda tickers: {})
+    assert enrich.load_inputs({"AAA": {"2026-06-30": {}}})["AAA"]["short_pct"] == pytest.approx(10.0)
+
+
 @pytest.mark.parametrize("enr, text, note", [
     ({"short_pct": 5.0, "short_pct_as_of": "2026-10-31", "shares_outstanding": 1000.0, "shares_source": "cover"},
      "5.0%", "settlement 2026-10-31"),

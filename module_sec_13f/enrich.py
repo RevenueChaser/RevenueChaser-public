@@ -22,8 +22,8 @@ Per 13F ticker (``load_inputs``), in the shape ``report.board_entries`` reads:
   marks the ticker and lists them, newest first.
 
 - ``short_pct``, ``short_pct_as_of``: FINRA's newest settlement short interest (``core.ownership.finra_short``, the
-  Earnings board's reader too; #576, decision A) over ``shares_outstanding``, in %, and its settlement day. A
-  settlement older than the ``ownership.short_interest`` need allows is not read.
+  Earnings board's reader too; #576, decision A) over ``shares_outstanding``, in %, both on one split
+  basis (``core.ownership.short_pct``), and its settlement day. A settlement older than the ``ownership.short_interest`` need allows is not read.
 
 - ``etf_13f``: an ETF's newest settled holders and $ held with their quarter change (``core.ownership.etf_13f``,
   #1436); an ETF gets no ``shares_outstanding``, so no % Out, Short% or flow %, because its units change every day.
@@ -145,11 +145,11 @@ def load_inputs(totals: dict) -> dict[str, dict]:
     for ticker, so in ownership.shares_outstanding([t for t in tickers if t not in etfs]).items():
         out[ticker] = {"shares_outstanding": so["shares"], "shares_source": so["source"],
                        "shares_as_of": so["as_of"], "shares_note": so["note"]}
-    for ticker, row in _short_interest(tickers).items():
-        so = out.get(ticker, {}).get("shares_outstanding")
-        if row.get("current_short") is not None and so:
-            out[ticker].update(short_pct=100.0 * float(row["current_short"]) / so,
-                               short_pct_as_of=row["settlement_date"].isoformat())
+    shorts = {t: r for t, r in _short_interest(tickers).items()
+              if r.get("current_short") is not None and out.get(t, {}).get("shares_outstanding")}
+    for ticker, pct in ownership.short_pct({t: (r["current_short"], r["settlement_date"], out[t]["shares_outstanding"],
+                                                out[t]["shares_as_of"]) for t, r in shorts.items()}).items():
+        out[ticker].update(short_pct=pct, short_pct_as_of=shorts[ticker]["settlement_date"].isoformat())
     closes = quarter_end_closes(tickers, quarters)
     for ticker, px in closes.items():
         out.setdefault(ticker, {})["price"] = px

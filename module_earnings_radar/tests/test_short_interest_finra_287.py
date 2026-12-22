@@ -27,14 +27,14 @@ def _finra(ticker, day, short, dtc, symbol=None):
 
 @pytest.fixture
 def store(monkeypatch):
-    """Fakes for the four ``rcdata.read`` calls; each fake honours the bounds it is asked for.
+    """Fakes for the five ``rcdata.read`` calls; each fake honours the bounds it is asked for.
 
     The clock is pinned to ``TODAY`` through the one clock seam (``core.calendar._now``), because the age limit is
     counted from New York's today: ``SETTLED`` is 25 days before ``TODAY``, but 36 before 20 Nov 2026, so the one
     test that does not pass ``today=`` (the board's warm step) started failing on ``main`` that day by the calendar
     alone.
     """
-    s = {"finra": [], "ids": {}, "floats": [], "fees": [], "asked": {}}
+    s = {"finra": [], "ids": {}, "floats": [], "fees": [], "splits": {}, "asked": {}}
 
     def finra(tickers, start=None, end=None):
         s["asked"]["finra"] = (sorted(tickers), start, end)
@@ -45,6 +45,7 @@ def store(monkeypatch):
     monkeypatch.setattr(read, "security_ids", lambda tickers: {t: s["ids"][t] for t in tickers if t in s["ids"]})
     monkeypatch.setattr(read, "shares", lambda ids, measure=None, start=None, end=None:
                         [r for r in s["floats"] if r["security_id"] in set(ids) and measure in (None, r["measure"])])
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {i: s["splits"][i] for i in ids if i in s["splits"]})
     monkeypatch.setattr(read, "shortable", lambda tickers=None, session=None:
                         [r for r in s["fees"] if r["ticker"] in set(tickers)])
     monkeypatch.setattr(read, "dataset_status", lambda dataset: "ok")
@@ -215,6 +216,27 @@ def test_tradingviews_float_wins_over_yahoos_of_the_same_day_or_newer(store, yah
 
     assert rows["WATR"]["si_pct"] == pytest.approx(10.0, abs=0.01)
     assert (rows["AAPL"]["si_pct"], rows["AAPL"]["si_basis"]) == (pytest.approx(30.0), "float")
+
+
+def test_a_split_between_the_settlement_and_the_float_s_day_puts_both_on_one_basis(store):
+    """BLNK, 1-for-30 on 11 Dec 2026: FINRA's count was pre-split, TradingView's float post-split, so the board read
+    333 %. A 2-for-1 split goes the other way (AAPL), and a float of before the split is on FINRA's basis (WATR)."""
+    split = date(2026, 10, 26)
+
+    def factor(f):
+        return [{"security_id": "x", "valid_from": None, "valid_to": split, "split_factor": f}]
+
+    store["finra"] = [_finra(t, SETTLED, 3_000_000, 4.5) for t in ("BLNK", "AAPL", "WATR")]
+    store["ids"] = {"BLNK": "sec:1", "AAPL": "sec:2", "WATR": "sec:3"}
+    store["splits"] = {"sec:1": factor(30.0), "sec:2": factor(0.5), "sec:3": factor(30.0)}
+    store["floats"] = [{"security_id": i, "measure": "float", "as_of": day, "value": v, "source": "tradingview/float"}
+                       for i, day, v in (("sec:1", date(2026, 11, 6), 1e6), ("sec:2", date(2026, 11, 6), 60e6),
+                                         ("sec:3", date(2026, 10, 16), 30e6))]
+
+    rows, _ = store_reads.short_interest(["BLNK", "AAPL", "WATR"], today=TODAY)
+
+    assert {t: r["si_pct"] for t, r in rows.items()} == {
+        "BLNK": pytest.approx(10.0), "AAPL": pytest.approx(10.0), "WATR": pytest.approx(10.0)}
 
 
 def test_the_reason_names_shares_outstanding_when_that_was_the_base():
