@@ -7,6 +7,7 @@ requirement files naming one package at different versions mean CI tested a vers
 """
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -164,17 +165,43 @@ def test_the_doc_states_the_values_the_code_owns():
     assert f"127.0.0.1:{port}" in DOC, f"the doc does not name the port the image binds ({port})"
 
 
+def _repo_imports(path: Path):
+    """The repository files `path` imports, spelled absolute or relative, at any indent."""
+    package = ("revenuechaser", *path.relative_to(REPO).parts[:-1])
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            up = package[:len(package) - node.level + 1] if node.level else ()
+            base = ".".join([*up, *filter(None, [node.module])])
+            names = [f"{base}.{a.name}" for a in node.names]
+        else:
+            continue
+        for top, *rest in (name.split(".") for name in names):
+            if top == "revenuechaser":
+                stems = [REPO.joinpath(*rest[:i]) for i in range(len(rest) + 1)]
+                yield from (f for s in stems for f in (s / "__init__.py", s.with_suffix(".py")) if f.is_file())
+
+
+def _missing_from_the_image(steps: str) -> list[str]:
+    """What the door imports, directly or through another file, and the Dockerfile's COPY lines do not name."""
+    copies = re.findall(r"^COPY (?!--from)(.+)$", steps, re.M)
+    copied = [src.rstrip("/") for line in copies for src in line.split()[:-1]]
+    todo = list((REPO / "v2" / "door").glob("*.py"))
+    seen = set(todo)
+    while todo:
+        new = set(_repo_imports(todo.pop())) - seen
+        seen |= new
+        todo += new
+    paths = (f.relative_to(REPO).as_posix() for f in seen)
+    return sorted(p for p in paths if not any(p == c or p.startswith(f"{c}/") for c in copied))
+
+
 def test_every_repository_module_the_door_imports_is_copied_into_the_image():
-    """A door module importing a sibling the Dockerfile does not copy passes CI and dies at start on the box (#1764)."""
-    copied, seen = DOCKERFILE_STEPS, set()
-    for f in sorted((REPO / "v2" / "door").glob("*.py")):
-        src = f.read_text(encoding="utf-8")
-        for dots, mod in re.findall(r"^from\s+(\.\.+)([a-z_][a-z0-9_.]*)\s+import", src, re.M):
-            assert len(dots) == 2, f"{f.name}: only ..<pkg> relative imports are understood here"
-            path = "v2/" + mod.replace(".", "/") + ".py"
-            assert path in copied, f"{f.name} imports {path}, which the image does not copy"
-            seen.add(path)
-    assert "v2/live/ingest.py" in seen       # the quotes route's import; the scan would pass vacuously without it
+    """An import the Dockerfile does not copy passes CI and dies at start on the box (#1764, #2608)."""
+    assert _missing_from_the_image(DOCKERFILE_STEPS) == []
+    for path in ("core/prometheus.py", "v2/live/ingest.py"):      # one absolute import, one relative: each is seen
+        assert _missing_from_the_image(DOCKERFILE_STEPS.replace(f" {path}", "")) == [path]
 
 
 def test_the_web_page_names_its_icon_so_no_favicon_request_reaches_the_door():
