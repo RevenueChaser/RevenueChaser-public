@@ -29,6 +29,7 @@ that table was empty or stale (``stored_inputs.dgs10_map`` and ``macro_watch.fre
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, ownership
@@ -239,41 +240,66 @@ def _short_status() -> str:
     return _status(SHORT_DATASET)
 
 
-#: Two counts within this share of each other are the same count, not restated for a split between their days.
-SAME_COUNT = 0.10
+def _float_factor(counts: list[tuple[date, float]], periods: list[dict]) -> float:
+    """The split factor of the basis the newest of ``counts`` (``[(day, shares)]``, by day) is on; 1 is today's basis.
+
+    A float's day is only its fetch day: TradingView kept serving FULC's old float after the split day, and changed
+    BLNK's (22 Dec 2026). So the first count is on its own day's basis, and a later split is taken as applied only
+    when a step between two counts is nearer to that split's ratio than to no change.
+
+    shortcut: a history that starts after a split is taken as restated for it (nothing older to compare with).
+    """
+    first = counts[0][0]
+    factor = 1 / (read._adjust(1.0, first, periods) or 1.0)
+    due = []                                                  # the ratio of each split after the first count
+    for p, after in zip(periods, [*[q.get("split_factor") for q in periods[1:]], 1.0]):
+        ends = _day(p.get("valid_to"))
+        if ends is not None and ends > first and p.get("split_factor") and after:
+            due.append(float(p["split_factor"]) / float(after))
+    for (_, before), (_, now) in zip(counts, counts[1:]):
+        step = math.log(before / now)
+        for ratio in list(due):
+            if abs(step - math.log(ratio)) < abs(step):
+                due.remove(ratio)
+                factor /= ratio
+                step -= math.log(ratio)
+    return factor
 
 
-def _floats(names: list[str]) -> dict[str, tuple[float, str, date]]:
-    """``{ticker: (shares, "float" | "outstanding", since)}``: TradingView's newest float of each name, Yahoo's when
-    TradingView has none (#1413: Yahoo gave WATR 5,776 shares beside TradingView's 17.9 million), else its newest
-    shares outstanding (the SEC cover).
+def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, str]]:
+    """``{ticker: (percent short, "float" | "outstanding")}`` of ``{ticker: (shares short, settlement day)}``: over
+    TradingView's newest float, else Yahoo's (#1413: Yahoo gave WATR 5,776 shares beside TradingView's 17.9 million),
+    else, for a name with no float, over its newest shares outstanding (the SEC cover). A float is put on the
+    settlement day's split basis first (``_float_factor``); the cover by ``core.ownership.short_pct``.
 
-    ``since`` is the first day of the source's unbroken run of that same count (``SAME_COUNT``), so the day whose split
-    basis it is on: a float's ``as_of`` is only its fetch day, and TradingView kept serving FULC's old float after the
-    split day (22 Dec 2026).
+    A float that reads over 100 % short is taken as wrong and the next source is asked (GEF-B, 22 Dec 2026:
+    TradingView 214,024 shares, 230 %; Yahoo 26.7 million). A name whose every float does so has no percentage.
 
     shortcut: no age limit on either count (both move slowly); add one if R5 ever reads a count that is years old.
     """
-    ids = read.security_ids(names)
-    series: dict[tuple[str, str], dict[bool, list]] = {}
+    ids = read.security_ids(shorts)
+    series: dict[tuple, list[tuple[date, float]]] = {}
     for r in read.shares(ids.values()):                       # by day, then source
-        key, day, value = (r.get("security_id"), r.get("measure")), _day(r.get("as_of")), r.get("value")
+        day, value = _day(r.get("as_of")), r.get("value")
         if value and value > 0 and day is not None:
-            series.setdefault(key, {}).setdefault(r.get("source") == MAIN_FLOAT, []).append((day, float(value)))
-    out = {}
+            main = r.get("measure") == "float" and r.get("source") == MAIN_FLOAT
+            series.setdefault((r.get("security_id"), r.get("measure"), main), []).append((day, float(value)))
+    periods = _extra(lambda sids: read._split_factors(set(sids)), list(ids.values()), "split factor")
+    out, covers = {}, {}
     for t, sid in ids.items():
-        for measure in ("float", "outstanding"):
-            by_main = series.get((sid, measure))
-            if by_main:
-                counts = by_main.get(True) or by_main[False]
-                newest = counts[-1][1]
-                since = counts[-1][0]
-                for day, value in reversed(counts):
-                    if abs(value - newest) > SAME_COUNT * newest:
-                        break
-                    since = day
-                out[t] = (newest, measure, since)
+        short, settled = shorts[t]
+        floats = [c for c in (series.get((sid, "float", main)) for main in (True, False)) if c]
+        known = periods.get(sid, [])
+        for counts in floats:
+            pct = 100.0 * short / counts[-1][1] * _float_factor(counts, known) * (
+                read._adjust(1.0, settled, known) or 1.0)
+            if pct <= 100.0:
+                out[t] = (pct, "float")
                 break
+        cover = series.get((sid, "outstanding", False))
+        if cover and not floats:
+            covers[t] = (short, settled, cover[-1][1], cover[-1][0])
+    out.update({t: (pct, "outstanding") for t, pct in ownership.short_pct(covers).items()})
     return out
 
 
@@ -291,7 +317,7 @@ def _fees(names: list[str]) -> dict[str, float]:
     return out
 
 
-def _extra(reader, names: list[str], what: str) -> dict[str, float]:
+def _extra(reader, names, what: str) -> dict:
     """The float and the fee are extras to FINRA's figures: a failed read leaves them out, never the row."""
     try:
         return reader(names)
@@ -305,9 +331,9 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
 
     A row is ``{"si_pct", "si_basis", "days_to_cover", "borrow_fee", "settlement_date"}``: shares short as a percent
     of the float, or of the shares outstanding when the prices store has no float (``si_basis`` says which; both None
-    when it has neither), FINRA's days to cover, IBKR's borrow fee (None when its snapshot is
-    older than ``ownership.shortable`` allows) and the settlement day the figure is as of. A name whose newest
-    settlement is more than ``MAX_AGE_DAYS["short_interest"]`` calendar days before ``today`` (default New York's
+    when it has neither, or only floats that read over 100 %), FINRA's days to cover, IBKR's borrow fee (None when
+    its snapshot is older than ``ownership.shortable`` allows) and the settlement day the figure is as of. A name
+    whose newest settlement is more than ``MAX_AGE_DAYS["short_interest"]`` calendar days before ``today`` (default New York's
     today) is absent, and so is one FINRA does not list: R5 then reads flow only. Never a provider call.
     """
     try:
@@ -324,13 +350,13 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
         logger.warning("earnings ownership-store read failed: %s", exc)
         return {}, _missing("the short interest", None, f"read failed: {type(exc).__name__}", source=SHORT_SOURCE,
                             status=_short_status())
-    floats, fees = _extra(_floats, names, "float"), _extra(_fees, names, "borrow fee")
-    pct = ownership.short_pct({t: (r["current_short"], r["settlement_date"], floats[t][0], floats[t][2])
-                               for t, r in best.items() if r.get("current_short") is not None and t in floats})
+    pcts = _extra(_short_pct, {t: (float(r["current_short"]), r["settlement_date"]) for t, r in best.items()
+                               if r.get("current_short") is not None}, "float")
+    fees = _extra(_fees, names, "borrow fee")
     out: dict[str, dict] = {}
     for ticker, r in best.items():
-        si, dtc = pct.get(ticker), r.get("days_to_cover")
-        basis = floats[ticker][1] if si is not None else None
+        dtc = r.get("days_to_cover")
+        si, basis = pcts.get(ticker) or (None, None)
         out[ticker] = {"si_pct": si, "si_basis": basis,
                        "days_to_cover": None if dtc is None else float(dtc), "borrow_fee": fees.get(ticker),
                        "settlement_date": r["settlement_date"].isoformat()}
