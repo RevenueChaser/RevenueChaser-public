@@ -108,7 +108,7 @@ const SKELETON_WIDTHS = ['4%', '14%', '12%', '8%', '8%', '10%', '10%', '7%', '9%
 export default function ScreenerScreen() {
   const board = boardFrom(window.location.search);
   const kit = SCREEN_KITS[board];
-  return kit === undefined ? <Notice>This board is not drawn in v2 yet.</Notice> : <Screener board={board} kit={kit} />;
+  return kit === undefined ? <Notice>This board is not drawn in v2 yet.</Notice> : <Screener key={board} board={board} kit={kit} />;
 }
 
 export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
@@ -375,7 +375,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
             <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} onList={onList} onOpenWatchLists={setWatchFor} />
-            {kit.rail(rail, details?.[row.id] ?? null, nowMs)}
+            {kit.rail(rail, details?.[row.id] ?? null, nowMs, headData)}
           </DetailRail>
         )
       }

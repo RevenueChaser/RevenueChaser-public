@@ -7,8 +7,9 @@
  * when it passes every one (`passAll`). Nothing here touches the DOM.
  */
 export type RuleState = 'pass' | 'fail' | 'unknown';
-/** A board's Rules filter: its chips and the button's help. The rules are the board's own, so its kit brings them. */
-export type RuleChips = { chips: ReadonlyArray<{ key: string; label: string }>; about: string };
+/** A board's rule filter: the button's label and help, and its chips, `ticked` for one that is on at open. The rules
+ * are the board's own, so its kit brings them. */
+export type RuleChips = { label: string; chips: ReadonlyArray<{ key: string; label: string; ticked?: boolean }>; about: string };
 
 /** The fields of one row the filters read, built in the worker beside the table row (the kit's `factOf`). */
 export type FilterRow = {
@@ -65,10 +66,10 @@ export const THEME_LEVELS = ['coarse', 'medium', 'fine'];
 export const UNCLASSIFIED = 'Unclassified';
 export const UNTHEMED = '__none__';
 
-/** v1 `defaults()`, plus the page's rule chips (none ticked on open, avo M1) and an empty search. */
+/** v1 `defaults()`, plus the board's rule chips (Fundamentals: none ticked on open, avo M1) and an empty search. */
 export function defaults(rules: RuleChips | null = null): FilterState {
   return {
-    rules: Object.fromEntries((rules?.chips ?? []).map((c) => [c.key, false])),
+    rules: Object.fromEntries((rules?.chips ?? []).map((c) => [c.key, c.ticked === true])),
     index: 'all',
     mc: { b: [], min: null, max: null },
     gics: null,
@@ -298,7 +299,7 @@ export function barFilters(F: FilterState, meta: FilterMeta, now: Date, rules: R
   return [
     ...(rules === null
       ? []
-      : [{ id: 'rules', label: 'Rules', value: ticked.length ? ticked.join(' + ') : 'None', on: ticked.length > 0, about: rules.about }]),
+      : [{ id: 'rules', label: rules.label, value: ticked.length ? ticked.join(' + ') : 'None', on: ticked.length > 0, about: rules.about }]),
     {
       id: 'index',
       label: 'Index',

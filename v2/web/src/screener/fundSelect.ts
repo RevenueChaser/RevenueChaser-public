@@ -50,6 +50,7 @@ export function gateVerdict(gate: Gate | null | undefined): 'PASS' | 'FAIL' | 'U
 const GATE_NAMES: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality: 'Quality', momentum: 'Momentum' };
 /** The Rules filter's chips, in v1's order. */
 export const FUND_RULES: RuleChips = {
+  label: 'Rules',
   chips: GATES.map((key) => ({ key, label: GATE_NAMES[key] })),
   about: 'Show only the names that pass every rule you tick: Rule of 40, Quality, Momentum. None ticked shows every name.',
 };

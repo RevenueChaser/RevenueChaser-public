@@ -66,7 +66,7 @@ export type ScreenKit = {
   scan: (head: Payload | null) => ReactNode;
   about: (head: Payload | null) => ReactNode;
   /** The detail rail's sections; `detail` is the row's entry in the layout's detail part. */
-  rail: (row: Payload | null, detail: Payload | null, nowMs: number) => ReactNode;
+  rail: (row: Payload | null, detail: Payload | null, nowMs: number, head: Payload | null) => ReactNode;
   footer: (a: { shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
   /** A hook: absent on a board without threshold sliders. A board's kit never changes while its screen is mounted. */
   useTuning?: (a: { board: string; headKey: string | undefined; head: Payload | null; reload: number; onRequest: () => void }) => Tuning;

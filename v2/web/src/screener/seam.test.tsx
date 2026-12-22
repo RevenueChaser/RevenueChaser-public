@@ -5,8 +5,8 @@
  * the shared files and the two registries, so any board's file named there fails, whatever it is called. The second half
  * draws an invented board through its own small kit and looks for a sentence that is not its own.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { act, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,23 +15,49 @@ import type { Envelope } from '../board/envelope';
 import { SCREENER_BOARDS } from '../components/boards';
 import type { FromWorker } from '../hub/messages';
 import { DATA_KITS } from './boards';
+import { barFilters, defaults, type RuleChips } from './filters';
 import type { DataKit, ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { Screener } from './ScreenerScreen';
 import { screenerText, selectScreener } from './select';
 
-const SHARED = ['ScreenerScreen.tsx', 'select.ts', 'filters.ts', 'refresh.ts', 'editors.tsx', 'kit.ts'];
-const MAY_IMPORT = new Set([...SHARED.map((f) => f.replace(/\.tsx?$/, '')), 'watch', 'boards', 'kits']);
-const source = (file: string) => readFileSync(join(process.cwd(), 'src/screener', file), 'utf8');
+const SHARED = ['ScreenerScreen.tsx', 'select.ts', 'filters.ts', 'refresh.ts', 'editors.tsx', 'kit.ts', 'watch.tsx'];
+const MAY_IMPORT = new Set([...SHARED.map((f) => f.replace(/\.tsx?$/, '')), 'boards', 'kits']);
+const HERE = join(process.cwd(), 'src/screener');
+const source = (file: string) => readFileSync(join(HERE, file), 'utf8');
+/** Every relative import in any form (`from`, bare, dynamic; either quote), as a path. */
+const relative = (text: string) => [...text.matchAll(/(?:from|import)\s*\(?\s*['"](\.[^'"]*)['"]/g)].map((m) => m[1]);
+
+/** The files the worker loads, by following its imports; a type-only import is erased and loads nothing. */
+function workerFiles(): string[] {
+  const seen = new Set<string>();
+  const queue = [join(HERE, '../hub/worker.ts')];
+  for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const text = readFileSync(file, 'utf8').replace(/import type [^;]*;/g, '');
+    for (const spec of relative(text)) {
+      const base = join(dirname(file), spec);
+      queue.push([base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')].find((p) => /\.\w+$/.test(p) && existsSync(p))!);
+    }
+  }
+  return [...seen];
+}
 
 describe('the shared screener files', () => {
   it.each(SHARED)('%s imports no board file', (file) => {
-    const local = [...source(file).matchAll(/from '\.\/([^']+)'/g)].map((m) => m[1]);
+    const local = relative(source(file)).map((spec) => join(HERE, spec)).filter((p) => dirname(p) === HERE).map((p) => p.slice(HERE.length + 1));
     expect(local.filter((name) => !MAY_IMPORT.has(name))).toEqual([]);
   });
 
   it.each(SHARED)('%s holds no board key', (file) => {
     expect(source(file).match(/module_\w+/g) ?? []).toEqual([]);
+  });
+
+  it('the worker loads a kit and no React', () => {
+    const files = workerFiles();
+    expect(files).toContain(join(HERE, 'fundSelect.ts'));
+    expect(files.filter((f) => f.endsWith('.tsx') || /import (?!type )[^;]*['"]react/.test(readFileSync(f, 'utf8')))).toEqual([]);
   });
 
   it('every board the web draws has both halves of its kit', () => {
@@ -76,6 +102,14 @@ const ENVELOPE = {
   },
   data: { rows: [{ ticker: 'AAA', price: 10, day: 0.01, week: 0.02, stop: 7, d1: 9, w1: 9, turnaround: true }] },
 } as unknown as Envelope;
+
+describe("a board's own rule chips", () => {
+  it('carry their own name and what is ticked at open', () => {
+    const rules: RuleChips = { label: 'Methods', about: 'help', chips: [{ key: 'one', label: 'One', ticked: true }, { key: 'two', label: 'Two' }] };
+    expect(defaults(rules).rules).toEqual({ one: true, two: false });
+    expect(barFilters(defaults(rules), {}, new Date(0), rules)[0]).toMatchObject({ id: 'rules', label: 'Methods', value: 'One', on: true });
+  });
+});
 
 describe('a second board through its own kit', () => {
   afterEach(() => vi.unstubAllGlobals());

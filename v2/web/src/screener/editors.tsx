@@ -125,7 +125,7 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
   switch (id) {
     case 'rules':
       return (
-        <div className="rc-filter-row" role="group" aria-label="Rules">
+        <div className="rc-filter-row" role="group" aria-label={rules?.label}>
           {(rules?.chips ?? []).map(({ key: k, label }) => (
             <button
               type="button"
