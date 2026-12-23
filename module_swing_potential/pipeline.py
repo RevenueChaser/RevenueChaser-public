@@ -28,7 +28,7 @@ from . import config
 from . import settings as swing_settings
 from revenuechaser.core.scan_quality import ohlc_drop_reason
 from .indicators import compute_indicators, normalize_ohlcv, return_measures
-from .reclaim import reclaim
+from .reclaim import STOCK_TYPES, reclaim
 from .ranking import composite, execution_levels, ma_alignment, percentile_ranks, quality_403030, return_ranks
 from .screeners import evaluate_direction, evaluate_minervini, evaluate_qullamaggie, evaluate_weinstein
 
@@ -102,7 +102,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
 
     stale = bool(df.attrs.get("stale"))
     # #1834 N2: stocks only, and only on the newest session: an older last bar would list a cross of another day.
-    crossed = None if stale or row.get("security_type") in _universe.EXCLUDED_TYPES else reclaim(df)
+    crossed = reclaim(df) if row.get("security_type") in STOCK_TYPES and not stale else None
 
     return {
         "ticker": row["ticker"],
@@ -171,7 +171,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     ``top_n`` cuts only when given. ``eff`` is the run's effective settings (#384 SW-S4), resolved once here when
     the caller has none. ``rank_pool`` (``rank_only``) joins the RS and momentum percentiles only (#2401).
     ``reclaims`` holds the scored names with a Reclaim (``reclaim``), whatever else they pass: v2's second list. v1's
-    page does not read it."""
+    page does not read it. A run whose bars are behind (more stale names than ``STALE_DROP_MAX_SHARE``) has no such
+    key: an empty list would say that no name crossed, when the session was not read."""
     e = eff or swing_settings.effective()
     run_stats = run_stats or {}
     results = results or []
@@ -261,8 +262,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     if top_n:
         candidates = candidates[:top_n]
     reclaims.sort(key=lambda c: (-c["below_sessions"], c["ticker"]))       # the longest time below first
-    annotate_cards(candidates)
-    annotate_cards(reclaims)
+    annotate_cards(candidates + reclaims)
+    behind = sum(1 for r in results if r.get("ohlc_stale")) > screen_common.STALE_DROP_MAX_SHARE * len(results)
 
     regime = run_stats.get("regime")
     return {
@@ -303,7 +304,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
-        "reclaims": reclaims,
+        **({} if behind else {"reclaims": reclaims}),
         "settings": e.payload(),               # the run's thresholds: card text and ledger version read these
     }
 

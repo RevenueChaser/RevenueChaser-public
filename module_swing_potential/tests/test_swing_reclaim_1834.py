@@ -50,7 +50,8 @@ def test_a_session_on_the_average_ends_the_run():
 
 @pytest.mark.parametrize("row, stale, listed", [
     ({"ticker": "AAA", "security_type": "common"}, False, True),
-    ({"ticker": "AAA"}, False, True),                          # an untyped name is screened as a stock on this board
+    ({"ticker": "AAA"}, False, False),                         # the count took no untyped name either
+    ({"ticker": "AAA", "security_type": "bdc"}, False, False),
     ({"ticker": "AAA", "security_type": "common"}, True, False),
     ({"ticker": "AAA", "security_type": "etp"}, False, False),
 ])
@@ -85,6 +86,13 @@ def test_the_list_stands_beside_the_setups_and_changes_none_of_them():
     card = next(c for c in with_list["candidates"] if c["ticker"] == "BOTH")
     assert both == {**card, "sma50": 9.0, "above_sma50": 0.1, "below_sessions": 12}
     assert "sma50" not in card
+
+
+def test_a_run_on_bars_that_are_behind_has_no_list_at_all():
+    results = [{**_result(f"T{i}", True, 0), "ohlc_stale": i < 2} for i in range(20)]
+    assert "reclaims" not in pipeline.build_payload(results)                       # 10 %: Daily Bars is behind
+    results[1]["ohlc_stale"] = False
+    assert pipeline.build_payload(results)["reclaims"] == []                       # 5 %: single gaps, the rest is read
 
 
 def test_the_v1_page_and_its_rows_do_not_change_with_the_list():

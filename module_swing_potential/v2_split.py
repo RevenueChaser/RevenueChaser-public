@@ -17,7 +17,8 @@ from revenuechaser.module_swing_potential import report
 GATES_PART = "swing-gates"
 #: Rows a part. 150 rows were at most 28.4 kB gzip on 10 Dec 2026; a part's warn line is 50 kB (``core/v2_envelope``).
 ROWS_A_PART = 150
-#: The payload's second list and the view's (:mod:`reclaim`); a payload of an older Fetch has none.
+#: The payload's second list and the view's (:mod:`reclaim`). A payload of an older Fetch, or of a Fetch on bars that
+#: were behind, has none.
 RECLAIMS = "reclaims"
 
 
@@ -48,7 +49,7 @@ def split(data: dict | None, reclaims: list[dict] | None = None) -> tuple[dict |
     ``{"tickers": {TICKER: {gate: [rules]}}}``, fetched on the first click of a row in it. The rules were 63 % of the
     envelope's text (10 Dec 2026), which stood at 94 % of the 1.5 MB line.
 
-    ``reclaims`` (the run payload's list, None from an older Fetch) joins the view beside the rows, with the fields the
+    ``reclaims`` (the run payload's list, None when it has none) joins the view beside the rows, with the fields the
     page's rows get; its rules follow in the same parts, a name of both lists only once. No setup at all writes no
     envelope (``render_swing_board``), so no list either.
     """

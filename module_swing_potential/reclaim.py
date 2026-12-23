@@ -14,6 +14,8 @@ from revenuechaser.module_swing_potential.indicators import normalize_ohlcv
 
 #: Not a setting: the count that let this list be built (7 Dec 2026, a median of 32 names a day) ran on this number.
 SESSIONS_BELOW = 10
+#: The rule's stocks, as that count took them (``rcdata/build/prices/universe.py`` ``STOCK_TYPES``).
+STOCK_TYPES = ("adr", "common", "mlp", "reit")
 
 
 def reclaim(df: pd.DataFrame) -> dict | None:

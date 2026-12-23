@@ -52,7 +52,7 @@ RECLAIM_PANEL = {
 
 def layout(reclaims: bool = False) -> dict:
     """The layout dict for the envelope: every figure comes from ``data`` and the ``swing-head`` part. ``reclaims``:
-    the run carries the Reclaim list, empty or not; a Fetch from before it does not, and then no tab is drawn."""
+    the run carries the Reclaim list, empty or not; without it no tab is drawn."""
     return {
         "layout_version": LAYOUT_VERSION,
         "title": "Swing Potential",
