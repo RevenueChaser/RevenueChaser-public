@@ -78,6 +78,8 @@ And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
 And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
 screen allowlist (`core/view_store.SCREENS`).
+And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones) and `/api/sec_13f/{ticker}/extras`
+(what an opened row shows beside its own numbers). Both read the store; the board's v1 chart routes are not in the table.
 
 Class **Write**, the presses Settings makes:
 
@@ -97,6 +99,8 @@ And the Co-movement board's two presses: `/run/module_comovement/refresh` and
 board). Both only re-cluster stored prices; `/run/module_comovement`, which Fetches, is not in the table (404).
 And the Relatedness board's REFRESH: `/run/module_relatedness/refresh`, a dashboard route that can only queue the
 store-only run; `/run/module_relatedness`, the weekly Fetch that may be paid, stays Guarded.
+And the SEC 13F board's REFRESH: `/run/module_sec_13f`, v1's own job route. The job reads the store and asks no provider,
+so there is no Fetch to keep apart.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:

@@ -38,6 +38,7 @@ const VALUE_CHAIN = 'M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2
 const COMOVEMENT = 'M3 16l5-5 4 3 9-8M3 20l5-4 4 2 9-6';
 const RELATEDNESS =
   'M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8l4 8M17 8l-4 8M8 6h8';
+const SEC_13F = 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6';
 const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place. VIX has no v1
@@ -52,6 +53,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
   { key: 'module_swing_potential', name: 'Swing Potential', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
+  { key: 'module_sec_13f', name: 'SEC 13F', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
@@ -68,7 +70,7 @@ export function boardFrom(search: string): string {
 }
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
- * `view=watchlists`; Value Chain, Co-movement, Relatedness and VIX for `view=board`
+ * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F and VIX for `view=board`
  * naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
@@ -79,6 +81,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
   if (view === 'board' && q.get('board') === 'module_comovement') return 'module_comovement';
   if (view === 'board' && q.get('board') === 'module_relatedness') return 'module_relatedness';
+  if (view === 'board' && q.get('board') === 'module_sec_13f') return 'module_sec_13f';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }

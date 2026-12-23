@@ -24,6 +24,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
     "module_relatedness": frozenset({"filters", "query", "focal", "allPeers", "sort"}),
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
+    "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
 PREFIX = "v2_views:"
@@ -35,6 +36,8 @@ DEFAULT_NAME = "default"
 _SEGMENT = re.compile(r"[A-Za-z0-9_:+-]+(?:\.[A-Za-z0-9_:+-]+)*\Z")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}\Z")
 _KEY = re.compile(r"[A-Za-z0-9_]{1,40}\Z")
+#: A sorted column may name a day (SEC 13F's ``sh_2026-09-30``).
+_SORT_KEY = re.compile(r"[A-Za-z0-9_-]{1,40}\Z")
 #: ``FilterState`` (v2/web/src/screener/filters.ts): its keys; each value is checked for its shape, not its meaning.
 _FILTER_KEYS = frozenset({"rules", "index", "mc", "gics", "theme", "earn", "earnFilter", "q"})
 _EARN_KEYS = frozenset({"any", "0", "1", "2", "3", "4", "unknown"})
@@ -166,7 +169,7 @@ def _sort(v, errors: list[str]) -> None:
     if v is None:
         return
     if (not isinstance(v, dict) or set(v) != {"key", "direction"} or v["direction"] not in ("asc", "desc")
-            or not isinstance(v["key"], str) or not _KEY.match(v["key"])):
+            or not isinstance(v["key"], str) or not _SORT_KEY.match(v["key"])):
         errors.append('sort must be null or {key, direction: "asc"|"desc"}')
 
 
@@ -215,6 +218,7 @@ def validate(screen: str, view) -> dict:
         "thresholds": lambda v: _thresholds(v, errors),
         "allEvidence": lambda v: None if isinstance(v, bool) else errors.append("allEvidence must be true or false"),
         "allPeers": lambda v: None if isinstance(v, bool) else errors.append("allPeers must be true or false"),
+        "showEmpty": lambda v: None if isinstance(v, bool) else errors.append("showEmpty must be true or false"),
         "only": lambda v: None if isinstance(v, bool) else errors.append("only must be true or false"),
         "level": lambda v: None if _int_in(v, 0, 9) else errors.append("level must be 0-9"),
         "setting": lambda v: _setting(v, errors),

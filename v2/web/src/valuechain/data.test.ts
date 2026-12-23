@@ -84,6 +84,7 @@ describe('Value Chain data', () => {
     expect(screenFor('?view=board&board=module_vix')).toBe('vix');
     expect(screenFor('?view=board&board=module_comovement')).toBe('comovement');
     expect(screenFor('?view=board&board=module_relatedness')).toBe('relatedness');
+    expect(screenFor('?view=board&board=module_sec_13f')).toBe('sec13f');
     expect(screenFor('?view=board&board=module_fundamentals')).toBe('screener');
     expect(screenFor('?view=board')).toBe('screener');
   });

@@ -431,3 +431,23 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
     ]);
   });
 });
+
+describe('a second figure under a column (contract §11)', () => {
+  it('has its own sort target, named in full, and leaves the column its own', () => {
+    const sorted = vi.fn();
+    const columns: ColumnSpec[] = [COLUMNS[0], { ...COLUMNS[3], subSort: { key: 'change', label: 'Δ%', about: 'Volume Δ%' } }];
+    render(<DataTable columns={columns} rows={ROWS} caption="Quotes" sort={null} onSortChange={sorted} />);
+    expect(screen.getByRole('button', { name: 'Sort by Volume Δ%' }).textContent).toContain('Δ%');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Volume Δ%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Volume' }));
+    expect(sorted.mock.calls.map(([to]) => to)).toEqual([{ key: 'change', direction: 'desc' }, { key: 'volume', direction: 'desc' }]);
+  });
+
+  it('wears the caret while the list is ranked by it, and the column says so', () => {
+    const columns: ColumnSpec[] = [COLUMNS[0], { ...COLUMNS[3], subSort: { key: 'change', label: 'Δ%', about: 'Volume Δ%' } }];
+    render(<DataTable columns={columns} rows={ROWS} caption="Quotes" sort={{ key: 'change', direction: 'desc' }} onSortChange={() => undefined} />);
+    const caret = (name: string) => screen.getByRole('button', { name }).querySelector('.rc-th-caret')?.textContent;
+    expect([caret('Sort by Volume Δ%'), caret('Sort by Volume')]).toEqual(['▾', '']);
+    expect(screen.getByRole('button', { name: 'Sort by Volume' }).closest('[role="columnheader"]')?.getAttribute('aria-sort')).toBe('descending');
+  });
+});

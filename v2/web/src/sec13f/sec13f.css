@@ -1,0 +1,57 @@
+/* The SEC 13F board: tokens only, never a hex. */
+
+.rc-13f { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); --touch: 28px; }
+.rc-13f p { margin: 0; }
+.rc-13f-quiet { color: var(--muted); font-size: var(--fs-xs); }
+.rc-13f :is(.rc-td, .rc-th, .rc-th-cell) { padding-left: var(--sp-1); padding-right: var(--sp-1); }
+/* The width is one every page asks for, so the columns stand still as rows come. */
+.rc-13f .rc-td:has(.rc-13f-open) { width: 168px; }
+.rc-13f .rc-table-grid { font-variant-numeric: tabular-nums; }
+
+.rc-13f .rc-td-figure:has(.rc-13f-sector) { line-height: 1.2; white-space: normal; }
+
+/* The row takes the click; the button is the keyboard's way in and looks like the text it is. */
+.rc-13f-open { min-height: 0; padding: 0; background: none; color: var(--bright); border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+/* Its press area is taller than its line, so a near miss does not open the row. */
+.rc-13f-mark { min-height: 0; margin: calc(-1 * var(--sp-2)) 0; padding: var(--sp-2); background: none; color: var(--amber); border: 0; font: inherit; cursor: pointer; }
+.rc-13f-cell { display: inline-flex; flex-direction: column; line-height: 1.2; }
+.rc-13f-cell small { color: var(--muted); font-size: var(--fs-xs); }
+.rc-13f-cell[data-old] { color: var(--muted); }
+:is(.rc-13f-cell, .rc-13f-stats, .rc-13f-list, .rc-13f-kpis) [data-tone='pos'] { color: var(--pos); }
+:is(.rc-13f-cell, .rc-13f-stats, .rc-13f-list, .rc-13f-kpis) [data-tone='neg'] { color: var(--neg); }
+
+.rc-13f-more { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rc-13f-breaks { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-sm); }
+.rc-13f-breaks ul { margin: 0; padding-left: var(--sp-4); }
+.rc-13f-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-13f-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-13f-help p { margin: var(--sp-2) 0; max-width: 100ch; }
+
+/* ---- one row's detail -------------------------------------------------------------------------------- */
+/* Beside a list this long the detail stays on screen and scrolls by itself. */
+.rc-detail-rail:has(.rc-13f-rail) { position: sticky; top: 0; align-self: flex-start; max-height: 100vh; }
+.rc-13f-rail { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-sm); --touch: 28px; }
+.rc-13f-rail p { margin: 0; }
+.rc-13f-rail span.rc-chip { min-height: 0; padding: 0 var(--sp-1); font-size: var(--fs-xs); }
+.rc-13f-who { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-13f-who > span { display: flex; flex-direction: column; min-width: 0; }
+.rc-13f-who small { color: var(--muted); font-size: var(--fs-xs); }
+.rc-13f-section { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.rc-13f-section > h3 { margin: 0; color: var(--bright); font-size: var(--fs-sm); }
+.rc-13f-stats { display: flex; flex-direction: column; margin: 0; font-variant-numeric: tabular-nums; }
+.rc-13f-stats > div { display: grid; grid-template-columns: 1fr auto; column-gap: var(--sp-3); padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); }
+.rc-13f-stats dt { color: var(--muted); }
+.rc-13f-stats dd { margin: 0; text-align: right; }
+.rc-13f-stats dd.rc-13f-quiet { grid-column: 1 / -1; text-align: left; }
+.rc-13f-kpis { display: flex; gap: var(--sp-4); }
+.rc-13f-split { display: block; height: 8px; overflow: hidden; background: var(--accent); border-radius: var(--r-pill); }
+.rc-13f-split i { display: block; height: 100%; background: var(--muted); }
+.rc-13f-list { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, auto); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-13f-list > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); }
+.rc-13f-list > div > span { min-width: 0; overflow-wrap: anywhere; }
+.rc-13f-list > div > span:last-child { text-align: right; }
+.rc-13f-list :is([role='columnheader'], small) { color: var(--muted); }
+.rc-13f-list small { display: block; font-size: var(--fs-xs); }
+.rc-dialog:has(.rc-13f-charts) { width: min(960px, calc(100% - var(--sp-6))); }
+.rc-dialog:has(.rc-13f-charts) .rc-dialog-body, .rc-dialog:has(.rc-13f-breaks) .rc-dialog-body { max-height: 75vh; overflow-y: auto; }
+.rc-13f-charts { display: flex; flex-direction: column; gap: var(--sp-4); }

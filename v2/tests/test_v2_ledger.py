@@ -217,7 +217,7 @@ IDS = {
     "module_asymmetric_growth": "AG1-12",
     "module_swing_potential": "SW1-12",
     "module_fundamentals": "FU1-12 VD7-8 KFU1-6",
-    "module_sec_13f": "OF1-15",
+    "module_sec_13f": "OF1-18",
     "module_leaps": "LE1-7",
     "module_settings": "SE1-16 VD11 KSE1-3",
     "module_vix": "VD10 KVX1",
