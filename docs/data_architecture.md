@@ -2157,8 +2157,10 @@ is taken, the largest positive one and never a sum (which of these tags overlap 
 zero line is passed over for a positive one of the same ladder, because a `total_debt` of 0 reads as debt-free
 while a NULL does not, but it keeps its slot when a positive current line stands beside it, which is the filer
 saying nothing is due beyond the year (OKTA's `ConvertibleDebtNoncurrent` 0 next to 350 m of convertible notes);
-a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing, so no total that exists
-today moves. Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
+a second-pass total of 0 is never served; a current line alone is still not the whole; and the pass runs only where the first one gives nothing.
+A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
+own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
+`UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item
 (`FinanceLeaseLiabilityUndiscountedExcessAmount`, `DebtInstrumentCarryingAmount`, `LongTermDebtMaturities...`) is
 not read, although edgartools' mapping files it under its debt lines. EPS (basic and diluted) is read too. An accession the SEC's XBRL API does not hold yet after the re-read is asked again

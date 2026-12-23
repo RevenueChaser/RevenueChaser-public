@@ -209,6 +209,30 @@ def test_a_company_that_has_a_total_keeps_it_when_the_fallback_tags_are_there_to
     assert row["value"] == total
 
 
+# #2658: a debt line of the same sheet more than 10 % above the sum shows that the sum is a part. In USD millions.
+@pytest.mark.parametrize("tags, total, why", [
+    ({"SecuredLongTermDebt": 11_625, "DebtLongtermAndShorttermCombinedAmount": 444_816}, 444_816, "GS"),
+    ({"LongTermDebt": 855, "DebtLongtermAndShorttermCombinedAmount": 4_817}, 4_817, "ASB: the first pass too"),
+    ({"LongTermDebt": 0, "DebtLongtermAndShorttermCombinedAmount": 15}, 15, "a filed zero is contradicted as well"),
+    ({"SecuredDebt": 5_503, "DebtCurrent": 15_102}, None, "DE: neither line is the whole"),
+    ({"SecuredDebt": 75, "UnsecuredDebt": 1_614}, None, "AAT"),
+    ({"NotesPayable": 3, "NotesAndLoansPayable": 221}, None, "OPAD"),
+    ({"LongTermDebt": 0, "DebtCurrent": 1_712}, None, "SPOT"),
+    ({"SecuredDebt": 75, "UnsecuredDebt": 1_614, "DebtLongtermAndShorttermCombinedAmount": 1_689}, 1_689,
+     "the combined amount wins over the others"),
+    # Nothing is contradicted: a line within 10 % (the notes' discount), a smaller one, one of another meaning.
+    ({"LongTermDebt": 1_000, "DebtLongtermAndShorttermCombinedAmount": 1_099}, 1_000, "within 10 %"),
+    ({"LongTermDebt": 1_000, "UnsecuredDebt": 400, "DebtCurrent": 90}, 1_000, "smaller lines"),
+    ({"LongTermDebt": 1_000, "DebtInstrumentCarryingAmount": 9_000}, 1_000, "one instrument proves nothing"),
+    # A combined amount alone makes no total: only a total that is there is replaced.
+    ({"DebtLongtermAndShorttermCombinedAmount": 500}, None, "no line to contradict"),
+])
+def test_a_total_its_own_sheet_contradicts_is_replaced_or_unknown_2658(tags, total, why):
+    rows = _by_key(facts.fact_rows(_balance_sheet(**tags), "1")[0])
+    row = rows.get(("total_debt", "annual", date(2025, 12, 31)))
+    assert (row and row["value"]) == total, why
+
+
 def test_the_fallback_tags_are_balances_and_never_a_schedule_or_a_contra_item():
     """The mapping edgartools files under its debt lines is not taken as it stands: its most frequent hits are a
     lease schedule's imputed interest and a repayment schedule, which would be added to 101 and 36 companies'

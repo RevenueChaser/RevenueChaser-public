@@ -26,8 +26,8 @@ today. What this layer adds:
   added: the filers that tag one carry it inside their long-term line. With no long-term line tagged there is no
   total: a current line alone is not the whole. **When none of those lines is tagged at all** (#737), a second pass
   reads the balances a filer may tag instead (``FALLBACK_*``, ``_debt_lines``): a whole or noncurrent line of its
-  own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers,
-  so no total that exists today moves. Measured on the real-data check of 2026-10-28 (PR 249): the earlier
+  own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers.
+  **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
   three-term sum served HEI 3.4 million instead of 2.17 billion (its long-term line is
   ``LongTermDebtAndCapitalLeaseObligations``), no total for ORCL (``LongTermNotesPayable`` + ``DebtCurrent``), AAPL
   without its 7.98 billion of commercial paper, and JPM its 72 billion of short-term borrowings alone (its 461
@@ -86,6 +86,11 @@ FALLBACK_CURRENT_DEBT = ("line_of_credit_current", "loans_payable_current", "sen
 FALLBACK_SHORT_TERM_DEBT = ("short_term_bank_loans",)
 FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_CURRENT_DEBT
                        + FALLBACK_SHORT_TERM_DEBT)
+# #2658: a line of the same sheet this far above the total proves the total is only a part of the debt (less is the
+# notes' discount, or fees). The filer's own long-term plus short-term sum then stands in; the others say only "a part".
+COMBINED_DEBT = "debt_combined_total"
+PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
+PART_OF_DEBT = 1.1
 EPS_CONCEPTS = {
     "eps_basic": (["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
     "eps_diluted": (["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
@@ -648,12 +653,29 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     """
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
-        return first
+        return _not_a_part(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
-    return second if sum(r["value"] for r in second) > 0 else []
+    return _not_a_part(second, out) if sum(r["value"] for r in second) > 0 else []
+
+
+def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
+    """``terms``, unless a debt line of the same balance sheet shows that their sum is only a part of the debt (#2658:
+    GS was served its secured 11.6 bn beside 444.8 bn of combined debt, DE 5.5 bn beside 15.1 bn of current debt).
+
+    Measured 23 Dec 2026 against Compustat's debt, with and without the leases, within 5 %. Beside a larger
+    ``DebtLongtermAndShorttermCombinedAmount``: the sum was right on 46 of 575 sheets (35 of them one company's), the
+    combined amount on 361, so it is the total. Beside a larger line of ``PROOF_LINES``: the sum was right on 22 of 532
+    and no replacement on more than half, so the total stays unknown."""
+    total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+
+    def above(field: str) -> bool:
+        return field in out and out[field]["period_end"] == end and out[field]["value"] > total * PART_OF_DEBT
+    if above(COMBINED_DEBT):
+        return [out[COMBINED_DEBT]]
+    return [] if any(above(f) for f in PROOF_LINES) else terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
