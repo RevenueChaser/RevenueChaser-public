@@ -10,14 +10,14 @@ MODE_DIRECTIONALIZED_VOLUME = "directionalized_volume"
 CHARM_SIGN_CAVEAT = ("Sign caveat: this is UW's summed charm; its sign can differ from a Black-Scholes sum over the "
                      "same contracts (02-06 Nov report), so treat the direction as UW's, not a confirmed dealer hedge.")
 # A ThetaData chain day (#2709): the charm is our own Black-Scholes sum (``rcdata/build/options/ibkr_spx_chain.py``).
-CHARM_SIGN_CAVEAT_CHAIN = ("Sign caveat: this is our own Black-Scholes charm summed over the ThetaData chain; which side "
-                           "dealers hold is an assumption, so the direction is not a confirmed dealer hedge.")
+CHARM_SIGN_CAVEAT_CHAIN = ("Sign caveat: this is our own Black-Scholes charm summed over the ThetaData chain. Positive "
+                           "means the dealers' delta grows as time passes, so they sell; negative means they buy. Which "
+                           "side dealers hold is an assumption, so the direction is not a confirmed dealer hedge.")
 
 
-def charm_sign_caveat(snapshot: dict) -> str:
+def charm_sign_caveat(chain: bool) -> str:
     """The charm sign's warning, by the fetch that built the day."""
-    from .normalize import day_source   # normalize imports this module
-    return CHARM_SIGN_CAVEAT_CHAIN if day_source(snapshot) == "chain" else CHARM_SIGN_CAVEAT
+    return CHARM_SIGN_CAVEAT_CHAIN if chain else CHARM_SIGN_CAVEAT
 
 
 def normalize_spot_exposure_rows(payload: dict | None) -> list[dict]:
@@ -52,16 +52,18 @@ def net_charm(row: dict, mode: str) -> float | None:
     return net_sum(row.get(f"call_charm{s}"), row.get(f"put_charm{s}"))
 
 
-def charm_direction(total: float | None) -> str | None:
-    """The one reading of a summed charm's sign, shared by the Relations card and the Charm card (review N1):
-    positive buys, negative sells, an exact zero is flat, and no value has no direction."""
+def charm_direction(total: float | None, chain: bool = False) -> str | None:
+    """The one reading of a summed charm's sign, shared by the Relations card, the Charm card and the session table
+    (review N1): an exact zero is flat, and no value has no direction.
+
+    On an old UW day the sign is UW's own: positive buys, negative sells. On a ThetaData ``chain`` day the charm is
+    our own d(delta)/dt of the dealers' book, so it reads as the dealer book does: delta that grows as time passes is
+    sold to stay hedged, so positive sells and negative buys (#2765, avo 23 Dec 2026)."""
     if total is None:
         return None
-    if total > 0:
-        return "Buy pressure"
-    if total < 0:
-        return "Sell pressure"
-    return "Flat"
+    if total == 0:
+        return "Flat"
+    return "Buy pressure" if (total > 0) != chain else "Sell pressure"
 
 
 def net_vanna(row: dict, mode: str) -> float | None:

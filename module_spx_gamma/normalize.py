@@ -685,7 +685,8 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         "strike_exposures_prev": strike_rows_prev,
         "expiry_distribution": expiry_rows,
         "front_expiry_share": front_expiry_share(expiry_rows, asof_str, settled=settled),
-        "session_flow": session_hedge_flow(expiry_rows, asof_str, spot, settled=settled),
+        "session_flow": session_hedge_flow(expiry_rows, asof_str, spot, settled=settled,
+                                           chain=recorded_source == CHAIN_SPOT_SOURCE),
         # A4: Black-Scholes book greeks over the front and target-Friday chains, under assumptions (a) and (b)
         "dealer_book": dealer_book([r for r in normalize_option_chain(raw.get("option_chain"))
                                     if not settled or (r.get("expiry") or "") > asof_str]
