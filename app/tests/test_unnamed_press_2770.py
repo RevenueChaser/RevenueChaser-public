@@ -36,6 +36,7 @@ def test_an_unnamed_press_starts_nothing_and_names_both_presses(client, sent, ro
 
 @pytest.mark.parametrize("route", UNIVERSE + OWN_REFRESH)
 def test_mode_fetch_is_the_fetch_the_empty_press_was(client, sent, route):
+    assert client.post(f"/run/{route}", headers=CLI).status_code == 400
     assert client.post(f"/run/{route}", headers=CLI, data={"mode": "fetch"}).status_code == 202
     assert sent == [(route, {})]
 
@@ -43,6 +44,7 @@ def test_mode_fetch_is_the_fetch_the_empty_press_was(client, sent, route):
 @pytest.mark.parametrize("flag", ["no_fetch", "refresh_universe"])
 @pytest.mark.parametrize("route", UNIVERSE)
 def test_a_universe_boards_own_flags_still_name_the_press(client, sent, route, flag):
+    assert client.post(f"/run/{route}", data={flag: ""}).status_code == 400
     assert client.post(f"/run/{route}", data={flag: "1"}).status_code == 202
     assert sent == [(route, {flag: True})]
 
@@ -64,6 +66,7 @@ def test_the_nightly_timers_say_fetch_and_are_let_through(client, sent, monkeypa
             return {"error": "stop here"}
 
     def post(url, data=None, headers=None, timeout=None):
+        assert data["mode"] == "fetch"
         assert client.post(url.removeprefix(board_fetch.DASHBOARD), headers=headers, data=data).status_code == 202
         return Answer()
 

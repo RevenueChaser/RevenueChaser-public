@@ -58,7 +58,7 @@ def _entry() -> automations.AutomationEntry:
 def test_the_news_fetch_posts_the_board_s_own_route_without_waiting_for_a_session(seams, capsys):
     assert cli.main(["news"]) == 0
     assert seams["posts"] == [("http://127.0.0.1:8000/run/module_news", {"X-RC-Panel": "cli"})]
-    assert seams["form"] is None
+    assert seams["form"] == {"mode": "fetch"}
     assert _line(capsys)["status"] == "done"
     assert "news" not in cli.NEEDS_SESSION
 
