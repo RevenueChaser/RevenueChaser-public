@@ -240,6 +240,18 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun agFilterSheet() {
+        val meta = filterMeta(agHead)
+        val facts = ag.tabs[0].rows.map { factOf(it.payload, AG_KIT) }
+        val state = FilterState(gics = Choice("Technology", "Technology", 1))
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                FilterSheet(state, {}, "", {}, meta, meta.now!!, gicsNodes(facts), themeNodes(meta.themes), 2, chips = AG_KIT.rules)
+            }
+        }
+        capture()
+    }
+
     @Test fun agScanPanel() {
         val tiles = agCount(ag.tabs[0].rows, agHead, null).tiles
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(agHead, AG_KIT, tiles) } }

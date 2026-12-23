@@ -95,7 +95,6 @@ private fun judge(id: String, v: JsonElement?, t: Map<String, Double>): Boolean?
 /** Per signal: the rules passed, the rules known, and the rules the scan counted. */
 class AgScore(val passed: List<Int>, val known: List<Int>, val total: List<Int>, val breakthrough: Boolean) {
     val points get() = passed.sum()
-    val of get() = total.sum()
 }
 
 /** v1 `rescore`: the card's points at the thresholds [t]; the scan's own counts while [t] is not known. */
@@ -186,11 +185,12 @@ fun unpackAg(data: JsonObject): JsonObject {
         } else {
             card = LinkedHashMap<String, JsonElement>(keys.size + 3).apply {
                 keys.forEachIndexed { j, k ->
-                    val v = columns[j][i]
-                    if (j != at) put(k, vocab[j]?.getOrNull((v as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1) ?: v)
+                    val v = columns[j].getOrNull(i) ?: JsonNull
+                    val words = vocab[j]
+                    if (j != at) put(k, if (words == null) v else words.getOrNull((v as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1) ?: JsonNull)
                 }
             }
-            groups = if (at < 0) emptyList() else signalsOf(columns[at][i], card, shapes, copies)
+            groups = if (at < 0) emptyList() else signalsOf(columns[at].getOrNull(i), card, shapes, copies)
         }
         val row = compact(card, groups)
         if (hiring != null && (row.num("market_cap") ?: 0.0) >= MEGA) JsonObject(row + ("hiring" to (hiring[row.str("ticker") ?: ""] ?: JsonNull))) else row
@@ -200,19 +200,20 @@ fun unpackAg(data: JsonObject): JsonObject {
 
 /** One packed card's signals, as `report.unpack_cards` restores them. */
 private fun signalsOf(
-    packed: JsonElement, card: Map<String, JsonElement>, shapes: List<List<Pair<JsonObject, List<RuleShape>>>>, copies: JsonObject,
+    packed: JsonElement?, card: Map<String, JsonElement>, shapes: List<List<Pair<JsonObject, List<RuleShape>>>>, copies: JsonObject,
 ): List<Pair<JsonObject, List<Map<String, JsonElement>>>> {
     val p = packed as? JsonArray ?: return emptyList()
     val codes = (p.getOrNull(1) as? JsonPrimitive)?.content ?: return emptyList()
     var at = 0
     var next = 2
-    return shapes.getOrNull((p[0] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1).orEmpty().map { (group, rules) ->
+    fun value() = p.getOrNull(next++) ?: JsonNull   // a short list is a missing figure, never a lost board
+    return shapes.getOrNull((p.getOrNull(0) as? JsonPrimitive)?.doubleOrNull?.toInt() ?: -1).orEmpty().map { (group, rules) ->
         group to rules.map { r ->
-            val code = codes[at++]
+            val code = codes.getOrNull(at++) ?: 'n'
             val field = card[jsString(copies[jsString(r.rule["param"])])] ?: JsonNull
-            val v = if (code in OWN) p[next++] else if (code in COPIED) field else JsonArray(listOf(field, p[next++]))
+            val v = if (code in OWN) value() else if (code in COPIED) field else JsonArray(listOf(field, value()))
             val passed = if (code in "tTx") JsonPrimitive(true) else if (code in "nNz") JsonNull else JsonPrimitive(false)
-            LinkedHashMap(r.rule).apply { put("value", v); put("passed", passed); r.optional.forEach { put(it, p[next++]) } }
+            LinkedHashMap(r.rule).apply { put("value", v); put("passed", passed); r.optional.forEach { put(it, value()) } }
         }
     }
 }

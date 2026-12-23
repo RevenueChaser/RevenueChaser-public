@@ -128,8 +128,26 @@ class AgTest {
         assertEquals("M 1/3" to "off", row("CNTS").gates.last().let { it.label to it.state })
         assertEquals(listOf("", "", ""), row("GRPH").lines.filter { it.key in setOf("tier", "price", "runway_years") }.map { it.value })
         // Before the head is in, a card has the scan's own points.
-        assertEquals(rows.map { it.face.first().value }, agCount(rows, null, null).rows.map { it.face.first().value })
+        assertEquals(listOf(8, 7, 7, 7, 5, 8, 1, 1, 0), agCount(rows, null, null).rows.map { it.payload.num("total_points")!!.toInt() })
         assertEquals("8/8", rows.first().face.first().value)
+    }
+
+    @Test fun aShortCardLosesItsFiguresAndNotTheBoard() {
+        val e = AG_SAMPLE.obj("envelope")!!
+        val data = e.obj("data")!!
+        // The last card's signals and its last field are cut off; the others stay as they are.
+        val at = strings(data.arr("keys")).indexOf("signals")
+        val columns = data.arr("columns").mapIndexed { j, col ->
+            val l = (col as JsonArray).toList()
+            when (j) {
+                at -> JsonArray(l.dropLast(1) + JsonArray((l.last() as JsonArray).take(2)))
+                data.arr("columns").lastIndex -> JsonArray(l.dropLast(1))
+                else -> col
+            }
+        }
+        val cut = board(e.with("data" to data.with("columns" to JsonArray(columns))))
+        assertEquals(rows.map { it.id }, cut.map { it.id })
+        assertEquals(rows.dropLast(1).map { it.payload }, cut.dropLast(1).map { it.payload })
     }
 
     @Test fun onlyAMegaCapHasAHiringLineAndOnlyWhenTheStoreHoldsTheCounts() {

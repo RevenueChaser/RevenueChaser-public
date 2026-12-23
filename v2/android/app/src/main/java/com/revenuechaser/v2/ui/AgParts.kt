@@ -3,7 +3,6 @@ package com.revenuechaser.v2.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,7 +29,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonObject
@@ -57,11 +59,11 @@ fun AgControls(head: JsonObject?, own: Map<String, Double>?, shown: Int, total: 
             Text(if (open) "▾" else "▸", color = c.muted, fontSize = 12.sp)
             Spacer(Modifier.width(8.dp))
             Text("Thresholds (adjustable on the go)", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("$shown of $total candidates shown", color = c.muted, fontSize = 11.sp, style = Tabular)
+            Text("$shown of $total shown", color = c.muted, fontSize = 11.sp, style = Tabular)
         }
         val start = agThresholds(head)
         if (open && at.set != null && start != null) {
-            RcButton("Reset defaults", { onChange(own?.filterKeys { it == "tier" || it == "points" }?.ifEmpty { null }) })
+            RcButton("Reset defaults", { onChange(own?.filterKeys { it == "tier" || it == "points" }?.ifEmpty { null }) }, Modifier.padding(top = 6.dp))
             AG_GROUPS.forEach { (name, ids) ->
                 SheetTitle(name)
                 ids.forEach { id ->
@@ -71,7 +73,7 @@ fun AgControls(head: JsonObject?, own: Map<String, Double>?, shown: Int, total: 
                         val on = at.set[id] != 0.0
                         RcToggle((if (on) "✓ " else "") + AG_TOGGLES.getValue(id), on) { set(id, if (on) 0.0 else 1.0) }
                         Spacer(Modifier.weight(1f))
-                        Text("default ${if (start[id] == 0.0) "off" else "on"}", color = c.muted, fontSize = 11.sp)
+                        Text("default: ${if (start[id] == 0.0) "off" else "on"}", color = c.muted, fontSize = 11.sp)
                     }
                 }
             }
@@ -85,15 +87,14 @@ fun AgControls(head: JsonObject?, own: Map<String, Double>?, shown: Int, total: 
 @Composable
 private fun ThresholdRow(s: AgSlider, value: Double, start: Double, onChange: (Double) -> Unit) {
     val c = LocalRc.current
-    var typed by remember(s) { mutableStateOf<String?>(null) }
+    // What is being typed, until the threshold moves: an emptied box stays empty, a slider or a reset puts the number back.
+    var typed by remember(s, value) { mutableStateOf<String?>(null) }
     val track = trackValue(s, value)
     Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("${s.label} ${thresholdText(s.id, value)}", color = c.fg, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.weight(1f))
         Text("default ${thresholdText(s.id, start)}", color = c.muted, fontSize = 11.sp, style = Tabular)
         Spacer(Modifier.width(8.dp))
-        // The box shows what is typed while that is the threshold; a slider or a reset puts the number back.
-        val shown = typed?.takeIf { t -> t.isEmpty() || t.toDoubleOrNull() == track } ?: jsString(JsonPrimitive(track)) ?: ""
-        RcField(shown, "", { t ->
+        RcField(typed ?: jsString(JsonPrimitive(track)) ?: "", "", { t ->
             typed = t
             t.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { onChange(it / s.scale) }
         }, Modifier.width(64.dp).semantics { contentDescription = "${s.label} (number)" }, number = true)
@@ -101,14 +102,13 @@ private fun ThresholdRow(s: AgSlider, value: Double, start: Double, onChange: (D
     Slider(
         value = track.toFloat().coerceIn(0f, s.max.toFloat()),
         onValueChange = { v ->
-            typed = null
             // Rounded to the track's step: a Float's 0.1 is not the Double's.
             val at = ((v / s.step).roundToInt() * s.step * 1e6).roundToInt() / 1e6
             if (at != track) onChange(at / s.scale)
         },
         valueRange = 0f..s.max.toFloat(),
         steps = (s.max / s.step).roundToInt() - 1,
-        modifier = Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = s.label },
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).height(28.dp).semantics { contentDescription = s.label },
         colors = SliderDefaults.colors(
             thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.card2,
             activeTickColor = c.accent, inactiveTickColor = c.card2,
@@ -147,7 +147,15 @@ fun AgSections(r: ScreenRow, detail: JsonObject?, head: JsonObject?) {
                 }
             }
             "Filings" -> SheetLine(rail.filings ?: DASH)
-            "Signals" -> rail.signals.forEach { (_, line) -> SheetLine(line) }
+            "Signals" -> rail.signals.forEach { (on, line) ->
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = if (on) c.pos else c.muted)) { append(line.take(1)) }
+                        append(line.drop(1))
+                    },
+                    color = c.fg, fontSize = 12.5.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 8.dp),
+                )
+            }
             "Flags" -> {
                 if (!rail.notComparable && !rail.breakthrough && rail.dilution == null && rail.checks == null) SheetLine(DASH)
                 if (rail.notComparable) { Chip("Not comparable", c.amber, c.amberSoft); SheetLine(NOT_COMPARABLE_TEXT) }
