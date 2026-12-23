@@ -18,8 +18,9 @@ describe('the screen rules as functions', () => {
   it('reads only a known screener board from ?board=, else Fundamentals (finding 18)', () => {
     expect(boardFrom('?view=board&board=module_fundamentals')).toBe('module_fundamentals');
     expect(boardFrom('?view=board&board=module_swing_potential')).toBe('module_swing_potential');
+    expect(boardFrom('?view=board&board=module_asymmetric_growth')).toBe('module_asymmetric_growth');
     // No layout yet: an empty page with the wrong Refresh job is worse than none (#2387).
-    expect(boardFrom('?view=board&board=module_asymmetric_growth')).toBe('module_fundamentals');
+    expect(boardFrom('?view=board&board=module_relatedness')).toBe('module_fundamentals');
     expect(boardFrom('?view=board&board=../proxy/api/settings/status')).toBe('module_fundamentals');
     expect(boardFrom('?view=board')).toBe('module_fundamentals');
   });
