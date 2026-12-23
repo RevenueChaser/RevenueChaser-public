@@ -364,9 +364,9 @@ export function Shell({
       <div className="rc-shell-main">
         <nav className="rc-sidebar" data-rc="sidebar" aria-label="Board groups">
           {/* v1's sidebar mark (avo 23 Dec 2026): the picture alone in the 64 px rail, with its name from 1440 px. */}
-          <div className="rc-brand" data-rc="brand">
-            <img className="rc-brand-icon" src={brand} alt="RevenueChaser" width="170" height="170" />
-            <span className="rc-brand-name" aria-hidden="true">REVENUE CHASER</span>
+          <div className="rc-brand" data-rc="brand" aria-hidden="true">
+            <img className="rc-brand-icon" src={brand} alt="" width="170" height="170" />
+            <span className="rc-brand-name">REVENUE CHASER</span>
           </div>
           {boards.map((board) => (
             <button
