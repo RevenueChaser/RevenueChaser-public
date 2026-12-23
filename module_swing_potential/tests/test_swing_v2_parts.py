@@ -94,6 +94,19 @@ def test_the_methodology_is_the_pages_own_table():
         f"          <td>{_html.escape(r['criteria'], quote=False)}</td>\n"
         f"          <td>{_html.escape(r['scoring'], quote=False)}</td></tr>\n" for r in rows) + "      </table>\n"
     assert table in page
+    # two rows as v1 wrote them before the text moved into `report.methodology`, so a changed word is seen
+    for old in ("""        <tr><td><b>Minervini Trend</b></td>
+          <td>Price above 150 &amp; 200-day MA · 150&gt;200-day MA · 200-day MA rising · 50&gt;150-day MA · """
+                """price above 50-day MA · ≥30% above 52-week low · within 25% of 52-week high · RS rating ≥ 70 (a """
+                """percentile, among the names scanned, of the 12-month return vs SPY)</td>
+          <td>7/7 price rules required; RS rating ≥ 70 ranks, does not decide</td></tr>
+""", """        <tr><td><b>Direction</b></td>
+          <td>Direction (required): 50-day MA ≥ 200-day MA and 3-month return ≥ 0; for a Minervini pass the """
+                """first half is already implied (50 &gt; 150 &gt; 200-day MA), so there only the 3-month return """
+                """adds a test</td>
+          <td>Every card must pass</td></tr>
+"""):
+        assert old in page
 
 
 def test_the_layout_is_one_table_over_the_rows():
