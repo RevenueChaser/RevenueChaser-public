@@ -80,6 +80,12 @@ def test_a_subsidiarys_termination_does_not_excuse_the_companys_missing_report()
     assert report.lobbying_view(rows, TODAY)["quarters"][-1]["partial"]
 
 
+def test_a_missing_report_of_the_larger_of_two_own_registrants_is_marked():
+    rows = [_r("2026q2", expenses=9.0), _r("2026q2", "ACME SUB", expenses=1.0), _r("2026q3", "ACME SUB", expenses=1.0)]
+    v = report.lobbying_view(rows, TODAY)
+    assert v["quarters"][-1]["partial"] and v["newest"]["quarter"] == "2026q2"
+
+
 def test_an_own_report_without_an_amount_is_not_a_missing_one():
     rows = [_r("2026q2", expenses=9.0), _r("2026q3", self_filed=True), _r("2026q3", "FIRM A", income=1.0)]
     assert not report.lobbying_view(rows, TODAY)["quarters"][-1]["partial"]
@@ -115,6 +121,8 @@ def test_a_broken_store_gives_no_section(monkeypatch):
         raise OSError("no ownership store")
     monkeypatch.setattr(rcread, "company_tickers", broken)
     assert ownership.lobbying("AAPL") == []
+    monkeypatch.setattr(rcread, "lobbying_whole_quarters", broken)
+    assert ownership.lobbying_whole_quarters() is None          # not "no quarter is whole"
 
 
 def test_the_detail_draws_the_section_with_the_sources_own_words():

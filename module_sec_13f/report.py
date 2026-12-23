@@ -1264,8 +1264,8 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
     that ended, each with one ``amount``. In-house ``expenses`` already hold what was paid to outside firms, so they
     stand alone when there are any (``in_house``); else the outside firms' ``income`` is summed; never both.
     ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end (not in
-    ``whole``; None: not asked), or that has outside firms' reports alone though an own registrant of the company
-    reported spend before and filed no termination since. ``filers`` are the newest whole quarter's with
+    ``whole``; None: not asked), or where an own registrant of the company that reported spend before, and filed no
+    termination since, has no report. ``filers`` are the newest whole quarter's with
     an amount, largest first, ``counted`` false for a firm the in-house amount already holds."""
     today = today or date.today()
     by: dict[str, list[dict]] = {}
@@ -1287,9 +1287,8 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
                if r.get("self_filed") or r.get("expenses") or r["registrant_id"] in spending]
         ended = {r["registrant_id"] for r in own if r["filing_type"][1] in "T@"}
         spending = (spending | {r["registrant_id"] for r in own if r.get("expenses")}) - ended
-        if spending and x["amount"] is not None and not {r["registrant_id"] for r in own} - ended \
-                and not x["in_house"]:
-            x["partial"] = True                          # only the outside firms filed: a false fall
+        if spending - {r["registrant_id"] for r in own} and x["amount"] is not None:
+            x["partial"] = True                          # one of them filed nothing: a false fall
     newest = next((x for x in reversed(quarters) if x["amount"] is not None and not x["partial"]), None)
     filers = []
     for r in by.get(newest["quarter"], []) if newest else []:
