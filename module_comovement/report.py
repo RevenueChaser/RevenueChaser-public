@@ -57,6 +57,8 @@ from . import config
 # moving together (beta), not a coherent group. Used on the raw (Off) board only:
 # on a residual board the shuffled-returns null decides, per group (S8/D5).
 BETA_SHARE = 0.40
+#: A group card from this mean residual correlation up gets the accent border.
+TIGHT_R = 0.55
 
 # "Nasdaq" here is QQQ = the Nasdaq-100; the Index filter's "Nasdaq-listed" is
 # exchange membership (decision Q5), so the two never share a bare name.
@@ -576,6 +578,14 @@ def render_comovement_board(payload: dict) -> tuple[str, dict | None]:
     return _render(payload, inline=False)
 
 
+def board_data(payload: dict, members: list[dict] | None = None) -> dict | None:
+    """The K10 payload alone, without drawing the page; ``members`` are its :func:`_member_rows`, when at hand."""
+    if members is None:
+        benchmark = _resolve(payload)[1]
+        members = _member_rows(payload, bool(payload.get("benchmark_applied")) and benchmark != "off")
+    return {"schema": PAYLOAD_SCHEMA, **_pack_rows(members, payload.get("neighbours"))} if members else None
+
+
 def _facts(payload: dict) -> dict:
     """Everything the page shows outside the group rows, its texts as the page's HTML. ``_render`` draws it, and
     ``v2_split.head`` writes it as plain text for v2, so the two screens say the same."""
@@ -999,7 +1009,7 @@ function cardHtml(g){
     dir = '<dt>Last ' + HORIZON + 'd</dt><dd class="dir ' + (up ? 'up' : 'dn') + '">' + (up ? '▲ +' : '▼ ') + Number(g.last).toFixed(1) + ' log pts ' +
       (res ? 'vs ' + rcEsc(b) : '(raw, market included)') + ' <span class="meta">· average of the group’s members</span></dd>';
   }
-  return '<div class="card' + (res && mean != null && mean >= 0.55 ? ' tight' : '') + '" id="card-' + cid + '" aria-labelledby="lbl-' + cid + '">' +
+  return '<div class="card' + (res && mean != null && mean >= __TIGHT_R__ ? ' tight' : '') + '" id="card-' + cid + '" aria-labelledby="lbl-' + cid + '">' +
     '<div class="chead"><div class="left"><span class="clabel" id="lbl-' + cid + '">' + rcEsc(g.label) + '</span>' +
       '<span style="position:relative;align-self:center"><button class="rcf-info" type="button" aria-expanded="false" aria-controls="why-' + cid + '" aria-label="Why this name">i</button>' +
       '<span class="rcf-pop" id="why-' + cid + '" role="region" aria-label="Group name explained" hidden><h4>Why “' + rcEsc(g.label) + '”?</h4>' + whyTxt(g) + '</span></span>' +
@@ -1169,15 +1179,16 @@ function rcBoot(){
 
     # One pass, and JSON with < > & escaped: a label holding "<!--<script>" or
     # spelling another placeholder cannot break the script (F3, #144).
-    packed = _pack_rows(members, payload.get("neighbours"))
-    data = {"schema": PAYLOAD_SCHEMA, **packed} if members else None
+    data = board_data(payload, members)
     fetch = data is not None and not inline          # inline or empty: the rows (or none) ride in the page
-    JS = fill(JS, {"__DATA__": script_json(_pack_rows([]) if fetch else packed),
+    rows = {k: v for k, v in data.items() if k != "schema"} if data is not None and inline else _pack_rows([])
+    JS = fill(JS, {"__DATA__": script_json(rows),
                    "__VOCAB_KEYS__": script_json(list(_VOCAB_KEYS)),
                    "__FETCH__": "true" if fetch else "false",
                    "__CUTS__": script_json(cuts),
                    "__CUT_WORDS__": script_json(cut_words),
                    "__BETA__": str(BETA_SHARE),
+                   "__TIGHT_R__": str(TIGHT_R),
                    "__HORIZON__": str(horizon),
                    "__WINDOW__": str(eff["window"]),
                    "__VIEW__": script_json(view),

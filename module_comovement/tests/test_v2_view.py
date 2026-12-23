@@ -150,6 +150,20 @@ def test_a_job_writes_the_view_as_its_envelope(out):
     assert set(v2_parts.existing(html)) == {"comove-top"}
 
 
+def test_a_run_that_clusters_nothing_still_gives_v2_its_reason_and_controls(out, monkeypatch):
+    html, _ = out
+    runners.run_comovement(None, no_fetch=True)
+    monkeypatch.setattr(engine, "run", lambda **kw: _run(clusters={}, cuts=[], eligible=0))
+    runners.run_comovement(None, no_fetch=True)
+    envelope = _read(v2_envelope.envelope_path(html))
+    assert envelope["data"]["groups"] == {} and envelope["data"]["head"]["empty_text"]
+    assert [c["key"] for c in envelope["data"]["head"]["controls"]]
+    assert not rc.payload_path(html).exists() and v2_parts.existing(html) == {}       # as v1's empty page needs it
+    monkeypatch.setattr(engine, "run", lambda **kw: _run(window=126))
+    runners.run_comovement_variant(None, view="stock", benchmark="spy", horizon=1, window=126)
+    assert _read(v2_parts.part_path(html, "co-v-stock-spy-1-126"))["data"]["groups"]
+
+
 @pytest.mark.parametrize("query", ["?refresh=1&benchmark=qqq&window=126", "?refresh=1", ""])
 def test_a_v1_page_load_leaves_v2s_files_alone(out, monkeypatch, query, rawstore_tmp_db):
     """F1: v1's controls re-cluster on a GET, which used to rewrite the envelope v2 reads at the setting v1 viewed."""
@@ -171,7 +185,8 @@ def test_a_setting_is_one_part_of_the_boards_run(out):
     html, asked = out
     runners.run_comovement(None, no_fetch=True)
     before, page = _v2_files(html), html.read_bytes()
-    assert runners.run_comovement_variant(None, view="all", benchmark="qqq", horizon=5, window=126) == {"names": 4}
+    assert runners.run_comovement_variant(None, view="all", benchmark="qqq", horizon=5, window=126) == {
+        "counts": {"names": 4}}
     assert asked[-1] == {"no_fetch": True, "horizon": 5, "benchmark": "qqq", "window": 126, "view": "all"}
     path = v2_parts.part_path(html, "co-v-all-qqq-5-126")
     part, envelope = _read(path), _read(v2_envelope.envelope_path(html))
@@ -182,6 +197,26 @@ def test_a_setting_is_one_part_of_the_boards_run(out):
     assert {k: v for k, v in _v2_files(html).items() if k != path.name} == before
     runners.run_comovement(None, no_fetch=True)                    # the board's next run removes it
     assert not path.exists()
+
+
+def test_a_setting_on_newer_prices_says_its_own_day(out, monkeypatch):
+    """The prices build can add a session between the board's Fetch and a press."""
+    html, _ = out
+    runners.run_comovement(None, no_fetch=True)
+    newer = _run(as_of="2026-09-18T01:00:00+00:00", prices_through="2026-09-18")
+    monkeypatch.setattr(engine, "run", lambda **kw: newer)
+    runners.run_comovement_variant(None, view="stock", benchmark="spy", horizon=1, window=126)
+    part, envelope = (_read(p) for p in (v2_parts.part_path(html, "co-v-stock-spy-1-126"),
+                                         v2_envelope.envelope_path(html)))
+    assert part["data"]["head"]["prices_through"] == "2026-09-18"
+    assert envelope["data"]["head"]["prices_through"] == "2026-09-17"
+    assert part["run_id"] == envelope["run_id"] and part["data_asof"] != envelope["data_asof"]
+
+
+@pytest.mark.parametrize("over", [{}, {"benchmark": "off", "benchmark_applied": False}, {"clusters": {}, "cuts": []}])
+def test_the_rows_without_the_page_are_the_pages_rows(over):
+    payload = _run(**over)
+    assert report.board_data(payload) == report.render_comovement_board(payload)[1]
 
 
 def test_a_setting_needs_a_run_to_belong_to(out):
@@ -203,7 +238,7 @@ def test_a_whole_view_part_has_the_envelopes_lines():
 def client(monkeypatch, rawstore_tmp_db):
     sent = []
     monkeypatch.setattr(dashboard, "_submit", lambda module, params: sent.append((module, params)) or ("", 202))
-    monkeypatch.setattr(jobs, "active_id", lambda modules: None)
+    monkeypatch.setattr(jobs, "_JOBS", {})
     dashboard.app.config["TESTING"] = True
     return panel_test_client(dashboard.app), sent
 
@@ -227,11 +262,13 @@ def test_a_setting_the_board_does_not_have_is_refused(client, path, why):
     assert (r.status_code, r.get_json()["error"], sent) == (400, why, [])
 
 
-def test_a_press_waits_for_the_boards_running_job(client, monkeypatch):
+@pytest.mark.parametrize("module", ["module_comovement", "comovement_recompute", "comovement_variant"])
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_a_press_waits_for_the_boards_running_job(client, module, status):
     c, sent = client
-    asked = []
-    monkeypatch.setattr(jobs, "active_id", lambda modules: asked.append(modules) or "job-9")
+    jobs._JOBS["job-9"] = {"id": "job-9", "module": module, "status": status}
     for path in ("refresh", "variant/stock/spy/1/126"):
         r = c.post(f"/run/module_comovement/{path}")
         assert (r.status_code, r.get_json()["job_id"]) == (409, "job-9")
-    assert sent == [] and set(asked) == {("module_comovement", "comovement_recompute", "comovement_variant")}
+    jobs._JOBS["job-9"]["status"] = "done"
+    assert c.post("/run/module_comovement/refresh").status_code == 202 and len(sent) == 1

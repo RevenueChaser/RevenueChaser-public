@@ -69,6 +69,7 @@ def head(payload: dict, filters: bool = True) -> dict:
         "setting": {"view": fx["view"], "benchmark": fx["benchmark"], "horizon": fx["horizon"],
                     "window": eff["window"]},
         "as_of": payload.get("as_of"),
+        "config_hash": payload.get("config_hash"),
         "prices_through": fx["through"],
         "sync_text": plain(fx["sync"]),
         "sub": plain(fx["sub"]),
@@ -93,8 +94,10 @@ def head(payload: dict, filters: bool = True) -> dict:
         "co_none": plain(fx["co_none"]),
         "co_rule": {"min_r": config.NEIGHBOUR_MIN_R, "min_n": config.NEIGHBOUR_MIN_N, "top": config.NEIGHBOUR_TOP},
         "beta_share": report.BETA_SHARE,
+        "tight_r": report.TIGHT_R,
         "empty_text": plain(report.EMPTY_HTML),
         "provider_health": payload.get("provider_health"),
+        "source": payload.get("source"),
     }
     if filters:
         out["filters"] = fx["meta"]

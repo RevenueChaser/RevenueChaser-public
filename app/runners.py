@@ -1045,7 +1045,8 @@ def run_comovement(uw=None, no_fetch: bool = False,
 
     ``keep_v2`` (a v1 page load, at whatever setting its controls ask for) writes the page and its payload file only:
     v2's envelope is always the default setting of a dashboard job, and another setting is a part of its own
-    (:func:`run_comovement_variant`).
+    (:func:`run_comovement_variant`). A run that clusters nothing still writes the envelope: v2 says why, and its
+    controls can ask for another setting.
     """
     from revenuechaser.module_comovement import engine, report, v2_split
 
@@ -1056,7 +1057,7 @@ def run_comovement(uw=None, no_fetch: bool = False,
     _write_to(COMOVEMENT_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     page, data = report.render_comovement_board(payload)
     _write_board(COMOVEMENT_LATEST, page, data, asof=_run_asof(payload), parts=v2_widget_parts.comovement,
-                 envelope_data=v2_split.view(payload, data) if data is not None and not keep_v2 else None,
+                 envelope_data=None if keep_v2 else v2_split.view(payload, data),
                  keep_v2=keep_v2)
     if no_fetch:
         return COMOVEMENT_LATEST
@@ -1091,10 +1092,11 @@ def run_comovement_variant(uw=None, *, view: str, benchmark: str, horizon: int, 
     if not v2_envelope.envelope_path(COMOVEMENT_LATEST).exists():
         raise RuntimeError("The board has no run yet: press REFRESH first.")
     payload = engine.run(no_fetch=True, horizon=horizon, benchmark=benchmark, window=window, view=view)
-    data = report.render_comovement_board(payload)[1]
     key = v2_split.part_key(view, benchmark, horizon, window)
-    write_part(COMOVEMENT_LATEST, key, v2_split.view(payload, data, filters=False))
-    return {"names": int(payload.get("eligible") or 0)}
+    # The store may hold a newer session than the board's run clustered: the part says its own day.
+    write_part(COMOVEMENT_LATEST, key, v2_split.view(payload, report.board_data(payload), filters=False),
+               asof=_run_asof(payload))
+    return {"counts": {"names": int(payload.get("eligible") or 0)}}
 
 
 def run_comovement_recompute(uw=None) -> None:

@@ -761,6 +761,8 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
     ``envelope_data`` (#1814) puts a different ``data`` in the envelope than in the payload file: a board too big for
     the envelope's size line (SEC 13F) hands its default view here and its full rows as ``extras``, while the v1 page
     keeps reading every row from the payload file. Left out, the envelope's ``data`` is the payload, byte for byte.
+    With it and no ``payload``, the payload file goes and the envelope is written: v1's empty page fetches nothing,
+    while v2 still gets the reason and its controls (Co-movement, #1238).
 
     ``keep_v2`` writes the page and its payload file only, and leaves the envelope and the parts as they are: a v1 GET
     that draws a board at another setting must not change what v2 shows (Co-movement, #1238).
@@ -773,13 +775,13 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
             _write_atomic(pp, gzip.compress(json.dumps(payload, **v2_envelope.JSON_ARGS).encode("utf-8"),
                                             compresslevel=6, mtime=0))
         return write_artifact(html_path, html_text)
-    if payload is not None:
+    content = payload if envelope_data is None else envelope_data
+    if content is not None:
         # Both files are built in memory before either is written (#1757, A16): a job that fails while building the
         # envelope leaves the previous payload, envelope and run_id in place instead of a new payload beside an
         # old envelope.
-        data = json.dumps(payload, **v2_envelope.JSON_ARGS).encode("utf-8")
-        envelope = v2_envelope.build(board or v2_envelope.board_of(html_path),
-                                     payload if envelope_data is None else envelope_data,
+        data = None if payload is None else json.dumps(payload, **v2_envelope.JSON_ARGS).encode("utf-8")
+        envelope = v2_envelope.build(board or v2_envelope.board_of(html_path), content,
                                      run_id=run_id or _writer_run_id(), renderer=renderer,
                                      private=private, layout=layout, asof=asof)
         part_files = v2_parts.build_all(html_path, envelope, extras or {})
@@ -787,25 +789,30 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
         envelope_gz = gzip.compress(envelope_text, compresslevel=6, mtime=0)
         # #1758: before any file is written, so a refused envelope leaves the previous files in place (A16).
         v2_envelope.enforce_budget(envelope["board"], len(envelope_gz), len(envelope_text))
-        _write_atomic(pp, gzip.compress(data, compresslevel=6, mtime=0))
+        if data is None:
+            pp.unlink(missing_ok=True)
+        else:
+            _write_atomic(pp, gzip.compress(data, compresslevel=6, mtime=0))
         for part, part_gz in part_files.items():
             _write_atomic(part, part_gz)
         _write_atomic(ep, envelope_gz)
         v2_parts.drop_stale(html_path, keep=set(extras or {}))
     path = write_artifact(html_path, html_text)
-    if payload is None:
+    if content is None:
         drop_board_data(html_path)
     return path
 
 
-def write_part(html_path, key: str, payload) -> Path:
+def write_part(html_path, key: str, payload, asof: str | None = None) -> Path:
     """Write one more part beside the board's envelope on disk, with that envelope's run metadata.
 
     For a slice computed after the board was written (a Co-movement setting, on a press). The board's next
     :func:`write_board` removes it with every other part it does not write itself. Without an envelope there is no
-    run to belong to: ``FileNotFoundError``.
+    run to belong to: ``FileNotFoundError``. ``asof`` is the slice's own day, when it read newer data than the run did.
     """
     envelope = json.loads(gzip.decompress(v2_envelope.envelope_path(html_path).read_bytes()))
+    if asof:
+        envelope["data_asof"] = asof
     [(path, part_gz)] = v2_parts.build_all(html_path, envelope, {key: payload}).items()
     _write_atomic(path, part_gz)
     return path
