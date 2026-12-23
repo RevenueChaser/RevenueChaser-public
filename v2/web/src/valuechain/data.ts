@@ -1,7 +1,5 @@
 /** The Value Chain envelope as the screen reads it (plan v7 step 3): picker rows for the shared filters, the
  * filing facts v1 shows beside the focal company, and the graph part a ticker lives in. Pure. */
-import type { Suggestion } from '../components/suggest';
-import { matchTickers, pickerFoot, type TickerName } from '../components/tickers';
 import type { FilterMeta, FilterRow } from '../screener/filters';
 import type { Link } from './links';
 import { graphPartKey } from './pack';
@@ -88,44 +86,6 @@ export function firstFocal(data: VcData, visible: readonly Row[]): string | null
   return visible[0]?.ticker ?? null;
 }
 
-/** v1's combobox lists this many names. */
-export const PICKS = 100;
-
-/** The row a ticker names, however its share class is written (BRK.B, BRK-B). */
-export function rowOf<T extends TickerName>(rows: readonly T[], ticker: string): T | undefined {
-  const key = (t: string) => t.trim().toUpperCase().replace(/[./]/g, '-');
-  return rows.find((r) => key(r.ticker) === key(ticker));
-}
-
-/** v1's picker: the ranked names among the filtered ones, and in words what the list leaves out. An untouched box
- * (`typed` empty) lists every name, the open company first, so Enter keeps it. An exact ticker the list cannot hold
- * stands first and says why, so Enter never takes a name that only contains it (LMT, CLMT; #2677). Without the full
- * ticker list (`names` empty) nobody can say whether what is typed is another ticker (SPY, SYRE), so no row is picked. */
-export function pickerList(
-  visible: readonly Row[], rows: readonly Row[], names: readonly TickerName[], typed: string, focal: string | null,
-  failed = false,
-): { suggestions: Suggestion[]; foot: string[]; unpicked?: boolean } {
-  const open = visible.filter((r) => r.ticker === focal);
-  const found = typed === '' ? [...open, ...visible.filter((r) => r.ticker !== focal)] : matchTickers(visible, typed, Infinity);
-  const suggestions = found.slice(0, PICKS).map((r) => ({ id: r.ticker, label: r.ticker, detail: r.name }));
-  if (typed === '') return { suggestions, foot: pickerFoot(found.length, 0, PICKS) };
-  const hidden = matchTickers(rows, typed, Infinity).length - found.length;
-  if (rowOf(visible, typed) !== undefined) return { suggestions, foot: pickerFoot(found.length, hidden, PICKS) };
-  const kept = rowOf(rows, typed);
-  const away = kept ?? rowOf(names, typed);
-  if (away === undefined) {
-    const lines = pickerFoot(found.length, hidden, PICKS);
-    if (names.length > 0) return { suggestions, foot: lines };
-    const wait = failed ? 'The full ticker list did not load: choose a row, Enter takes none' : 'Loading the full ticker list…';
-    return { suggestions, foot: [...lines, wait], unpicked: true };
-  }
-  const why = kept ? 'hidden by your filters' : 'not on this board';
-  return {
-    suggestions: [{ id: away.ticker, label: away.ticker, detail: `${away.name} · ${why}` }, ...suggestions],
-    foot: pickerFoot(found.length + 1, kept ? hidden - 1 : hidden, PICKS),
-  };
-}
-
 /** v1's "Last sync" (`report._friendly`): a sync time, not a market close; an empty store says so. */
 export function syncText(asOf: string | null): string {
   if (!asOf) return 'no sync yet';
@@ -166,9 +126,10 @@ export function unnamedNote(c: Company | undefined): string {
 
 /** Which screen draws `?view=board&board=<key>`: a board with its own screen, else the generic screener. The
  * envelope still says `renderer: "generic"` for Value Chain (no job change in #1796), so the key decides. */
-export function screenFor(search: string): 'valuechain' | 'comovement' | 'vix' | 'screener' {
+export function screenFor(search: string): 'valuechain' | 'comovement' | 'relatedness' | 'vix' | 'screener' {
   const board = new URLSearchParams(search).get('board');
   if (board === 'module_vix') return 'vix';
   if (board === 'module_comovement') return 'comovement';
+  if (board === 'module_relatedness') return 'relatedness';
   return board === 'module_value_chain' ? 'valuechain' : 'screener';
 }

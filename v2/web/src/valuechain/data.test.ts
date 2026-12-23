@@ -1,8 +1,9 @@
 /** The envelope as the screen reads it: rows for the shared filters, the focal line, the part lookup. */
 import { describe, expect, it } from 'vitest';
 
+import { pickerList, rowOf } from '../components/focal';
 import { defaults, passAll, passTheme, UNTHEMED } from '../screener/filters';
-import { filingLine, firstFocal, fullThemeIds, graphIn, headOf, metaOf, partKey, pickerList, rowOf, rowsOf, screenFor, syncText, unnamedNote, type VcData } from './data';
+import { filingLine, firstFocal, fullThemeIds, graphIn, headOf, metaOf, partKey, rowsOf, screenFor, syncText, unnamedNote, type VcData } from './data';
 
 const data: VcData = {
   as_of: '2026-12-09',
@@ -82,6 +83,7 @@ describe('Value Chain data', () => {
     expect(screenFor('?view=board&board=module_value_chain')).toBe('valuechain');
     expect(screenFor('?view=board&board=module_vix')).toBe('vix');
     expect(screenFor('?view=board&board=module_comovement')).toBe('comovement');
+    expect(screenFor('?view=board&board=module_relatedness')).toBe('relatedness');
     expect(screenFor('?view=board&board=module_fundamentals')).toBe('screener');
     expect(screenFor('?view=board')).toBe('screener');
   });
