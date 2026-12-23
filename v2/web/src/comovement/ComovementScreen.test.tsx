@@ -251,8 +251,12 @@ describe('the four settings', () => {
   }, 15_000);
 
   it('a part of an older run is not drawn: it was clustered on other prices', async () => {
-    const { container } = open({ '/part/co-v-stock-off-5-252': answer(envelope(RUNS.raw, 'olderrun')) }, '&u=stock&m=off&h=5&w=252');
+    const { container, calls } = open({
+      '/boards/module_comovement': () => answer(envelope(RESIDUAL))(), // a new object each time, as a read gives
+      '/part/co-v-stock-off-5-252': answer(envelope(RUNS.raw, 'olderrun')),
+    }, '&u=stock&m=off&h=5&w=252');
     await waitFor(() => expect(notices(container)).toContain('is not computed for this run'));
+    expect(calls.filter((c) => c === 'GET /boards/module_comovement')).toHaveLength(2); // looked for its run once, not for ever
     expect(labels(container)[0]).toBe('Semiconductors 75%, ×4.1');
   });
 });
