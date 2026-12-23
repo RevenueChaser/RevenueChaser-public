@@ -26,8 +26,8 @@ import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import {
   betaWarning, catchText, chipsOf, cleanSetting, composition, countText, findList, foundText, isResidual, levelFrom, levelOf, looseText, moveText, movesWith,
-  narrows, noiseText, NO_MATCH, oosText, partKey, passes, pressed, rText, sameSetting, searchWith, settingFrom, settingWords, stability, unpack, variantRoute,
-  type CoData, type Group, type Head, type Level, type Name, type Setting,
+  narrows, noiseText, NO_MATCH, onlyFrom, oosText, partKey, passes, pressed, rText, sameSetting, searchWith, settingFrom, settingWords, stability, unpack, variantRoute,
+  type CoData, type Group, type Head, type Level, type Name, type Segment, type Setting,
 } from './data';
 import { AboutData, Computing, GroupRail, InfoLine, Labelled, LooseRail, MixBar, SettingControl, TightBar } from './CoParts';
 import './comovement.css';
@@ -45,20 +45,21 @@ type Envelope = { run_id: string; data_asof: string | null; data: CoData };
 type Loaded = { status: 'loading' } | { status: 'no data' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 /** A run's groups with everything the page says about them. */
 type View = { data: CoData; head: Head; asof: string | null };
-type Variant = { setting: Setting; view: View };
+type Variant = { setting: Setting; run: string; view: View };
 type Job = { setting: Setting; status: string; since: number };
 
 const url = (path: string) => new URL(`/api/v1/boards/${BOARD}${path}`, window.location.href).href;
 
-/** A setting's part, when it is there and of the run on screen; an older run's part was clustered on other prices. */
-async function readVariant(setting: Setting, runId: string): Promise<Variant | null> {
+/** A setting's part, with the run it was written for; null when there is none. */
+async function readVariant(setting: Setting): Promise<Variant | null> {
   const r = await fetch(url(`/part/${partKey(setting)}`), { cache: 'no-store' });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const part = (await r.json()) as Envelope;
   const head = part.data?.head;
-  return part.run_id === runId && head !== undefined ? { setting, view: { data: part.data, head, asof: part.data_asof } } : null;
+  return head === undefined ? null : { setting, run: part.run_id, view: { data: part.data, head, asof: part.data_asof } };
 }
+const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function ComovementScreen() {
   const address = useSearch();
@@ -69,15 +70,16 @@ export default function ComovementScreen() {
   const [reload, setReload] = useState(0);
   // The setting asked for; null is the board's default. What is on screen is `view`'s own.
   const [wanted, setWanted] = useState<Setting | null>(() => settingFrom(address));
-  const [variant, setVariant] = useState<Variant | null>(null);
+  const [part, setPart] = useState<Variant | null>(null);
   const [missing, setMissing] = useState<Setting | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [level, setLevel] = useState(() => levelFrom(address));
   const [sort, setSort] = useState<Sort | null>(() => sortFromSearch(address));
-  const [only, setOnly] = useState(false);
+  const [only, setOnly] = useState(() => onlyFrom(address));
   const [editing, setEditing] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [toFunnel, setToFunnel] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [findText, setFindText] = useState('');
   const [found, setFound] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export default function ComovementScreen() {
     fetch(url(''))
       .then((r) => (r.ok || r.status === 404 ? (r.ok ? r.json() : null) : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((env: Envelope | null) => live && setLoaded(env === null ? { status: 'no data' } : { status: 'ready', env }))
-      .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
+      .catch((e: unknown) => live && setLoaded({ status: 'down', detail: words(e) }));
     return () => {
       live = false;
     };
@@ -110,32 +112,54 @@ export default function ComovementScreen() {
   const base = useMemo<View | null>(() => (env?.data.head === undefined ? null : { data: env.data, head: env.data.head, asof: env.data_asof }), [env]);
   const own = base?.head.setting;
 
-  const write = useCallback((setting: Setting | null, at: number, by: Sort | null) => {
-    const search = searchWithSort(searchWith(window.location.search, setting, at), by);
+  // On screen only with the run it was written for: another run was clustered on other prices.
+  const variant = part !== null && env !== null && wanted !== null && part.run === env.run_id && sameSetting(part.setting, wanted) ? part : null;
+
+  /** The address keeps the settings, the level, "Only matching names" and the sort; what is not named stays as it is. */
+  const write = useCallback((to: Parameters<typeof searchWith>[1] & { sort?: Sort | null }) => {
+    let search = searchWith(window.location.search, to);
+    if (to.sort !== undefined) search = searchWithSort(search, to.sort);
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`);
+  }, []);
+
+  /** A part of a run that is not on screen: the board was built again since this page read it, so it is read again, once
+   * for each such run. False when that was done and the part is still another run's: it is an old one. */
+  const followed = useRef<{ run: string; env: Envelope } | null>(null);
+  const follow = useCallback((run: string, from: Envelope): boolean => {
+    if (followed.current?.run === run) return followed.current.env === from;
+    followed.current = { run, env: from };
+    setOpen(null);
+    setReload((n) => n + 1);
+    return true;
   }, []);
 
   // A setting from the address or a saved view: its part when this run has one, else the default with a word about it.
   useEffect(() => {
     if (env === null || own === undefined) return;
-    if (wanted === null || sameSetting(wanted, own)) {
-      setVariant(null);
-      setMissing(null);
-      return;
-    }
-    if (variant !== null && sameSetting(variant.setting, wanted)) return;
+    if (wanted === null || sameSetting(wanted, own)) return setMissing(null);
+    if (variant !== null) return;
     let live = true;
-    readVariant(wanted, env.run_id)
-      .catch(() => null)
-      .then((part) => {
+    readVariant(wanted)
+      .then((found) => {
         if (!live) return;
-        setVariant(part);
-        setMissing(part === null ? wanted : null);
+        if (found?.run === env.run_id) {
+          setPart(found);
+          setMissing(null);
+        } else if (found === null || !follow(found.run, env)) setMissing(wanted);
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        setMissing(null);
+        setNote(`Could not read ${settingWords(wanted, env.data.head?.controls ?? [])} (${words(e)}); the board's own setting is shown. Reload the page to try again.`);
       });
     return () => {
       live = false;
     };
-  }, [env, own, wanted, variant]);
+  }, [env, own, wanted, variant, follow]);
+
+  useEffect(() => {
+    if (toFunnel > 0) fold.current?.querySelector('[data-rc="co-about-funnel"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [toFunnel]);
 
   const view = variant?.view ?? base;
   const head = view?.head ?? null;
@@ -151,47 +175,47 @@ export default function ComovementScreen() {
       if (!gone.current) setJob((j) => ({ setting, since: j?.since ?? Date.now(), status }));
     };
     step('asking');
-    let words: string | null = null;
+    let refused: string | null = null;
     try {
-      let part = await readVariant(setting, env.run_id);
-      if (part === null) {
+      let found = await readVariant(setting);
+      // No part, or an old run's that `follow` has already looked up.
+      if (found === null || (found.run !== env.run_id && followed.current?.run === found.run)) {
         step('queued');
-        words = await runRefresh(variantRoute(setting), fetch, undefined, 'Compute', step);
-        if (words === null) {
-          part = await readVariant(setting, env.run_id);
-          if (part === null) words = 'The board was built again meanwhile. Press REFRESH, then the setting once more.';
-        }
+        refused = await runRefresh(variantRoute(setting), fetch, undefined, 'Compute', step);
+        if (refused === null) found = await readVariant(setting);
       }
       if (gone.current) return;
-      if (part !== null) show(setting, part);
-    } catch (error) {
-      words = `Compute failed: ${error instanceof Error ? error.message : String(error)}`;
+      if (found !== null) show(setting, found);
+      else if (refused === null) refused = 'The board was built again meanwhile. Press the setting once more.';
+    } catch (e) {
+      refused = `Compute failed: ${words(e)}`;
     }
     if (gone.current) return;
     setJob(null);
-    setNote(words);
+    setNote(refused);
   }
 
-  function show(setting: Setting, part: Variant | null) {
-    const next = part === null ? null : setting;
-    setVariant(part);
+  /** `found` null: the board's own setting. A part of a newer run is drawn once the effect above has read that run. */
+  function show(setting: Setting, found: Variant | null) {
+    const next = found === null ? null : setting;
+    setPart(found);
     setMissing(null);
     setWanted(next);
-    write(next, level, sort);
+    setOpen(null);
+    write({ setting: next });
   }
 
   function refresh() {
     setRefreshing(true);
     setNote(null);
-    void runRefresh('module_comovement/refresh').then((words) => {
+    void runRefresh('module_comovement/refresh').then((refused) => {
       if (gone.current) return;
       setRefreshing(false);
-      setNote(words);
+      setNote(refused);
+      if (refused !== null) return;
       // The new run dropped every setting's part: the one on screen is asked for again, and said to be missing.
-      if (words === null) {
-        setVariant(null);
-        setReload((n) => n + 1);
-      }
+      setOpen(null);
+      setReload((n) => n + 1);
     });
   }
 
@@ -212,6 +236,7 @@ export default function ComovementScreen() {
   const cut = cuts[at] ?? '';
   const shown = useMemo(() => (board === null ? null : levelOf(board, cut, residual, pass)), [board, cut, residual, pass]);
   const rows = useMemo(() => (shown === null || head === null ? [] : rowsOf(shown, head, pass)), [shown, head, pass]);
+  const drawn = useMemo(() => (shown === null ? new Map<string, Drawn>() : drawnOf(shown, pass)), [shown, pass]);
 
   // Saved views: the shared filters, the four settings, the level, "Only matching names" and the sort.
   const views = useScreenViews(
@@ -229,7 +254,7 @@ export default function ComovementScreen() {
       setOnly(s.only === true);
       setSort(sorted);
       setOpen(null);
-      write(setting, to, sorted);
+      write({ setting, level: to, only: s.only === true, sort: sorted });
     },
   );
 
@@ -296,7 +321,7 @@ export default function ComovementScreen() {
             state={refreshing || job !== null ? 'running' : loaded.status}
             count={shown?.groups ?? 0}
             scope={scope}
-            off={{ ADD: ADD_LATER, ...views.off, ...(busy === null ? {} : { REFRESH: busy }) }}
+            off={{ ADD: ADD_LATER, ...views.off, ...(busy === null ? {} : { REFRESH: busy, LAYOUTS: busy, RESET: busy }) }}
             layouts={views.layouts}
             onRefused={setNote}
             onAction={(action) => {
@@ -326,8 +351,11 @@ export default function ComovementScreen() {
         {missing !== null && head !== null && (
           <Notice tone="amber">
             {`${settingWords(missing, controls)} is not computed for this run; the board's own setting is shown. `}
-            <button type="button" className="rc-button" onClick={() => void compute(missing)}>
+            <button type="button" className="rc-button" disabled={busy !== null} title={busy ?? undefined} onClick={() => void compute(missing)}>
               Compute this setting
+            </button>{' '}
+            <button type="button" className="rc-button" disabled={busy !== null} title={busy ?? undefined} onClick={() => show(missing, null)}>
+              Stay on the board's own setting
             </button>
           </Notice>
         )}
@@ -357,7 +385,7 @@ export default function ComovementScreen() {
                     className="rc-button"
                     onClick={() => {
                       setAboutOpen(true);
-                      fold.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+                      setToFunnel((n) => n + 1);
                     }}
                   >
                     {`why ${plainCount(head.clustered)}?`}
@@ -392,7 +420,7 @@ export default function ComovementScreen() {
                       const to = cutLabels.indexOf(text);
                       setLevel(to);
                       setOpen(null);
-                      write(wanted, to, sort);
+                      write({ level: to });
                     }}
                   />
                 </Labelled>
@@ -414,7 +442,15 @@ export default function ComovementScreen() {
                 </Labelled>
               )}
               <label className="rc-check rc-co-only">
-                <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Only matching names
+                <input
+                  type="checkbox"
+                  checked={only}
+                  onChange={(e) => {
+                    setOnly(e.target.checked);
+                    write({ only: e.target.checked });
+                  }}
+                />{' '}
+                Only matching names
               </label>
             </div>
             <InfoLine control={info === 'cut' ? cutControl : info === 'find' ? findControl : undefined} />
@@ -471,12 +507,12 @@ export default function ComovementScreen() {
                   sort={sort}
                   onSortChange={(next) => {
                     setSort(next);
-                    write(wanted, at, next);
+                    write({ sort: next });
                   }}
                   onRowClick={setOpen}
                   caption={`Groups at the ${head.cut_words[at] ?? cut} level`}
                   fill
-                  renderCell={(column, row, text) => cellOf(column, row, text, head, shown, pass, open)}
+                  renderCell={(column, row, text) => cellOf(column, row, text, head, drawn.get(row.id), open)}
                 />
               )}
             </div>
@@ -525,8 +561,7 @@ function rowsOf(level: Level, head: Head, pass: ((row: Name) => boolean) | null)
         catch: residual && g.catchPct !== null ? catchText(g) : null,
         n: g.members.length,
         match: pass === null ? null : `${g.members.filter((m) => pass(m.row)).length} of ${g.members.length} match`,
-        // v1 sorts a group without a figure as 0.
-        r: g.mean ?? 0,
+        r: g.mean,
         noise: g.noise === null ? (residual ? 'not evaluated' : null) : noiseText(g, residual),
         'title.noise': noiseText(g, residual),
         same: residual ? s.same : null,
@@ -542,9 +577,18 @@ function rowsOf(level: Level, head: Head, pass: ((row: Name) => boolean) | null)
   return [...rows, { id: LOOSE, group: 'loose', muted: true, cells: { label: looseText(level.loose.length, head.etf_used), n: level.loose.length, r: null, same: null, last: null, mix: null, first: null } }];
 }
 
-function cellOf(column: ColumnSpec, row: Row, text: string, head: Head, level: Level, pass: ((row: Name) => boolean) | null, open: string | null) {
-  const group: Group | undefined = level.shown.find((g) => g.id === row.id);
-  const members = group === undefined ? level.loose : chipsOf(group, pass, false);
+/** What the Mix and First names cells draw, once a level and filter: the table draws its cells again on every key in Find. */
+type Drawn = { group: Group | undefined; segments: Segment[]; first: string };
+function drawnOf(level: Level, pass: ((row: Name) => boolean) | null): Map<string, Drawn> {
+  const of = (group: Group | undefined, members: ReadonlyArray<{ row: Name; core: boolean | null }>): Drawn => {
+    const more = members.length - FIRST_NAMES;
+    return { group, segments: composition(members), first: `${members.slice(0, FIRST_NAMES).map((m) => m.row.ticker).join(' ')}${more > 0 ? ` +${more}` : ''}` };
+  };
+  return new Map([...level.shown.map((g) => [g.id, of(g, chipsOf(g, pass, false))] as const), [LOOSE, of(undefined, level.loose)]]);
+}
+
+function cellOf(column: ColumnSpec, row: Row, text: string, head: Head, drawn: Drawn | undefined, open: string | null) {
+  const group = drawn?.group;
   if (column.key === 'label') {
     const tight = group !== undefined && isResidual(head) && group.mean !== null && group.mean >= head.tight_r;
     return (
@@ -554,16 +598,13 @@ function cellOf(column: ColumnSpec, row: Row, text: string, head: Head, level: L
       </button>
     );
   }
-  if (column.key === 'mix') return <MixBar segments={composition(members)} />;
-  if (column.key === 'first') {
-    const more = members.length - FIRST_NAMES;
-    return `${members.slice(0, FIRST_NAMES).map((m) => m.row.ticker).join(' ')}${more > 0 ? ` +${more}` : ''}`;
-  }
+  if (column.key === 'mix') return <MixBar segments={drawn?.segments ?? []} />;
+  if (column.key === 'first') return drawn?.first;
   if (group === undefined) return undefined;
   if (column.key === 'r')
     return (
       <span className="rc-co-r">
-        {rText(group)} <TightBar group={group} />
+        {rText(group)} <TightBar group={group} residual={isResidual(head)} />
       </span>
     );
   if (column.key === 'same') {

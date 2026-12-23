@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { defaults, type FilterState } from '../screener/filters';
 import {
   barWidth, betaWarning, catchText, CATCH_TAIL, chipsOf, cleanSetting, composition, countText, findList, foundText, isResidual, joined, levelFrom,
-  levelOf, looseText, LOOSE_NOTE, marked, moveAgainst, movesWith, moveText, nameLines, narrows, noiseText, NO_MATCH, oosText, partKey, passes,
+  levelOf, looseText, LOOSE_NOTE, marked, moveAgainst, movesWith, moveText, nameLines, narrows, noiseText, NO_MATCH, onlyFrom, oosText, partKey, passes,
   plural, pressed, rText, searchWith, segmentText, settingFrom, settingWords, stability, tickAt, unpack, variantRoute, whyText,
   type CoData, type Group, type Head, type Name,
 } from './data';
@@ -131,10 +131,11 @@ describe('the four settings', () => {
   const start = { view: 'stock', benchmark: 'spy', horizon: 5, window: 252 };
 
   it('go to the address and back, and into the part key and the route', () => {
-    const search = searchWith('?view=board&board=module_comovement&sort=n&dir=asc', start, 2);
+    const search = searchWith('?view=board&board=module_comovement&sort=n&dir=asc', { setting: start, level: 2, only: true });
     expect(settingFrom(search)).toEqual(start);
-    expect([levelFrom(search), new URLSearchParams(search).get('sort')]).toEqual([2, 'n']);
-    expect(searchWith(search, null, 0)).toBe('?view=board&board=module_comovement&sort=n&dir=asc');
+    expect([levelFrom(search), onlyFrom(search), new URLSearchParams(search).get('sort')]).toEqual([2, true, 'n']);
+    expect(searchWith(search, { setting: null })).toBe('?view=board&board=module_comovement&sort=n&dir=asc&level=2&only=1');
+    expect(searchWith(search, { setting: null, level: 0, only: false })).toBe('?view=board&board=module_comovement&sort=n&dir=asc');
     expect(partKey(start)).toBe('co-v-stock-spy-5-252');
     expect(variantRoute(start)).toBe('module_comovement/variant/stock/spy/5/252');
   });

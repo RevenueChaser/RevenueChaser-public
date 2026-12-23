@@ -4,11 +4,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { Chip, SegmentedControl } from '../components';
+import { V2_BOARDS } from '../components/boards';
 import type { FilterMeta } from '../screener/filters';
 import {
   barWidth, CATCH_TAIL, catchText, chipsOf, composition, joined, LOOSE_NOTE, looseText, marked, moveAgainst, moveText, nameLines, narrows, noiseText,
   optionText, plural, rText, segmentText, stability, tickAt, tightAbout, whyText,
-  type Control, type Group, type Head, type Member, type Name, type Segment,
+  type Control, type FunnelRow, type Group, type Head, type Member, type Name, type Segment,
 } from './data';
 import type { FilterState } from '../screener/filters';
 
@@ -86,12 +87,14 @@ export function MixBar({ segments }: { segments: readonly Segment[] }) {
   );
 }
 
-export function TightBar({ group }: { group: Group }) {
-  const noise = group.noise === null ? '' : `, noise level ${group.noise.toFixed(2)}`;
+/** The tick is the noise level of a board with the market removed; raw returns have none, as on v1's card. */
+export function TightBar({ group, residual }: { group: Group; residual: boolean }) {
+  const tick = residual ? group.noise : null;
+  const noise = tick === null ? '' : `, noise level ${tick.toFixed(2)}`;
   return (
     <span className="rc-co-tight" role="img" aria-label={`Correlation ${rText(group)} on a 0 to 1 scale${noise}`}>
       <i style={{ width: `${barWidth(group.mean)}%` }} />
-      {group.noise !== null && <s style={{ left: `${tickAt(group.noise)}%` }} />}
+      {tick !== null && <s style={{ left: `${tickAt(tick)}%` }} />}
     </span>
   );
 }
@@ -159,15 +162,15 @@ function Composition({ segments, onIndustry }: { segments: readonly Segment[]; o
   );
 }
 
-/** The names of a group (`group` null: the last row's). Pointing at one, or stopping on it with Tab, says who it is. */
-function Members({ members, group, rail, first }: { members: ReadonlyArray<Member & { dim: boolean }>; group: Group | null; rail: RailProps; first: number }) {
+/** The names of a group (`group` null: the last row's), in the colours of its composition (`segments`, of the whole group). Pointing at one, or stopping on it with Tab, says who it is. */
+function Members({ members, segments, group, rail }: { members: ReadonlyArray<Member & { dim: boolean }>; segments: readonly Segment[]; group: Group | null; rail: RailProps }) {
   const [all, setAll] = useState(false);
   const [about, setAbout] = useState<string | null>(null);
   const { head, filters, themes, now, found } = rail;
   const residual = head.setting.benchmark !== 'off' && head.applied;
-  const segment = new Map(composition(members).flatMap((s) => s.industries.flatMap((i) => i.rows.map((r) => [r.ticker, s.key] as const))));
-  const whole = all || members.slice(first).some((m) => m.row.ticker === found);
-  const shown = whole ? members : members.slice(0, first);
+  const segment = new Map(segments.flatMap((s) => s.industries.flatMap((i) => i.rows.map((r) => [r.ticker, s.key] as const))));
+  const whole = all || members.slice(FIRST_CHIPS).some((m) => m.row.ticker === found);
+  const shown = whole ? members : members.slice(0, FIRST_CHIPS);
   const told = shown.find((m) => m.row.ticker === about);
   return (
     <>
@@ -194,7 +197,7 @@ function Members({ members, group, rail, first }: { members: ReadonlyArray<Membe
           );
         })}
       </div>
-      {!whole && members.length > first && (
+      {!whole && members.length > FIRST_CHIPS && (
         <button type="button" className="rc-button" onClick={() => setAll(true)}>
           {`show all ${members.length} ${group === null ? 'members' : 'names'}`}
         </button>
@@ -215,6 +218,7 @@ export function GroupRail({ group, ...rail }: RailProps & { group: Group }) {
   const { head, pass, only, filters } = rail;
   const residual = head.setting.benchmark !== 'off' && head.applied;
   const members = chipsOf(group, pass, only && pass !== null);
+  const segments = composition(group.members);
   const matched = pass === null ? null : group.members.filter((m) => pass(m.row)).length;
   const s = stability(group.persist, head.lock_reason !== null);
   const about = tightAbout(group, head);
@@ -226,10 +230,10 @@ export function GroupRail({ group, ...rail }: RailProps & { group: Group }) {
         {matched !== null && ` · ${matched} of ${group.members.length} match filters`}
       </p>
       <p className="rc-co-quiet">{whyText(group.label)}</p>
-      <Composition segments={composition(group.members)} onIndustry={rail.onIndustry} />
+      <Composition segments={segments} onIndustry={rail.onIndustry} />
       <Section title="Tightness">
         <p className="rc-co-r">
-          <strong>{rText(group)}</strong> <span>0</span> <TightBar group={group} /> <span>1</span>
+          <strong>{rText(group)}</strong> <span>0</span> <TightBar group={group} residual={residual} /> <span>1</span>
         </p>
         <p className="rc-co-quiet">{noiseText(group, residual)}</p>
         {about !== null && <p className="rc-co-quiet">{about}</p>}
@@ -253,7 +257,7 @@ export function GroupRail({ group, ...rail }: RailProps & { group: Group }) {
         </Section>
       )}
       <Section title="Names">
-        <Members members={members} group={group} rail={rail} first={FIRST_CHIPS} />
+        <Members members={members} segments={segments} group={group} rail={rail} />
         <p className="rc-co-quiet">
           {[...(catchAll ? [] : ['Dashed = joined since a quarter ago']), ...(filters.earn !== 'any' ? ['amber dot = earnings in the chosen week'] : [])].join(' · ')}
         </p>
@@ -270,13 +274,26 @@ export function LooseRail({ members, ...rail }: RailProps & { members: readonly 
       <p>{looseText(members.length, rail.head.etf_used)}</p>
       <p className="rc-co-quiet">{LOOSE_NOTE}</p>
       <Section title="Names">
-        <Members members={members.map((m) => ({ ...m, dim: false }))} group={null} rail={rail} first={FIRST_CHIPS} />
+        <Members members={members.map((m) => ({ ...m, dim: false }))} segments={composition(members)} group={null} rail={rail} />
       </Section>
     </div>
   );
 }
 
 /* ── the fold ──────────────────────────────────────────────────────────── */
+/** A row's words; a note ends in a link to the screen where its cause stands. */
+function FunnelLabel({ row }: { row: FunnelRow }) {
+  const to = V2_BOARDS.find((board) => board.key === row.link?.tab);
+  const words = row.link?.label ?? '';
+  if (to === undefined || words === '' || !row.label.endsWith(words)) return <span>{row.label}</span>;
+  return (
+    <span>
+      {row.label.slice(0, -words.length)}
+      <a href={to.href}>{words}</a>
+    </span>
+  );
+}
+
 export function AboutData({ head, open, onToggle }: { head: Head; open: boolean; onToggle: (open: boolean) => void }) {
   return (
     <details className="rc-co-fold" data-rc="co-about" open={open} onToggle={(e) => onToggle(e.currentTarget.open)}>
@@ -290,7 +307,7 @@ export function AboutData({ head, open, onToggle }: { head: Head; open: boolean;
             <ul>
               {block.funnel.map((row) => (
                 <li key={row.label} data-kind={row.kind}>
-                  <span>{row.label}</span> <b>{row.n.toLocaleString('en-US')}</b>
+                  <FunnelLabel row={row} /> <b>{row.n.toLocaleString('en-US').replace('-', '−')}</b>
                 </li>
               ))}
             </ul>

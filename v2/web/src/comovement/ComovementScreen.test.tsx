@@ -9,7 +9,7 @@ import sample from './comovement.sample.json';
 
 /** The Co-movement board against a door that answers from here: the invented runs of the sample file, whose `v1` half is
  * what v1's own page printed for them. */
-type Head = Record<string, unknown> & { controls: Array<{ key: string; label: string; info: string; options?: Array<{ label: string; hint: string | null }> }> };
+type Head = Record<string, unknown> & { controls: Array<{ key: string; label: string; info: string; now: string | null; options?: Array<{ label: string; hint: string | null }> }> };
 type Data = { head: Head } & Record<string, unknown>;
 type Card = { label: string; n: string; tight: boolean; stats: Array<[string, string]>; chips: string[]; quiet?: boolean };
 const RUNS = sample.runs as unknown as Record<string, Data>;
@@ -77,8 +77,9 @@ describe('the frame', () => {
     expect(fold.open).toBe(true);
     expect([...fold.querySelectorAll('section')].map((s) => s.dataset.rc)).toEqual(['source', 'dates', 'horizon', 'funnel', 'group'].map((k) => `co-about-${k}`));
     expect([...fold.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'Scanned universe 7,000', 'Listed recently (by design) -9', 'Missing price bars — Fetch can fix this -4', '⚠ Names a source lost — see Settings 3', 'Clustered 14',
+      'Scanned universe 7,000', 'Listed recently (by design) −9', 'Missing price bars — Fetch can fix this −4', '⚠ Names a source lost — see Settings 3', 'Clustered 14',
     ]);
+    expect(within(fold).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('?view=settings');
   });
 
   it('carries the help of v1 in the fold (SH11)', async () => {
@@ -111,7 +112,7 @@ describe('the frame', () => {
     await say(answer({}, 502), 'Could not load the groups (HTTP 502). Reload the page.');
   });
 
-  it('REFRESH asks only for the re-cluster of stored prices, then reads the board again (SH6h)', async () => {
+  it('REFRESH asks only for the re-cluster of stored prices, then reads the board again', async () => {
     const { calls } = open({
       '/run/module_comovement/refresh': answer({ ok: true, job_id: 'j1' }, 202),
       '/api/job/j1': answer({ ok: true, job: { status: 'done' } }),
@@ -145,7 +146,7 @@ describe('the four settings', () => {
     const group = screen.getByRole('group', { name: label });
     expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(control?.options?.map((o) => (o.hint ? `${o.label} ${o.hint}` : o.label)));
     press(`About ${label}`);
-    expect(container.querySelector('.rc-filter-about')?.textContent).toContain(control?.info);
+    expect(container.querySelector('.rc-filter-about')?.textContent).toBe([control?.info, control?.now].filter(Boolean).join(' '));
   });
 
   it('the horizon is locked under six months, and says why (CO2c)', async () => {
@@ -178,8 +179,10 @@ describe('the four settings', () => {
     press('Off');
     await waitFor(() => expect(container.querySelector('[data-rc="co-computing"]')?.textContent).toContain('Stocks · Off · 1d · 1y · queued'));
     expect(container.querySelector('.rc-co-table')?.getAttribute('data-busy')).toBe('true');
+    press('Medium 6 groups'); // Detail is free meanwhile, and what is chosen stays
     expect(screen.getByRole('button', { name: 'ETFs' }).getAttribute('aria-disabled')).toBe('true');
-    await waitFor(() => expect(labels(container)[0]).toBe('Technology 67%, ×2.0'), { timeout: 10_000 });
+    await waitFor(() => expect(labels(container)).toEqual(['Cluster 1', 'Cluster 2', 'Cluster 3']), { timeout: 10_000 });
+    expect(window.location.search).toContain('level=1&u=stock&m=off&h=1&w=252');
     expect(asked(calls)).toEqual([
       `GET /boards/module_comovement${OFF}`, 'POST /proxy/run/module_comovement/variant/stock/off/1/252', 'GET /proxy/api/job/j2', `GET /boards/module_comovement${OFF}`,
     ]);
@@ -205,7 +208,47 @@ describe('the four settings', () => {
     await screen.findByText(/^Compute refused/);
     expect(asked(calls)).toContain('POST /proxy/run/module_comovement/variant/stock/qqq/5/126');
     expect(screen.getByRole('button', { name: 'Compute this setting' })).toBeTruthy(); // it can be asked again
+    press("Stay on the board's own setting");
+    await waitFor(() => expect(notices(container)).not.toContain('is not computed for this run'));
+    expect(window.location.search).not.toContain('m=qqq');
   });
+
+  it('a part that cannot be read is said so, not called missing', async () => {
+    const { container, calls } = open({ [OFF]: answer({}, 502) }, '&u=stock&m=off&h=1&w=252');
+    await waitFor(() => expect(notices(container)).toContain("Could not read Stocks · Off · 1d · 1y (HTTP 502); the board's own setting is shown."));
+    expect(notices(container)).not.toContain('is not computed for this run');
+    expect(asked(calls)).toEqual([`GET /boards/module_comovement${OFF}`]);
+  });
+
+  it('a part of a newer run brings that run in, and starts no job', async () => {
+    let run = 'testrun00000';
+    const { container, calls } = open({ '/boards/module_comovement': () => answer(envelope(RESIDUAL, run))(), [OFF]: answer(envelope(RUNS.raw, 'newerrun0000')) });
+    await loaded();
+    run = 'newerrun0000';
+    press('Off');
+    await waitFor(() => expect(labels(container)[0]).toBe('Technology 67%, ×2.0'));
+    expect(calls.filter((c) => c === 'GET /boards/module_comovement')).toHaveLength(2);
+    expect(calls.filter((c) => c.startsWith('POST'))).toEqual([]);
+    expect(notices(container)).not.toContain('is not computed for this run');
+  });
+
+  it('REFRESH drops the setting on screen with its run: the default stands, and the open group is closed', async () => {
+    let run = 'testrun00000';
+    const { container, calls } = open({
+      '/boards/module_comovement': () => answer(envelope(RESIDUAL, run))(),
+      [OFF]: () => (run === 'testrun00000' ? answer(envelope(RUNS.raw)) : answer({}, 404))(),
+      '/run/module_comovement/refresh': answer({ ok: true, job_id: 'j1' }, 202),
+      '/api/job/j1': () => ((run = 'newerrun0000'), answer({ ok: true, job: { status: 'done' } })()),
+    }, '&u=stock&m=off&h=1&w=252');
+    await waitFor(() => expect(labels(container)[0]).toBe('Technology 67%, ×2.0'));
+    fireEvent.click(rows(container)[0]);
+    expect(rail(container)).not.toBeNull();
+    press('REFRESH');
+    await waitFor(() => expect(notices(container)).toContain('Stocks · Off · 1d · 1y is not computed for this run'), { timeout: 10_000 });
+    expect(labels(container)[0]).toBe('Semiconductors 75%, ×4.1');
+    expect(rail(container)).toBeNull();
+    expect(calls.filter((c) => c.startsWith('POST'))).toEqual(['POST /proxy/run/module_comovement/refresh']);
+  }, 15_000);
 
   it('a part of an older run is not drawn: it was clustered on other prices', async () => {
     const { container } = open({ '/part/co-v-stock-off-5-252': answer(envelope(RUNS.raw, 'olderrun')) }, '&u=stock&m=off&h=5&w=252');
@@ -369,8 +412,12 @@ describe('the shared filters', () => {
     fireEvent.click(rows(container)[0]);
     const chips = () => [...container.querySelectorAll('.rc-co-chip')].map((c) => c.textContent);
     expect(chips()).toEqual(['NWND', 'FBKM', 'LTWR', 'CNTS']);
+    const colours = () => [...container.querySelectorAll<HTMLElement>('.rc-co-chip')].map((c) => c.dataset.seg);
+    const before = colours();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only matching names' }));
     expect(chips()).toEqual(['NWND', 'FBKM', 'LTWR']);
+    expect(colours()).toEqual(before.slice(0, 3)); // the composition bar is of the whole group
+    expect(window.location.search).toContain('only=1');
   });
 
   it('that no name passes say so (CO9)', async () => {
@@ -381,19 +428,19 @@ describe('the shared filters', () => {
   });
 
   const MENUS = [
-    ['Index', 'they are names on this board that pass your other filters'],
-    ['Market cap', 'Latest market value'],
-    ['Sector', 'Up to four GICS levels'],
-    ['Theme (10-K)', '10-K business description'],
-    ['Earnings', 'by calendar week'],
+    ['Index', 'they are names on this board that pass your other filters', 'All14'],
+    ['Market cap', 'Latest market value', 'Mid $2B – 10B3'],
+    ['Sector', 'Up to four GICS levels', 'Technologysector4'],
+    ['Theme (10-K)', '10-K business description', 'AI Infrastructurecoarse4'],
+    ['Earnings', 'by calendar week', 'Date unknown6'],
   ];
-  it.each(MENUS)('%s: its (i) text and a count on its choices (SH13)', async (label, about) => {
+  it.each(MENUS)('%s: its (i) text and a count on its choices (SH13)', async (label, about, counted) => {
     const { container } = open();
     await loaded();
     press(`About ${label}`);
     expect(container.querySelector('.rc-filter-about')?.textContent).toContain(about);
     fireEvent.click(container.querySelector(`.rc-filter[aria-label^="${label}:"]`) as Element);
-    expect(container.querySelector('[data-rc="filter-menu"]')?.textContent).toMatch(/\d/);
+    expect(container.querySelector('[data-rc="filter-menu"]')?.textContent).toContain(counted);
   });
 
   it('are kept from the other boards and in the address, and Reset all takes them off (SH14, SH15)', async () => {
@@ -427,5 +474,5 @@ it('a saved view brings back the level, the sort, the filters and "Only matching
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Mine', hidden: true }));
   await waitFor(() => expect(labels(container)).toEqual(['Semiconductors 100%, ×4.6']));
   expect((screen.getByRole('checkbox', { name: 'Only matching names' }) as HTMLInputElement).checked).toBe(true);
-  expect(window.location.search).toContain('level=1&sort=n&dir=asc');
+  expect(window.location.search).toContain('level=1&only=1&sort=n&dir=asc');
 });

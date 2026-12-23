@@ -135,17 +135,18 @@ export function cleanSetting(raw: unknown): Setting | null {
     : null;
 }
 
-/** The address with the setting (null: the board's default, left out), the level and nothing else changed. */
-export function searchWith(search: string, setting: Setting | null, level: number): string {
+/** The address with these places changed and nothing else; a default (`setting` null: the board's own) is left out. */
+export function searchWith(search: string, to: { setting?: Setting | null; level?: number; only?: boolean }): string {
   const q = new URLSearchParams(search);
-  for (const [k, field] of Object.entries(ADDRESS)) {
-    if (setting === null) q.delete(k);
-    else q.set(k, String(setting[field]));
-  }
-  if (level === 0) q.delete('level');
-  else q.set('level', String(level));
+  const put = (key: string, value: string | null) => (value === null ? q.delete(key) : q.set(key, value));
+  const { setting, level, only } = to;
+  if (setting !== undefined) for (const [key, field] of Object.entries(ADDRESS)) put(key, setting === null ? null : String(setting[field]));
+  if (level !== undefined) put('level', level === 0 ? null : String(level));
+  if (only !== undefined) put('only', only ? '1' : null);
   return `?${q.toString()}`;
 }
+
+export const onlyFrom = (search: string) => new URLSearchParams(search).get('only') === '1';
 
 export function levelFrom(search: string): number {
   const level = Number(new URLSearchParams(search).get('level'));
@@ -248,7 +249,11 @@ export function composition(members: readonly Member[]): Segment[] {
   const none: Name[] = [];
   for (const { row } of members) {
     if (unknown(row.industry || '')) none.push(row);
-    else by.set(row.industry, [...(by.get(row.industry) ?? []), row]);
+    else {
+      const rows = by.get(row.industry);
+      if (rows === undefined) by.set(row.industry, [row]);
+      else rows.push(row);
+    }
   }
   const order = [...by].sort(([a, x], [b, y]) => y.length - x.length || (a < b ? -1 : 1));
   const part = (key: string, label: string, note: string | null, industries: Segment['industries']): Segment => {
