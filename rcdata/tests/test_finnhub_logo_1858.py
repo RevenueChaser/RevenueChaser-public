@@ -189,11 +189,55 @@ def test_a_refresh_without_credit_keeps_the_logos_we_hold(fh, monkeypatch):
     before = _versions()
     assert before["ORCL"] and before["QQQ"]
     fh.routes.insert(0, ("api.logo.dev", b"{}", 402, {}))
+    fh.routes.insert(0, ("ticker_icons/", _png((20, 145, 280, 165)), 200, {}))      # a long word does not replace it
     day = date.fromisoformat(DAY) + timedelta(days=logo.DUE_DAYS)
     for again in (day, day + timedelta(days=logo.LATER_DAYS)):
         fx.run(logo.NAME, again.isoformat(), no_duckdb=True)
         assert _versions() == before
         assert len(fh.calls("stock/profile2")) == 2                         # the week after asks Logo.dev alone
+
+
+def test_a_long_word_is_the_mark_until_logodev_has_a_square_one(fh, monkeypatch):
+    long = _png((20, 145, 280, 165))                                        # 13 : 1
+    _logodev(fh, monkeypatch, {"1": ["ORCL"], "2": ["HEI"]})
+    fh.routes.insert(0, ("ticker_icons/", long, 200, {}))
+    fh.routes.insert(0, ("api.logo.dev", b"{}", 402, {}))
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    word = _versions()
+    assert word["ORCL"] and word["HEI"]
+    fh.routes.pop(0)
+    fh.routes.insert(0, ("ticker=HEI", b"{}", 404, {}))                    # Logo.dev has none of HEI
+    fx.run(logo.NAME, (date.fromisoformat(DAY) + timedelta(days=logo.LATER_DAYS)).isoformat(), no_duckdb=True)
+    got = _versions()
+    assert got["HEI"] == word["HEI"] and got["ORCL"] and got["ORCL"] != word["ORCL"]
+    assert len(fh.calls("ticker_icons/")) == 2
+
+
+def test_a_watched_name_in_neither_list_is_asked_and_stays_when_the_lists_cannot_be_read(fh, monkeypatch):
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["MSFT", "QRVO", "^VIX", "BRK/B"])
+    _serve(fh, {"MSFT": SQUARE, "QRVO": SQUARE})
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    assert _versions()["QRVO"]
+    assert {p.name for p in logo.raw_dir().glob("watch-*")} == {"watch-QRVO.json.gz", "watch-QRVO.img"}
+
+    def locked():
+        raise read.JobListUnreadable("locked")
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", locked)
+    fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
+    assert _versions()["QRVO"]
+
+
+def test_an_empty_spine_prunes_no_mark_and_asks_no_watched_name(fh, monkeypatch):
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["MSFT"])
+    _serve(fh, {"MSFT": SQUARE, "HEI": SQUARE})
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    before = _versions()
+    assert before["HEI"]
+    fh.requests.clear()
+    monkeypatch.setattr("revenuechaser.rcdata.build.fundamentals.common.universe", lambda: [])
+    fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
+    assert _versions() == before and not fh.requests
 
 
 def test_an_icon_set_that_is_down_spends_no_credit(fh, monkeypatch):
