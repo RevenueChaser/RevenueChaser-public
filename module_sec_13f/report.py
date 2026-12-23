@@ -605,6 +605,7 @@ function makeRow(r){
           sp.className = 'chg ' + (d[2] || '');
           sp.setAttribute('data-col', 'ch_' + cols[j].slice(3));
           sp.setAttribute('data-val', (d[1] === null || d[1] === undefined) ? '' : String(d[1]));
+          if(d[3] !== null && d[3] !== undefined){ sp.setAttribute('title', d[3]); }
           sp.textContent = (d[0] === null || d[0] === undefined) ? '' : d[0];
           td.appendChild(sp);
         }
