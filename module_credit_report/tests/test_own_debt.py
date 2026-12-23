@@ -182,8 +182,9 @@ def test_a_sheet_with_a_debt_line_and_no_total_refuses_an_older_smaller_total_26
     assert "2031-06-30 · only a part" in row and "$500M" not in row
     assert "$8.50B" in _shown(serve, ([_year(total=8.5e9)], [line], {}))
     assert "$500M" in _shown(serve, ([_year(total=0.5e9)], [{**line, "preliminary": ["debt_combined_total"]}], {}))
-    # and without any total the company has no figure, not a part of one
-    assert "no total in its filings or its debt note" in _shown(serve, ([], [line], {}))
+    # and a company with debt lines but no total says so (DE after #2658), not that its filings hold nothing
+    row = _shown(serve, ([], [line], {}))
+    assert "2031-06-30 · only a part" in row and "no total in its filings" not in row and "$9.00B" not in row
 
 
 @pytest.mark.parametrize("held, text", [(1.004e9, "&gt;100%"), (1.2e9, "120%"), (1.0e9, "100%"), (-1.0e6, "&lt;1%"),

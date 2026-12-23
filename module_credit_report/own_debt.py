@@ -70,7 +70,8 @@ def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: d
     ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins. A total
     that is only a part (:func:`_larger`) is passed over, and so is one below that larger line on a sheet at least as far
     from the holdings. A nearer sheet stands: debt can be paid down (#2688), and a total that equals its neighbour's part
-    was right on 170 of 310 such sheets (23 Dec 2026). When none is left, ``value`` is None and ``basis`` is ``partial``."""
+    was right on 170 of 310 such sheets (23 Dec 2026). When only debt lines that make no whole total are left (DE),
+    ``value`` is None and ``basis`` is ``partial``."""
     from revenuechaser.module_fundamentals import debt   # here: the package loads the Fundamentals pipeline
     found = []
     for rec in annual:
@@ -87,9 +88,9 @@ def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: d
     near = [(abs((date.fromisoformat(end) - held_on).days), basis != debt.FILED, end, basis, value, larger)
             for end, basis, value, larger in found]
     near = [f for f in near if f[0] <= MAX_DAYS and (f[4] is None or f[4] >= 0)]   # below zero is a filing fault
-    if all(f[4] is None for f in near):
-        return None
     parts = [f for f in near if f[5] is not None]
+    if not parts and all(f[4] is None for f in near):
+        return None
 
     def is_part(days: int, value: float) -> bool:
         return any(p[0] <= days and value * 1.1 < p[5] for p in parts)
@@ -158,7 +159,7 @@ def _debt_cells(r: dict, d: dict | None, read: bool) -> str:
         return (f'<td data-h="Total debt" title="{why}">—</td>'
                 '<td data-h="Funds\' share">—</td>')
     if d["value"] is None:
-        return ('<td data-h="Total debt" title="its filing shows a larger debt line than the total we read"><span>—'
+        return ('<td data-h="Total debt" title="its filing shows debt, but no total we can trust"><span>—'
                 f'<span class="ad-d ad-warn">{esc(d["date"])} · only a part</span></span></td>'
                 '<td data-h="Funds\' share">—</td>')
     note = " · note" if d["basis"] == "note" else ""
@@ -229,8 +230,8 @@ def render(p: dict | None) -> str:
                 'quarter; a company counts its own issues and, through GLEIF, its subsidiaries\' (via a parent). '
                 '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
                 'Total debt is the company\'s own, on the balance sheet nearest to the holdings: the sum of its filed '
-                'debt lines (or the filing\'s own combined amount), or its debt note where marked "note"; "—" is no figure, not zero; "only a part" is a filing whose '
-                'larger debt line shows that the total we read is not the whole. The funds\' share sets '
+                'debt lines (or the filing\'s own combined amount), or its debt note where marked "note"; "—" is no figure, not zero; \"only a part\" is a filing whose '
+                'debt lines make no whole total. The funds\' share sets '
                 'market value against book value, so it can pass 100% (a convertible can trade far above its book value), '
                 f'and is marked when the two dates are over {FAR_DAYS} days apart.</div>')
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
