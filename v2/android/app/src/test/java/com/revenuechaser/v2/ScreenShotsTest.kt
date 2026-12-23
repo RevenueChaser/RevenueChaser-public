@@ -41,6 +41,9 @@ import com.revenuechaser.v2.ui.F13DetailSheet
 import com.revenuechaser.v2.ui.F13Live
 import com.revenuechaser.v2.ui.F13Open
 import com.revenuechaser.v2.ui.F13Rows
+import com.revenuechaser.v2.ui.F13Asks
+import com.revenuechaser.v2.ui.F13Got
+import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
 import com.revenuechaser.v2.ui.LiveScreen
@@ -399,11 +402,12 @@ class ScreenShotsTest {
     private val f13 = f13Run()
 
     @Composable
-    private fun Sec13f(rows: F13Rows = f13AllRows(f13), live: F13Live? = null, set: F13UiState.() -> Unit = {}) {
+    private fun Sec13f(rows: F13Rows = f13AllRows(f13), live: F13Live? = null, asks: F13Asks = F13Asks(), set: F13UiState.() -> Unit = {}) {
         val ui = remember { F13UiState().apply(set) }
         Sec13fScreen(
             Snapshot("{}".toByteArray(), null), f13, rows, null, null, live, RefreshState.Idle, coNow, ui,
             lists = listOf(WatchList("c", "Core", listOf("ALDR", "DUNE"))),
+            asks = asks,
         )
     }
 
@@ -448,6 +452,53 @@ class ScreenShotsTest {
                 )
             }
         }
+        capture()
+    }
+
+    /** The three tabs beside Tickers, on the web's invented answers. */
+    private fun f13Tab(place: F13Place, wait: String) {
+        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "reported_by" to "reported_by", "reveals" to "reveals")
+        val asks = F13Asks(
+            lookup = { path -> F13Got.Ready(f13Sample(answers.entries.first { path.startsWith(it.key) }.value)) },
+            type = { _, _ -> F13Got.Ready(f13Sample("type")) },
+            names = { mapOf("BRIO" to "Brio Foods Holding", "ALDR" to "Alder Instruments") },
+        )
+        shot { Sec13f(asks = asks) { this.place = place } }
+        list(wait)
+    }
+
+    @Test fun sec13fInvestors() {
+        f13Tab(F13Place("Investors"), "Harbor Lane Capital")
+        capture()
+    }
+
+    @Test fun sec13fInvestorsHoldings() {
+        f13Tab(F13Place("Investors"), "Holdings, 2026 Q3")
+        capture()
+    }
+
+    @Test fun sec13fInvestorsCards() {
+        f13Tab(F13Place("Investors"), "Late reveals (confidential treatment ended)")
+        capture()
+    }
+
+    @Test fun sec13fGroup() {
+        f13Tab(F13Place("Investors", group = true), "TOP HOLDINGS: VALUE")
+        capture()
+    }
+
+    @Test fun sec13fGroupFlow() {
+        f13Tab(F13Place("Investors", group = true), "NET ($)")
+        capture()
+    }
+
+    @Test fun sec13fEtfs() {
+        f13Tab(F13Place("ETFs"), "Holdings, 2026q3")
+        capture()
+    }
+
+    @Test fun sec13fCongress() {
+        f13Tab(F13Place("Congress"), "BRIO")
         capture()
     }
 

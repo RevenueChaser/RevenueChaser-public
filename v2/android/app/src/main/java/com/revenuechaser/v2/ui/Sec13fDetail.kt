@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,12 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -97,7 +101,7 @@ private fun F13Detail(d: F13Detail, head: F13Head) {
 
 /** A label, its figure, and under both what the figure is of. */
 @Composable
-private fun F13Line2(label: String, text: String, tone: String, note: String) {
+internal fun F13Line2(label: String, text: String, tone: String, note: String) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) {
         Row {
@@ -117,49 +121,57 @@ private fun compact(v: Double): String {
     return fixed(scaled, if (scaled == Math.rint(scaled) || abs(scaled) >= 100) 0 else 1) + suffix
 }
 
-/** One of v1's panels: its newest number in words, the drawing with the ends of its axis, and how it is counted. */
+/** One of v1's panels: the newest number of each series, the drawing with the ends of its axis, and how it is counted. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun F13Chart(p: F13Panel) {
+internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val c = LocalRc.current
-    val known = p.values.filterNotNull()
+    val known = p.series.flatMap { it.second.filterNotNull() }
     SheetTitle(p.title)
     if (known.isEmpty()) return CoQuiet("No series data.")
-    val last = p.values.last()?.let { fixed(it, p.decimals, grouped = true) } ?: DASH
-    Text("${p.name}: $last", color = c.fg, fontSize = 12.sp, style = Tabular)
-    // A bar's length is its number, so its axis starts at zero.
-    val low = if (p.bars) minOf(0.0, known.min()) else known.min()
-    val high = known.max().let { if (it > low) it else low + 1 }
-    Row(Modifier.fillMaxWidth().height(110.dp).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "${p.title}, ${p.labels.first()} to ${p.labels.last()}, newest $last" }) {
-            for (i in 0..2) drawLine(c.border, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2), 1f)
-            val step = size.width / p.values.size
-            fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
-            fun arriving(i: Int) = p.partialFrom != null && i >= p.partialFrom
-            val stroke = 2.dp.toPx()
-            p.values.forEachIndexed { i, v ->
-                if (v == null) return@forEachIndexed
-                val x = step * (i + 0.5f)
-                if (p.bars) {
-                    val top = y(maxOf(v, 0.0))
-                    drawRect(c.data1.copy(alpha = if (arriving(i)) 0.4f else 1f), Offset(x - step * 0.36f, top), Size(step * 0.72f, y(minOf(v, 0.0)) - top))
-                    return@forEachIndexed
-                }
-                val before = p.values.getOrNull(i - 1)
-                if (before == null) drawCircle(c.data1, stroke, Offset(x, y(v)))
-                else drawLine(
-                    c.data1, Offset(x - step, y(before)), Offset(x, y(v)), stroke, StrokeCap.Round,
-                    pathEffect = if (arriving(i)) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null,
-                )
+    val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        p.series.forEachIndexed { i, (name, values) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (p.series.size > 1) Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i]))
+                Text(if (name == p.title) p.said(values.lastOrNull()) else "$name: ${p.said(values.lastOrNull())}", color = c.fg, fontSize = 12.sp, style = Tabular)
             }
         }
+    }
+    // A bar's length is its number, so its axis starts at zero.
+    val low = if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min()
+    val high = (p.top ?: known.max()).let { if (it > low) it else low + 1 }
+    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}, newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastOrNull())}" }}"
+    Row(Modifier.fillMaxWidth().height(height).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = about }) {
+            for (i in 0..2) drawLine(c.border, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2), 1f)
+            p.series.forEachIndexed { i, (_, values) -> series(values, colors[i], p.bars, p.partialFrom, low, high) }
+        }
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            listOf(high, (high + low) / 2, low).forEach { Text(compact(it), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+            listOf(high, (high + low) / 2, low).forEach { Text(compact(it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
         }
     }
     Row(Modifier.fillMaxWidth().padding(end = 50.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         listOf(0, p.labels.size / 2, p.labels.size - 1).distinct().forEach { Text(p.labels[it], color = c.muted, fontSize = 11.sp, style = Tabular) }
     }
-    CoQuiet(p.method)
+    if (p.method.isNotEmpty()) CoQuiet(p.method)
+}
+
+private fun DrawScope.series(values: List<Double?>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double) {
+    val step = size.width / values.size
+    val stroke = 2.dp.toPx()
+    fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
+    values.forEachIndexed { i, v ->
+        if (v == null) return@forEachIndexed
+        val arriving = partialFrom != null && i >= partialFrom
+        val x = step * (i + 0.5f)
+        val before = values.getOrNull(i - 1)
+        if (bars) {
+            val top = y(maxOf(v, 0.0))
+            drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f, top), Size(step * 0.72f, y(minOf(v, 0.0)) - top))
+        } else if (before == null) drawCircle(color, stroke, Offset(x, y(v)))
+        else drawLine(color, Offset(x - step, y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
+    }
 }
 
 // ── what is read live beside the row ──
@@ -196,7 +208,7 @@ private fun F13Extra(s: F13Section) {
 
 /** v1's three-column list: the figure, and under it what it is of. Only the words of the first column wrap. */
 @Composable
-private fun F13List(heads: List<String>, rows: List<List<F13Item>>) {
+internal fun F13List(heads: List<String>, rows: List<List<F13Item>>) {
     val c = LocalRc.current
     val widths = listOf(1.4f, 1.1f, 1f)
     Column {

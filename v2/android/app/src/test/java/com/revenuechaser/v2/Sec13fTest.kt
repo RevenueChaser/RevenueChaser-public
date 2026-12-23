@@ -228,12 +228,12 @@ class Sec13fTest {
     @Test fun aSavedViewGoesBothWaysAndKeepsTheTabsPicks() {
         val f = FilterState(gics = Choice("Technology", "Technology", 1), earn = "1")
         val ui = F13UiState().apply { filters = f; query = "iris"; sort = Sort("value", false); showEmpty = true }
-        val saved = JsonObject(ui.capture() + mapOf("tab" to JsonPrimitive("Investors"), "filer" to JsonPrimitive("77")))
+        val saved = JsonObject(ui.capture() + mapOf("tab" to JsonPrimitive("investors"), "filer" to JsonPrimitive("77"), "later" to JsonPrimitive("kept")))
         val back = F13UiState().apply { show(saved) }
         assertEquals(saved, back.capture())
         assertEquals(listOf(f, "iris", Sort("value", false), true), listOf(back.filters, back.query, back.sort, back.showEmpty))
         back.show(null)
-        assertEquals(F13UiState().capture(), back.capture())
+        assertEquals("RESET keeps the tab", F13UiState().apply { place = place.copy(tab = "Investors") }.capture(), back.capture())
     }
 
     @Test fun clearKeepsTheEarningsOfASavedView() {

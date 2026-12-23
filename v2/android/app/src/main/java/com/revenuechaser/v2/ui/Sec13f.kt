@@ -45,6 +45,9 @@ class F13Head(o: JsonObject) {
     val health = o.obj("provider_health")?.let(::providerHealth)
     /** v1's order: the newest settled quarter's shares, the most first. The server sends the rows in it. */
     val order = Sort(o.str("default_sort") ?: "", desc = true)
+    /** The investor types of the Investors tab, and what its tabs open on. */
+    val types = o.objects("types").map { F13Type(it.str("tag") ?: "", it.str("label") ?: "", it.num("filers")?.toInt()) }
+    val defaults = o.obj("defaults").let { d -> F13Defaults().let { F13Defaults(d?.str("filer") ?: it.filer, d?.str("etf") ?: it.etf, d?.str("type") ?: it.type) } }
     /** The place of the newest quarter that is not still arriving; -1 without one. */
     val newest = quarters.indexOfLast { !it.arriving }
 
@@ -65,10 +68,10 @@ class F13Head(o: JsonObject) {
     private fun column(key: String, label: String) = ScreenColumn(key, label, "number", null, "", null)
 }
 
-private fun JsonObject.objects(key: String) = arr(key).mapNotNull { it as? JsonObject }
-private fun JsonObject.texts(key: String) = arr(key).map(::textOf)
-private fun textOf(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: ""
-private fun numOf(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+internal fun JsonObject.objects(key: String) = arr(key).mapNotNull { it as? JsonObject }
+internal fun JsonObject.texts(key: String) = arr(key).map(::textOf)
+internal fun textOf(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content ?: ""
+internal fun numOf(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 /** One text for the many cells that have none: 25,000 rows hold some 400,000 cells. */
 private fun cellText(e: JsonElement) = textOf(e).let { if (it == DASH) DASH else it }
 
@@ -127,6 +130,7 @@ fun f13Lines(pack: JsonObject): List<F13Line> {
 class F13Run(
     val runId: String, val asof: String?, val head: F13Head, val names: Int, val empties: Int, val first: List<F13Line>,
     val indexParts: Int, private val indexPrefix: String, private val rowsPrefix: String, private val buckets: Long, val cols: List<String>,
+    val typePrefix: String,
 ) {
     fun indexKey(i: Int) = "$indexPrefix${"%03d".format(Locale.US, i)}"
     /** The server hashes a ticker as it is written (`v2_split.fnv1a32`). */
@@ -144,6 +148,7 @@ fun parseF13(body: ByteArray): F13Run? {
     return F13Run(
         o.str("run_id") ?: return null, o.str("data_asof"), F13Head(head), data.num("row_count")?.toInt() ?: 0, data.num("empty_count")?.toInt() ?: 0,
         f13Lines(first), index.num("count")?.toInt() ?: 0, index.str("prefix") ?: "ix-", detail.str("prefix") ?: "rows-", detail.num("buckets")?.toLong()?.coerceAtLeast(1) ?: 1, detail.texts("cols"),
+        data.obj("parts")?.obj("type")?.str("prefix") ?: "type-",
     )
 }
 
@@ -169,7 +174,7 @@ fun f13Order(lines: List<F13Line>, sort: Sort?, head: F13Head): List<F13Line> {
     }
 }
 
-private fun <K : Any> ranked(lines: List<F13Line>, desc: Boolean, order: Comparator<K>, key: (F13Line) -> K?): List<F13Line> {
+internal fun <T, K : Any> ranked(lines: List<T>, desc: Boolean, order: Comparator<K>, key: (T) -> K?): List<T> {
     val (with, without) = lines.map { it to key(it) }.partition { it.second != null }
     return with.sortedWith { a, b -> order.compare(a.second!!, b.second!!).let { if (desc) -it else it } }.map { it.first } + without.map { it.first }
 }
@@ -251,15 +256,30 @@ fun f13Quarters(d: F13Detail, head: F13Head): List<F13QuarterLine> = head.quarte
 
 // ── the charts ──
 
+enum class F13Unit { Number, Percent, Money }
 /** One of v1's panels. From [partialFrom] on a quarter is still arriving: a line goes on dashed into it, a bar is drawn pale. */
-class F13Panel(val title: String, val name: String, val bars: Boolean, val labels: List<String>, val values: List<Double?>, val partialFrom: Int?, val decimals: Int, val method: String)
+class F13Panel(
+    val title: String, val name: String, val bars: Boolean, val labels: List<String>, val values: List<Double?>, val partialFrom: Int?, val decimals: Int, val method: String,
+    /** The other series on the same axis. */
+    more: List<Pair<String, List<Double?>>> = emptyList(),
+    /** The axis from zero to this, where charts share one scale. */
+    val top: Double? = null, val unit: F13Unit = F13Unit.Number,
+) {
+    val series = listOf(name to values) + more
+    fun said(v: Double?): String = when {
+        v == null -> DASH
+        unit == F13Unit.Money -> f13Money(v)
+        else -> fixed(v, decimals, grouped = true) + if (unit == F13Unit.Percent) "%" else ""
+    }
+}
+fun f13Short(labels: List<String>) = labels.map { it.replace(Regex("^20(\\d\\d) "), "$1 ") }
 
 private fun panel(s: F13Series, mark: String, title: String, name: String, values: List<Double?>, bars: Boolean, method: String, filed: Boolean = true, decimals: Int = 0): F13Panel {
     val names = s.labels.filter { it.endsWith(mark) }.map { it.removeSuffix(mark) }
     // A price is not filed by anyone, so nothing of it is still arriving.
     val from = s.labels.indexOfFirst { it.endsWith(mark) }.takeIf { filed && it >= 0 }
     val late = if (from == null) "" else " $mark ${names.joinToString(", ")} still arriving: filed so far, not a drop."
-    return F13Panel(title, name + if (from != null) " (filed so far)" else "", bars, s.labels.map { it.replace(Regex("^20(\\d\\d) "), "$1 ") }, values, from, decimals, method + late)
+    return F13Panel(title, name + if (from != null) " (filed so far)" else "", bars, f13Short(s.labels), values, from, decimals, method + late)
 }
 
 /** v1's four panels, one y-axis each; without a price there are three. The sheet opens with the first and the last. */
@@ -428,7 +448,7 @@ fun f13Stale(head: F13Head, live: F13Live?): String? = when {
     else -> "A newer ownership build (or a new day) is in the store. Refresh redraws this page (about 5 minutes)."
 }
 
-/** The state the web's SEC 13F screen saves. [other] is what the phone does not draw (the tabs' picks): it goes back as it came. */
+/** The state the web's SEC 13F screen saves. [other] is the tabs' picks, and what this app does not know: it goes back as it came. */
 fun f13ViewState(filters: FilterState, query: String, sort: Sort?, showEmpty: Boolean, other: JsonObject) = JsonObject(
     other + mapOf(
         "filters" to filtersToJson(filters.copy(q = query), F13_RULES),
@@ -437,4 +457,4 @@ fun f13ViewState(filters: FilterState, query: String, sort: Sort?, showEmpty: Bo
         "showEmpty" to JsonPrimitive(showEmpty),
     ),
 )
-val F13_VIEW_KEYS = setOf("filters", "query", "sort", "showEmpty")
+val F13_VIEW_KEYS = setOf("filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type", "etf", "etfQuarter", "congressQuery")

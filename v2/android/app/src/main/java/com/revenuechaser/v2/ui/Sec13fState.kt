@@ -4,6 +4,7 @@ import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Repository
+import com.revenuechaser.v2.repo.SettingsRoutes
 import com.revenuechaser.v2.repo.runRefresh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -30,12 +31,19 @@ class F13Beside(val ticker: String, val sections: List<F13Section>?)
 /** Whether the rows of [run] are the live ones, as the dashboard says it. */
 class F13Now(val run: F13Run, val live: F13Live)
 
+/** One answer to a tab: [Ready] with null says that the dashboard has none. */
+sealed interface F13Got {
+    class Ready(val body: JsonObject?) : F13Got
+    class Failed(val detail: String) : F13Got
+}
+
 private sealed interface Part {
     class Here(val data: JsonObject) : Part
     class Other(val run: String) : Part
     class Failed(val detail: String) : Part
 }
 
+private const val LIVE = "api/v1/proxy/api/sec_13f/"
 private const val DRAWN_AGAIN = "the board is being drawn again"
 /** Parts read at once: some 25 hold the board. */
 private const val AT_ONCE = 4
@@ -53,6 +61,7 @@ class Sec13fState(private val door: Door, private val repo: Repository, private 
     private var want = 0
     private var ticker: String? = null
     private var reading = false
+    private var names = emptyMap<String, String>()
     /** The run of a part that was not on screen, for which the board was read again once. */
     private var followed: String? = null
 
@@ -156,6 +165,37 @@ class Sec13fState(private val door: Door, private val repo: Repository, private 
         return true
     }
 
+    /** One of the dashboard's answers to a tab, by its path after `/api/sec_13f/`. It says 400 to a name that cannot be one of its names. */
+    suspend fun ask(path: String): F13Got = withContext(Dispatchers.IO) {
+        try {
+            val (code, body) = door.getText("$LIVE$path")
+            when (code) {
+                in 200..299 -> F13Got.Ready(json.parseToJsonElement(body) as JsonObject)
+                400, 404 -> F13Got.Ready(null)
+                else -> F13Got.Failed("HTTP $code")
+            }
+        } catch (e: Exception) {
+            F13Got.Failed(e.javaClass.simpleName)
+        }
+    }
+
+    /** One investor type of [run]. After a part of another run the board is read again, and the new run asks for its own. */
+    suspend fun type(run: F13Run, tag: String): F13Got = when (val got = withContext(Dispatchers.IO) { part(run, "${run.typePrefix}$tag") }) {
+        is Part.Here -> F13Got.Ready(got.data)
+        is Part.Failed -> if (got.detail == "HTTP 404") F13Got.Ready(null) else F13Got.Failed(got.detail)
+        is Part.Other -> F13Got.Failed(DRAWN_AGAIN).also { follow(got.run) }
+    }
+
+    /** The company names of v1's ticker boxes, read once; none when they did not load. */
+    suspend fun names(): Map<String, String> = names.ifEmpty {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (_, body) = door.getText(SettingsRoutes.TICKERS)
+                (json.parseToJsonElement(body) as JsonObject).objects("tickers").associate { (it.str("ticker") ?: "") to (it.str("name") ?: "") }
+            }.getOrDefault(emptyMap())
+        }.also { names = it }
+    }
+
     private fun part(run: F13Run, key: String): Part = try {
         val (code, body) = door.getText("api/v1/boards/$F13_BOARD/part/$key")
         if (code !in 200..299) Part.Failed("HTTP $code")
@@ -185,7 +225,7 @@ class Sec13fState(private val door: Door, private val repo: Repository, private 
 
     /** One of the dashboard's own answers, through the door's proxy; null when it is not one. */
     private fun lookup(path: String): JsonObject? {
-        val (code, body) = door.getText("api/v1/proxy/api/sec_13f/$path")
+        val (code, body) = door.getText("$LIVE$path")
         return if (code in 200..299) (json.parseToJsonElement(body) as? JsonObject)?.takeIf { it.truthy("ok") } else null
     }
 }

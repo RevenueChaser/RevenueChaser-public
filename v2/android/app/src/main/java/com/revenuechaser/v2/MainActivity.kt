@@ -1,6 +1,7 @@
 package com.revenuechaser.v2
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
@@ -95,6 +96,8 @@ import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.CO_BOARD
+import com.revenuechaser.v2.ui.F13Asks
+import com.revenuechaser.v2.ui.F13Kept
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_BOARD
 import com.revenuechaser.v2.ui.REL_BOARD
@@ -608,7 +611,14 @@ fun App(vm: RcViewModel) {
     val f13Beside by vm.sec13f.beside.collectAsState()
     val f13Now by vm.sec13f.now.collectAsState()
     val f13Refresh by vm.sec13f.refresh.collectAsState()
-    val f13Ui = remember { F13UiState() }
+    val f13Ui = remember {
+        val prefs = context.getSharedPreferences("rc", Context.MODE_PRIVATE)
+        F13UiState(object : F13Kept {
+            override fun get(key: String) = prefs.getString("rc.sec13f.$key", null)
+            override fun set(key: String, value: String) = prefs.edit().putString("rc.sec13f.$key", value).apply()
+        })
+    }
+    val f13Asks = remember { F13Asks(vm.sec13f::ask, vm.sec13f::type, vm.sec13f::names) }
     val onF13 = page == 3 && moreKey == F13_BOARD
     val f13Seen = remember { booleanArrayOf(false) }
     if (moreKey == F13_BOARD) f13Seen[0] = true
@@ -984,6 +994,7 @@ fun App(vm: RcViewModel) {
                                 onOpen = { vm.openSec13f(it) },
                                 onAgain = { vm.rereadSec13f() },
                                 viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
+                                asks = f13Asks,
                             )
                             "live" -> LiveScreen(
                                 lists = listsParsed,
