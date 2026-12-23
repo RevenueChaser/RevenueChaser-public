@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date
+from datetime import date, timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -289,6 +289,22 @@ def sec13f_late_reveals(limit: int = 20) -> list[dict]:
     except Exception as exc:                      # noqa: BLE001 - an empty card, never a failed board
         logger.warning("13F late reveals unreadable: %s", exc)
         return []
+
+
+CONGRESS_DAYS = 365
+
+
+def congress_reports(days: int = CONGRESS_DAYS) -> list[dict] | None:
+    """The Congress transaction reports filed in the last ``days`` days (#1864), dates as ISO strings; None and a
+    warning when the store cannot be read, so the board does not show a broken read as "no trades"."""
+    from revenuechaser.core import calendar
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return [_iso_row(r) for r in rcread.congress_reports(calendar.today_ny() - timedelta(days=days))]
+    except Exception as exc:                      # noqa: BLE001 - the tab says so, never a failed board
+        logger.warning("Congress trades unreadable: %s", exc)
+        return None
 
 
 def nport_etf_search(query: str, limit: int = 20) -> list[dict]:
