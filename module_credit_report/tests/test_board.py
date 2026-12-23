@@ -117,7 +117,7 @@ def test_the_report_age_counts_from_new_york_today(rawstore_tmp_db, monkeypatch)
 
 def _two_weeks():
     _store_one([_cell("301")], name="A.pdf", day="2026-01-03", run="X1")
-    _store_one([_cell("288")], name="B.pdf", day="2026-01-10", run="X2")
+    _store_one([dict(_cell("288"), asof_date="2026-01-08")], name="B.pdf", day="2026-01-10", run="X2")
 
 
 def test_the_week_picker_shows_the_asked_week_and_an_unknown_one_shows_the_newest(rawstore_tmp_db):
@@ -158,7 +158,13 @@ PAGES["2026-01-24"] = ["Kapak\nRapor tarihi 24 Ocak 2026\n", "Yüksek getirili r
 
 def _level_and_change(level, change):
     snippet = "Yüksek getirili risk primi 295 bp +7 bp"
-    return [dict(_cell(level), column="kesit", snippet=snippet), dict(_cell(change), column="fark", snippet=snippet)]
+    return [dict(_cell(level), column="kesit", snippet=snippet, asof_date="2026-01-22"),
+            dict(_cell(change), column="fark", snippet=snippet, asof_date="2026-01-22")]
+
+
+def test_the_previous_reports_level_never_stands_in_for_a_missing_one(rawstore_tmp_db):
+    _store_one([dict(_level_and_change("295", "+7")[0], asof_date="2026-01-15")], day="2026-01-24")
+    assert board.payload()["trend"][0]["cells"] == [None]
 
 
 def test_a_change_never_stands_in_for_a_level_that_failed_its_check(rawstore_tmp_db):

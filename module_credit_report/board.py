@@ -66,9 +66,12 @@ def _trend(weeks: list[dict]) -> list[dict]:
         "AND section IN ('credit_spreads', 'treasury_curve') "
         # a table prints the level before its change, so of one day's cells the first is the level
         "ORDER BY asof_date DESC NULLS LAST, seq", [*(w["sha256"] for w in weeks), extract.OK], db=ingest.DB)
+    day = {w["sha256"]: w["report_date"] for w in weeks}
     first: dict[tuple, dict] = {}
     rejected: dict[tuple, dict] = {}   # whatever its unit: a rejected cell's unit may be the wrong part
     for r in rows:
+        if r["asof_date"] and (day[r["sha256"]] - r["asof_date"]).days >= 7:
+            continue   # the previous report's column, printed beside this week's
         about = _about(r["item"])
         if len(about) == 1 and (r["printed"] or "").strip()[:1] in ("+", "-", "−"):
             continue   # a signed token is a change; only a difference of two levels has a sign
@@ -178,7 +181,7 @@ def _status_list(reports: list[dict]) -> str:
         return ""
     words = {ingest.WAITING: "waiting for its reading", ingest.OK: "read, every cell checked",
              ingest.ISSUES: "read, some cells rejected", ingest.UNREADABLE: "reading could not be checked",
-             ingest.OTHER_LAYOUT: "unreadable: a different layout, not read in this slice"}
+             ingest.OTHER_LAYOUT: "unreadable: a layout that is not read"}
     items = []
     for r in reports:
         line = f'{esc(r["file_name"])}: {esc(words.get(r["status"], r["status"]))}'
