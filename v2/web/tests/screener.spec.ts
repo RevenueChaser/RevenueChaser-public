@@ -302,3 +302,67 @@ test('the R:R slider of the rail moves the target by keyboard, one tenth a press
   await expect(rail.locator('[data-rc="levels-caption"]')).toContainText('R:R 2.1');
   await expect(rail.locator('[data-rc="levels"]')).toHaveText('Stop $37.16 · Entry $40.42 · Target $47.27');
 });
+
+/** Asymmetric Growth through the same screen (its plan, PR B), over the unit tier's invented cards with the widest figures
+ * the board can carry repeated to 300 cards. */
+const AG = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'ag.sample.json'), 'utf8'));
+
+async function openAsymmetricGrowth(page: Page, width: number, height: number) {
+  const data = AG.envelope.data as { keys: string[]; columns: unknown[][] };
+  const n = data.columns[0].length;
+  const wide: Record<string, unknown> = { price: 1234.56, market_cap: 4.123e12, fcf: -123.45e9, gross_margin: -1.234, rev_growth: 12.345 };
+  // The first six cards again and again: the seventh is the one the packing keeps whole.
+  const columns = data.columns.map((column, j) => {
+    const key = data.keys[j];
+    return Array.from({ length: MAIN_ROWS }, (_, i) =>
+      i < n ? column[i]
+        : key === 'ticker' ? `WDE${i}`
+          : key === 'name' && i % 7 === 0 ? 'Northwind Semiconductor Manufacturing Holdings Ltd'
+            : wide[key] ?? column[i % 6]);
+  });
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.context().route(/\/api\/v1\/boards\/module_asymmetric_growth$/, (route) => route.fulfill(json({ ...AG.envelope, data: { ...data, columns } })));
+  await page.context().route(/\/api\/v1\/boards\/module_asymmetric_growth\/part\//, (route) => {
+    const part = route.request().url().split('/part/')[1];
+    const body = part === 'ag-head' ? AG.head : AG.parts[part];
+    return route.fulfill(body === undefined ? { status: 404, body: '' } : json({ data: body }));
+  });
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) => route.fulfill(json({ ok: true, lists: [] })));
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_asymmetric_growth');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Asymmetric Growth screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
+    await openAsymmetricGrowth(page, width, height);
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+    if (width === 412) {
+      await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+      return;
+    }
+    await expect(page.locator('.rc-tr-head')).toContainText('Gross margin');
+    const miss = await gridMisses(page);
+    expect(miss.cells).toBeGreaterThan(0);
+    expect(Math.max(miss.edge, miss.align, miss.clip)).toBeLessThanOrEqual(0.5);
+    expect(await cutFigures(page)).toEqual([]);
+    // Beside the open rail the cap, the margin, the cash flow and the runway step aside; the rail shows them.
+    await page.locator('.rc-tr[data-clickable="true"]').first().click();
+    await expect(page.locator('[data-rc="detail-rail"]')).toContainText('FY2026 vs FY2025');
+    if (width === 1187) await expect(page.locator('.rc-tr-head')).not.toContainText('Gross margin');
+    expect(await cutFigures(page)).toEqual([]);
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+  });
+}
+
+test('a threshold moved by keyboard counts the points again (AG3)', async ({ page }) => {
+  await openAsymmetricGrowth(page, 1187, 900);
+  const first = page.locator('.rc-tr[data-clickable="true"]').first();
+  await expect(first).toContainText('G 3/3');
+  await page.locator('[data-rc="thresholds"] > summary').click();
+  const slider = page.locator('[data-rc="slider"]').filter({ hasText: 'Gross margin' });
+  await slider.locator('summary').click();
+  await slider.locator('input[type="range"]').press('End');
+  await expect(slider.locator('[data-rc="slider-value"]')).toHaveText('100%');
+  await expect(first).toContainText('G 2/3');
+});

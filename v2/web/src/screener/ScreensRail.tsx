@@ -5,13 +5,13 @@ import { barFilters, filtersFrom, type FilterMeta } from './filters';
 import { DEFAULT_VIEW, type ScreenState, type ScreenViews } from '../components/views';
 
 /** A screen's criteria in the filter bar's own words; `null` is Default. */
-export function criteriaOf(state: ScreenState | null, kit: Pick<ScreenKit, 'rules'>, meta: FilterMeta, now: Date, firstTab: string): string[] {
+export function criteriaOf(state: ScreenState | null, kit: Pick<ScreenKit, 'rules' | 'tuned'>, meta: FilterMeta, now: Date, firstTab: string): string[] {
   const s = state ?? {};
   const F = { ...filtersFrom(s.filters, kit.rules), q: typeof s.query === 'string' ? s.query : '' };
   return [
     ...(typeof s.tab === 'string' && s.tab !== '' && s.tab !== firstTab ? [s.tab] : []),
     ...barFilters(F, meta, now, kit.rules).filter((f) => f.on).map((f) => `${f.label}: ${f.value}`),
-    ...(s.thresholds !== null && typeof s.thresholds === 'object' ? ['Own thresholds'] : []),
+    ...(s.thresholds !== null && typeof s.thresholds === 'object' ? kit.tuned?.(s.thresholds) ?? ['Own thresholds'] : []),
   ];
 }
 

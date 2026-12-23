@@ -11,7 +11,8 @@ import { ALL_GOOD_TEXT, funnelRows, RULE_LINES, type ScanTile } from './scan';
  * banner) or the one "all good" line (W2, W3). A count's v1 comparison text is its title. */
 export function ScanStrip({ tiles, regime, lines, ready }: {
   tiles: readonly ScanTile[];
-  regime: { label: string; tone: Tone };
+  /** Absent on a board that shows no market regime. */
+  regime?: { label: string; tone: Tone };
   lines: readonly string[];
   /** Whether the head part is in: without it nothing is known, so neither a problem nor "all good" is said. */
   ready: boolean;
@@ -26,7 +27,7 @@ export function ScanStrip({ tiles, regime, lines, ready }: {
           <span className="rc-scan-label">{t.label}</span> <span className="rc-scan-value">{t.value}</span>
         </span>
       ))}
-      <Chip label="Regime" value={regime.label} tone={regime.tone} />
+      {regime !== undefined && <Chip label="Regime" value={regime.label} tone={regime.tone} />}
       {ready &&
         (lines.length ? (
           <details className="rc-scan-note" data-rc="scan-notes">
@@ -44,6 +45,39 @@ export function ScanStrip({ tiles, regime, lines, ready }: {
           </span>
         ))}
     </section>
+  );
+}
+
+/** One threshold (avo 11 Dec 2026, "click to expand"): a line with its name and value; a click opens the track. */
+export function SliderLine({ label, text, count, name, min, max, step, value, onChange, children }: {
+  label: string;
+  /** The value as the board writes it. */
+  text: string;
+  count?: { text: string; title: string };
+  /** The track's name for a screen reader. */
+  name: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (value: number) => void;
+  /** What stands under the track. */
+  children?: ReactNode;
+}) {
+  return (
+    <details className="rc-slider" data-rc="slider">
+      <summary className="rc-slider-head">
+        <span className="rc-slider-label">{label}</span>
+        <span className="rc-slider-value" data-rc="slider-value">{text}</span>
+        {count !== undefined && (
+          <span className="rc-slider-count" data-rc="slider-count" title={count.title}>
+            {count.text}
+          </span>
+        )}
+      </summary>
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={name} onChange={(e) => onChange(Number(e.target.value))} />
+      {children}
+    </details>
   );
 }
 

@@ -837,6 +837,19 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-slider[open] .rc-slider-label::before { content: '\25BE'; }
 .rc-slider input[type='range'] { display: block; width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
 .rc-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
+.rc-slider-box { display: flex; align-items: center; gap: var(--sp-2); --touch: 28px; }
+.rc-slider-box .rc-input { flex: 0 0 72px; min-width: 0; min-height: 28px; }
+.rc-slider-start { color: var(--muted); font-size: var(--fs-xs); }
+.rc-slider-group > .rc-check { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+/* Asymmetric Growth's two tab rows over the filter bar: one line at 1187 px. */
+.rc-tab-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); --touch: 28px; color: var(--muted); font-size: var(--fs-sm); }
+.rc-tab-rows .rc-segmented { margin-right: var(--sp-2); }
+.rc-tab-rows .rc-segment { padding: 0 var(--sp-2); }
+/* The detail rail's labels: small, side by side. */
+.rc-rail-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
+.rc-rail-chips .rc-chip { min-height: 0; }
+/* A table of sentences: every column reads from the left. */
+.rc-geo.rc-methodology :is(th, td) { text-align: left; vertical-align: top; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* `network-graph`: v1's Sankey look (#1796): blue supplier and green customer ribbons at half strength, thin

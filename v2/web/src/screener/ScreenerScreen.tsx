@@ -109,6 +109,7 @@ export function sortFor(sort: Sort | null, columns: readonly ColumnSpec[]): Sort
   return columns.some((c) => c.key === head) ? sort : null;
 }
 
+const NO_RAILS: Record<string, Obj> = {};
 const POOL_GROUPS = [{ key: '', label: '' }, { key: 'pool', label: '' }];
 
 /** W8: the 1884 px laptop has room for the Sector column. */
@@ -231,7 +232,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     };
   }, [board, headKey, reload]);
 
-  const tuning = kit.useTuning?.({ board, headKey, head: headData, reload, onRequest: () => (requests.current += 1) });
+  const main = view?.panels.find((panel) => panel.body.kind === 'table');
+  const mainRails = (main && view?.rails[main.id]) || NO_RAILS;
+  const tuning = kit.useTuning?.({ board, headKey, head: headData, rails: mainRails, reload, onRequest: () => (requests.current += 1) });
 
   const universe = headData?.universe_total;
   const head = {
@@ -241,7 +244,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const tables = (view?.panels ?? []).filter((panel) => panel.body.kind === 'table');
   const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
   const body = open?.body as TableBody | undefined;
-  const rows = body?.rows ?? [];
+  // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
+  const filtered = filtersApply(tables, open);
+  const retune = filtered ? tuning?.rows : undefined;
+  const rows = useMemo(() => (body === undefined ? [] : retune === undefined ? body.rows : retune(body.rows)), [body, retune]);
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
   // The menus list the main list's names and the run's themes; undefined until they are in (`useBoardFilters`).
   const mainFacts = tables[0] && view?.facts[tables[0].id];
@@ -255,8 +261,6 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   }, [query, searchFor]);
   const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
   const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
-  // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
-  const filtered = filtersApply(tables, open);
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
   const cards = tuning?.cards ?? null;
@@ -395,10 +399,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
 
   // Without an envelope the board still has its name.
   const title = view?.title ?? V2_BOARDS.find((item) => item.key === board)?.name ?? board;
-  // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
+  // A screener board not in the v2 list still shows itself in the rail.
   const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: title }];
   const listed = filtered ? shown.length : null;
-  const mainRails = (tables[0] && view?.rails[tables[0].id]) || {};
   return (
     <Shell
       boards={boards}
@@ -407,7 +410,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       sections={{
         items: [
           { key: 'screener', name: title },
-          ...(tuning === undefined ? [] : [{ key: 'rules', name: 'Rules' }]),
+          ...(tuning?.rules === undefined ? [] : [{ key: 'rules', name: 'Rules' }]),
         ],
         active: section,
         onSelect: (key) => setSection(key === 'rules' ? 'rules' : 'screener'),
@@ -467,12 +470,12 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
             <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} listCount={watch.count} onOpenWatchLists={toggleWatch} />
-            {kit.rail(rail, (detailKey !== null && details[detailKey]?.[row.id]) || null, nowMs, headData)}
+            {(tuning?.rail ?? kit.rail)(rail, (detailKey !== null && details[detailKey]?.[row.id]) || null, nowMs, headData)}
           </DetailRail>
         )
       }
     >
-      {section === 'rules' && tuning !== undefined ? (
+      {section === 'rules' && tuning?.rules !== undefined ? (
         <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
           {tuning.rules(mainRails, listed)}
         </div>
@@ -484,10 +487,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
         {loaded.status === 'no data' && loaded.why !== null && <Notice>{loaded.why}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
-        {view !== null && kit.scan(headData)}
+        {view !== null && (tuning?.scan ?? kit.scan)(headData)}
         {outdated !== null && <Notice tone="amber">{outdated}</Notice>}
         {labels.length > 1 && !barOn && tabs}
         {side !== undefined && <p data-rc="turn-note">{side.note}</p>}
+        {barOn && tuning?.lead}
         {barOn && (
           <FilterBar
             // The search box is on the row, so an empty search needs no chip (Dell measure, 10 Dec 2026: Search "").
