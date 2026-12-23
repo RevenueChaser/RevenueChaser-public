@@ -23,7 +23,8 @@ export type FromWorker =
       wireBytes: number;
       jsonBytes: number;
     }
-  | { kind: 'down'; board: string; detail: string; fetchMs: number };
+  /** `code`: the door's HTTP status, when it answered; 404 is a board whose job has not written yet. */
+  | { kind: 'down'; board: string; code?: number; detail: string; fetchMs: number };
 
 /** One widget's state, as a panel reads it. */
 export type WidgetState =

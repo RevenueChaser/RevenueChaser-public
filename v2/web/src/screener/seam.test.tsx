@@ -86,6 +86,7 @@ const SCREEN: ScreenKit = {
   loading: 'other loading',
   noMatch: 'other no match',
   noFilterMatch: 'other no filter match',
+  noRun: '',
   didNotLoad: (detail) => `other down ${detail}`,
   noData: () => null,
   outdated: () => null,

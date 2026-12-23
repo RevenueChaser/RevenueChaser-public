@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import {
   LOADING_TEXT,
+  NO_RUN_TEXT,
   NO_FILTER_MATCH_TEXT,
   NO_LIVE_FUNNEL_TEXT,
   NO_MATCH_TEXT,
@@ -122,6 +123,7 @@ export const FUND_SCREEN: ScreenKit = {
   noMatch: NO_MATCH_TEXT,
   noFilterMatch: NO_FILTER_MATCH_TEXT,
   didNotLoad: didNotLoadText,
+  noRun: NO_RUN_TEXT,
   noData: noDataText,
   outdated: (head) => (preV6(head) ? PRE_V6_TEXT : null),
   sideLists: { turnaround: { note: TURN_NOTE, empty: NO_TURN_TEXT } },

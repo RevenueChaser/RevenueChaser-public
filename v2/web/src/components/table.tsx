@@ -120,6 +120,13 @@ function isPriceCell(value: unknown): value is PriceCell {
   return typeof value === 'object' && value !== null && 'price' in value && 'd1' in value && 'w1' in value;
 }
 
+/** A price cell's width in characters: the price, or its longer move twice, because the centre line stands in the
+ * middle. "+" is wider than "-" in the type, so of two equal moves the rise counts more. */
+function priceSize({ price, d1, w1 }: PriceCell): number {
+  const move = (value: number | null) => (value === null ? 1 : Math.abs(value).toFixed(1).length + (value < 0 ? 2 : 2.5));
+  return Math.max((price ?? 0).toFixed(2).length, 2 * Math.max(move(d1), move(w1)) + 1);
+}
+
 export type DataTableProps = {
   columns: readonly ColumnSpec[];
   rows: readonly Row[];
@@ -237,8 +244,7 @@ export function DataTable({
     const size = (row: Row, column: ColumnSpec) => {
       const raw = row.cells[column.key];
       const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
-      const text = isPriceCell(raw) ? String(raw.price ?? '') : formatCell(column, raw);
-      return Math.max(text.length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
+      return Math.max(isPriceCell(raw) ? priceSize(raw) : formatCell(column, raw).length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
     };
     return columns.map((column) => sorted.reduce((best, row) => (size(row, column) > size(best, column) ? row : best), sorted[0]));
   }, [windowed, columns, sorted, formatCell]);
@@ -275,9 +281,10 @@ export function DataTable({
   const withSymbol = rows.some((row) => row.symbol !== undefined);
   // `minmax(0,max-content)` per column: the grid never grows past its pane, so a table narrows and its cells
   // clip rather than the page scrolling sideways (contract §11). The symbol column is the tile's fixed width.
+  // A price column gives up no width: half a pixel short cut its moves ("+17.7…", Dell measure, 23 Dec 2026).
   // The grips have their own column.
   const withGrip = grouped && onMove !== undefined;
-  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((_, index) => (fill && index > 0 ? 'minmax(0,auto)' : 'minmax(0,max-content)')).join(' ')}`;
+  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((column, index) => `minmax(${column.kind === 'price' ? 'max-content' : '0'},${fill && index > 0 ? 'auto' : 'max-content'})`).join(' ')}`;
 
   return (
     <div className="rc-table" data-rc="table" data-windowed={windowed}>

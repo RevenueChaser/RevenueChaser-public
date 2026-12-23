@@ -5,6 +5,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 
 * **Audited prompts only.** An answer is shown only when its prompt version passed the audit (more than 5 % wrong
   numbers and no board shows it). A newer read under a prompt still waiting for its audit shows a short note instead.
+* **Weak parts stay hidden.** A part of an audited read whose labels failed is left out and the foot says so
+  (:data:`HIDDEN_PARTS`).
 * **Every item carries its source** (``R3`` a release paragraph, ``T12`` a call turn) and its quote, behind a tap.
 * **A range stays whole.** A guide with one number whose quote holds a range (``call_read.a_range``, read here
   and not stored) shows the quote's words, never the one end.
@@ -19,8 +21,12 @@ from __future__ import annotations
 from revenuechaser.rcdata import call_read
 
 QUESTION = "earnings.call"
-#: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026).
-AUDITED = frozenset({"earnings.call-2"})
+#: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
+#: ``-4``: 0.6 % (8 Dec 2026).
+AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
+#: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
+#: 23 of the 98 items of these three wrong, at most 24 of the other 382).
+HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
 #: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
 #: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
 AGAINST = "earnings.against"
@@ -132,7 +138,15 @@ def card(ticker: str) -> dict:
     base = {"ticker": ticker, "quarter": _quarter(row.get("accession")), "prompt_version": row.get("prompt_version")}
     if row.get("prompt_version") not in AUDITED:
         return {**base, "state": "not_audited"}
-    return {**base, "state": "shown", "answer": row["answer"], "peers": peers(ticker),
+    hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
+    answer = {k: v for k, v in row["answer"].items() if k not in hidden}
+    if hidden and answer.get("checked"):
+        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden]
+        answer["checked"] = {**checked, "dropped": int(checked.get("dropped") or 0) - len(dropped),
+                             "kept": int(checked.get("kept") or 0) - sum(len(row["answer"].get(k) or [])
+                                                                         for k in hidden)}
+    return {**base, "state": "shown", "answer": answer,
+            "hidden": bool(hidden), "peers": peers(ticker),
             "against": against(cik, row.get("accession"))}
 
 
@@ -260,6 +274,7 @@ def blocks(c: dict) -> dict | None:
         ("Against the quarter", _against_rows(c.get("against"))))
         if rows]
     checked = a.get("checked") or {}
+    left = "Analyst figures, capital actions and one-offs of this read are not shown. " if c.get("hidden") else ""
     peer = ""
     if c.get("peers"):
         peer = "Same industry, a note only: " + ", ".join(
@@ -267,10 +282,12 @@ def blocks(c: dict) -> dict | None:
             for p in c["peers"]) + "."
     return {"title": title, "tags": _tags((_DIRECTION_WORD.get(d.get("value") or "", ""), "dir")),
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
-            "note": "" if sections else "The read found nothing the text supports.",
+            "note": "" if sections else ("Nothing to show from this read." if left else
+                                        "The read found nothing the text supports."),
             "foot": (f"{int(checked.get('kept') or 0)} items, each checked against its source; "
-                     f"{int(checked.get('dropped') or 0)} the text did not support were left out. Tap a source chip "
-                     f"for its quote. {'R = release, ' if checked.get('release') else ''}T = call turn.")}
+                     f"{int(checked.get('dropped') or 0)} the text did not support were left out. {left}"
+                     f"Tap a source chip for its quote. "
+                     f"{'R = release, ' if checked.get('release') else ''}T = call turn.")}
 
 
 #: Draws :func:`blocks` into ``#tq-call`` with ``textContent`` only (the page's rule: stored text is never HTML).
