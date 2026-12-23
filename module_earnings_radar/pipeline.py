@@ -40,10 +40,10 @@ def yield_beta_tstat(stock_by_date: dict[str, float], yield_by_date: dict[str, f
                      beta: float | None, exclude: frozenset | set = frozenset()) -> float | None:
     """The OLS t-stat of R6's yield beta, over the same return pairs as ``rule6_macro.yield_beta``.
 
-    ``rule6_macro.score`` skips the NO_TRADE veto when ``|t| < 2`` (the noise gate, ``docs/module_earnings_radar/redesign.md``): a
+    ``rule6_macro.score`` does not name the rate event when ``|t| < 2`` (the noise gate, ``docs/module_earnings_radar/r6_macro.md``): a
     60-return beta of a volatile name can pass 4 from noise alone. None when there is no beta or the t-stat
-    cannot be formed (fewer than three pairs, no yield variance, a perfect fit) — since #635 a missing t keeps
-    the extreme reading a badge and never a veto.
+    cannot be formed (fewer than three pairs, no yield variance, a perfect fit) — since #635 a missing t
+    counts as noise too.
     """
     if beta is None:
         return None
@@ -754,8 +754,8 @@ class EarningsPipeline:
         )
         beta, beta_t = r6_beta(ohlc, self._dgs10_cache or {}, _gap_sessions(hist, ohlc))
         # rate_event_overlap: FOMC/CPI within the print's ±1 trading day, from the stored economic calendar
-        # (E5d, #372). None — the store does not span the window — keeps the old behaviour: an extreme duration
-        # is a badge, never a veto (design doc). A noisy beta (|t| < 2) is a badge too.
+        # (E5d, #372). None (the store does not span the window) or a noisy beta (|t| < 2): R6's warning stands
+        # without the rate event.
         overlap = stored_inputs.rate_event_overlap(ed, self._warm_rate_events())
         if overlap is not None:
             self.input_sources["rate_events"] = "stored"
@@ -768,8 +768,7 @@ class EarningsPipeline:
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]
         conf = composite["confidence_score"]
-        veto = bool(r6.flags)
-        action = select_action(direction, vol_edge, veto, conf)
+        action = select_action(direction, vol_edge, conf)
         bias_label = classify_bias(direction)
         conviction = classify_conviction(direction, conf, composite.get("rule_results", {}))
         r4m = r4.raw_metrics if r4 else {}
@@ -783,12 +782,10 @@ class EarningsPipeline:
         # row with zero volume/OI is still evaluated and stays "Thin".
         liquidity = _liquidity_label(opt_vol_raw, oi_raw) if has_row else "N/A"
         binary = em_pct > 25.0
-        trade_read = _trade_read(direction, conf, veto, binary, liquidity)
+        trade_read = _trade_read(direction, conf, binary, liquidity)
 
         if trade_read == "AVOID":
-            if veto:
-                trade_reason = "Macro veto blocks this event"
-            elif binary:
+            if binary:
                 trade_reason = f"Binary expected move ({em_pct:.0f}%)"
             else:
                 trade_reason = "Thin options liquidity"
@@ -822,8 +819,6 @@ class EarningsPipeline:
             badges.append("NO SCREENER ROW")
         if binary:
             badges.append("BINARY RISK")
-        if veto:
-            badges.append("MACRO VETO")
         if not cluster or "unmapped" in str(cluster).lower():
             badges.append("UNMAPPED")
         if not has_implied:
@@ -928,7 +923,7 @@ class EarningsPipeline:
                 "contribution": None,
                 "reasons": r6.reasons,
                 "flags": r6.flags or [],
-                # rate_sensitivity, beta_tstat, noisy_beta: the veto's inputs, so a NO_TRADE can be audited (#635).
+                # rate_sensitivity, beta_tstat, noisy_beta: the warning's inputs, so it can be audited (#635).
                 "metrics": r6.raw_metrics,
             }
 
@@ -973,7 +968,6 @@ class EarningsPipeline:
             r5_score=r5.display_score(), r7_score=r7.display_score(),
             r8_score=r8.display_score(), r4_score=r4.display_score(),
             volatility_edge_score=vol_edge, confidence_score=conf,
-            macro_veto=veto, veto_reasons="; ".join(r6.flags),
             expected_move_pct=round(em_pct, 1),
             iv_rv_ratio=round(r4m.get("iv_rv") or 0, 2),
             key_thesis="; ".join(thesis)[:200] if thesis else "",
@@ -1324,9 +1318,9 @@ def _straddle_payoff_median(hist: list[dict]):
     return statistics.median(pays)
 
 
-def _trade_read(direction: float, confidence: float, veto: bool, binary: bool, liquidity: str) -> str:
+def _trade_read(direction: float, confidence: float, binary: bool, liquidity: str) -> str:
     # Only "Thin" liquidity avoids: "N/A" (no screener row) is unknown, never a reason to avoid (E2, #372).
-    if veto or binary or liquidity == "Thin":
+    if binary or liquidity == "Thin":
         return "AVOID"
     if direction >= 12 and confidence >= 50:
         return "BULLISH"

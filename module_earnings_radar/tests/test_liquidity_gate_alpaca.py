@@ -2,11 +2,13 @@
 
 Every calendar name takes the nightly Alpaca chain's sums (no UW screener since #1860) (``option_expiry_liquidity``,
 ``stored_inputs.liquidity_rows``): its volume, open interest and premium feed the gates, and the at-the-money
-straddle of the first expiry that holds the report is its expected move. Before this every such name was excluded
-as "no screener row" (8 Dec 2026: 47 calendar names, 2 cards, both watch-list names)."""
+straddle of the first expiry that holds the report, times 0.85 as UW does, is its expected move. Before this
+every such name was excluded as "no screener row" (8 Dec 2026: 47 calendar names, 2 cards, both watch-list names)."""
 from __future__ import annotations
 
 from datetime import date
+
+import pytest
 
 from revenuechaser.core import calendar
 from revenuechaser.module_earnings_radar import stored_inputs
@@ -38,10 +40,10 @@ def test_the_sums_cover_every_expiry_and_the_move_is_the_straddle_of_the_first_e
     a = ans["AAA"]
     assert (a["call_volume"], a["put_volume"], a["total_open_interest"]) == (1200, 900, 9000)
     assert (a["call_premium"], a["put_premium"]) == (180_000.0, 120_000.0)
-    assert a["expected_move_perc"] == (3.0 + 2.0) / 100.0
+    assert a["expected_move_perc"] == pytest.approx(0.0425), "0.85 x (3 + 2) / 100, the scale of UW's own number"
     pre = stored_inputs.liquidity_rows(["AAA"], {"AAA": {"earnings_date": "2026-12-10", "report_time": "premarket"}},
                                        today=d)
-    assert pre["AAA"]["expected_move_perc"] == 0.18, "before the open the report day's own expiry holds the move"
+    assert pre["AAA"]["expected_move_perc"] == pytest.approx(0.153), "before the open the report day's own expiry holds the move"
     assert "expected_move_perc" not in stored_inputs.liquidity_rows(["AAA"], {}, today=d)["AAA"]
 
 
@@ -65,3 +67,21 @@ def test_a_calendar_name_passes_the_gates_on_the_stored_chain():
     assert all(p._filter_outcome[t] == ("passed", []) for t in ts[:20])
     assert p._filter_outcome["T21"] == ("passed", ["no screener row"])
     assert p.input_sources["screener"] == {"alpaca": 20, "none": 2}
+
+
+def test_the_expected_move_filter_reads_uws_scale():
+    """A call plus put of 28 % of the spot is UW's 23.8 %: inside the 25 % limit. 30 % is 25.5 %: outside."""
+    today = calendar.today_ny()
+    ts = [f"T{i:02d}" for i in range(22)]
+    report = calendar.next_trading_day(calendar.next_trading_day(today))
+    expiry = calendar.next_trading_day(report)
+    mids = {"T00": (14.0, 14.0), "T01": (15.0, 15.0), "T02": (0.85, 0.85)}      # the last is 1.7 %, UW's 1.445 %
+    screener_fixture._write(tables.OPTION_EXPIRY_LIQUIDITY, [
+        _row(t, today, expiry, atm_call_mid=mids.get(t, (3.0, 2.0))[0], atm_put_mid=mids.get(t, (3.0, 2.0))[1])
+        for t in ts])
+    cal = {t: {"earnings_date": report.isoformat(), "report_time": "afterhours", "full_name": t} for t in ts}
+    p = EarningsPipeline(ts, cal_meta=cal)
+    p._dgs10_cache = {}
+    p.preselect(set())
+    assert p._filter_outcome["T00"] == ("passed", [])
+    assert "EM>25%" in p._filter_outcome["T01"][1] and "EM<1.5%" in p._filter_outcome["T02"][1]
