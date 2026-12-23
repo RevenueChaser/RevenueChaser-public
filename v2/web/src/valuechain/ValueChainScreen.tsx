@@ -48,6 +48,7 @@ import {
   moreText,
   rankLinks,
   sentence,
+  snippetText,
   shareText,
   sourceLine,
   suspicious,
@@ -63,13 +64,13 @@ const NetworkGraph = lazy(() => import('../components/graph'));
 const BOARD = 'module_value_chain';
 const HELP =
   "A link is a customer or supplier that a company's latest annual report (10-K, 20-F or 40-F) names. " +
-  "Customers come from the filing's XBRL tags; links read from the company profile (an LLM reading of the same " +
-  'report) are marked as such. The arrow shows the direction: a supplier sells to the focal company, a customer ' +
-  'buys from it. A 2-hop edge is one step further out: a supplier or a customer of a first-hop company. A ' +
-  "percentage on an edge is the share of the filer's sales its filing states for that customer; those edges are " +
+  "Customers come from the filing's XBRL tags, or from Compustat when the filing tags none; links read from the company " +
+  'profile (an LLM reading of the same report) are marked as such. The arrow shows the direction: a supplier sells to ' +
+  'the focal company, a customer buys from it. A 2-hop edge is one step further out: a supplier or a customer of a ' +
+  "first-hop company. A percentage on an edge is the share of the filer's sales for that customer; those edges are " +
   'listed first, largest share first. A supplier link carries no share. A customer is linked only when its name ' +
-  'resolves to a listed company; an unnamed one ("Customer A") gives no link, and the company\'s row says how many ' +
-  "it has. The US government is one customer; when its share is Compustat's and not the filing's, the row says so. " +
+  `resolves to a listed company; an unnamed one ("Customer A") gives no link, and the company's row says how many ` +
+  "it has. The US government is one customer. When a share is Compustat's and not the filing's, the row says so. " +
   'A link is what the filing states, not a confirmed relationship.';
 
 /** v1's help with the run's two sentences (`vc-head.help`): how profile links are served and what Fetch does. */
@@ -589,7 +590,7 @@ export default function ValueChainScreen() {
                       {l.hop === 2 && <span className="rc-vc-chip">2-hop</span>}
                       {suspicious(l) && <span className="rc-vc-chip" data-tone="amber">{`⚠ ${suspicious(l)}`}</span>}
                     </div>
-                    <div className="rc-vc-snip">{`“${l.snippet}”`}</div>
+                    <div className="rc-vc-snip">{snippetText(l)}</div>
                     <div className="rc-vc-meta">{sourceLine(l, byTicker.get(l.src) ?? undefined)}</div>
                   </li>
                 ))}

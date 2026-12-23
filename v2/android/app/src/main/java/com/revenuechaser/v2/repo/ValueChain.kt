@@ -251,6 +251,9 @@ fun sentence(l: Link): String = if (l.source == "compustat") "${l.dst} is a cust
     else -> "${l.src} mentions ${l.dst}"
 }
 
+/** Only a quote stands in quotation marks: an XBRL or Compustat line is written by the job (#2637). */
+fun snippetText(l: Link): String = if (l.source == "xbrl" || l.source == "compustat") l.snippet else "“${l.snippet}”"
+
 /** DF60: the chip names the list the snippet reads like. */
 fun suspicious(l: Link): String {
     val s = l.snippet.lowercase(Locale.ROOT)
@@ -562,13 +565,13 @@ fun graphPartKey(ticker: String, prefix: String, shards: Int): String {
 /** The Value Chain help with the run's two sentences (`vc-head.help`), or the fixed help without a head. */
 const val VC_HELP =
     "A link is a customer or supplier that a company's latest annual report (10-K, 20-F or 40-F) names. " +
-        "Customers come from the filing's XBRL tags; links read from the company profile (an LLM reading of the same " +
-        "report) are marked as such. The arrow shows the direction: a supplier sells to the focal company, a customer " +
-        "buys from it. A 2-hop edge is one step further out: a supplier or a customer of a first-hop company. A " +
-        "percentage on an edge is the share of the filer's sales its filing states for that customer; those edges are " +
+        "Customers come from the filing's XBRL tags, or from Compustat when the filing tags none; links read from the company " +
+        "profile (an LLM reading of the same report) are marked as such. The arrow shows the direction: a supplier sells to " +
+        "the focal company, a customer buys from it. A 2-hop edge is one step further out: a supplier or a customer of a " +
+        "first-hop company. A percentage on an edge is the share of the filer's sales for that customer; those edges are " +
         "listed first, largest share first. A supplier link carries no share. A customer is linked only when its name " +
         "resolves to a listed company; an unnamed one (\"Customer A\") gives no link, and the company's row says how many " +
-        "it has. The US government is one customer; when its share is Compustat's and not the filing's, the row says so. " +
+        "it has. The US government is one customer. When a share is Compustat's and not the filing's, the row says so. " +
         "A link is what the filing states, not a confirmed relationship."
 
 fun helpText(head: VcHead?): String {

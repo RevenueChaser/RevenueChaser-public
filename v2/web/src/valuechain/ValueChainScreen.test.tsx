@@ -172,6 +172,12 @@ describe('the board', () => {
     expect(container.querySelector('[data-rc="vc-help"] summary')?.textContent).toBe('What am I looking at?');
     expect(container.querySelector('[data-rc="vc-help"]')?.textContent).toContain('Refresh redraws the board from the stored links with no network call.');
   });
+
+  it('says in its help where a customer comes from, as v1 (#2637)', async () => {
+    const { container } = open();
+    await waitFor(() => expect(container.querySelector('[data-rc="vc-help"]')?.textContent).toContain('or from Compustat when the filing tags none'));
+    expect(container.querySelector('[data-rc="vc-help"]')?.textContent).toContain("When a share is Compustat's and not the filing's, the row says so.");
+  });
 });
 
 describe('a picked company', () => {
