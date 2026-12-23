@@ -61,6 +61,18 @@ class TestSviFit:
         assert float(np.min(opd_math.gatheral_g(k, **steep))) < -0.1
         assert opd_math.fit_svi(k, opd_math.svi_w(k, **steep))["g_min"] > -0.01
 
+    @pytest.mark.parametrize("days,vol", [(30, 0.25), (90, 0.12), (90, 0.25), (360, 0.12), (360, 0.25)])
+    def test_a_curved_put_wing_does_not_buy_a_negative_density(self, days, vol):
+        # #2752, found on the live chains: the closest fit put up to 0.46 % negative mass into the density
+        sd = vol * math.sqrt(days / 365.0)
+        x = np.linspace(-5.0, 2.5, 31)
+        fit = opd_math.fit_svi(x * sd, ((1.0 - 0.12 * x + 0.02 * x * x) * sd) ** 2)
+        params = {key: fit[key] for key in ("a", "b", "rho", "m", "sigma")}
+        curve = opd_math.ProbCurve("x", days / 365.0, 100.0, params)
+        assert curve.g_min_window > -5e-4 and curve.clipped_mass < 1e-5
+        assert curve.min_var > 0.0
+        assert math.sqrt(opd_math.svi_w(0.0, **params)) / sd == pytest.approx(1.0, abs=0.005)
+
 
 class TestDensity:
     @pytest.mark.parametrize("days", [1, 7, 30, 365])

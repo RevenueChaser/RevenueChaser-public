@@ -105,7 +105,8 @@ def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
         return None, f"{expiry}: only {len(ks)} usable strikes (< {config.MIN_CONTRACTS})"
 
     params = opd_math.fit_svi(ks, ws, g_floor=config.G_FLOOR,
-                              penalty_weight=config.PENALTY_WEIGHT)
+                              penalty_weight=config.PENALTY_WEIGHT, guard_n=config.GUARD_N,
+                              **{key: config.GRID[key] for key in ("min_half_width", "sd_mult", "half_cap")})
     if params is None:
         return None, f"{expiry}: SVI fit failed"
     if svi is not None:                        # the fitted parameters, for the result history (#382)
