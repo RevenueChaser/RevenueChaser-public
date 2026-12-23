@@ -1,9 +1,9 @@
-"""R6 — Macro (veto-only). Table-driven, no network.
+"""R6 — Macro (warning only). Table-driven, no network.
 
-Pin: unavailable is None (never 0); a beta above ``R6_RATE_VETO`` vetoes and one above ``R6_RATE_HIGH`` is a
-reason only; yield_beta needs >=20 paired returns and nonzero yield
+Pin: unavailable is None (never 0); a beta above ``R6_RATE_VETO`` is a warning, never a block, and one above
+``R6_RATE_HIGH`` is a reason; yield_beta needs >=20 paired returns and nonzero yield
 variance. The cases are written off the constants, never off a literal 2 / 4, so a recalibration (#635) does
-not silently turn a veto case into a badge case.
+not silently turn a warning case into a mild one.
 """
 from datetime import date, timedelta
 
@@ -12,7 +12,7 @@ import pytest
 from revenuechaser.core.config import R6_RATE_HIGH, R6_RATE_VETO
 from revenuechaser.module_earnings_radar.rules.rule6_macro import score, yield_beta
 
-EXTREME = R6_RATE_VETO + 1.0        # above the veto cut
+EXTREME = R6_RATE_VETO + 1.0        # above the warning cut
 HIGH = (R6_RATE_HIGH + R6_RATE_VETO) / 2.0      # between the two cuts: reason only
 MILD = R6_RATE_HIGH / 2.0           # below both
 
@@ -44,35 +44,36 @@ def test_no_signals_unavailable_not_zero():
     assert r.flags == []
 
 
-def test_extreme_rate_sensitivity_is_badge_not_veto_without_overlap():
-    """A beta above the veto cut alone is a badge (reason), never NO_TRADE — a rate event
-    (FOMC/CPI) must overlap the earnings window for the veto (design doc)."""
+def test_extreme_rate_sensitivity_is_a_warning_without_overlap():
     r = score(rate_sensitivity=EXTREME)
     assert r.available is True
-    assert r.flags == []                    # no veto
+    assert r.flags == []
     assert r.raw_metrics.get("rate_badge") is True
     assert any("extreme rate sensitivity" in x for x in r.reasons)
 
 
-def test_extreme_rate_sensitivity_veto_with_overlap():
+def test_an_extreme_beta_beside_a_rate_event_warns_and_never_blocks():
+    """avo, 23 Dec 2026: "Engel kalksın, uyarı kalsın" (#2291). A flag is what the pipeline turns into NO_TRADE."""
     r = score(rate_sensitivity=EXTREME, rate_event_overlap=True, beta_tstat=3.1)
     assert r.raw_metrics.get("beta_tstat") == 3.1   # the card carries the t value (#635)
     assert r.available is True
-    assert r.flags == ["extreme rate sensitivity"]
-    assert any("macro veto" in x for x in r.reasons)
+    assert r.flags == []
+    # The drawer shows only a rule's first reason, so both halves stand in it.
+    assert "extreme rate sensitivity" in r.reasons[0] and "FOMC/CPI day beside the report" in r.reasons[0]
 
 
-def test_extreme_beta_noisy_tstat_never_vetoes():
-    """|t| < 2 on the beta -> noisy -> no veto even with an overlap."""
+def test_extreme_beta_noisy_tstat_does_not_name_the_rate_event():
+    """|t| < 2 on the beta -> noisy -> the warning stands without the rate event."""
     r = score(rate_sensitivity=EXTREME, rate_event_overlap=True, beta_tstat=1.2)
     assert r.available is True
     assert r.flags == []
     assert r.raw_metrics.get("noisy_beta") is True
+    assert not any("FOMC/CPI" in x for x in r.reasons)
 
 
 def test_extreme_beta_without_tstat_is_badge_only():
     """#635 (owner, 10 Nov 2026: "olmasın, sadece rozet"): a beta with no t statistic has no evidence it is
-    real, so it is noisy by definition - badge, never a veto, even on a CPI/FOMC overlap."""
+    real, so it is noisy by definition - the warning only, even on a CPI/FOMC overlap."""
     r = score(rate_sensitivity=EXTREME + 3.7, rate_event_overlap=True, beta_tstat=None)
     assert r.flags == []
     assert r.raw_metrics.get("noisy_beta") is True
@@ -80,7 +81,7 @@ def test_extreme_beta_without_tstat_is_badge_only():
     assert r.raw_metrics.get("rate_badge") is True
 
 
-def test_overlap_without_extreme_beta_no_veto():
+def test_overlap_without_extreme_beta_is_no_warning():
     r = score(rate_sensitivity=R6_RATE_HIGH, rate_event_overlap=True)
     assert r.available is True
     assert r.flags == []
@@ -94,13 +95,7 @@ def test_no_overlap_answer_keeps_the_badge_only():
     assert r.available is True
     assert r.flags == []
     assert r.raw_metrics.get("rate_badge") is True
-    assert not any("rate event" in x for x in r.reasons)
-
-
-def test_a_stored_overlap_with_an_extreme_beta_is_the_veto():
-    r = score(rate_sensitivity=EXTREME, rate_event_overlap=True, beta_tstat=3.1)
-    assert r.flags == ["extreme rate sensitivity"]
-    assert any("macro veto" in x for x in r.reasons)
+    assert not any("rate event" in x or "FOMC/CPI" in x for x in r.reasons)
 
 
 def test_high_but_not_extreme_rate_sensitivity():
@@ -165,16 +160,16 @@ class TestTheThresholdsSitInTheTail:
     one Fetch went from 0 to 8 ``NO_TRADE``. Both cases read the source constants, so both are red on the base.
     """
 
-    def test_the_veto_cut_marks_a_tail_not_the_body(self):
+    def test_the_warning_cut_marks_a_tail_not_the_body(self):
         share = _share_above(R6_RATE_VETO)
-        assert share <= 0.15, f"R6_RATE_VETO={R6_RATE_VETO} vetoes {share:.0%} of the measured run"
+        assert share <= 0.15, f"R6_RATE_VETO={R6_RATE_VETO} warns on {share:.0%} of the measured run"
         median = sorted(MEASURED_ABS_BETA)[len(MEASURED_ABS_BETA) // 2]
         assert R6_RATE_VETO > median
 
     def test_the_high_cut_marks_at_most_the_upper_quartile(self):
         share = _share_above(R6_RATE_HIGH)
         assert share <= 0.30, f"R6_RATE_HIGH={R6_RATE_HIGH} badges {share:.0%} of the measured run"
-        # A cut above every measured name would say nothing either: the badge stays reachable, below the veto.
+        # A cut above every measured name would say nothing either: the badge stays reachable, below the warning.
         assert share > 0.0
         assert R6_RATE_HIGH < R6_RATE_VETO
         median = sorted(MEASURED_ABS_BETA)[len(MEASURED_ABS_BETA) // 2]

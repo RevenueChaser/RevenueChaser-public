@@ -826,7 +826,7 @@ class TestDecisionAttribution:
         content = export_html([], [], {}).read_text(encoding="utf-8")
         assert "direction 20%" in content
         assert "tag 0% (no vote)" in content
-        assert "veto 0%" in content
+        assert "warning 0%" in content
         assert "momentum 10%" in content
         # Direction vote list excludes R5 but includes R8 momentum.
         assert "Direction comes from R3/R7 and the R8 retail-call momentum; R2 is logged (0%)" in content

@@ -56,7 +56,6 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / Σ(all direction weights)
 
 | Condition | Action |
 |-----------|--------|
-| R6 macro veto | NO_TRADE |
 | \|direction\| < 20 | WATCH_ONLY |
 | direction ≥ 45 AND vol_edge ≥ 60 | BULLISH_OPTIONS_SETUP |
 | direction ≤ -45 AND vol_edge ≥ 60 | BEARISH_OPTIONS_SETUP |

@@ -30,7 +30,8 @@ SHARES_DIRECTION = 18
 # 3: R2 (EPS surprise history) weight 0: recorded, no vote (#1980).
 # 4: no UW input (#1860, PR 2021); liquidity from the nightly chain, Alpaca then ThetaData (#2148); edge and straddle
 #    medians are true medians (#2128).
-SELECTION_VERSION = "4"
+# 5: R6 warns and no longer blocks a card with NO_TRADE (#2291).
+SELECTION_VERSION = "5"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
