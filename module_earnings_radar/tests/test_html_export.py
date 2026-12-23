@@ -762,11 +762,6 @@ class TestDecisionAttribution:
         assert "<50" in content                     # R4 below the 50 options gate
         assert "shares or defined risk" in content.lower()
 
-    def test_no_trade_shows_r6_veto(self):
-        card = _minimal_card(final_action="NO_TRADE", direction_score=80.0)
-        content = self._html(card)
-        assert "R6 veto" in content
-
     def test_low_coverage_shows_reason(self):
         card = _minimal_card(final_action="WATCH_LOW_COVERAGE", confidence_score=30.0)
         content = self._html(card)

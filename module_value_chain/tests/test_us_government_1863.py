@@ -144,3 +144,28 @@ def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore
                       ("DDD", "US government", 45.0), ("CCC", "Federal Government", 35.0),
                       ("CCC", "US Government", 25.0)}      # a name with a ticker is a company, and keeps its own
     assert {r["dst_name"] for r in rawstore.get_all("chain_mentions")} == {r["dst_name"] for r in rows}
+
+
+def test_a_share_that_cannot_be_used_does_not_hide_one_that_can():
+    """#2637: too old, over the whole revenue, and nothing at all."""
+    good = _wrds("U.S. Government", 0.3)
+    for bad in (_wrds("United States Government", 0.6, "2023-12-31"), _wrds("United States Government", 1.2)):
+        assert [e["share_pct"] for e in _edges(bad, good)] == [30.0]
+    assert _edges(_wrds("U.S. Government", 0.0)) == [] == _edges(_tagged("U.S. Government", 0.0))
+
+
+def test_the_rows_own_form_decides_and_a_tie_has_one_winner():
+    row = _tagged("Federal Government", 0.4)
+    assert len(_edges(row, form="20-F")) == 1 and _edges({**row, "form": "20-F"}, form="10-K") == []
+    tie = [_wrds("U.S. Government", 0.4), _wrds("United States Government", 0.4)]
+    assert _edges(*tie) == _edges(*tie[::-1])
+    tie = [_tagged("U.S. Government", 0.4), {**_tagged("US Government", 0.4), "accession": "0000000001-26-000002"}]
+    assert _edges(*tie) == _edges(*tie[::-1])
+
+
+def test_the_store_keeps_one_row_for_two_spellings_and_relatedness_keeps_its_own_key():
+    profile = {**_profile(40.0), "dst_name": "United States Government"}
+    (kept,) = engine._one_per_pair(engine.merge_profile(_edges(_wrds("U.S. Government", 0.6)), [profile]))
+    assert (kept["source"], kept["share_pct"]) == ("profile", 40.0)
+    assert engine._counterparty(profile) == engine._counterparty(_edges(_wrds("U.S. Government", 0.6))[0])
+    assert aliases.counterparty(profile) == "name:UNITEDSTATESGOVERNMENT"

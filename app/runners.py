@@ -967,13 +967,17 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
     ``no_fetch=True`` (model-only) runs purely from cached per-ticker data.
     """
     from revenuechaser.module_swing_potential.pipeline import run_scan, save_payload
+    from revenuechaser.module_swing_potential import v2_split
     from revenuechaser.module_swing_potential.report import render_swing_board
+    from revenuechaser.module_swing_potential.v2_layout import layout as swing_layout
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    from revenuechaser.module_swing_potential import head as swing_head
-    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload),
-                 extras={**_price_parts(), **swing_head.part(payload)}, parts=v2_widget_parts.swing)
+    html, data = render_swing_board(payload)
+    view, rules = v2_split.split(data)    # the v2 envelope's default view; the payload file keeps every key
+    _write_board(SWING_LATEST, html, data, asof=_run_asof(payload), parts=v2_widget_parts.swing,
+                 extras={**_price_parts(), **v2_split.head_part(payload), **rules}, envelope_data=view,
+                 layout=swing_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())

@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import LiveScreen from './LiveScreen';
+import LiveScreen, { HOLD_MS } from './LiveScreen';
 import type { Feed } from './quotes';
 
 /** jsdom has no EventSource, so the screen polls: one stubbed `fetch` is the whole door. */
@@ -64,6 +64,118 @@ describe('LiveScreen', () => {
     const { container } = render(<LiveScreen />);
     await waitFor(() => expect(container.querySelectorAll('.rc-live-age')).toHaveLength(2));
     expect(container.querySelector('tr[data-sym="AAA"] .rc-live-age')!.textContent).toBe('21 Dec 16:59');
+  });
+
+  describe('the options flow', () => {
+    const FLOW = {
+      ts: TS - 86_400, spot: 10, since: TS - 90_000, open: false,
+      contracts: [{ id: 1, exp: '20261224', strike: 10, right: 'C', bid: 1, ask: 1, last: 1, vol: 5, prem: 500, seen: 0, vol5: 0, prem5: 0, above5: 0, below5: 0 }],
+    };
+    const asked: string[] = [];
+    let visibility = 'visible';
+
+    function flowDoor(feed: Feed, address: string) {
+      asked.length = 0;
+      window.history.replaceState(null, '', address);
+      door(lists(['AAA', 'BBB']), feed);
+      const rest = fetch as unknown as (url: string) => Promise<Response>;
+      vi.stubGlobal('fetch', (url: string) => {
+        asked.push(url);
+        return url.includes('/flow/') ? Promise.resolve(new Response(JSON.stringify(FLOW))) : rest(url);
+      });
+    }
+    const turn = (to: string) => {
+      visibility = to;
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    const holds = () => asked.filter((u) => u.includes('/quotes')).at(-1)?.includes('flow=');
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    /** Every timer is the test's own: a minute passes at once. */
+    async function openAt(at: Date) {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+      vi.setSystemTime(at);
+      flowDoor(LIVE, '/?view=live&sym=AAA&flow=AAA');
+      render(<LiveScreen />);
+      await pass(2_000);
+      expect(holds()).toBe(true);
+    }
+
+    beforeEach(() => {
+      visibility = 'visible';
+      vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility as DocumentVisibilityState);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('keeps the contracts over a short look elsewhere', async () => {
+      await openAt(OPEN_HOURS);
+      turn('hidden');
+      await pass(HOLD_MS - 5_000);
+      turn('visible');
+      await pass(HOLD_MS);
+      expect(asked.filter((u) => u.includes('/quotes')).every((u) => u.includes('flow='))).toBe(true);
+    });
+
+    it('lets them go, and stops asking for figures, while the tab stays hidden', async () => {
+      await openAt(OPEN_HOURS);
+      turn('hidden');
+      await pass(HOLD_MS + 2_000);
+      expect(holds()).toBe(false);
+      asked.length = 0;
+      await pass(10_000);
+      expect(asked.some((u) => u.includes('/quotes'))).toBe(true);
+      expect(asked.some((u) => u.includes('flow'))).toBe(false);
+      turn('visible');
+      await pass(2_000);
+      expect(holds()).toBe(true);
+      expect(asked.some((u) => u.includes('/flow/'))).toBe(true);
+    });
+
+    it('keeps them while the market is closed, and lets them go when it opens in a hidden tab', async () => {
+      await openAt(new Date('2026-12-23T14:28:30Z')); // 09:28:30 in New York
+      turn('hidden');
+      asked.length = 0;
+      await pass(HOLD_MS + 15_000);
+      expect(holds()).toBe(true);
+      expect(asked.some((u) => u.includes('/flow/'))).toBe(false); // nothing moves in a closed market
+      await pass(35_000); // 09:30:07
+      expect(holds()).toBe(true);
+      await pass(HOLD_MS);
+      expect(holds()).toBe(false);
+    });
+
+    it('has the right time at once on return: the clock of a hidden tab runs slow', async () => {
+      await openAt(OPEN_HOURS);
+      const mark = () => document.querySelector('tr[data-sym="AAA"] .rc-live-mark')?.textContent;
+      expect(mark()).toBe('live · 7s');
+      turn('hidden');
+      vi.setSystemTime(new Date(OPEN_HOURS.getTime() + 42_000)); // no tick ran meanwhile
+      expect(mark()).toBe('live · 7s');
+      turn('visible');
+      expect(mark()).toBe('live · 47s');
+    });
+
+    it('says the feed is off, and the day of the last figures', async () => {
+      flowDoor({ ...LIVE, state: 'down' }, '/?view=live&sym=AAA&flow=AAA');
+      render(<LiveScreen />);
+      expect(await screen.findByText('The live feed is not running. These are the last figures, from 21 Dec 16:59.')).toBeTruthy();
+    });
+
+    it('names the day of a closed market too', async () => {
+      flowDoor(LIVE, '/?view=live&sym=AAA&flow=AAA');
+      render(<LiveScreen />);
+      expect(await screen.findByText('Options are closed. These are the last figures, from 21 Dec 16:59.')).toBeTruthy();
+    });
+
+    it.each(['flow=', 'flow=%3Cb%3E', 'sym=AAA&flow=BBB'])('stays shut for an address with %s', async (query) => {
+      flowDoor(LIVE, `/?view=live&${query}`);
+      render(<LiveScreen />);
+      const button = await screen.findByRole('button', { name: 'Options flow' });
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      expect(asked.some((u) => u.includes('flow'))).toBe(false);
+    });
   });
 
   it('reads as closed on a holiday, also in market hours', async () => {

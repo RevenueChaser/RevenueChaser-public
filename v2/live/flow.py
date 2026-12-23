@@ -114,6 +114,7 @@ class OptionFlow:
         self.chosen: dict[int, tws.OptionContract] = {}
         self.figures: dict[int, _Contract] = {}
         self.refused: dict[int, str] = {}
+        self.delayed: set[int] = set()     # IBKR has only delayed figures for these, and they are not read
         self.centre = self.chosen_at = 0.0
         self.spot: float | None = None
         self.since: float | None = None
@@ -145,6 +146,7 @@ class OptionFlow:
             self.since = self.since or now
             self.figures = {i: self.figures.get(i) or _Contract() for i in self.chosen}
             self.refused = {i: why for i, why in self.refused.items() if i in self.chosen}
+            self.delayed &= self.chosen.keys()
         return {i: c for i, c in self.chosen.items() if i not in self.refused} if self.open else {}
 
     def _moved(self, now: float) -> bool:
@@ -158,6 +160,8 @@ class OptionFlow:
         got = self.figures.get(con_id)
         if got is None:
             return
+        if any(v is not None for v in fields.values()):      # "no buyer" also comes as a tick, without a value
+            self.delayed.discard(con_id)
         if "trade" in fields:
             got.trade(*fields["trade"])
         else:
@@ -167,13 +171,22 @@ class OptionFlow:
         """Not asked again while this ticker's flow is open (A15), except on a new session (``new_session``)."""
         if con_id in self.chosen:
             self.refused[con_id] = why
+            self.delayed.discard(con_id)
+
+    def late(self, con_id: int) -> None:
+        """IBKR answers with delayed figures only, until a live tick comes."""
+        if con_id in self.chosen and con_id not in self.refused:
+            self.delayed.add(con_id)
 
     def new_session(self) -> None:
         self.refused.clear()
+        self.delayed.clear()
 
     def write(self, r, prefix: str, now: float, *, live: bool) -> None:
         """``<p>:flow:<SYM>``, at most once a second while open and once more at the close; gone with the panel.
-        Nothing while the feed is down (``live``): its ``ts`` then says how old the figures are."""
+        Nothing while the feed is down (``live``): its ``ts`` then says how old the figures are.
+        ``refused`` and ``delayed`` count contracts: the refused are not in ``contracts``, the delayed are, without
+        figures."""
         if not self.swept:                 # an earlier process's figures would stay "open" for days
             self.swept = True
             for key in list(r.scan_iter(f"{prefix}:flow:*", count=5000)):
@@ -189,7 +202,8 @@ class OptionFlow:
         waiting = "" if self.spot or not self.open else f"no price for {self.sym} yet"
         all_refused = self.chosen and len(self.refused) == len(self.chosen)
         why = self.error or waiting or (next(iter(self.refused.values())) if all_refused else "")
-        doc = {"ts": now, "spot": self.spot, "since": self.since, "open": self.open, "contracts": [
+        doc = {"ts": now, "spot": self.spot, "since": self.since, "open": self.open,
+               "refused": len(self.refused), "delayed": len(self.delayed), "contracts": [
             {"id": i, "exp": c.expiry, "strike": c.strike, "right": c.right, **self.figures[i].row(now)}
             for i, c in self.chosen.items() if i not in self.refused], **({"error": why} if why else {})}
         r.set(f"{prefix}:flow:{self.sym}", json.dumps(doc), ex=FLOW_TTL_S)

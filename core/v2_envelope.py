@@ -8,7 +8,7 @@ Run plan row 3 (claude-coordinator ``plans/2026-11-21_0230_revenuechaser_v2-run-
 ``data`` is the payload, unchanged and serialised exactly as the payload file serialises it, so the two files
 always agree: ``sha256(data_bytes(envelope)) == sha256(gzip.decompress(payload_file))`` is the step's proof of
 done and a test in ``core/tests/test_v2_envelope.py``.
-The exception is a board in ``DEFAULT_VIEW_BOARDS`` (SEC 13F, #1814): its envelope carries a smaller default view
+The exception is a board in ``DEFAULT_VIEW_BOARDS`` (SEC 13F first, #1814): its envelope carries a smaller default view
 and its detail parts, while the payload file keeps every row for the v1 page.
 
 Why each key:
@@ -80,7 +80,9 @@ WARN_ONLY_UNTIL_SPLIT: frozenset = frozenset()
 # ``write_board(..., envelope_data=...)``): for these the "data hash equals payload hash" proof does not hold.
 # Fundamentals joined on 10 Dec 2026: its default view leaves each row's ``countries`` to the ``fund-countries`` part
 # (claude-coordinator plan 2026-12-09_2351 step 2b; 1.64 MB text on 8 Dec, over the 1.5 MB line).
-DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f", "module_fundamentals"})
+# Swing joined on 23 Dec 2026: its view leaves the gate rules to the ``swing-gates-<nnn>`` parts (1.40 MB text on
+# 10 Dec).
+DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f", "module_fundamentals", "module_swing_potential"})
 OK, WARN, FAIL = "ok", "warn", "fail"
 BUDGET_LEVELS = (OK, WARN, FAIL)
 

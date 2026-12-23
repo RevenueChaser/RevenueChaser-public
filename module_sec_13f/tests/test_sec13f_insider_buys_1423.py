@@ -88,3 +88,20 @@ def test_only_a_split_after_the_buy_moves_its_price_and_a_typo_still_drops(monke
                                  ref_price={"AAA": 10.0, "BBB": 10.0, "CCC": 10.0})
     assert got["AAA"]["usd"] == 100.0 and got["BBB"]["usd"] == 10.0
     assert got["AAA"]["dropped"] == got["BBB"]["dropped"] == 0 and "CCC" not in got
+
+
+def test_the_home_share_behind_a_depositary_receipt_is_a_buy_not_a_typo(monkeypatch):
+    """#2659, TSM: 30 insiders bought the Taiwan share at about $70 while the receipt (5 shares) closed near $450, and
+    every line was left out. A price far too high is still a typo there, and a common share keeps both limits."""
+    from revenuechaser.core import prices
+    from revenuechaser.rcdata import read
+    today = date.today()
+    monkeypatch.setattr(prices, "_read", lambda sql, params, layer=False: [])
+    monkeypatch.setattr(read, "identity", lambda tickers=None: [
+        {"ticker": "TSM", "security_type": "adr"}, {"ticker": "AAA", "security_type": "common"}])
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("TSM", "1", today, price=70.0), _tx("TSM", "2", today, price=440.0), _tx("TSM", "3", today, price=90_850.0),
+        _tx("AAA", "4", today, price=70.0), _tx("AAA", "5", today, price=440.0)])
+    got = ownership.insider_buys_checked(["TSM", "AAA"], {t: {"2026-09-30": 450.0} for t in ("TSM", "AAA")})
+    assert (got["TSM"]["usd"], got["TSM"]["buyers"], got["TSM"]["dropped"]) == (51_000.0, 2, 1)
+    assert (got["AAA"]["usd"], got["AAA"]["buyers"], got["AAA"]["dropped"]) == (44_000.0, 1, 1)

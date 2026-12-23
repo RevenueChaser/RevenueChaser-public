@@ -3,7 +3,8 @@
 The regime is the run payload's own word (``core/screen_common.spy_summary``: SPY's close against its 200-day
 average), shown in the board header (``report._summary_html``). It lives in no store table, so the board writes it as
 a small part beside its envelope, the way Fundamentals writes ``fund-head``. The Welcome board's tile reads it through
-:func:`read`, so the part's file name and shape have one owner.
+:func:`read`. :func:`part` gives the tile's keys; :mod:`v2_split` writes the part, with these and what the v2 screen
+shows outside the rows.
 
 Light on purpose: the standard library, ``core/v2_parts`` and ``core/scan_quality`` only, so a reader imports no writer. A run with no rows
 writes no envelope and no part (``reporting_common.write_board`` drops both when ``data is None``); the tile then

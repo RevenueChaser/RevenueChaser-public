@@ -142,20 +142,16 @@ def classify_conviction(direction_score: float, confidence_score: float, rule_re
 def select_action(
     direction_score: float,
     volatility_edge_score: float,
-    veto_flag: bool,
     confidence_score: float = 0,
 ) -> str:
     """Vehicle + R4 gate, signed by direction.
 
-    - veto                         -> NO_TRADE
     - |dir| < 12                   -> WATCH
     - conf < 50                    -> WATCH_LOW_COVERAGE
     - |dir| >= 25 and vol-edge>=50 -> OPTIONS_BULL / OPTIONS_BEAR  (use options)
     - |dir| >= 18                  -> SHARES_BULL / SHARES_BEAR     (R4 said no)
     - else                         -> DIRECTIONAL_WATCH
     """
-    if veto_flag:
-        return "NO_TRADE"
     if abs(direction_score) < WATCH_DIRECTION:
         return "WATCH"
     if confidence_score < WATCH_CONFIDENCE:
