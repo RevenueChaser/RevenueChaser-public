@@ -492,7 +492,8 @@ class Forms:
         ctx.notes.append(f"{stale} of {len(companies)} companies to cut, {len(out)} documents "
                          f"(sections {rows_version()}, notes {NOTES_VERSION})")
         if kept:
-            ctx.notes.append(f"{kept} companies outside the universe keep an older cut: a document is gone")
+            ctx.notes.append(f"{kept} companies outside the universe keep an older cut: "
+                             "their rows came from a document that is gone or no longer picked")
         return out
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:

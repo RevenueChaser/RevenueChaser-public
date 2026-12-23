@@ -2952,6 +2952,8 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     # partial read misses chunks, and a year-older complete description is the better profile.
     # A call read without its release has no ``filing_date``, so its quarter orders it: an old call read later must not
     # stand for the newest one (#2618). An SEC accession holds no quarter and ties here.
+    # shortcut: the highest label wins, so a company whose year-end moved its labels back keeps the older call;
+    # join ``fiscal_calendar`` as ``earnings_transcript`` does if one shows up.
     sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY (prompt_version = ?) DESC, (status = 'ok') DESC, "
             "regexp_extract(accession, ':([0-9]{4}Q[1-4])', 1) DESC, "
             "filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
