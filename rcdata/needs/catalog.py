@@ -160,14 +160,16 @@ _NEEDS = (
          filter_values=("VIX", "VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX"), providers=("cboe",)),
     Need("market.cot", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
          filter_prefix="cftc:tff:13874A:", providers=("cftc",)),
-    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 10-year and bond
-    # futures (the rates leg) and managed money in the Disaggregated report's WTI (the energy leg), long and short
-    # only. Named one by one, because the four contracts share no prefix; the same 10 sessions as ``market.cot``.
+    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 5-year, 10-year, Ultra
+    # 10-year, bond and Ultra bond futures (the rates leg) and managed money in the Disaggregated report's WTI, natural
+    # gas and RBOB (the energy leg), long and short only: the contracts of ``module_welcome/rules_v2.yaml``. Named one
+    # by one, because they share no prefix; the same 10 sessions as ``market.cot``.
     Need("market.cot_stress", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
-         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}" for c in ("042601", "043602", "020601")
+         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}"
+                          for c in ("042601", "044601", "043602", "043607", "020601", "020604")
                           for s in ("long", "short")),
-                        "cftc:disagg:067651:m_money_positions_long_all",
-                        "cftc:disagg:067651:m_money_positions_short_all"),
+                        *(f"cftc:disagg:{c}:m_money_positions_{s}_all" for c in ("067651", "023651", "111659")
+                          for s in ("long", "short"))),
          providers=("cftc",)),
     # #1820 step 6: the risk score's inputs. This age is the newest row of all six; ``module_welcome/risk.py`` holds
     # the same 4 sessions against the one day every input has (FRED posts the spread a day late, as ``macro.dgs10``).

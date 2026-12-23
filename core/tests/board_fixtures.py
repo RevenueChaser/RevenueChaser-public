@@ -391,8 +391,11 @@ def _credit_report(tmp_path, monkeypatch):
     own = {"quarter": H("q"), "rows": [{"ticker": H("ticker"), "value_usd": 2.0e9, "convertible_usd": 1.0e9,
                                         "via_parent_usd": 1.0e9, "funds": H("funds")}],
            "more": 1, "companies": 2, "total": 2.0e9, "prev_total": None, "convertible": 1.0e9,
-           "via_parent": 1.0e9, "period_from": H("pf"), "period_to": H("pt"), "prev": None}
+           "via_parent": 1.0e9, "period_from": H("pf"), "period_to": H("pt"), "prev": None,
+           "debts": {H("ticker"): {"value": 0.0, "date": H("debt_date"), "basis": "filed"}}}
+    trend = [{"name": "High yield spread", "unit": "bp", "cells": [{"value": 1.0, "unit": "bp", "printed": H("trend")}]}]
     return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai, "own_debt": own,
+                              "shown": latest, "weeks": [latest], "trend_weeks": [latest], "trend": trend,
                               # #2412: a cell drawn from its value keeps the hostile token in its title
                               "cells": [cell, dict(cell, value=-1.5, printed=H("printed_title")),
                                         dict(cell, status="rejected", reason=H("reason"))]})

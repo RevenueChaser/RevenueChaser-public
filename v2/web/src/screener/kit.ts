@@ -52,6 +52,8 @@ export type ScreenKit = {
   wide: readonly ColumnSpec[];
   /** By `rowsFrom`, columns the web's table adds after the layout's; the detail rail does not repeat them. */
   added?: Readonly<Record<string, readonly ColumnSpec[]>>;
+  /** By `rowsFrom`, the layout's columns that step aside beside the open detail rail; the rail says each in full. */
+  besideRail?: Readonly<Record<string, readonly string[]>>;
   loading: string;
   noMatch: string;
   noFilterMatch: string;

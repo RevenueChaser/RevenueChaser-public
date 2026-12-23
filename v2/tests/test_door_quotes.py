@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -42,6 +43,14 @@ def test_a_listed_symbol_gets_a_line_and_the_next_frame_carries_its_quote(lane):
     assert got["feed"]["state"] == "live"
     assert got["quotes"]["AAPL"]["last"] == 101.5 and got["quotes"]["AAPL"]["ts"] == T0 + 1
     assert quotes.frame(r, got["seq"], T0 + 1.5, prefix=p) is None              # nothing moved: 204
+
+
+def test_the_feed_says_whether_new_york_trades_today(lane):
+    r, p, *_ = lane
+    at = lambda *day: datetime(*day, 15, 0, tzinfo=timezone.utc).timestamp()  # 10:00 in New York
+    said = {day: quotes.frame(r, 0, at(*day), prefix=p)["feed"]["trading_day"]
+            for day in [(2026, 12, 24), (2026, 12, 25), (2026, 12, 26), (2099, 1, 5)]}
+    assert list(said.values()) == [True, False, False, None]
 
 
 def test_only_quotes_that_moved_since_seq_are_sent(lane):

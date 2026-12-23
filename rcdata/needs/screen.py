@@ -161,6 +161,8 @@ DATASETS: dict[str, DatasetCard] = {
                                        step=11, role='first'),
     'finnhub/company_news': DatasetCard("Company news: the watch-list names' stories of the last week, read by the "
                                         'list a click on a name opens (Finnhub)', step=11, role='first'),
+    'finnhub/logo': DatasetCard('Company logos of the v2 symbol tiles (Finnhub; files, not served as a table)',
+                                step=11, role='only source'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -403,6 +405,7 @@ NO_TIER_DATASET_WORDS: dict[str, str] = {
     "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
     "finnhub/ipo_calendar": "one call brings the whole calendar window, no names asked.",
     "finnhub/market_news": "one call a category brings every new story, no names asked.",
+    "finnhub/logo": "each company is asked by its own newest answer, watch-list names first, so tiers are not used.",
     "tickerinside/archive": "the night's file list says which fund files changed; every changed one is kept, no names asked.",
 }
 #: A hand-run (attended) dataset is never filled by tier.

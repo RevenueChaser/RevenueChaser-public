@@ -82,3 +82,40 @@ def test_the_same_run_with_an_empty_store_has_those_inputs_missing():
     assert p.input_sources["dgs10"] == "none"
     assert p.input_sources["short_interest"] == {"stored": 0, "missing": 1, "source_as_of": None}
     assert card.rule_audit["rule1_drivers"]["available"] is False
+
+
+@pytest.mark.parametrize("read, on_card, source", [
+    ({"AAPL": {"usd": 1.0}}, {"usd": 1.0}, {"with_buys": 1}), ({}, {}, {"with_buys": 0}), (None, None, "none")])
+def test_the_insider_buys_reach_the_card(monkeypatch, read, on_card, source):
+    """#1867: a buy, no buy and an unreadable store stay three different things on the card, and the run goes on."""
+    from revenuechaser.module_earnings_radar import store_reads
+    monkeypatch.setattr(store_reads, "insider_buys", lambda tickers: read)
+    _seed_everything()
+    p = _pipeline()
+    (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
+    assert card.insider_buys == on_card and p.input_sources["insider_buys"] == source
+
+
+def test_a_calendar_row_without_a_name_gets_the_stored_company_name(monkeypatch):
+    """#2666: the stored calendar carries no name, so every row of the board read "—". A name the calendar does
+    carry stays first, and a company without a stored name keeps its ticker."""
+    from revenuechaser.rcdata import read
+    _seed_everything()
+    names = []
+    for calendar_name, stored in (("", "Apple Inc."), ("Aple", "Apple Inc."), ("", None)):
+        monkeypatch.setattr(read, "identity", lambda tickers=None, n=stored: [{"ticker": "AAPL", "name": n, "tier": "A"}])
+        p = _pipeline()
+        p.cal_meta["AAPL"]["full_name"] = calendar_name
+        (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
+        names.append(card.name)
+    assert names == ["Apple Inc.", "Aple", "AAPL"]
+
+
+def test_an_unreadable_spine_leaves_the_names_out(monkeypatch):
+    from revenuechaser.module_earnings_radar import store_reads
+    from revenuechaser.rcdata import read
+
+    def broken(*a, **k):
+        raise RuntimeError("no spine")
+    monkeypatch.setattr(read, "identity", broken)
+    assert store_reads.company_names(["AAPL"]) == {}

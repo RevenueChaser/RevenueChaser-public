@@ -3,6 +3,8 @@
  * The ingest streams bars only for a ticker a screen marks with `sym=` on its quotes request, so this read never
  * asks IBKR for anything: a 404 means the first answer is still on its way.
  */
+import { limited } from './quotes';
+
 export interface Bars {
   /** Bar start, epoch seconds; the columns are aligned. */
   t: number[];
@@ -20,6 +22,8 @@ export interface Bars {
 export const BARS_MS = 5_000;
 /** Until the first answer: a chart just opened should not wait a whole turn for it. */
 export const FIRST_BARS_MS = 1_000;
+/** A ticker without bars after this many answers (a fifth chart, or past the line cap) is asked for at the slow pace. */
+const FIRST_TRIES = 10;
 
 /** True while the last bar's minute was still running when the ingest wrote it: its numbers will still move. */
 export function lastIsForming(bars: Bars): boolean {
@@ -43,9 +47,13 @@ export function startStored<T extends { ts: number }>(
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let since = 0;
+  let tries = 0;
+  let request: ReturnType<typeof limited>;
   const tick = async () => {
+    tries += 1;
+    request = limited();
     try {
-      const resp = await fetchFn(`/api/v1/${kind}/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store' });
+      const resp = await fetchFn(`/api/v1/${kind}/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store', signal: request.signal });
       if (resp.status === 200) {
         const stored = (await resp.json()) as T;
         if (stopped) return;
@@ -55,11 +63,13 @@ export function startStored<T extends { ts: number }>(
     } catch {
       // The feed line above the table already says the door is away.
     }
-    if (!stopped) timer = setTimeout(tick, since === 0 ? FIRST_BARS_MS : everyMs);
+    request.end();
+    if (!stopped) timer = setTimeout(tick, since === 0 && tries < FIRST_TRIES ? FIRST_BARS_MS : everyMs);
   };
   void tick();
   return () => {
     stopped = true;
+    request.end();
     if (timer !== undefined) clearTimeout(timer);
   };
 }

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date
+from datetime import date, timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -289,6 +289,22 @@ def sec13f_late_reveals(limit: int = 20) -> list[dict]:
     except Exception as exc:                      # noqa: BLE001 - an empty card, never a failed board
         logger.warning("13F late reveals unreadable: %s", exc)
         return []
+
+
+CONGRESS_DAYS = 365
+
+
+def congress_reports(days: int = CONGRESS_DAYS) -> list[dict] | None:
+    """The Congress transaction reports filed in the last ``days`` days (#1864), dates as ISO strings; None and a
+    warning when the store cannot be read, so the board does not show a broken read as "no trades"."""
+    from revenuechaser.core import calendar
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return [_iso_row(r) for r in rcread.congress_reports(calendar.today_ny() - timedelta(days=days))]
+    except Exception as exc:                      # noqa: BLE001 - the tab says so, never a failed board
+        logger.warning("Congress trades unreadable: %s", exc)
+        return None
 
 
 def nport_etf_search(query: str, limit: int = 20) -> list[dict]:
@@ -651,6 +667,28 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         out[ticker] = {"usd": row["usd"], "buys": row["buys"], "buyers": len(row["owners"]), "cluster": cluster,
                        "newest": days_owners[-1][0].isoformat(), "dropped": row["dropped"]}
     return out
+
+
+def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
+    """``insider_buys`` with each line checked against the newest quarter-end close (``closes``,
+    ``prices.quarter_end_closes``), a line's price first put on today's basis by the splits of the window (#2251 M2).
+    The 13F board and the Earnings Radar both read this, so they show one number (#1867). Unread splits check every
+    line as filed; an unreadable Form 4 table is raised, as ``insider_buys`` does."""
+    from datetime import timedelta
+
+    from revenuechaser.core import prices
+    ref = {t: px[max(px)] for t, px in closes.items() if px}
+    names = sorted({str(t).strip().upper() for t in tickers if t})
+    splits: dict[str, list] = {}
+    try:
+        start = date.today() - timedelta(days=INSIDER_BUY_DAYS)
+        for r in (prices._read(f"SELECT * FROM price_actions WHERE action = 'split' AND ticker IN "
+                               f"({', '.join('?' * len(names))}) AND ex_date > ?", [*names, start], layer=True)
+                  if names else []):
+            splits.setdefault(r["ticker"], []).append((r["ex_date"], r["value"]))
+    except Exception as exc:  # noqa: BLE001 - no split rows is "prices as filed", never a lost cell
+        logger.warning("insider splits unread, prices checked as filed: %s: %s", type(exc).__name__, exc)
+    return insider_buys(tickers, ref_price=ref, splits=splits)
 
 
 def short_pct(rows: dict[str, tuple]) -> dict[str, float]:

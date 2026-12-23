@@ -7,7 +7,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
-import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
+import { clampPart, compact, compareValues, isMissing, MISSING, nextHandSort, nextSort, num, pct, price, type SortSpec } from '../format/format';
 import { ROW_PX, useDensity } from '../theme/density';
 import { PriceStack, SortableHeader, SymbolTile } from './cells';
 
@@ -17,7 +17,7 @@ const OVERSCAN = 8;
 /** The phone floor of app.css: a table becomes stacked row cards instead of clipping (contract §5.2, §9). */
 const PHONE = '(max-width: 640px)';
 
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia?.(PHONE).matches ?? false);
   useEffect(() => {
     const list = window.matchMedia?.(PHONE);
@@ -139,16 +139,27 @@ export type DataTableProps = {
   /** The groups, in order, each with its header's words: rows carry a group's `key` in `group`, each group is drawn
    * under its own header row (an empty one too, so a row can be dropped into it), keeps its order and sorts within
    * itself (a watch list's sections, as v1 draws them). A group with no words draws no header. A grouped table is
-   * never windowed: its rows are not one height. */
-  groups?: readonly { key: string; label: string }[];
-  /** A grouped table whose rows avo orders by hand: a row dropped on a row goes before it, on a group's header to the
-   * group's end (`before` null). Rows drag only while the table is unsorted: a sorted view is not his order. */
+   * never windowed: its rows are not one height. `count` replaces the header's number of rows ("4 · no numbers").
+   * A grouped table that keeps its own sort (no `onSortChange`) stands in avo's hand order: a header's third press
+   * gives that order back, Shift adds a second column, and another column set starts unsorted. */
+  groups?: readonly { key: string; label: string; count?: string }[];
+  /** A grouped table whose rows avo orders by hand: a row is dragged by its grip and lands above or below the row it
+   * is dropped on, by the half it is dropped on; the upper half of a group's header is the end of the group above,
+   * the lower half the group's start (`before` null = the group's end). Rows drag only while the table is unsorted: a
+   * sorted view is not his order. */
   onMove?: (rowId: string, group: string, before: string | null) => void;
-  /** A group header dropped on another goes before it; on nothing, nowhere. Same rule as `onMove`. */
-  onMoveGroup?: (group: string, before: string) => void;
+  /** A group dragged by its header's grip lands before `before`, or last (null). Same rule as `onMove`. */
+  onMoveGroup?: (group: string, before: string | null) => void;
+  /** As wide as its pane: the free width goes to the columns after the first, so the name stays beside its tile. Not
+   * for a windowed table, whose hidden sizer row measures the widest values. */
+  fill?: boolean;
   /** Buttons at the end of a group's header row (a section's rename, its add-here). */
   groupActions?: (group: string) => ReactNode;
 };
+
+/** Where a drag would land: the row (`r:`), header (`g:`) or table end the line is drawn on, and its side. */
+type DropLine = { id: string; side: 'above' | 'below' };
+type Landing = { line: DropLine; drop: () => void };
 
 /** Draws a cell from its formatted text ("" for a price cell); the cell's value, and so its sort, stays the row's. */
 export type RenderCell = (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
@@ -169,23 +180,32 @@ export function DataTable({
   onMove,
   onMoveGroup,
   groupActions,
+  fill = false,
 }: DataTableProps) {
   const grouped = groups !== undefined;
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  // What is being dragged ('row' or 'group' and its key) and where it would land, so the drop line can be drawn.
+  // What is being dragged ('row' or 'group' and its key) and the line where it would land.
   const [drag, setDrag] = useState<{ kind: 'row' | 'group'; key: string } | null>(null);
-  const [over, setOver] = useState<string | null>(null);
-  const [local, setLocal] = useState<{ key: string; direction: SortDirection } | null>(sort);
-  const active = onSortChange ? sort : local;
+  const [line, setLine] = useState<DropLine | null>(null);
+  const [local, setLocal] = useState<readonly SortSpec[]>(sort ? [sort] : []);
+  const handOrder = grouped && onSortChange === undefined;
+  // Another column set (a Watch lists tab) starts in the hand order: a column of the old one means nothing on it.
+  const shape = columns.map((column) => column.key).join('|');
+  const [sortedShape, setSortedShape] = useState(shape);
+  if (handOrder && shape !== sortedShape) {
+    setSortedShape(shape);
+    setLocal([]);
+  }
+  const active = useMemo<readonly SortSpec[]>(() => (onSortChange ? (sort ? [sort] : []) : local), [onSortChange, sort, local]);
 
   const sorted = useMemo(() => {
     const order = new Map<string | undefined, number>((groups ?? []).map((g, i) => [g.key, i]));
     const byGroup = (a: Row, b: Row) => (grouped ? (order.get(a.group) ?? 0) - (order.get(b.group) ?? 0) : 0);
-    if (!active) return grouped ? [...rows].sort(byGroup) : [...rows];
+    if (active.length === 0) return grouped ? [...rows].sort(byGroup) : [...rows];
     return [...rows].sort((a, b) => {
-      const av = sortValue(a, active.key);
-      const bv = sortValue(b, active.key);
-      return byGroup(a, b) || compareValues(av, bv, active.direction);
+      let by = byGroup(a, b);
+      for (const s of active) by ||= compareValues(sortValue(a, s.key), sortValue(b, s.key), s.direction);
+      return by;
     });
   }, [rows, active, grouped, groups]);
   const byGroup = useMemo(() => {
@@ -194,15 +214,17 @@ export function DataTable({
     return mine;
   }, [sorted, grouped]);
 
-  function onSort(key: string) {
-    const next = nextSort(active, key);
+  function onSort(key: string, add: boolean) {
+    // The names run A to Z on the first press, the figures from the largest (v1's Watch lists).
+    if (handOrder) return setLocal((now) => nextHandSort(now, key, key === columns[0].key ? 'asc' : 'desc', add));
+    const next = nextSort(active[0] ?? null, key);
     if (onSortChange) onSortChange(next);
-    else setLocal(next);
+    else setLocal([next]);
   }
 
   const narrow = useNarrow();
   const windowed = !narrow && !grouped && sorted.length > WINDOW_ABOVE;
-  const canDrag = grouped && !active && (onMove !== undefined || onMoveGroup !== undefined);
+  const canDrag = grouped && active.length === 0 && (onMove !== undefined || onMoveGroup !== undefined);
   // Contract §7 as amended by #2187: one density for every table, the toolbar's slider (`theme/density.ts`).
   const rowPx = ROW_PX[useDensity()];
   const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
@@ -253,39 +275,51 @@ export function DataTable({
   const withSymbol = rows.some((row) => row.symbol !== undefined);
   // `minmax(0,max-content)` per column: the grid never grows past its pane, so a table narrows and its cells
   // clip rather than the page scrolling sideways (contract §11). The symbol column is the tile's fixed width.
-  const tracks = `${withSymbol ? 'max-content ' : ''}${columns.map(() => 'minmax(0,max-content)').join(' ')}`;
+  // The grips have their own column.
+  const withGrip = grouped && onMove !== undefined;
+  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((_, index) => (fill && index > 0 ? 'minmax(0,auto)' : 'minmax(0,max-content)')).join(' ')}`;
 
   return (
     <div className="rc-table" data-rc="table" data-windowed={windowed}>
       <div className="rc-table-caption">{caption}</div>
-      <div className="rc-table-grid" role="table" aria-label={caption} style={{ gridTemplateColumns: tracks }}>
+      <div className="rc-table-grid" role="table" aria-label={caption} data-drop-end={line?.id === 'end'} style={{ gridTemplateColumns: tracks }}>
         <div className="rc-tr rc-tr-head" role="row">
+          {withGrip && <div className="rc-td-grip" role="columnheader" aria-label="Move" />}
           {withSymbol && <div className="rc-th" role="columnheader" aria-label="Watch lists" />}
-          {columns.map((column, index) => (
-            <div className="rc-th-cell" role="columnheader" key={column.key}>
-              {column.kind === 'price' && column.detailKey === undefined ? (
-                <SortableHeader
-                  label={column.label}
-                  sortKey={`${column.key}`}
-                  current={active}
-                  onSort={onSort}
-                  align={align(index, last)}
-                  extraTargets={[
-                    { key: `${column.key}.d1`, label: '1D' },
-                    { key: `${column.key}.w1`, label: '1W' },
-                  ]}
-                />
-              ) : (
-                <SortableHeader
-                  label={column.label}
-                  sortKey={column.sortable === false ? null : column.key}
-                  current={active}
-                  onSort={onSort}
-                  align={align(index, last)}
-                />
-              )}
-            </div>
-          ))}
+          {columns.map((column, index) => {
+            const at = active.findIndex((s) => s.key === column.key);
+            return (
+              <div
+                className="rc-th-cell"
+                role="columnheader"
+                key={column.key}
+                aria-sort={at < 0 ? undefined : active[at].direction === 'asc' ? 'ascending' : 'descending'}
+              >
+                {column.kind === 'price' && column.detailKey === undefined ? (
+                  <SortableHeader
+                    label={column.label}
+                    sortKey={`${column.key}`}
+                    current={active[0] ?? null}
+                    onSort={onSort}
+                    align={align(index, last)}
+                    extraTargets={[
+                      { key: `${column.key}.d1`, label: '1D' },
+                      { key: `${column.key}.w1`, label: '1W' },
+                    ]}
+                  />
+                ) : (
+                  <SortableHeader
+                    label={column.label}
+                    sortKey={column.sortable === false ? null : column.key}
+                    current={active[at] ?? null}
+                    rank={at >= 0 && active.length > 1 ? at + 1 : undefined}
+                    onSort={onSort}
+                    align={align(index, last)}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
         {widest !== null && (
           <div className="rc-tr-sizer" aria-hidden="true" data-rc="table-sizer">
@@ -305,25 +339,16 @@ export function DataTable({
                       className="rc-tr rc-tr-group"
                       role="row"
                       data-rc="table-group"
-                      data-drop={over === `g:${g.key}`}
-                      {...dropTarget(`g:${g.key}`, () =>
-                        drag?.kind === 'row'
-                          ? onMove?.(drag.key, g.key, null)
-                          : drag?.kind === 'group' && drag.key !== g.key
-                            ? onMoveGroup?.(drag.key, g.key)
-                            : undefined,
-                      )}
+                      data-drop={line?.id === `g:${g.key}` ? line.side : undefined}
+                      data-dragging={drag?.kind === 'group' && drag.key === g.key}
+                      {...dropTarget((below) => (drag?.kind === 'row' ? rowOnHeader(g.key, below) : groupOn(g.key, below)))}
                     >
                       <div className="rc-td-group" role="cell">
-                        {canDrag && onMoveGroup !== undefined && (
-                          <span className="rc-grip" {...dragSource('group', g.key)} aria-label={`Move ${g.label}`} role="button" tabIndex={-1}>
-                            ⋮⋮
-                          </span>
-                        )}
+                        {onMoveGroup !== undefined && gripOf('group', g.key, `Move ${g.label}`)}
                         <button type="button" className="rc-group-cap" aria-expanded={!hidden} onClick={() => toggleGroup(g.key)}>
                           <span className="rc-group-caret" aria-hidden="true">{hidden ? '▸' : '▾'}</span>
                           {g.label}
-                          <span className="rc-group-count">{mine.length}</span>
+                          <span className="rc-group-count">{g.count ?? mine.length}</span>
                         </button>
                         {groupActions?.(g.key)}
                       </div>
@@ -345,13 +370,18 @@ export function DataTable({
         className="rc-tr"
         role="row"
         key={row.id}
-        data-drop={over === `r:${row.id}`}
-        {...(canDrag && onMove !== undefined ? dragSource('row', row.id) : {})}
-        {...dropTarget(`r:${row.id}`, () => (drag?.kind === 'row' && drag.key !== row.id ? onMove?.(drag.key, row.group ?? '', row.id) : undefined))}
+        data-drop={line?.id === `r:${row.id}` ? line.side : undefined}
+        data-dragging={drag?.kind === 'row' && drag.key === row.id}
+        {...dropTarget((below) => (drag?.kind === 'row' ? rowOnRow(row, below) : groupOn(row.group ?? '', true)))}
         data-clickable={onRowClick !== undefined}
         data-muted={row.muted === true}
         onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
       >
+        {withGrip && (
+          <div className="rc-td-grip" role="cell">
+            {gripOf('row', row.id, 'Move this row')}
+          </div>
+        )}
         {withSymbol && (
           <div className="rc-td" role="cell" data-align="left">
             {row.symbol !== undefined && (
@@ -369,6 +399,15 @@ export function DataTable({
     );
   }
 
+  /** The handle; on a sorted table it keeps its place, unseen, so nothing moves sideways. */
+  function gripOf(kind: 'row' | 'group', key: string, label: string) {
+    return (
+      <span className="rc-grip" {...(canDrag ? dragSource(kind, key) : { 'aria-hidden': true })} aria-label={label} role="button" tabIndex={-1}>
+        ⋮⋮
+      </span>
+    );
+  }
+
   function dragSource(kind: 'row' | 'group', key: string) {
     return {
       draggable: true,
@@ -379,24 +418,62 @@ export function DataTable({
       },
       onDragEnd: () => {
         setDrag(null);
-        setOver(null);
+        setLine(null);
       },
     };
   }
 
-  function dropTarget(id: string, drop: () => void) {
+  /** `land` says, for the upper or the lower half of the thing under the pointer, where the dragged one would go. */
+  function dropTarget(land: (below: boolean) => Landing | null) {
     if (!canDrag || drag === null) return {};
+    const at = (event: DragEvent) => {
+      const box = event.currentTarget.getBoundingClientRect();
+      return land(event.clientY - box.top > box.height / 2);
+    };
     return {
       onDragOver: (event: DragEvent) => {
         event.preventDefault();
-        if (over !== id) setOver(id);
+        const next = at(event)?.line ?? null;
+        if (next?.id !== line?.id || next?.side !== line?.side) setLine(next);
       },
       onDrop: (event: DragEvent) => {
         event.preventDefault();
-        drop();
+        at(event)?.drop();
         setDrag(null);
-        setOver(null);
+        setLine(null);
       },
+    };
+  }
+
+  /** A row on a row: before it, or before the one after it (the group's end when there is none). */
+  function rowOnRow(row: Row, below: boolean): Landing | null {
+    if (drag === null || drag.key === row.id) return null;
+    const group = row.group ?? '';
+    const others = (byGroup.get(group) ?? []).filter((r) => r.id !== drag.key);
+    const before = below ? (others[others.indexOf(row) + 1]?.id ?? null) : row.id;
+    return { line: { id: `r:${row.id}`, side: below ? 'below' : 'above' }, drop: () => onMove?.(drag.key, group, before) };
+  }
+
+  /** A row on a header: the end of the group drawn above it, or this group's start. The first header has no group above. */
+  function rowOnHeader(group: string, below: boolean): Landing | null {
+    if (drag === null) return null;
+    const drawn = (groups ?? []).filter((g) => g.label !== '' || byGroup.has(g.key));
+    const above = below ? undefined : drawn[drawn.findIndex((g) => g.key === group) - 1];
+    const first = (byGroup.get(group) ?? []).find((r) => r.id !== drag.key)?.id ?? null;
+    return {
+      line: { id: `g:${group}`, side: above === undefined ? 'below' : 'above' },
+      drop: () => (above === undefined ? onMove?.(drag.key, group, first) : onMove?.(drag.key, above.key, null)),
+    };
+  }
+
+  /** A group on another's header, upper half: before it. Anywhere else in a group: before the next header, or last. */
+  function groupOn(group: string, below: boolean): Landing | null {
+    if (drag?.kind !== 'group' || drag.key === group) return null;
+    const heads = (groups ?? []).filter((g) => g.label !== '');
+    const before = below ? (heads.slice(heads.findIndex((g) => g.key === group) + 1).find((g) => g.key !== drag.key)?.key ?? null) : group;
+    return {
+      line: before === null ? { id: 'end', side: 'below' } : { id: `g:${before}`, side: 'above' },
+      drop: () => onMoveGroup?.(drag.key, before),
     };
   }
 

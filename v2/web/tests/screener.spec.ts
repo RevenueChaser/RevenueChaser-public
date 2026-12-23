@@ -193,7 +193,8 @@ test('the symbol tile opens the watch lists and wears the mark for a listed name
 
 test('the toolbar buttons stand on one line and no column header is cut (VD1, VD7)', async ({ page }) => {
   await openScreener(page, 1187, 900);
-  const middles = await page.locator('.rc-toolbar button, .rc-toolbar summary').evaluateAll((all) =>
+  // A closed menu's own rows (ADD, LAYOUTS) still have a box in Chromium; they are not toolbar buttons.
+  const middles = await page.locator('.rc-toolbar button:not(.rc-views-list button), .rc-toolbar summary').evaluateAll((all) =>
     all.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top + r.height / 2));
   expect(middles.length).toBeGreaterThan(3);
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
@@ -202,12 +203,46 @@ test('the toolbar buttons stand on one line and no column header is cut (VD1, VD
   expect(cut).toEqual([]);
 });
 
+/** A company's name may end in "…" (its title has it whole); nothing else in a row may. */
+const cutFigures = (page: Page) =>
+  page.locator('.rc-tr[data-clickable="true"]').evaluateAll((rows) =>
+    rows.slice(0, 12).flatMap((row) => [...row.querySelectorAll('.rc-td')].slice(2).flatMap((td) =>
+      [...td.querySelectorAll('.rc-td-figure, .rc-td-detail, .rc-price-value, .rc-price-w1, .rc-chip-label')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))));
+
 test('at 1187 px the list cuts no figure and no period line beside the Flags column', async ({ page }) => {
   await openScreener(page, 1187, 900);
   await expect(page.locator('.rc-tr-head')).toContainText('Flags');
-  // A company's name may end in "…" (its title has it whole); nothing else in a row may.
-  const cut = await page.locator('.rc-tr[data-clickable="true"]').evaluateAll((rows) =>
-    rows.slice(0, 12).flatMap((row) => [...row.querySelectorAll('.rc-td')].slice(2).flatMap((td) =>
-      [...td.querySelectorAll('.rc-td-figure, .rc-td-detail, .rc-price-value')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))));
-  expect(cut).toEqual([]);
+  expect(await cutFigures(page)).toEqual([]);
+});
+
+test('beside the open detail rail some columns step aside and no figure of the others is cut (avo 23 Dec 2026)', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  const head = page.locator('.rc-tr-head');
+  await page.locator('.rc-tr[data-clickable="true"]').first().click();
+  await expect(head).not.toContainText('Period');
+  await expect(head).toContainText('Ro40');
+  await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Period');
+  expect(await cutFigures(page)).toEqual([]);
+  await page.locator('[data-rc="detail-rail"] button').first().click();
+  await expect(head).toContainText('Period');
+
+  await page.getByText(/^Turnaround \d/).first().click();
+  await expect(head).toContainText('FCF turns +');
+  await page.locator('.rc-tr[data-clickable="true"]').first().click();
+  for (const gone of ['Sector', 'FCF turns +', 'Margin +3 pts', 'Ro40 +10']) await expect(head).not.toContainText(gone);
+  await expect(head).toContainText('Ro40 change');
+  expect(await cutFigures(page)).toEqual([]);
+});
+
+test('a sort by a column that steps aside for the rail stays: the rows do not move under the click', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  const names = () => page.locator('.rc-tr[data-clickable="true"]').evaluateAll((rows) => rows.slice(0, 8).map((row) => row.querySelectorAll('.rc-td')[1].textContent));
+  const before = await names();
+  await page.getByRole('button', { name: 'Sort by FCF margin' }).click();
+  await expect(page).toHaveURL(/sort=fcf_margin&dir=desc/);
+  const sorted = await names();
+  expect(sorted).not.toEqual(before);
+  await page.locator('.rc-tr[data-clickable="true"]').first().click();
+  await expect(page.locator('.rc-tr-head')).not.toContainText('FCF margin');
+  expect(await names()).toEqual(sorted);
 });

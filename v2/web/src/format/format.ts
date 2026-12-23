@@ -193,6 +193,19 @@ export function nextSort(
   return { key, direction: current.direction === 'desc' ? 'asc' : 'desc' };
 }
 
+export type SortSpec = { key: string; direction: SortDirection };
+
+/** The header press of a table whose rows avo orders by hand (Watch lists, as v1's): `first` is the way the column
+ * points on its first press, the second press turns it round, the third gives the hand order back (no sort).
+ * `add` (Shift) keeps the sorted column and puts this one after it; two columns at most, the older one leaves. */
+export function nextHandSort(current: readonly SortSpec[], key: string, first: SortDirection, add: boolean): readonly SortSpec[] {
+  const found = current.find((s) => s.key === key);
+  if (found === undefined) return add ? [...current, { key, direction: first }].slice(-2) : [{ key, direction: first }];
+  if (current.length === 1 && !add && found.direction !== first) return [];
+  if (current.length > 1 && !add) return [{ key, direction: first }];
+  return current.map((s) => (s === found ? { key, direction: s.direction === 'desc' ? 'asc' : 'desc' } : s));
+}
+
 /** Only the active column carries a caret, pointing the way the values run (contract §11). */
 export function caretFor(
   current: { key: string; direction: SortDirection } | null,

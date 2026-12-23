@@ -5,7 +5,7 @@
  * door's proxy. This file only turns them into the table's columns and rows; the numbers are formatted as v1 does.
  */
 import type { ColumnSpec, Row, Value } from '../board/envelope';
-import { MISSING } from '../format/format';
+import { clampPart, MISSING } from '../format/format';
 
 export const PROXY = '/api/v1/proxy/api/watchlists';
 
@@ -39,7 +39,8 @@ export function columnsOf(v1: readonly V1Column[]): ColumnSpec[] {
   }));
 }
 
-/** A map list's hand-written short name (v1's pencil line under each row), the fund's holdings label under it. */
+/** A map list's hand-written short name (v1's pencil line under each row), the fund's holdings label under it. A
+ * column and not a line under the row, because a box is a grid of cells (contract §11). */
 export const NOTE_COLUMN: ColumnSpec = { key: 'hand', label: 'Short name', kind: 'text', detailKey: 'lab' };
 
 /** The tab's columns, with the short name right after the symbol on a map list. */
@@ -48,11 +49,15 @@ export function withNote(columns: ColumnSpec[], map: boolean): ColumnSpec[] {
 }
 
 /** A long date or text value is written `figure · detail` (contract §11, at most 15 characters a part): v1's
- * "2026-12-10 · ibkr" shows the date with its source under it; "list, reports 2026-12-18" its first reason. */
+ * "2026-12-10 · ibkr" shows the date with its source under it; "list, reports 2026-12-18" its first reason; one long reason is cut at its last word ("reports", the day under it). */
 const DETAIL = '~detail';
 function split(value: unknown): [Value, Value] {
   if (typeof value !== 'string') return [(value ?? null) as Value, null];
   const at = value.includes(' · ') ? value.indexOf(' · ') : value.indexOf(', ');
+  if (at < 0 && clampPart(value) !== value && value.includes(' ')) {
+    const word = value.lastIndexOf(' ');
+    return [value.slice(0, word), value.slice(word + 1)];
+  }
   return at < 0 ? [value, null] : [value.slice(0, at), value.slice(at + (value[at + 1] === '·' ? 3 : 2))];
 }
 
@@ -83,8 +88,14 @@ export function toneOf(kind: string, value: Value | boolean | undefined): 'pos' 
   return null;
 }
 
+const OLD = 'Older than the last finished session';
+/** v1's word for a row that can have no numbers: neither a US listing nor a market series. */
+const noSource = (r: V1Row) => r.cov !== 'us_equity' && r.cov !== 'market_series';
+
 /** A section's rows for the table, with a derived tab's numbers merged in. `values` is keyed by the symbol as avo
- * wrote it, except the option view's own tab, which keys by ticker. A `<key>_old` mark is drawn as a stale cell. */
+ * wrote it, except the option view's own tab, which keys by ticker. The row shows the bare ticker (`t`) with its
+ * name under it, or why it has no numbers; `sym` keeps the symbol as stored, which every press sends. A cell's
+ * `title.<key>` is v1's hover text: the period of Revenue and EPS, a rating's score, why a date is marked old. */
 export function rowsOf(rows: readonly V1Row[], v1: readonly V1Column[], values: Record<string, Record<string, unknown>> = {}): Row[] {
   return rows.map((r, i) => {
     const merged: Record<string, unknown> = { ...r, ...(values[r.sym] ?? values[r.t] ?? {}) };
@@ -92,20 +103,61 @@ export function rowsOf(rows: readonly V1Row[], v1: readonly V1Column[], values: 
     const partial: string[] = [];
     for (const [key, , , kind] of v1) {
       if (kind === 'date' || kind === 'text') [cells[key], cells[`${key}${DETAIL}`]] = split(merged[key]);
-      else cells[key] = key === 't' ? r.sym : ((merged[key] ?? null) as Value);
-      if (merged[`${key}_old`] === true) partial.push(key);
+      else cells[key] = (merged[key] ?? null) as Value;
+      if (merged[`${key}_old`] === true) {
+        partial.push(key);
+        cells[`title.${key}`] = OLD;
+      }
+      const score = merged[key.replace('_label', '')];
+      if (kind === 'rating' && typeof score === 'number') cells[`title.${key}`] = cellText('num', score);
+      if ((key === 'rev' || key === 'eps') && typeof merged.fb === 'string') cells[`title.${key}`] = merged.fb;
     }
-    cells.nm = (r.nm ?? r.why ?? null) as Value;
+    const name = (r.nm ?? r.sym) as string;
+    cells.sym = r.sym;
+    cells['title.t'] = noSource(r) ? r.sym : name;
+    cells.nm = (r.why ?? name) as Value;
+    cells['title.nm'] = name;
+    cells.unit = (r.unit ?? null) as Value;
     cells.hand = (r.note ?? null) as Value;
-    cells.lab = (r.lab ?? null) as Value;
+    cells.lab = `from holdings: ${r.lab ?? 'no label'}`;
     return {
       id: `${i}:${r.sym}`,
       cells,
       ...(r.cov === 'us_equity' ? { symbol: r.t } : {}),
       ...(partial.length ? { partial } : {}),
-      muted: r.cov !== 'us_equity' && r.last == null,
+      muted: noSource(r),
     };
   });
+}
+
+export type Section = Payload['sections'][number];
+const noNumbers = (rows: readonly V1Row[]) => rows.filter((r) => Boolean(r.why)).length;
+
+/** The headings v1 draws: a named section's always, the unnamed one's ("Unsorted") only when it holds rows beside
+ * named ones; '' draws none. A section none of whose rows has a number says so beside its count. */
+export function headings(sections: readonly Section[]): { key: string; label: string; count: string }[] {
+  const named = sections.some((s) => s.name !== '');
+  return sections.map((s) => {
+    const n = s.rows.length;
+    return {
+      key: s.id,
+      label: s.name || (named && n > 0 ? 'Unsorted' : ''),
+      count: n > 0 && noNumbers(s.rows) === n ? `${n} · no numbers` : String(n),
+    };
+  });
+}
+
+/** v1's line under the list's name: what is drawn, counted (its symbols, headings, the rows without numbers). */
+export function countsLine(data: Payload): string {
+  const rows = data.sections.flatMap((s) => s.rows);
+  const heads = data.list.job ? 0 : headings(data.sections).filter((h) => h.label !== '').length;
+  const empty = noNumbers(rows);
+  return [
+    `${rows.length} ${rows.length === 1 ? 'symbol' : 'symbols'}`,
+    ...(heads ? [`${heads} ${heads === 1 ? 'section' : 'sections'}`] : []),
+    ...(empty ? [`${empty} without numbers`] : []),
+    ...(data.list.served != null ? [`${data.list.served} with quotes on the newest session`] : []),
+  ].join(' · ');
 }
 
 /** The list a v2 address asks for: `?list=`, else the dashboard's first. */

@@ -66,6 +66,8 @@ CACHE_ROOT = OUTPUT_DIR
 # The dashboard's own logs (dashboard.log and dashboard.err.log, which the Logs tab reads) sit next to the
 # scheduled tasks' logs (core/automations.py). Not created at import.
 LOG_DIR = OUTPUT_DIR / "logs"
+# The v2 symbol tiles' company marks and their index.json (#1858): written by ``finnhub/logo``, served by the door.
+V2_MARKS_DIR = OUTPUT_DIR / "v2_marks"
 RAW_STORE_BACKUP_DIR = os.getenv("RAW_STORE_BACKUP_DIR", "")
 
 # Raw EDGAR 10-K/20-F HTML — the one file-based DURABLE artifact, keyed

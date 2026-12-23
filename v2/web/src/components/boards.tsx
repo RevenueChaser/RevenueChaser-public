@@ -35,12 +35,14 @@ const SETTINGS =
 const VALUE_CHAIN = 'M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0';
 const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
+/** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place. VIX has no v1
+ * tab: it stands where v1's Research group does. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
-  { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
-  { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
-  { key: 'module_vix', name: 'VIX', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
+  { key: 'module_vix', name: 'VIX', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
+  { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
+  { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
@@ -77,6 +79,12 @@ export function openBoard(key: string): void {
   if (board === undefined || shownBoard(window.location.search) === key) return;
   window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+/** The page's "now", for ages and the clock: `?now=` pins it, so a screenshot of one build is one picture. */
+export function nowFromSearch(search: string): number {
+  const pinned = Date.parse(new URLSearchParams(search).get('now') ?? '');
+  return Number.isFinite(pinned) ? pinned : Date.now();
 }
 
 /** The address's query, read again on Back, Forward and `openBoard`, so the page follows it without a reload. */

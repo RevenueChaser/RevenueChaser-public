@@ -38,6 +38,10 @@ def route_label(path: str) -> str:
     if path in (f"{api}/health", f"{api}/version", f"{api}/boards", f"{api}/metrics", f"{api}/quotes",   # quotes: #2135
                 f"{api}/quotes/stream"):
         return path
+    if path == f"{api}/marks":
+        return path
+    if path.startswith(f"{api}/marks/"):
+        return f"{api}/marks/{{ticker}}"
     if path.startswith(f"{api}/bars/"):
         return f"{api}/bars/{{sym}}"
     if path.startswith(f"{api}/flow/"):

@@ -366,6 +366,9 @@ def names_done(source: str, session: date) -> dict[str, dict]:
 
 # ── Building the served tables ─────────────────────────────────────────────────────────────────────────────────
 
+LOAD_SESSIONS = 50  # sessions one INSERT of a table's load reads (#2561)
+
+
 def _windowed(table: Table, parts: list[Path]) -> tuple[list[Path], str | None]:
     """The partitions of the newest ``window`` sessions and the first session kept (None: no window, or no data)."""
     days = sorted({p.parent.name.removeprefix("date=") for p in parts if p.parent.name.startswith("date=")})
@@ -404,8 +407,25 @@ def _has(con: duckdb.DuckDBPyConnection, table: str) -> bool:
 
 
 def _load(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions: list[str] | None = None) -> None:
-    """Insert ``parts``' rows into ``t``, one per key (the newest ``fetched_at``); only ``sessions`` when given. A
-    table with an ``owner`` serves a session the owner holds rows of from the owner alone."""
+    """Insert ``parts``' rows into ``t``, ``LOAD_SESSIONS`` sessions per statement (:func:`_insert`).
+
+    The pick of a key's newest row and of a session's owner both hold the whole statement in memory; the SPX chain's
+    ten years in one statement took the build to 12.9 GB (#2561). Both picks look inside one session only, so the
+    batches give the same rows. A ``ticker=`` partition holds many sessions: a table with one is loaded whole."""
+    by_day: dict[str | None, list[Path]] = {}
+    for p in parts:
+        by_day.setdefault(_day(p), []).append(p)
+    if None in by_day:
+        _insert(con, t, parts, sessions)
+        return
+    days = sorted(by_day)
+    for i in range(0, len(days), LOAD_SESSIONS):
+        _insert(con, t, [p for d in days[i:i + LOAD_SESSIONS] for p in by_day[d]], sessions)
+
+
+def _insert(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions: list[str] | None) -> None:
+    """One statement of :func:`_load`: ``parts``' rows, one per key (the newest ``fetched_at``); only ``sessions``
+    when given. A table with an ``owner`` serves a session the owner holds rows of from the owner alone."""
     files = ", ".join(base.sql_path(p) for p in parts)
     names_sql = ", ".join(f'"{c}"' for c in t.columns)
     keys = ", ".join(f'"{k}"' for k in t.key)

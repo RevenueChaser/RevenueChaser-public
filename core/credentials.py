@@ -105,6 +105,13 @@ PROVIDERS: dict[str, Provider] = {
         signup_url="https://finnhub.io/dashboard",
         required_for="the builder's Finnhub datasets (optional; free plan)",
     ),
+    "logodev": Provider(
+        slug="logodev",
+        label="Logo.dev",
+        env_var="LOGO_DEV_SECRET_KEY",
+        signup_url="https://www.logo.dev/signup",
+        required_for="the v2 tiles' square logo where Finnhub's is a wordmark or missing (optional; free plan)",
+    ),
 }
 
 

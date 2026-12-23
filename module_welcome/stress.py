@@ -12,9 +12,10 @@ slice 1 against the K6 report of 2026-08-15 (composite 0.40, Low): the positions
   in the catalog, the one owner of a freshness number) makes the regime ``DEGRADED`` and the composite ``None``:
   never a normal-looking number (issue 64, "No silent fallback").
 
-The thresholds, the weights and the window are ``rules_v1.yaml``; which contracts a leg holds is the need's own list
-(a series' report names its leg). Store-only: the rows come from the market serving file through the need, nothing
-here fetches and nothing is written to the board's file.
+The contracts, the thresholds, the weights and the window are ``rules_v2.yaml``: v1 plus the futures it lacked, fixed
+before any value of the wider set was computed. The need names the same contracts (a test holds the two together).
+Store-only: the rows come from the market serving file through the need, nothing here fetches and nothing is written to
+the board's file.
 """
 from __future__ import annotations
 
@@ -28,16 +29,24 @@ from revenuechaser.rcdata import needs
 logger = logging.getLogger(__name__)
 
 NEED = "market.cot_stress"
-RULES_FILE = Path(__file__).with_name("rules_v1.yaml")
+#: The rules version the block is scored with. ``rules_v1.yaml`` stays as the registered record and the benchmark.
+VERSION = "v2"
+#: v1's contracts by report: its file names none, it took whatever the need held, which was these four.
+V1_CONTRACTS = {"tff": ("042601", "043602", "020601"), "disagg": ("067651",)}
 DEGRADED = "DEGRADED"
 SOURCE = "CFTC Commitments of Traders, futures only (TFF leveraged money; Disaggregated managed money)"
 #: Calendar days read back: the window's weeks plus a margin for a missed or late week.
 _MARGIN_WEEKS = 26
 
 
-def rules() -> dict:
+def rules(version: str = VERSION) -> dict:
     """The versioned rules. JSON-form YAML, so the standard library reads it (see the file's own note)."""
-    return json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    return json.loads(Path(__file__).with_name(f"rules_{version}.yaml").read_text(encoding="utf-8"))
+
+
+def contracts(leg: dict) -> list[str]:
+    """The contract codes a leg of the rules is scored over; every one of them is required."""
+    return list(leg.get("contracts", V1_CONTRACTS[leg["report"]]))
 
 
 def regime(composite: float | None, rule: dict) -> str:
@@ -78,7 +87,9 @@ def _nets(rows: list[dict]):
 
 
 def legs(rows: list[dict], rule: dict) -> list[dict]:
-    """Each leg of the rules: its z, its as-of week and each contract's signed ``level_z`` on that week."""
+    """Each leg of the rules: its z, its as-of week and each contract's signed ``level_z`` on that week (``None`` for
+    a contract that is missing or short)."""
+    import pandas as pd
     window = int(rule["window_weeks"])
     nets = _nets(rows)
     out = []
@@ -87,6 +98,8 @@ def legs(rows: list[dict], rule: dict) -> list[dict]:
         item = {"leg": leg["leg"], "label": leg["label"], "what": leg["what"], "weight": leg["weight"],
                 "z": None, "as_of": None, "contracts": []}
         if wide is not None and not wide.empty:
+            # A named contract with no row is an empty column, so the leg has no z: never a median over fewer.
+            wide = wide.reindex(columns=contracts(leg))
             z = (wide - wide.rolling(window, min_periods=window).mean()) / wide.rolling(
                 window, min_periods=window).std(ddof=1)
             med = z.abs().median(axis=1, skipna=False).dropna()
@@ -99,7 +112,10 @@ def legs(rows: list[dict], rule: dict) -> list[dict]:
                 # no net week at all (one side of every contract stored) leaves as_of None.
                 dated = wide.dropna(how="all")
                 if not dated.empty:
-                    item["as_of"] = dated.index[-1].date().isoformat()
+                    day = dated.index[-1]
+                    item.update(as_of=day.date().isoformat(), contracts=[
+                        {"code": c, "z": None if pd.isna(z.loc[day, c]) else round(float(z.loc[day, c]), 4)}
+                        for c in wide.columns])
         out.append(item)
     return out
 
@@ -127,7 +143,8 @@ def stress_part(rows: list[dict], reference: date, rule: dict | None = None) -> 
             lag = None
         item["stale"] = lag is None or lag > spec.max_lag
         if item["z"] is None:
-            reasons.append(f"{item['label']}: fewer than {rule['window_weeks']} weeks for every contract")
+            short = ", ".join(c["code"] for c in item["contracts"] if c["z"] is None)
+            reasons.append(f"{item['label']}: {short} missing or with fewer than {rule['window_weeks']} weeks")
         elif item["stale"]:
             reasons.append(f"{item['label']}: positions of {item['as_of']} are older than {spec.max_lag} "
                            f"{spec.max_lag_unit}")

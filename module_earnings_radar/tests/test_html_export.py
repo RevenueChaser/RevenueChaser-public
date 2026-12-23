@@ -891,9 +891,9 @@ def _minimal_card(ticker="AAPL", **overrides) -> TradeCard:
 
 
 class TestColgroup:
-    def test_24_columns(self):
-        assert len(_COL_WIDTHS) == 24
-        assert _colgroup().count("<col ") == 24
+    def test_25_columns(self):
+        assert len(_COL_WIDTHS) == 25
+        assert _colgroup().count("<col ") == 25
 
     def test_header_rows_line_up_with_columns(self):
         """Group colspans, subheader cells and the colgroup widths must all match,
@@ -915,9 +915,9 @@ class TestColgroup:
 
         spans = [int(c) for c in re.findall(r'colspan="(\d+)"', group_row)]
         assert len(spans) == 6  # Identity · Decision · Earnings Setup · Market · GEX · AGH
-        assert sum(spans) == 24
-        assert spans == [6, 3, 5, 1, 6, 3]
-        assert len(re.findall(r"<th ", sub_row)) == 24
+        assert sum(spans) == 25
+        assert spans == [7, 3, 5, 1, 6, 3]
+        assert len(re.findall(r"<th ", sub_row)) == 25
         assert ">LEAPS<" not in sub_row  # moved to the drawer
         assert ">Structure<" not in sub_row
         assert ">Why<" not in sub_row
@@ -935,10 +935,10 @@ class TestColgroup:
 
 
 class TestContentFitWidths:
-    def test_widths_are_24_and_sum_to_the_colgroup(self):
+    def test_widths_are_25_and_sum_to_the_colgroup(self):
         widths = _compute_col_widths([])
-        assert len(widths) == 24
-        assert _colgroup(widths).count("<col ") == 24
+        assert len(widths) == 25
+        assert _colgroup(widths).count("<col ") == 25
 
     def test_longer_content_widens_its_column(self):
         # The Sector column now reads the card's spine sector (E3, #372 ER-4), not the cluster.
@@ -948,7 +948,7 @@ class TestContentFitWidths:
                          earnings_date=date(2026, 8, 11), report_time_label="PM")
         w_short = _compute_col_widths([short])
         w_long = _compute_col_widths([long])
-        assert w_long[4] > w_short[4]   # Sector column (index 4) grows with the text
+        assert w_long[5] > w_short[5]   # Sector column (index 5) grows with the text
         assert w_long[3] >= w_short[3]  # Name not smaller for the longer label
 
     def test_report_table_fills_pane(self):
@@ -974,7 +974,7 @@ class TestContentFitWidths:
         colgroups = re.findall(r"<colgroup>.*?</colgroup>", content, flags=re.S)
         assert len(colgroups) >= 2                      # at least two tier tables
         assert len(set(colgroups)) == 1                 # byte-identical widths
-        assert len(re.findall(r"<col ", colgroups[0])) == 24
+        assert len(re.findall(r"<col ", colgroups[0])) == 25
 
     def test_drawer_is_right_panel_with_panels(self):
         card = _minimal_card()
@@ -996,7 +996,7 @@ class TestContentFitWidths:
         assert '"scan"' in content and '"earnings"' in content and '"gex"' in content and '"full"' in content
         assert "STICKY_PRICE_VIEWS" in content
         assert 'id="views"' in content and 'id="density"' in content and 'id="q"' in content
-        assert 'id="colpick"' in content and content.count('data-col="') >= 24
+        assert 'id="colpick"' in content and content.count('data-col="') >= 25
         assert "Show radar" in content
 
     def test_decision_spider_present(self):
@@ -1206,7 +1206,7 @@ class TestViews:
 class TestRedesignLayout:
     def test_widened_columns(self):
         assert _COL_WIDTHS[_COL_IDS.index("gex")] == 280
-        assert _COL_WIDTHS[_COL_IDS.index("surprises")] == 130
+        assert _COL_WIDTHS[_COL_IDS.index("surprises")] == 102   # four bars and the padding (#1867)
 
     def test_row_height_grows_when_gex_labels_visible(self):
         card = _minimal_card()

@@ -531,9 +531,14 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-td-group { display: flex; align-items: center; gap: var(--sp-1); padding-left: var(--sp-1); }
 .rc-td-group .rc-group-cap { width: auto; flex: 1 1 auto; }
 /* A hand-ordered row or header: where a dragged one would land is a line along its top. */
-.rc-tr[draggable='true'], .rc-grip { cursor: grab; }
+.rc-grip { cursor: grab; }
+.rc-grip[aria-hidden='true'] { visibility: hidden; }
+.rc-td-grip { display: flex; align-items: center; justify-content: center; min-width: var(--sp-5); }
+.rc-td-grip .rc-grip { padding: var(--sp-1); }
+.rc-tr[data-dragging='true'], .rc-tr[data-dragging='true']:hover:not(.rc-tr-head) { background: var(--accent-soft); }
 .rc-grip { color: var(--muted); font-size: var(--fs-xs); letter-spacing: -2px; user-select: none; }
-.rc-tr[data-drop='true'] { box-shadow: inset 0 2px 0 var(--accent); }
+.rc-tr[data-drop='above'] { box-shadow: inset 0 2px 0 var(--accent); }
+.rc-tr[data-drop='below'], .rc-table-grid[data-drop-end='true'] { box-shadow: inset 0 -2px 0 var(--accent); }
 /* The windowed grid's hidden row of the widest cells (table.tsx): it sizes the tracks, so they hold while scrolling. */
 .rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
 /* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a

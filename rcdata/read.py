@@ -1482,6 +1482,22 @@ def late_reveals_13f(limit: int = 20) -> list[dict]:
                  "LIMIT ?", [int(limit)], missing_table_ok=True)
 
 
+def congress_reports(since: date) -> list[dict]:
+    """The Congress transaction reports filed on or after ``since`` (#1864), House then Senate: every parsed trade
+    (``report_status`` ``ok``) and one row per report nobody could read (``paper``: a scan, or a PDF with no text),
+    with its ``chamber``, ``report_id`` and ``office``. ``account`` is the House's; the Senate's report has none."""
+    out = []
+    for table, chamber, report, office, account in (
+            ("house_ptr", "House", "doc_id", "state_district", "account"),
+            ("senate_ptr", "Senate", "report_id", "office", "NULL")):
+        out += _rows(table, f"SELECT '{chamber}' AS chamber, {report} AS report_id, {office} AS office, filer_name, "
+                     f"filing_date, CASE status WHEN 'no_text' THEN 'paper' ELSE status END AS report_status, line, owner, "
+                     f"{account} AS account, asset_name, asset_type, ticker, txn_type, txn_type_raw, "
+                     f"transaction_date, amount_range, amount_min, amount_max, url FROM {table} "
+                     "WHERE status IN ('ok', 'paper', 'no_text') AND filing_date >= ?", [_day(since)], missing_table_ok=True)
+    return out
+
+
 def periods_13f() -> list[dict]:
     """``sec13f_periods``: per report period its filers, value, the share of value named a ticker (``coverage``) and
     ``complete``, by period."""
