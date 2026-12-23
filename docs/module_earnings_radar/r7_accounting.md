@@ -34,4 +34,4 @@ Coverage is 1.0 when Sloan is present, else 0. The score is **not** scaled by co
 ## Interpretation
 
 R7 leans the **direction** score (Sloan: high positive accruals underperform).
-It is not a veto — that is R6.
+It is not a veto; no rule blocks a card.

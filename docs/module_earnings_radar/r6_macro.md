@@ -1,4 +1,4 @@
-# R6 — Macro (veto only)
+# R6 — Macro (warning only)
 
 **Weight:** 0% of composite direction score (never votes bull/bear)
 **Sources:** FRED `DGS10` daily + ticker OHLC already fetched for the card
@@ -6,9 +6,15 @@
 
 ## What It Does
 
-Blocks the trade when the name is **extremely rate-sensitive**. A veto sets
-`final_action = NO_TRADE` and the `MACRO VETO` badge. The numeric score is
-audit-only (same pattern as R4's vol-edge).
+Warns on the card when the name is **extremely rate-sensitive**, and says so
+when an FOMC or CPI day falls beside its report. It never blocks the trade. The
+numeric score is audit-only (same pattern as R4's vol-edge).
+
+Until 23 Dec 2026 an extreme beta beside a rate event set `final_action =
+NO_TRADE`. avo dropped the block and kept the warning (#2291): since 2020 the
+10-year yield moved 7.0 bp on FOMC and CPI days against 5.8 bp on other days, so
+the day adds little to a report's move, and a larger move asks for a smaller
+position, not for none.
 
 ## Live input — 10Y yield beta
 
@@ -19,7 +25,7 @@ so β ≈ equity duration (−10 ≈ 10% price drop per 1pp yield rise).
 
 | |β| | Effect |
 |:---:|--------|
-| > 26 | badge (reason) `extreme rate sensitivity`; **veto** only when a rate event (FOMC/CPI) overlaps the print ±1 trading day and the beta is not noisy (`\|t\| ≥ 2`) (`R6_RATE_VETO`) |
+| > 26 | warning (reason) `extreme rate sensitivity`; it **names the rate event** (FOMC/CPI) when one overlaps the print ±1 trading day and the beta is not noisy (`\|t\| ≥ 2`) (`R6_RATE_VETO`) |
 | > 22 | reason only — does not block (`R6_RATE_HIGH`) |
 | else | measured, no penalty |
 
@@ -27,8 +33,8 @@ The two cuts are calibrated to the scale of this beta, not chosen (#635, 20 Nov 
 disk (`earnings_radar_latest.html`, 10 Nov 2026, 35 cards, 33 with a printed beta) measures
 min 2.5 · p25 6.4 · **median 14.1** · p75 22.0 · p90 26.7 · max 47.4. The previous pair, 2.0 / 4.0, came from
 another scale and marked **100%** and **82%** of that day's names, which separated nothing and is how one day
-went from 0 to 8 `NO_TRADE`. `R6_RATE_HIGH` is now that p75 (the upper quartile) and `R6_RATE_VETO` the p90
-(the top decile, ~3 names of 33 before the overlap and t-stat gates). The beta itself is unchanged: it is a
+went from 0 to 8 `NO_TRADE` when R6 still blocked. `R6_RATE_HIGH` is now that p75 (the upper quartile) and `R6_RATE_VETO` the p90
+(the top decile, ~3 names of 33). The beta itself is unchanged: it is a
 real quantity — duration — and the card prints it.
 
 One run is the whole distribution, because the per-card history went with #860, so this is a calibration to
@@ -37,8 +43,8 @@ re-take once several runs' cards are stored again (#1250).
 The `> 22` step also subtracts 15 from R6's score, but **R6's weight in the composite is 0**, so that −15
 reaches no card: above `R6_RATE_HIGH` and below `R6_RATE_VETO` the effect is the reason line alone.
 
-The veto also needs a real beta: `|t| < 2` on the beta, or no t statistic at all, is "noisy" and the
-extreme reading stays a badge (`noisy_beta`, `beta_tstat` on the card; owner, 10 Nov 2026, #635).
+The rate event is named only for a real beta: `|t| < 2` on the beta, or no t statistic at all, is "noisy" and
+the warning stands without it (`noisy_beta`, `beta_tstat` on the card; owner, 10 Nov 2026, #635).
 
 Needs ≥ 20 paired returns and nonzero yield variance. Otherwise R6 is
 `unavailable` (`score=None`, never a 0 fill).
@@ -47,7 +53,7 @@ No FRED key / failed fetch → empty series → R6 unavailable; the earnings run
 continues. There is no yfinance `^TNX` fallback (`^TNX` is yield×10).
 
 A duration above 4 is common (software, REITs, utilities) — 82% of the one
-measured run — which is why the veto now sits at the measured top decile
+measured run — which is why the warning sits at the measured top decile
 instead.
 
 ## Not wired

@@ -512,12 +512,12 @@ def test_r6_doc_states_the_calibrated_rate_thresholds_and_the_measurement():
     re-taken (#1250).
     """
     text = (_REPO / "docs" / "module_earnings_radar" / "r6_macro.md").read_text(encoding="utf-8")
-    # Above the veto cut the code sets a badge; the veto needs a rate-event overlap and a non-noisy beta (rule6_macro.py).
-    veto = re.search(r"\| > ([\d.]+) \| badge \(reason\) `extreme rate sensitivity`; \*\*veto\*\* only when a rate event"
-                     r" \(FOMC/CPI\) overlaps the print ±1 trading day and the beta is not noisy \(`\\\|t\\\| ≥ 2`\)", text)
+    # The warning names a rate event only on an overlap and a non-noisy beta (rule6_macro.py).
+    warn = re.search(r"\| > ([\d.]+) \| warning \(reason\) `extreme rate sensitivity`; it \*\*names the rate event\*\*"
+                     r" \(FOMC/CPI\) when one overlaps the print ±1 trading day and the beta is not noisy \(`\\\|t\\\| ≥ 2`\)", text)
     high = re.search(r"\| > ([\d.]+) \| reason only", text)
-    assert veto and high, "r6_macro.md no longer states the |beta| thresholds in its table"
-    assert float(veto.group(1)) == config.R6_RATE_VETO
+    assert warn and high, "r6_macro.md no longer states the |beta| thresholds in its table"
+    assert float(warn.group(1)) == config.R6_RATE_VETO
     assert float(high.group(1)) == config.R6_RATE_HIGH
     for figure in ("median 14.1", "p75 22.0", "p90 26.7"):
         assert figure in text, f"r6_macro.md no longer states the measured {figure}"

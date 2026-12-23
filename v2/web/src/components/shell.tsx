@@ -32,13 +32,17 @@ export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProp
     const needle = text.trim().toLowerCase();
     if (needle === '') return [];
     const hits = boards.filter((board) => board.name.toLowerCase().includes(needle) || board.key.includes(needle)).slice(0, 4);
+    const tickers = (onPickTicker === undefined ? [] : matchTickers(names, text, 8 - hits.length)).map((row) => ({
+      id: `ticker:${row.ticker}`,
+      label: row.ticker,
+      detail: row.name,
+    }));
+    // The exact ticker stands first, over the boards that only hold its letters (#2677); a board's own name wins.
+    const exact = tickers[0]?.label.toLowerCase() === needle && !hits.some((board) => board.name.toLowerCase() === needle);
     return [
+      ...(exact ? tickers.slice(0, 1) : []),
       ...hits.map((board) => ({ id: `board:${board.key}`, label: board.name, detail: board.group ?? 'Board' })),
-      ...(onPickTicker === undefined ? [] : matchTickers(names, text, 8 - hits.length)).map((row) => ({
-        id: `ticker:${row.ticker}`,
-        label: row.ticker,
-        detail: row.name,
-      })),
+      ...(exact ? tickers.slice(1) : tickers),
     ];
   }, [boards, names, onPickTicker, text]);
 

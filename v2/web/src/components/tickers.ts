@@ -77,13 +77,15 @@ export function forgetTickerNames() {
   names = null;
 }
 
-/** The names, and the call that reads them (on a box's first focus or key). */
-export function useTickerNames(): [TickerName[], () => void] {
+/** The names, the call that reads them (on a box's first focus or key), and whether the last read gave none. */
+export function useTickerNames(): [TickerName[], () => void, boolean] {
   const [rows, setRows] = useState<TickerName[]>([]);
+  const [failed, setFailed] = useState(false);
   const ask = useCallback(() => {
     void loadTickerNames().then((got) => {
       if (got.length > 0) setRows(got);
+      setFailed(got.length === 0);
     });
   }, []);
-  return [rows, ask];
+  return [rows, ask, failed];
 }

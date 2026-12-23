@@ -117,16 +117,17 @@ export function rankLinks(links: readonly Link[]): Link[] {
     .map((p) => p.l);
 }
 
-/** The first page of evidence holds both sides (#2391): the links it shows are taken from the suppliers and the
- * customers in turn, each side in ranking order, and are then listed in ranking order. Past the page, all of them. */
-export function evidencePage(ranked: readonly Link[], size: number = EVIDENCE_PAGE): Link[] {
-  if (ranked.length <= size) return [...ranked];
-  const sides = [ranked.filter((l) => focalRelation(l) === 'supplier'), ranked.filter((l) => focalRelation(l) !== 'supplier')];
-  const picked = new Set<Link>();
-  for (let k = 0; picked.size < size; k++) {
-    for (const side of sides) if (k < side.length && picked.size < size) picked.add(side[k]);
-  }
-  return ranked.filter((l) => picked.has(l));
+/** The words on v1's button under the first page. A hub's first page can be all suppliers, so the words name how many
+ * customers (or suppliers) wait behind it when the page shows none (#2391). */
+export function moreText(page: readonly Link[], ranked: readonly Link[]): string {
+  const sides = (links: readonly Link[]) => {
+    const suppliers = links.filter((l) => focalRelation(l) === 'supplier').length;
+    return { supplier: suppliers, customer: links.length - suppliers };
+  };
+  const [shown, all] = [sides(page), sides(ranked)];
+  const kept = (['supplier', 'customer'] as const).filter((side) => shown[side] === 0 && all[side] > 0);
+  const waiting = kept.map((side) => ` · ${all[side]} ${side}${all[side] === 1 ? '' : 's'} among them`).join('');
+  return `Show the other ${ranked.length - page.length} links${waiting}`;
 }
 
 /** v1: a pair both companies state is drawn once, the first the ranking puts. */

@@ -1,5 +1,7 @@
 /** The Value Chain envelope as the screen reads it (plan v7 step 3): picker rows for the shared filters, the
  * filing facts v1 shows beside the focal company, and the graph part a ticker lives in. Pure. */
+import type { Suggestion } from '../components/suggest';
+import { matchTickers, pickerFoot, type TickerName } from '../components/tickers';
 import type { FilterMeta, FilterRow } from '../screener/filters';
 import type { Link } from './links';
 import { graphPartKey } from './pack';
@@ -82,6 +84,52 @@ export function metaOf(data: VcData): FilterMeta {
 export function firstFocal(data: VcData, visible: readonly Row[]): string | null {
   if (data.default_focal && visible.some((r) => r.ticker === data.default_focal)) return data.default_focal;
   return visible[0]?.ticker ?? null;
+}
+
+/** v1's combobox lists this many names. */
+export const PICKS = 100;
+
+/** The row a ticker names, however its share class is written (BRK.B, BRK-B). */
+export function rowOf<T extends TickerName>(rows: readonly T[], ticker: string): T | undefined {
+  const key = (t: string) => t.trim().toUpperCase().replace(/[./]/g, '-');
+  return rows.find((r) => key(r.ticker) === key(ticker));
+}
+
+/** v1's picker: the ranked names among the filtered ones, and in words what the list leaves out. An untouched box
+ * (`typed` empty) lists every name, the open company first, so Enter keeps it. An exact ticker the list cannot hold
+ * stands first and says why, so Enter never takes a name that only contains it (LMT, CLMT; #2677). Without the full
+ * ticker list (`names` empty) nobody can say whether what is typed is another ticker (SPY, SYRE), so no row is picked. */
+export function pickerList(
+  visible: readonly Row[], rows: readonly Row[], names: readonly TickerName[], typed: string, focal: string | null,
+  failed = false,
+): { suggestions: Suggestion[]; foot: string[]; unpicked?: boolean } {
+  const open = visible.filter((r) => r.ticker === focal);
+  const found = typed === '' ? [...open, ...visible.filter((r) => r.ticker !== focal)] : matchTickers(visible, typed, Infinity);
+  const suggestions = found.slice(0, PICKS).map((r) => ({ id: r.ticker, label: r.ticker, detail: r.name }));
+  if (typed === '') return { suggestions, foot: pickerFoot(found.length, 0, PICKS) };
+  const hidden = matchTickers(rows, typed, Infinity).length - found.length;
+  if (rowOf(visible, typed) !== undefined) return { suggestions, foot: pickerFoot(found.length, hidden, PICKS) };
+  const kept = rowOf(rows, typed);
+  const away = kept ?? rowOf(names, typed);
+  if (away === undefined) {
+    const lines = pickerFoot(found.length, hidden, PICKS);
+    if (names.length > 0) return { suggestions, foot: lines };
+    const wait = failed ? 'The full ticker list did not load: choose a row, Enter takes none' : 'Loading the full ticker list…';
+    return { suggestions, foot: [...lines, wait], unpicked: true };
+  }
+  const why = kept ? 'hidden by your filters' : 'not on this board';
+  return {
+    suggestions: [{ id: away.ticker, label: away.ticker, detail: `${away.name} · ${why}` }, ...suggestions],
+    foot: pickerFoot(found.length + 1, kept ? hidden - 1 : hidden, PICKS),
+  };
+}
+
+/** v1's "Last sync" (`report._friendly`): a sync time, not a market close; an empty store says so. */
+export function syncText(asOf: string | null): string {
+  if (!asOf) return 'no sync yet';
+  const day = new Date(`${asOf.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return asOf;
+  return day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: '2-digit', year: 'numeric', timeZone: 'UTC' });
 }
 
 export function partKey(data: VcData, ticker: string): string {

@@ -15,6 +15,8 @@ export type SuggestBoxProps = {
   /** Enter with nothing suggested: the typed text as it is. Left out, Enter then does nothing. */
   onEnterFree?: (text: string) => void;
   onFirstUse?: () => void;
+  /** No row is picked for the user: Enter takes only a row they moved to. For a list that may miss the exact answer. */
+  unpicked?: boolean;
   /** Lines under the suggestions: what the list leaves out, or why it is empty. */
   foot?: readonly string[];
   label: string;
@@ -24,23 +26,30 @@ export type SuggestBoxProps = {
 };
 
 export function SuggestBox({
-  value, onChange, suggestions, onPick, onEnterFree, onFirstUse, foot = [], label, placeholder, inputClassName = 'rc-input', inputProps,
+  value, onChange, suggestions, onPick, onEnterFree, onFirstUse, unpicked = false, foot = [], label, placeholder, inputClassName = 'rc-input', inputProps,
 }: SuggestBoxProps) {
   const listId = useId();
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // The row the user moved to, by id: the rows may change under it. Null until they move, and once they type or leave.
+  const [moved, setMoved] = useState<string | null>(null);
   const shown = open && suggestions.length > 0;
   const listed = open && (suggestions.length > 0 || foot.length > 0);
-  const at = Math.min(active, suggestions.length - 1);
+  // A row they moved to that is gone from the list leaves no row, never the one now in its place.
+  const at = moved !== null ? suggestions.findIndex((item) => item.id === moved) : unpicked || suggestions.length === 0 ? -1 : 0;
 
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [at]);
 
-  function pick(item: Suggestion | undefined) {
+  function close() {
     setOpen(false);
-    if (item !== undefined) onPick(item);
+    setMoved(null);
+  }
+
+  function pick(item: Suggestion) {
+    close();
+    onPick(item);
   }
 
   return (
@@ -54,33 +63,37 @@ export function SuggestBox({
         aria-expanded={listed}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={shown ? `${listId}-${at}` : undefined}
+        aria-activedescendant={shown && at >= 0 ? `${listId}-${at}` : undefined}
         autoComplete="off"
         spellCheck={false}
         placeholder={placeholder}
         value={value}
-        onFocus={() => onFirstUse?.()}
-        onBlur={() => setOpen(false)}
+        onFocus={(event) => {
+          onFirstUse?.();
+          // What is typed replaces the name that stands in the box; it is not added to it (#2677).
+          event.target.select();
+        }}
+        onBlur={close}
         onChange={(event) => {
           onFirstUse?.();
           onChange(event.target.value);
-          setActive(0);
+          setMoved(null);
           setOpen(true);
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             if (!shown) return setOpen(true);
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            setActive((at + step + suggestions.length) % suggestions.length);
+            const next = event.key === 'ArrowDown' ? at + 1 : Math.max(at, 0) - 1;
+            setMoved(suggestions[(next + suggestions.length) % suggestions.length].id);
           } else if (event.key === 'Enter') {
             event.preventDefault();
-            if (shown) pick(suggestions[at]);
-            else if (suggestions.length > 0 && value.trim() !== '') pick(suggestions[0]);
+            if (at >= 0 && (shown || value.trim() !== '')) pick(suggestions[at]);
+            else if (suggestions.length > 0) setOpen(true);
             else if (value.trim() !== '') onEnterFree?.(value.trim());
           } else if (event.key === 'Escape' && listed) {
             event.preventDefault();
-            setOpen(false);
+            close();
           }
         }}
       />

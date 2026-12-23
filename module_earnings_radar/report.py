@@ -11,7 +11,6 @@ from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
     COVERAGE_WEIGHT_TOTAL, OUTPUT_DIR, MIN_OPTION_VOLUME, MIN_TOTAL_OI, MIN_DOLLAR_OPTION_VOLUME, RULE_WEIGHTS,
-    R6_RATE_VETO,
 )
 from revenuechaser.core.calendar import NY
 
@@ -1428,7 +1427,7 @@ _RULE_ROLE = {
     "rule3_financial": "no vote (0%)",
     "rule4_volatility": "vehicle 0%",
     "rule5_positioning": "tag (no vote)",
-    "rule6_macro": "veto 0%",
+    "rule6_macro": "warning 0%",
     "rule7_accounting": "no vote (0%)",
     "rule8_sentiment": "momentum 10%",
 }
@@ -1460,7 +1459,7 @@ def _action_tip(card) -> str:
     a = card.final_action or ""
     v = card.volatility_edge_score or 0
     if a == "NO_TRADE":
-        return (f"R6 macro veto (|rate beta| > {R6_RATE_VETO:g} + FOMC/CPI overlap) blocks this event.")
+        return "Blocked by R6 before 23 Dec 2026; no rule blocks a card now."
     if "OPTIONS" in a:
         return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R8) "
                 "-> options vehicle.")
@@ -1744,7 +1743,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
-        ("R6 · Macro", "veto 0%", "Badge on extreme 10Y rate beta; NO_TRADE only w/ FOMC/CPI", "FRED DGS10 (stored)"),
+        ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
         ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
         ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
