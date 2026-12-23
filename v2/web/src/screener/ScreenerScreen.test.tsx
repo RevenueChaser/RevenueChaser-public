@@ -258,6 +258,7 @@ describe('the screen', () => {
     await down(404);
     await findByText('No Fundamentals data yet. Press REFRESH to generate it.');
     expect(container.querySelector('[data-rc="freshness"]')?.textContent).toBe('no data');
+    expect(queryByText('module_fundamentals')).toBeNull(); // the board's name stands, not its key
     jobs = [{ module: 'swing', status: 'running' }];
     tickers = [];
     await down(404);

@@ -105,6 +105,10 @@ describe('SCAN (W2) and problems first (W3)', () => {
         'Rule of 40. Layer 1: three quality-growth methods (Rule of 40 / Quality / Momentum) filter. Layer 2: survivors ' +
         'ranked by rules passed, then Rule of 40; DISTORTED last at an equal count. Strongest 555 names. [DISTORTED] 3.',
     );
+    const zero = '0 names report in a currency other than USD and could not be scored.';
+    expect(summaryProse({ data_quality: { non_usd_measured: 12 } })).toContain(zero);
+    expect(summaryProse({ data_quality: { non_usd_measured: 12, dropped: { non_usd_currency: 1 } } })).not.toContain('currency');
+    expect(summaryProse({ data_quality: {} })).not.toContain('currency');
   });
 });
 

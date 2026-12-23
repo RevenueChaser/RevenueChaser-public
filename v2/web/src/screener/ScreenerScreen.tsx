@@ -387,8 +387,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     />
   );
 
+  // Without an envelope the board still has its name.
+  const title = view?.title ?? V2_BOARDS.find((item) => item.key === board)?.name ?? board;
   // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
-  const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
+  const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: title }];
   const listed = filtered ? shown.length : null;
   const mainRails = (tables[0] && view?.rails[tables[0].id]) || {};
   return (
@@ -398,7 +400,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       onSelectBoard={openBoard}
       sections={{
         items: [
-          { key: 'screener', name: view?.title ?? board },
+          { key: 'screener', name: title },
           ...(tuning === undefined ? [] : [{ key: 'rules', name: 'Rules' }]),
         ],
         active: section,
@@ -415,7 +417,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       toolbar={
         <>
         <ScreenToolbar
-          name={view?.title ?? board}
+          name={title}
           state={refreshing ? 'running' : loaded.status}
           count={shown.length}
           scope={view?.scope ?? ''}

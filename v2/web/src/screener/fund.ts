@@ -134,6 +134,7 @@ export function summaryProse(head: Obj | null): string {
   const s: Obj = Object.keys(obj(h.summary)).length
     ? obj(h.summary)
     : { regime: h.regime, filtered_universe: h.universe_total, passing: h.passing, distorted_count: h.distorted_count };
+  const dq = obj(h.data_quality);
   const r = regime(s.regime);
   const price = typeof s.spy_price === 'number' ? s.spy_price : null;
   const sma = typeof s.spy_sma200 === 'number' ? s.spy_sma200 : null;
@@ -156,6 +157,8 @@ export function summaryProse(head: Obj | null): string {
     `${fmtInt(passing.rule_of_40)} pass the Rule of 40. Layer 1: three quality-growth methods (Rule of 40 / Quality / ` +
     `Momentum) filter. Layer 2: survivors ranked by rules passed, then Rule of 40; DISTORTED last at an equal count. ` +
     `Strongest ${fmtInt(s.top_n)} names.${m3}${elim.length ? ` Eliminated: ${elim.join(' · ')}.` : ''}` +
+    // A measured 0 is a result (v1 `summary` #46); above 0 it is one of `problems`.
+    (int(dq.non_usd_measured) && !int(obj(dq.dropped)[NON_USD_DROP]) ? ' 0 names report in a currency other than USD and could not be scored.' : '') +
     (s.distorted_count ? ` [DISTORTED] ${fmtInt(s.distorted_count)}.` : '')
   );
 }

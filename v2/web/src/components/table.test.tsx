@@ -249,6 +249,14 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     expect(bodyRows(container)[0].textContent).not.toContain('A long name');
   });
 
+  it('sizes the price column by its widest moves, not by its longest price: "+17.7…" (Dell measure, 23 Dec 2026)', () => {
+    const rows = many(500).map((row) => ({ ...row, cells: { ...row.cells, quote: { price: 1912.59, d1: 0.1, w1: 0.2 } } }));
+    rows[400].cells.quote = { price: 11.25, d1: 9.2, w1: -119.6 };
+    rows[401].cells.quote = { price: 11.25, d1: 9.2, w1: 119.6 };
+    const { container } = render(<DataTable columns={COLUMNS} rows={rows} caption="Quotes" />);
+    expect(container.querySelector('[data-rc="table-sizer"] .rc-price-w1')?.textContent).toBe('+119.60%');
+  });
+
   it('keeps the head and its sort on a windowed list', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
     expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);

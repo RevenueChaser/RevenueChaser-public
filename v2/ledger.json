@@ -2,6 +2,7 @@
   "why": "Every item a v1 board shows, and every v2-only feature that must stay, with its state in v2. A board enters complete only when none of its ids is pending. The rules are the docstring of v2/tests/test_v2_ledger.py, which checks them.",
   "inventory": "claude-coordinator repos/revenuechaser/_V2plan/reviews/2026-12-22_2151_claude-b_v1-to-v2-inventory.md",
   "complete": [
+    "module_fundamentals",
     "module_value_chain",
     "module_watchlists"
   ],
@@ -496,7 +497,7 @@
       }
     },
     "module_fundamentals": {
-      "compared_at": "",
+      "compared_at": "9a7d4a60d1480f1c0b80a5a66606febdcefe0aba",
       "shell": {
         "SH6g": "v2/web/src/screener/ScreenerScreen.test.tsx::REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)",
         "SH9a": "v2/web/src/screener/ScreenerScreen.test.tsx::a job that met a locked store: REFRESH shows who holds it and what to do, and the table stays (SH9a)",
@@ -535,7 +536,7 @@
         "FU9": {"item": "Turnaround table with pool toggle", "state": "same", "note": "The pool stays under the selected rows whatever the sort.", "proof": "v2/web/src/screener/ScreenerScreen.test.tsx::FU9: the pool stays under the selected rows whatever the sort + v2/web/src/screener/select.test.ts::FU9: a Turnaround signal's ✓ and Selected are green, Pool amber, a missed signal plain + v2/web/src/screener/select.test.ts::prints the Turnaround cells as v1 does"},
         "FU10": {"item": "Period age \"ended N mo ago\"", "state": "same", "note": "On every row; the newer 10-Q stands in Flags.", "proof": "v2/web/src/screener/select.test.ts::periodAge: months since the period ended, empty when no end is known + v2/web/src/screener/select.test.ts::a badge alone fills both lines; no badge is a missing value"},
         "FU11": {"item": "Fetch: the button is the dead \"Fetch Universe\"; the route exists", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 has REFRESH in its place (avo 10 Dec 2026, D7).", "proof": "v2/web/src/screener/ScreenerScreen.test.tsx::REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)"},
-        "FU12": {"item": "Card metrics: price with 1D and 1W, growth and FCF margin, ROIC; \"N/A\" where a value is missing", "state": "changed", "note": "A missing value shows \"—\" in its place, not \"N/A\": v2/design/CONTRACT.md:462.", "proof": "v2/web/src/screener/select.test.ts::shows — in the place of a missing value (FU12) + v2/web/src/screener/select.test.ts::stacks the price with 1D and 1W as percentages + v2/web/src/screener/FundParts.test.tsx::FU12: a price cell with no figure at all shows —", "cell": true},
+        "FU12": {"item": "Card metrics: price with 1D and 1W, growth and FCF margin, ROIC; \"N/A\" where a value is missing", "state": "changed", "note": "A missing value shows \"—\" in its place, not \"N/A\": v2/design/CONTRACT.md:462. The price keeps its cents, v1 rounds it to a dollar.", "proof": "v2/web/src/screener/select.test.ts::shows — in the place of a missing value (FU12) + v2/web/src/screener/select.test.ts::stacks the price with 1D and 1W as percentages + v2/web/src/screener/FundParts.test.tsx::FU12: a price cell with no figure at all shows —", "cell": true},
         "VD7": {"item": "Fundamentals: header \"FCF MARG...\" cut; pass / fail colour not visible on the rule pills", "state": "fixed", "note": "A long header takes two lines; a toned chip's words carry its colour.", "proof": "v2/web/tests/screener.spec.ts::the toolbar buttons stand on one line and no column header is cut (VD1, VD7) + v2/web/src/screener/FundParts.test.tsx::draws a gate column as a toned chip"},
         "VD8": {"item": "Fundamentals: rows after about the 22nd are empty on the full-page shot (check by scrolling)", "state": "not a defect", "note": "A list over 200 rows draws only the rows on screen; a full-page shot does not scroll. The browser case reads the grid at the top and at the bottom.", "proof": ""},
         "KFU1": {"item": "Threshold sliders", "state": "same", "note": "Kept.", "proof": "v2/web/src/screener/select.test.ts::a moved slider keeps only the cards that clear it; a rule the scan left unknown drops out (avo 11 Dec 2026) + v2/web/src/screener/ScreenerScreen.test.tsx::a moved slider without the live funnel says the list stays as scanned (#2176 L19)"},
