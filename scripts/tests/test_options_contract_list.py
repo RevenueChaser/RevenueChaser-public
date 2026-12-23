@@ -22,6 +22,7 @@ class Gateway:
         self.strikes = {NEAR: [100, 105], NEXT: [100], FAR: [100]}
         self.asked: list[str] = []
         self.stalled = False
+        self.broken = ""             # an expiry IBKR never answers
 
     def connect(self, *a, **kw): ...
     def disconnect(self): ...
@@ -33,7 +34,7 @@ class Gateway:
         return [NS(exchange="SMART", expirations=list(self.strikes))]
 
     def reqContractDetails(self, option):
-        if self.stalled:
+        if self.stalled or option.expiry == self.broken:
             raise TimeoutError("contract service")
         self.asked.append(option.expiry)
         return [NS(contract=NS(conId=int(option.expiry) * 1000 + k, symbol="NVDA", strike=k, right="C",
@@ -78,6 +79,20 @@ def test_the_budget_ends_a_night_and_the_next_one_goes_on(job, monkeypatch):
     monkeypatch.setattr(mod, "REREAD_CONTRACTS", 1)
     assert mod.main() == 0 and gateway.asked == [NEXT]
     assert mod.main() == 0 and gateway.asked == [NEXT, NEAR]
+
+
+def test_new_expiries_count_in_the_budget(job, monkeypatch):
+    mod, gateway = job
+    new = (TODAY + dt.timedelta(days=90)).strftime("%Y%m%d")
+    gateway.strikes[new] = [100]
+    monkeypatch.setattr(mod, "REREAD_CONTRACTS", 1)
+    assert mod.main() == 0 and gateway.asked == [new]
+
+
+def test_one_expiry_that_never_answers_does_not_hold_up_the_others(job):
+    mod, gateway = job
+    gateway.broken = NEXT
+    assert mod.main() == 0 and gateway.asked == [NEAR]
 
 
 def test_a_stalled_reread_does_not_ask_for_a_gateway_restart(job):

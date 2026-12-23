@@ -16,7 +16,7 @@ OUT = Path(__file__).resolve().parent
 NAMES, CONTRACTS, DONE = OUT / "names.csv", OUT / "contracts_all.csv", OUT / "done_all.csv"  # every strike from 3 Dec 21:40 (avo); contracts.csv/done.csv are the +-30 % first pass
 MAX_DAYS = None  # no filter at all (avo 3 Dec 22:19: "hic filtre yapmadan")
 REREAD_DAYS = 28
-REREAD_CONTRACTS = 15_000  # a night; the gateway hung after 34 to 37 thousand (3-4 Dec), and 28 days hold about 66,500
+REREAD_CONTRACTS = 15_000  # a night, the new expiries counted in; the gateway hung after 34 to 37 thousand (3-4 Dec), and 28 days hold about 66,500
 FIELDS = ["conId", "symbol", "expiry", "right", "strike", "tradingClass", "multiplier", "added"]
 
 
@@ -44,7 +44,7 @@ def main():
     new_c, new_d = not CONTRACTS.exists(), not DONE.exists()
     ib = IB(); ib.RequestTimeout = 90
     ib.connect("127.0.0.1", 4001, clientId=90, readonly=True, timeout=30)
-    added = 0
+    added = seen = 0
     with open(CONTRACTS, "a", newline="") as fc, open(DONE, "a", newline="") as fd:
         wc, wd = csv.writer(fc), csv.writer(fd)
         if new_c: wc.writerow(FIELDS)
@@ -75,23 +75,22 @@ def main():
                 if (sym, e) in done:
                     continue
                 try:
-                    added += read(sym, e)[1]
+                    got, new = read(sym, e)
+                    seen, added = seen + got, added + new
                 except Exception as err:  # timeout: the contract service stalled
                     log(f"{sym} {e}: failed ({err!r}); stopping, {added} contracts added"); return 3
             log(f"{sym}: {len(exps)} expiries, total added so far {added}")
-        queue, seen, late = reread_queue(done_rows, today), 0, 0
-        for n, (sym, e) in enumerate(queue):
-            if seen >= REREAD_CONTRACTS:
+        queue, reads, late, failed = reread_queue(done_rows, today), 0, 0, 0
+        for sym, e in queue:
+            if seen >= REREAD_CONTRACTS or failed == 2:     # one pair that always fails must not hold up the others
                 break
             try:
                 got, new = read(sym, e)
             except Exception as err:
-                log(f"re-read {sym} {e}: failed ({err!r}); the rest waits for the next night"); break
-            seen, late = seen + got, late + new
-        else:
-            n = len(queue)
+                log(f"re-read {sym} {e}: failed ({err!r})"); failed += 1; continue
+            reads, seen, late = reads + 1, seen + got, late + new
         if queue:
-            log(f"re-read {n} of {len(queue)} near expiries, {seen} contracts, {late} new")
+            log(f"re-read {reads} of {len(queue)} near expiries, {late} new; {seen} contracts read tonight")
         added += late
     ib.disconnect()
     log(f"all names done, {added} contracts added")
