@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { defaults, passAll, passTheme, UNTHEMED } from '../screener/filters';
-import { filingLine, firstFocal, fullThemeIds, graphIn, headOf, metaOf, partKey, rowsOf, screenFor, unnamedNote, type VcData } from './data';
+import { filingLine, firstFocal, fullThemeIds, graphIn, headOf, metaOf, partKey, pickerList, rowOf, rowsOf, screenFor, syncText, unnamedNote, type VcData } from './data';
 
 const data: VcData = {
   as_of: '2026-12-09',
@@ -35,6 +35,27 @@ describe('Value Chain data', () => {
     expect(firstFocal(data, rows)).toBe('AMZN');
     expect(firstFocal({ ...data, default_focal: null }, rows)).toBe('AMZN');
     expect(firstFocal(data, rows.slice(1))).toBe('NVDA');
+  });
+
+  it('lists the names of the picker with the open one first, and says why an exact ticker is not among them (#2677, SH16)', () => {
+    const rows = rowsOf({ ...data, companies: [...data.companies, { ticker: 'CLMT', name: 'CALUMET', index_set: 0, theme_ids: [] }, { ticker: 'BRK-B', name: 'BERKSHIRE', index_set: 0, theme_ids: [] }] });
+    const spine = [{ ticker: 'LMT', name: 'LOCKHEED' }, { ticker: 'BRK.B', name: 'BERKSHIRE' }];
+    const list = (typed: string, visible = rows) => pickerList(visible, rows, spine, typed, 'NVDA');
+    expect(list('').suggestions.map((s) => s.id)).toEqual(['NVDA', 'AMZN', 'CLMT', 'BRK-B']);
+    expect(list('LMT')).toEqual({
+      suggestions: [{ id: 'LMT', label: 'LMT', detail: 'LOCKHEED · not on this board' }, { id: 'CLMT', label: 'CLMT', detail: 'CALUMET' }],
+      foot: [],
+    });
+    expect(list('clmt', rows.slice(0, 2))).toEqual({ suggestions: [{ id: 'CLMT', label: 'CLMT', detail: 'CALUMET · hidden by your filters' }], foot: [] });
+    expect(list('calu', rows.slice(0, 2))).toEqual({ suggestions: [], foot: ['No matches', '1 more match but are hidden by your filters'] });
+    expect(list('zzz')).toEqual({ suggestions: [], foot: ['No matches — try fewer letters'] });
+    expect(rowOf(rows, 'brk.b')?.ticker).toBe('BRK-B');
+  });
+
+  it('writes the sync day as v1 does, and says when there was none (VC1)', () => {
+    expect([syncText('2026-12-09T03:22:13'), syncText('2026-12-09'), syncText(null), syncText('soon')]).toEqual([
+      'Wednesday, December 09, 2026', 'Wednesday, December 09, 2026', 'no sync yet', 'soon',
+    ]);
   });
 
   it('writes v1 focal line and the unnamed-customers note', () => {

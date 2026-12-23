@@ -8,7 +8,7 @@
  * and the run's help sentences come from the part `vc-head` (#2094, plan `2026-12-13_0950_claude-b_vc-head-part-plan.md`
  * v2); without it (not built yet, or any failure) the screen draws none of them and keeps its fixed help.
  */
-import { V2_BOARDS, openBoard } from '../components/boards';
+import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -25,22 +25,26 @@ import {
   Tile,
 } from '../components';
 import { SuggestBox } from '../components/suggest';
-import { matchTickers, pickerFoot } from '../components/tickers';
+import { useTickerNames } from '../components/tickers';
 import { FilterEditor } from '../screener/editors';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
 import { useBoardFilters } from '../screener/filterState';
 import { runRefresh } from '../screener/refresh';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
-import { filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData, type VcHead } from './data';
 import {
-  evidencePage,
+  filingLine, firstFocal, graphIn, headOf, metaOf, partKey, pickerList, rowOf, rowsOf, syncText, unnamedNote,
+  type Graph, type VcData, type VcHead,
+} from './data';
+import {
+  EVIDENCE_PAGE,
   chartOf,
   dualRole,
   fundText,
   fundTitle,
   hasShare,
   missingReason,
+  moreText,
   rankLinks,
   sentence,
   shareText,
@@ -80,8 +84,8 @@ type Envelope = { run_id: string; data_asof: string | null; data: VcData };
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 type GraphState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; graph: Graph };
 
-/** v1's combobox lists this many names. */
-const PICKS = 100;
+/** The door's answer before the job's first run: v1's empty board, not a failure. */
+const NO_DATA = 'HTTP 404';
 /** Width the evidence panel needs beside the graph, and the gap between the two (plan G2). */
 const EVIDENCE_MIN = 360;
 const PANEL_GAP = 16;
@@ -101,7 +105,8 @@ function mark(name: string) {
 }
 
 export default function ValueChainScreen() {
-  const nowMs = useMemo(() => Date.now(), []);
+  const address = useSearch();
+  const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [head, setHead] = useState<VcHead | null>(null);
@@ -109,6 +114,10 @@ export default function ValueChainScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const [focal, setFocal] = useState<string | null>(null);
+  // A company asked for by a pick or a saved view, until the rows answer; `away` is one the board could not open.
+  const [asked, setAsked] = useState<string | null>(null);
+  const [away, setAway] = useState<string | null>(null);
+  const [names, askNames] = useTickerNames();
   const [pickText, setPickText] = useState('');
   const [graphs, setGraphs] = useState<Record<string, GraphState>>({});
   const parts = useRef(new Map<string, Promise<unknown>>());
@@ -149,8 +158,11 @@ export default function ValueChainScreen() {
       const q = typeof s.query === 'string' ? s.query : '';
       change({ ...filtersFrom(s.filters), q }, true);
       setQuery(q);
-      if (typeof s.focal === 'string') setFocal(s.focal.toUpperCase());
-      else if (state === null) setFocal(null);
+      if (typeof s.focal === 'string') setAsked(s.focal);
+      else if (state === null) {
+        setFocal(null);
+        setAway(null);
+      }
       // shortcut: a view that also moves the focal company opens its evidence list short, because the focal change
       // resets "show all" after this; carry it through that effect if avo wants the long list kept.
       setAllEvidence(s.allEvidence === true);
@@ -172,7 +184,7 @@ export default function ValueChainScreen() {
       .then((env: Envelope) => {
         if (live) setLoaded({ status: 'ready', env });
       })
-      .catch((e: unknown) => live && setLoaded({ status: 'down', detail: String(e) }));
+      .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
     // Beside the envelope, not after it: the head has its own part (#2094). Any failure means no head.
     fetch(new URL(`/api/v1/boards/${BOARD}/part/vc-head`, window.location.href).href)
       .then((r) => (r.ok ? r.json() : null))
@@ -212,6 +224,8 @@ export default function ValueChainScreen() {
   }, [editing, rows, filters, meta, now]);
   const byTicker = useMemo(() => new Map(rows.map((r) => [r.ticker, r.company])), [rows]);
 
+  const focalText = focal !== null && byTicker.has(focal) ? `${focal} — ${byTicker.get(focal)?.name || focal}` : '';
+
   // v1 `rebuildOptions`: a focal company filtered out gives way to the first visible one.
   useEffect(() => {
     if (data === null) return;
@@ -220,14 +234,23 @@ export default function ValueChainScreen() {
     setFocal(next);
   }, [data, visible, focal]);
 
+  // A name that is not here is said, and the open company stays (#2627).
+  useEffect(() => {
+    if (data === null || asked === null) return;
+    const row = rowOf(visible, asked);
+    if (row !== undefined) setFocal(row.ticker);
+    if (row === undefined || row.ticker === focal) setPickText(focalText);
+    setAway(row === undefined ? asked.trim().toUpperCase() : null);
+    setAsked(null);
+  }, [data, visible, asked, focal, focalText]);
+
   useEffect(() => {
     if (focal === null) return;
-    const c = byTicker.get(focal);
-    setPickText(c ? `${focal} — ${c.name || focal}` : '');
+    setPickText(focalText);
     setSelectedLink(null);
     setNodeInfo(null);
     setAllEvidence(false);
-  }, [focal, byTicker]);
+  }, [focal, focalText]);
 
   const loadGraph = useCallback(
     (ticker: string) => {
@@ -282,7 +305,7 @@ export default function ValueChainScreen() {
 
   const at = selectedLink === null ? -1 : ranked.indexOf(selectedLink);
   const selected = at < 0 ? null : at;
-  const firstPage = useMemo(() => evidencePage(ranked), [ranked]);
+  const firstPage = useMemo(() => ranked.slice(0, EVIDENCE_PAGE), [ranked]);
   const shownEvidence = allEvidence ? ranked : firstPage;
   const evidenceRefs = useRef(new Map<number, HTMLElement>());
   const onEdge = useCallback(
@@ -301,13 +324,9 @@ export default function ValueChainScreen() {
     },
     [chart, firstPage, ranked, selectedLink],
   );
-  const onNode = useCallback(
-    (id: string) => {
-      const marks = ranked.filter((l) => l.dst === id && l.private_mark).map((l) => fundText(l.private_mark as NonNullable<Link['private_mark']>));
-      setNodeInfo([id, ...marks.slice(0, 1)].join(' · '));
-    },
-    [ranked],
-  );
+  // v1's hover on a private company: the funds' own mark, under its name.
+  const marks = useMemo(() => new Map(ranked.flatMap((l) => (l.private_mark ? [[l.dst, fundText(l.private_mark)] as const] : []))), [ranked]);
+  const onNode = useCallback((id: string) => setNodeInfo([id, marks.get(id)].filter(Boolean).join(' · ')), [marks]);
   const selectedEdge = selected === null ? null : (() => {
     const i = chart.links.indexOf(ranked[selected]);
     return i < 0 ? null : `e${i}`;
@@ -322,21 +341,15 @@ export default function ValueChainScreen() {
   };
   const focalCompany = focal ? byTicker.get(focal) : undefined;
   const filing = filingLine(focalCompany);
-  // v1's picker: the ranked names among the filtered ones, 100 at most, and in words what the list leaves out.
-  const { suggestions, foot } = useMemo(() => {
-    const typed = pickText.includes(' — ') ? '' : pickText.trim();
-    const found = typed === '' ? visible : matchTickers(visible, typed, Infinity);
-    const every = typed === '' ? 0 : matchTickers(rows, typed, Infinity).length;
-    return {
-      suggestions: found.slice(0, PICKS).map((r) => ({ id: r.ticker, label: r.ticker, detail: r.name })),
-      foot: pickerFoot(found.length, Math.max(0, every - found.length), PICKS),
-    };
-  }, [pickText, visible, rows]);
+  const typed = pickText === focalText ? '' : pickText.trim();
+  const { suggestions, foot } = useMemo(() => pickerList(visible, rows, names, typed, focal), [visible, rows, names, typed, focal]);
+  const awayRow = away === null ? undefined : rowOf(rows, away);
   const missing = selected === null ? null : missingReason(ranked[selected], ranked, drawn);
 
   const graphBody = (() => {
-    if (loaded.status === 'down') return <Notice tone="neg">Could not load the Value Chain board. Reload the page to try again.</Notice>;
-    if (data === null) return <SkeletonRows widths={['30%', '40%', '30%']} rows={8} running="Loading the Value Chain board…" />;
+    if (loaded.status === 'down' && loaded.detail !== NO_DATA)
+      return <Notice tone="neg" detail={`${loaded.detail}. Reload the page to try again; the stored links are kept.`}>Could not load the Value Chain board.</Notice>;
+    if (loaded.status === 'loading') return <SkeletonRows widths={['30%', '40%', '30%']} rows={8} running="Loading the Value Chain board…" />;
     if (focal === null)
       return (
         <Notice>
@@ -366,7 +379,7 @@ export default function ValueChainScreen() {
       onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={(t) => setFocal(t.toUpperCase())} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={setAsked} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"
@@ -400,6 +413,10 @@ export default function ValueChainScreen() {
       }
     >
       <div className="rc-vc" data-rc="valuechain" ref={area}>
+        <p className="rc-vc-sub" data-rc="vc-sub">
+          <span>Supplier / customer edges stated in the latest 10-K / 20-F</span>
+          {(data !== null || (loaded.status === 'down' && loaded.detail === NO_DATA)) && <span>{`Last sync: ${syncText(data?.as_of ?? null)}`}</span>}
+        </p>
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {head !== null && (
@@ -463,7 +480,9 @@ export default function ValueChainScreen() {
             value={pickText}
             onChange={setPickText}
             suggestions={suggestions}
-            onPick={(s) => setFocal(s.id)}
+            onPick={(s) => setAsked(s.id)}
+            onEnterFree={setAsked}
+            onFirstUse={askNames}
             foot={foot}
             label="Focal company: ticker or name"
             placeholder="Search ticker or name"
@@ -479,6 +498,13 @@ export default function ValueChainScreen() {
             <WatchSheet key={focal} ticker={focal} watch={watch} onClose={() => setWatchOpen(false)} />
           )}
         </div>
+        {away !== null && (awayRow === undefined || !visible.includes(awayRow)) && (
+          <Notice tone="amber" detail={focal === null ? undefined : `${focal} stays open.`}>
+            {awayRow === undefined
+              ? `${away} is not on this board: it has no supplier or customer link.`
+              : `${away} is hidden by your filters.`}
+          </Notice>
+        )}
         <div className="rc-vc-panels" data-side={side ? 'true' : 'false'} data-rc="vc-panels">
           <Panel
             title="Supply chain"
@@ -492,7 +518,7 @@ export default function ValueChainScreen() {
             {graphBody === null && packed !== null && (
               <Suspense fallback={<SkeletonRows widths={['30%', '40%', '30%']} rows={6} running={`Drawing ${focal}…`} />}>
                 <div className="rc-vc-graph-scroll">
-                  <NetworkGraph packed={packed} dual={dual} selectedEdge={selectedEdge} onEdge={onEdge} onNode={onNode} onDrawn={onDrawn} />
+                  <NetworkGraph packed={packed} dual={dual} marks={marks} selectedEdge={selectedEdge} onEdge={onEdge} onNode={onNode} onDrawn={onDrawn} />
                 </div>
               </Suspense>
             )}
@@ -552,7 +578,7 @@ export default function ValueChainScreen() {
             )}
             {graphBody === null && !allEvidence && ranked.length > firstPage.length && (
               <button type="button" className="rc-button" data-rc="vc-more" onClick={() => setAllEvidence(true)}>
-                {`Show the other ${ranked.length - firstPage.length} links`}
+                {moreText(firstPage, ranked)}
               </button>
             )}
             {graphBody === null && unnamedNote(focalCompany) && <p className="rc-vc-note">{unnamedNote(focalCompany)}</p>}
