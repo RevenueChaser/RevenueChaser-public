@@ -134,7 +134,7 @@ interest published before it and that session's IBKR borrow fee, rebate and shar
 
 **When it derives.** A run of any ownership dataset builds the whole kind. The 13F tables are derived on a run of
 ``sec/13f`` or of this dataset (a spine change reaches them through this dataset's own daily run), or on any run
-whose pass brought a ``sec/13f`` file (#1573: the pass is led by its first request), or on any run after this
+whose pass brought a ``sec/13f`` or ``sec/13f_list`` file (#1573: the pass is led by its first request), or on any run after this
 dataset's own build code changed since the live file was built (``_recoded``: a deploy of this file reaches the
 store on the next pass, whoever leads it), and carried over from the live file otherwise, so a FINRA or IBKR run
 does not read millions of holdings again.
@@ -144,13 +144,15 @@ live copy derives again only the quarters its changed filing days reach (``_quar
 quarter's rows as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are
 checked against Q's, ``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on
 the SEC's data set flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is
-touched or it moved. What those quarters read goes two quarters further back and one further on. Measured on the
+touched or it moved. A new 13(f) list (``sec/13f_list``) changes its own quarter, once filings for it are held: until
+then a share that became reportable reads as a buy (#2664). What those quarters read goes two quarters further back and one further on. Measured on the
 live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a
 usual day derives 9 of 54 quarters and reads 11. It derives everything instead when the live file has no 13F
 tables of this shape or no family map, the spine Parquet it reads changed, this dataset's build code changed, UW
 has a new snapshot, no SEC data-set listing is read yet, the first served quarter moved, or a filer family changed
 in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole derive only. shortcut: a kept quarter keeps
-the spine's names, the prices store's split factors and the 13(f) list of its last derive until this dataset's own
+the spine's names, the prices store's split factors and, but for the newest list's quarter, the 13(f) list of its last
+derive until this dataset's own
 run derives everything; upgrade when a spine change must reach the 13F board within the hour.
 
 **Build issues** (``ISSUE_KINDS``), written once the file is live: ``spine_missing``, ``cusip_owner_differs``,
@@ -300,6 +302,8 @@ REPORTABLE_BUY = 0.4
 # real (SEAT 2025 Q4: 69 to 78). Measured on the live file, 23 Dec 2026: four such names at 1.05-1.5, the other 58 at 3.7
 # or more.
 REPORTABLE_GROWTH = 3
+# The quarter end of a ``sec/13f_list`` row's ``quarter`` (``2026q1``).
+LIST_QE = "last_day(make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER), 1))"
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
@@ -629,8 +633,7 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     before = "CAST(date_trunc('quarter', {}) - INTERVAL 1 DAY AS DATE)"
     con.execute(f"""INSERT INTO _reportable
         WITH l AS MATERIALIZED (
-                 SELECT DISTINCT cusip, last_day(make_date(CAST(left(quarter, 4) AS INTEGER),
-                                                           3 * CAST(right(quarter, 1) AS INTEGER), 1)) AS period
+                 SELECT DISTINCT cusip, {LIST_QE} AS period
                  FROM read_parquet({base.sql_path(sec13f_list.parquet_path())})),
              f AS (SELECT cusip, min(period) AS period FROM l GROUP BY cusip),
              n AS (SELECT cusip, period, {before.format('period')} AS prev FROM f
@@ -923,10 +926,10 @@ class OwnershipServe:
 
     @staticmethod
     def _filed(ctx: base.RunContext) -> bool:
-        """A ``sec/13f`` Parquet file changed since the live file was built. shortcut: an unknown change set reads as
+        """A ``sec/13f`` or ``sec/13f_list`` Parquet file changed since the live file was built. shortcut: an unknown change set reads as
         none, as before; that build is whole and led by hand, upgrade if a scheduled one ever is."""
-        root, own = base.parquet_root(), tuple(sec13f.NAME.split("/"))
-        return any(p.relative_to(root).parts[:2] == own for p in (getattr(ctx, "changed", None) or ()))
+        root, own = base.parquet_root(), (sec13f.NAME, sec13f_list.NAME)
+        return any("/".join(p.relative_to(root).parts[:2]) in own for p in (getattr(ctx, "changed", None) or ()))
 
     @staticmethod
     def _kept(con: duckdb.DuckDBPyConnection) -> dict[str, int] | None:
@@ -971,11 +974,12 @@ class OwnershipServe:
         if self._kept(con) is None or not common.has_table(con, FAMILY_TABLE):
             return None, "the live file holds no 13F tables of this shape, or no family map"
         root, own = base.parquet_root(), tuple(sec13f.NAME.split("/"))
-        days = set()
+        days, listed = set(), False
         for p in plan.changed:
             parts = p.relative_to(root).parts
             if "/".join(parts[:2]) in self.parquet_reads:
                 return None, f"{'/'.join(parts[:2])} changed"
+            listed |= "/".join(parts[:2]) == sec13f_list.NAME
             if parts[:2] == own and len(parts) > 3 and parts[3].startswith("day="):
                 days.add(date.fromisoformat(parts[3][4:]))
         con.execute(f"ATTACH {base.sql_path(serving.live_path(KIND))} AS own_live (READ_ONLY)")
@@ -1006,6 +1010,10 @@ class OwnershipServe:
                 SELECT c.period FROM _closed c JOIN own_live.sec13f_periods p USING (period)
                 WHERE c.closed IS DISTINCT FROM p.closed OR c.data_set IS DISTINCT FROM p.data_set
                    OR c.data_set_seen IS DISTINCT FROM p.data_set_seen""").fetchall()}
+            if listed and sec13f_list.parquet_path().exists():
+                newest = con.execute(f"SELECT max({LIST_QE}) FROM "
+                                     f"read_parquet({base.sql_path(sec13f_list.parquet_path())})").fetchone()[0]
+                changed |= {newest} & set(periods)
             keep = {shift(q, n) for q in changed if q >= start for n in (-1, 0, 1, 2)}
             as_of = ctx.as_of or self.default_as_of()
             window = [r[0] for r in con.execute("""

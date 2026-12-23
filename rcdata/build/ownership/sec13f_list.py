@@ -7,7 +7,8 @@ a stale CUSIP or a security that does not belong in a 13F. Nothing is dropped fo
 
 The page (``PAGE_PATH``) links a PDF for every quarter since 1996 and a text file since 2020q1 (some named
 ``-txt.txt``); only the text files are read. Each held quarter is not asked again, so a run after the first asks
-the page and the new quarter only. Fixed width: the CUSIP in columns 1-9, ``*`` in column 10 when options on it are
+the page and the new quarter only. It asks weekly: ``serve`` needs a quarter's list to tell a share that became
+reportable from a buy (#2664), and the SEC has no fixed day for it. Fixed width: the CUSIP in columns 1-9, ``*`` in column 10 when options on it are
 listed too, the issuer in 11-40, the class in 41-60; a row marked ``*D*`` was deleted from the list and is not on it.
 
 Raw: ``raw/sec/13f_list/<yyyy>q<n>.txt``. Parquet: ``parquet/sec/13f_list/part-0.parquet`` (``quarter``, ``cusip``,
@@ -74,9 +75,9 @@ class Sec13fList:
     kind = KIND
     providers = (sec.PROVIDER,)
     tables: tuple[str, ...] = ()
-    # The official 13(f) list is read for the ``cusip_not_listed`` build issue only, never for a served row.
+    # ``ownership/serve`` reads the Parquet itself (the ``cusip_not_listed`` issue and ``_reportable``, #2664).
     feeds: tuple[str, ...] = ()
-    cadence = "quarterly"
+    cadence = "weekly"            # a late list leaves false buys on screen (#2664)
     backfill_needs_from = False
     starts_by_hand = True             # the first run asks 27 files: the server thread's, after a backup
 
@@ -110,9 +111,12 @@ class Sec13fList:
         return self.to_parquet_all(ctx, [raw])
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
-        """One file of every held quarter, written again whole (some 25,000 rows a quarter)."""
+        """One file of every held quarter, written again whole (some 25,000 rows a quarter); left alone when no quarter
+        is newer than it, because a rewritten file makes ``serve`` derive the newest quarter again."""
         held = sorted(raw_dir().glob("*.txt")) if raw_dir().exists() else []
         if not held:
+            return []
+        if parquet_path().exists() and max(p.stat().st_mtime_ns for p in held) < parquet_path().stat().st_mtime_ns:
             return []
         rows = [r for path in held for r in parse(path.stem, base.read_raw(path))]
         con = base.scratch_con()

@@ -17,7 +17,7 @@ import pytest
 from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base, dirty
 from revenuechaser.rcdata.build.ownership import (
-    KIND, common, finra, form4, ftd, ibkr, regsho, sched13dg, sec13f, sec13f_listing, serve
+    KIND, common, finra, form4, ftd, ibkr, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing, serve
 )
 
 from . import ownership_fixture as ox
@@ -375,6 +375,25 @@ def test_a_13f_file_in_a_pass_another_source_leads_derives_its_quarters(history,
     assert "13F derived for 9 quarter(s) (2024-09-30..2026-09-30)" in _note(rows[0]), _note(rows[0])
     _same_as_whole(monkeypatch, rows[0])
     assert _rows("SELECT count(*) FROM sec13f_filer_period WHERE cik = '1000004'") == [(1,)]
+
+
+def test_a_new_13f_list_derives_its_own_quarter_whoever_leads(history, monkeypatch):
+    """#2664: until the quarter's list is held a share that became reportable reads as a buy, so a list that comes after
+    the filings derives the quarter again; one for a quarter with no filing yet derives nothing."""
+    monkeypatch.setattr(sec13f_list.Sec13fList, "fetch", lambda self, ctx, as_of: [])
+    req = {"dataset": sec13f_list.NAME, "params": {"as_of": "2026-10-28"}}
+
+    def listed(quarter: str) -> None:
+        rows = [{"quarter": quarter, "cusip": MSFT, "has_options": False, "issuer": "MSFT", "description": "COM"}]
+        _part(sec13f_list.parquet_path(), sec13f_list.SCHEMA, rows)
+
+    listed("2026q3")
+    row = base.run_request(req)
+    assert "13F derived for 9 quarter(s) (2024-09-30..2026-09-30)" in _note(row), _note(row)
+    _same_as_whole(monkeypatch, row)
+    listed("2026q4")
+    row = base.run_request(req)
+    assert "13F: no quarter changed" in _note(row), _note(row)
 
 
 def _as_built_by_old_serve_code() -> int:

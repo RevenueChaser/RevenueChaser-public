@@ -45,8 +45,9 @@ def test_each_quarters_text_list_is_fetched_once_and_typed(sets):
     apple = [("037833100", True, "APPLE INC", "COM"), ("037833900", False, "APPLE INC", "CALL")]
     assert rows == [(q, *r) for q in ("2026q2", "2026q3") for r in apple]           # the *D* row is not on it
     sets.requests.clear()
-    _run()
+    ctx, again = _run()
     assert not sets.calls("/files/investment/") and len(sets.calls(PAGE)) == 1     # held: the page only
+    assert again == []                       # and the file is left alone: a rewrite derives a quarter again (#2664)
 
 
 def test_an_answer_that_is_not_the_list_is_not_kept(sets):
