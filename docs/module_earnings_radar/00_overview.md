@@ -27,9 +27,9 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 | Rule | Weight | Role | Status |
 |------|:------:|------|--------|
 | R2 EPS surprise history | 0% | EPS surprise history; scored and recorded, no vote until the forward record (#1964) shows an edge (#1980) | Logged |
-| R3 Financial Quality | 0% | Sector-adaptive fundamental quality; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | Logged |
+| R3 Financial Quality | 0% | Sector-adaptive fundamental quality; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | No vote |
 | R5 Positioning | 0% | A tag (flow lean, squeeze fuel), never a direction vote; its read shows in the drawer | Tag |
-| R7 Accounting | 0% | Sloan accruals; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | Logged |
+| R7 Accounting | 0% | Sloan accruals; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | No vote |
 | R8 Sentiment | 10% | Retail call share (momentum; `R8_SIGN` tunable) | ✅ Active |
 
 ## Inactive / Special

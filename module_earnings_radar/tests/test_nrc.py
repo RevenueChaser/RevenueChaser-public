@@ -57,7 +57,7 @@ def test_r7_without_a_vote_does_not_move_nrc(rawstore_tmp_db):
     assert nrc_from_card(TradeCard(ticker="AAA", rule_audit=audit)) == nrc_from_card(TradeCard(ticker="AAA"))
 
 
-def test_nrc_quality_from_r7_while_it_votes(monkeypatch):
+def test_nrc_quality_from_r7(monkeypatch):
     from revenuechaser.core.config import RULE_WEIGHTS
     monkeypatch.setitem(RULE_WEIGHTS, "rule7_accounting", 0.15)
     card = TradeCard(rule_audit={"rule7_accounting": {"available": True, "score": 20}})

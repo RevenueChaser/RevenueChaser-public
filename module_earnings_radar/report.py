@@ -714,7 +714,6 @@ function renderRuleList() {
     var kind = 'tag';
     var score = r.score;
     if (score !== null && score !== undefined) kind = (score > 0 ? 'pos' : (score < 0 ? 'neg' : 'tag'));
-    else if (r.role && r.role.indexOf('direction') === 0) kind = 'tag';
     var why = (r.reasons && r.reasons.length) ? r.reasons[0] : '—';
     var mark = '';
     if (kind === 'pos') mark = '<span class="ok">✓</span> ';
@@ -1218,7 +1217,7 @@ def _bias_cell(bias: str, direction: float) -> str:
         cls, tone = "bd-bear", "bear"
     else:
         cls, tone = "bd-neutral", "neutral"
-    tip = "Direction lean from the R8 vote (R2, R3 and R7 are logged, R5 does not vote)."
+    tip = "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote)."
     return f'<span class="badge {cls} tone-{tone}" title="{tip}">{esc(bias)}</span>'
 
 
@@ -1426,11 +1425,11 @@ _RULE_SHORT = {
 _RULE_ROLE = {
     "rule1_drivers": "logged (0%)",
     "rule2_guidance": "EPS surprise history · logged (0%)",
-    "rule3_financial": "logged (0%)",
+    "rule3_financial": "no vote (0%)",
     "rule4_volatility": "vehicle 0%",
     "rule5_positioning": "tag (no vote)",
     "rule6_macro": "veto 0%",
-    "rule7_accounting": "logged (0%)",
+    "rule7_accounting": "no vote (0%)",
     "rule8_sentiment": "momentum 10%",
 }
 
@@ -1742,17 +1741,17 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
-        ("R3 · Financials", "logged (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
         ("R6 · Macro", "veto 0%", "Badge on extreme 10Y rate beta; NO_TRADE only w/ FOMC/CPI", "FRED DGS10 (stored)"),
-        ("R7 · Accounting", "logged (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
         ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
     h += '</table>'
-    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 are logged (0%), R5 is a tag (never a vote), R4/R6 vehicle/veto. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
+    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4/R6 vehicle/veto. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
 
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">What Is Coverage %?</h3>'
     h += '<div style="font-size:11px;color:#8b949e;line-height:1.6">'
@@ -1761,8 +1760,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
           'and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = '
           f'0.10 / {COVERAGE_WEIGHT_TOTAL:.2f} = {_R8_MAX_COVERAGE:.1f}%, never 100%, and one rule alone calls no trade.<br><br>')
     h += 'This is <b>not a hit rate</b>. A 22 does not mean “right 22% of the time.” It means R8 returned data.<br>'
-    h += '· <span style="color:#3fb950">≥50%</span> — enough rules fired to act on coverage grounds.<br>'
-    h += '· <span style="color:#d2991d">25–49%</span> — thin coverage → WATCH_LOW_COVERAGE.<br>'
+    h += 'A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE.<br>'
     h += '</div>'
 
     # Rotation: the rule as built (plan v5 7e). The typed cluster-to-ETF table that stood here named pairs nothing reads.

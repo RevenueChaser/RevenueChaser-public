@@ -190,10 +190,17 @@ class TestComputeCompositeScores:
         assert (alone["direction_score"], alone["confidence_score"]) == (20.0, 22.2)
         assert out["rule_results"]["rule3_financial"].score == -30.0
         assert out["rule_results"]["rule7_accounting"].score == 20.0
-        assert classify_conviction(20.0, 22.2, out["rule_results"]) == "LOW"
+
+    def test_r3_and_r7_do_not_count_as_aligned_votes(self):
+        """Coverage passed as 70, so that only the count of aligned votes can hold conviction down."""
+        rr = {"rule3_financial": _rr(30), "rule7_accounting": _rr(30), "rule8_sentiment": _rr(30)}
+        assert classify_conviction(30, 70, rr) == "LOW"
 
     def test_r8_alone_calls_no_trade(self):
         """Coverage divides by the fixed 0.45: over the live weights R8 alone would read 100 % and call SHARES_BULL."""
+        from revenuechaser.core.config import RULE_WEIGHTS
+
+        assert [name for name, w in RULE_WEIGHTS.items() if w > 0] == ["rule8_sentiment"]
         out = compute_composite_scores(r8=_rr(20.0, coverage=1.0))
         assert select_action(out["direction_score"], out["volatility_edge_score"], False,
                              out["confidence_score"]) == "WATCH_LOW_COVERAGE"

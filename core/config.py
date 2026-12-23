@@ -115,7 +115,7 @@ RULE_WEIGHTS = {
     # R2 is scored and recorded but does not vote until the forward record (#1964) shows a bull - bear reaction gap
     # at t >= 2 (avo, 8 Dec 2026, #1980): measured on 2024-2025 it was -2 bp, 95 % interval about -65 .. +61 bp.
     "rule2_guidance": 0.0,
-    # R3 and R7 are scored, shown and recorded but do not vote (avo, 23 Dec 2026, #2350, #1250; they were 0.20 and
+    # R3 and R7 are scored and shown but do not vote (avo, 23 Dec 2026, #2350, #1250; they were 0.20 and
     # 0.15). R3's one test came out against its claim on a flawed comparison group; R7 answers +20 for about 94 % of
     # quarters, so its vote was a constant push up. A vote returns only after a forward test.
     "rule3_financial": 0.0,
