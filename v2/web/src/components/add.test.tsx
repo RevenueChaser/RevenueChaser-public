@@ -38,13 +38,19 @@ describe('the ADD menu', () => {
     expect(again.getByRole('menuitemcheckbox', { name: 'Alpha', hidden: true }).getAttribute('aria-checked')).toBe('false');
   });
 
-  it('closes on Escape and when the focus leaves it, not while it moves inside', () => {
+  it('closes on Escape, on a press outside and when the focus moves elsewhere, not on its own padding', () => {
     const { container, getByText } = render(<Harness />);
     const menu = container.querySelector<HTMLDetailsElement>('[data-rc="add-menu"]')!;
     act(() => void (menu.open = true));
     const [one, two] = container.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]');
     fireEvent.blur(one, { relatedTarget: two });
     expect(menu.open).toBe(true);
+    fireEvent.mouseDown(menu.querySelector('ul')!);
+    fireEvent.blur(two, { relatedTarget: null });
+    expect(menu.open).toBe(true);
+    fireEvent.mouseDown(document.body);
+    expect(menu.open).toBe(false);
+    act(() => void (menu.open = true));
     fireEvent.blur(two, { relatedTarget: getByText('SAVE') });
     expect(menu.open).toBe(false);
     act(() => void (menu.open = true));

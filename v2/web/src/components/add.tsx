@@ -2,7 +2,7 @@
  * ticked while it is on. A tick adds, an untick takes away; the order never changes. What is off is kept in this
  * browser, as the Dashboard's grid is, and SAVE carries it in the view as `hidden`.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type AddItem = { id: string; label: string };
 
@@ -43,15 +43,27 @@ export type AddMenuProps = {
   onToggle: (id: string, show: boolean) => void;
 };
 
-/** `add-menu`: LAYOUTS' menu shape; it stays open while items are ticked and closes on Escape or when the focus leaves it. */
+/** `add-menu`: LAYOUTS' menu shape; it stays open while items are ticked and closes on Escape, on a press
+ * outside it or when the focus moves elsewhere. */
 export function AddMenu({ label, items, hidden, onToggle }: AddMenuProps) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  // Safari gives a pressed button no focus, so the focus alone does not tell a press outside.
+  useEffect(() => {
+    const outside = (event: MouseEvent) => {
+      if (menu.current !== null && !menu.current.contains(event.target as Node)) menu.current.open = false;
+    };
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
+  }, []);
   return (
     <details
+      ref={menu}
       className="rc-views"
       name="rc-toolbar-menu"
       data-rc="add-menu"
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+        // No related target: the press was on the menu's own padding, or the window lost the focus.
+        if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !event.currentTarget.open) return;
