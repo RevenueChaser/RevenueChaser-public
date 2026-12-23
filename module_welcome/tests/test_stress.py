@@ -47,9 +47,11 @@ def test_the_wider_rules_score_every_named_contract_and_v1_keeps_its_four():
     """Positions of 1 Dec 2026, the example avo was shown on 23 Dec 2026: v1 1.66 Extreme, v2 1.26 High."""
     rows = _rows(sample=WIDE)
     new, old = stress.stress_part(rows, WIDE_PUBLISHED), stress.stress_part(rows, WIDE_PUBLISHED, V1)
-    assert (new["rules_version"], new["regime"]) == ("v2", "High") and new["composite"] == pytest.approx(1.257, abs=1e-3)
+    assert (new["rules_version"], new["regime"]) == ("v2", "High")
+    assert new["composite"] == pytest.approx(1.257, abs=1e-3)
     assert [len(leg["contracts"]) for leg in new["legs"]] == [6, 3]
-    assert (old["rules_version"], old["regime"]) == ("v1", "Extreme") and old["composite"] == pytest.approx(1.665, abs=1e-3)
+    assert (old["rules_version"], old["regime"]) == ("v1", "Extreme")
+    assert old["composite"] == pytest.approx(1.665, abs=1e-3)
     assert [len(leg["contracts"]) for leg in old["legs"]] == [3, 1]
 
 
@@ -58,7 +60,8 @@ def test_a_named_contract_with_no_row_degrades_its_leg_instead_of_shrinking_it()
     rates, energy = part["legs"]
     assert part["regime"] == stress.DEGRADED and part["composite"] is None
     assert energy["z"] is None and rates["z"] is not None
-    assert part["degraded_reasons"] == ["Energy: a contract is missing or has fewer than 104 weeks"]
+    assert part["degraded_reasons"] == ["Energy: 023651 missing or with fewer than 104 weeks"]
+    assert [c["z"] is None for c in energy["contracts"]] == [False, True, False]
 
 
 def test_a_stale_leg_is_degraded_with_no_number_and_each_leg_keeps_its_own_date():

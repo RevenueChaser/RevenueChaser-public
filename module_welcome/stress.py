@@ -46,7 +46,7 @@ def rules(version: str = VERSION) -> dict:
 
 def contracts(leg: dict) -> list[str]:
     """The contract codes a leg of the rules is scored over; every one of them is required."""
-    return list(leg.get("contracts") or V1_CONTRACTS[leg["report"]])
+    return list(leg.get("contracts", V1_CONTRACTS[leg["report"]]))
 
 
 def regime(composite: float | None, rule: dict) -> str:
@@ -87,7 +87,9 @@ def _nets(rows: list[dict]):
 
 
 def legs(rows: list[dict], rule: dict) -> list[dict]:
-    """Each leg of the rules: its z, its as-of week and each contract's signed ``level_z`` on that week."""
+    """Each leg of the rules: its z, its as-of week and each contract's signed ``level_z`` on that week (``None`` for
+    a contract that is missing or short)."""
+    import pandas as pd
     window = int(rule["window_weeks"])
     nets = _nets(rows)
     out = []
@@ -110,7 +112,10 @@ def legs(rows: list[dict], rule: dict) -> list[dict]:
                 # no net week at all (one side of every contract stored) leaves as_of None.
                 dated = wide.dropna(how="all")
                 if not dated.empty:
-                    item["as_of"] = dated.index[-1].date().isoformat()
+                    day = dated.index[-1]
+                    item.update(as_of=day.date().isoformat(), contracts=[
+                        {"code": c, "z": None if pd.isna(z.loc[day, c]) else round(float(z.loc[day, c]), 4)}
+                        for c in wide.columns])
         out.append(item)
     return out
 
@@ -138,7 +143,8 @@ def stress_part(rows: list[dict], reference: date, rule: dict | None = None) -> 
             lag = None
         item["stale"] = lag is None or lag > spec.max_lag
         if item["z"] is None:
-            reasons.append(f"{item['label']}: a contract is missing or has fewer than {rule['window_weeks']} weeks")
+            short = ", ".join(c["code"] for c in item["contracts"] if c["z"] is None)
+            reasons.append(f"{item['label']}: {short} missing or with fewer than {rule['window_weeks']} weeks")
         elif item["stale"]:
             reasons.append(f"{item['label']}: positions of {item['as_of']} are older than {spec.max_lag} "
                            f"{spec.max_lag_unit}")
