@@ -545,8 +545,8 @@ def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
     assert _served(flow, "MSFT", Q3) == [(1800.0, 6, 0, 0, 600.0, 0.0, 0.0)]
     assert _served("SELECT bought, sold, filers FROM sec13f_type_flow WHERE tag = 'all' AND period = ?",
                    Q3) == [(240_000.0, 0.0, 6)]
-    assert read.filer_breaks_13f(["AAPL", "MSFT"]) == [
-        {"ticker": "AAPL", "period": Q3, "cik": "", "filer_name": None, "kind": "reportable", "shares": 1020.0}]
+    assert _served("SELECT * FROM sec13f_filer_breaks") == [("AAPL", Q3, "", None, "reportable", 1020.0)]
+    assert [(r["ticker"], r["kind"]) for r in read.filer_breaks_13f(["AAPL", "MSFT"])] == [("AAPL", "reportable")]
 
 
 def test_only_a_share_held_before_its_first_list_became_reportable():
