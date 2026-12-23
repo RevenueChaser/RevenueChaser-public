@@ -145,15 +145,12 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     How it is solved (#2752):
 
     - In the smile's own units: ``k`` over the at-the-money standard deviation, ``w`` over the at-the-money variance.
-      In raw units a one-week variance of 0.0002 sat far below the start values and the solver's tolerances, and clean
-      smiles did not converge.
-    - The guard stands on the whole window the density is drawn on, dense where the smile is narrow. Fitted on +-0.5 or
-      the quotes only, a closer fit bought its last digits with a negative density just outside.
-    - The guard is on from the first step and grows stiffer in three. A smile fitted freely first runs into a shape with
-      arbitrage and does not find its way back.
+      In raw units a one-week variance sat far below the start values and tolerances, and clean smiles did not converge.
+    - The guard stands on the whole window the density is drawn on, from the first step. On the quotes only, or added
+      after a free fit, a closer fit was bought with a negative density just outside and did not find its way back.
     - The solver moves the smile's lowest variance, not ``a``, so the variance cannot turn negative.
-    - A step limit is not a failure: on a few near-perfect quotes many smiles fit alike and the solver keeps creeping
-      between them. The curve it stands on is kept; the board shows its ``rmse`` and flags a negative density.
+    - From two start shapes, the better fit wins: from one, 1 live smile in 30 stopped more than 1 % off its best fit.
+      A curve reached at the step limit counts too: many smiles fit alike there and the solver keeps creeping.
     """
     k = np.asarray(k, dtype=float)
     w = np.asarray(w, dtype=float)
@@ -167,12 +164,11 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     w_atm = float(np.interp(0.0, k[order], w[order]))
     sd = math.sqrt(w_atm)
     x, y = k / sd, w / w_atm
-    # Scaled parameters: (lowest variance, b, rho, m, sigma). ``raw`` turns them into SVI's (a, b, rho, m, sigma).
     unit = np.array([w_atm, sd, 1.0, sd, sd])
     lo = np.array([1e-4 * w_atm, 1e-6, -0.999, k_min - 1.0, 1e-4]) / unit
     hi = np.array([2.0 * float(w.max()), 5.0, 0.999, k_max + 1.0, 2.0]) / unit
 
-    def raw(p):
+    def raw(p):                      # the solver's (lowest variance, b, rho, m, sigma) to SVI's (a, b, rho, m, sigma)
         v_min, b, rho, m, sigma = p
         return np.array([v_min - b * sigma * math.sqrt(1.0 - rho * rho), b, rho, m, sigma])
 
@@ -182,20 +178,23 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     def shortfall(p):
         return np.clip(g_floor - gatheral_g(k_grid, *(raw(p) * unit)), 0.0, None)
 
-    p = np.array([0.5 * float(y.min()), 0.35, -0.3, 0.0, 1.0])
     guard = math.sqrt(penalty_weight)
-    try:
-        for weight in (guard, guard / sd, guard / w_atm):       # the last one is ``penalty_weight`` in raw units
-            res = least_squares(lambda q: np.concatenate([svi_w(x, *raw(q)) - y, weight * shortfall(q)]),
-                                np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=300, method="trf",
-                                x_scale="jac", ftol=1e-6)
-            p = res.x
-            if not shortfall(p).any():
-                break
-    except (ValueError, np.linalg.LinAlgError):
+    fits = []
+    for bend in (1.0, 0.1):                                         # start round, and start with a sharp bend
+        p = np.array([0.5 * float(y.min()), 0.35, -0.3, 0.0, bend])
+        try:
+            for weight in (guard, guard / sd, guard / w_atm):       # the last one is ``penalty_weight`` in raw units
+                p = least_squares(lambda q: np.concatenate([svi_w(x, *raw(q)) - y, weight * shortfall(q)]),
+                                  np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=300, method="trf",
+                                  x_scale="jac", ftol=1e-6).x
+                if not shortfall(p).any():
+                    break
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+        fits.append((float(np.sum((svi_w(x, *raw(p)) - y) ** 2) + np.sum((guard / w_atm * shortfall(p)) ** 2)), p))
+    if not fits:
         return None
-    if not np.all(np.isfinite(p)):
-        return None
+    p = min(fits, key=lambda f: f[0])[1]
 
     a, b, rho, m, sigma = (float(v) for v in raw(p) * unit)
     w_fit = svi_w(k, a, b, rho, m, sigma)
@@ -290,8 +289,7 @@ class ProbCurve:
         # and points wider apart than the smile itself pushed the 5-95 % band outward (#2752).
         k = stretched_grid(-half, half, core_sd * sd, grid_n)
         p = rnd_log_density(k, **self.params)
-        # Honest checks over the density window: the negative mass the clip below throws away, the lowest g, and the
-        # SVI minimum-variance condition.
+        # Honest checks over the density window: the negative mass clipped below, the lowest g, the minimum variance.
         self.clipped_mass = float(_trapz(np.clip(-p, 0.0, None), k))
         self.g_min_window = float(np.min(gatheral_g(k, **self.params)))
         self.min_var = (self.params["a"] + self.params["b"] * self.params["sigma"]

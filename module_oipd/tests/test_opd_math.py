@@ -56,8 +56,7 @@ class TestSviFit:
         assert fit is not None and fit["rmse"] < 5e-4
 
     def test_quotes_rounded_to_the_tick_are_not_thrown_away(self):
-        # 20 strikes close to the forward: every solver step limit was reached although the curve fits to 0.01 %
-        F, T, vol = 6000.0, 90 / 365.0, 0.23
+        F, T, vol = 6000.0, 90 / 365.0, 0.23     # the solver reaches its step limit, the curve fits to 0.01 %
         sd = vol * math.sqrt(T)
         k, w = [], []
         for K in np.unique(np.round(F * np.exp(np.linspace(-0.5, 0.5, 20) * sd) / 5.0) * 5.0):
