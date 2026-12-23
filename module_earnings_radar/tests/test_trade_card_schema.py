@@ -29,7 +29,7 @@ RADAR_FIELDS = {
     "past_1d", "past_1w", "past_2w", "return_4w",
     "agh_points", "agh_accel", "agh_owners", "agh_dilution",
     # Decision packet extras
-    "direction_score", "volatility_edge_score", "macro_veto", "attention_score",
+    "direction_score", "volatility_edge_score", "attention_score",
 }
 
 

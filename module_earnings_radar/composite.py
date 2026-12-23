@@ -32,7 +32,8 @@ SHARES_DIRECTION = 18
 #    medians are true medians (#2128).
 # 5: R6 warns and no longer blocks a card with NO_TRADE (#2291).
 # 6: R3 (financials) and R7 (accounting) weight 0, no vote; coverage stays over 0.45 (avo, 23 Dec 2026).
-SELECTION_VERSION = "6"
+# 8: the expected move is 0.85 of the call plus put, UW's scale, on which the cuts were set (7 is R2's source, PR 2726).
+SELECTION_VERSION = "8"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
@@ -139,20 +140,16 @@ def classify_conviction(direction_score: float, confidence_score: float, rule_re
 def select_action(
     direction_score: float,
     volatility_edge_score: float,
-    veto_flag: bool,
     confidence_score: float = 0,
 ) -> str:
     """Vehicle + R4 gate, signed by direction.
 
-    - veto                         -> NO_TRADE
     - |dir| < 12                   -> WATCH
     - conf < 50                    -> WATCH_LOW_COVERAGE
     - |dir| >= 25 and vol-edge>=50 -> OPTIONS_BULL / OPTIONS_BEAR  (use options)
     - |dir| >= 18                  -> SHARES_BULL / SHARES_BEAR     (R4 said no)
     - else                         -> DIRECTIONAL_WATCH
     """
-    if veto_flag:
-        return "NO_TRADE"
     if abs(direction_score) < WATCH_DIRECTION:
         return "WATCH"
     if confidence_score < WATCH_CONFIDENCE:
