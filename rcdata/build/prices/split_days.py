@@ -41,7 +41,8 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     The record stands when the move into the ex-date, over a gap in the closes too (PMI: none for weeks, then 58x at
     a 1-for-50), is nearer to the ratio than to no move. Else the split traded on the session within ``SLIP_DAYS``
     whose move is nearest to the ratio, off it by under a quarter of its log: a wider match is news (SVRE 2.1x, CHGA
-    1.9x for a recorded 3). Else the closes say "never", but only when the ex-date's move is under a quarter of the
+    1.9x for a recorded 3). That match also wins over a half-way move into the ex-date: a jump of the ratio itself is
+    rarer as news than a 45 % fall. Else the closes say "never", but only when the ex-date's move is under a quarter of the
     way: more can be the split on a bad day. A cash dividend comes off the close before it first (FULC paid 3.61 of
     3.87 on its split day). One move shows one split, the record nearest to it. A unit without a close on both sides
     of the ex-date, or with a gap there and no matching move, stands."""

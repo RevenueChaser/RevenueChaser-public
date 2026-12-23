@@ -61,6 +61,11 @@ def test_a_dividend_or_a_bad_day_does_not_hide_a_split(move, before, after, cash
     assert got == ({} if stands else {0: None})
 
 
+def test_a_jump_of_the_ratio_wins_over_half_a_move_on_the_ex_date():
+    """A recorded 1-for-3: +65 % on its day, x2.5 ten days later. Read as postponed, by choice (``decide``)."""
+    assert _decide([(0, 3.0)], [(-1, 1.0), (0, 1.65), (9, 1.6), (10, 4.0)]) == {0: 10}
+
+
 def test_one_price_move_shows_one_split():
     """GFAI: 1-for-40 on two days, one jump, on the second."""
     assert _decide([(-7, 40.0), (0, 40.0)], [(-8, 0.13), (-7, 0.12), (-1, 0.085), (0, 2.9)]) == {-7: None}
@@ -152,6 +157,49 @@ def test_a_split_that_traded_before_its_record_restates_the_caps_in_between(live
     shares = _q("SELECT shares FROM market_cap_daily WHERE security_id = ? AND session_date = ?", [AAPL, moved])
     assert shares == [{"shares": pytest.approx(15e9 / 30)}]
     _same_as_whole(monkeypatch, row)
+
+
+def test_a_split_first_heard_of_months_later_restates_the_caps_before_its_record(live, monkeypatch):
+    moved, ex, late = date(2026, 12, 28), date(2027, 1, 4), date(2027, 3, 15)
+    _cover()
+    _add_days({date(2026, 12, 23): 203.0, moved: 6090.0, date(2026, 12, 31): 6100.0, ex: 6110.0, late: 6120.0})
+    _clock(late)
+    _serve()
+    _alpaca(_reverse(ex))
+    _add_days({date(2027, 3, 16): 6130.0})
+    _clock(date(2027, 3, 16))
+    row = _serve()
+    assert _splits() == [("rs-1", moved, True)], _note(row)
+    shares = _q("SELECT shares FROM market_cap_daily WHERE security_id = ? AND session_date = ?", [AAPL, moved])
+    assert shares == [{"shares": pytest.approx(15e9 / 30)}]
+    _same_as_whole(monkeypatch, row)
+
+
+def test_the_check_starts_on_a_fixed_day_and_a_held_back_split_stays_held_back(live):
+    before, ex, later = date(2025, 12, 19), date(2026, 10, 28), date(2027, 12, 15)
+    _alpaca(_reverse(before, "rs-0"), _reverse(ex))
+    _add_days({date(2025, 12, 18): 203.0, before: 204.0, ex: 203.0})
+    _clock(ex)
+    row = _serve()
+    assert _splits() == [("rs-0", before, True), ("rs-1", ex, False)], _note(row)
+    _add_days({later: 205.0})
+    _clock(later)                                   # over a year on: a rolling window would have let go of it
+    row = _serve()
+    assert _splits() == [("rs-0", before, True), ("rs-1", ex, False)], _note(row)
+
+
+@pytest.mark.parametrize("last, applied, kind", [
+    (6090.0, True, "split_traded_other_day"),       # traded two days later: named, and left on its recorded day
+    (202.0, False, None),                           # never traded: held back, whatever the source
+])
+def test_another_sources_split_is_named_and_left_or_held_back(live, last, applied, kind):
+    ex, end = date(2026, 10, 28), date(2026, 10, 30)
+    _add_days({ex: 203.0, date(2026, 10, 29): 204.0, end: last}, ajexdi=30.0)
+    _clock(end)
+    row = _serve()
+    assert _q("SELECT applied FROM corporate_action WHERE security_id = ? AND source = ? AND ex_date = ? "
+              "AND action = 'split'", [AAPL, wrds_history.NAME, ex]) == [{"applied": applied}], _note(row)
+    assert ({"kind": "split_traded_other_day", "key": f"{AAPL}:{ex}"} in _open_issues()) == (kind is not None)
 
 
 def test_a_stored_split_outside_the_rebuilt_days_still_claims_its_move(live, monkeypatch):

@@ -312,9 +312,11 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
         WITH old AS (SELECT security_id, ex_date, {s.ACTION_KIND.format(a="c")} AS k, ratio, amount
                      FROM corporate_action c WHERE source = '{s.ALPACA_ACTIONS}' AND ex_date IS NOT NULL),
              new AS (SELECT security_id, ex_date, {alpaca("a")} FROM _act a WHERE ex_date IS NOT NULL)
-        SELECT security_id, min(ex_date) FROM ((SELECT * FROM old EXCEPT SELECT * FROM new)
-                                               UNION ALL (SELECT * FROM new EXCEPT SELECT * FROM old))
+        SELECT security_id, CAST(min(CASE WHEN k = 'split' AND ex_date >= DATE '{split_days.CHECK_FROM}'
+                                          THEN ex_date - INTERVAL {split_days.SLIP_DAYS} DAY ELSE ex_date END) AS DATE)
+        FROM ((SELECT * FROM old EXCEPT SELECT * FROM new) UNION ALL (SELECT * FROM new EXCEPT SELECT * FROM old))
         GROUP BY ALL""").fetchall()
+    # A split may be put up to ``SLIP_DAYS`` before its recorded day, also one first heard of months later (#2648).
     # shortcut: a split the build moved to the session the closes show (``serving._split_days``) differs from Alpaca's
     # recorded day here on every build, so its security is always rebuilt from the earlier of the two; keep the
     # recorded day in a bookkeeping table (as ``IDENTITY_TABLE``) when the step log shows the cost.
@@ -325,14 +327,14 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     if newest is not None:
         add(con.execute(f"""
             SELECT security_id, CAST(min(ex_date) - INTERVAL {slip} DAY AS DATE) FROM (
-                SELECT security_id, ex_date FROM (
+                SELECT security_id, ex_date FROM (                   -- one day's rows together, as ``_split_unit``
                     SELECT security_id, ex_date, source, ratio FROM corporate_action
                     WHERE action IN ('split', 'stock_dividend')
                     UNION ALL
                     SELECT security_id, ex_date, source, {s.ACTION_RATIO.format(a="a")} FROM _act a
                     WHERE {s.ACTION_KIND.format(a="a")} = 'split')
                 WHERE ratio > 0 AND ex_date >= ? AND ex_date > ? - INTERVAL {slip} DAY
-                  AND abs(ln(ratio)) >= ln({split_days.CHECK_RATIO}))
+                GROUP BY ALL HAVING sum(abs(ln(ratio))) >= ln({split_days.CHECK_RATIO}))
             GROUP BY 1""", [split_days.CHECK_FROM, newest]).fetchall())
     # The covers: a changed count restates its security's caps from its as-of. Not ``fetched_at``: a re-read that
     # gives the same count changes no cap (and every company facts re-read stamps a company's whole history anew).
