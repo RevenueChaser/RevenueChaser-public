@@ -1,0 +1,27 @@
+/* The Relatedness board: tokens only, never a hex. */
+
+.rc-rel { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.rc-rel p { margin: 0; }
+.rc-rel-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+
+.rc-rel-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.rc-rel-label { color: var(--muted); font-size: var(--fs-sm); }
+.rc-rel-pick .rc-suggest { flex: 0 1 480px; }
+
+.rc-rel-focal h2 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-md); font-weight: 400; }
+.rc-rel-focal b { color: var(--bright); }
+.rc-rel-focal p { color: var(--muted); font-size: var(--fs-sm); }
+/* A mark is read, not pressed. */
+.rc-rel span.rc-chip { min-height: 0; padding: 0 var(--sp-2); font-size: var(--fs-xs); }
+
+/* The name, and under it what the two share: up to eight tags, on as many lines as they need. */
+/* The width is one every company's list asks for, so the columns stand still; the pane gives what it has. */
+.rc-rel-peer { width: 720px; max-width: 100%; display: flex; flex-direction: column; gap: 2px; white-space: normal; }
+.rc-rel-peer b { color: var(--bright); }
+.rc-rel-tags { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); color: var(--muted); font-size: var(--fs-xs); }
+.rc-rel .rc-tr:not(.rc-tr-head) { border-bottom: 1px solid var(--border); }
+.rc-rel-more { width: 100%; }
+
+.rc-rel-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-rel-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-rel-help p { margin: var(--sp-2) 0; max-width: 100ch; }
