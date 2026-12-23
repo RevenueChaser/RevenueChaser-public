@@ -194,11 +194,15 @@ ROUTES: tuple[Route, ...] = (
         # dashboard routes only re-cluster stored prices; `/run/module_comovement`, which Fetches, is not in this table.
         "/run/module_comovement/refresh",
         "/run/module_comovement/variant/{view}/{benchmark}/{horizon}/{window}",
+        # Relatedness' REFRESH (same plan, step 6): the dashboard route can only queue the store-only run.
+        # `/run/module_relatedness` is the weekly Fetch, which may be paid: Guarded below.
+        "/run/module_relatedness/refresh",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(
         "/api/build/timer",
         "/run/module_value_chain",
+        "/run/module_relatedness",
         "/api/watchlist/{kind}/remove/{ticker}",
     ),
 )

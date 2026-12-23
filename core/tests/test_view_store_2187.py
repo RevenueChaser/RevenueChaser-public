@@ -70,6 +70,16 @@ def test_comovement_keeps_its_four_settings_and_refuses_one_that_is_no_path_segm
     assert set(view_store.views("module_comovement")) == {"a", "b"}
 
 
+def test_relatedness_keeps_its_company_fold_and_sort(backend):
+    view = {"v": 1, "screen": {"focal": "BRK-B", "allPeers": True, "sort": {"key": "d5", "direction": "desc"},
+                               "query": "", "filters": {"index": "all"}}}
+    view_store.save("module_relatedness", "a", view, by="avo")
+    assert view_store.views("module_relatedness") == {"a": view}
+    for bad in ({"focal": "a/b"}, {"allPeers": 1}, {"allEvidence": True}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_relatedness", "b", {"v": 1, "screen": bad}, by="avo")
+
+
 def test_a_view_row_is_invisible_to_every_saved_board(backend):
     before = {b: settings_store.overrides(b) for b in settings_store.SAVEABLE}
     view_store.save(FUND, "a", GOOD_FUND, by="avo")

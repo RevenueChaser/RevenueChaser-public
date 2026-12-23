@@ -119,6 +119,14 @@ def test_value_chain_refresh_is_a_write_while_its_fetch_stays_guarded():
     assert not proxy.decide("POST", "/run/module_value_chain", LOGIN).allowed
 
 
+def test_relatedness_refresh_is_a_write_while_its_weekly_fetch_stays_guarded():
+    d = proxy.decide("POST", "/run/module_relatedness/refresh", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE
+    assert proxy.decide("GET", "/run/module_relatedness/refresh", LOGIN).status == 405
+    assert proxy.classify("/run/module_relatedness").klass is proxy.RouteClass.GUARDED
+    assert proxy.decide("POST", "/run/module_relatedness", LOGIN).status == 403
+
+
 def test_comovement_presses_only_recluster_stored_prices():
     for path in ("/run/module_comovement/refresh", "/run/module_comovement/variant/all/qqq/5/126"):
         d = proxy.decide("POST", path, LOGIN)
@@ -480,7 +488,7 @@ def test_a_write_without_a_login_is_403_and_is_never_forwarded(client):
 
 # The watch-list delete left this list on 13 Dec 2026 (now a Write); the old job-list remove route that stays Guarded
 # is checked by class in test_the_three_presses_avo_reserved_for_himself_are_guarded.
-@pytest.mark.parametrize("path", ["/api/build/timer", "/run/module_value_chain"])
+@pytest.mark.parametrize("path", ["/api/build/timer", "/run/module_value_chain", "/run/module_relatedness"])
 def test_every_guarded_route_is_403_over_http_and_never_forwarded(client, path):
     for call in (client.post, client.get):
         r = call(_url(path), headers={"Tailscale-User-Login": "tester@tailnet.invalid", "X-RC-Panel": "v2"})

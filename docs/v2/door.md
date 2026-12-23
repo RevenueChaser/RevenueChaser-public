@@ -95,6 +95,8 @@ dashboard route that can only submit the model-only re-render; `/run/module_valu
 And the Co-movement board's two presses: `/run/module_comovement/refresh` and
 `/run/module_comovement/variant/{view}/{benchmark}/{horizon}/{window}` (one setting of its controls, written as a part of the
 board). Both only re-cluster stored prices; `/run/module_comovement`, which Fetches, is not in the table (404).
+And the Relatedness board's REFRESH: `/run/module_relatedness/refresh`, a dashboard route that can only queue the
+store-only run; `/run/module_relatedness`, the weekly Fetch that may be paid, stays Guarded.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
@@ -118,10 +120,10 @@ forward a depth the table never read.
 
 Class **Guarded**, avo's own presses:
 
-`/api/build/timer` · `/run/module_value_chain` · `/api/watchlist/{kind}/remove/{ticker}`
+`/api/build/timer` · `/run/module_value_chain` · `/run/module_relatedness` · `/api/watchlist/{kind}/remove/{ticker}`
 
-The builder timer, the Value Chain sync and the old job-list remove route need avo's typed words, and the run plan says a
-thread never makes them on its own. They are **in** the table rather than left out of it on purpose: a route that
+The builder timer, the Value Chain sync, the weekly Relatedness Fetch and the old job-list remove route need avo's typed
+words, and the run plan says a thread never makes them on its own. They are **in** the table rather than left out of it on purpose: a route that
 is merely absent is a `404` today and one table edit away from being open, while a route classified Guarded has to
 be reclassified by hand.
 
