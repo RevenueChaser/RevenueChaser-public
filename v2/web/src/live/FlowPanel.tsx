@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Banner, Notice, Panel, SkeletonRows } from '../components';
 import { age, num, stamp } from '../format/format';
-import { expiries, fiveLabel, gaps, isOld, join, lastFive, startFlow, strikes, wholeDay, type Cell, type Flow, type Joined } from './flow';
+import { expiries, fiveLabel, gaps, isOld, lastFive, startFlow, strikes, take, wholeDay, type Cell, type Stored } from './flow';
 import type { Feed } from './quotes';
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
@@ -19,14 +19,14 @@ function FlowCell({ side, cell }: { side: 'l' | 'c' | 'r'; cell: Cell }) {
 }
 
 /** Keyed by its ticker, like the chart above it, so one name's figures never stand under another's title. */
-export function FlowPanel({ sym, feed, reached, hidden, nowMs }: { sym: string; feed: Feed; reached: boolean; hidden: boolean; nowMs: number }) {
-  const [stored, setStored] = useState<{ flow: Flow; joined: Joined } | null>(null);
+export function FlowPanel({ sym, feed, reached, paused, nowMs }: { sym: string; feed: Feed; reached: boolean; paused: boolean; nowMs: number }) {
+  const [stored, setStored] = useState<Stored | null>(null);
   const flow = stored === null ? null : stored.flow;
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => {
-    if (hidden) return undefined;
-    return startFlow(sym, (next) => setStored((before) => ({ flow: next, joined: join(before?.joined ?? null, next) })));
-  }, [sym, hidden]);
+    if (paused) return undefined;
+    return startFlow(sym, (next) => setStored((before) => take(before, next)));
+  }, [sym, paused]);
   // It opens under the chart, below the fold: bring it into view, and again when its rows replace the skeleton.
   const box = useRef<HTMLDivElement>(null);
   const drawn = flow !== null;

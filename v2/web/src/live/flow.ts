@@ -109,6 +109,19 @@ export function join(before: Joined | null, flow: Flow): Joined {
   return { since: flow.since, at: new Map(flow.contracts.map((c) => [c.id, known === null ? first : known.get(c.id) ?? flow.ts])) };
 }
 
+export interface Stored {
+  flow: Flow;
+  joined: Joined;
+}
+
+/** The next answer beside what is drawn. Opened again after the close, the server has no contracts: the last table stays. */
+export function take(before: Stored | null, next: Flow): Stored {
+  if (before !== null && before.flow.contracts.length > 0 && !next.open && next.contracts.length === 0) {
+    return { ...before, flow: { ...before.flow, open: false } };
+  }
+  return { flow: next, joined: join(before === null ? null : before.joined, next) };
+}
+
 /** What the last-five-minutes columns really hold for the expiry on screen. */
 export function fiveLabel(flow: Flow, joined: Joined, exp: string | undefined): string {
   const started = flow.since ?? 0;

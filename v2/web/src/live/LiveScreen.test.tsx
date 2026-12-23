@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import LiveScreen from './LiveScreen';
+import LiveScreen, { HOLD_MS } from './LiveScreen';
 import type { Feed } from './quotes';
 
 /** jsdom has no EventSource, so the screen polls: one stubbed `fetch` is the whole door. */
@@ -89,6 +89,16 @@ describe('LiveScreen', () => {
       act(() => void document.dispatchEvent(new Event('visibilitychange')));
     };
     const holds = () => asked.filter((u) => u.includes('/quotes')).at(-1)?.includes('flow=');
+    const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+    /** Every timer is the test's own: a minute passes at once. */
+    async function openAt(at: Date) {
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+      vi.setSystemTime(at);
+      flowDoor(LIVE, '/?view=live&sym=AAA&flow=AAA');
+      render(<LiveScreen />);
+      await pass(2_000);
+      expect(holds()).toBe(true);
+    }
 
     beforeEach(() => {
       visibility = 'visible';
@@ -99,15 +109,37 @@ describe('LiveScreen', () => {
       window.history.replaceState(null, '', '/');
     });
 
-    it('lets the contracts go while the tab is hidden, and asks again when it is back', async () => {
-      flowDoor(LIVE, '/?view=live&sym=AAA&flow=AAA');
-      render(<LiveScreen />);
-      await waitFor(() => expect(asked.some((u) => u.includes('/flow/'))).toBe(true));
-      expect(holds()).toBe(true);
+    it('keeps the contracts over a short look elsewhere', async () => {
+      await openAt(OPEN_HOURS);
       turn('hidden');
-      expect(holds()).toBe(false);
+      await pass(HOLD_MS - 5_000);
       turn('visible');
+      await pass(HOLD_MS);
+      expect(asked.filter((u) => u.includes('/quotes')).every((u) => u.includes('flow='))).toBe(true);
+    });
+
+    it('lets them go, and stops asking for figures, while the tab stays hidden', async () => {
+      await openAt(OPEN_HOURS);
+      turn('hidden');
+      await pass(HOLD_MS + 2_000);
+      expect(holds()).toBe(false);
+      asked.length = 0;
+      await pass(10_000);
+      expect(asked.some((u) => u.includes('/quotes'))).toBe(true);
+      expect(asked.some((u) => u.includes('flow'))).toBe(false);
+      turn('visible');
+      await pass(2_000);
       expect(holds()).toBe(true);
+      expect(asked.some((u) => u.includes('/flow/'))).toBe(true);
+    });
+
+    it('keeps them after the close, and lets them go when the next session opens in a hidden tab', async () => {
+      await openAt(new Date('2026-12-23T14:29:20Z')); // 09:29:20 in New York
+      turn('hidden');
+      await pass(20_000);
+      expect(holds()).toBe(true);
+      await pass(75_000);
+      expect(holds()).toBe(false);
     });
 
     it('says the feed is off, and the day of the last figures', async () => {

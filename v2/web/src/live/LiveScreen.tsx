@@ -17,6 +17,8 @@ import './live.css';
 
 /** `v2/live/wants.py` `KEY`: what the door accepts as a ticker. */
 const TICKER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A look elsewhere this short keeps the option flow. The server drops it seconds after the request does, and its sums with it. */
+export const HOLD_MS = 45_000;
 const CHART_PX = { Compact: 320, Expanded: 520 } as const;
 
 /** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays (`Feed.trading_day`).
@@ -167,8 +169,21 @@ export default function LiveScreen() {
   // The first ticker is open from the start, so the pane never jumps in later.
   const sym = asked ?? tickers[0] ?? null;
 
-  // A hidden tab lets the option contracts go; the ingest waits a minute, so a short look elsewhere costs nothing.
-  const flowSym = flow && !hidden ? sym : null;
+  const open = marketOpen(nowMs) && feed.trading_day !== false;
+  // A tab hidden for longer lets the option contracts go, until it is looked at again. Not while the market is closed:
+  // they hold no lines then, and asking again would empty the closing table.
+  const [released, setReleased] = useState(false);
+  useEffect(() => {
+    if (!hidden) {
+      setReleased(false);
+      setNowMs(Date.now()); // a hidden tab's clock runs slow: old figures would look fresh
+      return undefined;
+    }
+    if (!open) return undefined;
+    const t = setTimeout(() => setReleased(true), HOLD_MS);
+    return () => clearTimeout(t);
+  }, [hidden, open]);
+  const flowSym = flow && !released ? sym : null;
   useEffect(() => startStream(store, { list: listId, sym, flow: flowSym }), [store, listId, sym, flowSym]);
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1_000);
@@ -204,7 +219,6 @@ export default function LiveScreen() {
     const ts = store.quote(s)?.ts;
     return ts === undefined ? m : Math.max(m ?? 0, ts);
   }, null);
-  const open = marketOpen(nowMs) && feed.trading_day !== false;
   const live = open && feed.state === 'live'; // a price is marked live only while the feed is
   const line = feedLine(feed, reached, open, lastTs === null ? null : lastTs * 1000, nowMs);
 
@@ -267,7 +281,7 @@ export default function LiveScreen() {
         {sym !== null && (
           <div className="rc-live-chart" data-flow={flow}>
             <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={live} size={size} onSize={setSize} flow={flow} onFlow={toggleFlow} />
-            {flow && <FlowPanel key={`flow-${sym}`} sym={sym} feed={feed} reached={reached} hidden={hidden} nowMs={nowMs} />}
+            {flow && <FlowPanel key={`flow-${sym}`} sym={sym} feed={feed} reached={reached} paused={released || (hidden && !open)} nowMs={nowMs} />}
           </div>
         )}
       </div>

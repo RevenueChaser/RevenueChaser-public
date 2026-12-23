@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { expiries, fiveLabel, fullFive, gaps, isOld, join, lastFive, lean, startFlow, strikes, wholeDay, type Contract, type Flow } from './flow';
+import { expiries, fiveLabel, fullFive, gaps, isOld, join, lastFive, lean, startFlow, strikes, take, wholeDay, type Contract, type Flow } from './flow';
 
 const contract = (over: Partial<Contract> = {}): Contract => ({
   id: 1, exp: '20261224', strike: 100, right: 'C', bid: 1, ask: 1.2, last: 1.1, vol: 0, prem: null, seen: 0, vol5: 0, prem5: 0, above5: 0, below5: 0, ...over,
@@ -88,9 +88,20 @@ describe('fiveLabel', () => {
   });
 
   it('starts again when the server does', () => {
-    const joined = join(null, flow({ contracts: [contract()] }));
-    const again = flow({ ts: 2_001, since: 2_000, contracts: [contract()] });
+    const joined = join(null, flow({ contracts: [contract({ id: 1 })] }));
+    const both = [contract({ id: 1 }), contract({ id: 2, strike: 105 })];
+    const again = flow({ ts: 2_002, since: 2_000, contracts: both }); // new to this screen, not to the server
     expect(fiveLabel(again, join(joined, again), '20261224')).toBe('since 01:33');
+  });
+});
+
+describe('take', () => {
+  it('keeps the last table when the closed market answers with nothing, and only then', () => {
+    const drawn = take(null, flow({ contracts: [contract()] }));
+    const closed = take(drawn, flow({ ts: 9_000, since: null, open: false }));
+    expect(closed.flow).toEqual({ ...drawn.flow, open: false }); // with its own time, not the answer's
+    expect(take(drawn, flow({ ts: 9_000 })).flow.contracts).toEqual([]);
+    expect(take(null, flow({ open: false })).flow.contracts).toEqual([]);
   });
 });
 
