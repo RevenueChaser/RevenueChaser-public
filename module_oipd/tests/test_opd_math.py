@@ -211,8 +211,8 @@ class TestHonestDensityChecks:
         assert curve.g_min_window >= -1e-9
         assert curve.min_var > 0
 
-    def test_passes_the_fit_grid_but_clips_in_the_density_window(self):
-        # g >= 0 on the +-0.5 fit grid (0.190) but negative on the density window (-0.137): the #172 M3 case
+    def test_clean_near_the_forward_but_clips_in_the_density_window(self):
+        # g >= 0 within +-0.5 of the forward (0.190) but negative on the density window (-0.137): the #172 M3 case
         steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598)
         assert float(np.min(opd_math.gatheral_g(np.linspace(-0.5, 0.5, 61), **steep))) > 0.18
         curve = opd_math.ProbCurve("x", 0.25, 100.0, steep)
