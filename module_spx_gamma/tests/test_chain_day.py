@@ -243,3 +243,19 @@ def test_a_chain_day_call_wall_and_magnet_are_not_labelled_provider_levels():
     snap = normalize_snapshot(raw, SESSION.isoformat())
     assert snap["current_level"] == SPOT
     assert day_source(snap) == "chain" and spx_run.gex_record(snap, SESSION.isoformat())["source"] == "chain"
+
+
+def test_a_chain_day_names_thetadata_in_every_note_and_never_uw_as_the_source():
+    """#2709: the structures, the butterfly, the dealer book, the walls, the flips and the charm caveat named UW."""
+    import re
+    from revenuechaser.module_spx_gamma import render
+    snap = _chain_snapshot()
+    assert snap["iron_butterfly"] and snap["dealer_book"] and snap["session_flow"], "the panels whose notes are read"
+    assert render._structures(snap)["label"].startswith("Report structure, not advice: the ThetaData chain has no")
+    for text in (render.render_html(snap), render.render_markdown(snap)):
+        assert "modeled (Black-Scholes on the chain's IV)" in text.replace("&#39;", "'")
+        assert "our own Black-Scholes charm summed over the ThetaData chain" in text
+        shown = re.sub(r"<style.*?</style>|<script.*?</script>|<!--.*?-->|<[^>]+>", " ", text, flags=re.S)
+        # Left on purpose: "UW units", the scale's name (#2259 F1, avo 18 Dec 2026), and the Fetch help's history line.
+        shown = shown.replace("came from Unusual Whales", "")
+        assert re.findall(r".{0,40}(?:\bUW\b(?! units)|Unusual Whales).{0,40}", shown) == []
