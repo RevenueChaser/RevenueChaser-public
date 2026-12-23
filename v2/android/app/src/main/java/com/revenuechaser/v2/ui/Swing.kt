@@ -194,8 +194,8 @@ private fun swingSummary(head: JsonObject?): String {
     val passing = if (own != null) own.obj("passing") else head.at("passing")
     return "Regime ${r.label}$spy — ${r.momentum}. ${whole(if (own != null) own["filtered_universe"] else head?.get("universe_total"))} stocks in the filtered universe; " +
         "${whole(passing?.get("minervini"))} pass the Minervini gate. Layer 1: three momentum traders (Minervini Trend / " +
-        "Weinstein Stage 2 / Qullamaggie breakout) filter. Layer 2: survivors ranked by the 40/30/30 quality. " +
-        (own?.get("top_n")?.let { "Strongest ${whole(it)} LONG." } ?: "") +
+        "Weinstein Stage 2 / Qullamaggie breakout) filter. Layer 2: survivors ranked by the 40/30/30 quality." +
+        (own?.get("top_n")?.let { " Strongest ${whole(it)} LONG." } ?: "") +
         (own?.num("spy_3m_return")?.let { " SPY 3mo ${signedPct(it)}." } ?: "")
 }
 
