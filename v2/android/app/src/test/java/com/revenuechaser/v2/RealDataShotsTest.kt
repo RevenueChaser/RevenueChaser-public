@@ -79,7 +79,7 @@ class RealDataShotsTest {
 
     /** The whole Welcome list in one picture for review: a tall window, so the lazy list composes every panel. */
     @Test fun realWelcomeWhole() {
-        org.robolectric.RuntimeEnvironment.setQualifiers("+w411dp-h5200dp")
+        org.robolectric.RuntimeEnvironment.setQualifiers("+w411dp-h7000dp")
         welcome("welcome-whole")
     }
 
