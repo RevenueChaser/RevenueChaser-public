@@ -274,6 +274,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const railOpen = row !== undefined && !wide && !narrow;
   // One list for the board's tabs: a column taken off is off on every tab that has it.
   const [hidden, setHidden] = useHidden(board);
+  // The stepped-aside columns ADD brought back; for this visit only.
+  const [kept, setKept] = useState<readonly string[]>([]);
   // A column the board no longer has is not saved: the server would refuse a bad id, and with it the whole view.
   // Before the board is here nothing is known yet, so the list is saved as it is.
   const known = (key: string) => tables.length === 0 || [...kit.wide, ...Object.values(kit.added ?? {}).flat(), ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
@@ -299,18 +301,19 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       setQuery(q);
       tuning?.restore(s.thresholds);
       setHidden(hiddenFrom(s.hidden));
+      setKept([]);
     },
   );
 
   // The saved screens stand beside the table once there is one (#2388); the open detail rail takes their place at 1187 px.
-  const railBeside = body !== undefined && views.names.length > 0 && noData === null && !railOpen;
+  const hasScreens = body !== undefined && views.names.length > 0 && noData === null;
+  const railBeside = hasScreens && !railOpen;
   // At 1187 px some columns make room for the saved screens. ADD lists them unticked, and a tick brings one back.
-  const [kept, setKept] = useState<readonly string[]>([]);
   const aside = useMemo(
-    () => (railBeside && !wide && !narrow ? kit.besideScreens?.[body?.rowsFrom ?? ''] ?? [] : []).filter((key) => !kept.includes(key)),
-    [railBeside, wide, narrow, kit, body, kept],
+    () => (hasScreens && !wide && !narrow ? kit.besideScreens?.[body?.rowsFrom ?? ''] ?? [] : []).filter((key) => !kept.includes(key)),
+    [hasScreens, wide, narrow, kit, body, kept],
   );
-  const off = useMemo(() => [...hidden, ...aside], [hidden, aside]);
+  const off = useMemo(() => (railBeside ? [...hidden, ...aside] : hidden), [hidden, railBeside, aside]);
   const allColumns = useMemo(
     () => {
       if (body === undefined) return [];
@@ -514,9 +517,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               columns={columns}
               rows={tableRows}
               groups={withPool ? POOL_GROUPS : undefined}
-              // A sort by a column that is off would order the rows with nothing to show why. A column that only steps
-              // aside for the open detail rail keeps its sort: the rows must not move under the click that opened it.
-              sort={sort !== null && off.includes(sort.key.split('.')[0]) ? null : sort}
+              // A sort by a column that is off would order the rows with nothing to show why. Opening the detail rail
+              // never changes the sort, on or off: the rows must not move under the click that opened it.
+              sort={sort !== null && [...hidden, ...aside].includes(sort.key.split('.')[0]) ? null : sort}
               onSortChange={applySort}
               onRowClick={openRow}
               listCount={watch.count}

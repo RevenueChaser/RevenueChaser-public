@@ -795,6 +795,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-screens-title { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .rc-screens ul { margin: 0; padding: 0; list-style: none; }
 .rc-screens-pick { display: grid; width: 100%; min-height: 28px; padding: var(--sp-1) var(--sp-2); background: none; color: var(--fg); border: 0; border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.rc-screens-pick:focus-visible { outline-offset: -2px; }
 .rc-screens-pick:hover { background: var(--hover); }
 .rc-screens-pick[aria-pressed='true'] { background: var(--accent-soft); color: var(--bright); }
 .rc-screens-name { display: flex; justify-content: space-between; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }

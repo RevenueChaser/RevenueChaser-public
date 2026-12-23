@@ -176,13 +176,20 @@ describe('the screen', () => {
     const heads = () => [...container.querySelectorAll('.rc-th-cell')].map((el) => el.textContent ?? '');
     const sorted = () => container.querySelector('[aria-sort="ascending"], [aria-sort="descending"]');
     expect(heads().some((h) => h.includes('FCF margin'))).toBe(false);
-    expect(sorted()).toBeNull(); // nothing sorts by a column that is not on screen
+    expect(sorted()).toBeNull();
+    // Nothing sorts by a column that is not on screen, and opening the detail does not move the rows either.
+    const order = () => [...container.querySelectorAll('.rc-tr[data-clickable="true"]')].map((el) => el.querySelector('.rc-td-figure')?.textContent).join();
+    const unsorted = order();
+    fireEvent.click(container.querySelector('.rc-tr[data-clickable="true"]')!);
+    expect(rail()).toBeNull(); // the open detail takes its place
+    expect(order()).toBe(unsorted);
+    fireEvent.click(container.querySelector('[data-rc="detail-rail"] [aria-label="Close"]')!);
+    expect(rail()).not.toBeNull();
     const item = [...container.querySelectorAll<HTMLElement>('[data-rc="add-menu"] [role="menuitemcheckbox"]')].find((el) => el.textContent === 'FCF margin')!;
     await act(async () => fireEvent.click(item));
     expect(heads().some((h) => h.includes('FCF margin'))).toBe(true);
     expect(sorted()).not.toBeNull();
-    fireEvent.click(container.querySelector('.rc-tr[data-clickable="true"]')!);
-    expect(rail()).toBeNull(); // the open detail takes its place
+    expect(order()).not.toBe(unsorted);
   });
 
   it('FU9: the pool stays under the selected rows whatever the sort', async () => {

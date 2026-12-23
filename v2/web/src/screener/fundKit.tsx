@@ -100,7 +100,8 @@ const useFundTuning: NonNullable<ScreenKit['useTuning']> = ({ board, headKey, he
     rules: (rails, shown) => (
       <RulesSection rails={rails} head={head} at={thresholds} start={start} sliders={Object.keys(rails).length > 0 ? slidersFor(rails, shown, true) : undefined} />
     ),
-    saved: picked,
+    // Values put back to the start are no own thresholds, so a view is not "changed" by them.
+    saved: moved ? picked : null,
     restore: (saved) => setThresholds(saved !== null && typeof saved === 'object' ? clean(saved) : null),
   };
 };
