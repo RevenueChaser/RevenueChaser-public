@@ -126,7 +126,7 @@ def data_sha256(board: str) -> str:
     The same bytes ``core.v2_envelope.data_bytes`` builds, so the hash the door reports and the hash of the
     dashboard's decompressed payload file are comparable without either side re-serialising the other's JSON.
     Not for a board in ``v2_envelope.DEFAULT_VIEW_BOARDS`` (SEC 13F, #1814): its envelope holds a default view, so
-    the deploy proof is five equal pairs plus 13F's envelope present with its ``rows-<xx>`` parts.
+    the deploy proof is an equal pair for every other board, plus these boards' envelopes with their parts.
     """
     return hashlib.sha256(v2_envelope.data_bytes(read(board))).hexdigest()
 

@@ -40,7 +40,7 @@ HOST = "127.0.0.1"
 # box, where the real jobs have run.
 SERVED = {
     "module_relatedness": {"as_of": "2026-11-20", "rows": [{"ticker": "AAPL", "score": 1.5}]},
-    "module_swing_potential": {"data_as_of": "2026-11-19", "rows": [{"ticker": "MSFT", "score": -0.5}]},
+    "module_welcome": {"generated_at": "2026-11-19T10:00:00+00:00", "parts": {}},
     "module_vix": {
         "session": "2026-11-20", "prior_session": "2026-11-19", "oi_date": "2026-11-19",
         "prior_oi_date": "2026-11-18", "spot": 18.5,
