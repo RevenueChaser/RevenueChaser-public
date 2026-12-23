@@ -74,12 +74,16 @@ FIELD_WEIGHTS = {
     "keywords": 0.4,
 }
 # Similarity v2 (#669, plan 2026-10-30 Step 2): score = 0.6 s_do + 0.25 s_chain + 0.15 s_struct, with
-# s_chain = 0.6 type Jaccard + 0.4 shared-name bonus. Starting weights from the Fable review (section 4.3);
+# s_chain = 0.6 type Jaccard + 0.4 shared-party bonus. Starting weights from the Fable review (section 4.3);
 # the validation set (Step 4) tunes them and writes the chosen values here with the run id.
 EMBED_MODEL = "BAAI/bge-small-en-v1.5"
 EMBED_CACHE = OUTPUT_DIR / "fastembed"
 W_DO, W_CHAIN, W_STRUCT = 0.6, 0.25, 0.15
 W_CHAIN_TYPES, W_CHAIN_NAMES = 0.6, 0.4
+# What the saved scores mean. Bump it when the blend changes for unchanged profiles, so an incremental Refresh never
+# mixes two rules. "parties-2" (#2396): parties are resolved to tickers; "parties-1" also gave a direct edge (A names B)
+# the shared-party bonus, which put customers and suppliers before the rivals.
+SCORE_RULE = "parties-2"
 TOP_PEERS = 25
 # How many of those peers the board shows before the "Show all" button (#1568; avo, 26 Nov 2026 16:47
 # Amsterdam, card option B). Display only: the payload still carries TOP_PEERS rows.

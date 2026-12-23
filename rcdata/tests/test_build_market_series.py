@@ -9,8 +9,10 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base, finnhub, market_series as ms
-from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, ssga,
+from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, dol, fed, finnhub_country, fred, ssga,
                                                  treasury, yahoo)
+
+from . import dol_fixture
 
 
 def _keys(rows):
@@ -124,6 +126,7 @@ def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     monkeypatch.setattr(bls, "BASE", "https://bls.test")
     monkeypatch.setattr(cftc_schedule, "BASE", "https://cftcschedule.test")
     monkeypatch.setattr(ssga, "BASE", "https://ssga.test/fund-data")
+    monkeypatch.setattr(dol, "BASE", "https://dol.test")
     history = json.loads(fixture_text("yahoo_history_MOVE.json"))["bars"]
     http_mock.yahoo = []                                    # the symbols yfinance was asked for (no HTTP seam)
     monkeypatch.setattr(yahoo, "_history", lambda symbol: http_mock.yahoo.append(symbol) or history)
@@ -138,6 +141,8 @@ def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     http_mock.add("bls.test", fixture_text("bls.ics"))
     http_mock.add("cftcschedule.test", fixture_text("cftc_release_schedule.htm"))
     http_mock.add("ssga.test", _navhist())
+    http_mock.add("dol.test/agencies", dol_fixture.page())
+    http_mock.add("dol.test", dol_fixture.workbook())
     return http_mock
 
 
@@ -247,8 +252,8 @@ def test_a_daily_run_builds_every_source_and_a_second_run_makes_no_call(sources)
     assert row["result"] == "changed", row
     first_calls = len(sources.requests)
     # 1 Treasury year + 8 Cboe + 13 FRED + 2 CFTC reports + 1 FOMC + 1 BLS + 1 CFTC schedule + 1 Finnhub country
-    # list + 11 SSGA workbooks over HTTP, and 2 yfinance reads
-    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1 + len(ssga.FUNDS)
+    # list + 11 SSGA workbooks + the Department of Labor's page and 2 workbooks over HTTP, and a yfinance read a symbol
+    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1 + len(ssga.FUNDS) + 3
     assert row["calls"] == first_calls + len(yahoo.SYMBOLS) and len(sources.yahoo) == len(yahoo.SYMBOLS)
     assert row["coverage"] == 1.0 and row["added"] == row["rows"] and row["removed"] == 0
     second = _run()
@@ -316,8 +321,58 @@ def test_a_new_as_of_with_the_same_values_is_unchanged(sources):
     later = base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-28"}}, sleep=lambda s: None)
     # Every source fetches again for a new as-of date, except CFTC: it already holds the newest report, and the
     # release schedule is fetched once a week (27 and 28 Oct are one week), and Finnhub's country list once a month.
-    assert later["calls"] == first["calls"] - 2 - 1 - 1
+    # The Department of Labor's page is weekly too, and its two workbooks are held.
+    assert later["calls"] == first["calls"] - 2 - 1 - 1 - 3
     assert later["result"] == "unchanged" and later["added"] == later["removed"] == 0
+
+
+def test_a_contract_added_to_the_cftc_list_makes_a_backfill_ask_the_past_years_again(sources, monkeypatch):
+    """#64: a finished year stays finished only for the contracts it was asked for; an empty marker names none."""
+    ctx = base.RunContext(run_id="r", dataset=ms.NAME)
+    start, end = date(2025, 1, 1), date(2026, 10, 27)
+    done = base.raw_root() / "cftc" / "cot" / "2025.done"
+
+    def asked_2025() -> int:
+        before = len(sources.requests)
+        cftc.backfill(ctx, start, end)
+        return sum("2025-01-01" in str(c.url) for c in sources.requests[before:])
+
+    assert asked_2025() == 2, "one request per report"
+    assert asked_2025() == 0, "the year is done for every contract"
+    base.write_raw(done, b"")
+    assert asked_2025() == 2, "a marker of before #64 names no contract"
+    monkeypatch.setitem(cftc.CONTRACTS, "disagg", (*cftc.CONTRACTS["disagg"], "999999"))
+    assert asked_2025() == 2
+    assert asked_2025() == 0
+
+
+@pytest.mark.parametrize("failing", ["2026-01-01", "2026-10-21"])     # the last year; the newest weeks after it
+def test_a_cftc_year_is_done_only_when_it_was_asked_whole_and_the_run_did_not_fail(sources, http_mock, failing):
+    ctx = base.RunContext(run_id="r", dataset=ms.NAME)
+    folder, end = base.raw_root() / "cftc" / "cot", date(2026, 11, 6)
+    cftc.backfill(ctx, date(2025, 11, 1), end)
+    assert not (folder / "2025.done").exists(), "January to October were never asked"
+    http_mock.routes.insert(0, (failing, b"down", 503, {}))
+    with pytest.raises(base.SourceError):
+        cftc.backfill(base.RunContext(run_id="r", dataset=ms.NAME, sleep=lambda s: None), date(2025, 1, 1), end)
+    assert not (folder / "2025.done").exists(), "a failed run types no file, so the next one must ask again"
+    http_mock.routes.pop(0)
+    cftc.backfill(ctx, date(2025, 1, 1), end)
+    assert (folder / "2025.done").exists()
+
+
+def test_a_request_that_names_a_source_asks_only_that_source(sources):
+    def run(*names):
+        return base.run_request({"dataset": ms.NAME, "params": {
+            "mode": "backfill", "from": "2025-01-01", "to": "2026-10-27", "names": list(names)}}, sleep=lambda s: None)
+
+    row = run("cftc")
+    assert row["result"] == "changed" and "ignored" not in (row["note"] or ""), row
+    assert sources.requests and all("cftc.test" in str(c.url) for c in sources.requests) and not sources.yahoo
+    assert read.market_series(["cftc:tff:13874A:open_interest_all"]) and not read.market_series(["VIX"])
+    calls = len(sources.requests)
+    refused = run("nobody")
+    assert refused["result"] == "failed" and "NOBODY" in refused["note"] and len(sources.requests) == calls
 
 
 def test_a_cboe_file_without_its_as_of_close_is_fetched_again_and_the_session_stays_due(sources):
@@ -502,6 +557,16 @@ def test_yahoo_skips_the_bar_of_a_day_whose_session_is_not_over(fixture_text):
     rows = yahoo.parse(fixture_text("yahoo_history_MOVE.json"), {"series": "WHEATF", "fetched_at": fetched})
     assert [r["obs_date"] for r in rows] == [date(2026, 10, 22), date(2026, 10, 23)]
     assert {r["series_id"] for r in rows} == {"WHEATF"}
+
+
+@pytest.mark.parametrize("series, kept", [("MOVE", ["2026-10-26", "2026-10-27"]), ("AUDJPY", ["2026-10-26"]),
+                                          ("COPPERF", ["2026-10-26"]), ("GOLDF", ["2026-10-26"])])
+def test_yahoo_keeps_no_unfinished_or_later_bar(series, kept):
+    """#1820 step 6: at 18:25 New York the currency and the metals still trade, and the next day's bar may be open."""
+    import json
+    fetched = datetime(2026, 10, 27, 22, 25, tzinfo=timezone.utc).timestamp()     # 27 Oct 18:25 in New York
+    doc = json.dumps({"bars": [[f"2026-10-{d}", 1.0, 1.0, 1.0, 1.0] for d in (26, 27, 28)]})
+    assert [r["obs_date"].isoformat() for r in yahoo.parse(doc, {"series": series, "fetched_at": fetched})] == kept
 
 
 def test_yahoo_is_counted_under_yfinance_and_served_by_series(sources):

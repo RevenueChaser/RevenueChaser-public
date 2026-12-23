@@ -179,8 +179,6 @@ def test_profile_edges_drops_a_refused_edge_and_counts_it():
     assert refused == {"partner_list": 1}
 
 
-def test_a_competitor_edge_is_not_checked():
-    # The board serves customer and supplier only, and a competitor quote reads like a partner one.
-    profile = {"named_competitors": [{"name": "Ulta Beauty", "quote": "with partners such as Apple, Levi's, and "
-                                                                      "Ulta Beauty"}]}
-    assert [e["relation"] for e in engine.profile_edges("TGT", profile)] == ["competitor"]
+def test_a_competitor_is_no_edge():
+    """#2370: the board serves customer and supplier only, so a named competitor is not stored either."""
+    assert engine.profile_edges("TGT", {"named_competitors": ["Ulta Beauty"]}) == []

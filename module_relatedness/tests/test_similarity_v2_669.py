@@ -9,6 +9,7 @@ import pytest
 from revenuechaser.core import rawstore
 from revenuechaser.module_relatedness import config, embeddings, engine, similarity, store
 from revenuechaser.module_relatedness.tests.test_relatedness import _prof, _seed_filings
+from revenuechaser.module_value_chain import aliases
 
 
 def _fake_embed(calls):
@@ -65,9 +66,31 @@ def test_a_refresh_embeds_in_memory_and_writes_no_vector(rawstore_tmp_db, monkey
     assert rawstore.count("relatedness_embeddings") == 0
 
 
-def test_party_names_match_across_case_punctuation_and_suffixes():
-    assert similarity.party_name("Apple Inc.") == similarity.party_name("APPLE") == "apple"
-    assert similarity.party_name("The Home Depot, Inc.") == "home depot"
+def test_two_spellings_of_one_party_are_one_company():
+    """#2396: parties compare by Value Chain's resolver, not by their normalised text."""
+    names = aliases.spine_names([{"ticker": "HD", "name": "HOME DEPOT, INC.", "cik": "354950",
+                                  "security_type": "common", "tier": "A"}])
+    def parties(*customers):
+        return similarity.chain_sets(_pj("", customers=[{"name": c} for c in customers]), names)[1]
+    assert parties("TSMC") == parties("Taiwan Semiconductor Manufacturing Company Limited") == {"TSM"}
+    assert parties("The Home Depot, Inc.") == {"HD"}
+    assert parties("Acme Widgets") == parties("Acme Widgets Inc.") != parties("Acme Holdings")
+    assert parties("Retailers", "distributors") == set()        # a kind of customer is no shared company
+
+
+def test_a_company_that_names_the_other_earns_no_party_bonus():
+    """#2396: AMKR names Nvidia as a customer. A customer is no peer: the bonus needs a third company both name."""
+    profiles = {t: _prof(products=["x"]) for t in ("AMKR", "NVDA", "ZZZ")}
+    pjs = {"AMKR": _pj("", customers=[{"name": "Nvidia Corporation"}, {"name": "TSMC"}], business_model="a", stage="b"),
+           "NVDA": _pj("", customers=[{"name": "NVIDIA"}], business_model="c", stage="d"),    # its own name in its list
+           "ZZZ": _pj("", customers=[{"name": "Taiwan Semiconductor"}], business_model="e", stage="f")}
+    v = {t: np.asarray(x, "float32") for t, x in
+         {"AMKR": [1, 0, 0], "NVDA": [0, 1, 0], "ZZZ": [0, 0, 1]}.items()}
+    blend = similarity.Blend(profiles, pjs, v)
+    channel = config.W_STRUCT / 4                            # every profile's channel is "direct"
+    bonus = config.W_CHAIN * config.W_CHAIN_NAMES
+    assert blend.row("AMKR")[blend.index["NVDA"]] == pytest.approx(channel, abs=1e-5)
+    assert blend.row("AMKR")[blend.index["ZZZ"]] == pytest.approx(channel + bonus, abs=1e-5)
 
 
 def test_the_score_is_the_weighted_sum_of_the_three_signals():
@@ -109,4 +132,4 @@ def test_an_unnamed_customer_is_no_shared_name():
     pj = _pj("Chips.", customers=[{"name": "Customer A", "type": "company"},
                                   {"name": "Undisclosed customer", "type": "distributor"},
                                   {"name": "Unaffiliated Computer Services", "type": "company"}])
-    assert similarity.chain_sets(pj) == ({"c:company", "c:distributor"}, {"unaffiliated computer services"})
+    assert similarity.chain_sets(pj) == ({"c:company", "c:distributor"}, {"name:UNAFFILIATEDCOMPUTERSERVICES"})

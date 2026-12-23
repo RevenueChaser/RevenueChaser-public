@@ -145,14 +145,43 @@ def test_d1_a_volume_spike_on_a_down_day_does_not_confirm():
 def test_a_price_flag_is_carried_onto_the_card(scenario, monkeypatch):
     real = pipeline.build_payload
 
-    def flagged(results, top_n=None, run_stats=None, eff=None):
+    def flagged(results, top_n=None, run_stats=None, **kw):
         return real(results, top_n=top_n, run_stats={**(run_stats or {}), "price_flags": {"bad_wick": ["UP1"]}},
-                    eff=eff)
+                    **kw)
     monkeypatch.setattr(pipeline, "build_payload", flagged)
     payload = pipeline.run_scan()
     flags = {c["ticker"]: c.get("price_flag") for c in payload["candidates"]}
     assert flags.get("UP1") == "bad_wick"
     assert all(v is None for t, v in flags.items() if t != "UP1")
+
+
+# ── #2401: the price and volume floors choose the cards, never the ratings ─────────────────────
+def test_a_floor_moves_no_rating(scenario, monkeypatch):
+    from revenuechaser.module_swing_potential import config
+    sink: dict = {}
+    first = pipeline.run_scan(rows_sink=sink)
+    assert first["summary"]["rs_ranked"] == 10                   # 8 scored, LOWPX and LOWVOL ranked only
+    stored = {r["ticker"]: r["rs_rating"] for r in sink["scores"]}
+    assert not {"LOWPX", "LOWVOL"} & set(stored)                 # never scored, stored or shown
+    assert all(c["rs_rating"] == stored[c["ticker"]] for c in first["candidates"])
+    monkeypatch.setattr(config, "MIN_PRICE", 30.0)               # cuts scored names; the rest keep their numbers
+    second = pipeline.run_scan()
+    assert second["summary"]["filtered_universe"] < first["summary"]["filtered_universe"]
+    before = {c["ticker"]: c["rs_rating"] for c in first["candidates"]}
+    after = {c["ticker"]: c["rs_rating"] for c in second["candidates"]}
+    assert after and all(before[t] == v for t, v in after.items())
+
+
+def test_unread_bars_of_the_cut_names_never_cost_the_scan(scenario, monkeypatch):
+    real = sc.load_bars_many
+
+    def read(tickers, now=None):
+        if "LOWPX" in tickers:
+            raise RuntimeError("D01 unread")
+        return real(tickers, now)
+    monkeypatch.setattr(sc, "load_bars_many", read)
+    payload = pipeline.run_scan()
+    assert payload["candidates"] and payload["summary"]["rs_ranked"] == 8      # the scored names, as before #2401
 
 
 # ── F11: the page is on the shared theme (light and dark) with 44 px controls ───────────────────

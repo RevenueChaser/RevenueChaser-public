@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ColumnSpec, Envelope, PanelSpec } from '../board/envelope';
 import type { FromWorker } from '../hub/messages';
 import { LOADING_TEXT, NO_LIVE_FUNNEL_TEXT } from './fund';
+import { FUND_DATA } from './fundSelect';
 import sample from './fundamentals.sample.json';
 import { boardFrom } from '../components/boards';
 import ScreenerScreen, { filtersApply, sortFor } from './ScreenerScreen';
@@ -54,7 +55,7 @@ function ready(): FromWorker {
   const envelope = sample as unknown as Envelope;
   return {
     kind: 'ready', board: 'module_fundamentals', runId: 'sample0000', asof: '2026-12-08',
-    views: { screener: selectScreener(envelope, NOW) }, fetchMs: 1, parseMs: 1, selectMs: 1, doorMs: 1, wireBytes: 1, jsonBytes: 1,
+    views: { screener: selectScreener(envelope, NOW, FUND_DATA) }, fetchMs: 1, parseMs: 1, selectMs: 1, doorMs: 1, wireBytes: 1, jsonBytes: 1,
   };
 }
 
@@ -107,6 +108,24 @@ describe('the screen', () => {
     await act(async () => fireEvent.change(container.querySelector('[data-rc="slider"] input')!, { target: { value: '60' } }));
     await waitFor(() => expect(said()).toBe(true));
     expect(container.querySelectorAll('.rc-tr[data-clickable="true"]').length).toBe(total);
+  });
+
+  it('FU9: the pool stays under the selected rows whatever the sort', async () => {
+    const { container, getByRole, getByText } = render(<ScreenerScreen />);
+    const answer = ready() as Extract<FromWorker, { kind: 'ready' }>;
+    const envelope = sample as unknown as Envelope;
+    const data = {
+      rows: [],
+      turnaround: [{ ticker: 'LOW', ebit_margin_fy0: 0.01 }, { ticker: 'MID', ebit_margin_fy0: 0.2 }],
+      turnaround_pool: [{ ticker: 'TOP', ebit_margin_fy0: 0.9 }],
+    };
+    answer.views = { screener: selectScreener({ layout: envelope.layout, data }, NOW, FUND_DATA) };
+    act(() => FakeWorker.last?.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+    fireEvent.click(await waitFor(() => getByText('Turnaround 2')));
+    fireEvent.click(getByText('Show the pool (1)'));
+    fireEvent.click(getByRole('button', { name: /FY0 EBIT margin/ }));
+    const rows = [...container.querySelectorAll('.rc-tr[data-clickable="true"]')].map((r) => r.querySelector('.rc-td-figure')?.textContent);
+    expect(rows).toEqual(['MID', 'LOW', 'TOP']);
   });
 
   it('REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)', async () => {

@@ -141,6 +141,15 @@ def test_another_layout_is_written_as_such_and_listed_unread(rawstore_tmp_db, mo
     assert _reports()[sha]["status"] == ingest.OTHER_LAYOUT
 
 
+def test_the_map_cannot_claim_the_layout_of_a_hand_reading(rawstore_tmp_db, monkeypatch):
+    sha = _drop(ingest.inbox())
+    _use(monkeypatch, [_map_reply(layout="tables", sections={})])
+    reader.run(read_pages=_pages)
+    got = json.loads((ingest.inbox() / f"{sha}.extract.json").read_text(encoding="utf-8"))
+    assert got["report"] == {"layout": "other (tables)"}
+    assert ingest.ingest(read_pages=_pages)[ingest.OTHER_LAYOUT] == 1
+
+
 def test_a_number_cell_whose_label_is_not_in_its_snippet_is_left_out(tmp_path, monkeypatch):
     _drop(tmp_path)
     bad = dict(CELL, item="Başka bir satır")

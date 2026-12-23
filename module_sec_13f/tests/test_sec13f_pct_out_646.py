@@ -54,6 +54,33 @@ def test_the_reader_applies_the_cover_age_crosscheck_and_estimate_rules(store):
     assert got["NONE"]["shares"] is None and got["NONE"]["note"]
 
 
+@pytest.mark.parametrize("count, cap, price, want", [
+    (1_000.0, 20_000.0, 10.0, 2_000.0),     # 2-for-1 after the count: carried to today's basis
+    (1_900.0, 20_000.0, 10.0, 1_900.0),     # already near cap ÷ price: new stock was sold after the split
+    (3_800.0, 24_000.0, 10.0, 2_400.0),     # neither basis fits, as filed is nearer: cap ÷ price stands in (OPTT)
+    (1_000.0, None, None, None),            # no price to check the split against
+    (1_000.0, 90_000.0, 10.0, None),        # neither basis is within 3x of cap ÷ price
+])
+def test_a_count_from_before_a_split_is_put_on_todays_basis(store, monkeypatch, count, cap, price, want):
+    """#2399: a 2-for-1 on 1 Nov 2026 after a cover count of 1 Oct made every ownership share read double."""
+    from revenuechaser.rcdata import read
+    monkeypatch.setitem(STORE, "OK", (count, date(2026, 10, 1), cap, price, cap, "common"))
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {"sid:OK": [
+        {"valid_from": None, "valid_to": date(2026, 11, 1), "split_factor": 0.5}]})
+    got = ownership.shares_outstanding(["OK"], today=TODAY)["OK"]
+    assert got["shares"] == (pytest.approx(want) if want else None)
+    assert (got["note"] is None) is (want is not None)
+
+
+def test_unread_split_factors_leave_the_count_as_filed(store, monkeypatch):
+    from revenuechaser.rcdata import read
+
+    def boom(_):
+        raise RuntimeError("no prices store")
+    monkeypatch.setattr(read, "_split_factors", boom)
+    assert ownership.shares_outstanding(["OK"], today=TODAY)["OK"]["shares"] == 1_000.0
+
+
 def test_an_unreadable_store_gives_no_shares_not_a_failed_board(monkeypatch):
     from revenuechaser.rcdata import read
 

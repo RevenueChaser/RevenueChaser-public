@@ -19,7 +19,7 @@ import logging
 from datetime import datetime, timezone
 
 from revenuechaser.core.index_registry import annotate_cards
-from revenuechaser.core import screen_common
+from revenuechaser.core import calendar, job_control, price_hygiene, screen_common
 from revenuechaser.core import universe as _universe
 from revenuechaser.core.reporting_common import write_artifact
 from revenuechaser.core.taxonomy import assign_themes
@@ -27,8 +27,8 @@ from revenuechaser.core.taxonomy import assign_themes
 from . import config
 from . import settings as swing_settings
 from revenuechaser.core.scan_quality import ohlc_drop_reason
-from .indicators import compute_indicators
-from .ranking import composite, execution_levels, ma_alignment, percentile_ranks, quality_403030
+from .indicators import compute_indicators, normalize_ohlcv, return_measures
+from .ranking import composite, execution_levels, ma_alignment, percentile_ranks, quality_403030, return_ranks
 from .screeners import evaluate_direction, evaluate_minervini, evaluate_qullamaggie, evaluate_weinstein
 
 _METHOD_KEYS = ("minervini", "weinstein", "qullamaggie")
@@ -112,6 +112,34 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     }
 
 
+def rank_only(tickers: list[str], spy_df, now=None) -> list[dict]:
+    """The names the price and volume floors cut, as rank-only rows (``{ticker, ind}`` with the two ranked returns,
+    #2401): one with 252 bars, a bar of SPY's newest session and no price-hygiene flag, as a scored name has. They
+    are ranked against and never scored, stored or shown. ``now`` is the scan's clock. An unreadable chunk gives no
+    pool at all: a part of it would move the ratings, and the scan stands without it."""
+    if spy_df is None or spy_df.empty:
+        return []                                       # no RS for anyone: momentum ranks the scored names, as before
+    out: list[dict] = []
+    spy, session, now = normalize_ohlcv(spy_df)["Close"], spy_df.index[-1].date(), now or calendar.now_ny()
+    for i in range(0, len(tickers), screen_common.BARS_CHUNK):
+        if job_control.stop_requested():
+            job_control.stop_pool([])
+        try:
+            bars = screen_common.load_bars_many(tickers[i:i + screen_common.BARS_CHUNK], now)
+        except Exception as exc:  # noqa: BLE001 - a failed read never costs the finished scan
+            logger.warning("swing: ratings rank the scored names only, the cut names' bars are unread: %s", exc)
+            return []
+        for t, (nominal, adjusted) in bars.items():
+            try:
+                if (ohlc_drop_reason(nominal) or nominal.index[-1].date() != session
+                        or price_hygiene.evaluate(nominal, adjusted)):
+                    continue
+                out.append({"ticker": t, "ind": return_measures(normalize_ohlcv(adjusted)["Close"], spy)})
+            except Exception as exc:  # noqa: BLE001 - one ticker never aborts the scan (#147 U5)
+                logger.warning("swing: %s left out of the rank population: %s", t, exc)
+    return out
+
+
 def _known_passes(gate: dict) -> int:
     """The number of KNOWN-passed rules in a gate (#384 SW-S1): an unknown rule never counts."""
     return sum(1 for r in gate.get("rules", []) if r.get("passed") is True)
@@ -131,16 +159,17 @@ def _slim_gate(gate: dict) -> dict:
     }
 
 
-def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict = None, eff=None) -> dict:
+def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict = None, eff=None,
+                  rank_pool: list[dict] | None = None) -> dict:
     """The board payload. Every candidate is a LONG setup that passes the direction gate and one method (#384 SW-S1);
     ``top_n`` cuts only when given. ``eff`` is the run's effective settings (#384 SW-S4), resolved once here when
-    the caller has none."""
+    the caller has none. ``rank_pool`` (``rank_only``) joins the RS and momentum percentiles only (#2401)."""
     e = eff or swing_settings.effective()
     run_stats = run_stats or {}
     results = results or []
 
-    rs_pct = percentile_ranks([(r["ticker"], r["ind"].get("rs_vs_spy_12m")) for r in results])
-    mom_pct = percentile_ranks([(r["ticker"], r["ind"].get("mom_12_1")) for r in results])
+    rs_pct = return_ranks(results, "rs_vs_spy_12m", rank_pool)
+    mom_pct = return_ranks(results, "mom_12_1", rank_pool)
     prox_pct = percentile_ranks([(r["ticker"], r["ind"].get("within_52w_high_pct")) for r in results])
     cons_pct = percentile_ranks([(r["ticker"], r["ind"].get("consistency_6m")) for r in results])
 
@@ -254,6 +283,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "data_short": run_stats.get("data_short"),
             "passing": passing,
             "avg_quality": avg_quality,
+            "rs_ranked": len(rs_pct),          # how many names the RS rating is a percentile of (#2401)
             "top_n": len(candidates),
         },
         "candidates": candidates,
@@ -273,16 +303,35 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     history; a Refresh persists nothing and leaves it empty.
     """
     from . import scores
-    # Without a sink the one-argument call stays as it was (stand-ins of ``scores.persist`` keep working).
+    cut: list[str] = []            # the names the two floors dropped, ranked against but not scored (#2401)
+    baseline: dict = {}            # the scan's SPY frame and clock, for the cut names' bars
+    extra: dict = {}               # empty without a pool, so a plain call stays as it was (stand-ins keep working)
+
+    def prefilter_and_cut(rows):
+        pf = prefilter(rows)
+        cut.extend(t for k in ("low_price", "low_dollar_volume") for t in pf.drops.get(k, []))
+        return pf
+
+    def load_spy():
+        baseline.update(now=calendar.now_ny(), spy_df=screen_common.load_spy())
+        return baseline["spy_df"]
+
+    def build(results, top_n=None, run_stats=None):
+        if results and cut:
+            extra["rank_pool"] = rank_only(cut, **baseline)
+        return build_payload(results, top_n=top_n, run_stats=run_stats, **extra)
+
+    def persist(results):
+        return scores.persist(results, **({} if rows_sink is None else {"sink": rows_sink}), **extra)
+
     # The settings are resolved once and pinned for the whole run (Swing review finding 2): prefilter /
     # build_payload / persist each still call ``effective()``, and all of them get these.
-    persist = scores.persist if rows_sink is None else (lambda results: scores.persist(results, sink=rows_sink))
     with swing_settings.pinned(swing_settings.effective()) as eff:
         payload = screen_common.run_screen(
             board="swing", refreshed_by="Swing Potential", cfg=config,
-            load_universe=fetch_universe_stats, prefilter=prefilter,
-            load_spy=screen_common.load_spy,
-            compute_row=_compute_row, build_payload=build_payload, persist=persist,
+            load_universe=fetch_universe_stats, prefilter=prefilter_and_cut,
+            load_spy=load_spy,
+            compute_row=_compute_row, build_payload=build, persist=persist,
             top_n=top_n, refresh_universe=refresh_universe, no_fetch=no_fetch,
             history_board="module_swing_potential", saved=config.SWING_JSON,
             operating_only=eff.operating_only)

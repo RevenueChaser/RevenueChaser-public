@@ -81,6 +81,9 @@ RC-SWING (#2265, #2260) moved Swing's ``selection_version`` to 7 and stopped rou
 CI showed those 13 values as the only difference, edited by hand.
 #2485 moved Fundamentals' ``selection_version`` to 21; CI showed it as the only difference (the scenario's names sit
 on SPY's sessions, so the date-aligned ``rs_6m`` did not move), edited by hand.
+#2401 moved Swing's ``selection_version`` to 8, added ``summary.rs_ranked`` and ranks RS and momentum over LOWPX and
+LOWVOL too (10 names, not 8): the ratings and the momentum tie-break move, no rule, quality or order does. #2372 added
+the additive ``facts_build``, ``selection_version`` and ``scored_at`` columns and the payload's ``facts_build``.
 """
 from __future__ import annotations
 

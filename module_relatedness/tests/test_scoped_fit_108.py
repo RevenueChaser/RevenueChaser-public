@@ -69,6 +69,21 @@ def test_the_stored_fit_leaves_out_profiles_outside_the_universe(stored):
     assert out["n"] == 101 and out["out_of_universe"] == 1
 
 
+def test_two_share_classes_count_once_and_both_get_the_theme(stored, monkeypatch):
+    """#2366: G0 and G1 are one CIK, so the fit and the sizes count them once; each still has its member row."""
+    service_fixture.seed(monkeypatch, [service_fixture.row(t, p, cik="77" if t in ("G0", "G1") else "")
+                                       for t, p in stored.items() if t != STRAY])
+    out = themes.build_shadow(run_id="s4")
+    rows = rawstore.query("SELECT ticker, theme_id FROM relatedness_theme_members WHERE starts_with(theme_id, 's4:')",
+                          db="relatedness")
+    theme = {r["ticker"]: r["theme_id"] for r in rows}
+    assert out["n"] == 100 and out["members"] == len(rows) == len(theme) == 101
+    assert theme["G0"] == theme["G1"]
+    fine = rawstore.query("SELECT sum(size) AS n FROM relatedness_themes WHERE starts_with(theme_id, 's4:f')",
+                          db="relatedness")
+    assert fine[0]["n"] == 100
+
+
 def test_an_explicit_floor_narrows_the_fit(stored):
     """The floor is no longer the default, but a caller that asks for one still gets it."""
     from revenuechaser.core.universe import classification_universe

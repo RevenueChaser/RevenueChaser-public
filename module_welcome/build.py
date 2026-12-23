@@ -2,12 +2,11 @@
 
 Three parts, each upserted from what changed since the **rows it already holds**; nothing is deleted.
 
-There is no incremental mark, and the ``welcome_meta`` table the plan designed for one has **no writer** (#643,
-found while building PR 5b/PR 6 in #1200). Comparing the stored rows is not a shortcut around a mark, it is the
+There is no incremental mark (#643, found while building PR 5b/PR 6 in #1200). Comparing the stored rows is not a shortcut around a mark, it is the
 stronger rule: a mark that drifts from the rows — a failed write after the mark moved, a row edited by hand, a
 store restored from a backup — re-reads nothing and the drift is permanent, while a comparison converges on the
-next pass. The table is left in place rather than dropped here, because dropping a board table is a store change
-that carries its own backup and rollback.
+next pass. The ``welcome_meta`` table the plan designed for a mark is retired (``rawstore.RETIRED_TABLES``, #2395);
+its old rows leave the live file with ``scripts/purge_welcome_legacy.py``, on avo's word only.
 
 - **Snapshot**: the last stored close of SPX, VIX, MOVE and the US 10-year yield (and, for the Dashboard's macro
   widgets, the series of ``WIDGET_SERIES``, #1820), with the change on the session
@@ -29,6 +28,9 @@ that carries its own backup and rollback.
   within ``NEAR_HIGH`` of their 252-session high. Read from the prices store (``rcdata.read.ticker_bars``, split
   basis) in chunks; the newest ``SPARK_DAYS`` sessions are upserted on each pass, so a corrected bar converges.
 
+- **Risk score** (#1820 step 6, ``risk.py``): the day's score and its five inputs, logged in the snapshot table under
+  ``RISK_V1`` and ``RISK_V1:<input>`` as first computed; a later correction of an input never rewrites a logged day.
+
 No network, no provider call. The calendar card reads ``boards/news.duckdb`` at render time and copies nothing.
 """
 from __future__ import annotations
@@ -45,6 +47,7 @@ from revenuechaser.core import rawstore
 from revenuechaser.core import reaction_anchor
 from revenuechaser.rcdata import needs, ops
 
+from . import risk
 from . import store_reads as sr
 
 logger = logging.getLogger(__name__)
@@ -52,9 +55,8 @@ logger = logging.getLogger(__name__)
 NY = ZoneInfo("America/New_York")
 #: The board's table names and every read of its file are the reader's (#217). They are re-exported here because
 #: this module has been their home since S16 and ``report.py``, the tests and ``app/runners.py`` reach them
-#: through it. ``META`` is the table the plan designed for the incremental marks and nothing writes; see this
-#: module's docstring and the reader's.
-SNAPSHOT, EARNINGS, FRESHNESS, BREADTH, META = sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.BREADTH, sr.META
+#: through it.
+SNAPSHOT, EARNINGS, FRESHNESS, BREADTH = sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.BREADTH
 SPARK_DAYS = 20
 
 #: series -> (need, its id in ``market_series``). The four share one table in ``market.duckdb``, so each is asked
@@ -386,12 +388,30 @@ def _breadth(now: float, run_id: str) -> int:
     return len(rows)
 
 
+def _risk(now: float, run_id: str) -> int:
+    """Log the risk score of a day not logged yet (#1820): what the board said then, never recomputed. A withheld score
+    logs nothing."""
+    part = risk.part(ny_day(now))
+    if part is None or part["composite"] is None:
+        return 0
+    name, day = f"RISK_{part['rules_version'].upper()}", date.fromisoformat(part["as_of"])
+    stored = sr.stored_snapshot_closes().get(name)
+    if stored is not None and _as_day(stored[0]) >= day:
+        return 0
+    row = {"session_date": day, "prev_close": None, "change": None, "change_pct": None, "run_id": run_id, "run_at": now}
+    rows = [{**row, "series": name, "close": float(part["composite"]), "spark": json.dumps(part["line"])},
+            *({**row, "series": f"{name}:{i['input']}", "close": i["value"], "spark": None} for i in part["inputs"])]
+    rawstore.write_rows(SNAPSHOT, rows)
+    return len(rows)
+
+
 def build(now: float | None = None, run_id: str | None = None) -> dict:
-    """One incremental pass. Returns counts: ``snapshot``, ``earnings``, ``freshness``, ``breadth``."""
+    """One incremental pass. Returns counts: ``snapshot``, ``earnings``, ``freshness``, ``breadth``, ``risk``."""
     now = time.time() if now is None else now
     run_id = run_id or f"welcome-{int(now)}"
     snap = _snapshot(now, run_id)
     earn = _earnings(now, run_id)
     fresh = _freshness(now, run_id)
     breadth = _breadth(now, run_id)
-    return {"snapshot": snap, "earnings": earn, "freshness": fresh, "breadth": breadth}
+    scored = _risk(now, run_id)
+    return {"snapshot": snap, "earnings": earn, "freshness": fresh, "breadth": breadth, "risk": scored}

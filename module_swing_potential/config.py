@@ -19,8 +19,9 @@ MIN_PRICE = 5.0
 MIN_DOLLAR_VOLUME = 250_000          # avg daily $ volume (price × avg volume)
 
 # ── Gate thresholds ──
-RS_MIN = 70                          # RS rating: 0-100 percentile, among the names scanned, of the 12-month
-#                                      return vs SPY; ranks only (a quality point), never decides (#65)
+RS_MIN = 70                          # RS rating: 0-100 percentile of the 12-month return vs SPY, among the names
+#                                      scanned and the ones the price and volume floors cut (#2401);
+#                                      ranks only (a quality point), never decides (#65)
 ABOVE_52W_LOW = 1.30                 # price ≥ 30% above 52-week low (the book's; avo 17 Nov, Swing review C2)
 WITHIN_52W_HIGH = 0.75               # price within 25% of 52-week high
 VOL_CONFIRM = 1.5                    # breakout volume ≥ 1.5× 20-day avg
@@ -84,7 +85,8 @@ TARGET_R_LO, TARGET_R_HI = 0.5, 20.0                        # target in multiple
 # Bump by hand when the scoring logic changes in a way the thresholds above do not show. The
 # ledger stamps every frozen row with "<SELECTION_VERSION>+<hash of the thresholds>"; a golden test
 # (tests/test_swing_freeze_128.py) fails when a threshold changes without this bump.
-SELECTION_VERSION = "7"   # 7: periods read from config and hashed, RS date-aligned with SPY, strict windows and warm-up (#2265, #2260)
+SELECTION_VERSION = "8"   # 8: returns on SPY's sessions (#2381), RS and momentum ranked over every name with 252 bars (#2401)
+#                           7: periods read from config and hashed, RS date-aligned with SPY, strict windows and warm-up (#2265, #2260)
 #                           6: Swing review B2/C2/D1 (avo 17 Nov): Qullamaggie needs the big move and a tightening
 #                           (6 of 7), Minervini 30 % above the low, Weinstein volume only on an up day;
 #                           5: Weinstein volume = best of the last 5 sessions vs the 20 before each (review 3, PR 6);

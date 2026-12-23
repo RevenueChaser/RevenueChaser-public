@@ -36,7 +36,7 @@ export function rankTicker(row: TickerName, q: string): number {
 }
 
 /** The best `limit` names for what is typed, in v1's order (rank, then ticker); nothing for an empty box. */
-export function matchTickers(rows: readonly TickerName[], typed: string, limit = 8): TickerName[] {
+export function matchTickers<T extends TickerName>(rows: readonly T[], typed: string, limit = 8): T[] {
   const q = typed.trim().toLowerCase();
   if (q === '') return [];
   return rows
@@ -47,9 +47,20 @@ export function matchTickers(rows: readonly TickerName[], typed: string, limit =
     .map((hit) => hit.row);
 }
 
+/** The lines under a board's own picker (v1 `combobox`): what the list leaves out, or why it is empty. `matches` are the
+ * names found, `hidden` the ones the board's filters keep away. */
+export function pickerFoot(matches: number, hidden: number, limit: number): string[] {
+  const n = (v: number) => v.toLocaleString('en-US');
+  return [
+    ...(matches === 0 ? [hidden > 0 ? 'No matches' : 'No matches — try fewer letters'] : []),
+    ...(matches > limit ? [`Showing ${limit} of ${n(matches)} — keep typing to narrow`] : []),
+    ...(hidden > 0 ? [`${n(hidden)} more match but are hidden by your filters`] : []),
+  ];
+}
+
 let names: Promise<TickerName[]> | null = null;
 
-/** v1's names, read once a page (about 5,400 rows) and only when a box is first used; a failed read is tried again. */
+/** v1's names, read once a page (about 8,200 rows) and only when a box is first used; a failed read is tried again. */
 export function loadTickerNames(get: typeof fetch = fetch): Promise<TickerName[]> {
   names ??= get('/api/v1/proxy/api/settings/tickers', { cache: 'no-store' })
     .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))

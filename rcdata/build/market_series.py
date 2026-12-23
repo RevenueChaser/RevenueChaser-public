@@ -1,9 +1,10 @@
 """``market_series``: the market-wide series in one serving table, keyed ``(series_id, obs_date, source)``.
 
 Sources (``rcdata/build/sources/``): Treasury par yields, Cboe index files, FRED, CFTC COT (keyed on contract code),
-FOMC meeting dates, CPI release dates, CFTC's COT release schedule (#227), Yahoo's daily chart for MOVE and wheat (PR 9)
-and Finnhub's country risk premiums (#1859, monthly), and SSGA's daily shares outstanding for the 11 Select Sector
-SPDRs (#1908; an xlsx, so ``parse`` gets bytes). Each source writes raw files under ``raw/<source>/<dataset>/`` with a
+FOMC meeting dates, CPI release dates, CFTC's COT release schedule (#227), Yahoo's daily history (MOVE, wheat, AUD/JPY,
+copper, gold), Finnhub's country risk premiums (#1859, monthly), SSGA's daily shares outstanding for the 11 Select
+Sector SPDRs (#1908; an xlsx, so ``parse`` gets bytes), and the Department of Labor's quarterly H-1B applications of
+the largest companies (#1866). Each source writes raw files under ``raw/<source>/<dataset>/`` with a
 ``<name>.meta.json`` beside each (the as-of date, the fetch time, the run id and the URL without its query; written
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
@@ -27,11 +28,11 @@ import duckdb
 from ...core import calendar
 from . import base, partitions
 from . import dirty as dirty_set
-from .sources import bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, ssga, treasury, yahoo
+from .sources import bls, cboe, cftc, cftc_schedule, dol, fed, finnhub_country, fred, ssga, treasury, yahoo
 
 NAME = "market_series"
 TABLE = "market_series"
-SOURCES = (treasury, cboe, fred, cftc, cftc_schedule, fed, bls, yahoo, finnhub_country, ssga)
+SOURCES = (treasury, cboe, fred, cftc, cftc_schedule, fed, bls, yahoo, finnhub_country, ssga, dol)
 SCHEMA = [("series_id", "TEXT"), ("obs_date", "DATE"), ("source", "TEXT"), ("value", "DOUBLE"),
           ("open", "DOUBLE"), ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("frequency", "TEXT"),
           ("session_date", "DATE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -88,6 +89,9 @@ class MarketSeries:
     tables = (TABLE,)
     # The sources' folders: this dataset has none of its own, so ``dirty.scan`` reads these (#446).
     parquet_reads = tuple(f"{s.SOURCE}/{s.DATASET_DIR}" for s in SOURCES)
+    # A request's ``names`` are this dataset's sources (``CFTC``), so one source's backfill asks only that provider.
+    # Not ``honours_scope``: that also offers the page's fill by tier, and a series has no tier.
+    names_are_sources = True
 
     def default_as_of(self) -> date:
         # #643 F4: the evening of the close, as the UW datasets; "today" took Friday's close only on Monday.
@@ -95,7 +99,11 @@ class MarketSeries:
 
     def _each_source(self, ctx: base.RunContext, step) -> list[Path]:
         out, failed = [], []
-        for src in SOURCES:
+        asked = [s for s in SOURCES if not ctx.scope.names or s.SOURCE.upper() in ctx.scope.names]
+        unknown = set(ctx.scope.names) - {s.SOURCE.upper() for s in SOURCES}
+        if unknown:
+            raise ValueError(f"not a market_series source: {', '.join(sorted(unknown))}")
+        for src in asked:
             try:
                 out += step(src)
             except Exception as e:  # noqa: BLE001 - one source down must not stop the others
@@ -103,8 +111,8 @@ class MarketSeries:
                 ctx.issue("source_failed", src.SOURCE, f"{type(e).__name__}: {e}"[:300])
         if failed:
             ctx.notes.append("failed sources: " + ", ".join(failed))
-            if len(failed) == len(SOURCES):
-                raise base.SourceError("every market_series source failed")
+            if len(failed) == len(asked):
+                raise base.SourceError("every market_series source asked failed")
         return out
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:

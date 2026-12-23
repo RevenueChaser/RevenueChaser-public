@@ -441,6 +441,7 @@ class Forms:
     backfill_needs_from = False
     starts_by_hand = True
     dirty_keyed = True
+    honours_scope = True              # a request's ``names``: those companies are cut again, whatever they hold
 
     def default_as_of(self) -> date:
         from ....core import calendar
@@ -453,7 +454,21 @@ class Forms:
         if not companies:
             ctx.notes.append("no companies yet (no spine file)")
             return []
+        forced: set[str] = set()
+        scope = getattr(ctx, "scope", None)
+        if scope and scope.names:
+            # A request that names tickers cuts those companies again even when their Parquet looks current
+            # (#2273 item 16): a targeted re-cut after a rule fix, with no file moved by hand. Tiers narrow nothing.
+            asked = set(scope.names)
+            rows = [r for r in rows if str(r.get("ticker") or "").upper() in asked]
+            companies = common.ciks(rows)
+            if not companies:
+                raise base.NothingInScope(f"no company of the universe for {scope.text()}")
+            if missing := asked - {str(r.get("ticker") or "").upper() for r in rows}:
+                ctx.notes.append(f"not in the universe: {', '.join(sorted(missing))}")
         companies = common.with_predecessors(ctx, rows, companies)
+        if scope and scope.names:
+            forced = set(companies)       # a named successor's predecessors too, whose cut it serves (#749)
         docs, old = held()
         out: list[Path] = []
         stale = 0
@@ -462,7 +477,8 @@ class Forms:
             found = targets(cik)
             if not found:
                 continue
-            if {(f["accession"], p.name) for f, p, _ in found} == docs.get(cik, set()) and cik not in old:
+            if ({(f["accession"], p.name) for f, p, _ in found} == docs.get(cik, set()) and cik not in old
+                    and cik not in forced):
                 continue
             out += [p for _, p, _ in found]
             stale += 1
@@ -592,6 +608,9 @@ class Forms:
                                          (NOTE_TABLE, NOTE, NOTES_PARQUET)):
             cols = ", ".join(f'"{c}"' for c, _ in schema)
             if ciks is None:
+                # None is a fresh file **or** a recode on the live copy (``dirty.ALL``, this file's own code changed):
+                # the live copy already holds the table, so it is reloaded whole rather than CREATEd over (#2173).
+                con.execute(f"DROP TABLE IF EXISTS {table}")
                 con.execute("CREATE TABLE {} ({})".format(
                     table, ", ".join(f'"{c}" {t}' for c, t in schema)))
             elif ciks:

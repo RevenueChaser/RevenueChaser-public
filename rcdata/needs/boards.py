@@ -71,7 +71,7 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_asymmetric_growth": ("identity.universe", "prices.bars", "prices.security_ids", "prices.latest",
                                  "prices.shares",
                                  "fundamentals.statements", "fundamentals.companies", "fundamentals.earnings_event",
-                                 "ownership.beneficial", "earnings.next"),
+                                 "ownership.beneficial", "earnings.next", "market.hiring"),
     "module_swing_potential": ("identity.universe", "prices.bars", "earnings.next"),
     # #737: the SEC service's ``debt.note`` answers, read by ``core.fundamentals_layer`` (``sec.read``).
     "module_fundamentals": ("identity.universe", "prices.bars", "fundamentals.statements", "fundamentals.companies",

@@ -1,4 +1,4 @@
-"""``yfinance/estimates``: analyst estimates per Tier A company, asked weekly (Earnings Radar's D14 fields, #323).
+"""``yfinance/estimates``: analyst estimates per Tier A company, each asked weekly (Earnings Radar's D14 fields, #323).
 
 One request per company (``core/providers/yfinance.get_earnings_trend``: Yahoo's ``earningsTrend``, the four blocks
 ``earnings_estimate``, ``revenue_estimate``, ``eps_trend``, ``eps_revisions`` for the periods ``0q``, ``+1q``,
@@ -6,8 +6,10 @@ One request per company (``core/providers/yfinance.get_earnings_trend``: Yahoo's
 none; the companies longest without an answer first. Mapped to columns by ``trend_rows`` (the D14 mapping, moved
 here from Earnings Radar's old sweep when the old store went, #860); a field Yahoo does not give, or gives as NaN, stays NULL. Counted under ``yfinance``, with no
 window of ours (avo 23 Nov 2026, #1473);
-``FAIL_STREAK`` failures in a row stop the run (Yahoo throttling or down), and a run where every request failed is a
-failed run. A company that failed is asked again by the next run.
+``FAIL_STREAK`` failures in a row stop the run (Yahoo throttling or down), and such a run with no answer at all is a
+failed run. The cadence is daily and the week is each company's own, so the next session's run asks what a stopped
+run left and what failed (#2636: under a weekly cadence 1,296 companies waited a whole week); with nothing due it
+makes no request.
 
 Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as null; the resume marker). Parquet:
 ``parquet/yfinance/estimates/date=<as-of>/part-0.parquet``, every answer of that day (rewritten from the day's raw
@@ -134,7 +136,7 @@ class Estimates:
     providers = (PROVIDER,)
     tables: tuple[str, ...] = ()
     feeds = ("estimate_latest",)
-    cadence = "weekly"
+    cadence = "daily"
     backfill_needs_from = False
     starts_by_hand = True
 
@@ -174,7 +176,9 @@ class Estimates:
                                                  "blocks": json_safe(res.data)}))
         # The day's earlier answers too (a resumed day): its Parquet is rewritten from all of them.
         out = sorted(set(out) | set(day_dir(as_of).glob("*.json.gz")))
-        if failed and not out:
+        # A day's few leftovers may all fail: that is their issue rows, not a dead source, and a failed run is due again
+        # on every pass.
+        if streak >= FAIL_STREAK and not out:
             raise base.SourceError(f"yfinance estimates: every request failed ({len(failed)}, first {failed[0]})"
                                    + (f"; {FAIL_STREAK} in a row, {not_asked} not asked" if not_asked else ""))
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
@@ -185,7 +189,7 @@ class Estimates:
         return out
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        # Yahoo serves only the current estimates: a backfill is the weekly rule at its end day.
+        # Yahoo serves only the current estimates: a backfill is the seven-day rule at its end day.
         self.to_parquet_all(ctx, self.fetch(ctx, end))
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:

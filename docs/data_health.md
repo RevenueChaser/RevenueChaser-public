@@ -172,8 +172,8 @@ closed fold under it (`details#old-settings`), unchanged.
   the file or the table is not built yet, 503 when DuckDB cannot read the file right now (a swap). No job, no
   provider, no write. The rows are not in the page: a file's **Data structure** block reads them when it opens, with
   `?cached=1` (this hour's sample when the render already read one), and a text cell longer than 300 characters is
-  cut. The Ticker lookup's names come from `GET /api/settings/tickers` on the box's first focus, and the Backfill
-  calendar carries the sessions from its first offered day only (17 Nov 2026: the page was 3.4 MB, 2.2 MB of it these
+  cut. The Ticker lookup's names (`my_universe`, funds included) come from `GET /api/settings/tickers` on the box's
+  first focus, and the Backfill calendar carries the sessions from its first offered day only (17 Nov 2026: the page was 3.4 MB, 2.2 MB of it these
   three).
 - **Stale page:** when the page is older than 60 minutes on returning to it, a bar offers a reload.
 - **Planned reads** (a board's table read that `boards` does not declare yet) are drawn dashed and marked planned.
@@ -259,7 +259,8 @@ weekly dataset is in its cycle for 8 days after its last check, a monthly one fo
 or a provider at its day cap) does not reset the clock: the status comes from the newest check that is not
 skipped. A dataset that is checked every session while its source publishes less often is counted against its
 need's `max_lag` instead (`DatasetCard.lag_need` in `rcdata/needs/screen.py`): FINRA's short interest and the SEC's
-fails-to-deliver are two releases a month, so a run that found nothing new is within its cycle and the reason text
+fails-to-deliver are two releases a month, and Yahoo's estimates ask each company once a week, so a run that found
+nothing new is within its cycle and the reason text
 says "publication window" rather than a session. When the newest check is a pass the builder held back for a person
 (`WholeBuildByHand`, the whole prices build of #446 step 8) and a cycle has passed, the reason adds
 `newdata.HELD_BUILD_REASON` so the card says what the file is waiting for rather than leaving it to the skip's
@@ -291,7 +292,7 @@ the four WRDS checks of the fundamentals layer below.
 
 **The fundamentals layer (PR 12).** Eleven more dataset cards, one per fundamentals dataset
 (`docs/data_architecture.md`, "Fundamentals"), each with its own cadence (the SEC facts and filings, the Alpha Vantage
-calendar, UW's preliminary quarters and `fundamentals/tables` daily, the yfinance estimates weekly, the SEC's FSDS and
+calendar, UW's preliminary quarters, the yfinance estimates and `fundamentals/tables` daily, the SEC's FSDS and
 the WRDS checks monthly). The WRDS cards `wrds/fundq`, `wrds/funda`, `wrds/segments`, `wrds/exrt` and `wrds/audit`
 run on their cadence since #1361; their whole build is still by hand (`python -m revenuechaser.rcdata.build backfill
 wrds/fundq wrds/funda wrds/segments wrds/exrt wrds/audit`), and their WRDS difference slot is the monthly difference report: the note of the

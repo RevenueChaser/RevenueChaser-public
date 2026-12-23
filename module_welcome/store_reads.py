@@ -26,7 +26,7 @@ The writes stay with the build that produces the rows — a write is not a query
 from here, so a rename is still one file. Nothing here fetches, and nothing here raises on an empty store: a
 missing table reads as no rows (``rawstore.query`` swallows ``CatalogException`` on a read).
 
-The five tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract):
+The four tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract):
 
 - ``welcome_snapshot`` one row per ``(series, session_date)``: the stored close, its change against the session
   before, and the 20-session line the tile draws.
@@ -37,9 +37,6 @@ The five tables (``core/rawstore.py`` owns their columns, ``docs/data_architectu
   ended well and the last that failed.
 - ``welcome_breadth`` one row per session: the board universe's operating companies with a bar that day, how many
   rose and fell, how many closed above their 50-session average and within 5 % of their 252-session high (#1820).
-- ``welcome_meta`` the table the plan designed for an incremental mark. **Nothing writes it** (#643): the build
-  compares the rows it already holds instead, which converges where a drifted mark never would. It is named here
-  so a reader of the manifest finds the explanation and a test can hold that no build writes it.
 """
 from __future__ import annotations
 
@@ -54,7 +51,6 @@ SNAPSHOT = "welcome_snapshot"
 EARNINGS = "welcome_earnings"
 FRESHNESS = "welcome_freshness"
 BREADTH = "welcome_breadth"
-META = "welcome_meta"
 
 #: The newest stored session of each series. The table keeps one row per ``(series, session_date)`` — every
 #: session the build has ever written — so "the current close" is a window over the series, not a ``LIMIT 1``.
