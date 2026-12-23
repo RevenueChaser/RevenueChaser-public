@@ -211,13 +211,27 @@ def test_a_run_of_empty_answers_fails_and_none_counts_as_read_2642(yf, monkeypat
     nothing = {"earnings_estimate": {"avg": dict.fromkeys(estimates.PERIODS, float("nan"))}}
     answers.update(HEI={}, MSFT=nothing, ORCL={}, TM={})
     check = fx.run(estimates.NAME, "2026-10-28")
-    assert check["result"] == "failed" and "all 4 answers were empty" in check["note"]
+    assert check["result"] == "failed" and "4 empty answers in a row" in check["note"]
     answers["MSFT"] = _blocks()
     check = fx.run(estimates.NAME, "2026-10-29")
     assert asked[4:] == ["HEI", "MSFT", "ORCL", "TM"]             # the empty ones were due again
     assert check["result"] == "changed", check["note"]            # one answer with values: the rest have no estimate
     fx.run(estimates.NAME, "2026-10-30")
     assert len(asked) == 8
+
+
+def test_empty_answers_that_start_midway_stop_the_run_2642(yf, monkeypatch):
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "EMPTY_RUN", 2)
+    answers.update(MSFT={}, ORCL={})
+    check = fx.run(estimates.NAME, "2026-10-28")
+    assert asked == ["HEI", "MSFT", "ORCL"]
+    assert check["result"] == "changed"
+    assert "2 empty answers in a row, none counts as read; 1 not asked" in check["note"]
+    assert "failures in a row" not in check["note"]
+    answers.clear()
+    fx.run(estimates.NAME, "2026-10-29")
+    assert asked[3:] == ["MSFT", "ORCL", "TM"]
 
 
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):

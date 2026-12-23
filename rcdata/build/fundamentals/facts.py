@@ -643,8 +643,8 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     so a filer that moved its year end holds two balance dates in one record; a line of the other date is left out,
     as ``sec_edgar._fill_gross_profit`` leaves out a cost of another period (the Opus review's M1).
 
-    Two passes (#737). The first reads the lines of #239 and is unchanged, so **a company that has a total today
-    keeps exactly the value it has today**: the second pass runs only when the first returns nothing. The second
+    Two passes (#737). The first reads the lines of #239; the second runs only when the first returns nothing, so its
+    tags never move a total the first one gives. The second
     adds the fallback ladders (``FALLBACK_*``), the balances a filer may tag instead of ``LongTermDebtNoncurrent``
     and its neighbours. Measured on the stored companyfacts, 12 Nov 2026 (claude-coordinator
     ``notes/revenuechaser/2026-11-12_1400_fundamentals-tags-and-ifrs-measurement.md``): 654 scored fiscal years
@@ -674,7 +674,7 @@ def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
     def above(field: str) -> bool:
         return field in out and out[field]["period_end"] == end and out[field]["value"] > total * PART_OF_DEBT
     if above(COMBINED_DEBT):
-        return [out[COMBINED_DEBT]]
+        return _not_a_part([out[COMBINED_DEBT]], out)
     return [] if any(above(f) for f in PROOF_LINES) else terms
 
 

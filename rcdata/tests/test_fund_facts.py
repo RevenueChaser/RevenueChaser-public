@@ -220,6 +220,8 @@ def test_a_company_that_has_a_total_keeps_it_when_the_fallback_tags_are_there_to
     ({"LongTermDebt": 0, "DebtCurrent": 1_712}, None, "SPOT"),
     ({"SecuredDebt": 75, "UnsecuredDebt": 1_614, "DebtLongtermAndShorttermCombinedAmount": 1_689}, 1_689,
      "the combined amount wins over the others"),
+    ({"SecuredDebt": 75, "DebtLongtermAndShorttermCombinedAmount": 1_689, "NotesAndLoansPayable": 5_000}, None,
+     "unless another line contradicts it too"),
     # Nothing is contradicted: a line within 10 % (the notes' discount), a smaller one, one of another meaning.
     ({"LongTermDebt": 1_000, "DebtLongtermAndShorttermCombinedAmount": 1_099}, 1_000, "within 10 %"),
     ({"LongTermDebt": 1_000, "UnsecuredDebt": 400, "DebtCurrent": 90}, 1_000, "smaller lines"),

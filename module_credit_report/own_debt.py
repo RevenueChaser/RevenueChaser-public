@@ -231,7 +231,7 @@ def render(p: dict | None) -> str:
                 'quarter; a company counts its own issues and, through GLEIF, its subsidiaries\' (via a parent). '
                 '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
                 'Total debt is the company\'s own, on the balance sheet nearest to the holdings: the sum of its filed '
-                'debt lines, or its debt note where marked "note"; "—" is no figure, not zero; "only a part" is a filing whose '
+                'debt lines (or the filing\'s own combined amount), or its debt note where marked "note"; "—" is no figure, not zero; "only a part" is a filing whose '
                 'larger debt line shows that the total we read is not the whole. The funds\' share sets '
                 'market value against book value, so it can pass 100% (a convertible can trade far above its book value), '
                 f'and is marked when the two dates are over {FAR_DAYS} days apart.</div>')
