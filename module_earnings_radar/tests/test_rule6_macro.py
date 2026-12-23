@@ -53,7 +53,7 @@ def test_extreme_rate_sensitivity_is_badge_not_veto_without_overlap():
 
 
 def test_an_extreme_beta_beside_a_rate_event_warns_and_never_blocks():
-    """avo, 23 Dec 2026: "Engel kalksın, uyarı kalsın" (#2291). A flag is what the pipeline turns into NO_TRADE."""
+    """avo, 23 Dec 2026: "Engel kalksın, uyarı kalsın" (#2291)."""
     r = score(rate_sensitivity=EXTREME, rate_event_overlap=True, beta_tstat=3.1)
     assert r.raw_metrics.get("beta_tstat") == 3.1   # the card carries the t value (#635)
     assert r.available is True

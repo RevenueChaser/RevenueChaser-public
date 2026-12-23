@@ -118,8 +118,6 @@ class RuleScores:
     direction_score: float = 0.0
     volatility_edge_score: float = 0.0
     confidence_score: float = 0.0
-    veto_flag: bool = False
-    veto_reasons: str = ""
     final_action: str = "WATCH_ONLY"
     score_version: int = 1
 
@@ -168,8 +166,6 @@ class TradeCard:
     rule_audit: dict = field(default_factory=dict)
     volatility_edge_score: float = 0.0
     confidence_score: float = 0.0
-    macro_veto: bool = False
-    veto_reasons: str = ""
     rule_contributions: dict = field(default_factory=dict)
     rule_availability: dict = field(default_factory=dict)
     expected_move_pct: float = 0.0

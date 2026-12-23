@@ -145,33 +145,30 @@ class TestClassifyConviction:
 
 
 class TestSelectAction:
-    def test_veto_forces_no_trade(self):
-        assert select_action(80, 60, veto_flag=True, confidence_score=90) == "NO_TRADE"
-
     def test_small_direction_watch(self):
-        assert select_action(11, 0, veto_flag=False, confidence_score=90) == "WATCH"
+        assert select_action(11, 0, confidence_score=90) == "WATCH"
 
     def test_low_coverage_watch(self):
-        assert select_action(20, 0, veto_flag=False, confidence_score=49) == "WATCH_LOW_COVERAGE"
+        assert select_action(20, 0, confidence_score=49) == "WATCH_LOW_COVERAGE"
 
     def test_options_bull(self):
-        assert select_action(25, 60, veto_flag=False, confidence_score=60) == "OPTIONS_BULL"
+        assert select_action(25, 60, confidence_score=60) == "OPTIONS_BULL"
 
     def test_options_gate_opens_exactly_at_vol_edge_50(self):
-        assert select_action(25, 50, veto_flag=False, confidence_score=60) == "OPTIONS_BULL"
-        assert select_action(25, 49, veto_flag=False, confidence_score=60) == "SHARES_BULL"
+        assert select_action(25, 50, confidence_score=60) == "OPTIONS_BULL"
+        assert select_action(25, 49, confidence_score=60) == "SHARES_BULL"
 
     def test_options_bear(self):
-        assert select_action(-25, 60, veto_flag=False, confidence_score=60) == "OPTIONS_BEAR"
+        assert select_action(-25, 60, confidence_score=60) == "OPTIONS_BEAR"
 
     def test_shares_bull(self):
-        assert select_action(18, 0, veto_flag=False, confidence_score=60) == "SHARES_BULL"
+        assert select_action(18, 0, confidence_score=60) == "SHARES_BULL"
 
     def test_shares_bear(self):
-        assert select_action(-18, 0, veto_flag=False, confidence_score=60) == "SHARES_BEAR"
+        assert select_action(-18, 0, confidence_score=60) == "SHARES_BEAR"
 
     def test_directional_watch(self):
-        assert select_action(13, 0, veto_flag=False, confidence_score=60) == "DIRECTIONAL_WATCH"
+        assert select_action(13, 0, confidence_score=60) == "DIRECTIONAL_WATCH"
 
 
 class TestComputeCompositeScores:
@@ -202,7 +199,7 @@ class TestComputeCompositeScores:
 
         assert [name for name, w in RULE_WEIGHTS.items() if w > 0] == ["rule8_sentiment"]
         out = compute_composite_scores(r8=_rr(20.0, coverage=1.0))
-        assert select_action(out["direction_score"], out["volatility_edge_score"], False,
+        assert select_action(out["direction_score"], out["volatility_edge_score"],
                              out["confidence_score"]) == "WATCH_LOW_COVERAGE"
 
     def test_r2_stays_in_the_results_with_weight_0(self):
