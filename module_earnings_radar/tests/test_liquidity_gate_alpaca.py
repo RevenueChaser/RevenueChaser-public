@@ -2,8 +2,8 @@
 
 Every calendar name takes the nightly Alpaca chain's sums (no UW screener since #1860) (``option_expiry_liquidity``,
 ``stored_inputs.liquidity_rows``): its volume, open interest and premium feed the gates, and the at-the-money
-straddle of the first expiry that holds the report, times 0.85 as UW does, is its expected move. Before this every such name was excluded
-as "no screener row" (8 Dec 2026: 47 calendar names, 2 cards, both watch-list names)."""
+straddle of the first expiry that holds the report, times 0.85 as UW does, is its expected move. Before this
+every such name was excluded as "no screener row" (8 Dec 2026: 47 calendar names, 2 cards, both watch-list names)."""
 from __future__ import annotations
 
 from datetime import date

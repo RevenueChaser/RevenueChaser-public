@@ -32,7 +32,8 @@ _OHLC_MAX_BARS = 270              # ``pipeline.REACTION_OHLC_SESSIONS``
 _OHLC_LOOKBACK_DAYS = 400         # calendar days back from the latest complete session
 
 # The expected move is this share of the at-the-money call plus put, UW's written formula for ``implied_move`` (UW OpenAPI
-# spec, 21 Nov 2026). The board's cuts (1.5 to 25 %, R4's 4 / 7 / 12 %) and the stored past moves are on UW's number.
+# spec, 21 Nov 2026). The board's cuts (1.5 to 25 %, R4's 2 / 4 / 7 / 12 %) were set on UW's
+# number, and the past expected moves in the stored tape are UW's own.
 # Measured 23 Dec 2026: the full call plus put reads 1.185 times UW's calendar value (median of 450 reports).
 EXPECTED_MOVE_STRADDLE_SHARE = 0.85
 
