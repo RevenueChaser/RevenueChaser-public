@@ -1250,7 +1250,8 @@ def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | N
     per ticker and settled quarter, each filer that started reporting (``kind`` ``started``: no holdings report in
     the quarter before) or stopped (``stopped``: none in the quarter), with the shares it held. The flows leave these
     filers out (#732), so this is where a ticker's series broke. By ticker, period, kind and shares, largest first.
-    A store built before the table existed gives no rows."""
+    Kind ``reportable`` (#2664) is the ticker's own: its share entered the SEC's 13(f) list in the quarter, so no flow
+    is known; its ``cik`` is empty. A store built before the table existed gives no rows."""
     wanted = _tickers(tickers)
     if wanted == []:
         return []
