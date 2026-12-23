@@ -31,6 +31,11 @@ NY = ZoneInfo("America/New_York")
 _OHLC_MAX_BARS = 270              # ``pipeline.REACTION_OHLC_SESSIONS``
 _OHLC_LOOKBACK_DAYS = 400         # calendar days back from the latest complete session
 
+# The expected move is this share of the at-the-money call plus put, UW's written formula for ``implied_move`` (UW OpenAPI
+# spec, 21 Nov 2026). The board's cuts (1.5 to 25 %, R4's 4 / 7 / 12 %) and the stored past moves are on UW's number.
+# Measured 23 Dec 2026: the full call plus put reads 1.185 times UW's calendar value (median of 450 reports).
+EXPECTED_MOVE_STRADDLE_SHARE = 0.85
+
 _LOGGED: set[str] = set()         # one note per table per process
 
 
@@ -130,10 +135,11 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
 
     The answer carries the fields the gates and the liquidity label read off a UW screener row, under UW's names:
     ``call_volume``, ``put_volume``, ``total_open_interest`` (call plus put, every expiry), ``call_premium`` and
-    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's) = the at-the-money call plus put mid over the spot
-    of the first expiry that holds the report (``ibkr_earnings_straddle.first_expiry``), when ``cal_meta`` gives the
-    report day and that expiry has both mids. A name is not covered when the table is empty or unreadable, or its
-    newest session lags ``calendar_max_lag()`` sessions behind ``today``. Read only; a store error is "nothing stored".
+    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's) = ``EXPECTED_MOVE_STRADDLE_SHARE`` x the at-the-money
+    call plus put mid over the spot of the first expiry that holds the report
+    (``ibkr_earnings_straddle.first_expiry``), when ``cal_meta`` gives the report day and that expiry has both mids. A
+    name is not covered when the table is empty or unreadable, or its newest session lags ``calendar_max_lag()``
+    sessions behind ``today``. Read only; a store error is "nothing stored".
     """
     from revenuechaser.rcdata.build.options.ibkr_earnings_straddle import first_expiry
     wanted = {str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()}
@@ -170,7 +176,7 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
             row = exp.get(first_expiry(report, cal.get("report_time") or cal.get("earnings_time"), exp))
             call, put, spot = (_num(row.get(k)) for k in ("atm_call_mid", "atm_put_mid", "spot")) if row else (None,) * 3
             if call is not None and put is not None and spot:
-                ans["expected_move_perc"] = (call + put) / spot
+                ans["expected_move_perc"] = EXPECTED_MOVE_STRADDLE_SHARE * (call + put) / spot
         out[ticker] = ans
     return out
 
