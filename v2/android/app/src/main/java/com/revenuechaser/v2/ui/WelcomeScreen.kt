@@ -207,7 +207,7 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
         }
     }
     row.detail?.let {
-        Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp))
+        Text(it, color = c.muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp))
     }
 }
 
