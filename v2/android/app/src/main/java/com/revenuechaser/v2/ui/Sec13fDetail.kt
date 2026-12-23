@@ -1,0 +1,220 @@
+package com.revenuechaser.v2.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+
+/** One row of the SEC 13F board opened (`Detail.tsx`): v1's figures, charts, quarters, filer breaks and live extras. */
+@Composable
+fun F13DetailSheet(ticker: String, opened: F13Open?, beside: F13Beside?, head: F13Head, onList: Boolean, onAgain: () -> Unit, onWatch: () -> Unit) {
+    val c = LocalRc.current
+    val d = opened?.detail
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RcSymbolTile(ticker, onList = onList, onOpen = onWatch)
+            Text(ticker, color = c.bright, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f)) {
+                Text(d?.name.orEmpty(), color = c.fg, fontSize = 12.5.sp)
+                CoQuiet(d?.sector.orEmpty())
+            }
+        }
+        when {
+            opened == null -> CoQuiet("Loading $ticker…")
+            opened.failed != null -> RcNotice("$ticker did not load (${opened.failed}).", "Try again", onAgain)
+            d == null -> RcNotice("$ticker is not on this board: no 13F filer reported it.")
+            else -> F13Detail(d, head)
+        }
+        if (d != null) when {
+            beside == null -> CoQuiet("Loading owners, short pressure, swaps and options…")
+            beside.sections == null -> RcNotice("Owners, short pressure, swaps and options did not load. Open the row again.")
+            else -> beside.sections.forEach { F13Extra(it) }
+        }
+    }
+}
+
+@Composable
+private fun F13Detail(d: F13Detail, head: F13Head) {
+    val c = LocalRc.current
+    val (period, stats) = remember(d, head) { f13Stats(d, head) }
+    SheetTitle(if (period.isEmpty()) "Snapshot" else "Snapshot $period")
+    stats.forEach { F13Line2(it.label, it.text, it.tone, it.note) }
+    val panels = remember(d, head) { f13Panels(d, head.mark) }
+    var all by remember(d.ticker) { mutableStateOf(false) }
+    if (d.series.labels.isEmpty()) CoQuiet("No series data.")
+    else {
+        (if (all) panels else listOf(panels.first(), panels.last())).forEach { F13Chart(it) }
+        RcButton(if (all) "Show two charts" else "Show all ${panels.size} charts", { all = !all }, Modifier.padding(top = 8.dp))
+    }
+    SheetTitle("Shares per quarter")
+    remember(d, head) { f13Quarters(d, head) }.forEach { F13Line2(it.label, it.change, it.tone, it.shares) }
+    if (d.breaks.isNotEmpty()) {
+        SheetTitle("⚠ Where the filer flow breaks")
+        d.breaks.forEach { b ->
+            Text(b.quarter, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            b.lines.forEach { (line, filers) ->
+                Text(line, color = c.fg, fontSize = 12.5.sp)
+                filers.forEach { Text(it, color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp)) }
+            }
+        }
+        CoQuiet("These filers are left out of the flow. Newest first; shares on today's basis.")
+    }
+}
+
+/** A label, its figure, and under both what the figure is of. */
+@Composable
+private fun F13Line2(label: String, text: String, tone: String, note: String) {
+    val c = LocalRc.current
+    Column(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) {
+        Row {
+            Text(label, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(text, color = c.of(tone), fontSize = 13.sp, style = Tabular)
+        }
+        if (note.isNotEmpty()) CoQuiet(note)
+    }
+    HorizontalDivider(color = c.border)
+}
+
+// ── a chart ──
+
+private fun compact(v: Double): String {
+    val (size, suffix) = listOf(1e12 to "T", 1e9 to "B", 1e6 to "M", 1e3 to "K").firstOrNull { abs(v) >= it.first } ?: (1.0 to "")
+    val scaled = v / size
+    return fixed(scaled, if (scaled == Math.rint(scaled) || abs(scaled) >= 100) 0 else 1) + suffix
+}
+
+/** One of v1's panels: its newest number in words, the drawing with the ends of its axis, and how it is counted. */
+@Composable
+private fun F13Chart(p: F13Panel) {
+    val c = LocalRc.current
+    val known = p.values.filterNotNull()
+    SheetTitle(p.title)
+    if (known.isEmpty()) return CoQuiet("No series data.")
+    val last = p.values.last()?.let { fixed(it, p.decimals, grouped = true) } ?: DASH
+    Text("${p.name}: $last", color = c.fg, fontSize = 12.sp, style = Tabular)
+    // A bar's length is its number, so its axis starts at zero.
+    val low = if (p.bars) minOf(0.0, known.min()) else known.min()
+    val high = known.max().let { if (it > low) it else low + 1 }
+    Row(Modifier.fillMaxWidth().height(110.dp).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Canvas(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "${p.title}, ${p.labels.first()} to ${p.labels.last()}, newest $last" }) {
+            for (i in 0..2) drawLine(c.border, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2), 1f)
+            val step = size.width / p.values.size
+            fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
+            fun arriving(i: Int) = p.partialFrom != null && i >= p.partialFrom
+            val stroke = 2.dp.toPx()
+            p.values.forEachIndexed { i, v ->
+                if (v == null) return@forEachIndexed
+                val x = step * (i + 0.5f)
+                if (p.bars) {
+                    val top = y(maxOf(v, 0.0))
+                    drawRect(c.data1.copy(alpha = if (arriving(i)) 0.4f else 1f), Offset(x - step * 0.36f, top), Size(step * 0.72f, y(minOf(v, 0.0)) - top))
+                    return@forEachIndexed
+                }
+                val before = p.values.getOrNull(i - 1)
+                if (before == null) drawCircle(c.data1, stroke, Offset(x, y(v)))
+                else drawLine(
+                    c.data1, Offset(x - step, y(before)), Offset(x, y(v)), stroke, StrokeCap.Round,
+                    pathEffect = if (arriving(i)) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null,
+                )
+            }
+        }
+        Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
+            listOf(high, (high + low) / 2, low).forEach { Text(compact(it), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(end = 50.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf(0, p.labels.size / 2, p.labels.size - 1).distinct().forEach { Text(p.labels[it], color = c.muted, fontSize = 11.sp, style = Tabular) }
+    }
+    CoQuiet(p.method)
+}
+
+// ── what is read live beside the row ──
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun F13Extra(s: F13Section) {
+    val c = LocalRc.current
+    SheetTitle(s.title)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (s.figures.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            s.figures.forEach { (label, value, tone) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(label, color = c.muted, fontSize = 12.5.sp)
+                    Text(value, color = c.of(tone), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+                }
+            }
+        }
+        s.says.forEach { Text(it, color = c.fg, fontSize = 12.5.sp) }
+        s.share?.toFloat()?.coerceIn(0f, 100f)?.let { mm ->
+            Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
+                if (mm > 0) Box(Modifier.weight(mm).fillMaxHeight().background(c.muted))
+                if (mm < 100) Box(Modifier.weight(100 - mm).fillMaxHeight().background(c.accent))
+            }
+        }
+        s.tag?.let { Chip(it, c.amber, c.amberSoft) }
+        var pick by remember(s) { mutableStateOf((s.lists.firstOrNull { it.second.isNotEmpty() } ?: s.lists.lastOrNull())?.first) }
+        if (s.lists.size > 1) RcSegmented(s.lists.map { it.first to it.first }, pick ?: "", Modifier) { pick = it }
+        val rows = s.lists.firstOrNull { it.first == pick }?.second.orEmpty()
+        if (rows.isNotEmpty()) F13List(s.heads, rows) else if (s.lists.size > 1) Text("None in this quarter.", color = c.fg, fontSize = 12.5.sp)
+        CoQuiet(s.note)
+    }
+}
+
+/** v1's three-column list: the figure, and under it what it is of. Only the words of the first column wrap. */
+@Composable
+private fun F13List(heads: List<String>, rows: List<List<F13Item>>) {
+    val c = LocalRc.current
+    val widths = listOf(1.4f, 1.1f, 1f)
+    Column {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            heads.forEachIndexed { i, h -> Text(h, color = c.muted, fontSize = 11.sp, textAlign = if (i == 0) TextAlign.Start else TextAlign.End, modifier = Modifier.weight(widths[i])) }
+        }
+        rows.forEach { cells ->
+            HorizontalDivider(color = c.border)
+            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                cells.forEachIndexed { i, cell ->
+                    Column(Modifier.weight(widths[i]), horizontalAlignment = if (i == 0) Alignment.Start else Alignment.End) {
+                        val side = if (i == 0) TextAlign.Start else TextAlign.End
+                        Text(cell.main, color = c.of(cell.tone), fontSize = 12.5.sp, style = Tabular, textAlign = side)
+                        cell.sub?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular, textAlign = side) }
+                        cell.tag?.let { Chip(it, c.amber, c.amberSoft) }
+                    }
+                }
+            }
+        }
+    }
+}
