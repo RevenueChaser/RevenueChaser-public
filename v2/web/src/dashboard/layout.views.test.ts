@@ -20,10 +20,10 @@ describe('a saved Dashboard view', () => {
   });
 });
 
-describe('the default layout (#2269 UXV2A-F12)', () => {
+describe('the default layout (#2269 UXV2A-F12, #2385)', () => {
   it('puts the market state above the ranked lists', () => {
     const y = Object.fromEntries(DEFAULT_LAYOUT.map((item) => [item.i, item.y]));
     const lists = WIDGETS.map((widget) => y[widget.id]);
-    for (const id of ['macro-breadth', 'macro-boards', 'macro-vix', 'macro-curve']) expect(y[id]).toBeLessThan(Math.min(...lists));
+    for (const id of ['macro-breadth', 'macro-boards', 'macro-vix', 'macro-curve', 'macro-calendar']) expect(y[id]).toBeLessThan(Math.min(...lists));
   });
 });
