@@ -18,11 +18,13 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 // ── The three signals and their nine rules ──
 export const SIGNALS = ['growth', 'survival', 'momentum'] as const;
 /** Each signal's rules, in the scan's order (`engine.py`); a card's `inputs` follow the nine. */
-const RULES = [
+export const RULES = [
   ['rev_growth', 'accelerating', 'gross_margin'],
   ['fcf', 'net_debt_assets', 'runway'],
   ['dist_52w', 'vol_ratio', 'above_sma50'],
 ] as const;
+const SIGNAL_NAMES: Record<string, string> = { growth: 'Accelerated Growth', survival: 'Survival / Runway', momentum: 'Momentum / Volume' };
+export const signalName = (key: string, head: Payload | null) => String(obj(head?.signal_names)[key] ?? SIGNAL_NAMES[key]);
 /** The rules a tick box switches off; a switched-off rule passes, also without a figure (v1). */
 export const TOGGLES = [
   { id: 'accelerating', label: 'Accelerating growth' },
@@ -213,7 +215,7 @@ export const AG_DATA: DataKit = {
   moves: ['', ''], // v1 shows no 1D or 1W on this board, so the layout has no price stack
   detail: {},
   marks: [],
-  railKeys: ['ticker', 'sector', 'industry', 'themes', 'index', 'tier', 'market_cap', 'ps_ratio', 'rd_intensity', 'earnings_date',
+  railKeys: ['sector', 'industry', 'themes', 'index', 'tier', 'ps_ratio', 'rd_intensity', 'earnings_date',
     'flags', 'inputs', 'totals', 'stored', 'hiring', 'detail_part'],
   pools: {},
   rowCells: (c) => ({ ps_ratio: num(c.ps_ratio), rd_intensity: num(c.rd_intensity), ...scoreCells(score(c, null)) }),
@@ -289,7 +291,7 @@ export const WIDE_COLUMNS: readonly WideColumn[] = [
 ];
 
 /** v1's `runway`: 999 is the scan's word for a company that funds itself. */
-export function runwayText(v: number | null): string {
+function runwayText(v: number | null): string {
   return v === null ? MISSING : v >= 999 ? 'self-funded' : `${v.toFixed(1)}y`;
 }
 export function agText(column: ColumnSpec, v: Value | PriceCell): string {
@@ -353,8 +355,6 @@ export function filings(d: Payload | null): string | null {
   );
 }
 
-const SIGNAL_NAMES: Record<string, string> = { growth: 'Accelerated Growth', survival: 'Survival / Runway', momentum: 'Momentum / Volume' };
-export const signalName = (key: string, head: Payload | null) => String(obj(head?.signal_names)[key] ?? SIGNAL_NAMES[key]);
 /** v1 `sigHtml`: a signal is ticked with two passes. */
 export function signalLines(s: Score, head: Payload | null): Array<{ on: boolean; name: string; count: string }> {
   return SIGNALS.map((key, g) => ({
@@ -382,7 +382,7 @@ export function flagsOf(c: Payload, d: Payload | null, s: Score, t: Thresholds |
 /** v1 `shares`: counts of shares, never dollars. */
 export const shares = (v: unknown) => (num(v) === null ? MISSING : usd(num(v)!, ''));
 /** v1 `instTable`; null while the card's part is not in, and for a company with no 13F holder count. */
-export function institutional(d: Payload | null): { title: string; verdict: string; tone: 'pos' | 'neg' | 'amber'; rows: Array<[string, string]> } | null {
+export function institutional(d: Payload | null): { title: string | null; verdict: string; tone: 'pos' | 'neg' | 'amber'; rows: Array<[string, string]> } | null {
   if (d === null || num(d.inst_holders) === null) return null;
   const q = list(obj(d.period_ends).inst_13f);
   const n = (k: string) => num(d[k]) ?? 0;
@@ -392,7 +392,7 @@ export function institutional(d: Payload | null): { title: string; verdict: stri
     holders > 0 && flow > 0 ? (['Accumulating', 'pos'] as const) : holders < 0 && flow < 0 ? (['Distributing', 'neg'] as const) : (['Mixed', 'amber'] as const);
   const [held, change] = [num(d.inst_ownership_pct), num(d.inst_shares_delta_pct)];
   return {
-    title: `13F${q[0] ? ` ${String(q[0])}` : ''}`,
+    title: q[0] ? `13F ${String(q[0])}` : null,
     verdict,
     tone,
     rows: [
@@ -422,7 +422,7 @@ export function scanTiles(head: Payload | null, cards: readonly Payload[], score
     { label: '6-5 pts', value: points(2), comparison: '5-6 points' },
     { label: '<5 pts', value: points(3), comparison: '0-4 points' },
     { label: 'Themed', value: String(cards.filter((c) => strings(c.themes).length > 0).length), comparison: 'any pinned theme of the rotation map' },
-    { label: 'Technological Breakthrough', value: String(scores.filter((s) => s.breakthrough).length), comparison: 'High R&D intensity' },
+    { label: 'Technological Breakthrough', value: thresholdsFrom(head) === null ? MISSING : String(scores.filter((s) => s.breakthrough).length), comparison: 'High R&D intensity' },
   ];
 }
 
@@ -439,7 +439,7 @@ export function problems(head: Payload | null): string[] {
   ];
 }
 
-export type MethodRow = { section: string | null; signal: string; criteria: string };
+type MethodRow = { section: string | null; signal: string; criteria: string };
 export function methodology(head: Payload | null): MethodRow[] {
   return list(head?.methodology).map(obj).map((r) => ({
     section: r.section === null ? null : String(r.section ?? ''),

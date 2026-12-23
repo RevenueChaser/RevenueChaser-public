@@ -32,11 +32,14 @@ import {
   problems,
   RAIL_SECTIONS,
   rescored,
+  RULES,
   scanTiles,
   score,
   type Score,
   SIGNAL_LETTER,
   signalLines,
+  signalName,
+  SIGNALS,
   type Slider,
   SLIDERS,
   SUB_LINE,
@@ -172,9 +175,7 @@ function NumberBox({ slider, value, onChange }: { slider: Slider; value: number;
 
 /** The rules by signal, then the two figures that count no point. */
 const GROUPS: ReadonlyArray<{ name: string; ids: readonly string[] }> = [
-  { name: 'Accelerated Growth', ids: ['rev_growth', 'accelerating', 'gross_margin'] },
-  { name: 'Survival / Runway', ids: ['fcf', 'net_debt_assets', 'runway'] },
-  { name: 'Momentum / Volume', ids: ['dist_52w', 'vol_ratio', 'above_sma50'] },
+  ...RULES.map((ids, g) => ({ name: signalName(SIGNALS[g], null), ids })),
   { name: 'Overlays and warnings', ids: ['rd_intensity', 'dilution'] },
 ];
 

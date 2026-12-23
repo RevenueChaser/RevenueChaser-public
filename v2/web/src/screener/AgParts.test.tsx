@@ -107,11 +107,17 @@ class FakeWorker {
 
 describe('the screen', () => {
   let head: Payload;
-  const fetchFn = vi.fn((url: string, _init?: RequestInit) => {
+  let views: Record<string, unknown>;
+  const fetchFn = vi.fn((url: string, init?: RequestInit) => {
     const ok = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
     const part = /\/part\/(.+)$/.exec(url)?.[1];
     if (part === 'ag-head') return ok({ data: head });
     if (part !== undefined) return ok({ data: sample.parts[part as 'ag-detail-000'] });
+    if (url.includes('/settings/views/')) {
+      const body = init?.body ? (JSON.parse(String(init.body)) as { name: string; view: unknown }) : null;
+      if (body !== null) views = { ...views, [body.name]: body.view };
+      return ok({ ok: true, views });
+    }
     if (url.includes('/run/')) return ok({ ok: true, job_id: 'j1' });
     if (url.includes('/api/job/')) return ok({ ok: true, job: { status: 'running' } });
     return ok(url.includes('watchlists') ? { lists: [] } : {});
@@ -119,6 +125,7 @@ describe('the screen', () => {
 
   beforeEach(() => {
     head = HEAD;
+    views = {};
     fetchFn.mockClear();
     window.localStorage.clear();
     vi.stubGlobal('Worker', FakeWorker);
@@ -195,6 +202,31 @@ describe('the screen', () => {
     const box = [...container.querySelectorAll('[data-rc="thresholds"] label')].find((l) => l.textContent!.startsWith(' FCF > 0 required'))!.querySelector('input')!;
     await act(async () => fireEvent.click(box));
     expect(last()).toContain('1/');
+  });
+
+  it('a saved view keeps the thresholds and both tabs, and brings all three back', async () => {
+    const { container, names, pick, range } = await open();
+    const press = (text: string) => act(async () => fireEvent.click([...container.querySelectorAll('button')].find((b) => b.textContent === text)!));
+    const shown = () => ({
+      names: names(),
+      pressed: [...container.querySelectorAll('[data-rc="tab-rows"] button[aria-pressed="true"]')].map((b) => b.textContent),
+      margin: container.querySelector<HTMLInputElement>('input[type="range"][aria-label="Gross margin ≥"]')!.value,
+    });
+    const start = shown();
+    await range('Gross margin ≥', 75);
+    await pick('Tier', 'ALL');
+    await pick('Points', '6-5');
+    const mine = shown();
+    expect(mine).not.toEqual(start);
+    await press('SAVE');
+    await act(async () => fireEvent.change(container.ownerDocument.querySelector('.rc-views-name input')!, { target: { value: 'Mine' } }));
+    await act(async () => fireEvent.click([...container.ownerDocument.querySelectorAll('button')].find((b) => b.textContent === 'Save')!));
+    expect(views).toMatchObject({ Mine: { screen: { thresholds: { gross_margin: 0.75, tier: 4, points: 2 } } } });
+    await press('RESET');
+    expect(shown()).toEqual(start);
+    await act(async () => fireEvent.click([...container.querySelectorAll('.rc-views-pick')].find((b) => b.textContent!.endsWith('Mine'))!));
+    expect(shown()).toEqual(mine);
+    expect(container.textContent).not.toContain('Changed, not saved');
   });
 
   it("no card left says so in v1's words (AG9)", async () => {

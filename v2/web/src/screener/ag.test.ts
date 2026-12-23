@@ -173,6 +173,11 @@ describe('the strip and the fold', () => {
     expect(scanTiles({ ...HEAD, scored: null }, [], [])[0]).toEqual({ label: 'Scanned Universe', value: '20', comparison: 'all market caps' });
   });
 
+  it('counts no breakthrough while the thresholds are not in', () => {
+    const value = (head: Payload | null) => scanTiles(head, ROWS, ROWS.map((c) => score(c, thresholdsFrom(head)))).at(-1)!.value;
+    expect([value(null), value({ ...HEAD, thresholds: {} }), value(HEAD)]).toEqual(['—', '—', String(ROWS.filter((c) => score(c, START).breakthrough).length)]);
+  });
+
   it("says the QA line in v1's words, and nothing on a clean run", () => {
     expect(problems(HEAD)).toEqual(['QA: 2 ticker(s) could not be scored (KeyError x2); see the log.']);
     expect(problems({ ...HEAD, summary: {} })).toEqual([]);
