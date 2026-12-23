@@ -28,6 +28,10 @@ export async function runRefresh(
   route: string,
   fetchFn: typeof fetch = fetch,
   pause: (ms: number) => Promise<void> = wait,
+  /** The press in a word, for its refusals ("Refresh refused: ..."). */
+  word = 'Refresh',
+  /** The job's status at every look: `queued`, `running`. */
+  onStatus?: (status: string) => void,
 ): Promise<string | null> {
   try {
     const response = await fetchFn(RUN_URL + route, {
@@ -36,17 +40,18 @@ export async function runRefresh(
       body: 'no_fetch=1',
     });
     const started = await read(response);
-    if (!response.ok || typeof started.job_id !== 'string') return `Refresh refused: ${started.error ?? `HTTP ${response.status}`}`;
+    if (!response.ok || typeof started.job_id !== 'string') return `${word} refused: ${started.error ?? `HTTP ${response.status}`}`;
     for (;;) {
       await pause(POLL_MS);
       const poll = await fetchFn(JOB_URL + encodeURIComponent(started.job_id), { cache: 'no-store' });
       const answer = await read(poll);
-      if (!poll.ok) return `Refresh failed: ${answer.error ?? `HTTP ${poll.status}`}`;
+      if (!poll.ok) return `${word} failed: ${answer.error ?? `HTTP ${poll.status}`}`;
       const status = answer.job?.status ?? '';
+      onStatus?.(status);
       if (status === 'done') return null;
-      if (ENDED.includes(status)) return `Refresh failed: ${answer.job?.error ?? status}`;
+      if (ENDED.includes(status)) return `${word} failed: ${answer.job?.error ?? status}`;
     }
   } catch (error) {
-    return `Refresh failed: ${error instanceof Error ? error.message : String(error)}`;
+    return `${word} failed: ${error instanceof Error ? error.message : String(error)}`;
   }
 }

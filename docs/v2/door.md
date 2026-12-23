@@ -92,6 +92,9 @@ The door forwards it only with the form body `no_fetch=1` (Refresh); any other b
 and so is the Asymmetric Growth board's: `/run/module_asymmetric_growth` (#1385).
 And the Value Chain board's REFRESH press (avo, 13 Dec 2026, "5A", #2187): `/run/module_value_chain/refresh`, a
 dashboard route that can only submit the model-only re-render; `/run/module_value_chain`, which Fetches, stays Guarded.
+And the Co-movement board's two presses: `/run/module_comovement/refresh` and
+`/run/module_comovement/variant/{view}/{benchmark}/{horizon}/{window}` (one setting of its controls, written as a part of the
+board). Both only re-cluster stored prices; `/run/module_comovement`, which Fetches, is not in the table (404).
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:

@@ -77,6 +77,7 @@ def test_a_bare_less_than_sign_is_text_not_a_tag():
 def test_head_names_the_setting_and_its_options():
     head = v2_split.head(_run(**SHORT, benchmark="qqq", view="etf"))
     assert head["setting"] == {"view": "etf", "benchmark": "qqq", "horizon": 1, "window": 21}
+    assert head["short_window"] == 126                    # under it the page asks for one-day returns only
     options = {c["key"]: c.get("options") for c in head["controls"]}
     assert list(options) == ["view", "market", "horizon", "window", "cut", "find"]
     assert options["cut"] is None and options["find"] is None

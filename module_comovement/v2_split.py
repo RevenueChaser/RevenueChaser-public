@@ -83,6 +83,7 @@ def head(payload: dict, filters: bool = True) -> dict:
         "help": plain(fx["help"]),
         "alerts": [plain(a) for a in fx["alerts"]],
         "controls": [_control(c) for c in fx["controls"]],
+        "short_window": config.SHORT_WINDOW,
         "lock_reason": report._LOCK_REASON if eff["locked"] else None,
         "cuts": fx["cuts"],
         "cut_words": fx["cut_words"],

@@ -190,6 +190,10 @@ ROUTES: tuple[Route, ...] = (
         # avo, 13 Dec 2026 ("5A"): Value Chain's REFRESH. The dashboard route can only submit the model-only
         # re-render (`no_fetch`); `/run/module_value_chain`, which Fetches, stays Guarded below.
         "/run/module_value_chain/refresh",
+        # Co-movement (board move plan of 22 Dec 2026, step 5): REFRESH and a press on one of its four controls. Both
+        # dashboard routes only re-cluster stored prices; `/run/module_comovement`, which Fetches, is not in this table.
+        "/run/module_comovement/refresh",
+        "/run/module_comovement/variant/{view}/{benchmark}/{horizon}/{window}",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

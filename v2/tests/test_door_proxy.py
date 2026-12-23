@@ -119,6 +119,16 @@ def test_value_chain_refresh_is_a_write_while_its_fetch_stays_guarded():
     assert not proxy.decide("POST", "/run/module_value_chain", LOGIN).allowed
 
 
+def test_comovement_presses_only_recluster_stored_prices():
+    for path in ("/run/module_comovement/refresh", "/run/module_comovement/variant/all/qqq/5/126"):
+        d = proxy.decide("POST", path, LOGIN)
+        assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == path
+        assert proxy.decide("GET", path, LOGIN).status == 405
+    for path in ("/run/module_comovement", "/run/module_comovement/variant/all/qqq/5",
+                 "/run/module_comovement/variant/../qqq/5/126", "/run/module_comovement/variant/a%2Fb/qqq/5/126"):
+        assert proxy.decide("POST", path, LOGIN).status == 404
+
+
 def test_the_lower_database_parts_are_reads_only():
     """#2190: the need catalog and the Board inputs are reads; neither path takes a press."""
     for base in ("/api/settings/needs", "/api/settings/board-inputs", "/api/settings/fetch-extras"):

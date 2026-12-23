@@ -249,6 +249,8 @@
   cursor: pointer;
 }
 .rc-segment[aria-pressed='true'] { background: var(--nav-on); color: var(--bright); }
+/* A choice that cannot be pressed now keeps its place; its title says why. */
+.rc-segment[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
 
 /* ---- panel ------------------------------------------------------------------------------------------- */
 

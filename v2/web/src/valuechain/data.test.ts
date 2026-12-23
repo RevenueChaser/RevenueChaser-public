@@ -78,9 +78,10 @@ describe('Value Chain data', () => {
     expect(graphIn(null, 'AMZN')).toEqual({ links: [], positions: {} });
   });
 
-  it('sends module_value_chain to its own screen, nothing else', () => {
+  it('sends a board with a screen of its own there, every other one to the screener', () => {
     expect(screenFor('?view=board&board=module_value_chain')).toBe('valuechain');
     expect(screenFor('?view=board&board=module_vix')).toBe('vix');
+    expect(screenFor('?view=board&board=module_comovement')).toBe('comovement');
     expect(screenFor('?view=board&board=module_fundamentals')).toBe('screener');
     expect(screenFor('?view=board')).toBe('screener');
   });

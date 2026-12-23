@@ -219,10 +219,13 @@ export type SegmentedControlProps = {
   selected: string;
   onSelect: (option: string) => void;
   label: string;
+  /** Choices that cannot be pressed now, each with why: greyed in place, the reason as the title. */
+  off?: Readonly<Record<string, string>>;
+  titles?: Readonly<Record<string, string>>;
 };
 
 /** `segmented`: exclusive, and never a dropdown at five or fewer choices (contract §7). */
-export function SegmentedControl({ options, selected, onSelect, label }: SegmentedControlProps) {
+export function SegmentedControl({ options, selected, onSelect, label, off = {}, titles = {} }: SegmentedControlProps) {
   return (
     <div className="rc-segmented" data-rc="segmented" role="group" aria-label={label}>
       {options.map((option) => (
@@ -231,7 +234,9 @@ export function SegmentedControl({ options, selected, onSelect, label }: Segment
           key={option}
           className="rc-segment"
           aria-pressed={option === selected}
-          onClick={() => onSelect(option)}
+          aria-disabled={off[option] !== undefined ? true : undefined}
+          title={off[option] ?? titles[option]}
+          onClick={() => off[option] === undefined && onSelect(option)}
         >
           {option}
         </button>
