@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from revenuechaser.core import ownership, v2_envelope, v2_parts
-from revenuechaser.core.html_safe import plain
+from revenuechaser.core import ownership, v2_envelope, v2_parts, v2_widget_parts
+from revenuechaser.core.html_safe import esc, plain
 from revenuechaser.core.reporting_common import payload_path
 from revenuechaser.module_sec_13f import report, v2_split
 
@@ -52,9 +52,10 @@ def out(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _write(n=5):
+def _write(n=5, **kw):
     totals, meta, enrichment = _board(n)
-    return report.export_sec13f_dashboard(totals, meta, enrichment, filename="sec_13f_latest.html", notice="A <b>note</b>")
+    return report.export_sec13f_dashboard(totals, meta, enrichment, filename="sec_13f_latest.html",
+                                          **{"notice": "A <b>note</b>", **kw})
 
 
 def _read(path) -> dict:
@@ -93,7 +94,9 @@ def test_a_packed_cell_is_v1s_text_with_its_sort_value_and_tone(out):
 
 
 def test_a_row_says_which_quarter_its_snapshot_is_of_and_carries_what_the_filters_read(out):
-    _, view, _ = _files(_write())
+    payload, view, parts = _files(_write())
+    assert view["parts"]["detail"]["cols"] == payload["cols"]        # what a detail row's cells are
+    assert parts["13f-value"] == v2_widget_parts.sec_13f(payload)["13f-value"]     # the Dashboard widget's rows
     first, quarters = view["first"], [q["key"] for q in view["head"]["quarters"]]
     row = first["ticker"].index
     assert quarters[first["last"][row("T4")]] == Q2 and quarters[first["last"][row("OLD")]] == Q1
@@ -130,9 +133,12 @@ def test_a_types_part_has_the_numbers_of_v1s_three_figures(monkeypatch):
     monkeypatch.setattr(ownership, "sec13f_open_periods", lambda: {Q2})
     monkeypatch.setattr(ownership, "sec13f_type_holdings", lambda tag: held if tag == "energy" else [])
     monkeypatch.setattr(ownership, "sec13f_type_sector", lambda tag: [{"period": Q1, "sector": "Energy", "share": 7.0}])
-    monkeypatch.setattr(ownership, "sec13f_type_flow", lambda tag: [{"period": Q1, "bought": 9.0, "sold": 4.0, "net": 5.0}])
-    parts = v2_split.type_parts()
-    assert set(parts) == {f"type-{tag}" for tag, _ in ownership.SEC13F_TYPES}
+    monkeypatch.setattr(ownership, "sec13f_type_flow", lambda tag: [
+        {"period": Q1, "bought": 9.0, "sold": 4.0, "net": 5.0}])
+    parts = v2_split.type_parts([{"tag": "energy", "label": "Energy", "filers": 4},
+                                 {"tag": "credit", "label": "Credit", "filers": 0},
+                                 {"tag": "biotech", "label": "Biotech", "filers": 9}])
+    assert set(parts) == {"type-energy", "type-credit", "type-biotech"}
     part = parts["type-energy"]
     assert part["holdings"] == {"x": ["2026 Q1", "2026 Q2*"], "lines": [
         {"name": "AAA", "y": [60.0, 60.0]}, {"name": "BBB", "y": [25.0, 25.0]}, {"name": "Other", "y": [15.0, 15.0]}]}
@@ -140,6 +146,7 @@ def test_a_types_part_has_the_numbers_of_v1s_three_figures(monkeypatch):
     assert [(t["name"], t["y"]) for t in part["flow"]["lines"]] == [("Bought", [9.0]), ("Sold", [-4.0]), ("Net", [5.0])]
     assert part["label"] == "Energy" and "4 filers" in part["note"]
     assert parts["type-credit"]["holdings"] is None and "No 13F filer" in parts["type-credit"]["note"]
+    assert parts["type-biotech"]["note"] == v2_split.TYPE_UNREAD     # nine filers and no rows: the read failed
 
 
 # ── the head ──
@@ -148,10 +155,13 @@ def test_every_text_of_the_head_stands_on_v1s_page(out):
     html = _write()
     page = plain(html.read_text(encoding="utf-8").replace("><", "> <"))
     head = _files(html)[1]["head"]
-    for text in [head["sub"], *head["notices"], *head["legend"], *(s["text"] for s in head["status"]),
+    raw = html.read_text(encoding="utf-8")
+    assert all(esc(n) in raw for n in head["notices"]) and head["notices"][0] == "A <b>note</b>"   # v1 shows it as text
+    assert "hover" not in head["legend"][0] and v2_split.HOVER in page
+    for text in [head["sub"], *head["legend"][1:], *(s["text"] for s in head["status"]),
                  *(s["label"] for s in head["stats"] if s["table"]), head["help"].split(" REFRESH ")[0]]:
         assert text in page, text
-    assert head["notices"][0] == "A note" and len(head["legend"]) == 12
+    assert len(head["legend"]) == 12 and head["legend"][0].startswith("Total ownership = ")
 
 
 def test_the_head_says_the_quarters_and_where_the_page_starts(out):
@@ -163,6 +173,28 @@ def test_the_head_says_the_quarters_and_where_the_page_starts(out):
     assert head["filters"]["facets"] == ["index", "mc", "gics", "theme"]
     assert "<" not in head["filters"]["explain"]["mc"].replace("min ≤ cap < max", "")
     assert "provider_health" not in head
+
+
+def test_the_stamp_is_the_one_the_totals_were_read_at(out, monkeypatch):
+    from revenuechaser.app import runners
+    from revenuechaser.module_sec_13f import engine, enrich, store
+    totals, meta, enrichment = _board()
+    html = out / "sec_13f_latest.html"
+    monkeypatch.setattr(runners, "SEC_13F_LATEST", html)
+    monkeypatch.setattr(engine, "load_totals", lambda: totals)
+    monkeypatch.setattr(engine, "load_sec13f_meta", lambda: meta)
+    monkeypatch.setattr(enrich, "load_inputs",               # a job that lands meanwhile moves the file on
+                        lambda t: monkeypatch.setattr(store, "stored_stamp", lambda: "later") or enrichment)
+    monkeypatch.setattr(store, "sync", lambda: ({}, {}, False))
+    monkeypatch.setattr(store, "stored_stamp", lambda: "build-1")
+    runners.run_sec_13f_latest(None)
+    assert _files(html)[1]["head"]["stamp"] == v2_split.stamp_id("build-1")
+
+    def broken():
+        raise RuntimeError("board file locked")
+    monkeypatch.setattr(store, "sync", broken)                       # the rows are the builder's: of no known build
+    runners.run_sec_13f_latest(None)
+    assert _files(html)[1]["head"]["stamp"] is None
 
 
 # ── who touches v2's files ──
@@ -186,6 +218,29 @@ def test_a_v1_refresh_leaves_v2s_files_until_the_new_draw_has_written_its_own(ou
     assert dashboard.app.test_client().get("/view/module_sec_13f?refresh=1").status_code == 200
     assert during == {"v2": before, "page": False, "rows": False} and len(before) > 1000
     assert _files(html)[1]["row_count"] == 8
+
+
+def test_a_v2_build_that_fails_costs_v1_nothing_and_v2_keeps_its_files(out, monkeypatch):
+    html = _write()
+    before = _v2_files(html)
+
+    def broken(types):
+        raise ValueError("bad figure")
+    monkeypatch.setattr(v2_split, "type_parts", broken)
+    assert _write(6) == html
+    assert _v2_files(html) == before and len(_read(payload_path(html))["rows"]) == 8
+    assert "v2 keeps its older 13F rows" in html.read_text(encoding="utf-8")
+
+
+def test_the_job_and_a_page_load_never_draw_at_once(monkeypatch):
+    from revenuechaser.app import dashboard, jobs, runners
+    drawn = []
+    monkeypatch.setattr(runners, "_build_sec13f", lambda uw: drawn.append(dashboard._sec13f_rerender_in_background()))
+    runners.build_sec13f()
+    assert drawn == [False]                                          # the page load starts none beside the job
+    with dashboard._SEC13F_RERENDER, pytest.raises(jobs.JobMessage, match="drawing the 13F board already"):
+        runners.build_sec13f()
+    assert len(drawn) == 1 and not dashboard._SEC13F_RERENDER.locked()
 
 
 # ── v2's own routes ──

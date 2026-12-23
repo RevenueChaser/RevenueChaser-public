@@ -19,6 +19,7 @@ from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, PAYLOA
                                                  THEME_JS, THEME_SCALE, THEME_TOKENS, filters_bar_html,
                                                  filters_meta, help_html, notice_html, provider_health_html,
                                                  watchlist_html, write_board)
+import logging
 import math
 from collections import Counter
 from datetime import datetime
@@ -29,6 +30,8 @@ from revenuechaser.core.config import OUTPUT_DIR, PLOTLY_CDN_URL
 from revenuechaser.core.gics_map import UNCLASSIFIED, canonical_sector, sector_or_unclassified
 from revenuechaser.core.html_safe import esc, fill, script_json
 from revenuechaser.module_sec_13f import engine
+
+logger = logging.getLogger(__name__)
 
 
 def _row_sector(raw) -> str:
@@ -2559,7 +2562,10 @@ def _pct(cur, prev):
 
 
 def export_sec13f_dashboard(totals: dict, meta: dict, enrichment: dict = None, filename: str = None,
-                            provider_health: dict | None = None, notice: str | None = None) -> Path:
+                            provider_health: dict | None = None, notice: str | None = None,
+                            stamp: str | None = None) -> Path:
+    """Write the board: v1's page and payload file, and v2's files. ``stamp`` names the ownership build and the day the
+    totals are of (``store.source_stamp``); None when they are not known to be of one."""
     # One ``board_entries`` pass feeds both the page and the payload (#429); filter rows ride the payload (KF).
     quarters, entries = board_entries(totals, meta, enrichment)
     fields, kit_notice = _kit_rows(entries)
@@ -2567,20 +2573,25 @@ def export_sec13f_dashboard(totals: dict, meta: dict, enrichment: dict = None, f
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = _payload(quarters, entries, fields) if entries else None
     late, status = arriving(totals, quarters), quarter_status(totals, quarters)
-    view, parts = None, None
+    view, parts, failed = None, None, False
     if payload:
         # v2 (#1238): the envelope holds what stands around the rows and the first of them; the rest are parts. The
         # payload file (the v1 page) keeps every row as before.
         from revenuechaser.module_sec_13f import v2_split    # it reads this module
-        notices = [n for n in (notice, kit_notice, INSIDER_OFF) if n]
-        head = v2_split.head(quarters, entries, late, status, notices, provider_health)
-        view, parts = v2_split.split(payload, entries, quarters, head)
-        parts.update(v2_split.detail_parts(payload, totals, enrichment or {}))
-        parts.update(v2_split.type_parts())
-        parts.update(v2_widget_parts.sec_13f(payload))       # #1788: the Dashboard widget's twelve rows
+        try:
+            head = v2_split.head(quarters, entries, late, status,
+                                 [n for n in (notice, kit_notice, INSIDER_OFF) if n], provider_health, stamp)
+            view, parts = v2_split.split(payload, entries, quarters, head)
+            parts.update(v2_split.detail_parts(payload, totals, enrichment or {}))
+            parts.update(v2_split.type_parts(head["types"]))
+            parts.update(v2_widget_parts.sec_13f(payload))   # #1788: the Dashboard widget's twelve rows
+        except Exception:  # noqa: BLE001 - v1's page took over 5 minutes to draw: it is not lost to v2's files
+            logger.exception("SEC 13F: v2's files were not built")
+            failed = True
+            notice = "; ".join(n for n in (notice, "v2 keeps its older 13F rows: the new ones could not be built") if n)
     return write_board(path, _render_page(quarters, entries, fields, kit_notice, provider_health, notice, late, status),
                        payload,
                        # The v2 envelope's as-of (#1241): the newest quarter on the board. The payload itself is
                        # ``{cols, rows, fields}`` and carries no date.
                        asof=(quarters[-1] if quarters else None),
-                       envelope_data=view, extras=parts)
+                       envelope_data=view, extras=parts, keep_v2=failed)

@@ -651,8 +651,8 @@ _UNIVERSE_BOARDS = ("module_asymmetric_growth", "module_swing_potential", "modul
 _UNIVERSE_JOBS = ("module_asymmetric_growth", "swing", "module_fundamentals")
 
 
-# One 13F draw at a time for page loads, in the request or beside it. The Fetch draws without it.
-_SEC13F_RERENDER = threading.Lock()
+# One 13F draw at a time: page loads, in the request or beside it, and the job take the same lock.
+_SEC13F_RERENDER = runners.SEC13F_DRAW
 
 
 def _sec13f_drawing_view() -> Response:
@@ -2854,8 +2854,8 @@ def api_sec13f_v2_filer(cik: str):
 
 @app.route("/api/sec_13f/v2/state")
 def api_sec13f_v2_state():
-    """Whether v2's 13F rows are the live ones: ``stamp`` is the live ownership build and day (the rows carry theirs in
-    ``head.stamp``; None when there is no store to ask), ``drawing`` is True while a draw of the board runs."""
+    """Whether v2's 13F rows are the live ones. ``stamp`` is the live ownership build and day (the rows carry theirs in
+    ``head.stamp``, None when they are of no known build; None here when there is no store to ask). ``drawing`` is True while a draw of the board runs."""
     from revenuechaser.module_sec_13f import store as sec13f_store
     from revenuechaser.module_sec_13f.v2_split import stamp_id
     return jsonify({"ok": True, "stamp": stamp_id(sec13f_store.source_stamp()),

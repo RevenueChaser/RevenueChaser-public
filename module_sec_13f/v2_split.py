@@ -50,12 +50,13 @@ def stamp_id(stamp: str | None) -> str | None:
 
 
 def _round(v, digits: int = 4):
-    """``v`` short enough to send; ``digits`` 0 is a whole number. A NaN has no JSON form, so it is missing."""
+    """``v`` short enough to send; ``digits`` 0 is a whole number, from 1 up: a share count of 0.4 is not no shares. A
+    NaN has no JSON form, so it is missing."""
     if not isinstance(v, float):
         return v
     if not math.isfinite(v):
         return None
-    return round(v, digits) if digits else round(v)
+    return round(v) if digits == 0 and abs(v) >= 1 else round(v, digits or 4)
 
 
 # ── the rows of the table ────────────────────────────────────────────────────
@@ -80,7 +81,8 @@ def pack(payload: dict, entries: list[dict], quarters: list[str], start: int, st
     for col in table_cols(payload["cols"]):
         at = payload["cols"].index(col)
         column = [r[3][at] for r in rows]
-        cells[col] = [[c[0] for c in column], [_round(c[1], 0 if col == "value" or col.startswith("sh_") else 4) for c in column]]
+        digits = 0 if col == "value" or col.startswith("sh_") else 4
+        cells[col] = [[c[0] for c in column], [_round(c[1], digits) for c in column]]
         if any(c[2] != ZERO for c in column):
             cells[col].append([c[2] for c in column])
     return {
@@ -116,7 +118,7 @@ def split(payload: dict, entries: list[dict], quarters: list[str], head: dict) -
         "empty_count": empty,
         "first": pack(payload, entries, quarters, 0, FIRST),
         "parts": {"index": {"prefix": INDEX_PREFIX, "count": len(index), "rows": INDEX_ROWS},
-                  "detail": {"prefix": PART_PREFIX, "buckets": BUCKETS,
+                  "detail": {"prefix": PART_PREFIX, "buckets": BUCKETS, "cols": payload["cols"],
                              "hash": "fnv1a32(ticker utf-8) % buckets, 3 hex"},
                   "type": {"prefix": TYPE_PREFIX}},
     }, index
@@ -130,7 +132,7 @@ def ticker_series(ticker: str, periods: dict, enrichment: dict) -> dict:
     s = report.chart_series(ticker, {q: c for q, c in periods.items() if q >= engine.START_QUARTER}, enrichment)
     return {"labels": s["labels"], "shares": [_round(v, 0) for v in s["shares"]],
             "price": [_round(v) for v in s["price"]] if any(p is not None for p in s["price"]) else None,
-            "value": [_round(v, 0) for v in s["value"]], "holders": s["holders"]}
+            "value": [_round(v, 0) for v in s["value"]], "holders": [_round(v, 0) for v in s["holders"]]}
 
 
 def detail_parts(payload: dict, totals: dict, enrichment: dict) -> dict:
@@ -157,13 +159,21 @@ def lines_of(fig: dict | None) -> dict | None:
     return {"x": list(traces[0]["x"]), "lines": [{"name": t["name"], "y": [_round(v) for v in t["y"]]} for t in traces]}
 
 
-def type_parts() -> dict:
-    """``{type-<tag>: {label, note, holdings, sectors, flow}}`` for every investor type the board offers."""
+#: A type with filers whose rows did not come: v1 asks again on the next click, a part keeps what the draw got.
+TYPE_UNREAD = "The investor types could not be read at the last draw. Press REFRESH to draw the board again."
+
+
+def type_parts(types: list[dict]) -> dict:
+    """``{type-<tag>: {label, note, holdings, sectors, flow}}`` for ``types``, the head's list: every investor type the
+    board offers with its count of filers."""
     from revenuechaser.core import ownership
     late = ownership.sec13f_open_periods()
     out = {}
-    for tag, label in ownership.SEC13F_TYPES:
-        fig, note = report.build_type_fig(label, ownership.sec13f_type_holdings(tag), late)
+    for tag, label, filers in ((t["tag"], t["label"], t["filers"]) for t in types):
+        held = ownership.sec13f_type_holdings(tag)
+        fig, note = report.build_type_fig(label, held, late)
+        if not held and filers != 0:
+            note = TYPE_UNREAD
         out[f"{TYPE_PREFIX}{tag}"] = {
             "label": label, "note": note, "holdings": lines_of(fig),
             "sectors": lines_of(report.build_sector_fig(label, ownership.sec13f_type_sector(tag), late)),
@@ -173,11 +183,14 @@ def type_parts() -> dict:
 
 # ── what stands around the rows ──────────────────────────────────────────────
 
+#: v2's row has no hover: the count as filed is in its detail.
+HOVER = " (hover a cell for the count as filed)"
+
+
 def head(quarters: list[str], entries: list[dict], late: set[str], status: list[tuple[str, str]],
-         notices: list[str], provider_health: dict | None) -> dict:
+         notices: list[str], provider_health: dict | None, stamp: str | None = None) -> dict:
     """What v1's page shows outside the rows, its texts as plain text, and the defaults its script starts from."""
     from revenuechaser.core import ownership
-    from revenuechaser.module_sec_13f import store
     settled = [q for q in quarters if q not in late]
     filers = ownership.sec13f_type_filers()
     meta = report.kit_meta()
@@ -185,9 +198,9 @@ def head(quarters: list[str], entries: list[dict], late: set[str], status: list[
         "head_version": HEAD_VERSION,
         "sub": report.sub_line(len(entries)),
         "status": [{"state": state, "text": text} for state, text in status],
-        "notices": [plain(n) for n in notices],
+        "notices": notices,
         "help": plain(report.HELP % "REFRESH redraws"),
-        "legend": [plain(p) for p in re.split(r"\n+(?=<b>)", report.legend_html(late)) if p.strip()],
+        "legend": [plain(p).replace(HOVER, "") for p in re.split(r"\n+(?=<b>)", report.legend_html(late))],
         "quarters": [{"key": q, "label": report._qlabel(q), "arriving": q in late} for q in quarters],
         "arriving_mark": report.ARRIVING_MARK,
         "default_sort": f"sh_{(settled or quarters)[-1]}" if quarters else "ticker",
@@ -199,7 +212,7 @@ def head(quarters: list[str], entries: list[dict], late: set[str], status: list[
         "defaults": {"filer": report.DEFAULT_FILER, "etf": report.DEFAULT_ETF, "type": report.DEFAULT_TYPE},
         "source": "SEC EDGAR bulk data",
         # The ownership build and the day these rows are of; ``/api/sec_13f/v2/state`` says the live one.
-        "stamp": stamp_id(store.stored_stamp()),
+        "stamp": stamp_id(stamp),
     }
     # The "Data incomplete." banner; a run whose sources were all read has none.
     if provider_health:
