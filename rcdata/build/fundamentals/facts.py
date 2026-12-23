@@ -181,8 +181,8 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
     the facts do not carry. A currency with no rates stays as it is.
 
     ``only`` names the one currency to convert -- the filer's reporting currency (``reporting_currency``), for the
-    us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Then EVERY unit of that currency is
-    converted, money and per-share alike, because the gate is the filer's currency and not the body's first one."""
+    us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Either way EVERY unit of the currency
+    is converted, money and per-share alike: UBS tags one EPS concept in both ``CHF`` and ``CHF/shares`` (#2432)."""
     units = body.get("units") or {}
     out = dict(units)
     changed = False
@@ -201,8 +201,7 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
             kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans]
             out[usd] = conv + kept
             changed = True
-            if only is None:                    # the IFRS path's rule: the body's first convertible currency alone
-                break
+            only = cur                          # the IFRS path's rule: the body's first convertible currency alone
     return {**body, "units": out} if changed else body
 
 

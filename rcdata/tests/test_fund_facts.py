@@ -994,6 +994,18 @@ def test_an_ifrs_eps_in_its_own_currency_is_converted_per_share():
     assert eps["value"] == pytest.approx(2.2) and eps["unit"] == "USD/shares"
 
 
+def test_money_and_per_share_units_of_one_currency_are_both_converted_2432():
+    # UBS tags one EPS concept in CHF for some spans and in CHF/shares for others; the second unit was left as it is.
+    def fact(val, year):
+        return fx._fact(val, f"{year}-12-31", f"a-{year}", f"{year + 1}-03-01", "20-F", "FY", year, f"{year}-01-01")
+    rates = fx_rates.index_rates([(c, d, 2.0) for c in ("CHF", "EUR")
+                                  for d in ("2014-01-01", "2014-12-31", "2015-01-01", "2015-12-31")])
+    got = facts._in_usd({"units": {"CHF": [fact(1.0, 2014)], "CHF/shares": [fact(1.5, 2015)],
+                                   "EUR/shares": [fact(9.0, 2015)]}}, rates)["units"]
+    assert [f["val"] for f in got["USD"]] == [2.0]
+    assert [f["val"] for f in got["USD/shares"]] == [3.0]         # and the second currency is still left alone
+
+
 # #105 (the gap scan of 21 Nov 2026): a foreign private issuer whose US-GAAP statements are in its own currency.
 # FTS, TRP and EMA file 40-F in CAD; MFG, LGPS, PCLA and LAWR file 20-F in JPY. All 20 had a clean annual
 # ``us-gaap:Revenues`` entry and served nothing, because the extraction reads the ``USD`` unit alone.
