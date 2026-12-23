@@ -126,3 +126,19 @@ def test_only_the_scheduled_caller_may_start_it(client):
     """Decision D1/D2 stays: the board has no Fetch for this pass, because its writer may be the paid one."""
     assert client.post("/run/module_relatedness", headers={"X-RC-Panel": "dashboard"}).status_code == 403
     assert jobs.list_jobs() == []
+
+
+# ── v2's REFRESH ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("body", [{}, {"usd_cap": "10", "no_fetch": "0"}])
+def test_the_refresh_can_only_queue_the_store_only_run(client, body):
+    r = client.post("/run/module_relatedness/refresh", headers={"X-RC-Panel": "v2"}, data=body)
+    assert r.status_code == 202
+    assert jobs._JOBS[r.get_json()["job_id"]]["params"] == {"no_fetch": True}
+
+
+def test_the_refresh_waits_for_the_running_job(client):
+    first = client.post("/run/module_relatedness", headers=CLI).get_json()["job_id"]
+    again = client.post("/run/module_relatedness/refresh", headers=CLI)
+    assert again.status_code == 409 and again.get_json()["job_id"] == first
+    assert len(_queued("module_relatedness")) == 1
