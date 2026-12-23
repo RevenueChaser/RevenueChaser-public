@@ -225,7 +225,11 @@ def test_no_filings_is_no_rows():
 
 
 def test_the_rules_score_a_flat_company_from_these_rows():
-    rows = _records(date(2026, 11, 20))
+    facts = _company()
+    for concept in facts["facts"]["us-gaap"].values():
+        for fact in concept["units"]["USD"]:
+            fact["val"] *= 1e6                 # below 25 million of yearly revenue R3 reads no operating margin
+    rows = _records(date(2026, 11, 20), facts)
     r3 = rule3_financial.score("X", "C2_hardware", rows)
     assert r3.available and r3.raw_metrics["usable_quarters"] == 8
     assert "op. margin stable vs YoY" in r3.reasons
