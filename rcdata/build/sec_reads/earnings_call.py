@@ -12,8 +12,8 @@ the call's quarter as the newest reported one and the release was filed from the
 :data:`RELEASE_DAYS` after it. Anything else is read from the call alone and says so (``Release: none``).
 
 **Two context lists ride on the message, outside the staleness hash** (``Input.hash_text``, prompt
-``earnings.call-2``): the promises of the company's previous read (its newest stored answer when that is another
-call), for the model to mark kept / slipped / dropped, and the company's 8-K item 5.02 filings from
+``earnings.call-2``): the promises of the company's previous read (its newest stored answer when that is a call of
+the year before this one), for the model to mark kept / slipped / dropped, and the company's 8-K item 5.02 filings from
 :data:`OFFICER_DAYS_BEFORE` before the report to :data:`OFFICER_DAYS_AFTER` after it, because an officer change is
 filed there first and the call only confirms it. Neither moves the hash, so a call read once is not asked again when
 its context changes.
@@ -31,6 +31,7 @@ DeepSeek run is capped at :data:`MAX_CALLS` a run, on top of the day cap.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, timedelta
 
 from ... import call_read, read
@@ -48,6 +49,8 @@ RELEASE_DAYS = 10
 TRANSCRIPTS = "alphavantage/earnings_transcripts"
 OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
 OFFICER_ITEM = "5.02"
+#: How far back the previous read may be: a promise of an older call (a backfilled one, #2618) is not followed up.
+PROMISE_QUARTERS = 4
 #: Why a company has no input.
 NO_CALL = "no stored call"
 TOO_LONG = "call too long"
@@ -97,9 +100,17 @@ def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> d
     return release if report - timedelta(days=1) <= filed <= report + timedelta(days=RELEASE_DAYS) else None
 
 
-def previous_promises(ticker: str, quarter: str, stored: dict | None) -> list[dict]:
-    """The promises of ``stored`` (the company's newest ``earnings.call`` row) when it read another call, else []."""
-    if not stored or str(stored.get("accession") or "").split("+")[0] == f"{ticker}:{quarter}":
+def _quarter_number(label: str) -> int | None:
+    m = re.fullmatch(r"(\d{4})Q([1-4])", label)
+    return int(m[1]) * 4 + int(m[2]) if m else None
+
+
+def previous_promises(quarter: str, stored: dict | None) -> list[dict]:
+    """The promises of ``stored`` (the company's newest ``earnings.call`` row) when it read a call one to
+    :data:`PROMISE_QUARTERS` quarters before ``quarter``, else []."""
+    now = _quarter_number(quarter)
+    then = _quarter_number(str((stored or {}).get("accession") or "").split("+")[0].rpartition(":")[2])
+    if now is None or then is None or not 1 <= now - then <= PROMISE_QUARTERS:
         return []
     answer = stored.get("answer") if isinstance(stored.get("answer"), dict) else {}
     return [p for p in (answer.get("promises") or []) if isinstance(p, dict) and p.get("promise")]
@@ -150,7 +161,7 @@ def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
             report = _day((calendar or {}).get("latest_report_date")) \
                 if str((calendar or {}).get("latest_label") or "").upper() == quarter else None
             filings = officer_filings(read.filing_items([cik], "8-K"), report) if report else []
-            got = _input(ticker, turns, calendar, release, previous_promises(ticker, quarter, stored), filings)
+            got = _input(ticker, turns, calendar, release, previous_promises(quarter, stored), filings)
             break
         if isinstance(got, str):
             whys[cik] = got
