@@ -38,10 +38,11 @@ MATCH_DAYS = 3
 STAGING = "stg_yf_earnings"
 #: Which row of a company's report day is staged (#2718): the newest answer's. One answer can hold two rows of a day,
 #: which tie there (133 of 4,691 companies among their newest 12 days, 23 Dec 2026; in 105 one of the rows has no
-#: reported EPS). So a row with a reported EPS wins, then one with an estimate. The values decide the rest: the row
-#: they pick is arbitrary, but it is the same one in every build.
+#: reported EPS). So a row with a reported EPS wins, then one with an estimate, then the EPS nearest zero, so a value no
+#: company reports (``tables.EPS_REPORTED_MAX``) never hides a sane one. The other values only make the choice the
+#: same in every build.
 ROW_ORDER = ("source_as_of DESC, fetched_at DESC, eps_reported IS NULL, eps_estimate IS NULL, "
-             "eps_reported, eps_estimate, surprise_pct, ticker")
+             "abs(eps_reported), eps_reported, eps_estimate, surprise_pct, ticker")
 SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("report_date", "DATE"), ("eps_reported", "DOUBLE"),
           ("eps_estimate", "DOUBLE"), ("surprise_pct", "DOUBLE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
           ("run_id", "TEXT")]

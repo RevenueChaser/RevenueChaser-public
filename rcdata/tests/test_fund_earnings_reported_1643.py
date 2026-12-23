@@ -184,9 +184,10 @@ def test_of_two_yahoo_rows_of_one_day_the_reported_eps_is_served(con, reported_f
 
 
 def test_the_row_yahoo_happens_to_list_first_never_decides(con):
-    # Every order of the four rows stages the same one: reported EPS, then an estimate, then the lower reported EPS.
-    rows = [("2022-10-27", -0.55, -0.50, -10.0), ("2022-10-27", -0.60, -0.50, -20.0),
-            ("2022-10-27", -0.70, None, None), ("2022-10-27", None, -0.50, None)]
+    # Every order of the four rows stages the same one: a reported EPS, then an estimate, then the EPS nearest zero,
+    # so an EPS ``_earnings_reported`` would drop (-5.8e12) does not take the day from a sane one.
+    rows = [("2022-10-27", -0.60, -0.50, -20.0), ("2022-10-27", -5.8e12, -0.50, None),
+            ("2022-10-27", -0.55, None, None), ("2022-10-27", None, -0.50, None)]
     got = [_staged(con, [_yahoo_answer(order)]) for order in itertools.permutations(rows)]
     assert got == [[(date(2022, 10, 27), -0.60, -0.50, -20.0)]] * 24
 
