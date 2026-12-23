@@ -7,10 +7,10 @@ answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list name
 
 A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at 26
 px). For such a name, and for one Finnhub has no logo of, two more sources are asked by ticker (avo, 23 Dec 2026), and
-the answer is stored in its place: the public set ``nvstly/icons`` on GitHub (no key; a short word up to
-:data:`ICON_ASPECT` passes), then Logo.dev's square logo, whose ratio is not limited. Logo.dev's free plan holds 250
-logos a month and answers 402 after them, never a bill: the names left over are asked again after ``LATER_DAYS``. A
-name with neither keeps its monogram, and a Logo.dev fault never fails the run.
+the answer is stored in its place: the public set ``nvstly/icons`` on GitHub (no key, CC BY-NC-SA 4.0; a short word up
+to :data:`ICON_ASPECT` passes), then Logo.dev's square logo, whose ratio is not limited. Logo.dev's free plan holds
+250 logos a month and answers 402 after them, never a bill: the names left over are asked again after ``LATER_DAYS``.
+A name with neither keeps its monogram, and a Logo.dev fault never fails the run.
 
 The funds of ``my_universe`` are asked of Logo.dev alone (avo, 23 Dec 2026, "Butun tickerlarin logosunu bul"): Finnhub
 has no logo of a fund, and Logo.dev answers with its issuer's, which is charged once per issuer and day.

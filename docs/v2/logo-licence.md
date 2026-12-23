@@ -14,8 +14,10 @@ store the logos its API returns](https://docs.logo.dev/platform/self-hosting), a
 link](https://docs.logo.dev/platform/attribution), and it grants no trademark licence either. The files come through
 the API with the secret key, never from its CDN.
 
-Before Logo.dev the job asks the public set [nvstly/icons](https://github.com/nvstly/icons) (23 Dec 2026, after the owner
-asked for a ready set). It names **no licence**; the files stay on the owner's machine under the same rules.
+Before Logo.dev the job asks the public set [nvstly/icons](https://github.com/nvstly/icons) (23 Dec 2026, after the
+owner asked for a ready set): "Gathered, cropped, edited, and compiled by the team at NVSTly and contributors",
+licensed CC BY-NC-SA 4.0 by the licence file in its icon folder. So: the source is named here, the use is personal,
+and neither its files nor the marks cut from them are shared.
 
 What follows from all three:
 
