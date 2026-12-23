@@ -594,9 +594,16 @@ def _party_relation(edge: dict) -> tuple[str, str]:
     return _counterparty(edge), edge["relation"]
 
 
+def _yields(edge: dict) -> bool:
+    """Compustat's US-government row: a share the profile states wins over it (#1863). A Compustat company row does
+    not yield: read against the filings' quotes, the profile's differing share was often a segment's, an older
+    year's or not in the quote (17 of the 20 largest gaps, 23 Dec 2026, #2637)."""
+    return edge.get("source") == "compustat" and not edge.get("dst_ticker")
+
+
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
     """One filer's edges, one row per (counterparty, relation) (#725): for a pair both sources state, the filing's
-    XBRL row, which the filer tagged; for any other pair, the edge of whichever source states it (plan v31 step 1(b)).
+    XBRL row, which the filer tagged, or Compustat's company row; for any other pair, the edge of whichever source states it (plan v31 step 1(b)).
     No share is copied from one row to another: a row's share is the one its own source stated, so a served share
     always has the quote or the tagged line it came from.
 
@@ -604,11 +611,11 @@ def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]
     one exception to the per-relation key: it states no relation at all, so a profile that names that company in
     *any* relation already says more, and the ``other`` row would only double the company on the board.
 
-    A Compustat edge (#1863) is not the filing's own line, so it removes no profile edge; ``_one_per_pair`` chooses.
+    Compustat's government edge (``_yields``) removes no profile edge; ``_one_per_pair`` chooses.
     """
     if not prof_edges:
         return regex_edges
-    filed = {_party_relation(e) for e in regex_edges if e["relation"] != "other" and e.get("source") != "compustat"}
+    filed = {_party_relation(e) for e in regex_edges if e["relation"] != "other" and not _yields(e)}
     parties = {_counterparty(e) for e in prof_edges}
     return ([e for e in prof_edges if _party_relation(e) not in filed]
             + [e for e in regex_edges if not (e["relation"] == "other" and _counterparty(e) in parties)])
@@ -670,15 +677,15 @@ def _pair_rank(e: dict) -> tuple:
     # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
     has_share = (e.get("relation") == "customer" and isinstance(share, (int, float)) and not isinstance(share, bool)
                  and math.isfinite(share))
-    return (e.get("source") == "xbrl", has_share, e.get("source") != "compustat",
+    return (e.get("source") in ("xbrl", "compustat") and not _yields(e), has_share, not _yields(e),
             share if has_share else 0.0, bool(e.get("snippet")))
 
 
 def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
-    first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own before Compustat's
-    (#1863) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen. A
+    or Compustat's company row first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own
+    before Compustat's government row (#1863) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen. A
     resolved and an unresolved name never share a pair (``aliases.counterparty``)."""
     best: dict[tuple, dict] = {}
     for e in edges:
@@ -737,7 +744,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
         # would replace it on the same key is left out (#1863).
         stored = {(r["src"], *_party_relation(r)) for r in rawstore.get_all("chain_mentions")
                   if r["src"] in no_profile and r.get("source") == "profile" and r.get("share_pct") is not None}
-        edges = [e for e in edges if e.get("source") != "compustat" or (e["src"], *_party_relation(e)) not in stored]
+        edges = [e for e in edges if not _yields(e) or (e["src"], *_party_relation(e)) not in stored]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:

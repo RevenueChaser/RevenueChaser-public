@@ -105,7 +105,7 @@ def test_only_one_named_other_company_is_an_edge_and_the_filings_own_biggest_sha
 
 
 def test_a_compustat_customer_is_not_called_the_filings_xbrl():
-    """#2637: the row says Compustat, and a share the profile states wins over it."""
+    """#2637: the row says Compustat, and keeps its place over the profile's share."""
     rows = [{"customer": "Apple Inc", "customer_type": "COMPANY", "share": 0.12, "period_end": "2025-06-30",
              "source": "wrds/segments"}]
     (edge,) = engine.filing_edges("MSFT", "", "2025-07-30", rows)
@@ -113,7 +113,8 @@ def test_a_compustat_customer_is_not_called_the_filings_xbrl():
     assert edge["snippet"] == ("Compustat customer data: Apple Inc 12% of revenue (fiscal year ending 2025-06-30; "
                                "customer sales over the SEC annual revenue)")
     profile = {**edge, "source": "profile", "share_pct": 11.0, "snippet": "our quote"}
-    assert [e["source"] for e in engine._one_per_pair(engine.merge_profile([edge], [profile]))] == ["profile"]
+    assert [e["source"] for e in engine._one_per_pair(engine.merge_profile([edge], [profile]))] == ["compustat"]
+    assert [e["source"] for e in engine._one_per_pair([profile, edge])] == ["compustat"]        # two stored rows
 
 
 def test_a_share_of_nothing_is_no_edge_and_hides_none():
