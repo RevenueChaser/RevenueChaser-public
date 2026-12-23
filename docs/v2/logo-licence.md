@@ -14,7 +14,10 @@ store the logos its API returns](https://docs.logo.dev/platform/self-hosting), a
 link](https://docs.logo.dev/platform/attribution), and it grants no trademark licence either. The files come through
 the API with the secret key, never from its CDN.
 
-What follows from both:
+Before Logo.dev the job asks the public set [nvstly/icons](https://github.com/nvstly/icons) (23 Dec 2026, after the owner
+asked for a ready set). It names **no licence**; the files stay on the owner's machine under the same rules.
+
+What follows from all three:
 
 - the marks are served only by the v2 door, on the owner's own tailnet, to one person;
 - no logo file, and no screenshot that shows one, goes into this public repository, its issues or its pull requests;

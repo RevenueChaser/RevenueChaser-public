@@ -162,6 +162,28 @@ def test_a_fund_wears_its_issuers_logo_and_finnhub_is_not_asked(fh, monkeypatch)
     assert set(_versions()) == {"MSFT"} and not (config.V2_MARKS_DIR / "QQQ.png").exists()
 
 
+def test_the_public_icon_set_goes_before_logodev(fh, monkeypatch):
+    monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
+    monkeypatch.setattr(logo, "companies", lambda: {"1": ["ORCL"], "2": ["BRK-B"], "fund-QQQ": ["QQQ"]})
+    _serve(fh, {"ORCL": WORDMARK})
+    fh.add("ticker_icons/BRKB.png", SQUARE)
+    fh.add("api.logo.dev", b"{}", 404)
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    got = _versions()
+    assert got["BRK-B"] and not got["ORCL"]
+    assert {r.url.params["ticker"] for r in fh.calls("api.logo.dev")} == {"ORCL", "QQQ"}
+    assert not fh.calls("ticker_icons/QQQ")
+
+
+def test_a_white_logo_on_no_ground_gets_a_dark_one():
+    im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((40, 40, 160, 160), fill="white")
+    out = io.BytesIO()
+    im.save(out, "PNG")
+    mark = Image.open(io.BytesIO(logo.mark_of(out.getvalue())))
+    assert mark.getpixel((0, 0)) == logo.DARK and mark.getpixel((39, 39)) == (255, 255, 255)
+
+
 def test_logodev_down_is_left_alone_after_a_few_faults_and_the_run_goes_on(fh, monkeypatch):
     monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
     monkeypatch.setattr(logo, "companies", lambda: {f"fund-X{n}": [f"X{n}"] for n in range(9)})

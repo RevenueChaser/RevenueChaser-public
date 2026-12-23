@@ -6,16 +6,17 @@ answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list name
 ``RUN_BUDGET_S`` and the next one goes on.
 
 A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at 26
-px). For such a name, and for one Finnhub has no logo of, Logo.dev's square logo is asked instead (avo, 23 Dec 2026),
-by ticker, and stored in its place; its ratio is not limited. The free plan holds 250 logos a month and answers 402
-after them, never a bill: the names left over are asked again after ``LATER_DAYS``. A name with neither keeps its
-monogram, and a Logo.dev fault never fails the run.
+px). For such a name, and for one Finnhub has no logo of, two more sources are asked by ticker (avo, 23 Dec 2026), and
+the answer is stored in its place: the public set ``nvstly/icons`` on GitHub (no key; a short word up to
+:data:`ICON_ASPECT` passes), then Logo.dev's square logo, whose ratio is not limited. Logo.dev's free plan holds 250
+logos a month and answers 402 after them, never a bill: the names left over are asked again after ``LATER_DAYS``. A
+name with neither keeps its monogram, and a Logo.dev fault never fails the run.
 
 The funds of ``my_universe`` are asked of Logo.dev alone (avo, 23 Dec 2026, "Butun tickerlarin logosunu bul"): Finnhub
-has no logo of a fund, and Logo.dev answers with its issuer's, which costs one credit per issuer and day.
+has no logo of a fund, and Logo.dev answers with its issuer's, which is charged once per issuer and day.
 
 Raw: ``raw/finnhub/logo/<cik>.json.gz``, ``fund-<TICKER>.json.gz`` for a fund (when and what was asked, and
-``square``, Logo.dev's part) and ``<cik>.img`` (the image as received).
+``square``, which other source gave the image) and ``<cik>.img`` (the image as received).
 Marks: ``config.V2_MARKS_DIR/<TICKER>.png``, one per ticker of the company, and ``index.json``,
 ``{ticker: {of, v}}``: ``of`` is the raw answer it was cut from, ``v`` the mark's version, empty where there is none.
 Written from the raw files alone, so a cleared ``.cache`` is refilled by the next run. No table: the v2 door serves
@@ -34,7 +35,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import duckdb
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 
 from ...core import calendar, config, credentials
 from ...core.identity.sources import norm_ticker
@@ -52,6 +53,9 @@ RUN_BUDGET_S = 20 * 60
 IMAGE_PACE = (2, 1.0)                    # the file host names no limit: the politeness of the other keyless files
 SQUARE = "logodev"
 SQUARE_URL = "https://api.logo.dev/v2/brands/logo"
+ICONS_URL = "https://raw.githubusercontent.com/nvstly/icons/main/ticker_icons/"
+ICON_ASPECT = 3.5                        # a word as short as VISA (3.2) is read at 26 px
+DARK = (43, 47, 54)                      # the ground of a logo drawn in white, on either theme
 MAX_ASPECT = 2.2                         # contract §9.1
 MARK_PX = 78                             # the 26 px tile at three device pixels
 MAX_SIDE = 4096
@@ -100,8 +104,11 @@ def mark_of(data: bytes, max_aspect: float = MAX_ASPECT) -> bytes | None:
             im = im.convert("RGBA")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None
-    flat = Image.new("RGB", im.size, "white")
-    flat.paste(im, mask=im.getchannel("A"))
+    alpha = im.getchannel("A")
+    drawn = alpha.point(lambda v: 255 if v > 127 else 0)
+    light = alpha.getextrema()[0] < 255 and drawn.getbbox() and ImageStat.Stat(im.convert("L"), mask=drawn).mean[0] > 200
+    flat = Image.new("RGB", im.size, DARK if light else "white")
+    flat.paste(im, mask=alpha)
     ground = Image.new("RGB", flat.size, flat.getpixel((0, 0)))
     r, g, b = ImageChops.difference(flat, ground).split()
     box = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > INK else 0).getbbox()
@@ -162,6 +169,21 @@ class FinnhubLogo:
             ctx.pending["_pacer_finnhub_files"] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
         r = base.http_get(ctx, finnhub.PROVIDER, url, accept=(403, 404), follow_redirects=False,
                           pacer=ctx.pending["_pacer_finnhub_files"])
+        return r.content if r.status_code == 200 else None
+
+    def _icon(self, ctx: base.RunContext, ticker: str) -> bytes | None:
+        """The ticker's file in ``nvstly/icons``, which writes BRK-B as BRKB, or None; its faults never fail the run."""
+        if ctx.pending.get("_icon_faults", 0) >= FAIL_STREAK:
+            return None
+        if "_pacer_icons" not in ctx.pending:
+            ctx.pending["_pacer_icons"] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
+        try:
+            r = base.http_get(ctx, "github", f"{ICONS_URL}{ticker.replace('-', '')}.png", accept=(404,), attempts=1,
+                              follow_redirects=False, pacer=ctx.pending["_pacer_icons"])
+        except base.SourceError:
+            ctx.pending["_icon_faults"] = ctx.pending.get("_icon_faults", 0) + 1
+            return None
+        ctx.pending["_icon_faults"] = 0
         return r.content if r.status_code == 200 else None
 
     def _square(self, ctx: base.RunContext, ticker: str) -> tuple[str, bytes | None]:
@@ -236,8 +258,12 @@ class FinnhubLogo:
             streak = 0
             raw = raw_dir() / f"{cik}.json.gz"
             if image is None or mark_of(image) is None:
-                square, held = self._square(ctx, names[cik][0])
-                image = held or image
+                icon = None if cik.startswith(FUND) else self._icon(ctx, names[cik][0])
+                if icon and mark_of(icon, ICON_ASPECT):
+                    square, image = "icon", icon
+                else:
+                    square, held = self._square(ctx, names[cik][0])
+                    image = held or image
             if image is not None:
                 base.write_raw(image_path(raw), image)
                 images += 1
@@ -269,7 +295,8 @@ class FinnhubLogo:
                 continue
             image = image_path(raw)
             # Logo.dev's is the brand's own square icon: a short word on it (VISA, DELL) is what the brand shows small
-            limit = float("inf") if base.read_raw_json(raw).get("square") == "held" else MAX_ASPECT
+            limits = {"held": float("inf"), "icon": ICON_ASPECT}
+            limit = limits.get(base.read_raw_json(raw).get("square"), MAX_ASPECT)
             mark = mark_of(image.read_bytes(), limit) if image.exists() else None
             for ticker in tickers:
                 png = index_path().with_name(f"{ticker}.png")
