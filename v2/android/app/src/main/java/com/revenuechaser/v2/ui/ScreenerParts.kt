@@ -51,7 +51,7 @@ import java.time.LocalDate
  */
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SheetTitle(text: String) {
     Text(text.uppercase(), color = LocalRc.current.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
 }
@@ -124,23 +124,24 @@ fun FilterSheet(
     shown: Int,
     /** false on a payload scored before v6: no rule toggles, as v1 (its notice is on the board). */
     rules: Boolean = true,
+    chips: RuleChips = FUND_RULES,
 ) {
     val c = LocalRc.current
-    val bar = barFilters(state, meta, now).associateBy { it.id }
+    val bar = barFilters(state, meta, now, chips = chips).associateBy { it.id }
     fun title(id: String) = bar.getValue(id).let { "${it.label} · ${it.value}" }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
         if (rules) {
-            SectionTitle(title("rules"))
+            SheetTitle(title("rules"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GATE_KEYS.forEach { k ->
-                    RcToggle(RULE_LABEL.getValue(k), k in state.rules) { onChange(state.copy(rules = if (k in state.rules) state.rules - k else state.rules + k)) }
+                chips.chips.forEach { (k, label) ->
+                    RcToggle(label, k in state.rules) { onChange(state.copy(rules = if (k in state.rules) state.rules - k else state.rules + k)) }
                 }
             }
         }
-        SectionTitle(title("index"))
+        SheetTitle(title("index"))
         val keys = listOf("all") + meta.indexes
         RcSegmented(keys.map { it to if (it == "all") "All" else meta.indexLabels[it] ?: it }, state.index) { onChange(state.copy(index = it)) }
-        SectionTitle(title("mc"))
+        SheetTitle(title("mc"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MC_BUCKETS.forEach { b ->
                 val on = b.key in state.mc.b
@@ -150,17 +151,17 @@ fun FilterSheet(
             }
         }
         McRange(state, onChange)
-        SectionTitle(title("gics"))
+        SheetTitle(title("gics"))
         Cascade("Sector", GICS_LEVELS, sectors, state.gics, unthemed = false) { onChange(state.copy(gics = it)) }
-        SectionTitle(title("theme"))
+        SheetTitle(title("theme"))
         Cascade("Theme", THEME_LEVELS, themes, state.theme, unthemed = true) { onChange(state.copy(theme = it)) }
-        SectionTitle(title("earnings"))
+        SheetTitle(title("earnings"))
         EARN_KEYS.forEach { k -> RadioRow(weekLabel(k, now), state.earn == k) { onChange(state.copy(earn = k)) } }
         if (meta.earningsMode == "mark") RadioRow("Filter (remove names outside the week)", state.earnFilter) { onChange(state.copy(earnFilter = !state.earnFilter)) }
-        SectionTitle("Search")
+        SheetTitle("Search")
         RcField(query, "Search ticker / company", onQuery, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().height(36.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RcButton("Clear", { onChange(FilterState()); onQuery("") })
+            RcButton("Clear", { onChange(chips.start()); onQuery("") })
             Spacer(Modifier.weight(1f))
             Text("$shown names shown", color = c.muted, fontSize = 12.sp, style = Tabular)
         }
@@ -222,7 +223,7 @@ private fun RadioRow(label: String, on: Boolean, onClick: () -> Unit) {
 fun SortSheet(columns: List<ScreenColumn>, sort: Sort?, onSort: (Sort?) -> Unit) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        SectionTitle("Sort")
+        SheetTitle("Sort")
         SortItem("Default order", if (sort == null) "✓" else "", sort == null) { onSort(null) }
         sortTargets(columns).forEach { (key, label) ->
             val on = sort?.key == key
@@ -249,13 +250,13 @@ fun sortLabel(columns: List<ScreenColumn>, sort: Sort?): String {
     return "Sort: $label ${if (sort.desc) "↓" else "↑"}"
 }
 
-/** The SCAN panel (W2, W3): the regime chip in the header, v1's two tiles, then the problems or one "all good" line,
+/** The SCAN panel (W2, W3): the regime chip in the header, v1's tiles two a row, then the problems or one "all good" line,
  * and optionally the saved scan settings ([settings]) under them. */
 @Composable
-fun ScanPanel(head: JsonObject?, settings: (@Composable () -> Unit)? = null) {
+fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, settings: (@Composable () -> Unit)? = null) {
     val c = LocalRc.current
     val r = headRegime(head)
-    val lines = problems(head)
+    val lines = kit.problems(head)
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(c.card)) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
@@ -268,12 +269,17 @@ fun ScanPanel(head: JsonObject?, settings: (@Composable () -> Unit)? = null) {
             }
         }
         HorizontalDivider(color = c.border)
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            scanTiles(head).forEach { t ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(c.card2).padding(10.dp)) {
-                    Text(t.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
-                    Text(t.value, color = c.bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
-                    Text(t.comparison, color = c.muted, fontSize = 11.sp, maxLines = 1)
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            kit.tiles(head).chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { t ->
+                        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(c.card2).padding(10.dp)) {
+                            Text(t.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                            Text(t.value, color = c.bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+                            Text(t.comparison, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -287,7 +293,7 @@ fun ScanPanel(head: JsonObject?, settings: (@Composable () -> Unit)? = null) {
 
 /** One closed fold at the bottom (W4): sub-line, provenance, summary, country line, funnel, help, sources, disclaimer. */
 @Composable
-fun AboutFold(head: JsonObject?) {
+fun AboutFold(head: JsonObject?, kit: ScreenKit = FUND_KIT) {
     val c = LocalRc.current
     var open by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(c.card)) {
@@ -297,7 +303,7 @@ fun AboutFold(head: JsonObject?) {
             Text(ABOUT_TITLE, color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         if (open) Column(Modifier.padding(12.dp, 0.dp, 12.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            aboutLines(head).forEach { Text(it, color = c.fg, fontSize = 12.sp) }
+            kit.about(head).forEach { Text(it, color = c.fg, fontSize = 12.sp) }
         }
     }
 }

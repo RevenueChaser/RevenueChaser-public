@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -76,7 +77,7 @@ private const val EVENT_CHECK_DAYS = 7
 private const val NON_USD_DROP = "non_usd_currency"
 
 /** v1 `provider_health_html` as text; null on a clean run. */
-private fun providerHealth(h: JsonObject): String? {
+internal fun providerHealth(h: JsonObject): String? {
     val failed = h.int("failed")
     val auth = if (h.truthy("auth_error")) h.o("auth_error") else null
     if (failed <= 0 && auth == null) return null
@@ -217,12 +218,24 @@ fun funnelLine(f: FunnelRow) = "${f.label} ${f.count}" + (if (f.note.isNotEmpty(
 fun provenance(head: JsonObject?): String? {
     val partial = if (head?.truthy("universe_partial") == true) " · partial fetch" else ""
     val by = head?.takeIf { it.truthy("universe_refreshed_by") }?.let { jsString(it["universe_refreshed_by"]) }
-    if (head == null || by == null) return if (partial.isNotEmpty()) "Universe$partial" else null
+    if (head == null) return null
     val raw = jsString(head["universe_generated_at"]) ?: ""
     val ts = runCatching {
         val t = OffsetDateTime.parse(raw).withOffsetSameInstant(ZoneOffset.UTC)
         t.format(DateTimeFormatter.ofPattern("MMM dd, yyyy HH:mm", Locale.US)) + " UTC"
     }.getOrDefault(raw)
+    // The identity spine and its market caps, as the web's `scan.ts`; without one, the old store's form.
+    head.obj("universe_spine")?.takeIf { head.truthy("universe_spine") }?.let { spine ->
+        return listOfNotNull(
+            "Universe: identity spine (SEC company tickers, OpenFIGI, Compustat, index fund files)",
+            jsString(spine["source_as_of"])?.let { "SEC file of $it" },
+            jsString(spine["built_at"])?.let { "built $it" },
+            if ((spine["market_caps"] as? JsonPrimitive)?.booleanOrNull == false) "market caps: none loaded yet"
+            else by?.let { "market caps refreshed by $it" + if (ts.isNotEmpty()) " $ts" else "" },
+            if (head.truthy("universe_partial")) "market caps partly stale" else null,
+        ).joinToString(" · ")
+    }
+    if (by == null) return if (partial.isNotEmpty()) "Universe$partial" else null
     return "Universe refreshed by $by${if (ts.isNotEmpty()) " · $ts" else ""}$partial"
 }
 

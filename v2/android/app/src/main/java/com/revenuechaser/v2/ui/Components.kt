@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -48,6 +49,26 @@ fun RcButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = c.fg, fontSize = 12.5.sp, maxLines = 1) }
+}
+
+/** Where the mark of a [RcRangeBar] stands, 0 to 1; null without a value or a span (web `RangeBar`). */
+fun rangeShare(low: Double, high: Double, value: Double?): Float? =
+    if (value == null || high <= low) null else ((value - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
+
+/** `range-bar`: an in-row graphic (contract §9), its two ends labelled. */
+@Composable
+fun RcRangeBar(low: Double, high: Double, value: Double?, lowLabel: String, highLabel: String) {
+    val c = LocalRc.current
+    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(lowLabel, color = c.muted, fontSize = 12.sp, style = Tabular)
+        BoxWithConstraints(Modifier.weight(1f).padding(horizontal = 8.dp).height(8.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(c.border))
+            rangeShare(low, high, value)?.let { at ->
+                Box(Modifier.offset(x = (maxWidth - 8.dp) * at).size(8.dp).clip(CircleShape).background(c.accent))
+            }
+        }
+        Text(highLabel, color = c.muted, fontSize = 12.sp, style = Tabular)
+    }
 }
 
 /** Header strip (contract §7): a 3 dp tick · TITLE · scope after a dot · spacer · a count badge. */
