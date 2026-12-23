@@ -5,6 +5,7 @@ FOMC meeting dates, CPI release dates, CFTC's COT release schedule (#227), Yahoo
 copper, gold), Finnhub's country risk premiums (#1859, monthly), SSGA's daily shares outstanding for the 11 Select
 Sector SPDRs (#1908; an xlsx, so ``parse`` gets bytes), and the Department of Labor's quarterly H-1B applications of
 the largest companies (#1866). Each source writes raw files under ``raw/<source>/<dataset>/`` with a
+``<name>.meta.json`` beside each (the as-of date, the fetch time, the run id and the URL without its query; written
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
 dropped from Parquet by a later fetch: a series that a source serves only for a window keeps the days it once had.
