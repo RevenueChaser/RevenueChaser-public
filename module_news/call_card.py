@@ -141,8 +141,10 @@ def card(ticker: str) -> dict:
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
     if hidden and answer.get("checked"):
-        out = sum(len(row["answer"].get(k) or []) for k in hidden)
-        answer["checked"] = {**answer["checked"], "kept": int(answer["checked"].get("kept") or 0) - out}
+        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden]
+        answer["checked"] = {**checked, "dropped": int(checked.get("dropped") or 0) - len(dropped),
+                             "kept": int(checked.get("kept") or 0) - sum(len(row["answer"].get(k) or [])
+                                                                         for k in hidden)}
     return {**base, "state": "shown", "answer": answer,
             "hidden": bool(hidden), "peers": peers(ticker),
             "against": against(cik, row.get("accession"))}
