@@ -326,6 +326,26 @@ def test_a_new_as_of_with_the_same_values_is_unchanged(sources):
     assert later["result"] == "unchanged" and later["added"] == later["removed"] == 0
 
 
+def test_a_contract_added_to_the_cftc_list_makes_a_backfill_ask_the_past_years_again(sources, monkeypatch):
+    """#64: a finished year stays finished only for the contracts it was asked for; an empty marker names none."""
+    ctx = base.RunContext(run_id="r", dataset=ms.NAME)
+    start, end = date(2025, 1, 1), date(2026, 10, 27)
+    done = base.raw_root() / "cftc" / "cot" / "2025.done"
+
+    def asked_2025() -> int:
+        before = len(sources.requests)
+        cftc.backfill(ctx, start, end)
+        return sum("2025-01-01" in str(c.url) for c in sources.requests[before:])
+
+    assert asked_2025() == 2, "one request per report"
+    assert asked_2025() == 0, "the year is done for every contract"
+    base.write_raw(done, b"")
+    assert asked_2025() == 2, "a marker of before #64 names no contract"
+    monkeypatch.setitem(cftc.CONTRACTS, "disagg", (*cftc.CONTRACTS["disagg"], "999999"))
+    assert asked_2025() == 2
+    assert asked_2025() == 0
+
+
 def test_a_cboe_file_without_its_as_of_close_is_fetched_again_and_the_session_stays_due(sources):
     """The evening pass comes before Cboe adds the close it is for: the next pass fetches Cboe again for the same
     session, so SPX Gamma's 06:30 run finds the close (exit 3 every morning, 11-16 Nov 2026)."""
