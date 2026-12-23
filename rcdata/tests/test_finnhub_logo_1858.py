@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import io
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from PIL import Image, ImageDraw
@@ -116,6 +116,34 @@ def test_a_company_is_asked_again_only_when_due_and_a_cleared_cache_is_refilled_
     fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
     assert not fh.requests
     assert _versions() == before and (config.V2_MARKS_DIR / "MSFT.png").exists()
+
+
+ASSET = "https://img.logo.dev/assets/sealed"
+
+
+def test_a_wordmark_is_replaced_by_logodevs_square_logo(fh, monkeypatch):
+    monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
+    _serve(fh, {"MSFT": SQUARE, "ORCL": WORDMARK})
+    fh.add("api.logo.dev", json.dumps({"data": {"url": ASSET}}))
+    fh.add(ASSET, SQUARE)
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    assert _versions()["ORCL"]
+    asked = fh.calls("api.logo.dev")
+    assert [r.url.params["ticker"] for r in asked] == ["ORCL"]             # only the wordmark costs a credit
+    assert all("authorization" not in r.headers for r in fh.calls(ASSET))
+
+
+def test_without_credit_the_wordmark_waits_a_month_and_the_run_goes_on(fh, monkeypatch):
+    monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
+    _serve(fh, {"MSFT": SQUARE, "ORCL": WORDMARK, "HEI": WORDMARK})
+    fh.add("api.logo.dev", b"{}", 402)
+    assert fx.run(logo.NAME, DAY, no_duckdb=True)["result"] != "failed"
+    assert len(fh.calls("api.logo.dev")) == 1                              # the first 402 stops the asking
+    got = _versions()
+    assert got["MSFT"] and not got["ORCL"] and not got["HEI"]
+    names, day = logo.companies(), date.fromisoformat(DAY)
+    later = {names[c][0] for c in logo.due(day + timedelta(days=logo.LATER_DAYS), names)}
+    assert later == {"ORCL", "HEI"}
 
 
 def test_a_watched_share_class_goes_first_though_its_list_writes_a_dot(monkeypatch, market_roots):

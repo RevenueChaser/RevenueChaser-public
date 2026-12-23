@@ -6,9 +6,11 @@ answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list name
 ``RUN_BUDGET_S`` and the next one goes on.
 
 A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at
-26 px): that name, like one without a logo, keeps its monogram.
+26 px). For such a name Logo.dev's square logo is asked instead (avo, 23 Dec 2026), by ticker, and stored in its place.
+The free plan holds 250 logos a month and answers 402 after them, never a bill: the names left over are asked again
+after ``LATER_DAYS``. A name with neither keeps its monogram, and a Logo.dev fault never fails the run.
 
-Raw: ``raw/finnhub/logo/<cik>.json.gz`` (when and what was asked) and ``<cik>.img`` (the image as received).
+Raw: ``raw/finnhub/logo/<cik>.json.gz`` (when and what was asked, and ``square``, Logo.dev's part) and ``<cik>.img`` (the image as received).
 Marks: ``config.V2_MARKS_DIR/<TICKER>.png``, one per ticker of the company, and ``index.json``,
 ``{ticker: {of, v}}``: ``of`` is the raw answer it was cut from, ``v`` the mark's version, empty where there is none.
 Written from the raw files alone, so a cleared ``.cache`` is refilled by the next run. No table: the v2 door serves
@@ -24,12 +26,12 @@ import json
 import time
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import duckdb
 from PIL import Image, ImageChops
 
-from ...core import calendar, config
+from ...core import calendar, config, credentials
 from ...core.identity.sources import norm_ticker
 from . import base
 from . import dirty as dirty_set
@@ -37,9 +39,12 @@ from . import finnhub
 
 NAME = "finnhub/logo"
 DUE_DAYS = 90
+LATER_DAYS = 30                          # Logo.dev's free credits renew each month
 FAIL_STREAK = 5
 RUN_BUDGET_S = 20 * 60
 IMAGE_PACE = (2, 1.0)                    # the file host names no limit: the politeness of the other keyless files
+SQUARE = "logodev"
+SQUARE_URL = "https://api.logo.dev/v2/brands/logo"
 MAX_ASPECT = 2.2                         # contract §9.1
 MARK_PX = 78                             # the 26 px tile at three device pixels
 MAX_SIDE = 4096
@@ -119,8 +124,9 @@ def due(as_of: date, names: dict[str, list[str]]) -> list[str]:
     out = []
     for cik, tickers in names.items():
         raw = raw_dir() / f"{cik}.json.gz"
-        day = date.fromisoformat(base.read_raw_json(raw)["as_of"]) if raw.exists() else date.min
-        if (as_of - day).days >= DUE_DAYS:
+        held = base.read_raw_json(raw) if raw.exists() else {}
+        day = date.fromisoformat(held["as_of"]) if held else date.min
+        if (as_of - day).days >= (LATER_DAYS if held.get("square") == "later" else DUE_DAYS):
             out.append((watched.isdisjoint(tickers), day, cik))
     return [cik for _, _, cik in sorted(out)]
 
@@ -148,6 +154,37 @@ class FinnhubLogo:
                           pacer=ctx.pending["_pacer_finnhub_files"])
         return r.content if r.status_code == 200 else None
 
+    def _square(self, ctx: base.RunContext, ticker: str) -> tuple[str, bytes | None]:
+        """``(state, image)`` of Logo.dev's square logo: ``held``, ``none`` (it has none) or ``later``."""
+        from .fundamentals import recommendation
+        key = credentials.key_for(SQUARE)
+        if not key or ctx.pending.get("_logodev_stop"):
+            return "later", None
+        if "_pacer_logodev" not in ctx.pending:
+            ctx.pending["_pacer_logodev"] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
+        ask = {"follow_redirects": False, "pacer": ctx.pending["_pacer_logodev"]}
+        try:
+            r = base.http_get(ctx, SQUARE, SQUARE_URL, {"ticker": recommendation.symbol_of(ticker)},
+                              headers={"Authorization": f"Bearer {key}"}, keyed=True, accept=(404,), **ask)
+            if r.status_code == 404:
+                return "none", None
+            if r.status_code != 200:
+                return "later", None         # 202: Logo.dev is still reading the brand
+            url = urlsplit(r.json()["data"]["url"])
+            if url.scheme != "https" or url.hostname != "img.logo.dev":
+                return "none", None
+            # the address is signed: its query travels as params, which no log holds, and the key stays behind
+            image = base.http_get(ctx, SQUARE, f"https://{url.hostname}{url.path}",
+                                  {**dict(parse_qsl(url.query)), "format": "png", "size": "256"}, **ask)
+            return ("held", image.content) if image.status_code == 200 else ("later", None)
+        except base.SourceError as e:
+            if e.status in (401, 402, 403):
+                ctx.pending["_logodev_stop"] = True
+                ctx.notes.append(f"Logo.dev answered {e.status}: no more square logos this run")
+            return "later", None
+        except (ValueError, KeyError, TypeError):
+            return "later", None
+
     def _ask(self, ctx: base.RunContext, ticker: str) -> tuple[str | None, bytes | None]:
         """``(logo address, image)`` of one company; ``ProviderStop`` and an outage are the caller's."""
         from .fundamentals import recommendation
@@ -173,7 +210,7 @@ class FinnhubLogo:
                 why = f"the run's budget of {RUN_BUDGET_S // 60} minutes"
                 break
             asked += 1
-            logo = image = None
+            logo = image = square = None
             try:
                 logo, image = self._ask(ctx, names[cik][0])
             except base.SourceError as e:
@@ -185,12 +222,16 @@ class FinnhubLogo:
                     continue             # due again at once
             streak = 0
             raw = raw_dir() / f"{cik}.json.gz"
+            if image is not None and mark_of(image) is None:
+                square, held = self._square(ctx, names[cik][0])
+                image = held or image
             if image is not None:
                 base.write_raw(image_path(raw), image)
                 images += 1
             else:
                 image_path(raw).unlink(missing_ok=True)
             base.write_raw_json(raw, {"cik": cik, "ticker": names[cik][0], "as_of": as_of.isoformat(), "logo": logo,
+                                      "square": square,
                                       "fetched_at": time.time(), "run_id": ctx.run_id})
         if down:
             ctx.issue("fetch_failed", as_of.isoformat(), f"{len(down)} companies not answered, first {down[0]}")
