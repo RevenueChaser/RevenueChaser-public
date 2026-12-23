@@ -80,8 +80,9 @@
   (AstraZeneca's ordinary share, 2026 Q1, once it was listed in New York), and holders of years report it for the first
   time. ``_reportable`` names such a ticker and quarter: one of its CUSIPs is on the quarter's list and on no earlier
   one, ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed, unlike a
-  listing or a CUSIP change), and no other CUSIP of the ticker on the list of the quarter before was held then (a
-  ``LINE_MOVES`` line does not count). Its flow is unknown: new and exited holders, buy, sell and ``breadth_chg`` are
+  listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
+  ``LINE_MOVES`` line does not count), and the buy that reads out of it is ``REPORTABLE_BUY`` or more of the ticker's
+  shares. An old CUSIP no source names then counts as none, so its new CUSIP is marked: that flow is as false. Its flow is unknown: new and exited holders, buy, sell and ``breadth_chg`` are
   NULL, the type flows leave the ticker out, and once the quarter is settled ``sec13f_filer_breaks`` has one row of
   kind ``reportable`` for it (no filer, the ticker's shares).
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
@@ -290,6 +291,10 @@ FAMILY_FIRMS = frozenset({"VANGUARD"})
 STARTED, STOPPED = "started", "stopped"
 REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list (#2664)
 REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters before; one can be a mistyped CUSIP
+# ... and the buy that reads out of it is at least this share of the ticker's 13F shares. A CUSIP change whose holders
+# carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie
+# at 0.41-1.0 (AZN 0.60).
+REPORTABLE_BUY = 0.4
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
@@ -612,7 +617,7 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
 def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     """``_reportable(ticker, period)`` (TEMP): the tickers whose share became reportable on Form 13F in the quarter
     (module doc, #2664). Empty without the 13(f) list; a quarter is judged only when the list of the quarter before
-    is held, so the first list marks nothing."""
+    is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
     _empty(con, "_reportable", [("ticker", "TEXT"), ("period", "DATE")])
     if not sec13f_list.parquet_path().exists():
         return
@@ -630,9 +635,10 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
         JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}
         JOIN sec13f_cusip_map b ON b.cusip = n.cusip AND b.period = {before.format('n.prev')}
                                AND b.holders >= {REPORTABLE_HOLDERS}
-        WHERE m.ticker IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
-                          WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')""")
+        JOIN _tot t ON t.ticker = m.ticker AND t.period = m.period
+        JOIN _flow fl ON fl.ticker = m.ticker AND fl.period = m.period AND fl.buy >= {REPORTABLE_BUY} * t.shares
+        WHERE NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
+                        WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')""")
 
 
 def _one_per_key(con: duckdb.DuckDBPyConnection) -> None:

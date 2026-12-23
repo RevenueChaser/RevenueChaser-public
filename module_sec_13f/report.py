@@ -796,8 +796,8 @@ def _moved(ticker: str, raw: list, quarters: list, factors: dict) -> dict[str, t
 
 
 #: Why a quarter shows no change (#2664): the ticker's share entered the SEC's list of reportable shares then.
-REPORTABLE_NOTE = ("the share became reportable on Form 13F in {}: most holders reported it for the first time, "
-                   "so no trade is known")
+REPORTABLE_NOTE = ("the share, or its new CUSIP, became reportable on Form 13F in {}: most holders reported it for "
+                   "the first time, so no trade is known")
 
 
 def _reportable(raw: list) -> set[str]:
