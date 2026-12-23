@@ -62,6 +62,7 @@ def map_rows(rows: list[dict]) -> list[dict]:
             "open_interest": to_float(r.get("open_interest")),
             "volume": to_float(r.get("volume")),
             "delta": to_float(r.get("delta")),
+            "gamma": to_float(r.get("gamma")),
             "tape_time": r.get("last_tape_time"),
         })
     return out
@@ -122,6 +123,7 @@ def map_quote_rows(rows: list[dict]) -> list[dict]:
             "open_interest": None if oi_raw is None else to_float(oi_raw),
             "volume": to_float(r.get("volume")),
             "delta": to_float(r.get("delta")),
+            "gamma": to_float(r.get("gamma")),
             "quote_at": r.get("quote_at"),
             "quote_cutoff": r.get("quote_cutoff"),
             "oi_date": None if r.get("oi_date") is None else str(r["oi_date"])[:10],
