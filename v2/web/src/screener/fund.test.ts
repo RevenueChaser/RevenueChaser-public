@@ -20,6 +20,7 @@ import {
   scanTiles,
   summaryProse,
 } from './fund';
+import { FUND_DATA } from './fundSelect';
 import { selectScreener } from './select';
 
 /** Fundamentals plan step 5: v1's texts (`module_fundamentals/report.py`, `core/reporting_common.py`,
@@ -107,16 +108,16 @@ describe('SCAN (W2) and problems first (W3)', () => {
 });
 
 describe('footer (W19, avo D6 = A)', () => {
-  it('N of C names · source · as of <date> · <age in days> · build <8>', () => {
+  it('N of C names · source · as of <date> · <age in days> · build <8> · disclaimer', () => {
     const line = fundFooter({ shown: 40, total: 555, head: { statements_source: 'layer' }, asof: '2026-12-08', nowMs: NOW, runId: '64a92a3992bbff' });
     expect(line).toBe(
-      '40 of 555 names · Fundamentals: SEC company facts (10-K + 10-Q), the fundamentals layer · as of 8 Dec · 2 days ago · build 64a92a39',
+      '40 of 555 names · Fundamentals: SEC company facts (10-K + 10-Q), the fundamentals layer · as of 8 Dec · 2 days ago · build 64a92a39 · For information only, not financial advice.',
     );
   });
 
   it('EDGAR source, one day, another year, unknown date', () => {
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: '2026-12-09', nowMs: NOW, runId: 'abc' })).toBe(
-      '1 of 1 names · Fundamentals: SEC EDGAR (10-K + 10-Q) · as of 9 Dec · 1 day ago · build abc',
+      '1 of 1 names · Fundamentals: SEC EDGAR (10-K + 10-Q) · as of 9 Dec · 1 day ago · build abc · For information only, not financial advice.',
     );
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: '2025-12-31', nowMs: NOW, runId: 'abc' })).toContain('as of 31 Dec 2025 · 344 days ago');
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: null, nowMs: NOW, runId: 'abc' })).toContain('as of unknown · build abc');
@@ -162,7 +163,7 @@ describe('select: Turnaround pool (W16) and DISTORTED / OLD YEAR marks (W17)', (
       turnaround_pool: [{ ticker: 'PPP', reasons: ['oneoff', 'base'] }],
     },
   };
-  const view = selectScreener(env, NOW)!;
+  const view = selectScreener(env, NOW, FUND_DATA)!;
   const main = view.panels[0].body as TableBody;
 
   it('marks the cell and stars the header', () => {

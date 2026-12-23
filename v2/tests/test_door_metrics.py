@@ -124,6 +124,9 @@ def test_made_up_paths_add_no_series(client):
     ("/api/v1/boards/module_relatedness/part/aapl", "/api/v1/boards/{board}/part/{key}"),
     ("/api/v1/proxy/run/news_x_follow", "/api/v1/proxy/{path}"),
     ("/api/v1/quotes", "/api/v1/quotes"),                    # #2135: the 1 s poll is a series of its own
+    ("/api/v1/quotes/stream", "/api/v1/quotes/stream"),
+    ("/api/v1/bars/NVDA", "/api/v1/bars/{sym}"),
+    ("/api/v1/flow/NVDA", "/api/v1/flow/{sym}"),
     ("/api/v1/whatever", "unknown"),
     ("/api/v1", "unknown"),
     ("/assets/app.js", "static"),

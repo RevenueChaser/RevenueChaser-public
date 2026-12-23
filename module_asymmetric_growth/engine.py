@@ -828,7 +828,7 @@ def _institutional(ticker: str, totals: dict, shares_outstanding: float | None =
     that quarter's shares ÷ ``shares_outstanding``, the 13F board's ``% Out`` (#481), and ``ownership`` says which
     quarter it came from and where the shares outstanding came from (``shares_out_source``); without either there
     is no share and no provenance. A 13F share above shares outstanding cannot be a holding: the bases differ, so
-    the share is unknown and ``inst_over_100`` says so (#2399; the issuer-wide basis is open). The QoQ change is
+    the share is unknown and ``inst_over_100`` says so (#2399: a holding of another class of the issuer). The QoQ change is
     computed only when both quarters have a known split factor, on one basis; otherwise there is no change rather
     than two bases mixed (#2399 F4)."""
     out = {"inst_holders": None, "inst_new": None, "inst_exited": None,

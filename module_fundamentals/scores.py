@@ -9,9 +9,12 @@ they are testable without touching the DB.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from revenuechaser.core import rawstore
 from revenuechaser.core.config import to_float as _f
 
+from . import config
 from .screeners import (
     evaluate_momentum,
     evaluate_quality,
@@ -91,14 +94,21 @@ def edgar_versions(results: list[dict]) -> dict[str, int]:
     return out
 
 
-def persist(results: list[dict], sink: dict | None = None, t: dict | None = None) -> dict:
+def persist(results: list[dict], sink: dict | None = None, t: dict | None = None,
+            facts_build: str | None = None) -> dict:
     """Full-refresh both tables from one scan. The pipeline never persists an empty scan; an empty
     ``results`` is refused by ``rawstore.sync_rows`` (#284) instead of wiping the last scores.
 
     ``sink`` (a dict) receives the rows just written under ``scores`` and ``gates``, and the EDGAR extract versions
     behind them under ``edgar_versions``, so the result history (``history.record``) records exactly what the latest
-    tables got (#278). ``t``: the thresholds the run scored with (None = config's)."""
+    tables got (#278). ``t``: the thresholds the run scored with (None = config's). ``facts_build``: the
+    ``fundamentals.duckdb`` build the scan read. Every score row carries it with the rule version and the time (#2372),
+    so a recompute on another build is told from a wrong number; the gates are written by the same call."""
     srows, grows = score_rows(results, t), gate_rows(results, t)
+    stamp = {"facts_build": facts_build, "selection_version": config.SELECTION_VERSION,
+             "scored_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    for row in srows:
+        row.update(stamp)
     # Two transactions on purpose (#2184, closed won't-fix 13 Dec 2026): nothing reads the gates beside the scores, and
     # the next scan rewrites both, so a failure between the two heals at the next Fetch.
     rawstore.sync_rows("fundamentals_scores", srows)

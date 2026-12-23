@@ -202,7 +202,7 @@ def test_an_unreadable_payload_date_scores_the_whole_matrix():
 @pytest.mark.parametrize("missing", ["score_quantiles", "similarity", "peers", "score_rule"])
 def test_a_payload_without_a_score_grid_or_from_the_tag_cosine_is_no_base(monkeypatch, missing):
     base = {"as_of": "2026-11-19T00:00:00+00:00", "companies": [{"ticker": "AAA"}], "peers": {"AAA": []},
-            "score_quantiles": [0.1, 0.2], "similarity": "embedding", "score_rule": "parties-1"}
+            "score_quantiles": [0.1, 0.2], "similarity": "embedding", "score_rule": config.SCORE_RULE}
     monkeypatch.setattr(engine, "load_payload", lambda: base)
     assert engine._incremental_base() == base
     monkeypatch.setattr(engine, "load_payload", lambda: {k: v for k, v in base.items() if k != missing})

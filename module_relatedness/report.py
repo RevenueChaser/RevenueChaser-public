@@ -466,7 +466,7 @@ function init(){
         "every pair when the service read something new; <b>Refresh</b> rebuilds the board from "
         f"the stored profiles and scores with no network call. A pair's score is {config.W_DO:g} × how alike the "
         f"two business descriptions read (local embeddings) + {config.W_CHAIN:g} × the customer and supplier "
-        f"types and names they share, or one naming the other + {config.W_STRUCT:g} × matching structure "
+        f"types and names they share + {config.W_STRUCT:g} × matching structure "
         f"({', '.join(f.replace('_', ' ') for f in STRUCT_FIELDS)}). Each "
         f"company shows its top {config.TOP_PEERS} peers — the first {config.VISIBLE_PEERS} open with the board and "
         "the rest on the button under them; "

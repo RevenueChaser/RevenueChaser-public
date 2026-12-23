@@ -35,7 +35,8 @@ name: tests
 # The merge gate is the `merge-gate` check: green only when this head's run was FULL and unit and e2e passed; a
 # SELECTIVE run fails it on purpose. No check is required by a ruleset.
 # A pull request that starts a new design also needs its DFSS acceptance table for a green merge-gate
-# (scripts/dfss_gate.py, step `dfss` of job plan; #1957).
+# (scripts/dfss_gate.py, step `dfss` of job plan; #1957), and one that changes a board's calculation its live read
+# (scripts/live_check_gate.py, step `live`).
 on:
   pull_request:
     branches: [main]
@@ -86,6 +87,8 @@ jobs:
       android: ${{ steps.android.outputs.android }}
       dfss: ${{ steps.dfss.outputs.dfss }}
       dfss_note: ${{ steps.dfss.outputs.dfss_note }}
+      live: ${{ steps.live.outputs.live }}
+      live_note: ${{ steps.live.outputs.live_note }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -158,6 +161,18 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         # A gate that dies before it writes its verdict is a fail, never "not judged" (Muse 04.1-F5, xs3-09-I4).
         run: python scripts/dfss_gate.py "$BASE" || { echo "dfss=fail"; echo "dfss_note=dfss_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
+      - id: live
+        # A pull request that changes a board's calculation says in its body on which commit the live data was read, or
+        # `Live check: n/a - <reason>` (avo 23 Dec 2026 00:03 Amsterdam, "A (önerim): Zorunlu olsun"). Same contract as
+        # `dfss` above: it never fails this job, merge-gate reads the output, and a body edit alone starts no run.
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: revenuechaser
+        env:
+          BASE: origin/${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/live_check_gate.py "$BASE" || { echo "live=fail"; echo "live_note=live_check_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"
 
   unit:
     needs: plan
@@ -529,6 +544,8 @@ jobs:
           TREE: ${{ needs.plan.outputs.tree }}
           DFSS: ${{ needs.plan.outputs.dfss }}
           DFSS_NOTE: ${{ needs.plan.outputs.dfss_note }}
+          LIVE: ${{ needs.plan.outputs.live }}
+          LIVE_NOTE: ${{ needs.plan.outputs.live_note }}
           OTHER_LABEL: ${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' }}
           last: ${{ needs.earlier-gate.outputs.last }}
         run: |
@@ -541,6 +558,8 @@ jobs:
           [ "$ANDROID" = success ] || [ "$ANDROID" = skipped ] || { echo "::error::android=$ANDROID"; exit 1; }
           # A new design without its DFSS acceptance table is not merge-ready, whatever the mode (#1957). Empty: not judged.
           if [ "$DFSS" = fail ]; then echo "::error::DFSS: ${DFSS_NOTE:-no acceptance table} Edit the PR body, then push or add the label full-ci."; exit 1; fi
+          # A changed board calculation that nobody read on the live data is not merge-ready either. Empty: not judged.
+          if [ "$LIVE" = fail ]; then echo "::error::Live check: ${LIVE_NOTE:-no live read named} Edit the PR body, then push or add the label full-ci."; exit 1; fi
           if [ "$MODE" = SKIP ]; then echo "A PR's FULL run already tested this tree green; nothing new to test."; exit 0; fi
           if [ "$MODE" = DOCS ]; then echo "Docs only: no file a test can read changed; nothing to test."; exit 0; fi
           if [ "$MODE" != FULL ]; then echo "::error::SELECTIVE run: not a merge gate. Label the PR full-ci for a FULL run on this head."; exit 1; fi

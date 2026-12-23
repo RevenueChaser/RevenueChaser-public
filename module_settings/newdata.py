@@ -15,7 +15,7 @@ failed; ``never`` before its first check. A daily dataset's cycle is one New Yor
 counted from its newest ``source_as_of``; a weekly one is due within 8 days of its last check, a monthly one within
 35. A ``skipped`` check (paused, day cap) does not reset the clock: the status comes from the newest other check. A
 dataset whose source publishes less often than the dataset is checked (FINRA's short interest, the SEC's
-fails-to-deliver: two releases a month) is counted against its need's ``max_lag`` instead of one session, so a run
+fails-to-deliver: two releases a month; Yahoo's estimates: a company is asked weekly) is counted against its need's ``max_lag`` instead of one session, so a run
 that found nothing new is not late (``DatasetCard.lag_need``).
 """
 from __future__ import annotations

@@ -160,20 +160,32 @@ _NEEDS = (
          filter_values=("VIX", "VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX"), providers=("cboe",)),
     Need("market.cot", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
          filter_prefix="cftc:tff:13874A:", providers=("cftc",)),
-    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 10-year and bond
-    # futures (the rates leg) and managed money in the Disaggregated report's WTI (the energy leg), long and short
-    # only. Named one by one, because the four contracts share no prefix; the same 10 sessions as ``market.cot``.
+    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 5-year, 10-year, Ultra
+    # 10-year, bond and Ultra bond futures (the rates leg) and managed money in the Disaggregated report's WTI, natural
+    # gas and RBOB (the energy leg), long and short only: the contracts of ``module_welcome/rules_v2.yaml``. Named one
+    # by one, because they share no prefix; the same 10 sessions as ``market.cot``.
     Need("market.cot_stress", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
-         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}" for c in ("042601", "043602", "020601")
+         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}"
+                          for c in ("042601", "044601", "043602", "043607", "020601", "020604")
                           for s in ("long", "short")),
-                        "cftc:disagg:067651:m_money_positions_long_all",
-                        "cftc:disagg:067651:m_money_positions_short_all"),
+                        *(f"cftc:disagg:{c}:m_money_positions_{s}_all" for c in ("067651", "023651", "111659")
+                          for s in ("long", "short"))),
          providers=("cftc",)),
+    # #1820 step 6: the risk score's inputs. This age is the newest row of all six; ``module_welcome/risk.py`` holds
+    # the same 4 sessions against the one day every input has (FRED posts the spread a day late, as ``macro.dgs10``).
+    Need("market.risk_score", "market_series", "market_series", "obs_date", "series_id", 4, ask_param="series_ids",
+         filter_values=("SPX", "VIX", "BAMLH0A0HYM2", "AUDJPY", "COPPERF", "GOLDF"),
+         providers=("cboe", "fred", "yfinance")),
     # CFTC's release schedule (#227): days from each COT report to its release, keyed on the report. The page lists
     # the whole year at once, so its newest row is a report weeks ahead and the lag reads 0 until the stored year runs
     # out: the 14 days catch that, not a missed weekly fetch (the builder's own check row reports that one).
     Need("market.cot_release", "market_series", "market_series", "obs_date", "series_id", 14, max_lag_unit=DAYS,
          ask_param="series_ids", filter_values=("CFTC_COT_RELEASE_LAG",), providers=("cftc",)),
+    # #1866: the largest companies' H-1B applications, a value a quarter on its last day. The Department of Labor
+    # publishes a quarter some weeks after it ends, so the newest one is up to about five months old just before the
+    # next: 200 days is late.
+    Need("market.hiring", "market_series", "market_series", "obs_date", "series_id", 200, max_lag_unit=DAYS,
+         ask_param="series_ids", filter_prefix="LCA_H1B.", providers=("dol",)),
     # Cboe's SPX closes, SPX Gamma's 8-week candle window (#330): the need names the series so the board never
     # does. Daily like the VIX family, so the same 3 sessions.
     Need("market.spx_close", "market_series", "market_series", "obs_date", "series_id", 3, ask_param="series_ids",

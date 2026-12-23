@@ -1088,6 +1088,7 @@ class Dataset(Protocol):
     #   after_swap(ctx)             runs once the kind's new file is live (the spine's build-issue sync)
     #   honours_scope: bool         the fetch asks the names ``ctx.scope`` names (#265); without it a request that
     #                               carried a scope gets a note saying this dataset ignored it
+    #   names_are_sources: bool     a request's names are the dataset's own sources (market_series), not tickers
     #   heavy: bool                 this dataset's own run needs gigabytes of the machine's memory: one heavy
     #                               dataset per builder process, never two in one batch (#812, ``heavy``)
     #   feeds: tuple[str, ...]      the served tables of this kind this dataset's rows reach without building
@@ -1671,7 +1672,7 @@ def _stage(ctx: RunContext, ds, req: dict, params: dict, attended_ok: bool = Fal
         if refused:
             return _finish(ctx, req, {"result": "skipped", "note": refused}, "skipped", None), None
         ctx.scope = parse_scope(params)             # a bad scope is this run's failed check row, like a bad date
-        if ctx.scope and not honours_scope(ds):
+        if ctx.scope and not (honours_scope(ds) or (ctx.scope.names and getattr(ds, "names_are_sources", False))):
             ctx.notes.append(f"scope ignored: {ds.name} does not ask by name or tier ({ctx.scope.text()} "
                              "not applied)")
         unmounted = raw_disk_problem()

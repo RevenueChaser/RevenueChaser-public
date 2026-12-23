@@ -769,6 +769,7 @@
     "stale_submissions": 0
    },
    "distorted_count": 0,
+   "facts_build": null,
    "fund_matrix": {
     "exit": "knknkkkk",
     "n": 8,
@@ -1503,6 +1504,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.431123,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.027701,
      "gross_margin": 0.182825,
      "market_cap": 900000000.0,
@@ -1519,6 +1521,8 @@
      "ro40_basis": "FY",
      "roic": 0.05925,
      "rs_6m": -0.536283,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "DOWN1",
      "ttm_revenue": 90250000.0
     },
@@ -1527,6 +1531,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.96934,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.072088,
      "gross_margin": 0.264321,
      "market_cap": 1500000000.0,
@@ -1543,6 +1548,8 @@
      "ro40_basis": "FY",
      "roic": 0.09875,
      "rs_6m": -0.150313,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "FLAT1",
      "ttm_revenue": 104040000.0
     },
@@ -1551,6 +1558,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.988155,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.118343,
      "gross_margin": 0.325444,
      "market_cap": 500000000.0,
@@ -1567,6 +1575,8 @@
      "ro40_basis": "FY",
      "roic": 0.1975,
      "rs_6m": -0.042715,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "FAR",
      "ttm_revenue": 169000000.0
     },
@@ -1575,6 +1585,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.988155,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.118343,
      "gross_margin": 0.325444,
      "market_cap": 550000000.0,
@@ -1591,6 +1602,8 @@
      "ro40_basis": "FY",
      "roic": 0.1975,
      "rs_6m": -0.042715,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "BELOW50",
      "ttm_revenue": 169000000.0
     },
@@ -1599,6 +1612,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.990099,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.095125,
      "gross_margin": 0.261593,
      "market_cap": 1000000000.0,
@@ -1615,6 +1629,8 @@
      "ro40_basis": "FY",
      "roic": 0.1975,
      "rs_6m": 0.188059,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "UP1",
      "ttm_revenue": 210250000.0
     },
@@ -1623,6 +1639,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.990099,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.097656,
      "gross_margin": 0.257812,
      "market_cap": 600000000.0,
@@ -1639,6 +1656,8 @@
      "ro40_basis": "FY",
      "roic": 0.237,
      "rs_6m": 0.23584,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "UP3",
      "ttm_revenue": 256000000.0
     },
@@ -1647,6 +1666,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": 0.990099,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.104167,
      "gross_margin": 0.305556,
      "market_cap": 2500000000.0,
@@ -1663,6 +1683,8 @@
      "ro40_basis": "FY",
      "roic": 0.158,
      "rs_6m": 0.098955,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "UP2",
      "ttm_revenue": 144000000.0
     },
@@ -1671,6 +1693,7 @@
      "anchor_period_end": null,
      "dist_52w_pct": null,
      "distorted": 0,
+     "facts_build": null,
      "fcf_margin": 0.118343,
      "gross_margin": 0.325444,
      "market_cap": 700000000.0,
@@ -1687,6 +1710,8 @@
      "ro40_basis": "FY",
      "roic": 0.1975,
      "rs_6m": null,
+     "scored_at": "<ts>",
+     "selection_version": "23",
      "ticker": "SHORT1",
      "ttm_revenue": 169000000.0
     }
@@ -1926,7 +1951,7 @@
          "passed": true
         },
         {
-         "actual": 85.71,
+         "actual": 88.89,
          "id": "rs_ge_70",
          "passed": true
         }
@@ -2013,12 +2038,12 @@
      "methods": [
       "minervini"
      ],
-     "momentum": 64.28,
+     "momentum": 65.87,
      "name": "UP1 Inc",
      "price": 99.173021,
      "quality": 81,
      "rr": 2.0,
-     "rs_rating": 85.71,
+     "rs_rating": 88.89,
      "sector": "Technology",
      "stop": 95.28,
      "target": 106.96,
@@ -2090,7 +2115,7 @@
          "passed": true
         },
         {
-         "actual": 71.43,
+         "actual": 77.78,
          "id": "rs_ge_70",
          "passed": true
         }
@@ -2177,12 +2202,12 @@
      "methods": [
       "minervini"
      ],
-     "momentum": 57.14,
+     "momentum": 60.32,
      "name": "NOEDGAR Inc",
      "price": 87.288158,
      "quality": 81,
      "rr": 2.0,
-     "rs_rating": 71.43,
+     "rs_rating": 77.78,
      "sector": "Utilities",
      "stop": 83.86,
      "target": 94.15,
@@ -2254,7 +2279,7 @@
          "passed": true
         },
         {
-         "actual": 57.14,
+         "actual": 66.67,
          "id": "rs_ge_70",
          "passed": false
         }
@@ -2341,12 +2366,12 @@
      "methods": [
       "minervini"
      ],
-     "momentum": 50.0,
+     "momentum": 54.76,
      "name": "UP2 Inc",
      "price": 75.403295,
      "quality": 76,
      "rr": 2.0,
-     "rs_rating": 57.14,
+     "rs_rating": 66.67,
      "sector": "Healthcare",
      "stop": 72.43,
      "target": 81.34,
@@ -2451,7 +2476,7 @@
     "weinstein": 0
    },
    "regime": "RISK-ON",
-   "selection_version": "7",
+   "selection_version": "8",
    "settings": {
     "adr_min": 0.03,
     "breakout_high_pct": 0.98,
@@ -2484,6 +2509,7 @@
      "weinstein": 0
     },
     "regime": "RISK-ON",
+    "rs_ranked": 10,
     "spy_3m_return": 0.0474,
     "spy_missing": false,
     "spy_price": 57.58,
@@ -3147,6 +3173,14 @@
      "unit": "rating"
     },
     {
+     "actual": 11.11,
+     "gate": "minervini",
+     "passed": 0,
+     "rule_id": "rs_ge_70",
+     "ticker": "FLAT1",
+     "unit": "rating"
+    },
+    {
      "actual": 111.032094,
      "gate": "direction",
      "passed": 1,
@@ -3217,14 +3251,6 @@
      "rule_id": "price_above_30w",
      "ticker": "UP3",
      "unit": "price"
-    },
-    {
-     "actual": 14.29,
-     "gate": "minervini",
-     "passed": 0,
-     "rule_id": "rs_ge_70",
-     "ticker": "FLAT1",
-     "unit": "rating"
     },
     {
      "actual": 15.97898,
@@ -3331,7 +3357,7 @@
      "unit": "price"
     },
     {
-     "actual": 28.57,
+     "actual": 22.22,
      "gate": "minervini",
      "passed": 0,
      "rule_id": "rs_ge_70",
@@ -3339,7 +3365,7 @@
      "unit": "rating"
     },
     {
-     "actual": 28.57,
+     "actual": 22.22,
      "gate": "minervini",
      "passed": 0,
      "rule_id": "rs_ge_70",
@@ -3635,7 +3661,7 @@
      "unit": "price"
     },
     {
-     "actual": 57.14,
+     "actual": 66.67,
      "gate": "minervini",
      "passed": 0,
      "rule_id": "rs_ge_70",
@@ -3649,14 +3675,6 @@
      "rule_id": "ma150_above_ma200",
      "ticker": "UP2",
      "unit": "price"
-    },
-    {
-     "actual": 71.43,
-     "gate": "minervini",
-     "passed": 1,
-     "rule_id": "rs_ge_70",
-     "ticker": "NOEDGAR",
-     "unit": "rating"
     },
     {
      "actual": 72.718973,
@@ -3739,6 +3757,14 @@
      "unit": "price"
     },
     {
+     "actual": 77.78,
+     "gate": "minervini",
+     "passed": 1,
+     "rule_id": "rs_ge_70",
+     "ticker": "NOEDGAR",
+     "unit": "rating"
+    },
+    {
      "actual": 83.665579,
      "gate": "direction",
      "passed": 1,
@@ -3761,14 +3787,6 @@
      "rule_id": "ma150_above_ma200",
      "ticker": "UP1",
      "unit": "price"
-    },
-    {
-     "actual": 85.71,
-     "gate": "minervini",
-     "passed": 1,
-     "rule_id": "rs_ge_70",
-     "ticker": "UP1",
-     "unit": "rating"
     },
     {
      "actual": 86.248661,
@@ -3825,6 +3843,14 @@
      "rule_id": "price_above_30w",
      "ticker": "NOEDGAR",
      "unit": "price"
+    },
+    {
+     "actual": 88.89,
+     "gate": "minervini",
+     "passed": 1,
+     "rule_id": "rs_ge_70",
+     "ticker": "UP1",
+     "unit": "rating"
     },
     {
      "actual": 94.612185,
@@ -3942,7 +3968,7 @@
      "q_pass": 0,
      "quality": 29.0,
      "rr": 2.0,
-     "rs_rating": 14.29,
+     "rs_rating": 11.11,
      "stop": 38.17,
      "target": 42.91,
      "ticker": "FLAT1",
@@ -3962,7 +3988,7 @@
      "q_pass": 0,
      "quality": 69.0,
      "rr": 2.0,
-     "rs_rating": 28.57,
+     "rs_rating": 22.22,
      "stop": 49.59,
      "target": 55.72,
      "ticker": "BELOW50",
@@ -3982,7 +4008,7 @@
      "q_pass": 0,
      "quality": 69.0,
      "rr": 2.0,
-     "rs_rating": 28.57,
+     "rs_rating": 22.22,
      "stop": 49.59,
      "target": 55.72,
      "ticker": "FAR",
@@ -4002,7 +4028,7 @@
      "q_pass": 0,
      "quality": 76.0,
      "rr": 2.0,
-     "rs_rating": 57.14,
+     "rs_rating": 66.67,
      "stop": 72.43,
      "target": 81.34,
      "ticker": "UP2",
@@ -4022,7 +4048,7 @@
      "q_pass": 0,
      "quality": 81.0,
      "rr": 2.0,
-     "rs_rating": 71.43,
+     "rs_rating": 77.78,
      "stop": 83.86,
      "target": 94.15,
      "ticker": "NOEDGAR",
@@ -4042,7 +4068,7 @@
      "q_pass": 0,
      "quality": 81.0,
      "rr": 2.0,
-     "rs_rating": 85.71,
+     "rs_rating": 88.89,
      "stop": 95.28,
      "target": 106.96,
      "ticker": "UP1",

@@ -1091,6 +1091,8 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     ``rows_sink`` (a dict) receives the rows a Fetch persisted (``scores.persist``), for the result history; a
     Refresh persists nothing and leaves it empty. ``no_fetch=True`` (a Refresh) scores nothing: it returns the payload
     the last Fetch recorded (K4, ``screen_common.stored_payload``)."""
+    from revenuechaser.rcdata import serving
+
     from . import scores
     from . import settings as fund_settings
     eff = fund_settings.effective()     # the run's type filter, thresholds and sector cut; ``prefilter`` reads the floors
@@ -1121,8 +1123,16 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
             p["summary"]["excluded_sectors"] = list(eff.excluded_sectors)
         return p
 
+    def live_build() -> str | None:
+        return (serving.live_stamp("fundamentals") or {}).get("build_id")
+
+    read = {"facts_build": None if no_fetch else live_build()}      # #2372: the build this scan's figures came from
+
     def persist(results):
-        return scores.persist(results, sink=rows_sink, t=eff.thresholds)
+        now = live_build()
+        if now != read["facts_build"]:                 # a new build went live while the scan ran: name both
+            read["facts_build"] = f"{read['facts_build']} > {now}"
+        return scores.persist(results, sink=rows_sink, t=eff.thresholds, **read)
 
     payload = screen_common.run_screen(
         # The sector line of the drop panel names the run's cut, not config's.
@@ -1145,6 +1155,7 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
         # Review F3 (G6): the store this Fetch read its statements from (the page says so; a Refresh keeps it).
         from revenuechaser.core import fundamentals_layer
         payload["statements_source"] = fundamentals_layer.source_state()["effective"]
+        payload["facts_build"] = read["facts_build"]
         # The saved values this run scored with, which the freeze hashes (Grok correction 2).
         payload["setting_overrides"] = dict(eff.override_values)
     return payload

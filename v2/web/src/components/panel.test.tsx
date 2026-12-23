@@ -255,10 +255,14 @@ describe('the symbol tile is the watch-list control (contract §9.1)', () => {
     expect(container.querySelector('.rc-symbol-tile')?.getAttribute('data-etf')).toBe('true');
   });
 
-  it('wears a corner mark when the name is already on a list', () => {
-    const { container } = render(<SymbolTile ticker="AAPL" onAList />);
-    expect(container.querySelector('.rc-symbol-flag')).toBeTruthy();
-    expect(container.querySelector('[data-rc="symbol-tile"]')?.getAttribute('aria-pressed')).toBe('true');
+  it('wears the number of lists the name is on, with v1\'s words on hover, and nothing at none', () => {
+    const { container, rerender } = render(<SymbolTile ticker="AAPL" lists={2} />);
+    const tile = container.querySelector('[data-rc="symbol-tile"]') as HTMLElement;
+    expect(container.querySelector('.rc-symbol-count')?.textContent).toBe('2');
+    expect([tile.getAttribute('aria-pressed'), tile.title]).toEqual(['true', 'AAPL is on 2 watch lists']);
+    rerender(<SymbolTile ticker="AAPL" />);
+    expect(container.querySelector('.rc-symbol-count')).toBeNull();
+    expect([tile.getAttribute('aria-pressed'), tile.title]).toEqual(['false', 'Add AAPL to a watch list']);
   });
 
   it('lists the lists with a tick and a + New list row', () => {
@@ -284,20 +288,20 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
   ];
 
   it('names the filters that are on', () => {
-    const { container } = render(<FilterBar filters={filters} onClear={() => undefined} onOpen={() => undefined} />);
-    expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toBe('1 filter is on — Index S&P 500.');
+    const { container } = render(<FilterBar filters={filters} onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined} />);
+    expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toBe('1 filter is on:Index S&P 500×Reset all');
   });
 
   it('says so plainly when none is', () => {
     const { container } = render(
-      <FilterBar filters={filters.map((filter) => ({ ...filter, on: false }))} onClear={() => undefined} onOpen={() => undefined} />,
+      <FilterBar filters={filters.map((filter) => ({ ...filter, on: false }))} onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined} />,
     );
     expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toContain('No filter is on');
   });
 
   it('puts each name above its value, and its (i) opens the explanation (v1 look, avo 12 Dec 2026)', () => {
     const { container } = render(
-      <FilterBar filters={filters.map((f) => ({ ...f, about: 'Index constituents.' }))} onClear={() => undefined} onOpen={() => undefined} />,
+      <FilterBar filters={filters.map((f) => ({ ...f, about: 'Index constituents.' }))} onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined} />,
     );
     const ctrl = container.querySelector('.rc-filter-ctrl');
     expect(ctrl?.querySelector('.rc-filter-label')?.textContent).toBe(filters[0].label);
@@ -309,7 +313,7 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
   it("drops the open filter's choices down under its own box, and closes on Escape (avo 12 Dec 2026)", () => {
     let closed = false;
     const { container } = render(
-      <FilterBar filters={filters} openId="index" onClose={() => (closed = true)} onClear={() => undefined} onOpen={() => undefined}>
+      <FilterBar filters={filters} openId="index" onClose={() => (closed = true)} onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined}>
         <p>choices</p>
       </FilterBar>,
     );
@@ -322,7 +326,7 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
 
   it('moves the focus into the open menu, and back to its box when the menu closes with it', () => {
     const bar = (openId: string | null) => (
-      <FilterBar filters={filters} openId={openId} onClose={() => undefined} onClear={() => undefined} onOpen={() => undefined}>
+      <FilterBar filters={filters} openId={openId} onClose={() => undefined} onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined}>
         {openId && <button type="button">All</button>}
       </FilterBar>
     );
@@ -335,7 +339,7 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
   it('leaves the focus where it fell when a click outside closed the menu (Gemini round 2)', () => {
     let open: string | null = 'index';
     const bar = () => (
-      <FilterBar filters={filters} openId={open} onClose={() => (open = null)} onClear={() => undefined} onOpen={() => undefined}>
+      <FilterBar filters={filters} openId={open} onClose={() => (open = null)} onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined}>
         {open && <button type="button">All</button>}
       </FilterBar>
     );
@@ -346,12 +350,32 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
     expect(document.activeElement).not.toBe(container.querySelector('button[aria-label^="Index:"]'));
   });
 
+  it('takes one filter off at its chip, or all of them, and carries the switch and the notes (v1 "Active" line)', () => {
+    const presses: string[] = [];
+    const { container, getByRole } = render(
+      <FilterBar
+        filters={filters}
+        onClear={() => presses.push('all')}
+        onRemove={(id) => presses.push(id)}
+        onOpen={() => undefined}
+        linked
+        onLinked={(on) => presses.push(`linked ${on}`)}
+        notes={['Saved theme “X” no longer exists, so it was cleared.']}
+      />,
+    );
+    fireEvent.click(getByRole('button', { name: 'Remove Index S&P 500' }));
+    fireEvent.click(getByRole('button', { name: 'Reset all' }));
+    fireEvent.click(getByRole('checkbox', { name: 'Same filters on every board' }));
+    expect(presses).toEqual(['index', 'all', 'linked false']);
+    expect(container.querySelector('.rc-filter-notes')?.textContent).toContain('no longer exists');
+  });
+
   it('opens the sentence with the scope when one is given (W6)', () => {
     const { container } = render(
-      <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onOpen={() => undefined} />,
+      <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onRemove={() => undefined} onOpen={() => undefined} />,
     );
     expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toBe(
-      '555 candidates of the 6,123-name scanned universe; 1 filter is on — Index S&P 500.',
+      '555 candidates of the 6,123-name scanned universe; 1 filter is on:Index S&P 500×Reset all',
     );
   });
 });

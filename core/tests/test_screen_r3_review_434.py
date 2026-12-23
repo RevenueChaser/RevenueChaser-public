@@ -212,7 +212,9 @@ def test_a_scan_reads_d01_once_per_chunk_not_per_name(rawstore_tmp_db, monkeypat
     monkeypatch.setattr(prices, "_read_columns", counting(prices._read_columns))   # the bars, as columns (#383)
     payload = pipe.run_scan()
     assert payload["candidates"]
-    assert len(calls) == 2                       # one bars read and one actions read for the whole (single) chunk
+    # One bars read and one actions read for the whole (single) chunk; Swing reads the names its floors cut the same
+    # way, as one more chunk (#2401).
+    assert len(calls) == (4 if pipe is sp else 2)
 
 
 def test_the_chunks_cover_every_name(rawstore_tmp_db, monkeypatch):

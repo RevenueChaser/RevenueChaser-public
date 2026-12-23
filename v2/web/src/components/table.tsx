@@ -128,8 +128,8 @@ export type DataTableProps = {
   onSortChange?: (sort: { key: string; direction: SortDirection }) => void;
   /** The ticker whose watch-list sheet is open, so the row can draw the tile pressed. */
   onOpenWatchLists?: (ticker: string) => void;
-  /** True when the ticker is on any watch list: its tile wears the on-a-list mark (contract §9.1). */
-  onList?: (ticker: string) => boolean;
+  /** On how many watch lists the ticker is: its tile wears the number (contract §9.1). */
+  listCount?: (ticker: string) => number;
   onRowClick?: (rowId: string) => void;
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
@@ -160,7 +160,7 @@ export function DataTable({
   sort = null,
   onSortChange,
   onOpenWatchLists,
-  onList,
+  listCount,
   onRowClick,
   caption,
   formatCell = cellText,
@@ -215,7 +215,7 @@ export function DataTable({
     const size = (row: Row, column: ColumnSpec) => {
       const raw = row.cells[column.key];
       const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
-      const text = isPriceCell(raw) ? String(raw.price ?? '') : clampPart(formatCell(column, raw));
+      const text = isPriceCell(raw) ? String(raw.price ?? '') : formatCell(column, raw);
       return Math.max(text.length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
     };
     return columns.map((column) => sorted.reduce((best, row) => (size(row, column) > size(best, column) ? row : best), sorted[0]));
@@ -237,7 +237,7 @@ export function DataTable({
                 columns={columns}
                 row={row}
                 onOpenWatchLists={onOpenWatchLists}
-                onList={onList}
+                listCount={listCount}
                 formatCell={formatCell}
                 renderCell={renderCell}
               />
@@ -358,7 +358,7 @@ export function DataTable({
               <SymbolTile
                 ticker={row.symbol}
                 etf={row.etf}
-                onAList={onList?.(row.symbol) ?? false}
+                lists={listCount?.(row.symbol) ?? 0}
                 onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
               />
             )}
@@ -428,18 +428,24 @@ export function DataTable({
         ) : (
           <>
             {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
-            <span className="rc-td-figure" title={shown === text ? undefined : text}>
+            <span className="rc-td-figure" title={titleOf(row, column.key) ?? (shown === text ? undefined : text)}>
               {renderCell?.(column, row, shown) ?? shown}
               {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
             </span>
             {detail !== undefined && !isMissing(detail) && (
-              <span className="rc-td-detail" title={String(detail)}>{String(detail)}</span>
+              <span className="rc-td-detail" title={titleOf(row, column.detailKey as string) ?? String(detail)}>{String(detail)}</span>
             )}
           </>
         )}
       </div>
     );
   }
+}
+
+/** Why a cell is marked, from the row's own `title.<cell key>`; undefined where the row says nothing. */
+function titleOf(row: Row, key: string): string | undefined {
+  const title = row.cells[`title.${key}`];
+  return typeof title === 'string' ? title : undefined;
 }
 
 /** A sorted key may point inside a stacked price cell: `price.d1` is its own sort target (contract §11). */
@@ -456,18 +462,18 @@ export type RowCardProps = {
   row: Row;
   /** The phone's unit of a table row; the web draws it in a detail rail and in narrow panes (contract §9). */
   onOpenWatchLists?: (ticker: string) => void;
-  onList?: (ticker: string) => boolean;
+  listCount?: (ticker: string) => number;
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
   renderCell?: RenderCell;
 };
 
 /** `row-card`: one table row as a card — the shape a table takes instead of scrolling sideways (contract §5.2). */
-export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = cellText, renderCell }: RowCardProps) {
+export function RowCard({ columns, row, onOpenWatchLists, listCount, formatCell = cellText, renderCell }: RowCardProps) {
   const [head, ...rest] = columns;
   // A cell's muted second line (`figure · detail`, contract §11), as the table draws it under the figure.
   const detailOf = (column: ColumnSpec | undefined) => {
     const detail = column?.detailKey === undefined ? undefined : row.cells[column.detailKey];
-    return detail === undefined || isMissing(detail) ? null : <span className="rc-td-detail">{String(detail)}</span>;
+    return detail === undefined || isMissing(detail) ? null : <span className="rc-td-detail" title={titleOf(row, column?.detailKey as string)}>{String(detail)}</span>;
   };
   return (
     <div className="rc-row-card" data-rc="row-card" data-muted={row.muted === true}>
@@ -476,7 +482,7 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
           <SymbolTile
             ticker={row.symbol}
             etf={row.etf}
-            onAList={onList?.(row.symbol) ?? false}
+            lists={listCount?.(row.symbol) ?? 0}
             onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
           />
         )}

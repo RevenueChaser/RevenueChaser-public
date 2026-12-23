@@ -44,6 +44,18 @@ def test_rs_is_date_aligned_with_spy_when_the_ticker_misses_sessions():
     assert ind["rs_vs_spy_3m"] == pytest.approx(0.0, abs=1e-12)
 
 
+def test_returns_count_spy_sessions_and_need_a_bar_on_the_base_day():
+    """#2381: 10 missed sessions must not start the ticker's window 10 days before SPY's."""
+    spy = _bars(280)
+    full = indicators.compute_indicators(spy, spy_df=spy)
+    gap = indicators.compute_indicators(spy.drop(index=spy.index[230:240]), spy_df=spy)
+    for key in ("ret_3m", "mom_12_1"):
+        assert gap[key] == pytest.approx(full[key]) and gap[key] is not None
+    no_base = indicators.compute_indicators(spy.drop(index=spy.index[-64]), spy_df=spy)     # the 3-month base day
+    assert no_base["ret_3m"] is None and no_base["rs_vs_spy_3m"] is None
+    assert no_base["mom_12_1"] == pytest.approx(full["mom_12_1"])
+
+
 def test_a_nan_high_in_the_window_makes_the_range_and_high_unknown():
     df = _bars(260)
     df.loc[df.index[-5], "High"] = np.nan

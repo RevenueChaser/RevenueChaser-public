@@ -20,6 +20,8 @@ import pytest
 
 from revenuechaser.rcdata import ops, serving
 
+from . import dol_fixture
+
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 REPO = Path(__file__).resolve().parents[2]
 
@@ -30,6 +32,10 @@ def _route(path: str) -> bytes | None:
              "/cftc/72hh-3qpy.json": "cftc_disagg.json", "/fed/": "fomc.htm", "/bls/": "bls.ics",
              "/cftcschedule/": "cftc_release_schedule.htm", "/yahoo/": "yahoo_history_MOVE.json",
              "/ssga/": "navhist_xlk.xlsx"}
+    if path.startswith("/dol/"):
+        return dol_fixture.page().encode()
+    if path.startswith("/media/LCA_"):          # the page's links are from the host's root
+        return dol_fixture.workbook()
     for prefix, name in files.items():
         if path.startswith(prefix):
             return (FIXTURES / name).read_bytes()
@@ -85,7 +91,7 @@ def cli_env(tmp_path, mock_server):
         "RC_TREASURY_BASE": f"{base}/treasury", "RC_CBOE_BASE": f"{base}/cboe", "RC_FRED_BASE": f"{base}/fred",
         "RC_CFTC_BASE": f"{base}/cftc/udgc-27he.json", "RC_FED_BASE": f"{base}/fed", "RC_BLS_BASE": f"{base}/bls",
         "RC_CFTC_SCHEDULE_BASE": f"{base}/cftcschedule", "RC_YAHOO_BASE": f"{base}/yahoo",
-        "RC_SSGA_BASE": f"{base}/ssga",
+        "RC_SSGA_BASE": f"{base}/ssga", "RC_DOL_BASE": f"{base}/dol",
         "FRED_API_KEY": "cli-test-key", "UNUSUAL_WHALES_API_KEY": "",
     })
     return env
@@ -106,14 +112,16 @@ def test_the_builder_cli_builds_market_series_and_a_second_run_calls_nothing(cli
     assert all(len(line.split(" note=")[0]) <= 120 for line in r.stdout.splitlines())
     first = len(seen)
     assert first > 0 and not any("cli-test-key" in line for line in (r.stdout + r.stderr).splitlines())
-    assert sorted(p for p in seen if p.startswith("/yahoo/")) == ["/yahoo/%5EMOVE.json", "/yahoo/ZW%3DF.json"]
+    assert sorted(p for p in seen if p.startswith("/yahoo/")) == [
+        "/yahoo/%5EMOVE.json", "/yahoo/AUDJPY%3DX.json", "/yahoo/GC%3DF.json", "/yahoo/HG%3DF.json",
+        "/yahoo/ZW%3DF.json"]
 
     market = tmp_path / "market" / "market.duckdb"
     con = duckdb.connect(str(market), read_only=True)
     try:
         assert con.execute("SELECT kind, version FROM serving_schema_version").fetchall() == [
             ("market", serving.SERVING_SCHEMA_VERSION["market"])]
-        assert con.execute("SELECT count(DISTINCT source) FROM market_series").fetchone()[0] == 9
+        assert con.execute("SELECT count(DISTINCT source) FROM market_series").fetchone()[0] == 10
     finally:
         con.close()
     # The CLI's market root is this test's (rcdata/tests/conftest.py), so ops reads its file or its namespace.

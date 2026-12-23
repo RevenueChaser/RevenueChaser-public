@@ -2,7 +2,7 @@
  * board's own filters, saved in the ops store through the door and used by the next scan (decision G1). The store is
  * append-only, so Defaults undoes a Save. A slider at the scan's value is no change (#2175 M3), so moving one back there
  * does not take a pending Save back. */
-import { keysFrom } from './select';
+import { keysFrom } from './fundSelect';
 
 export const SETTINGS_URL = '/api/v1/proxy/api/settings/board/module_fundamentals';
 

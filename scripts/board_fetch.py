@@ -84,13 +84,21 @@ NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "n
 
 def _wait_idle(deadline: float) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
-    hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026)."""
+    hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
+
+    A lost connection is a dashboard being restarted, most often by a deploy, so it is waited out like a busy store: on
+    22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline`` raises."""
     while True:
-        body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
-        if body.get("idle"):
-            return []
-        if time.monotonic() > deadline:
-            return body.get("reasons") or ["not idle"]
+        try:
+            body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
+        except httpx.TransportError:
+            if time.monotonic() > deadline:
+                raise
+        else:
+            if body.get("idle"):
+                return []
+            if time.monotonic() > deadline:
+                return body.get("reasons") or ["not idle"]
         time.sleep(_POLL_S)
 
 

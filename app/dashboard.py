@@ -742,9 +742,13 @@ def _view_leaps() -> str:
 
 
 def _view_credit_report() -> str:
-    """The Credit report board (#63), rendered from ``boards/credit_report.duckdb`` on each load."""
+    """The Credit report board (#63), rendered from ``boards/credit_report.duckdb`` on each load.
+
+    ``?week=yyyy-mm-dd`` picks a read report; an unknown one shows the newest.
+    """
     from revenuechaser.module_credit_report import board as cr_board
-    return _memo_render("module_credit_report", None, lambda: cr_board.render_html(cr_board.payload()))
+    week = (request.args.get("week") or "").strip() or None
+    return _memo_render("module_credit_report", week, lambda: cr_board.render_html(cr_board.payload(week)))
 
 
 def _view_watchlists() -> str:

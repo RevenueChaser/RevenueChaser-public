@@ -5,13 +5,14 @@ import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
 import real from '../../tests/fixtures/fundamentals-real.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, fyReasonLine, gateChip, gateVerdict, latestQuarterLine, newerQuarter, periodAge, periodShort, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, COMMODITY, covers, FLAGS_COLUMN, FUND_DATA, fundText, fyReasonLine, gateChip, gateVerdict, keepsAt, latestQuarterLine, newerQuarter, periodAge, periodShort, rulesCoverage, ruleState, SLIDER_START, SLIDERS } from './fundSelect';
+import { columnsAt, fmtPct, rowsFor, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
 const ENVELOPE = sample as unknown as Envelope;
 const NOW = Date.parse('2026-12-10T00:00:00Z');
-const VIEW = selectScreener(ENVELOPE, NOW)!;
+const VIEW = selectScreener(ENVELOPE, NOW, FUND_DATA)!;
 const MAIN = VIEW.panels[0].body as TableBody;
 const TURN = VIEW.panels[1].body as TableBody;
 
@@ -22,7 +23,7 @@ function row(body: TableBody, id: string): Row {
   return body.rows.find((r) => r.id === id)!;
 }
 function text(body: TableBody, id: string, key: string): string {
-  return screenerText(col(body, key), row(body, id).cells[key]);
+  return fundText(col(body, key), row(body, id).cells[key]);
 }
 
 describe('v1 formatters', () => {
@@ -108,13 +109,13 @@ describe('rows from the layout and data', () => {
     expect(row(MAIN, 'MSFT').cells._adr).toBeNull();
   });
 
-  it('leaves a missing value empty', () => {
+  it('shows — in the place of a missing value (FU12)', () => {
     const snow = row(MAIN, 'SNOW');
     expect(snow.cells.roic).toBeNull();
     expect(snow.cells.fcf_margin).toBeNull();
     expect(snow.cells.price).toEqual({ price: null, d1: null, w1: null });
-    expect(text(MAIN, 'SNOW', 'roic')).toBe('');
-    expect(text(MAIN, 'SNOW', 'ro40')).toBe('');
+    expect(text(MAIN, 'SNOW', 'roic')).toBe('—');
+    expect(text(MAIN, 'SNOW', 'ro40')).toBe('—');
   });
 
   it('prints the Turnaround cells as v1 does', () => {
@@ -124,14 +125,14 @@ describe('rows from the layout and data', () => {
     expect(text(TURN, 'INTC', 'ro40_change')).toBe('+12.3');
     expect(text(TURN, 'BA', 'ro40_change')).toBe('-3.0');
     expect(text(TURN, 'INTC', 'fy0')).toBe('FY2025');
-    expect(text(TURN, 'BA', 'fy0')).toBe('');
-    expect(text(TURN, 'BA', 'ebit_margin_fy0')).toBe('');
+    expect(text(TURN, 'BA', 'fy0')).toBe('—');
+    expect(text(TURN, 'BA', 'ebit_margin_fy0')).toBe('—');
     expect(text(TURN, 'INTC', 'status')).toBe('Selected');
   });
 
   it('falls back to the inline rows when the body names no data list', () => {
     const body: TableBody = { kind: 'table', columns: [], rows: [{ id: 'x', cells: {} }] };
-    expect(rowsFor(body, {}, NOW)).toEqual(body.rows);
+    expect(rowsFor(body, {}, NOW, FUND_DATA)).toEqual(body.rows);
   });
 });
 
@@ -190,20 +191,19 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
 
   it("the Ro40 chip prints v1's gate score, not the column rounded: 39.96 is 39.9, never 40 (DF86)", () => {
     const gates = { rule_of_40: { passed: false, score: '39.9', rules: [{ passed: false }] } };
-    const [r] = rowsFor(MAIN, { rows: [{ ticker: 'X', ro40: 39.96, gates }] }, NOW);
+    const [r] = rowsFor(MAIN, { rows: [{ ticker: 'X', ro40: 39.96, gates }] }, NOW, FUND_DATA);
     expect(gateChip(col(MAIN, 'ro40'), r)).toEqual({ label: 'Ro40 39.9', tone: 'neg' });
     expect(r.cells.ro40).toBe(39.96); // the sort keeps the number
   });
 
-  it('an FY EBITDA card shows no FCF margin: its figure is the EBITDA margin that stood in (#2175 M5)', () => {
-    const rows = rowsFor(MAIN, { rows: [{ ticker: 'APP', ro40_basis: 'FY EBITDA', fcf_margin: 0.6 }, { ticker: 'X', ro40_basis: 'TTM', fcf_margin: 0.2 }] }, NOW);
-    expect('fcf_margin' in rows[0].cells && rows[0].cells.fcf_margin).toBeNull();
-    expect(rows[1].cells.fcf_margin).toBe(0.2);
+  it('an FY EBITDA card shows its margin and names it: the EBITDA margin that stood in (#2175 M5)', () => {
+    const rows = rowsFor(MAIN, { rows: [{ ticker: 'APP', ro40_basis: 'FY EBITDA', fcf_margin: 0.6 }, { ticker: 'X', ro40_basis: 'TTM', fcf_margin: 0.2 }] }, NOW, FUND_DATA);
+    expect(rows.map((r) => [r.cells.fcf_margin, r.cells._ebitda])).toEqual([[0.6, 'EBITDA'], [0.2, null]]);
   });
 
   it('the commodity key is on a row only when the payload says commodity', () => {
     const data = { turnaround: [{ ticker: 'XOM', commodity: true }, { ticker: 'INTC', commodity: false }] };
-    const [xom, intc] = rowsFor(TURN, data, NOW);
+    const [xom, intc] = rowsFor(TURN, data, NOW, FUND_DATA);
     expect(xom.cells.commodity).toBe(COMMODITY);
     expect(intc.cells.commodity).toBeUndefined();
   });
@@ -213,12 +213,47 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
     expect(cellTone(col(TURN, 'ebit_margin_fy0'), row(TURN, 'BA'))).toBeNull();
     expect(cellTone(col(TURN, 'ro40_change'), row(TURN, 'INTC'))).toBeNull();
   });
+
+  it("FU9: a Turnaround signal's ✓ and Selected are green, Pool amber, a missed signal plain", () => {
+    expect(cellTone(col(TURN, 'fcf_turn'), row(TURN, 'INTC'))).toBe('pos');
+    expect(cellTone(col(TURN, 'ro40_up10'), row(TURN, 'INTC'))).toBeNull();
+    expect(cellTone(col(TURN, 'status'), row(TURN, 'INTC'))).toBe('pos');
+    expect(cellTone(col(TURN, 'status'), { id: 'x', cells: { status: 'Pool' } })).toBe('amber');
+  });
+});
+
+describe('the Flags column (FU5): v1 card badges in one cell', () => {
+  const cells = (c: Record<string, unknown>) => rowsFor(MAIN, { rows: [{ ticker: 'X', ...c }] }, NOW, FUND_DATA)[0].cells;
+  const event = { items: ['4.01', '5.02'], last_filing_date: '2026-11-02' };
+  const audit = [{ kind: 'restatement', date: '2026-03-10' }, { kind: 'restatement', date: '2025-01-10' }, { kind: 'officer_change', date: '2026-02-01' }];
+
+  it('puts the first badge on the cell and the rest under it, each in full in the title', () => {
+    const x = cells({ distorted: true, corporate_event: event, audit });
+    expect([x.flags, x._flags]).toEqual(['DISTORTED', '8-K 4.01, 5.02 +2']);
+    expect(String(x['title.flags']).split('\n')).toHaveLength(3);
+    expect(x['title.flags']).toContain('8-K items 4.01 · 5.02 2026-11-02');
+    expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');
+  });
+
+  it('a badge alone fills both lines; no badge is a missing value', () => {
+    expect([cells({ audit: audit.slice(2) }).flags, cells({ audit: audit.slice(2) })._flags]).toEqual(['CEO/CFO change', '2026-02']);
+    const late = cells({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' });
+    expect([late.flags, late._flags, late._age]).toEqual(['newer 10-Q', 'Q3/2026', 'ended 11 mo ago']);
+    expect(cells({}).flags).toBeNull();
+  });
+
+  it('FU5, FU6: a marked cell says why', () => {
+    const x = cells({ old_period: true, distorted: true, adr: true, anchor_period_end: '2018-12-31' });
+    expect(x['title.period']).toBe('OLD YEAR: the period the rules read ended 2018-12-31: its rules are unknown');
+    expect(x['title.rev_growth_ttm']).toContain('manual look');
+    expect(x['title._adr']).toBe("ADR: the cap is the issuer's and ignores the depositary ratio");
+  });
 });
 
 describe('the detail rail of a Turnaround pool row (W16)', () => {
   it('reads the pool row as it reads the list rows', () => {
     const data = { rows: [], turnaround: [{ ticker: 'INTC', sector: 'Technology' }], turnaround_pool: [{ ticker: 'GOLF', sector: 'Basic Materials' }] };
-    const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW)!;
+    const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW, FUND_DATA)!;
     const turn = view.panels.find((p) => p.body.kind === 'table' && p.body.rowsFrom === 'turnaround')!;
     expect(view.rails[turn.id].GOLF).toEqual({ ticker: 'GOLF', sector: 'Basic Materials' });
     expect(view.rails[turn.id].INTC).toEqual({ ticker: 'INTC', sector: 'Technology' });
@@ -226,7 +261,7 @@ describe('the detail rail of a Turnaround pool row (W16)', () => {
 
   it('carries the newest quarter and the fiscal-year reason, so the period lines can say them (#2171)', () => {
     const data = { rows: [], turnaround: [{ ticker: 'ULTA', latest_quarter_end: '2026-11-01', fy_reason: 'balance_missing:total_debt' }] };
-    const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW)!;
+    const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW, FUND_DATA)!;
     const turn = view.panels.find((p) => p.body.kind === 'table' && p.body.rowsFrom === 'turnaround')!;
     const rail = view.rails[turn.id].ULTA;
     expect(latestQuarterLine(rail)).toBe('Newest 10-Q: Q4/2026, ended 2026-11-01');
