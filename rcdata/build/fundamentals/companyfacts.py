@@ -191,8 +191,9 @@ class CompanyFacts:
         taken = self._from_co_filers(ctx, companies, filed, as_of)
         pending = [p for p in pending if p not in taken]
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
-        # new again: type it here, with no request (#659).
-        untyped = [r for c in companies if c not in due and (r := _untyped(c)) and r not in out]
+        # new again: type it here, with no request (#659). The same for a company whose own answer is gone today (404)
+        # and whose report a co-filer's facts held (#2743).
+        untyped = [r for c in companies if (r := _untyped(c)) and r not in out]
         out += untyped
         ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
@@ -206,25 +207,34 @@ class CompanyFacts:
     @staticmethod
     def _from_co_filers(ctx: base.RunContext, companies: list[str], filed: dict[str, dict[str, date]],
                         as_of: date) -> set[str]:
-        """The reports taken from a co-filer's facts (#2743), as ``<cik>:<accession>``. An SEC refusal ends the search
-        with a note and an issue, never the run: the company's own answers are read by then."""
-        lists = co_filer.listed(companies, as_of)
-        taken, index = set(), {}
+        """The reports taken from a co-filer's facts (#2743), as ``<cik>:<accession>``. Nothing that goes wrong here
+        ends the run, because the company's own answers are read by then: a refusal by the SEC ends the search with a
+        note and an issue, a file of one company that cannot be read is an issue, and the next company goes on."""
+        try:
+            lists = co_filer.listed(companies, as_of)
+        except Exception as e:  # noqa: BLE001 - the daily index still names the reports of the last days
+            ctx.issue("co_filer_search_failed", None, f"the stored filing lists: {type(e).__name__}: {e}"[:400])
+            ctx.notes.append("the stored filing lists cannot be read: co-filers searched for the newest reports only")
+            lists = {}
+        taken, search = set(), co_filer.Search(ctx, as_of, url)
         for cik in companies:
             raws = _raws(cik)
             reports = {**lists.get(cik, {}), **filed.get(cik, {})}
-            have = _held(cik) if raws and reports else set()
-            missing = {a: day for a, day in reports.items()
-                       if a not in have and co_filer.due(cik_dir(cik), a, day, as_of)}
-            if not raws or not missing:
+            if not raws or not reports:
                 continue
             try:
-                found = co_filer.fill(ctx, cik, cik_dir(cik), base.read_raw_json(raws[-1]), missing, as_of, index, url)
+                have = _held(cik)
+                missing = {a: day for a, day in reports.items()
+                           if a not in have and co_filer.due(cik_dir(cik), a, day, as_of)}
+                if missing:
+                    for a in search.fill(cik, cik_dir(cik), base.read_raw_json(raws[-1]), missing):
+                        taken.add(f"{cik}:{a}")
             except base.SourceError as e:
                 ctx.issue("co_filer_search_failed", cik, str(e)[:400])
                 ctx.notes.append(f"the search in co-filers' facts stopped at {cik}: {e}")
                 break
-            taken |= {f"{cik}:{a}" for a in found}
+            except Exception as e:  # noqa: BLE001 - one company's unreadable file must not stop the others
+                ctx.issue("co_filer_search_failed", cik, f"{type(e).__name__}: {e}"[:400])
         if taken:
             ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read from "
                              "a co-filer's facts: " + ", ".join(sorted(taken)[:5]))
@@ -290,7 +300,8 @@ class CompanyFacts:
         rows, company, counts = facts.fact_rows(co_filer.merged(raw.parent, base.read_raw_json(raw)), cik, fx)
         own = {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
                "run_id": meta["run_id"]}
-        # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own.
+        # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own. Once
+        # the own answer holds the report, all its rows carry the own read's, the later of the two.
         held = set(meta.get("accessions") or [])
         read = {a: s for a, s in co_filer.stamps(raw.parent).items() if a not in held}
         fixed = {"preliminary": False, "source": facts.SOURCE}

@@ -14,19 +14,29 @@ other CIKs the daily index of the filing day lists for the same accession: a com
 **What is taken.** Only the ``us-gaap`` facts of exactly that accession, and only when they are the company's own
 (``refusal``). A report repeats earlier periods, so its figures can be held against what the company itself reported:
 
-- at least ``MIN_COMPARED`` values with the same concept, unit and dates, of which at least ``MIN_AGREE`` are equal
-  within ``TOLERANCE`` (a filer may round to whole millions);
-- and of the concepts that name an owner (``OWNER_CONCEPTS``: net income and equity attributable to the registrant),
-  at least one compared and more than half equal. A partnership and its general partner share most lines, not these.
+- at least ``MIN_COMPARED`` values with the same concept, unit and dates, of which at least ``MIN_AGREE`` are equal.
+  Equal is the same number, or the same after the rounding the two reports show (``_step``: AEP reports in whole
+  millions what it had reported to the hundred thousand). A percentage would not do: a trust that owns 99.6 % of its
+  partnership has almost the partnership's figures. A zero on both sides says nothing and is not counted;
+- and of the concepts that name an owner (``OWNER_CONCEPTS``: net income and equity attributable to the registrant,
+  and the minority's share), at least one compared and more than half equal. A partnership and its general partner
+  share most lines, not these.
 
-On the 85 reports found on 23 Dec 2026 the share was 82 % or more for 84 of them and 3 % for one (VMRK), which is
-refused; four reports a co-filer had filed for itself alone agreed on 0 %.
+On the 85 reports found on 23 Dec 2026 the share was 78 % or more for 84 of them and 2 % for one (VMRK), which is
+refused; four reports a co-filer had filed for itself alone agreed on 0 %. A report that also tags partners' capital
+is not refused for it: three trusts (UE, DLR, REG) do so in their own reports.
+
+**What is not looked for.** A report the company's own answer holds in part, and the rest of a report taken from one
+co-filer under another: none of those 85 reports was split, and the one split that is known is of 2014. Nor a report
+older than ``GAP_DAYS``: the oldest of the 52 companies' own answers stopped in April 2026.
 
 **What is kept.** ``raw/sec/companyfacts/<cik>/co_filer/<accession>.json.gz``: the facts taken, the co-filer's CIK,
-the URL, and the two counts. A search with no answer or a refusal writes ``<accession>.none.json`` with its reason,
-and is made again after a day while the filing is young, then after ``RETRY_DAYS``. The company's own raw answer is
-never changed: ``merged`` adds the facts when the rows are typed, each one only while the company's own answer does not
-hold that fact of that accession. Deleting the ``co_filer`` folder and typing the company again undoes it.
+the URL, and the two counts. A search that found nothing, or a refusal, writes ``<accession>.none.json`` with its
+reason, and is made again after a day while the filing is young, then after ``RETRY_DAYS``. A search in which an index
+or a co-filer's answer could not be read proves nothing: it writes no marker and is made again by the next run. The
+company's own raw answer is never changed: ``merged`` adds the facts when the rows are typed, each one only while the
+company's own answer does not hold that fact of that accession. Deleting the ``co_filer`` folder and typing the company
+again undoes it.
 
 **Why not the SEC's quarterly data set** (``sec/fsds``): it names the parent and marks a co-filer's values, but comes
 once a quarter, so in December 2026 it still ended at 30 September and held neither NextEra's October report nor any
@@ -46,10 +56,12 @@ GAP_DAYS = 400
 RETRY_DAYS = 30
 MIN_COMPARED = 20
 MIN_AGREE = 0.6
-TOLERANCE = 0.005
-OWNER_CONCEPTS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "StockholdersEquity")
+OWNER_CONCEPTS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "StockholdersEquity",
+                  "MinorityInterest")
+MAX_FAILED = 5          # requests one run may see fail (a 5xx, a timeout) before the search stops: then it is the SEC
 FOLDER = "co_filer"
 TAXONOMY = "us-gaap"
+MONEY = "USD"
 
 
 # ── The files ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -103,6 +115,13 @@ def of_accession(body: dict, accession: str) -> dict:
     return out
 
 
+def _step(values: list[float]) -> int:
+    """The unit a report's money is rounded to: the largest of a million, a hundred thousand and a thousand that nine
+    in ten of its ``values`` are whole multiples of; 0 when none is."""
+    return next((s for s in (1_000_000, 100_000, 1_000)
+                 if values and sum(v % s == 0 for v in values) >= 0.9 * len(values)), 0)
+
+
 def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
     """``(reason, counts)``: why ``found`` (``of_accession``) is not taken as the report of the company whose body is
     ``own``, or None when it is taken. ``counts``: ``compared``, ``equal``, ``owner_compared``, ``owner_equal``."""
@@ -112,19 +131,19 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
             key, filed = (concept, unit, f.get("start"), f.get("end")), str(f.get("filed") or "")
             if key not in known or filed >= known[key][0]:
                 known[key] = (filed, f["val"])
+    pairs = [(concept, unit, f["val"], was[1]) for concept, units in found.items() for unit, items in units.items()
+             for f in items if isinstance(f.get("val"), (int, float))
+             and (was := known.get((concept, unit, f.get("start"), f.get("end")))) and (f["val"] or was[1])]
+    money = [(new, old) for _, unit, new, old in pairs if unit == MONEY]
+    half = max(_step([new for new, _ in money]), _step([old for _, old in money])) / 2
     n = {"compared": 0, "equal": 0, "owner_compared": 0, "owner_equal": 0}
-    for concept, units in found.items():
-        for unit, items in units.items():
-            for f in items:
-                was = known.get((concept, unit, f.get("start"), f.get("end")))
-                if was is None or not isinstance(f.get("val"), (int, float)):
-                    continue
-                equal = abs(f["val"] - was[1]) <= TOLERANCE * max(abs(f["val"]), abs(was[1]))
-                n["compared"] += 1
-                n["equal"] += equal
-                if concept in OWNER_CONCEPTS:
-                    n["owner_compared"] += 1
-                    n["owner_equal"] += equal
+    for concept, unit, new, old in pairs:
+        equal = new == old or (unit == MONEY and abs(new - old) <= half)
+        n["compared"] += 1
+        n["equal"] += equal
+        if concept in OWNER_CONCEPTS:
+            n["owner_compared"] += 1
+            n["owner_equal"] += equal
     if n["compared"] < MIN_COMPARED:
         return f"only {n['compared']} values can be compared with the company's own", n
     if n["equal"] < MIN_AGREE * n["compared"]:
@@ -183,85 +202,95 @@ def listed(companies: list[str], as_of: date) -> dict[str, dict[str, date]]:
 
 
 class _Unreadable(base.SourceError):
-    """A daily index or a facts answer that came and cannot be read: the search goes on with the next one."""
+    """A daily index or a facts answer that came and cannot be read, or a day whose index is not there."""
 
 
-def _answer(ctx: base.RunContext, cik: str, url: str) -> dict:
-    """The facts body of a co-filer, ``{}`` when the SEC has none."""
-    r = common.sec_get(ctx, url, missing=(404,))
-    if r is None:
-        return {}
-    try:
-        body = r.json()
-    except ValueError as e:
-        raise _Unreadable(f"sec companyfacts {cik}: the answer is not JSON") from e
-    if not isinstance(body, dict) or not isinstance(body.get("facts"), dict):
-        raise _Unreadable(f"sec companyfacts {cik}: not the documented shape")
-    return body
+class Search:
+    """One run's search in co-filers' facts. ``facts_url`` gives the address of a CIK's facts."""
 
+    def __init__(self, ctx: base.RunContext, as_of: date, facts_url) -> None:
+        self.ctx, self.as_of, self.facts_url = ctx, as_of, facts_url
+        self.index: dict[date, dict[str, set[str]]] = {}        # each day read once, for every company
+        self.failed = 0
 
-def _co_filers(ctx: base.RunContext, accession: str, cik: str, filed: date, as_of: date, index: dict) -> list[str]:
-    """The other CIKs the daily index of ``filed`` lists for ``accession``; ``index`` keeps each day read once."""
-    if filed not in index:
+    def _skipped(self, cik: str, e: base.SourceError) -> None:
+        """Record ``e`` and go on, when it is about one object: an answer that cannot be read, or a request that failed
+        in passing (#1123: one EDGAR document answering 504 must not stop the rest, every day). Raise it when it is
+        about the SEC: a 403, the day cap, or the ``MAX_FAILED``-th failed request."""
+        if not isinstance(e, _Unreadable):
+            self.failed += 1
+            if not e.transient or self.failed >= MAX_FAILED:
+                raise e
+        self.ctx.issue("co_filer_search_failed", cik, str(e)[:400])
+
+    def _answer(self, cik: str) -> dict:
+        """The facts body of a co-filer, ``{}`` when the SEC has none."""
+        r = common.sec_get(self.ctx, self.facts_url(cik), missing=(404,))
+        if r is None:
+            return {}
         try:
-            raw = sec_index.fetch_day(ctx, filed, as_of)
-        except base.SourceError as e:
-            if type(e) is base.SourceError and e.status is None and not e.transport:   # it came, in another shape
-                raise _Unreadable(str(e)) from e
-            raise
-        days: dict[str, set[str]] = {}
-        for row in sec_index.parse(base.read_raw(raw).decode("latin-1")) if raw is not None else ():
-            if row["form"] in FORMS:
-                days.setdefault(row["accession"], set()).add(row["cik"])
-        index[filed] = days
-    return sorted(index[filed].get(accession, set()) - {cik}, key=int)
+            body = r.json()
+        except ValueError as e:
+            raise _Unreadable(f"sec companyfacts {cik}: the answer is not JSON") from e
+        if not isinstance(body, dict) or not isinstance(body.get("facts"), dict):
+            raise _Unreadable(f"sec companyfacts {cik}: not the documented shape")
+        return body
 
+    def _co_filers(self, accession: str, cik: str, filed: date) -> list[str]:
+        """The other CIKs the daily index of ``filed`` lists for ``accession``."""
+        if filed not in self.index:
+            try:
+                raw = sec_index.fetch_day(self.ctx, filed, self.as_of)
+            except base.SourceError as e:
+                if type(e) is base.SourceError and e.status is None and not e.transport:   # it came, in another shape
+                    raise _Unreadable(str(e)) from e
+                raise
+            days: dict[str, set[str]] = {}
+            for row in sec_index.parse(base.read_raw(raw).decode("latin-1")) if raw is not None else ():
+                if row["form"] in FORMS:
+                    days.setdefault(row["accession"], set()).add(row["cik"])
+            self.index[filed] = days
+        if not self.index[filed]:
+            raise _Unreadable(f"no daily index of {filed}, the day {accession} was filed")
+        return sorted(self.index[filed].get(accession, set()) - {cik}, key=int)
 
-def fill(ctx: base.RunContext, cik: str, folder: Path, own: dict, missing: dict[str, date], as_of: date, index: dict,
-         facts_url) -> list[str]:
-    """Look for the ``missing`` reports (``{accession: filed}``) of ``cik`` under their co-filers; the accessions
-    taken. ``own`` is the company's body, ``facts_url`` the address of a CIK's facts. The oldest report goes first:
-    what it adds is what the next one is compared with. A failed request (a 403, the day cap) is raised; an answer that
-    cannot be read is an issue, and the next co-filer or report is asked for."""
-    taken: list[str] = []
-    answers: dict[str, dict[str, dict]] = {}            # co-filer -> {accession: its facts}, never a whole body kept
-    for accession, filed in sorted(missing.items(), key=lambda kv: (kv[1], kv[0])):
-        why = "no co-filer in the daily index"
-        try:
-            others = _co_filers(ctx, accession, cik, filed, as_of, index)
-        except _Unreadable as e:
-            ctx.issue("co_filer_search_failed", cik, str(e)[:400])
-            continue
-        for other in others:
-            if other not in answers:
-                try:
-                    body = _answer(ctx, other, facts_url(other))
-                    answers[other] = {a: of_accession(body, a) for a in missing}
-                except _Unreadable as e:
-                    ctx.issue("co_filer_search_failed", cik, str(e)[:400])
-                    answers[other] = {}
-            if not answers[other]:
-                why = f"the answer of CIK {other} cannot be read" if why.startswith("no co-filer") else why
+    def fill(self, cik: str, folder: Path, own: dict, missing: dict[str, date]):
+        """Look for the ``missing`` reports (``{accession: filed}``) of ``cik`` under their co-filers, and yield each
+        accession as it is taken. ``own`` is the company's body. The oldest report goes first: what it adds is what
+        the next one is compared with. What stops the search is raised (``_skipped``)."""
+        answers: dict[str, dict[str, dict] | None] = {}   # co-filer -> {accession: its facts}, never a whole body
+        for accession, filed in sorted(missing.items(), key=lambda kv: (kv[1], kv[0])):
+            try:
+                others = self._co_filers(accession, cik, filed)
+            except base.SourceError as e:
+                self._skipped(cik, e)
                 continue
-            found = answers[other][accession]
-            if not found:
-                why = "in no co-filer's facts" if why.startswith("no co-filer") else why
-                continue
-            why, counts = refusal(merged(folder, own), found)
-            if why is None:
-                base.write_raw_json(folder / FOLDER / f"{accession}.json.gz", {
-                    "cik": cik, "accession": accession, "filed": filed.isoformat(), "co_filer": other,
-                    "url": facts_url(other), "as_of": as_of.isoformat(), "fetched_at": time.time(),
-                    "run_id": ctx.run_id, **counts, "facts": found})
-                taken.append(accession)
-                break
-            why = f"CIK {other}: {why}"
-        mark = folder / FOLDER / f"{accession}.none.json"
-        if why is None:
-            mark.unlink(missing_ok=True)
-        else:
-            if why.startswith("CIK "):
-                ctx.issue("co_filer_refused", cik, f"{accession} is in the facts of {why}")
-            base.write_raw_json(mark, {"cik": cik, "accession": accession, "as_of": as_of.isoformat(),
-                                       "run_id": ctx.run_id, "why": why})
-    return taken
+            why, refused = "in no co-filer's facts" if others else "no co-filer in the daily index", False
+            for other in others:
+                if other not in answers:
+                    try:
+                        body = self._answer(other)
+                        answers[other] = {a: of_accession(body, a) for a in missing}
+                    except base.SourceError as e:
+                        answers[other] = None
+                        self._skipped(cik, e)
+                found = (answers[other] or {}).get(accession)
+                if not found:
+                    continue
+                no, counts = refusal(merged(folder, own), found)
+                if no is None:
+                    base.write_raw_json(folder / FOLDER / f"{accession}.json.gz", {
+                        "cik": cik, "accession": accession, "filed": filed.isoformat(), "co_filer": other,
+                        "url": self.facts_url(other), "as_of": self.as_of.isoformat(), "fetched_at": time.time(),
+                        "run_id": self.ctx.run_id, **counts, "facts": found})
+                    (folder / FOLDER / f"{accession}.none.json").unlink(missing_ok=True)
+                    yield accession
+                    break
+                why, refused = f"CIK {other}: {no}", True
+            else:
+                if refused:
+                    self.ctx.issue("co_filer_refused", cik, f"{accession} is in the facts of {why}")
+                if all(answers[other] is not None for other in others):
+                    base.write_raw_json(folder / FOLDER / f"{accession}.none.json", {
+                        "cik": cik, "accession": accession, "as_of": self.as_of.isoformat(),
+                        "run_id": self.ctx.run_id, "why": why})

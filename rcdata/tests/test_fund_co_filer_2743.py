@@ -15,6 +15,7 @@ from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import co_filer, companyfacts, filings
 
 from . import fund_fixture as fx
+from .sec_answers import MISSING_HEADERS, MISSING_OBJECT
 
 P, S = "753308", "37634"
 PARENT = {"ticker": "NEE", "cik": P, "name": "NEXTERA ENERGY INC", "exchange": "NYSE", "tier": "A", "gvkey": "004517",
@@ -66,15 +67,20 @@ def sec(monkeypatch, http_mock):
     return http_mock
 
 
-def _stored(sec, co_filers: dict, indexes: dict, listed=((Q1, "2026-04-23"), (Q2, "2026-07-24"), (Q3, "2026-10-21"))):
-    """The parent's own answer and filing list stored on 5 Nov 2026, as they stood; then the SEC's answers of today."""
+def _stored(sec, co_filers: dict, indexes: dict, listed=((Q1, "2026-04-23"), (Q2, "2026-07-24"), (Q3, "2026-10-21")),
+            others: dict | None = None):
+    """The parent's own answer and filing list stored on 5 Nov 2026, as they stood; then the SEC's answers of today.
+    ``others``: ``{cik: (own answer, filing list)}`` of further companies."""
     own = _body(P, "NEXTERA ENERGY INC", OWN)
-    fx.filing_routes(sec, {P: fx.submissions(P, [(a, "10-Q", d, d, "x.htm", "") for a, d in listed], "NEXTERA")}, {})
-    fx.sec_routes(sec, {P: own})
+    companies = {P: (own, listed), **(others or {})}
+    fx.filing_routes(sec, {c: fx.submissions(c, [(a, "10-Q", d, d, "x.htm", "") for a, d in rows], "NEXTERA")
+                           for c, (_, rows) in companies.items()}, {})
+    owns = {c: body for c, (body, _) in companies.items()}
+    fx.sec_routes(sec, owns)
     fx.run(filings.NAME, mode="backfill", to="2026-11-05")
     fx.run(companyfacts.NAME, mode="backfill", to="2026-11-05")
     sec.routes.clear()
-    fx.sec_routes(sec, {P: own, **co_filers}, indexes)
+    fx.sec_routes(sec, {**owns, **co_filers}, indexes)
 
 
 def _revenue(end: str):
@@ -106,6 +112,8 @@ def test_the_parents_reports_are_read_from_the_subsidiarys_facts(sec):
     (0.4, "0 of 24 values equal the company's own"),
     # A partnership shares the balance sheet with its general partner, not the income and equity of the owner.
     ({"NetIncomeLoss": 1.02, "StockholdersEquity": 1.02}, "0 of 4 net income and equity values"),
+    # A trust that owns 99.6 % of its partnership: near is not the same.
+    ({"NetIncomeLoss": 0.996, "StockholdersEquity": 0.996}, "0 of 4 net income and equity values"),
 ])
 def test_figures_that_are_not_the_parents_are_refused(sec, scale, words):
     _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER], scale)}, JOINT)
@@ -125,16 +133,48 @@ def test_a_report_with_too_little_to_compare_is_refused():
 
 
 def test_values_rounded_to_whole_millions_still_agree():
-    own = _body(P, "AMERICAN ELECTRIC POWER", OWN, 1.0004)
-    assert co_filer.refusal(own, co_filer.of_accession(_body(S, "PSO", [OCTOBER]), Q3))[0] is None
+    """AEP reports in whole millions what it had reported to the hundred thousand."""
+    own = _body(P, "AMERICAN ELECTRIC POWER", OWN, 100_000)
+    found = co_filer.of_accession(_body(S, "PSO", [OCTOBER], 100_000), Q3)
+    for units in found.values():
+        for f in units["USD"]:
+            f["val"] = round(f["val"], -6)
+    why, counts = co_filer.refusal(own, found)
+    assert why is None and counts["equal"] == counts["compared"] == 24
+    for units in found.values():
+        for f in units["USD"]:
+            f["val"] += 1_000_000
+    assert co_filer.refusal(own, found)[1]["equal"] == 0                             # a million off is not rounding
+
+
+def test_a_zero_on_both_sides_is_not_counted():
+    said = ("NetIncomeLoss", "StockholdersEquity", "Assets")
+    zeros = {c: 0.0 for c in LINES + SHEET if c not in said}
+    why, _ = co_filer.refusal(_body(P, "NEXTERA", OWN, zeros), co_filer.of_accession(_body(S, "FPL", [OCTOBER], zeros), Q3))
+    assert why == "only 6 values can be compared with the company's own"
 
 
 def test_only_the_reports_of_the_parent_are_taken_from_the_subsidiarys_facts(sec):
-    alone = ("0000037634-26-000005", "2026-08-14", ["2025-09-30", "2025-12-31", "2026-06-30"])   # the subsidiary's own filing
-    indexes = {**JOINT, **_index(("20260814", [(S, "FLORIDA POWER & LIGHT CO", alone[0])]))}
-    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER, alone])}, indexes)
+    """Williams' list shows two reports its subsidiary filed for itself: the figures refuse them, not the list."""
+    alone = ("0000037634-26-000005", "2026-08-14", ["2025-09-30", "2025-12-31", "2026-06-30"])
+    indexes = {**JOINT, **_index(("20260814", [(P, "NEXTERA ENERGY INC", alone[0]),
+                                               (S, "FLORIDA POWER & LIGHT CO", alone[0])]))}
+    facts = _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])
+    for concept, c in _body(S, "FLORIDA POWER & LIGHT CO", [alone], 0.4)["facts"]["us-gaap"].items():
+        facts["facts"]["us-gaap"][concept]["units"]["USD"] += c["units"]["USD"]
+    _stored(sec, {S: facts}, indexes, listed=((Q1, "2026-04-23"), (alone[0], "2026-08-14"), (Q3, "2026-10-21")))
     fx.run(companyfacts.NAME, "2026-11-10")
     assert fx.q("SELECT DISTINCT accn FROM fundamental_fact WHERE cik = ? ORDER BY accn", P) == [(Q1,), (Q3,)]
+    mark = base.read_raw_json(companyfacts.cik_dir(P) / "co_filer" / f"{alone[0]}.none.json")
+    assert "0 of 24 values" in mark["why"]
+
+
+def test_a_report_is_compared_with_the_one_taken_before_it(sec):
+    """October repeats one period of the company's own answer (12 values, too few) and one that only July holds."""
+    late = (Q3, "2026-10-21", ["2025-12-31", "2026-06-30", "2026-09-30"])
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY, late])}, JOINT)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
 
 
 def test_a_report_without_a_co_filer_asks_nobody_and_waits(sec):
@@ -146,6 +186,8 @@ def test_a_report_without_a_co_filer_asks_nobody_and_waits(sec):
     assert base.read_raw_json(folder / "co_filer" / f"{Q3}.none.json")["why"] == "no co-filer in the daily index"
     filed = date(2026, 10, 21)
     assert not co_filer.due(folder, Q3, filed, date(2026, 12, 9)) and co_filer.due(folder, Q3, filed, date(2026, 12, 10))
+    young = date(2026, 11, 9)                                                        # asked again after a day
+    assert not co_filer.due(folder, Q3, young, date(2026, 11, 10)) and co_filer.due(folder, Q3, young, date(2026, 11, 11))
 
 
 def test_the_companys_own_answer_wins_once_it_holds_the_report(sec):
@@ -181,6 +223,34 @@ def test_each_row_carries_the_stamps_of_the_answer_it_was_read_from(sec):
     assert days == {Q1: date(2026, 11, 5), Q2: date(2026, 11, 10), Q3: date(2026, 11, 10)}
 
 
+def test_the_rest_of_a_report_the_own_answer_now_holds_carries_the_own_reads_day(sec):
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    q4 = "0000753308-26-000090"
+    own = _body(P, "NEXTERA ENERGY INC", [*OWN, OCTOBER, (q4, "2026-11-12", ["2026-03-31"])])
+    for concept in set(LINES + SHEET) - {"Assets"}:
+        usd = own["facts"]["us-gaap"][concept]["units"]
+        usd["USD"] = [f for f in usd["USD"] if f["accn"] != Q3]
+    sec.routes.clear()
+    fx.sec_routes(sec, {P: own}, _index(("20261112", [(P, "NEXTERA ENERGY INC", q4)])))
+    fx.run(companyfacts.NAME, "2026-11-13")
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]        # still from the co-filer's facts
+    assert fx.q("SELECT DISTINCT source_as_of FROM fundamental_fact WHERE cik = ? AND accn = ?", P, Q3) == [
+        (date(2026, 11, 13),)]
+
+
+def test_a_report_taken_while_the_own_answer_is_gone_is_typed_in_the_same_run(sec):
+    """The daily index names the report, the SEC answers 404 for the parent's facts, the subsidiary's hold it."""
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])},
+            _index(("20261109", [(P, "NEXTERA ENERGY INC", Q3), (S, "FLORIDA POWER & LIGHT CO", Q3)])),
+            listed=((Q1, "2026-04-23"),))
+    sec.routes[:] = [r for r in sec.routes if f"CIK{int(P):010d}" not in r[0]]
+    before = _asked(sec, P)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert _asked(sec, P) == before + 1 and list(companyfacts.cik_dir(P).glob("*.absent.json"))
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+
+
 def test_a_company_that_lacks_no_report_costs_no_request(sec):
     _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY])}, JOINT, listed=((Q1, "2026-04-23"),))
     before = len(sec.calls("companyfacts"))
@@ -200,6 +270,85 @@ def test_a_co_filers_answer_that_cannot_be_read_does_not_stop_the_next_co_filer(
     check = fx.run(companyfacts.NAME, "2026-11-10")
     assert "1 report(s) of 1 companies" in check["note"], check["note"]
     assert _asked(sec, first) == 1
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+
+
+def test_the_next_co_filer_is_asked_when_the_first_ones_figures_are_refused(sec):
+    first = "17797"
+    index = _index(("20261021", [(P, "NEXTERA ENERGY INC", Q3), (first, "OTHER SUBSIDIARY", Q3),
+                                 (S, "FLORIDA POWER & LIGHT CO", Q3)]))
+    _stored(sec, {first: _body(first, "OTHER SUBSIDIARY", [OCTOBER], 0.4),
+                  S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, index,
+            listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
+    fx.run(companyfacts.NAME, "2026-11-10")
+    folder = companyfacts.cik_dir(P) / "co_filer"
+    assert base.read_raw_json(folder / f"{Q3}.json.gz")["co_filer"] == S
+    assert not list(folder.glob("*.none.json"))
+
+
+OTHER, OTHER_SUB, OTHER_REPORT = "900001", "900002", "0000900001-26-000009"
+
+
+def _two_companies(sec, co_filers: dict):
+    """``P`` and, after it, ``OTHER``, whose 10-K is only in the facts of ``OTHER_SUB``."""
+    fx.spine(rows=[PARENT, {**PARENT, "ticker": "OTH", "cik": OTHER, "name": "OTHER HOLDINGS INC", "gvkey": "900001"}])
+    day = "20261021"
+    joint = fx.daily_index([(P, "NEXTERA ENERGY INC", "10-Q", day, Q3), (S, "FLORIDA POWER & LIGHT CO", "10-Q", day, Q3),
+                            (OTHER, "OTHER HOLDINGS INC", "10-K", day, OTHER_REPORT),
+                            (OTHER_SUB, "OTHER OPERATING CO", "10-K", day, OTHER_REPORT)])
+    own = "0000900001-26-000002"
+    _stored(sec, {OTHER_SUB: _body(OTHER_SUB, "OTHER OPERATING CO", [(OTHER_REPORT, *OCTOBER[1:])]), **co_filers},
+            {day: joint}, listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")),
+            others={OTHER: (_body(OTHER, "OTHER HOLDINGS INC", [(own, *OWN[0][1:])]), ((own, "2026-04-23"),
+                                                                                    (OTHER_REPORT, "2026-10-21")))})
+    return companyfacts.cik_dir(OTHER) / "co_filer" / f"{OTHER_REPORT}.json.gz"
+
+
+def test_a_co_filers_answer_that_keeps_failing_does_not_stop_the_next_company(sec):
+    """#1123: one EDGAR document answering 504 must not end the search for everyone after it, every day."""
+    taken = _two_companies(sec, {})
+    sec.add(f"companyfacts/CIK{int(S):010d}.json", "gateway timeout", status=504)
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert "1 report(s) of 1 companies" in check["note"] and "stopped at" not in check["note"], check["note"]
+    assert taken.exists()
+    assert not (companyfacts.cik_dir(P) / "co_filer").exists()                       # not written off: asked again
+
+
+def test_the_search_stops_when_the_sec_keeps_failing(sec, monkeypatch):
+    monkeypatch.setattr(co_filer, "MAX_FAILED", 1)
+    taken = _two_companies(sec, {})
+    sec.add(f"companyfacts/CIK{int(S):010d}.json", "gateway timeout", status=504)
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert "stopped at 753308" in check["note"] and not taken.exists(), check["note"]
+
+
+def test_a_companys_unreadable_marker_stops_neither_the_run_nor_the_next_company(sec):
+    taken = _two_companies(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])})
+    base.write_raw_json(companyfacts.cik_dir(P) / "co_filer" / f"{Q3}.none.json", {})
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert check["result"] == "changed" and taken.exists(), check
+
+
+def test_filing_lists_that_cannot_be_read_do_not_fail_the_run(sec, monkeypatch):
+    def broken(companies, as_of):
+        raise ValueError("not a Parquet file")
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT)
+    monkeypatch.setattr(co_filer, "listed", broken)
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert check["result"] in ("changed", "unchanged") and "filing lists cannot be read" in check["note"], check
+
+
+def test_a_day_whose_index_is_not_there_writes_no_report_off(sec):
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT,
+            listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
+    there = list(sec.routes)
+    sec.routes[:] = [r for r in there if "20261021" not in r[0]]
+    for name in ("master", "company"):
+        sec.add(f"{name}.20261021.idx", MISSING_OBJECT, status=403, headers=MISSING_HEADERS)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert not (companyfacts.cik_dir(P) / "co_filer").exists()
+    sec.routes[:] = there
+    fx.run(companyfacts.NAME, "2026-11-11")
     assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
 
 
