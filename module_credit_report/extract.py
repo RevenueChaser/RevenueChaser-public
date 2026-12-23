@@ -15,9 +15,9 @@ hand-written one still works; this module trusts none of it. Contract (``SCHEMA`
 The report is keyed on its date, never on its issue number: the number is printed five ways or not at all (step 0b,
 part 2), so ``run`` is only the label as printed, when there is one. The date is checked like a cell: the reading
 quotes it as printed (``date_printed``) and names its page, the quote must stand on that page and read as that day.
-``layout`` is the reading's word for the report's shape. Slice 1 reads only the numbered-section layout (Brain,
-6 Dec 2026, claude-coordinator PR 2525); any other (the old pre-series shape, the mid-week cut) raises
-``OtherLayout`` and the report is listed, unread, as such.
+``layout`` is the reading's word for the report's shape: ``numbered`` (the numbered-section layout) or ``tables`` (a
+hand-written reading of a report in another shape whose spread and yield tables were read, avo 23 Dec 2026). Any other
+word raises ``OtherLayout`` and the report is listed, unread, as such.
 
 A cell carries either ``printed`` (a number) or ``text`` (prose). Every cell names its page; the page is read from
 the PDF here, never from the file. A cell is ``rejected`` (stored, with no value and a reason) when a field is of the
@@ -43,7 +43,8 @@ NO_DOT_GROUP = ("pct", "ratio")   # a "4.125" there is a misread decimal as ofte
 MAX_SNIPPET = 400
 
 OK, REJECTED = "ok", "rejected"
-LAYOUT = "numbered"   # the only layout Slice 1 reads
+LAYOUT = "numbered"   # the only layout the EVREN reader reads
+LAYOUTS = (LAYOUT, "tables")
 # Bump when a check changes which cells pass: ingest stores it with each reading's hash, so every stored reading is
 # checked again once after the deploy (#2520). 2: column gaps (#2520). 3: a text cell stands at its snippet (#2432).
 FIREWALL = 3
@@ -67,7 +68,7 @@ _DATE_DOTS = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})")
 
 
 class OtherLayout(ValueError):
-    """The reading says the report is not in the numbered-section layout."""
+    """The reading says the report is in a layout that is not read."""
 
 
 def _squash(text: str) -> str:
@@ -217,7 +218,7 @@ def check(extract: dict, pages: list[str]) -> tuple[dict, list[dict]]:
     cells = extract.get("cells")
     if not isinstance(cells, list):
         raise ValueError("extract file has no cells list")
-    if report.get("layout") != LAYOUT:
+    if report.get("layout") not in LAYOUTS:
         raise OtherLayout(f"different layout: {report.get('layout')!r}")
     day = _report_date(report, pages)
     run = report.get("run")
