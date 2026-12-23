@@ -23,10 +23,6 @@ const LOADING: WidgetState = { status: 'loading' };
 export type HubStats = {
   requests: number;
   doorP95Ms: number | null;
-  /** The oldest `data_asof` among the panels drawn, or null. */
-  oldestAsof: string | null;
-  ready: number;
-  total: number;
   /** Main-thread-free work the worker did, summed: parse and slice, ms. */
   workerMs: number;
   wireBytes: number;
@@ -82,14 +78,9 @@ export class Hub {
 
   stats = (): HubStats => {
     if (this.statsCache === null) {
-      const ready = ALL_WIDGETS.map((widget) => this.widget(widget.id)).filter((state) => state.status === 'ready');
-      const asofs = ready.map((state) => (state.status === 'ready' ? state.asof : null)).filter((a): a is string => a !== null);
       this.statsCache = {
         requests: this.requests,
         doorP95Ms: p95(this.samples, performance.now()),
-        oldestAsof: asofs.length === 0 ? null : asofs.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)),
-        ready: ready.length,
-        total: ALL_WIDGETS.length,
         workerMs: this.workerMs,
         wireBytes: this.wireBytes,
       };

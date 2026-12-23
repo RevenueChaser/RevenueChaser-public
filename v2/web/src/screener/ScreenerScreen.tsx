@@ -36,7 +36,8 @@ import { useBoardFilters } from './filterState';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
-import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { AddMenu, hiddenFrom, useHidden } from '../components/add';
+import { useScreenViews, type ScreenState } from '../components/views';
 import { columnsAt, type ScreenerView } from './select';
 import { panelName, useWatchLists, WatchSheet } from './watch';
 
@@ -266,10 +267,14 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
   // Beside the open detail rail a 1187 px table has no room for the added column, and the rail says it in full.
   const railOpen = row !== undefined && !wide;
-  const columns = useMemo(
+  const allColumns = useMemo(
     () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(railOpen ? [] : kit.added?.[body.rowsFrom ?? ''] ?? [])]),
     [body, wide, kit, railOpen],
   );
+  // The first column names the row: it is not in ADD's list and always shows (#2198).
+  // One list for the board's tabs: a column taken off is off on every tab that has it.
+  const [hidden, setHidden] = useHidden(board);
+  const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !hidden.includes(c.key)), [allColumns, hidden]);
   // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
   const withPool = showPool && pool.length > 0;
   const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
@@ -279,10 +284,14 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
   }
 
+  // A column the board no longer has is not saved: the server would refuse a bad id, and with it the whole view.
+  // Before the board is here nothing is known yet, so the list is saved as it is.
+  const known = (key: string) => tables.length === 0 || [...kit.wide, ...Object.values(kit.added ?? {}).flat(), ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
+
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
   const views = useScreenViews(
     board,
-    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null }),
+    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null, hidden: hidden.filter(known) }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const at = tables.findIndex((panel) => panel.title === s.tab);
@@ -298,6 +307,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       change({ ...filtersFrom(s.filters, kit.rules), q }, true);
       setQuery(q);
       tuning?.restore(s.thresholds);
+      setHidden(hiddenFrom(s.hidden));
     },
   );
 
@@ -350,11 +360,19 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
           count={shown.length}
           scope={view?.scope ?? ''}
           off={{
-            ADD: ADD_LATER,
+            ...(noData !== null || rows.length + pool.length === 0 || section === 'rules' ? { ADD: 'No table is on screen to add a column to' } : {}),
             ...views.off,
             ...(refreshing ? { REFRESH: 'A refresh is running' } : {}),
           }}
           layouts={views.layouts}
+          add={
+            <AddMenu
+              label="Columns"
+              items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
+              hidden={hidden}
+              onToggle={(id, show) => setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id])}
+            />
+          }
           onRefused={setRefreshNote}
           onAction={(action) => {
             if (action === 'REFRESH') refresh();
@@ -464,7 +482,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               columns={columns}
               rows={tableRows}
               groups={withPool ? POOL_GROUPS : undefined}
-              sort={sort}
+              // A sort by a column that is not on screen would order the rows with nothing to show why.
+              sort={sortFor(sort, columns)}
               onSortChange={applySort}
               onRowClick={openRow}
               listCount={watch.count}
