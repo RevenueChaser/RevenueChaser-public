@@ -38,6 +38,8 @@ class CoHead(o: JsonObject) {
     val sub = o.str("sub") ?: ""
     val limits = o.str("limits") ?: ""
     val funnelLine = o.objects("funnel_line").map(::fact)
+    /** The names in groups; null when the run does not say. */
+    val clustered = o.num("clustered")?.toInt()
     val about = o.objects("about").map { b -> CoAbout(b.str("title") ?: "", b.str("text"), b.objects("funnel").map(::fact)) }
     val help = o.str("help") ?: ""
     val alerts = o.strings("alerts")
@@ -277,11 +279,11 @@ fun coTightAbout(g: CoGroup, head: CoHead): String? = if (!head.residual) null e
 fun coCatch(g: CoGroup) = "catch-all: ${jsString(JsonPrimitive(g.catchPct))}% of names"
 const val CO_CATCH_TAIL = " · weak shared move, not a theme"
 
-/** [state] is a `StateChip` tone. */
+/** [state] is a `StateChip` tone; `new` is the sky one. */
 class CoStability(val badge: String?, val state: String, val text: String)
 fun coStability(p: CoPersist?, locked: Boolean): CoStability {
     if (p == null) return CoStability(null, "off", if (locked) "not evaluated (short window)" else "not checked — a Fetch checks $MEASURED")
-    if (p.isNew) return CoStability("new this quarter", "off", "no group a quarter ago shared half its names")
+    if (p.isNew) return CoStability("new this quarter", "new", "no group a quarter ago shared half its names")
     val kept = "${Math.round(p.jaccard * 100)}% same names as a quarter ago"
     val measured = if (p.oosR == null || p.oosBase == null) "" else " · last quarter r ${fixed(p.oosR, 2)} vs random names ${fixed(p.oosBase, 2)}"
     return when (p.held) {

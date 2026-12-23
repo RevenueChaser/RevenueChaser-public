@@ -40,6 +40,8 @@ class CoState(private val door: Door, private val repo: Repository, private val 
     val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
     /** The run of a part that was not on screen, for which the envelope was read again once. */
     private var followed: String? = null
+    /** Counts the settings picked from a view, so a job's answer never replaces a later choice. */
+    private var picks = 0
 
     suspend fun read() {
         board.run(repo, CO_BOARD, "api/v1/boards/$CO_BOARD")
@@ -48,6 +50,7 @@ class CoState(private val door: Door, private val repo: Repository, private val 
 
     /** A setting from a saved view; null is the board's own. */
     suspend fun want(setting: CoSetting?) {
+        picks += 1
         pick.update { it.copy(wanted = setting, note = null) }
         settle()
     }
@@ -58,7 +61,7 @@ class CoState(private val door: Door, private val repo: Repository, private val 
         val at = pick.value
         val setting = at.wanted
         if (setting == null || setting == run.view?.head?.setting) return pick.update { it.copy(missing = null, unread = null) }
-        if (at.part?.first == setting && at.part.second.runId == run.runId) return
+        if (at.part?.first == setting && at.part.second.runId == run.runId) return pick.update { it.copy(missing = null, unread = null) }
         if (at.missing == setting to run.runId) return
         val found = try {
             part(setting)
@@ -84,7 +87,7 @@ class CoState(private val door: Door, private val repo: Repository, private val 
         val own = run?.view?.head?.setting ?: return
         if (pick.value.job != null) return
         if (setting == own) return want(null)
-        val before = pick.value.wanted
+        val before = picks
         fun step(status: String) = pick.update { it.copy(job = CoJob(setting, status, it.job?.since ?: System.currentTimeMillis()), note = null) }
         step("asking")
         var refused: String? = null
@@ -98,7 +101,7 @@ class CoState(private val door: Door, private val repo: Repository, private val 
                 if (refused == null && found == null) refused = "The board was built again meanwhile. Press the setting once more."
             }
             // A view picked meanwhile stays: it is the later choice.
-            if (found != null && pick.value.wanted == before) {
+            if (found != null && picks == before) {
                 pick.update { it.copy(wanted = setting, part = setting to found, missing = null, unread = null) }
                 settle()
             }
@@ -123,7 +126,8 @@ class CoState(private val door: Door, private val repo: Repository, private val 
         val (code, body) = door.getText(coPartPath(setting))
         when {
             code == 404 -> null
-            code in 200..299 -> runCatching { parseCo(body.encodeToByteArray()) }.getOrNull()?.takeIf { it.view != null } ?: throw IOException("not readable")
+            // A part older than this screen has no head: like a missing one, a press writes it again.
+            code in 200..299 -> (runCatching { parseCo(body.encodeToByteArray()) }.getOrNull() ?: throw IOException("not readable")).takeIf { it.view != null }
             else -> throw IOException("HTTP $code")
         }
     }

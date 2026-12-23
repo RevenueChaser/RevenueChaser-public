@@ -62,6 +62,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
+import java.time.LocalDate
 import java.util.Locale
 import java.util.TimeZone
 
@@ -310,7 +311,7 @@ class ScreenShotsTest {
         val meta = filterMeta(co.view!!.head.filters)
         shot {
             Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
-                FilterSheet(coSemis, {}, "", {}, meta, meta.now!!, gicsNodes(co.view!!.names), themeNodes(meta.themes), 3, chips = CO_RULES, search = false)
+                FilterSheet(coSemis, {}, "", {}, meta, LocalDate.parse("2026-12-23"), gicsNodes(co.view.names), themeNodes(meta.themes), 3, chips = CO_RULES, search = false)
             }
         }
         capture()

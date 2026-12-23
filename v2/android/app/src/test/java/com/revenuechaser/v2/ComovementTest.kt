@@ -57,6 +57,7 @@ import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parseCo
 import com.revenuechaser.v2.ui.str
 import com.revenuechaser.v2.ui.truthy
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -73,6 +74,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -381,6 +383,31 @@ class ComovementStateTest {
         assertNotNull(s.pick.value.unread)
         assertTrue(s.pick.value.unread!!.startsWith("Could not read Stocks · "))
         assertEquals("spy", s.shown().benchmark)
+    }
+
+    @Test fun theReadAgainKeepsTheOpenBoard() = runTest {
+        val s = state().apply { read() }
+        val before = s.board.parsed.value
+        s.read()
+        assertSame(before, s.board.parsed.value)
+    }
+
+    @Test fun aViewPickedDuringTheJobStays() = runTest {
+        val s = state().apply { read() }
+        // The board's own setting is picked while the job runs: the same setting as before the press.
+        onRun = { served[PART] = coEnvelope("raw"); runBlocking { s.want(null) } }
+        s.compute(raw)
+        assertEquals("spy", s.shown().benchmark)
+        assertNull(s.pick.value.job)
+    }
+
+    @Test fun aPartWithoutAHeadIsWrittenAgain() = runTest {
+        served[PART] = """{"run_id":"run-1","data":{}}"""
+        onRun = { served[PART] = coEnvelope("raw") }
+        val s = state().apply { read() }
+        s.compute(raw)
+        assertEquals(1, posts())
+        assertEquals(raw, s.shown())
     }
 
     private companion object {

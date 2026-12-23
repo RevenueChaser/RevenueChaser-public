@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,9 +35,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +64,7 @@ import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -74,6 +78,8 @@ import java.time.ZoneId
 /** v1 shows this many names; the rest are under "show all N names". */
 private const val FIRST_CHIPS = 18
 private const val FIRST_NAMES = 6
+/** And then this many a press: a catch-all group can hold thousands. */
+private const val MORE_CHIPS = 200
 /** The row of the names that share no move: not a group, so its id is no group's. */
 private const val LOOSE = ":loose"
 
@@ -124,8 +130,11 @@ fun ComovementScreen(
     var open by remember(view, cut) { mutableStateOf<String?>(null) }
     var filtersOpen by remember { mutableStateOf(false) }
     var watchFor by remember { mutableStateOf<String?>(null) }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
         item {
             Column {
@@ -136,7 +145,9 @@ fun ComovementScreen(
                 pick.unread?.let { RcBanner(it, c.neg, c.negSoft) }
                 head?.health?.let { RcBanner(it, c.amber, c.amberSoft) }
                 head?.alerts?.forEach { RcBanner(it, c.amber, c.amberSoft) }
-                pick.missing?.let { (setting, _) -> CoMissing(coWords(setting, head?.controls.orEmpty()), busy, { onSetting(setting) }, { onSetting(null) }) }
+                if (head != null) pick.missing?.takeIf { it.second == run?.runId }?.let { (setting, _) ->
+                    CoMissing(coWords(setting, head.controls), busy, { onSetting(setting) }, { onSetting(null) })
+                }
             }
         }
         if (view == null || head == null || level == null) {
@@ -150,7 +161,13 @@ fun ComovementScreen(
             }
             return@LazyColumn
         }
-        item { CoHeadCard(head, if (pass == null) null else level.names) }
+        item {
+            CoHeadCard(head, if (pass == null) null else level.names) {
+                aboutOpen = true
+                // "About this data" stands before the footer, the last item.
+                scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 2) }
+            }
+        }
         item {
             CoSettings(head, busy, settingsOpen, { settingsOpen = !settingsOpen }) { key, value ->
                 onSetting(coPressed(head.setting, key, value, head.shortWindow))
@@ -197,7 +214,7 @@ fun ComovementScreen(
                 }
             }
         }
-        item { CoAboutFold(head) }
+        item { CoAboutFold(head, aboutOpen) { aboutOpen = !aboutOpen } }
         item {
             RcFooter(
                 "Daily closes · Co-movement job · as of ${asofText((if (view === run?.view) null else pick.part?.second?.asof) ?: run?.asof, nowMs)}" +
@@ -249,7 +266,7 @@ private fun CoQuiet(text: String, color: Color = LocalRc.current.muted) = Text(t
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CoHeadCard(head: CoHead, showing: Int?) {
+private fun CoHeadCard(head: CoHead, showing: Int?, onWhy: () -> Unit) {
     val c = LocalRc.current
     CoPanel {
         Text(head.syncText, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
@@ -259,6 +276,7 @@ private fun CoHeadCard(head: CoHead, showing: Int?) {
             }
             showing?.let { Text("showing ${coWhole(it)}", color = c.fg, fontSize = 11.5.sp, style = Tabular) }
         }
+        head.clustered?.let { RcButton("why ${coWhole(it)}?", onWhy) }
         CoQuiet(head.sub)
         if (head.limits.isNotEmpty()) CoQuiet(head.limits)
     }
@@ -275,10 +293,14 @@ fun CoMissing(words: String, busy: Boolean, onCompute: () -> Unit, onOwn: () -> 
         Text("$words is not computed for this run; the board's own setting is shown.", color = c.fg, fontSize = 12.5.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             RcButton("Compute this setting", onCompute, enabled = !busy)
-            RcButton("Stay on the board's own", onOwn, enabled = !busy)
+            RcButton("Stay on the board's own setting", onOwn, enabled = !busy)
         }
     }
 }
+
+@Composable
+private fun CoChipOf(label: String, state: String) =
+    if (state == "new") Chip(label, LocalRc.current.sky, LocalRc.current.accentSoft) else StateChip(label, state)
 
 /** The setting in one line; its four controls open under it. A press computes, so nothing here is a plain filter. */
 @Composable
@@ -434,7 +456,7 @@ private fun CoCard(g: CoGroup, head: CoHead, pass: ((FilterRow) -> Boolean)?, mo
             }
         }
         if (residual) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            s.badge?.let { StateChip(it, s.state) }
+            s.badge?.let { CoChipOf(it, s.state) }
             if (s.badge == null) CoQuiet(s.text.substringBefore(" — "))
             if (g.catchPct != null) CoQuiet(coCatch(g), c.amber)
         }
@@ -484,7 +506,7 @@ private fun CoGroupSheet(g: CoGroup, at: CoContext, onIndustry: (FilterRow) -> U
         if (residual) {
             val s = coStability(g.persist, head.lockReason != null)
             SheetTitle("Stability")
-            s.badge?.let { StateChip(it, s.state) }
+            s.badge?.let { CoChipOf(it, s.state) }
             CoQuiet(s.text)
         }
         g.last?.let { last ->
@@ -495,7 +517,7 @@ private fun CoGroupSheet(g: CoGroup, at: CoContext, onIndustry: (FilterRow) -> U
             }
         }
         SheetTitle("Names")
-        CoNames(coChips(g, at.pass, at.only && at.pass != null), segments, g, at)
+        CoNames(remember(g, at.pass, at.only) { coChips(g, at.pass, at.only) }, segments, g, at)
         coFoot(g, at.filters, residual).filter { it.isNotEmpty() }.forEach { CoQuiet(it) }
     }
 }
@@ -504,7 +526,7 @@ private fun CoGroupSheet(g: CoGroup, at: CoContext, onIndustry: (FilterRow) -> U
 private fun CoLooseSheet(members: List<CoMember>, at: CoContext) = CoSheet(coLooseText(members.size, at.head.etf)) {
     CoQuiet(CO_LOOSE_NOTE)
     SheetTitle("Names")
-    CoNames(members.map { CoChip(it, false) }, coComposition(members), null, at)
+    CoNames(remember(members) { members.map { CoChip(it, false) } }, remember(members) { coComposition(members) }, null, at)
 }
 
 @Composable
@@ -539,9 +561,10 @@ private fun CoSegmentNames(s: CoSegment, onIndustry: (FilterRow) -> Unit) {
         s.industries.forEach { i ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${i.name} · ${i.rows.size}", color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                if (s.key != "none") RcButton("Filter to this", { onIndustry(i.rows.first()) })
+                if (s.key != "none") RcButton("Filter to this industry", { onIndustry(i.rows.first()) })
             }
-            i.rows.forEach { Text("${it.ticker} ${it.name}", color = c.fg, fontSize = 12.sp) }
+            // One text, not one a name: "other" can hold thousands.
+            Text(remember(i) { i.rows.joinToString("\n") { "${it.ticker} ${it.name}" } }, color = c.fg, fontSize = 12.sp)
         }
     }
 }
@@ -552,11 +575,12 @@ private fun CoSegmentNames(s: CoSegment, onIndustry: (FilterRow) -> Unit) {
 private fun CoNames(chips: List<CoChip>, segments: List<CoSegment>, group: CoGroup?, at: CoContext) {
     val c = LocalRc.current
     val tone = remember(segments) { segments.flatMap { s -> s.industries.flatMap { i -> i.rows.map { it.ticker to s.key } } }.toMap() }
-    var all by remember(group) { mutableStateOf(false) }
+    var most by remember(group) { mutableIntStateOf(FIRST_CHIPS) }
+    val found = chips.indexOfFirst { it.member.row.ticker == at.found }
+    val shown = if (found < most) most else (found / MORE_CHIPS + 1) * MORE_CHIPS
     var about by remember(group) { mutableStateOf<String?>(null) }
-    val whole = all || chips.drop(FIRST_CHIPS).any { it.member.row.ticker == at.found }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        (if (whole) chips else chips.take(FIRST_CHIPS)).forEach { chip ->
+        chips.take(shown).forEach { chip ->
             val row = chip.member.row
             CoNameChip(
                 row.ticker, segmentTone(tone[row.ticker]), dim = chip.dim, found = row.ticker == at.found,
@@ -564,7 +588,11 @@ private fun CoNames(chips: List<CoChip>, segments: List<CoSegment>, group: CoGro
             ) { about = if (about == row.ticker) null else row.ticker }
         }
     }
-    if (!whole && chips.size > FIRST_CHIPS) RcButton("show all ${chips.size} ${if (group == null) "members" else "names"}", { all = true })
+    if (chips.size > shown) RcButton(
+        if (chips.size <= shown + MORE_CHIPS) "show all ${chips.size} ${if (group == null) "members" else "names"}"
+        else "show $MORE_CHIPS more of ${coWhole(chips.size)}",
+        { most = shown + MORE_CHIPS },
+    )
     chips.firstOrNull { it.member.row.ticker == about }?.let { chip ->
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(c.card2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             coNameLines(chip.member, at.themes, at.now).forEachIndexed { i, line -> Text(line, color = if (i == 0) c.bright else c.muted, fontSize = 12.sp) }
@@ -594,11 +622,10 @@ private fun CoNameChip(ticker: String, tone: Color, dim: Boolean, found: Boolean
 
 /** v1's help, its five blocks, and what each control means: closed until asked for. */
 @Composable
-private fun CoAboutFold(head: CoHead) {
+private fun CoAboutFold(head: CoHead, open: Boolean, onOpen: () -> Unit) {
     val c = LocalRc.current
-    var open by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable { open = !open }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(onClick = onOpen).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${if (open) "▾" else "▸"}  About this data", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         if (open) Column(Modifier.padding(12.dp, 0.dp, 12.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

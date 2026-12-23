@@ -536,7 +536,10 @@ fun App(vm: RcViewModel) {
     val coRefresh by vm.comovement.refresh.collectAsState()
     val coUi = remember { CoUiState() }
     val onCo = page == 3 && moreKey == CO_BOARD
-    val coViews: ViewsUi? = if (moreKey == CO_BOARD) rememberViewsUi(
+    // Kept once the board was opened: its filters and setting stay too when another board of the group is looked at.
+    val coOpened = remember { booleanArrayOf(false) }
+    if (moreKey == CO_BOARD) coOpened[0] = true
+    val coViews: ViewsUi? = if (coOpened[0]) rememberViewsUi(
         screen = CO_BOARD,
         capture = { coViewState(coUi.filters, coPick.wanted, coUi.level, coUi.only) },
         apply = { state ->
@@ -743,7 +746,7 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onCo) coPick.shown(coRun)?.names?.size else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
@@ -772,7 +775,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2) viewsUi else if (page == 3) coViews else null,
+                    views = if (page == 2) viewsUi else if (onCo) coViews else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
