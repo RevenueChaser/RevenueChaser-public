@@ -59,9 +59,9 @@ type RowProps = {
   nowMs: number;
   open: boolean;
   chosen: boolean;
-  onAList: boolean;
+  onLists: number;
   onChoose: (sym: string) => void;
-  onLists: (sym: string) => void;
+  onOpenLists: (sym: string) => void;
 };
 
 /** The quote's own mark: live with its age, the time of the last one, or why the ticker has none (A17). */
@@ -71,13 +71,13 @@ function QuoteMark({ ts, why, nowMs, open }: { ts?: number; why?: string; nowMs:
   return <span className={open ? 'rc-live-mark' : 'rc-live-age'}>{open ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
 }
 
-function Row({ store, sym, why, nowMs, open, chosen, onAList, onChoose, onLists }: RowProps) {
+function Row({ store, sym, why, nowMs, open, chosen, onLists, onChoose, onOpenLists }: RowProps) {
   const q = useQuote(store, sym);
   return (
     <tr data-sym={sym} data-on={chosen} onClick={() => onChoose(sym)}>
       <td className="l">
         <span className="rc-live-name">
-          <SymbolTile ticker={sym} onAList={onAList} onOpen={() => onLists(sym)} />
+          <SymbolTile ticker={sym} lists={onLists} onOpen={() => onOpenLists(sym)} />
           <button type="button" className="rc-live-open" aria-pressed={chosen} aria-label={`${sym} chart`}>{sym}</button>
         </span>
       </td>
@@ -138,7 +138,7 @@ function remember(list: string | null, sym: string | null, flow: string | null) 
 export default function LiveScreen() {
   const store = useMemo(() => new QuoteStore(), []);
   const start = useMemo(() => new URLSearchParams(window.location.search), []);
-  const watch = useWatchLists();
+  const watch = useWatchLists('live');
   const [picked, setPicked] = useState(() => start.get('list'));
   const [asked, setAsked] = useState(() => {
     const named = start.get('sym') ?? start.get('flow') ?? '';
@@ -237,9 +237,9 @@ export default function LiveScreen() {
                     nowMs={nowMs}
                     open={open}
                     chosen={s === sym}
-                    onAList={watch.held.has(s)}
+                    onLists={watch.count(s)}
                     onChoose={choose}
-                    onLists={setSheetFor}
+                    onOpenLists={setSheetFor}
                   />
                 ))}
               </tbody>
@@ -255,7 +255,7 @@ export default function LiveScreen() {
         )}
       </div>
       {sheetFor !== null && (
-        <WatchSheet ticker={sheetFor} lists={watch.lists} onToggle={watch.toggle} onClose={() => setSheetFor(null)} refused={watch.refused} />
+        <WatchSheet key={sheetFor} ticker={sheetFor} watch={watch} onClose={() => setSheetFor(null)} />
       )}
     </main>
   );
