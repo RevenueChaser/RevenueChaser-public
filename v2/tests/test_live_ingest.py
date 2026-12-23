@@ -582,8 +582,8 @@ def test_a_drawn_chart_asked_for_again_after_lost_data_is_repeated_when_it_stays
 
 
 ROW = (60, 1.0, 2.0, 0.5, 1.5, 10.0)
-BROKEN = ("error", None, 2105, "HMDS data farm connection is broken:ushmds")
-BACK = ("error", None, 2106, "HMDS data farm connection is OK:ushmds")
+HISTORY_BROKEN = ("error", None, 2105, "HMDS data farm connection is broken:ushmds")
+HISTORY_BACK = ("error", None, 2106, "HMDS data farm connection is OK:ushmds")
 
 
 @pytest.mark.parametrize("trouble", [
@@ -609,7 +609,7 @@ def test_an_answer_ends_a_history_fault_whose_all_clear_never_came(r, monkeypatc
     got = asks(src, monkeypatch)
     want(c, p, T0, "A", "B")
     ing.step(T0)
-    src.push(("bars", "B", [ROW]), BROKEN)
+    src.push(("bars", "B", [ROW]), HISTORY_BROKEN)
     ing.step(T0 + 1)
     src.push(("bars", "A", [ROW]))                                        # already on its way: proves nothing
     ing.step(T0 + 2)
@@ -627,12 +627,12 @@ def test_an_answer_ends_a_history_fault_whose_all_clear_never_came(r, monkeypatc
     assert bars(c, p, "D") is None                                        # no old fault on a chart opened now
 
 
-@pytest.mark.parametrize("back", [BACK, ("error", None, ingest.DATA_LOST, "data lost")])
+@pytest.mark.parametrize("back", [HISTORY_BACK, ("error", None, ingest.DATA_LOST, "data lost")])
 def test_the_late_error_of_a_replaced_request_does_not_stop_the_new_one(r, back):
     src, ing, c, p, _ = chart(r, "A")
     want(c, p, T0, "A")
     ing.step(T0)
-    src.push(BROKEN)
+    src.push(HISTORY_BROKEN)
     ing.step(T0 + 1)
     src.push(back, ("bar_error", "A", 162, "Historical Market Data Service error"))
     ing.step(T0 + 2)
@@ -645,7 +645,7 @@ def test_a_drawn_chart_gone_silent_in_a_history_fault_is_asked_for_and_its_answe
     got = asks(src, monkeypatch)
     want(c, p, T0, "A", "B")
     ing.step(T0)
-    src.push(("bars", "A", [ROW]), ("bars", "B", [ROW]), BROKEN)
+    src.push(("bars", "A", [ROW]), ("bars", "B", [ROW]), HISTORY_BROKEN)
     ing.step(T0 + 1)
     src.push(("bars", "B", [ROW]))                                        # B's stream goes on for a while
     ing.step(T0 + 40)
