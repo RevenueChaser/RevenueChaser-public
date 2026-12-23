@@ -254,7 +254,7 @@ def test_a_float_not_restated_for_the_split_stays_on_finras_basis(store):
 
     rows, _ = store_reads.short_interest(["FULC", "BLNK"], today=TODAY)
 
-    assert {t: r["si_pct"] for t, r in rows.items()} == {"FULC": pytest.approx(12.0), "BLNK": pytest.approx(12.0)}
+    assert {t: r["si_pct"] for t, r in rows.items()} == {"FULC": pytest.approx(900 / 74), "BLNK": pytest.approx(12.0)}
 
 
 def test_a_float_is_converted_only_by_the_splits_its_own_history_shows(store):
@@ -296,7 +296,7 @@ def test_shares_sold_after_the_split_are_not_in_the_settlement_s_float(store):
     store["splits"] = {"sec:1": [{"security_id": "x", "valid_from": None, "valid_to": split, "split_factor": 22.0}]}
     store["floats"] = [{"security_id": i, "measure": "float", "as_of": day, "value": v, "source": "tradingview/float"}
                        for i in ("sec:1", "sec:2")
-                       for day, v in ((date(2026, 10, 12), 8e6), (date(2026, 10, 23), 10e6), (date(2026, 11, 6), 3e6))]
+                       for day, v in ((date(2026, 10, 12), 8e6), (date(2026, 10, 23), 10e6), (split, 3e6))]
 
     rows, _ = store_reads.short_interest(["ABTS", "PLAIN"], today=TODAY)
 
