@@ -151,6 +151,8 @@ ROUTES: tuple[Route, ...] = (
         # avo D7 (10 Dec 2026, card "B: Önce v2'ye Refresh ekle"): the Fundamentals board's REFRESH press, v1's own
         # job route; v2 sends ``no_fetch=1`` (model-only, no network), as v1's "Refresh Tab" does.
         "/run/module_fundamentals",
+        # The Swing Potential board's REFRESH, the same press (avo D7 carried over, #1834): v1's job key is `swing`.
+        "/run/swing",
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
         # the dashboard's own tick route.
         "/api/watchlists/{list_id}/tick/{ticker}",
@@ -222,9 +224,9 @@ _ANOTHER_SITE = frozenset({"cross-site", "same-site"})
 #: sign of a caller the table was not written for, so it is refused rather than streamed.
 MAX_BODY_BYTES = 64 * 1024
 
-#: A route whose one body is fixed (#2176 L5). On ``/run/module_fundamentals`` the dashboard reads any other body as a
+#: A route whose one body is fixed (#2176 L5). On these two the dashboard reads any other body as a
 #: Fetch (no ``no_fetch``) or a universe refresh, and v2 presses Refresh only.
-ONLY_BODY = {"/run/module_fundamentals": b"no_fetch=1"}
+ONLY_BODY = {"/run/module_fundamentals": b"no_fetch=1", "/run/swing": b"no_fetch=1"}
 FORM = "application/x-www-form-urlencoded"
 
 

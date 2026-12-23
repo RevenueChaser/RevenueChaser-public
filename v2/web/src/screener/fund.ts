@@ -5,34 +5,20 @@
  * without its row lists), one payload row, or its `fund-countries` entry. Nothing is recomputed.
  */
 import { providerHealth } from '../board/health';
-import { dayText } from '../format/format';
+import { DISCLAIMER, fmtInt, int, obj, regime, whenText, type ScanTile } from './scan';
 import { usd } from './select';
+
+export { ALL_GOOD_TEXT, didNotLoadText, DISCLAIMER, funnelRows, LOADING_TEXT, noDataText, provenance, regime, ruleMark } from './scan';
 
 type Obj = Record<string, unknown>;
 
-function obj(v: unknown): Obj {
-  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : {};
-}
-function int(v: unknown): number {
-  return typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : 0;
-}
-/** v1 `_fmt_int`: `0` for none, grouped thousands otherwise. */
-function fmtInt(v: unknown): string {
-  return v === null || v === undefined ? '0' : Math.trunc(Number(v)).toLocaleString('en-US');
-}
-
 // ── States (W18): v1's sentences ──
-export const LOADING_TEXT = 'Loading the scan…';
 export const NO_MATCH_TEXT = 'No names matched the rules.';
 export const NO_FILTER_MATCH_TEXT = 'No names match the current filters.';
 /** Over the list when a slider moved and `fund-matrix` is missing or refused (#2176 L19). */
 export const NO_LIVE_FUNNEL_TEXT = 'Live funnel did not load: the list stays as scanned';
 export const NO_TURN_TEXT = 'No turnaround list yet: run a Fetch.';
 export const PRE_V6_TEXT = 'Scored before v6 (data-health gates and the rule toggles). Run a Fetch to rescore.';
-/** v1's did-not-load line without its "Press Refresh." (W18: v2 has no Refresh press). */
-export function didNotLoadText(detail: string): string {
-  return `The scan did not load (${detail}).`;
-}
 /** v1 `templates/empty_view.html.j2`: a board with no artifact yet. */
 export const NO_RUN_TEXT = 'No Fundamentals data yet. Click Refresh to generate it.';
 // `fund-head.scorer_version` is the version the scorer runs now; a head from before that key falls back to this
@@ -41,18 +27,6 @@ export const SELECTION_VERSION = '17';
 export function preV6(head: Obj | null): boolean {
   return head !== null && head.selection_version !== (head.scorer_version ?? SELECTION_VERSION);
 }
-/** v1 `no_data_hint`: what to do next; empty when the message already says it. */
-function noDataHint(reason: string): string {
-  if (['no_universe_stored', 'universe_loading', 'no_scan_stored'].includes(reason)) return '';
-  return 'Run Fetch again once the price source is reachable; the demo fixture is not shown for real runs.';
-}
-/** v1's no-data text (message, then the hint), or null when the run has data. */
-export function noDataText(head: Obj | null): string | null {
-  if (!head?.no_data) return null;
-  const hint = noDataHint(String(head.no_data_reason ?? ''));
-  return `${String(head.no_data_message || 'No data.')}${hint ? ` ${hint}` : ''}`;
-}
-
 export const TURN_NOTE =
   'Fiscal year FY0 against FY-1, market cap $300M-$5B. Selected: at least 2 of the 3 signals, no one-off flag, ' +
   'FY0 EBIT margin at or above -30%. Pool: enough signals, but flagged or under the floor. Momentum is not read.';
@@ -61,14 +35,8 @@ export function poolButton(shown: boolean, n: number): string {
 }
 
 // ── SCAN panel (W2) ──
-/** v1 `regime_parts`: the label and the momentum phrase; `None` is unknown, never RISK-ON. */
-export function regime(r: unknown): { label: string; momentum: string; tone: 'pos' | 'neg' | 'neutral' } {
-  if (r === 'RISK-ON') return { label: 'RISK-ON', momentum: 'momentum in its favor', tone: 'pos' };
-  if (r === 'RISK-OFF') return { label: 'RISK-OFF', momentum: 'momentum against it', tone: 'neg' };
-  return { label: '—', momentum: 'momentum unknown (no SPY trend)', tone: 'neutral' };
-}
 /** v1's two banner tiles, in v1's order; a missing value is "—" and keeps its place. */
-export function scanTiles(head: Obj | null): Array<{ label: string; value: string; comparison: string }> {
+export function scanTiles(head: Obj | null): ScanTile[] {
   const n = (v: unknown) => (typeof v === 'number' ? String(v) : '—');
   return [
     { label: 'Universe', value: n(head?.universe_total), comparison: 'US-listed · all caps' },
@@ -126,7 +94,6 @@ export function problems(head: Obj | null): string[] {
     out.push('Reporting currency not measured yet: no re-extraction has run since the measure landed, so no filer\'s currency has been read (#52).');
   return out;
 }
-export const ALL_GOOD_TEXT = 'No data problem on this scan.';
 
 /** The summary's remaining prose (regime, universe, layers, eliminated, DISTORTED), for the fold. */
 export function summaryProse(head: Obj | null): string {
@@ -186,48 +153,8 @@ export function countrySummary(head: Obj | null): string | null {
   );
 }
 
-/** v1 `funnel_panel_html`'s rows as text: label, signed count, "by design" / "needs a look", the names. */
-export function funnelRows(steps: unknown): Array<{ label: string; count: string; note: string; names: string }> {
-  if (!Array.isArray(steps)) return [];
-  return steps.map(obj).map((st) => {
-    const drop = st.kind === 'drop';
-    const tickers = Array.isArray(st.tickers) ? st.tickers.map(String) : [];
-    const more = int(st.count) - tickers.length;
-    return {
-      label: String(st.label ?? ''),
-      count: `${drop ? '−' : ''}${String(st.count ?? '')}`,
-      note: drop ? (st.by_design ? 'by design' : 'needs a look') : '',
-      names: tickers.length ? `${tickers.join(', ')}${more > 0 ? ` and ${more} more` : ''}` : '',
-    };
-  });
-}
-
-/** v1 `universe_provenance_html`: the identity spine and its market caps (`universe_spine`), or the old store's form. */
-export function provenance(head: Obj | null): string | null {
-  const by = head?.universe_refreshed_by;
-  const ms = Date.parse(String(head?.universe_generated_at ?? ''));
-  const ts = Number.isFinite(ms)
-    ? `${new Date(ms).toLocaleString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' })} ` +
-      `${new Date(ms).toISOString().slice(11, 16)} UTC`
-    : String(head?.universe_generated_at ?? '');
-  if (head?.universe_spine) {
-    const spine = obj(head.universe_spine);
-    return [
-      'Universe: identity spine (SEC company tickers, OpenFIGI, Compustat, index fund files)',
-      spine.source_as_of && `SEC file of ${String(spine.source_as_of)}`,
-      spine.built_at && `built ${String(spine.built_at)}`,
-      spine.market_caps === false ? 'market caps: none loaded yet' : by && `market caps refreshed by ${String(by)}${ts ? ` ${ts}` : ''}`,
-      head.universe_partial && 'market caps partly stale',
-    ].filter(Boolean).join(' · ');
-  }
-  const partial = head?.universe_partial ? ' · partial fetch' : '';
-  if (!by) return partial ? `Universe${partial}` : null;
-  return `Universe refreshed by ${String(by)}${ts ? ` · ${ts}` : ''}${partial}`;
-}
-
 export const SUB_LINE = 'Rule of 40 · Quality · Momentum — quality-growth scan';
 export const PRICE_LINE = 'Price: the prices layer (daily bars) · No SA confirmation';
-export const DISCLAIMER = 'For information only, not financial advice.';
 
 /** v1's help text, whole (FU2; avo 22 Dec 2026: "eksiksiz taşıma"). */
 export function helpText(head: Obj | null): string {
@@ -251,18 +178,11 @@ export function helpText(head: Obj | null): string {
 export function statementsFoot(head: Obj | null): string {
   return head?.statements_source === 'layer' ? 'SEC company facts (10-K + 10-Q), the fundamentals layer' : 'SEC EDGAR (10-K + 10-Q)';
 }
-const DAY = 864e5;
 /** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8> · <disclaimer>` (v1's
  * footer keeps the disclaimer in view). The date is the
  * data's day (`data_asof`), never the envelope's `built_at` (`core/v2_envelope.py`). */
 export function fundFooter(a: { shown: number; total: number; head: Obj | null; asof: string | null; nowMs: number; runId: string }): string {
-  const ms = a.asof ? Date.parse(a.asof) : NaN;
-  let when = 'as of unknown';
-  if (Number.isFinite(ms)) {
-    const days = Math.max(0, Math.floor((a.nowMs - ms) / DAY));
-    when = `as of ${dayText(ms, a.nowMs)} · ${days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`}`;
-  }
-  return `${a.shown} of ${a.total} names · Fundamentals: ${statementsFoot(a.head)} · ${when} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
+  return `${a.shown} of ${a.total} names · Fundamentals: ${statementsFoot(a.head)} · ${whenText(a.asof, a.nowMs)} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
 }
 
 // ── Detail rail (W14, W15) ──
@@ -273,7 +193,6 @@ export const FILING_NOTES_TEXT =
   'joined in document order, go whole, no cap; the largest measured segment note is 64,294 characters (15 Nov 2026).';
 
 export const RAIL_SECTIONS = ['Gates', 'Period and statements', 'Countries', 'Events and audit', 'Badges'] as const;
-export const RULE_LINES = 3; // avo D5 = B: three rule lines, then "Show all rules"
 
 /** v1 `qualityAsOf(c, true)`: "trailing year to …" / "fiscal year to …"; "" when none is known. */
 export function qualityAsOf(c: Obj): string {
@@ -294,10 +213,6 @@ export function fmtVal(unit: unknown, v: unknown): string {
   if (unit === 'bool') return v ? 'Yes' : 'No';
   return String(v);
 }
-export function ruleMark(passed: unknown): '✓' | '✗' | '?' {
-  return passed === true ? '✓' : passed === false ? '✗' : '?';
-}
-
 /** v1's card lines: the 8-K items (only when there are items) and the SEC statements (only on the layer). */
 export function eventLine(c: Obj): string | null {
   const ev = obj(c.corporate_event);

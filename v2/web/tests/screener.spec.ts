@@ -246,3 +246,59 @@ test('a sort by a column that steps aside for the rail stays: the rows do not mo
   await expect(page.locator('.rc-tr-head')).not.toContainText('FCF margin');
   expect(await names()).toEqual(sorted);
 });
+
+/** Swing Potential through the same screen (Swing plan step 4), over the unit tier's invented rows with the widest figures
+ * the board can carry repeated to 300 rows. */
+const SWING = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'swing.sample.json'), 'utf8'));
+
+async function openSwing(page: Page, width: number, height: number) {
+  const base = SWING.envelope.data.rows as Array<Record<string, unknown>>;
+  const rows = Array.from({ length: MAIN_ROWS }, (_, i) =>
+    i < base.length ? base[i] : {
+      ...base[0], ticker: `WIDE${i % 10}`, price: 1234.56, entry: 1234.56, stop: 1101.22, target: 1501.24, market_cap: 4.123e12,
+      change_pct: 0.1012, change_1w: -0.1234, change_1m: -0.4567,
+      ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
+    });
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.context().route(/\/api\/v1\/boards\/module_swing_potential$/, (route) => route.fulfill(json({ ...SWING.envelope, data: { rows } })));
+  await page.context().route(/\/api\/v1\/boards\/module_swing_potential\/part\//, (route) => {
+    const part = route.request().url().split('/part/')[1];
+    const data = part === 'swing-head' ? SWING.head : SWING.parts[part];
+    return route.fulfill(data === undefined ? { status: 404, body: '' } : json({ data }));
+  });
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) => route.fulfill(json({ ok: true, lists: [] })));
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_swing_potential');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Swing Potential screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
+    await openSwing(page, width, height);
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+    if (width === 412) {
+      await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+      return;
+    }
+    await expect(page.locator('.rc-tr-head')).toContainText('Stop · Entry · Target');
+    const miss = await gridMisses(page);
+    expect(miss.cells).toBeGreaterThan(0);
+    expect(Math.max(miss.edge, miss.align, miss.clip)).toBeLessThanOrEqual(0.5);
+    expect(await cutFigures(page)).toEqual([]);
+    // Beside the open rail the levels, the cap, the RS and the R:R step aside; the rail shows them.
+    await page.locator('.rc-tr[data-clickable="true"]').first().click();
+    await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Stop $37.16 · Entry $40.42 · Target $46.94');
+    if (width === 1187) await expect(page.locator('.rc-tr-head')).not.toContainText('Stop · Entry · Target');
+    expect(await cutFigures(page)).toEqual([]);
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+  });
+}
+
+test('the R:R slider of the rail moves the target by keyboard, one tenth a press (SW6)', async ({ page }) => {
+  await openSwing(page, 1187, 900);
+  await page.locator('.rc-tr[data-clickable="true"]').first().click();
+  const rail = page.locator('[data-rc="detail-rail"]');
+  await rail.locator('input[type="range"]').press('ArrowRight');
+  await expect(rail.locator('[data-rc="levels-caption"]')).toContainText('R:R 2.1');
+  await expect(rail.locator('[data-rc="levels"]')).toHaveText('Stop $37.16 · Entry $40.42 · Target $47.27');
+});

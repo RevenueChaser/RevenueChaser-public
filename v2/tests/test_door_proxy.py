@@ -406,20 +406,22 @@ PRESS = {"Tailscale-User-Login": "tester@tailnet.invalid", "X-RC-Panel": "v2"}
 FORM = "application/x-www-form-urlencoded"
 
 
+@pytest.mark.parametrize("job", ["module_fundamentals", "swing"])
 @pytest.mark.parametrize("body, media", [
     (b"", FORM), (b"refresh_universe=1", FORM), (b"no_fetch=", FORM), (b"no_fetch=1&refresh_universe=1", FORM),
     (b"no_fetch=1", "text/plain"), (b"no_fetch=1", None)])
-def test_a_fundamentals_press_that_would_fetch_is_400_and_is_never_forwarded(client, body, media):
+def test_a_screener_press_that_would_fetch_is_400_and_is_never_forwarded(client, job, body, media):
     """#2176 L5: the dashboard starts a full Fetch when the form has no ``no_fetch``; v2 only refreshes."""
     headers = {**PRESS, "Content-Type": media} if media else PRESS
-    r = client.post(_url("/run/module_fundamentals"), headers=headers, content=body)
+    r = client.post(_url(f"/run/{job}"), headers=headers, content=body)
     assert r.status_code == 400
     assert client.sent == [], "a Fetch reached the dashboard"
 
 
+@pytest.mark.parametrize("job", ["module_fundamentals", "swing"])
 @pytest.mark.parametrize("media", [FORM, FORM + ";charset=UTF-8"])
-def test_the_fundamentals_refresh_press_is_forwarded_as_sent(client, media):
-    r = client.post(_url("/run/module_fundamentals"), headers={**PRESS, "Content-Type": media}, content=b"no_fetch=1")
+def test_a_screener_refresh_press_is_forwarded_as_sent(client, job, media):
+    r = client.post(_url(f"/run/{job}"), headers={**PRESS, "Content-Type": media}, content=b"no_fetch=1")
     assert r.status_code == 200
     assert client.sent[0]["body"] == b"no_fetch=1"
 
@@ -532,14 +534,15 @@ def test_the_doc_states_the_prefix_and_the_timeout_the_code_owns():
         assert variable in _DOC, variable
 
 
-def test_the_fundamentals_refresh_press_is_a_write_that_needs_a_login():
-    """avo D7 (10 Dec 2026): v2's REFRESH on Fundamentals presses v1's own job route, as a Write."""
-    route = proxy.classify("/run/module_fundamentals")
+@pytest.mark.parametrize("path", ["/run/module_fundamentals", "/run/swing"])
+def test_a_screener_refresh_press_is_a_write_that_needs_a_login(path):
+    """avo D7 (10 Dec 2026): v2's REFRESH on a screener presses v1's own job route, as a Write."""
+    route = proxy.classify(path)
     assert route is not None and route.klass is proxy.RouteClass.WRITE
-    assert not proxy.decide("POST", "/run/module_fundamentals", {}).allowed, "no login, no press"
-    assert not proxy.decide("GET", "/run/module_fundamentals", {}).allowed
-    d = proxy.decide("POST", "/run/module_fundamentals", LOGIN)
-    assert d.allowed and d.upstream_path == "/run/module_fundamentals"
+    assert not proxy.decide("POST", path, {}).allowed, "no login, no press"
+    assert not proxy.decide("GET", path, {}).allowed
+    d = proxy.decide("POST", path, LOGIN)
+    assert d.allowed and d.upstream_path == path
 
 
 def test_the_watch_list_tick_is_a_write_that_needs_a_login():

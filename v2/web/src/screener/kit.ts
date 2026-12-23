@@ -75,7 +75,9 @@ export type ScreenKit = {
   renderCell: (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
   scan: (head: Payload | null) => ReactNode;
   about: (head: Payload | null) => ReactNode;
-  /** The detail rail's sections; `detail` is the row's entry in the layout's detail part. */
+  /** The part that holds a row's detail, where a board splits it over several; absent, the layout's one part. */
+  detailPart?: (row: Payload) => string | null;
+  /** The detail rail's sections; `detail` is the row's entry in its detail part, null until that is in. */
   rail: (row: Payload | null, detail: Payload | null, nowMs: number, head: Payload | null) => ReactNode;
   footer: (a: { shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
   /** A hook: absent on a board without threshold sliders. A board's kit never changes while its screen is mounted. */

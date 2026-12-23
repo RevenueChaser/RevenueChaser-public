@@ -3,5 +3,9 @@
  * (`seam.test.ts`). */
 import { FUND_DATA } from './fundSelect';
 import type { DataKit } from './kit';
+import { SWING_DATA } from './swing';
 
-export const DATA_KITS: Readonly<Record<string, DataKit | undefined>> = { module_fundamentals: FUND_DATA };
+export const DATA_KITS: Readonly<Record<string, DataKit | undefined>> = {
+  module_fundamentals: FUND_DATA,
+  module_swing_potential: SWING_DATA,
+};

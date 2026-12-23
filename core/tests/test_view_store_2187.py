@@ -41,6 +41,14 @@ def test_save_replace_delete_round_trip_keeps_every_row(backend):
     assert len(rows) == 3 and rows[-1]["value_text"] is None and rows[-1]["value"] is None
 
 
+def test_swing_potential_keeps_the_same_screen_as_fundamentals(backend):
+    view = {"v": 1, "screen": {"tab": "Setups", "sort": {"key": "rr", "direction": "desc"}, "hidden": ["levels"],
+                               "filters": {"rules": {"minervini": True, "weinstein": False, "qullamaggie": False}}}}
+    view_store.save("module_swing_potential", "a", view, by="avo")
+    assert view_store.views("module_swing_potential") == {"a": view}
+    assert view_store.views(FUND) == {}
+
+
 def test_a_view_row_is_invisible_to_every_saved_board(backend):
     before = {b: settings_store.overrides(b) for b in settings_store.SAVEABLE}
     view_store.save(FUND, "a", GOOD_FUND, by="avo")

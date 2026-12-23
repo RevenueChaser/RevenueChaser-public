@@ -545,6 +545,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
    fixed-height row instead of being clipped by it. */
 /* A figure with no room says so with "…": "+17" for +17.7% reads as another number. */
 .rc-td .rc-chip { min-height: 0; max-width: 100%; min-width: 0; }
+/* A verdict in a card or the rail is read, not pressed: the table's own height, not a touch target's. */
+:is(.rc-row-card-line, .rc-rail-item) span.rc-chip { min-height: 0; }
 .rc-td .rc-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
@@ -622,7 +624,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-price-d1[data-tone='neutral'], .rc-price-w1[data-tone='neutral'] { color: var(--muted); }
 
 .rc-range { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
-.rc-range-track { position: relative; width: var(--sp-7); height: var(--sp-1); background: var(--card-2); border-radius: var(--r-pill); }
+.rc-range-track { position: relative; width: var(--sp-7); height: var(--sp-1); background: var(--border); border-radius: var(--r-pill); }
 .rc-range-dot { position: absolute; top: 50%; width: var(--sp-2); height: var(--sp-2); background: var(--accent); border-radius: var(--r-pill); transform: translate(-50%, -50%); }
 
 .rc-heat { display: inline-flex; align-items: center; padding: 0 var(--sp-1); border-radius: var(--r-sm); }
