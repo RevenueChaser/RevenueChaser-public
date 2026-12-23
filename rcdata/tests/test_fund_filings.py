@@ -58,6 +58,20 @@ def test_the_backfill_serves_the_filing_list_its_8k_items_and_stores_the_two_doc
     assert len(sec.requests) > calls                                     # the companies that answered 404 again
 
 
+def test_the_filing_list_of_a_spac_outside_the_universe_is_still_read(sec):
+    """#2750: a SPAC typed by Compustat's SIC is Tier B, and only its 8-K item 5.06 says that the merger closed."""
+    spac = {"tier": "B", "exchange": "Nasdaq", "security_type": "spac"}
+    fx.spine(fx.COMPANIES + [
+        {**spac, "ticker": "AESP", "cik": "4000050", "name": "AEON I", "type_source": "compustat_sic(9995)"},
+        {**spac, "ticker": "NAMD", "cik": "4000051", "name": "NAMED ACQUISITION CORP", "type_source": "name_rule(x)"}])
+    closed = ("0000950170-26-100009", "8-K", "2026-10-27", "2026-10-27", "aesp-8k.htm", "2.01,5.06")
+    fx.filing_routes(sec, {"4000050": fx.submissions(4000050, [closed], "AEON I")}, {})
+    fx.sec_routes(sec, {}, {})
+    fx.run(filings.NAME, "2026-10-28")
+    assert len(sec.calls("submissions/CIK0004000050")) == 1 and not sec.calls("submissions/CIK0004000051")
+    assert fx.q("SELECT items FROM sec_submissions WHERE cik = '4000050'") == [("2.01,5.06",)]
+
+
 def _exhibit(cik, accession, name) -> dict | None:
     """The stored exhibit's ``.meta.json``, or None when the file is not there. #858: whether an exhibit was
     picked by its name or by its number alone is on the stored file now, not on a ``filing_item`` row."""

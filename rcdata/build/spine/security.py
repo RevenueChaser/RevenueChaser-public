@@ -258,7 +258,7 @@ def sector_names(gsector, ggroup) -> tuple[str, str]:
 
 # A name with no Compustat GICS (avo, 17 Nov 2026: the 221 ``Unclassified`` listed names). Compustat's SIC 9995
 # ("non-operating establishments") and 6770 ("blank checks") are shells: their own bucket, not a sector.
-SHELL_SICS = frozenset({6770, 9995})
+SHELL_SICS = tier_rule.SHELL_SICS
 SIC_SOURCE = "sic"
 SEC_SIC_SOURCE = "sec_sic"
 #: Where a row's ``country`` came from: Compustat's ``comp.company.loc`` (the company's own country, alpha-3, read
@@ -350,6 +350,18 @@ def _sec_header_column(con: duckdb.DuckDBPyConnection, column: str) -> dict[str,
 def sec_sic_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
     """``cik -> SIC`` as the SEC assigns it (:func:`_sec_header_column`)."""
     return _sec_header_column(con, "sic")
+
+
+def shell_closed(con: duckdb.DuckDBPyConnection, cik, code: int) -> bool:
+    """The company's stored filing list holds an 8-K item 5.06 ("change in shell company status"): no longer a shell.
+    With no stored list, 6770 ("blank checks") is a shell and 9995 is not taken for one: Compustat also files a company
+    that left its shell status there (AASE, 5.06 on 4 Jun 2025), and a new listing's list is read within a day."""
+    path = base.parquet_root().joinpath(*SEC_FILINGS.split("/")) / f"cik={norm_cik(cik)}" / "filings.parquet"
+    if not path.exists():
+        return code != 6770
+    return con.execute(
+        f"SELECT count(*) FROM read_parquet({base.sql_path(path)}) WHERE form LIKE '8-K%' AND item = '5.06'"
+        ).fetchone()[0] > 0
 
 
 def sec_country_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
@@ -806,14 +818,16 @@ class SpineSecurity:
                 # beside AOMC and TSGB on it (#2747). An answer by CUSIP needs a linked row, so it is none of these.
                 if by_ticker and by_ticker.get("status") == PRESENT and not (is_old and sec_row is None):
                     f_ok, figi_src = by_ticker, FIGI_BY_TICKER
-            # The current GICS row is read before the type, because the SIC 6770 rule uses its sector as the
+            # The current GICS row is read before the type, because the shell SIC rule uses its sector as the
             # de-SPAC guard (``tier.shell_sector``).
             current = [g for g in hgic.get((sec_row or {}).get("gvkey"), []) if g.get("indthru") is None]
             g = current[-1] if current else None
             sic = sic_of_gvkey.get((sec_row or {}).get("gvkey"))
             typ, typ_src = tier_rule.security_type(r["ticker"], r["name"], f_ok, (sec_row or {}).get("tpci"),
                                                     exchange=r["exchange"], sic=sic,
-                                                    gsector=(g or {}).get("gsector"))
+                                                    gsector=(g or {}).get("gsector"),
+                                                    shell_closed=((code := tier_rule.sic_code(sic)) in SHELL_SICS
+                                                                  and shell_closed(con, r["cik"], code)))
             # The SEC's SIC goes to the sector only; ``security_type`` above and ``sic`` below keep Compustat's.
             its_sec_sic = None if typ in ISSUER_IS_NOT_THE_PRODUCT else sec_sic.get(norm_cik(r["cik"]))
             sector, industry, gics_src, gsector, ggroup = bridge_sector(r["ticker"], g, sic, manual, its_sec_sic)

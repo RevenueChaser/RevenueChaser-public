@@ -68,7 +68,7 @@ _DIGITS = re.compile(r"^\d{1,10}$")
 _GVKEY = re.compile(r"^\d{6}$")
 
 # table -> (dataset, schema, key, full query); the new-name queries are built in ``_new_name_queries``.
-# ``sic`` since #240: Compustat's company SIC, the spine's only SPAC source (``spine/tier.SIC_SPAC``). A
+# ``sic`` since #240: Compustat's company SIC, the spine's only SPAC source (``spine/tier.SHELL_SICS``). A
 # snapshot taken before this column was asked for has no ``sic`` in its Parquet; staging reads it as NULL
 # (``stage.create``), so the rule types nothing until the next attended snapshot.
 #: ``loc`` is the company's country of business (ISO 3166-1 alpha-3, "ARG"): what ``etf_class`` needs for a

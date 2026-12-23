@@ -727,6 +727,7 @@ class Filings:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         rows = common.universe()
+        rows += common.blank_checks() if rows else []
         companies = common.ciks(rows)
         if not companies:
             ctx.notes.append("no Tier A companies yet (no spine file)")

@@ -22,4 +22,4 @@ def test_the_new_tpci_codes_and_fifth_letters_type_an_untyped_name_out_of_tier_a
     assert tier.security_type("ABCDP", "X Corp", None, None, "NYSE")[0] in tier.UNTYPED
     assert tier.security_type("KPTI", "Karyopharm Therapeutics Inc.", None, None, "Nasdaq")[0] in tier.UNTYPED
     assert tier.security_type("ACHV", "ACHIEVE LIFE SCIENCES, INC.", None, "9", "Nasdaq")[0] in tier.UNTYPED
-    assert tier.VERSION == 9
+    assert tier.VERSION == 10
