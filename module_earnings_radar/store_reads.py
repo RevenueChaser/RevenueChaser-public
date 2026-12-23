@@ -21,6 +21,8 @@ rather than the board:
 - ``company_names`` (``identity.security``): the company names, which the stored calendar does not carry (#2666).
 - ``insider_buys`` (``ownership.insider``, ``ownership.periods_13f``): the 13F board's open-market insider buys of the last 90 days, a display
   column (#1867).
+- ``rule_financials`` (``fundamentals.companies``, ``fundamentals.statements``): the SEC quarters rules R3 and R7 score, through
+  ``core.fundamentals_layer`` (which reads ``sec.read`` too) and ``financials.rule_records`` (#2350).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
   the options store's earnings set, which ``uw/option_screener`` fetches the evening before a report (avo's O1 = A).
   This one reader has a live fallback, in the pipeline and not here: a name the store has no evening for is asked live.
@@ -35,8 +37,9 @@ import logging
 import math
 from datetime import date, timedelta
 
-from revenuechaser.core import calendar, ownership
+from revenuechaser.core import calendar, fundamentals_layer, ownership
 from revenuechaser.core.rotation_reference import MACRO_SERIES
+from revenuechaser.module_earnings_radar import financials
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.needs.catalog import FromCatalog
 
@@ -402,6 +405,30 @@ def insider_buys(tickers) -> dict[str, dict] | None:
     except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
         logger.warning("earnings insider buys read failed: %s: %s", type(exc).__name__, exc)
         return None
+
+
+STATEMENT_CHUNK = 100     # names per read: a company's 16 quarters are hundreds of rows, a run scores up to 500 names
+
+
+def rule_financials(report_days: dict[str, date | None]) -> dict[str, tuple[list[dict], str]]:
+    """``{ticker: (rows, why)}`` for every ticker of ``{ticker: report day}``: the SEC quarters rules R3 and R7 score, or no rows
+    and the reason (``financials.rule_records``, #2350). Only the rules' own rows are kept of each read."""
+    names, out = list(report_days), {}
+    unread = ([], financials.UNREADABLE)
+    if names and not fundamentals_layer.reads_layer():        # a missing file reads as no rows, it does not raise
+        logger.warning("earnings financials not read: %s", fundamentals_layer.source_state()["reason"])
+        return dict.fromkeys(names, unread)
+    for i in range(0, len(names), STATEMENT_CHUNK):
+        chunk = names[i:i + STATEMENT_CHUNK]
+        try:
+            found = fundamentals_layer.records_many(chunk)
+            for ticker in chunk:
+                annual, quarterly, _meta = found.get(str(ticker).strip().upper()) or ([], [], {})
+                out[ticker] = financials.rule_records(quarterly=quarterly, annual=annual, report_day=report_days[ticker])
+        except Exception as exc:                              # noqa: BLE001 - R3 and R7 say "no data"; the cards stand
+            logger.warning("earnings financials read failed: %s: %s", type(exc).__name__, exc)
+            out.update(dict.fromkeys(chunk, unread))
+    return out
 
 
 OPTIONS_SOURCE = "rcdata:er_options"

@@ -733,7 +733,7 @@ function renderRuleWeb() {
   var d = DECISION_DATA[CUR_DETAIL.ticker] || {};
   var order = ['R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8'];
   var byName = {};
-  (d.rules || []).forEach(function(r){ byName[r.r] = r; });
+  (d.rules || []).forEach(function(r){ if (!r.no_data) byName[r.r] = r; });
   var axes = order.filter(function(k){ return byName[k]; });
   if (!axes.length) { el.innerHTML = '<span style="color:#484f58">no rule data</span>'; return; }
   var W = 200, H = 200, cx = 100, cy = 100, R = 68, n = axes.length;
@@ -2040,7 +2040,9 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
     for c in cards:
         rules = []
         for key, rd in (c.rule_audit or {}).items():
-            if rd.get("available"):
+            # R3 and R7 say why they have no data (#2350); another rule without data is left out.
+            no_data = not rd.get("available")
+            if not no_data or key in ("rule3_financial", "rule7_accounting"):
                 # R5 is a tag, not a vote — never show it as a signed score.
                 show_score = None if key == "rule5_positioning" else rd.get("score")
                 rules.append({
@@ -2049,6 +2051,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                     "score": show_score,
                     "coverage": rd.get("coverage"),
                     "reasons": (rd.get("reasons") or [])[:2],
+                    "no_data": no_data,
                 })
         decision_data[c.ticker] = {
             "action": c.final_action or "",

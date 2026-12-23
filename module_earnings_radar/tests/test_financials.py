@@ -8,6 +8,7 @@ the balance of the last fiscal year end again.
 cut to the concepts read here and to periods from August 2025 (SEC companyfacts, read 23 Dec 2026).
 """
 import json
+import re
 from datetime import date
 from pathlib import Path
 
@@ -15,7 +16,9 @@ import pytest
 
 from revenuechaser.core import fundamentals_layer
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.module_earnings_radar import financials
+from revenuechaser.module_earnings_radar import financials, store_reads
+from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
+from revenuechaser.module_earnings_radar.report import export_html
 from revenuechaser.module_earnings_radar.rules import rule3_financial, rule7_accounting
 from revenuechaser.rcdata.build.fundamentals import companyfacts
 from revenuechaser.rcdata.tests import fund_fixture as fx
@@ -53,7 +56,7 @@ def _company(first=2024, last=(2026, 4)) -> dict:
 
 
 def _rows(quarterly: list[dict], annual: list[dict], report_day: date) -> list[dict]:
-    return financials.rule_records(quarterly=quarterly, annual=annual, report_day=report_day)
+    return financials.rule_records(quarterly=quarterly, annual=annual, report_day=report_day)[0]
 
 
 def _records(report_day: date, facts: dict | None = None) -> list[dict]:
@@ -161,18 +164,23 @@ def test_real_companies_have_their_balance_between_the_10k_and_the_next_10q(tick
     assert rule7_accounting.score([row]).available
 
 
-def test_the_layers_own_answer_goes_in_by_name(monkeypatch, http_mock):  # noqa: F811
-    # a real fundamentals.duckdb, built from the facts; its newest statement is the 10-K of 2025
+def _serve(monkeypatch, http_mock, facts: dict) -> None:
+    """A real fundamentals.duckdb with the one company INV, built from ``facts``."""
     monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
     monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
-    facts, day = _company(first=2023, last=(2025, 4)), date(2026, 3, 3)
     fx.spine([{"ticker": "INV", "cik": "1000001", "name": "Invented Co", "exchange": "NYSE", "tier": "A",
                "gsector": "45", "ggroup": "4510", "gind": "451030", "gsubind": "45103020",
                "sector": "Information Technology", "industry": "Software & Services"}])
     fx.sec_routes(http_mock, {"1000001": {"cik": 1000001, **facts}})
     fx.run(companyfacts.NAME, mode="backfill", to="2026-03-02")
+
+
+def test_the_layers_own_answer_goes_in_by_name(monkeypatch, http_mock):  # noqa: F811
+    facts, day = _company(first=2023, last=(2025, 4)), date(2026, 3, 3)      # its newest statement is the 10-K of 2025
+    _serve(monkeypatch, http_mock, facts)
     annual, quarterly, _meta = fundamentals_layer.records_many(["INV"])["INV"]
-    rows = financials.rule_records(quarterly=quarterly, annual=annual, report_day=day)
+    rows, why = financials.rule_records(quarterly=quarterly, annual=annual, report_day=day)
+    assert why == ""
     assert rows == _records(day, facts)
     assert rows[0]["fiscal_date"] == "2025-12-31" and rows[0]["total_assets"] == 5024.0
 
@@ -233,3 +241,77 @@ def test_the_rules_score_a_flat_company_from_these_rows():
     r3 = rule3_financial.score("X", "C2_hardware", rows)
     assert r3.available and r3.raw_metrics["usable_quarters"] == 8
     assert "op. margin stable vs YoY" in r3.reasons
+
+
+# ── why there are no rows ──
+
+QUARTER = {"period": "2026-09-30", "revenue": 1000.0, "filed": {"revenue": "2026-11-01"}}
+
+
+@pytest.mark.parametrize("quarterly,day,why", [
+    ([QUARTER], None, "no data: no report day"),
+    ([QUARTER], date(2026, 11, 1), "no data: report already filed"),
+    ([], date(2026, 11, 20), "no data: no quarterly SEC statements"),
+    ([QUARTER], date(2027, 11, 20), "no data: newest SEC quarter older than 200 days"),
+])
+def test_no_rows_come_with_their_reason(quarterly, day, why):
+    assert financials.rule_records(quarterly=quarterly, annual=[], report_day=day) == ([], why)
+
+
+# ── on the board ──
+
+def _cards(days: dict) -> tuple[dict, EarningsPipeline]:
+    """The cards of one run over ``{ticker: report day}``."""
+    p = EarningsPipeline(list(days), cal_meta={t: {"earnings_date": d, "full_name": t, "expected_move_perc": 0.05}
+                                               for t, d in days.items()})
+    p._screener_cache, p._dgs10_cache = {}, {}
+    return {c.ticker: c for c in p.run(use_preselect=False)}, p
+
+
+def test_a_run_scores_r3_and_r7_from_the_statements_filed_before_the_report(monkeypatch, http_mock):  # noqa: F811
+    _serve(monkeypatch, http_mock, _company(first=2023, last=(2025, 4)))
+    cards, p = _cards({"INV": "2026-03-03", "NONE": "2026-03-03"})
+    audit = cards["INV"].rule_audit
+    assert audit["rule3_financial"]["available"] and audit["rule3_financial"]["metrics"]["usable_quarters"] == 8
+    assert audit["rule7_accounting"]["metrics"]["accruals"] == round((80.0 - 90.0) / 5024.0, 4)
+    for rule in ("rule3_financial", "rule7_accounting"):
+        got = cards["NONE"].rule_audit[rule]
+        assert (got["available"], got["score"], got["reasons"]) == (False, None, [financials.NO_QUARTERS])
+    assert p.input_sources["financials"] == {"stored": 1, financials.NO_QUARTERS: 1}
+
+
+@pytest.mark.parametrize("report_day,why", [("2026-02-15", financials.FILED_SINCE), ("", financials.NO_REPORT_DAY)])
+def test_a_filed_report_and_an_unknown_day_give_no_score_and_say_so(monkeypatch, http_mock, report_day, why):  # noqa: F811
+    # 15 Feb 2026 is the day the 10-K was filed; without a day the card's other rules fall back to today, these two do not
+    _serve(monkeypatch, http_mock, _company(first=2023, last=(2025, 4)))
+    cards, _p = _cards({"INV": report_day})
+    for rule in ("rule3_financial", "rule7_accounting"):
+        assert cards["INV"].rule_audit[rule]["reasons"] == [why]
+
+
+def test_the_drawer_lists_the_reason_and_the_web_leaves_the_rule_out(rawstore_tmp_db):
+    cards, _p = _cards({"AAA": "2026-03-03"})            # no statements file in the store
+    html = export_html(list(cards.values()), [], {}).read_text(encoding="utf-8")
+    data = json.loads(re.search(r"const DECISION_DATA = (\{.*?\});</script>", html, re.S).group(1))
+    shown = {r["r"]: r for r in data["AAA"]["rules"]}
+    for rule in ("R3", "R7"):
+        assert shown[rule]["no_data"] is True and shown[rule]["score"] is None
+        assert shown[rule]["reasons"] == [financials.UNREADABLE]
+    assert "if (!r.no_data) byName[r.r] = r;" in html
+
+
+def test_the_statements_are_read_in_chunks_and_a_failed_chunk_costs_only_its_own_names(monkeypatch):
+    calls = []
+
+    def records_many(tickers):
+        calls.append(list(tickers))
+        if "T0" in tickers:
+            raise RuntimeError("no store")
+        return {t: ([], [QUARTER], {}) for t in tickers}
+    monkeypatch.setattr(fundamentals_layer, "reads_layer", lambda: True)
+    monkeypatch.setattr(fundamentals_layer, "records_many", records_many)
+    monkeypatch.setattr(store_reads, "STATEMENT_CHUNK", 2)
+    got = store_reads.rule_financials(dict.fromkeys(["T0", "T1", "T2"], date(2026, 11, 20)))
+    assert calls == [["T0", "T1"], ["T2"]]
+    assert got["T0"] == got["T1"] == ([], financials.UNREADABLE)
+    assert got["T2"][0][0]["revenue"] == 1000.0 and got["T2"][1] == ""
