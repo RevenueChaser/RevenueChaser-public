@@ -160,6 +160,10 @@ describe('the board', () => {
     const clean = open({ '/part/vc-head': answer({ data: { ...HEAD, provider_health: { ...health, failed: 0, failures: [] } } }) });
     await screen.findByRole('button', { name: 'Theme (10-K): All themes' });
     expect(notices(clean.container)).not.toContain('Data incomplete');
+    clean.unmount();
+    const refreshed = open(); // a Refresh makes no calls, so its part has no health
+    await screen.findByRole('button', { name: 'Theme (10-K): All themes' });
+    expect(notices(refreshed.container)).not.toContain('Data incomplete');
   });
 
   it('carries the help of v1 with the words of the run (SH11)', async () => {
