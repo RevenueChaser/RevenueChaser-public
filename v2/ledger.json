@@ -212,7 +212,8 @@
         "ER10c": {"item": "Empty state: no artifact", "state": "pending", "note": "", "proof": ""},
         "ER10d": {"item": "Keys j / k / Enter / Esc / 1-4 / slash", "state": "pending", "note": "", "proof": ""},
         "ER11": {"item": "\"Excluded by Filters\" section; the \"Other\" timing group", "state": "pending", "note": "", "proof": ""},
-        "ER12": {"item": "Watch buttons in the drawer; \"as of\" clock; Last sync", "state": "pending", "note": "", "proof": ""}
+        "ER12": {"item": "Watch buttons in the drawer; \"as of\" clock; Last sync", "state": "pending", "note": "", "proof": ""},
+        "ER13": {"item": "Table: Insider buys 90d (#1867), cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true}
       }
     },
     "module_spx_gamma": {
@@ -309,7 +310,9 @@
         "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": ""},
         "CR6": {"item": "Source note with the TickerInside link and CC BY 4.0 (licence duty)", "state": "pending", "note": "", "proof": ""},
         "CR7": {"item": "Note under the fund-held table; \"and N more companies\"", "state": "pending", "note": "", "proof": ""},
-        "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""}
+        "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""},
+        "CR9": {"item": "Week by week table: twelve levels, one column per report", "state": "pending", "note": "", "proof": "", "cell": true},
+        "CR10": {"item": "Report week picker", "state": "pending", "note": "", "proof": ""}
       }
     },
     "module_comovement": {

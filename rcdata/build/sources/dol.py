@@ -38,7 +38,7 @@ PREFIX = "LCA_H1B."
 QUARTERS = 8
 #: Raise it when :func:`count_cases` counts differently: the stored workbooks are then read again.
 RULE = 1
-COLUMNS = ("CASE_STATUS", "VISA_CLASS", "EMPLOYER_FEIN")
+COLUMNS = ("CASE_STATUS", "VISA_CLASS", "EMPLOYER_FEIN", "DECISION_DATE")
 _LINK = re.compile(r"""href\s*=\s*["']([^"']*LCA_Disclosure_Data_FY(\d{4})_Q([1-4])\.xlsx)["']""", re.I)
 _QUARTER_ENDS = {1: (12, 31), 2: (3, 31), 3: (6, 30), 4: (9, 30)}
 
@@ -62,11 +62,11 @@ def links(page: str) -> dict[tuple[int, int], str]:
     return out
 
 
-def count_cases(path: Path) -> dict[str, int]:
-    """``{employer number: certified H-1B cases}`` of one workbook. A ``SourceError`` for any file that cannot be read
-    to its end, so one damaged file costs its own quarter only."""
+def count_cases(path: Path, end: date) -> dict[str, int]:
+    """``{employer number: certified H-1B cases}`` of the quarter that ends on ``end``, from its workbook. A
+    ``SourceError`` for any file that cannot be read to its end, so one damaged file costs its own quarter only."""
     try:
-        counts = _count(path)
+        counts = _count(path, end)
     except (base.SourceError, MemoryError):
         raise
     except Exception as e:  # noqa: BLE001 - a zip, zlib or xml error, on opening or in the middle of the rows
@@ -76,8 +76,9 @@ def count_cases(path: Path) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _count(path: Path) -> Counter[str]:
+def _count(path: Path, end: date) -> Counter[str]:
     import openpyxl
+    first, last = date(end.year, end.month - 2, 1).isoformat(), end.isoformat()
     counts: Counter[str] = Counter()
     book = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
@@ -88,10 +89,15 @@ def _count(path: Path) -> Counter[str]:
         missing = [c for c in COLUMNS if c not in heads]        # found by name: the columns move
         if missing:
             raise base.SourceError(f"{path.name} has no column {', '.join(missing)}")
-        status, visa, fein = (heads.index(c) for c in COLUMNS)
+        status, visa, fein, decided = (heads.index(c) for c in COLUMNS)
         for r in rows:
-            if len(r) <= max(status, visa, fein) or str(r[status]).strip().lower() != "certified" \
+            if len(r) <= max(status, visa, fein, decided) or str(r[status]).strip().lower() != "certified" \
                     or str(r[visa]).strip().upper() != "H-1B":
+                continue
+            # The page calls its files cumulative for the year. The LCA ones hold one quarter each; if one ever does not,
+            # the earlier quarters in it are not counted twice.
+            day = str(r[decided] or "")[:10]            # a date cell, or the same as text
+            if day[:4].isdigit() and not first <= day <= last:
                 continue
             ein = re.sub(r"\D", "", str(r[fein] or ""))         # text in the files: "77-0493581"
             if len(ein) == 9:
@@ -141,6 +147,7 @@ def _counts(ctx, as_of: date, key: tuple[int, int], url: str) -> Path:
     from ..market_series import meta_path, save_raw
     book = _folder() / f"FY{key[0]}_Q{key[1]}.xlsx"
     path = book.with_suffix(".counts.json")
+    end = quarter_end(*key)
     want = {"rule": RULE, "employers": employers_mark()}
     held = base.read_raw_json(meta_path(path)) if path.exists() and meta_path(path).exists() else {}
     if all(held.get(k) == v for k, v in want.items()):
@@ -153,8 +160,7 @@ def _counts(ctx, as_of: date, key: tuple[int, int], url: str) -> Path:
             if not _is_workbook(content):               # a web page in the workbook's place: not kept, asked again
                 raise base.SourceError(f"{book.name}: the answer is not an xlsx workbook")
             save_raw(ctx, book, content, as_of, url)
-        body = json.dumps(count_cases(book)).encode()
-    end = quarter_end(*key)
+        body = json.dumps(count_cases(book, end)).encode()
     base.write_raw(path, body)      # before its sidecar: cut off in between, the old sidecar has it done again
     return save_raw(ctx, path, body, as_of, url, quarter_end=end.isoformat(), **want)
 
