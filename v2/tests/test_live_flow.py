@@ -185,8 +185,11 @@ def test_the_document_counts_the_refused_and_the_delayed_contracts(lane):
     lane.ing.step(T0 + 3)
     assert (lane.doc()["refused"], lane.doc()["delayed"]) == (1, 2)
     assert len(lane.doc()["contracts"]) == flow.MAX_FLOW - 1 and {b, c} <= lane.src.options
-    lane.src.push(("option", b, {"bid": 2.0}))                             # a live tick after all
+    lane.src.push(("option", b, {"bid": None}))                            # no value: proves nothing
     lane.ing.step(T0 + 4)
+    assert lane.doc()["delayed"] == 2
+    lane.src.push(("option", b, {"bid": 2.0}))                             # a live tick after all
+    lane.ing.step(T0 + 5)
     assert lane.doc()["delayed"] == 1
 
 

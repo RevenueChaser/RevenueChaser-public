@@ -46,6 +46,7 @@ from typing import Callable, Protocol
 
 MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo's answer Q1 = A)
 MAX_CHARTS = 4               # bar streams at once; each counts as a line (whether IBKR counts it was not measurable)
+CHART_REPEAT_S = 15          # IBKR refuses the same history request again sooner than this (162)
 CHART_RETRY_S = 60           # a chart can fail for a passing reason (10182, 162), so it is asked again; a quote is not
 MAX_BARS = 800               # two regular sessions of minutes, 780
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
@@ -124,7 +125,8 @@ class Ingest:
         self.history_fault_at = 0.0
         self.again = ""                        # what this step's events want asked for once more: "charts" or "all"
         self.bars: dict[str, dict[int, tuple]] = {}
-        self.bars_at: dict[str, float] = {}    # chart -> when its last bar data came
+        self.bars_ts: dict[str, float] = {}    # chart -> the ``ts`` last written: its last bar data, or an empty chart's error
+        self.asked_at: dict[str, float] = {}   # chart -> its last request
         self.drawn: set[str] = set()           # the charts with a key in Redis, also a refused one
 
     # ── state ──
@@ -249,7 +251,7 @@ class Ingest:
             self.source.unsubscribe_bars(sym)
         for sym in sorted(self.drawn.difference(opened)):
             self.bars.pop(sym, None)
-            self.bars_at.pop(sym, None)
+            self.bars_ts.pop(sym, None)
             self.r.delete(f"{self.p}:bars:{sym}")     # reopened later, it must not start from an old chart
             self.drawn.discard(sym)
         self.refused = {s: why for s, why in self.refused.items() if s in order}
@@ -269,6 +271,7 @@ class Ingest:
                 self.source.subscribe(sym)
         self.subscribed = set(keep)
         self.unanswered = {s: at for s, at in self.unanswered.items() if s in charts}
+        self.asked_at = {s: at for s, at in self.asked_at.items() if s in opened}
         for sym in sorted(charts - self.charting):
             self._ask_chart(sym, now)
             if self.history_fault:
@@ -281,7 +284,7 @@ class Ingest:
 
     def _ask_chart(self, sym: str, now: float) -> None:
         self.source.subscribe_bars(sym)
-        self.unanswered[sym] = now
+        self.unanswered[sym] = self.asked_at[sym] = now
 
     def _ask_silent_charts(self, now: float) -> None:
         """IBKR may leave a history request without any answer; the chart says so and is asked for again."""
@@ -289,7 +292,7 @@ class Ingest:
             return
         if self.history_fault:               # a drawn chart gone silent: its answer may be all that ends the fault
             for sym in sorted(self.charting - self.unanswered.keys()):
-                if now - max(self.bars_at.get(sym, 0.0), self.history_fault_at) >= CHART_RETRY_S:
+                if now - max(self.bars_ts.get(sym, 0.0), self.history_fault_at) >= CHART_RETRY_S:
                     self._ask_chart(sym, now)
         for sym, at in list(self.unanswered.items()):
             if now - at >= CHART_RETRY_S:
@@ -355,13 +358,17 @@ class Ingest:
                     self._write_bars(sym, now, error=f"{code} {text}")
         # Only now: an event later in this batch may still be the error of the request that is replaced here.
         if self.again:
-            self.no_chart.clear()
+            self.no_chart = {s: until for s, until in self.no_chart.items() if self._just_asked(s, now)}
         if self.again == "all":
             self._ask_again(now)
         elif self.again:
             for sym in sorted(self.charting):
-                if self.bars_at.get(sym) != now:
+                silent = sym in self.unanswered or self.bars_ts.get(sym, 0.0) < now
+                if silent and not self._just_asked(sym, now):      # one just asked for has its own retry
                     self._ask_chart(sym, now)
+
+    def _just_asked(self, sym: str, now: float) -> bool:
+        return now - self.asked_at.get(sym, 0.0) < CHART_REPEAT_S
 
     def _error(self, sym: str | None, code: int, text: str, now: float) -> None:
         farm = text.rpartition(":")[2].strip()
@@ -384,6 +391,7 @@ class Ingest:
             if COMPETING_KEY not in self.faults:
                 self.competing_retry = now + COMPETING_RETRY_S
             self.asked_again = False
+            self.again = ""                  # the pause has its own round of asking
             self._fault(now, COMPETING_KEY, "paused: IBKR is in use in another session")
         elif code == FARM_OK:
             self._clear(now, farm)
@@ -408,6 +416,8 @@ class Ingest:
         print(f"live ingest: {code} {text}", flush=True)
         if code == HISTORY_BROKEN:
             self.history_fault, self.history_fault_at = f"{code} {text}", now
+            if self.again == "charts":
+                self.again = ""
             for sym in self.unanswered:
                 self._write_bars(sym, now, error=self.history_fault)
         elif self.history_fault:
@@ -439,15 +449,21 @@ class Ingest:
         held.update((row[0], row) for row in rows)
         self.bars[sym] = {t: held[t] for t in sorted(held)[-MAX_BARS:]}
         if rows:
-            self.bars_at[sym] = now
+            self._stamp(sym, now)
         self._write_bars(sym, now)
+
+    def _stamp(self, sym: str, now: float) -> None:
+        """Always a later one: a client asks for what is newer than the ``ts`` it has."""
+        self.bars_ts[sym] = max(now, self.bars_ts.get(sym, 0.0) + 0.001)
 
     def _write_bars(self, sym: str, now: float, *, error: str = "") -> None:
         self.drawn.add(sym)
         rows = list(self.bars.get(sym, {}).values())
+        if not rows:
+            self._stamp(sym, now)
         doc = {k: [row[i] for row in rows] for i, k in enumerate("tohlcv")}
         self.r.set(f"{self.p}:bars:{sym}", json.dumps({
-            **doc, "ts": self.bars_at.get(sym, now), **({"error": error} if error else {})}), ex=QUOTE_TTL_S)
+            **doc, "ts": self.bars_ts[sym], **({"error": error} if error else {})}), ex=QUOTE_TTL_S)
 
     def _write_feed(self, now: float) -> None:
         full = "options flow holds the lines" if self.options else f"over the {MAX_LINES}-line cap"

@@ -160,7 +160,8 @@ class OptionFlow:
         got = self.figures.get(con_id)
         if got is None:
             return
-        self.delayed.discard(con_id)
+        if any(v is not None for v in fields.values()):      # "no buyer" also comes as a tick, without a value
+            self.delayed.discard(con_id)
         if "trade" in fields:
             got.trade(*fields["trade"])
         else:
