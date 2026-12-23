@@ -638,3 +638,19 @@ def test_the_late_error_of_a_replaced_request_does_not_stop_the_new_one(r, back)
     ing.step(T0 + 2)
     ing.step(T0 + 3)
     assert src.charts == {"A"}
+
+
+def test_a_drawn_chart_gone_silent_in_a_history_fault_is_asked_for_and_its_answer_ends_the_fault(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A", "B")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("bars", "A", [ROW]), ("bars", "B", [ROW]), BROKEN)
+    ing.step(T0 + 1)
+    src.push(("bars", "B", [ROW]))                                        # B's stream goes on for a while
+    ing.step(T0 + 40)
+    ing.step(T0 + 1 + ingest.CHART_RETRY_S)
+    assert got == ["A", "B", "A"]
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 65)
+    assert got[3:] == ["B"] and ing.history_fault == ""

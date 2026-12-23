@@ -174,7 +174,7 @@ class OptionFlow:
 
     def late(self, con_id: int) -> None:
         """IBKR answers with delayed figures only, until a live tick comes."""
-        if con_id in self.chosen:
+        if con_id in self.chosen and con_id not in self.refused:
             self.delayed.add(con_id)
 
     def new_session(self) -> None:

@@ -287,6 +287,10 @@ class Ingest:
         """IBKR may leave a history request without any answer; the chart says so and is asked for again."""
         if self.faults:                      # the feed says why nothing comes, and 10197 has its own round of asking
             return
+        if self.history_fault:               # a drawn chart gone silent: its answer may be all that ends the fault
+            for sym in sorted(self.charting - self.unanswered.keys()):
+                if now - max(self.bars_at.get(sym, 0.0), self.history_fault_at) >= CHART_RETRY_S:
+                    self._ask_chart(sym, now)
         for sym, at in list(self.unanswered.items()):
             if now - at >= CHART_RETRY_S:
                 self._write_bars(sym, now, error=self.history_fault or f"no answer from IBKR in {CHART_RETRY_S} s")

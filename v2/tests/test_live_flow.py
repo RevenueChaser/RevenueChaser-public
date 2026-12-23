@@ -180,7 +180,8 @@ def test_the_document_counts_the_refused_and_the_delayed_contracts(lane):
     assert (lane.doc()["refused"], lane.doc()["delayed"]) == (0, 0)
     a, b, c, *_ = sorted(lane.src.options)
     late = "Requested market data is not subscribed. Displaying delayed market data."
-    lane.src.push(*(("option_error", i, 10167, late) for i in (a, b, c)), ("option_error", a, 200, "no definition"))
+    lane.src.push(*(("option_error", i, 10167, late) for i in (a, b, c)), ("option_error", a, 200, "no definition"),
+                  ("option_error", a, 10167, late))
     lane.ing.step(T0 + 3)
     assert (lane.doc()["refused"], lane.doc()["delayed"]) == (1, 2)
     assert len(lane.doc()["contracts"]) == flow.MAX_FLOW - 1 and {b, c} <= lane.src.options
