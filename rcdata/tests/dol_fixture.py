@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 
-HEADS = ("CASE_NUMBER", "CASE_STATUS", "DECISION_DATE", "VISA_CLASS", "EMPLOYER_NAME", "EMPLOYER_FEIN")
+HEADS = ("CASE_NUMBER", "CASE_STATUS", "VISA_CLASS", "EMPLOYER_NAME", "EMPLOYER_FEIN")
 #: Two of Alphabet's cases and one of Walmart's; the rest of the rows must not count.
 CASES = (("Certified", "H-1B", "GOOGLE LLC", "77-0493581"), ("Certified", "H-1B", "WAYMO LLC", "81-3622947"),
          ("Certified", "H-1B", "WAL-MART ASSOCIATES, INC.", "71-0794409"),
@@ -11,15 +11,14 @@ CASES = (("Certified", "H-1B", "GOOGLE LLC", "77-0493581"), ("Certified", "H-1B"
          ("Certified", "E-3 Australian", "GOOGLE LLC", "77-0493581"), ("Certified", "H-1B", "NO NUMBER LLC", None))
 
 
-def workbook(cases=CASES, heads=HEADS, title="LCA_Disclosure_Data", decided=()) -> bytes:
-    """``decided``: the decision dates of the first cases; a case past them has none."""
+def workbook(cases=CASES, heads=HEADS, title="LCA_Disclosure_Data") -> bytes:
     import openpyxl
     wb = openpyxl.Workbook()
     wb.active.title = title
     wb.active.append(list(heads))
     for i, (status, visa, name, fein) in enumerate(cases):
         row = {"CASE_NUMBER": f"I-200-{i}", "CASE_STATUS": status, "VISA_CLASS": visa, "EMPLOYER_NAME": name,
-               "EMPLOYER_FEIN": fein, "DECISION_DATE": decided[i] if i < len(decided) else None}
+               "EMPLOYER_FEIN": fein}
         wb.active.append([row.get(h) for h in heads])
     buf = io.BytesIO()
     wb.save(buf)
