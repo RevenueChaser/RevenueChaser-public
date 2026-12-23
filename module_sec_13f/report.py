@@ -1259,14 +1259,14 @@ LOBBYING_ARRIVES = 27        # days after a quarter's end: reports are due on da
 
 
 def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
-                  unread: Collection[str] = ()) -> dict:
+                  whole: Collection[str] | None = None) -> dict:
     """A company's lobbying spend for the row's detail (#1864) from ``ownership.lobbying``: the last eight quarters
     that ended, each with one ``amount``. In-house ``expenses`` already hold what was paid to outside firms, so they
     stand alone when there are any (``in_house``); else the outside firms' ``income`` is summed; never both.
-    ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end
-    (``unread``), or whose in-house report is missing though an earlier quarter had one and no termination report ended
-    them. ``filers`` are the newest whole quarter's with an amount, largest first, ``counted`` false for a firm the
-    in-house amount already holds."""
+    ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end (not in
+    ``whole``; None: not asked), or that has outside firms' reports alone though an own registrant of the company
+    reported spend before and filed no termination since. ``filers`` are the newest whole quarter's with
+    an amount, largest first, ``counted`` false for a firm the in-house amount already holds."""
     today = today or date.today()
     by: dict[str, list[dict]] = {}
     for r in rows:
@@ -1280,16 +1280,15 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
         paid = own or [r["income"] for r in reports if r.get("income") is not None]
         quarters.insert(0, {"quarter": f"{year}q{q}", "amount": sum(paid) if paid else None, "in_house": bool(own),
                             "partial": (today - end).days < LOBBYING_ARRIVES
-                            or f"{year}q{q}" in unread})
-    had_own = False
+                            or (whole is not None and f"{year}q{q}" not in whole)})
+    spending: set = set()                                # the company's own registrants, until they terminate
     for x in quarters:
-        kinds = [r.get("filing_type") or "" for r in by.get(x["quarter"], []) if r.get("self_filed")]
-        if kinds and all(k[1:2] in ("T", "@") for k in kinds):          # the company's last report of its own
-            had_own = False
-            continue
-        if had_own and x["amount"] is not None and not x["in_house"]:
+        own = [r for r in by.get(x["quarter"], []) if r.get("self_filed") or r.get("expenses")]
+        ended = {r["registrant_id"] for r in own if r["filing_type"][1] in "T@"}
+        spending = (spending | {r["registrant_id"] for r in own if r.get("expenses")}) - ended
+        if spending and x["amount"] is not None and not {r["registrant_id"] for r in own} - ended \
+                and not x["in_house"]:
             x["partial"] = True                          # only the outside firms filed: a false fall
-        had_own = had_own or x["in_house"]
     newest = next((x for x in reversed(quarters) if x["amount"] is not None and not x["partial"]), None)
     filers = []
     for r in by.get(newest["quarter"], []) if newest else []:

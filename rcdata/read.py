@@ -1518,11 +1518,11 @@ def lobbying_filings(tickers: Iterable[str]) -> list[dict]:
                  "registrant_name", wanted, missing_table_ok=True)
 
 
-def lobbying_unread_quarters() -> set[str]:
-    """The quarters of ``lobbying_filing`` whose list was not read to its end (``whole`` false): there a company with
-    no report may only not be fetched yet (#1864)."""
+def lobbying_whole_quarters() -> set[str]:
+    """The quarters of ``lobbying_filing`` whose list was read to its end (``whole``): in any other, a company with no
+    report may only not be fetched yet (#1864)."""
     return {r["quarter"] for r in _rows("lobbying_filing", "SELECT DISTINCT quarter FROM lobbying_filing "
-                                        "WHERE NOT whole", [], missing_table_ok=True)}
+                                        "WHERE whole", [], missing_table_ok=True)}
 
 
 def periods_13f() -> list[dict]:

@@ -99,11 +99,11 @@ def test_a_run_stops_at_its_share_and_the_next_goes_on(lda, monkeypatch):
     row = _run()
     assert lda.asked == [1] and row["next_check_due"] == "2026-11-20"
     assert _served("SELECT filing_uuid, whole FROM lobbying_filing") == [("a", False)]
-    assert read.lobbying_unread_quarters() == {"2026q3"}
+    assert read.lobbying_whole_quarters() == set()
     monkeypatch.setattr(lobbying, "MAX_PAGES", 200)
     _run()
     assert _served("SELECT filing_uuid, whole FROM lobbying_filing ORDER BY 1") == [("a", True), ("c", True)]
-    assert read.lobbying_unread_quarters() == set()
+    assert read.lobbying_whole_quarters() == {"2026q3"}
 
 
 def test_a_run_that_stops_right_after_a_full_last_page_leaves_the_quarter_not_whole(lda, monkeypatch):
