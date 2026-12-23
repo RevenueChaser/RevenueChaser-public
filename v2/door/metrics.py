@@ -40,6 +40,8 @@ def route_label(path: str) -> str:
         return path
     if path.startswith(f"{api}/bars/"):
         return f"{api}/bars/{{sym}}"
+    if path.startswith(f"{api}/flow/"):
+        return f"{api}/flow/{{sym}}"
     if path.startswith(f"{api}/boards/"):
         if "/part/" in path[len(f"{api}/boards/"):]:   # #1788: a board part gets its own series, still one template
             return f"{api}/boards/{{board}}/part/{{key}}"

@@ -171,8 +171,16 @@ export function Legend({ entries }: LegendProps) {
 export type FilterBarProps = {
   /** A context strip says **in words** whether a filter is on (contract §9). */
   filters: ReadonlyArray<{ id: string; label: string; value: string; on: boolean; about?: string }>;
+  /** Takes every filter off (`Reset all`). */
   onClear: () => void;
+  /** Takes one filter off: the × on its chip. */
+  onRemove: (id: string) => void;
   onOpen: (id: string) => void;
+  /** Whether the shared filters are the same on every board, and its switch; absent where they are not kept. */
+  linked?: boolean;
+  onLinked?: (on: boolean) => void;
+  /** What of the kept filters was dropped on this board, and why. */
+  notes?: readonly string[];
   /** Opens the sentence with what the rows are, before the filters (`555 candidates of the …`, W6). */
   scope?: string;
   /** The editor of the open filter: under its own box when `openId` names it, else under the strip. */
@@ -188,9 +196,8 @@ export type FilterBarProps = {
 };
 
 /** `filter-bar`: the strip, plus the sentence that says what it is doing to the rows below (contract §9). */
-export function FilterBar({ filters, onClear, onOpen, scope, children, lead, trail, openId, onClose }: FilterBarProps) {
+export function FilterBar({ filters, onClear, onRemove, onOpen, linked, onLinked, notes = [], scope, children, lead, trail, openId, onClose }: FilterBarProps) {
   const on = filters.filter((filter) => filter.on);
-  const said = on.map((filter) => `${filter.label} ${filter.value}`).join(', ');
   const [about, setAbout] = useState<string | null>(null);
   const shownAbout = filters.find((filter) => filter.id === about)?.about;
   const menu = useRef<HTMLDivElement | null>(null);
@@ -270,11 +277,6 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
             )}
           </div>
         ))}
-        {on.length > 0 && (
-          <button type="button" className="rc-button" onClick={onClear}>
-            Clear
-          </button>
-        )}
         {trail}
       </div>
       {shownAbout !== undefined && (
@@ -283,13 +285,40 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
         </p>
       )}
       {!dropped && children}
-      <p className="rc-filter-context" data-rc="filter-context">
-        {scope !== undefined
-          ? `${scope}; ${on.length === 0 ? 'no filter is on' : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on — ${said}`}.`
-          : on.length === 0
-            ? 'No filter is on: every row the board holds is shown.'
-            : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on — ${said}.`}
-      </p>
+      {notes.length > 0 && (
+        <p className="rc-filter-notes" role="status">
+          {notes.join(' ')}
+        </p>
+      )}
+      <div className="rc-filter-context" data-rc="filter-context">
+        <span aria-live="polite">
+          {scope !== undefined && `${scope}; `}
+          {on.length === 0
+            ? scope !== undefined
+              ? 'no filter is on.'
+              : 'No filter is on: every row the board holds is shown.'
+            : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on:`}
+        </span>
+        {on.map((filter) => (
+          <span className="rc-filter-on" key={filter.id}>
+            {filter.label} {filter.value}
+            <button type="button" aria-label={`Remove ${filter.label} ${filter.value}`} onClick={() => onRemove(filter.id)}>
+              ×
+            </button>
+          </span>
+        ))}
+        {on.length > 0 && (
+          <button type="button" className="rc-button" onClick={onClear}>
+            Reset all
+          </button>
+        )}
+        {onLinked !== undefined && (
+          <label className="rc-filter-linked">
+            <input type="checkbox" checked={linked} onChange={(e) => onLinked(e.target.checked)} />
+            Same filters on every board
+          </label>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { forgetTickerNames, loadTickerNames, matchTickers, oneTypo, rankTicker } from './tickers';
+import { forgetTickerNames, loadTickerNames, matchTickers, oneTypo, pickerFoot, rankTicker } from './tickers';
 
 const NAMES = [
   { ticker: 'APLD', name: 'Applied Digital Corp.' },
@@ -43,6 +43,18 @@ describe("v1's order", () => {
     expect(matchTickers(NAMES, ' aapl ')[0].ticker).toBe('AAPL');
     expect(matchTickers(NAMES, '  ')).toEqual([]);
     expect(matchTickers(NAMES, 'a', 2)).toHaveLength(2);
+  });
+});
+
+describe("the lines under a board's own picker (v1 combobox)", () => {
+  it.each([
+    [3, 0, []],
+    [1240, 0, ['Showing 100 of 1,240 — keep typing to narrow']],
+    [2, 5, ['5 more match but are hidden by your filters']],
+    [0, 5, ['No matches', '5 more match but are hidden by your filters']],
+    [0, 0, ['No matches — try fewer letters']],
+  ])('%d found, %d hidden', (found, hidden, lines) => {
+    expect(pickerFoot(found, hidden, 100)).toEqual(lines);
   });
 });
 

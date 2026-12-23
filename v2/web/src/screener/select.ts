@@ -3,10 +3,10 @@
  * Shared by every screener board: what one board adds to a row comes in as its kit (`kit.ts`; `boards.ts` has them by
  * board), so nothing here names a board, a rule or a list of one (Swing plan F16; `seam.test.ts` holds it). The
  * formatters are v1's own (`report.py`: `usd`, `fmtPct`). One change from v1, on purpose: a missing
- * value leaves its cell empty (contract §11) where v1 printed "N/A".
+ * value shows "—" (contract §11) where v1 printed "N/A".
  */
 import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
-import { isMissing } from '../format/format';
+import { isMissing, MISSING } from '../format/format';
 import type { FilterRow } from './filters';
 import type { DataKit, Payload } from './kit';
 
@@ -31,15 +31,16 @@ export function pts(v: number): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
 }
 
-/** v1 `priceMoves` (D2) for a move already in percent: `+` from zero up, one decimal as `fmtPct`; missing is "". */
+/** v1 `priceMoves` (D2) for a move already in percent: `+` from zero up, one decimal as `fmtPct`; missing is "—" in its place. */
 export function move(v: number | null): string {
-  return v === null ? '' : `${pts(v)}%`;
+  return v === null ? MISSING : `${pts(v)}%`;
 }
 
-/** A cell's string on a screener, in v1's number forms; a missing value is an empty cell (contract §11). */
+/** A cell's string on a screener, in v1's number forms; a missing value is "—" in its place
+ * (FU12; contract §11 "Same order, same place"), where v1 printed "N/A". */
 export function screenerText(column: ColumnSpec, value: Value | PriceCell): string {
   if (typeof value === 'object' && value !== null) return '';
-  if (isMissing(value)) return '';
+  if (isMissing(value)) return MISSING;
   if (typeof value !== 'number') return String(value);
   switch (column.kind) {
     case 'currency':

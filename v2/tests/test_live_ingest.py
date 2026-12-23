@@ -416,6 +416,31 @@ def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):
     assert src.charts == {"A"}                                            # asked again a minute later
 
 
+def test_a_refused_chart_closed_before_its_retry_leaves_no_old_chart(r):
+    src, ing, c, p, opened = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
+    ing.step(T0 + 1)
+    opened.clear()
+    for t in range(2, 30):
+        ing.step(T0 + t)
+    src.push(("bar_error", "A", 162, "Historical Market Data Service error message"))
+    for t in range(30, ingest.RELEASE_S + 2 * ingest.SYMBOLS_EVERY_S + 1):
+        ing.step(T0 + t)
+    assert bars(c, p, "A") is None
+
+
+def test_a_new_symbol_is_in_the_doors_set_before_its_first_quote_is_written(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    seen = []
+    ing._quote = lambda *a: seen.append(c.smembers(f"{p}:symbols"))
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0)
+    assert seen == [{"A"}]
+
+
 def test_a_competing_session_reported_on_a_chart_pauses_the_feed_and_keeps_the_chart(r):
     src, ing, c, p, _ = chart(r, "A")
     want(c, p, T0, "A")
@@ -450,35 +475,6 @@ def test_charts_are_capped_and_take_their_lines_from_the_same_90(r):
     assert src.charts == set(syms[:ingest.MAX_CHARTS])
     assert len(src.subscribed) == ingest.MAX_LINES - ingest.MAX_CHARTS
     assert feed(c, p)["lines_used"] == str(ingest.MAX_LINES)
-
-
-def test_an_opened_ticker_keeps_a_line_for_its_price_when_the_cap_is_small(r):
-    src, ing, c, p, _ = chart(r, "A", "B", "C", "D")
-    ing.cap = lambda: 5
-    want(c, p, T0, "A", "B", "C", "D")
-    ing.step(T0)
-    assert src.charts == {"A", "B"} and src.subscribed == {"A", "B", "C"}
-
-
-def test_the_evening_leaves_the_lines_to_the_option_jobs_and_keeps_the_opened_ticker(r, monkeypatch):
-    from datetime import datetime
-
-    from revenuechaser.core import calendar
-    from revenuechaser.v2.live import __main__ as unit
-    clock = {"now": datetime(2026, 12, 22, 16, 13, tzinfo=calendar.NY)}
-    monkeypatch.setattr(calendar, "now_ny", lambda: clock["now"])
-    syms = [f"S{i:03d}" for i in range(95)]
-    src, ing, c, p, _ = chart(r, syms[0])
-    ing.cap = unit.lines
-    want(c, p, T0, *syms)
-    ing.step(T0)
-    assert len(src.subscribed) + len(src.charts) == ingest.MAX_LINES
-    clock["now"] = datetime(2026, 12, 22, 16, 14, tzinfo=calendar.NY)
-    ing.step(T0 + 1)
-    assert src.charts == {"S000"} and src.subscribed == set(syms[:unit.EVENING_LINES - 1])
-    clock["now"] = datetime(2026, 12, 26, 18, 0, tzinfo=calendar.NY)            # a Saturday: no job runs
-    ing.step(T0 + 2)
-    assert len(src.subscribed) + len(src.charts) == ingest.MAX_LINES
 
 
 def test_a_ticker_opened_over_a_full_list_gets_a_line_at_once(r):

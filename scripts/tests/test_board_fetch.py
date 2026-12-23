@@ -184,3 +184,37 @@ def test_an_html_answer_is_one_outcome_line_not_a_traceback(seams, monkeypatch, 
     monkeypatch.setattr(cli.httpx, "get", get)
     assert cli.main(["swing"]) == 1
     assert _line(capsys)["status"] == "dashboard_down"
+
+
+# ── 22 Dec 2026: a dashboard restart during the wait does not cost the day's Fetch ──
+
+def _away(monkeypatch, path: str, times: int) -> list[str]:
+    """The dashboard refuses the first ``times`` questions to ``path``; returns the questions it refused."""
+    real, refused = cli.httpx.get, []
+
+    def get(url, timeout=None):
+        if url.endswith(path) and len(refused) < times:
+            refused.append(url)
+            raise cli.httpx.ConnectError("[Errno 111] Connection refused")
+        return real(url, timeout=timeout)
+    monkeypatch.setattr(cli.httpx, "get", get)
+    return refused
+
+
+def test_a_restart_while_the_fetch_waits_is_waited_out(seams, monkeypatch, capsys):
+    refused = _away(monkeypatch, "/api/idle", 2)
+    assert cli.main(["rotation"]) == 0
+    assert len(refused) == 2 and len(seams["posts"]) == 1 and _line(capsys)["status"] == "done"
+
+
+def test_a_dashboard_still_away_at_the_deadline_is_down(seams, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_WAIT_S", -1)
+    _away(monkeypatch, "/api/idle", 99)
+    assert cli.main(["rotation"]) == 1
+    assert seams["posts"] == [] and _line(capsys)["status"] == "dashboard_down"
+
+
+def test_a_connection_lost_after_the_post_never_posts_twice(seams, monkeypatch, capsys):
+    _away(monkeypatch, "/api/job/j1", 1)
+    assert cli.main(["rotation"]) == 1
+    assert len(seams["posts"]) == 1 and _line(capsys)["status"] == "dashboard_down"

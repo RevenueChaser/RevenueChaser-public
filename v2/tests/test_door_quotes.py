@@ -250,3 +250,14 @@ def test_the_stream_after_the_last_free_one_is_refused(door, monkeypatch):
     monkeypatch.setattr(quotes, "STREAM_MAX_S", 0)
     quotes._STREAMS[0] = float("-inf")                                    # one that never said it ended
     assert c.get("/api/v1/quotes/stream").status_code == 200
+
+
+def test_flow_is_marked_and_answers_like_the_bars(door):
+    c, (r, p, src, ing, lists) = door
+    assert c.get("/api/v1/quotes", params={"flow": "nvda"}).status_code == 200
+    assert r.exists(f"{p}:want:flow:NVDA")
+    assert c.get("/api/v1/flow/NVDA").status_code == 404
+    r.set(f"{p}:flow:NVDA", json.dumps({"ts": T0, "contracts": []}))
+    got = c.get("/api/v1/flow/nvda")
+    assert got.status_code == 200 and got.json()["contracts"] == []
+    assert c.get("/api/v1/flow/NVDA", params={"since": T0}).status_code == 204

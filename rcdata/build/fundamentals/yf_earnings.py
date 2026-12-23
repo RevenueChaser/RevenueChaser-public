@@ -56,7 +56,7 @@ class YahooEarnings:
     kind = KIND
     providers = (PROVIDER,)
     tables: tuple[str, ...] = ()
-    feeds = ("earnings_reported",)
+    feeds = ("earnings_reported", "source_difference")
     cadence = "weekly"
     backfill_needs_from = False
     starts_by_hand = True

@@ -252,7 +252,7 @@ def test_a_daily_run_builds_every_source_and_a_second_run_makes_no_call(sources)
     assert row["result"] == "changed", row
     first_calls = len(sources.requests)
     # 1 Treasury year + 8 Cboe + 13 FRED + 2 CFTC reports + 1 FOMC + 1 BLS + 1 CFTC schedule + 1 Finnhub country
-    # list + 11 SSGA workbooks + the Department of Labor's page and 2 workbooks over HTTP, and 2 yfinance reads
+    # list + 11 SSGA workbooks + the Department of Labor's page and 2 workbooks over HTTP, and a yfinance read a symbol
     assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1 + len(ssga.FUNDS) + 3
     assert row["calls"] == first_calls + len(yahoo.SYMBOLS) and len(sources.yahoo) == len(yahoo.SYMBOLS)
     assert row["coverage"] == 1.0 and row["added"] == row["rows"] and row["removed"] == 0
@@ -508,6 +508,16 @@ def test_yahoo_skips_the_bar_of_a_day_whose_session_is_not_over(fixture_text):
     rows = yahoo.parse(fixture_text("yahoo_history_MOVE.json"), {"series": "WHEATF", "fetched_at": fetched})
     assert [r["obs_date"] for r in rows] == [date(2026, 10, 22), date(2026, 10, 23)]
     assert {r["series_id"] for r in rows} == {"WHEATF"}
+
+
+@pytest.mark.parametrize("series, kept", [("MOVE", ["2026-10-26", "2026-10-27"]), ("AUDJPY", ["2026-10-26"]),
+                                          ("COPPERF", ["2026-10-26"]), ("GOLDF", ["2026-10-26"])])
+def test_yahoo_keeps_no_unfinished_or_later_bar(series, kept):
+    """#1820 step 6: at 18:25 New York the currency and the metals still trade, and the next day's bar may be open."""
+    import json
+    fetched = datetime(2026, 10, 27, 22, 25, tzinfo=timezone.utc).timestamp()     # 27 Oct 18:25 in New York
+    doc = json.dumps({"bars": [[f"2026-10-{d}", 1.0, 1.0, 1.0, 1.0] for d in (26, 27, 28)]})
+    assert [r["obs_date"].isoformat() for r in yahoo.parse(doc, {"series": series, "fetched_at": fetched})] == kept
 
 
 def test_yahoo_is_counted_under_yfinance_and_served_by_series(sources):
