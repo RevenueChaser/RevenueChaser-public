@@ -281,6 +281,10 @@ def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, 
     else, for a name with no float, over its newest shares outstanding (the SEC cover). A float is put on the
     settlement day's split basis first (``_float_factor``); the cover by ``core.ownership.short_pct``.
 
+    When a split follows the settlement, the float is the last one from before it: FINRA's count is of that share basis
+    too, and shares sold after the split are not in it (ABTS, 22 Dec 2026: a 1-for-22, the float fell 3.4 times; its
+    new float with FINRA's old count read 35 % for about 10).
+
     A float that reads over 100 % short is taken as wrong and the next source is asked (GEF-B, 22 Dec 2026:
     TradingView 214,024 shares, 230 %; Yahoo 26.7 million). A name whose every float does so has no percentage.
 
@@ -299,9 +303,12 @@ def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, 
         short, settled = shorts[t]
         floats = [c for c in (series.get((sid, "float", main)) for main in (True, False)) if c]
         known = periods.get(sid, [])
+        basis = read._adjust(1.0, settled, known)
+        split = min((day for p in known if (day := _day(p.get("valid_to"))) and day > settled
+                     and read._adjust(1.0, day, known) != basis), default=date.max)
+        floats = [[c for c in counts if c[0] < split] or counts for counts in floats]
         for counts in floats:
-            pct = 100.0 * short / counts[-1][1] * _float_factor(counts, known) * (
-                read._adjust(1.0, settled, known) or 1.0)
+            pct = 100.0 * short / counts[-1][1] * _float_factor(counts, known) * (basis or 1.0)
             if pct <= 100.0:
                 out[t] = (pct, "float")
                 break
