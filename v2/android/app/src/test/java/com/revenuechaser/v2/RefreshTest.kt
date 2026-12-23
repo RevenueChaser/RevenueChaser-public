@@ -58,4 +58,14 @@ class RefreshTest {
         server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"error","error":"model crashed"}}"""))
         assertEquals("Refresh failed: model crashed", runRefresh(door()))
     }
+
+    @Test fun aPressWithItsOwnWordReportsTheJobsStates() = runTest {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"ok":true,"job_id":"j4"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"queued"}}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"running"}}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"error","error":"no prices"}}"""))
+        val states = mutableListOf<String>()
+        assertEquals("Compute failed: no prices", runRefresh(door(), "x/variant", word = "Compute") { states += it })
+        assertEquals(listOf("queued", "running", "error"), states)
+    }
 }
