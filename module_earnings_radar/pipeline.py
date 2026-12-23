@@ -5,6 +5,7 @@ A name the store has nothing for misses that input; nothing is asked of a provid
 import json
 import logging
 import statistics
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 
 from revenuechaser.module_earnings_radar.classifier import classify_ticker, TICKER_OVERRIDES, get_cluster_label
@@ -13,7 +14,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import report_inputs, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import financials, report_inputs, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -187,6 +188,8 @@ class EarningsPipeline:
         self._names: dict[str, str] = {}
         # The insider buys of the names that will be scored (#1867), read once; None = not read.
         self._insider_buys = None
+        # The SEC quarters R3 and R7 score, or why there are none, of the names that will be scored (#2350), read once.
+        self._financials: dict[str, tuple[list[dict], str]] = {}
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
         self._estimates = None
         # Which tickers read their year of bars from the store and which have none (the input_sources note).
@@ -218,6 +221,7 @@ class EarningsPipeline:
             "ohlc": {"stored": 0, "missing": 0},
             "estimates": {"stored": 0, "missing": 0},
             "estimates_note": None,
+            "financials": {},
             "options": {"stored": 0, "missing": 0},
             "options_note": None,
         }
@@ -341,6 +345,19 @@ class EarningsPipeline:
             self.input_sources["estimates"] = {"stored": len(rows), "missing": len(named - set(rows))}
             self.input_sources["estimates_note"] = note.get("label")
         return self._estimates
+
+    def _report_date(self, ticker: str) -> str:
+        """The report day the card is scored for, as ISO text: the calendar's, else the stored tape's, else ``""``."""
+        cal_raw = self.cal_meta.get(ticker, {})
+        earn = ((self._earnings_tape or {}).get(ticker) or [{}])[0]
+        return str(cal_raw.get("earnings_date") or cal_raw.get("report_date") or earn.get("report_date") or "")[:10]
+
+    def _warm_financials(self, tickers) -> None:
+        """The SEC quarters of R3 and R7 for each name's own report day (after ``_warm_earnings_tape``, which can name the day).
+        ``input_sources["financials"]`` counts the names with rows and the others by reason."""
+        days = {t: stored_inputs._as_date(self._report_date(t)) for t in tickers}
+        self._financials = store_reads.rule_financials(days)
+        self.input_sources["financials"] = dict(Counter(why or "stored" for _rows, why in self._financials.values()))
 
     def _warm_er_options(self, tickers) -> dict[str, dict]:
         """The options store's earnings set for the scored names (``store_reads.earnings_options``, the need
@@ -481,6 +498,7 @@ class EarningsPipeline:
         self.input_sources["insider_buys"] = (
             "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
         self._warm_earnings_tape(scoring)
+        self._warm_financials(scoring)
         reported = store_reads.reported_quarters(scoring)
         self._reported = reported or {}
         self.input_sources["reported"] = (
@@ -664,9 +682,7 @@ class EarningsPipeline:
                 ticker, self._rotation_weights, self.etf_quadrant_map, sector)
 
         em_pct = _expected_move_pct(cal_raw, earn, scr)
-        report_date = str(cal_raw.get("earnings_date") or cal_raw.get("report_date") or earn.get("report_date") or "") or ""
-        if isinstance(report_date, str) and len(report_date) > 10:
-            report_date = report_date[:10]
+        report_date = self._report_date(ticker)
         ed = date.fromisoformat(report_date) if report_date else today_ny()
 
         agh = _agh_context(ticker)
@@ -682,9 +698,8 @@ class EarningsPipeline:
         # ── Earnings Reactions (5 columns, post-close vs today) ──
         year_closes = [float(c["close"]) for c in ohlc_year if c.get("close")]
         earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
-        # R3 and R7 read the provider's financials; no store serves them to this board yet (#1860), so both are
-        # unavailable rather than guessed.
-        fin_records: list = []
+        # R3 and R7: the SEC quarters known before the report day, or the reason there are none (#2350).
+        fin_records, no_financials = self._financials.get(ticker) or ([], financials.UNREADABLE)
         detail_json = json.dumps(_build_earnings_detail(hist, fin_records))
 
         # ── Price Action ──
@@ -727,7 +742,7 @@ class EarningsPipeline:
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
         opt["hist_move_ratio"] = edge_ratio if edge_median is not None else None
         r2 = rule2_guidance.score(ticker, r2_hist)
-        r3 = _score_financials(ticker, cluster, fin_records)
+        r3 = _score_financials(ticker, cluster, fin_records, no_financials)
         r4 = rule4_volatility.score(opt) if em_pct else rule4_volatility.score(None)
         shorts = (self._shorts_cache or {}).get(ticker, {})
         lean_flow: dict = {}                # no option tape: R5 reads the squeeze only
@@ -751,7 +766,7 @@ class EarningsPipeline:
         if overlap is not None:
             self.input_sources["rate_events"] = "stored"
         r6 = rule6_macro.score(rate_sensitivity=beta, rate_event_overlap=overlap, beta_tstat=beta_t)
-        r7 = _score_accounting(fin_records)
+        r7 = _score_accounting(fin_records, no_financials)
         r8 = _score_sentiment(flow, self._warm_transcripts().get(ticker))
 
         r1 = rule1_drivers.score((self._estimates or {}).get(ticker))
@@ -817,9 +832,10 @@ class EarningsPipeline:
 
         thesis = []
         for rule_name, result in composite.get("rule_results", {}).items():
-            if rule_name == "rule1_drivers":
+            if rule_name in ("rule1_drivers", "rule3_financial", "rule7_accounting"):
                 # R1 is logged only (E6): it speaks in its audit row, not in the thesis. The thesis is cut at
                 # 200 characters and NRC reads "beat"/"miss" from it, so R1's text could move NRC (review S5).
+                # R3 and R7 have no vote (#2350): their text would push out R8's, the rule that has one.
                 continue
             for reason in result.reasons:
                 if reason and "no " not in reason[:5] and "neutral" not in reason[:10] and "fundamentals not" not in reason:
@@ -1170,7 +1186,7 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
     implied move is only set when the record itself carries expected_move_perc
     (never reused from today). Missing values become None, not zero.
 
-    ``fin_records`` maps UW financials (``_map_financials``) to add per-quarter
+    ``fin_records`` (``financials.rule_records``) adds per-quarter
     actual revenue keyed by ``fiscal_date``. ``rev_est`` maps a quarter date to
     an analyst revenue estimate (Advanced+ earnings-estimates feed); absent ->
     None.
@@ -1795,10 +1811,10 @@ def _fmt_gex(val) -> str:
         return ""
 
 
-def _score_financials(ticker: str, cluster: str, records: list) -> RuleResult:
-    """Score R3 from already-read ``fin_records``."""
+def _score_financials(ticker: str, cluster: str, records: list, why: str) -> RuleResult:
+    """Score R3 from already-read ``fin_records``; ``why`` is the reason when there are none."""
     if not records:
-        return RuleResult(score=None, available=False, coverage=0, reasons=["financial data unavailable"])
+        return RuleResult(score=None, available=False, coverage=0, reasons=[why])
     try:
         return rule3_financial.score(ticker, cluster, records)
     except Exception as e:
@@ -1806,10 +1822,10 @@ def _score_financials(ticker: str, cluster: str, records: list) -> RuleResult:
         return RuleResult(score=None, available=False, coverage=0, reasons=["financial data unavailable"])
 
 
-def _score_accounting(records: list) -> RuleResult:
-    """Score R7 from already-read ``fin_records``."""
+def _score_accounting(records: list, why: str) -> RuleResult:
+    """Score R7 from already-read ``fin_records``; ``why`` is the reason when there are none."""
     if not records:
-        return RuleResult(score=None, available=False, coverage=0, reasons=["accounting data unavailable"])
+        return RuleResult(score=None, available=False, coverage=0, reasons=[why])
     try:
         return rule7_accounting.score(records)
     except Exception as e:
