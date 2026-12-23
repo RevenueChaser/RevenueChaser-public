@@ -140,7 +140,9 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
     at-the-money variance), where every expiry looks alike; in raw units a one-week variance of 0.0002 sat far below
     the start values and the solver's tolerances, and clean smiles did not converge (#2752). Residual and penalty are
     divided by the same number, so the best fit is the one the raw units define. The penalty is a stiff wall: the
-    smile is fitted without it first, and only a fit that breaks the floor goes on with it, in two steps.
+    smile is fitted without it first, and a fit that breaks the floor (or has not settled) goes on with it, in two
+    steps. A fit counts as settled when a step improves it by less than one part in a million: on noisy quotes the
+    best fit lies in a long flat valley, and walking it to the end cost good fits and stretched the unquoted wings.
     """
     k = np.asarray(k, dtype=float)
     w = np.asarray(w, dtype=float)
@@ -168,7 +170,8 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
     try:
         for weight in (0.0, guard / sd, guard / w_atm):
             res = least_squares(lambda q: np.concatenate([svi_w(x, *q) - y, weight * shortfall(q)]),
-                                np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=1000, method="trf")
+                                np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=1000, method="trf",
+                                x_scale="jac", ftol=1e-6)
             p = res.x
             if res.success and not shortfall(p).any():
                 break

@@ -48,6 +48,13 @@ class TestSviFit:
         assert fit["rmse"] / (sd * sd) < 1e-4
         assert fit["g_min"] >= 0.0
 
+    def test_a_noisy_six_strike_smile_is_not_thrown_away(self):
+        # 180 days, 8 % volatility: the solver was still creeping along a flat valley when its steps ran out
+        k = [-0.12705, -0.11005, -0.05010, 0.01326, 0.05575, 0.06451]
+        w = [0.005505, 0.005009, 0.004574, 0.002738, 0.003496, 0.002777]
+        fit = opd_math.fit_svi(k, w)
+        assert fit is not None and fit["rmse"] < 5e-4
+
     def test_the_guard_still_holds_a_smile_with_arbitrage(self):
         steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598)
         k = np.linspace(-1.5, 0.8, 41)
