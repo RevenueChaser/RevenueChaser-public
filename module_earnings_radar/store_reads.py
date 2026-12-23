@@ -671,11 +671,12 @@ def _previous(out: dict[str, dict], cal: dict[str, dict]) -> None:
                 out[ticker]["prev"] = {**halves, "quarter": label}
 
 
-def reported_quarters(tickers) -> dict[str, list[dict]]:
-    """``{ticker: earnings_reported rows}`` of the asked tickers, for rule R2; a ticker without rows is absent.
+def reported_quarters(tickers) -> dict[str, list[dict]] | None:
+    """``{ticker: earnings_reported rows}`` of the asked tickers, for rule R2; a ticker without rows is absent. ``None``:
+    the series could not be read.
 
-    A company has one series, stored under one of its tickers, so the rows are found through the CIK: GOOG reads the
-    quarters served as GOOGL (#2276). A ticker the company table lacks is matched to the series' newest ticker."""
+    A company has one series, stored under one of its tickers, so the rows are found through the CIK: GOOG and GOOGL
+    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker."""
     names = {str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()}
     if not names:
         return {}
@@ -683,11 +684,15 @@ def reported_quarters(tickers) -> dict[str, list[dict]]:
         by_cik: dict[str, list[dict]] = {}
         for r in read.earnings_reported():
             by_cik.setdefault(str(r.get("cik")), []).append(r)
-        cik_of = {str(r["ticker"]).upper(): str(r["cik"]) for r in read.fundamental_companies(names)
-                  if r.get("ticker") and r.get("cik")}
     except Exception as exc:                                  # noqa: BLE001 - R2 says "no data"; the cards stand
         logger.warning("reported earnings read failed: %s: %s", type(exc).__name__, exc)
-        return {}
+        return None
+    try:
+        cik_of = {str(r["ticker"]).upper(): str(r["cik"]) for r in read.fundamental_companies(names)
+                  if r.get("ticker") and r.get("cik")}
+    except Exception as exc:                                  # noqa: BLE001 - the series' own ticker still matches
+        logger.warning("company read failed, second share classes have no R2: %s: %s", type(exc).__name__, exc)
+        cik_of = {}
     for cik, rows in by_cik.items():
         newest = next((r["ticker"] for r in sorted(rows, key=lambda r: str(r.get("period_end")), reverse=True)
                        if r.get("ticker")), None)

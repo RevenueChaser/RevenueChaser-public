@@ -481,7 +481,10 @@ class EarningsPipeline:
         self.input_sources["insider_buys"] = (
             "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
         self._warm_earnings_tape(scoring)
-        self._reported = store_reads.reported_quarters(scoring)
+        reported = store_reads.reported_quarters(scoring)
+        self._reported = reported or {}
+        self.input_sources["reported"] = (
+            "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._warm_estimates()
         self._warm_er_options(scoring)
         # R8's transcripts too, before the workers start: warmed lazily, each worker read the store again (08.1-F3).
@@ -621,7 +624,7 @@ class EarningsPipeline:
         """R2's input: the company's quarters of ``earnings_reported`` reported by today, in the shape
         ``report_inputs.inputs_of`` builds. One store read per run (``run`` makes it before the workers start)."""
         if getattr(self, "_reported", None) is None:
-            self._reported = store_reads.reported_quarters(self.tickers)
+            self._reported = store_reads.reported_quarters(self.tickers) or {}
         rows = self._reported.get(str(ticker).upper())
         return report_inputs.inputs_of(rows, today_ny()) if rows else []
 
