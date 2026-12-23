@@ -76,6 +76,45 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
   return errors;
 }
 
+/** Two expiries, ten strikes, calls and puts: a strike without a trade, one without an average price. */
+const FLOW = {
+  ts: NOW, spot: 101.5, since: NOW - 300, open: true,
+  contracts: ['20270115', '20270219'].flatMap((exp, e) =>
+    Array.from({ length: 20 }, (_, i) => {
+      const quiet = i === 0;
+      return {
+        id: e * 100 + i, exp, strike: 97 + Math.floor(i / 2), right: i % 2 ? 'P' : 'C', bid: 1, ask: 1.2, last: 1.1,
+        vol: quiet ? 0 : 1_200 + i, prem: quiet || i === 2 ? null : 480_000 + i, seen: quiet ? 0 : 90_000,
+        vol5: quiet ? 0 : 120, prem5: quiet ? 0 : 60_000, above5: quiet ? 0 : 40_000, below5: quiet ? 0 : 20_000,
+      };
+    }),
+  ),
+};
+
+test('the options flow opens under the chart, asks for its ticker, and closes', async ({ page }) => {
+  await page.context().route(/\/api\/v1\/flow\/AAA/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FLOW) }));
+  await open(page, 'light');
+  const asked = page.waitForRequest(/quotes(\/stream)?\?.*flow=AAA/);
+  await page.getByRole('button', { name: 'Options flow' }).click();
+  await asked;
+  expect(page.url()).toContain('flow=AAA');
+  const panel = page.locator('section[aria-label="Options flow"]');
+  await expect(panel.locator('tbody tr')).toHaveCount(10);
+  await expect(panel.locator('tbody tr').first().locator('td').first()).toHaveText('—');
+  await expect(panel).toContainText('67% ask');
+  await expect(panel).toContainText('is an estimate');
+  await expect(panel).toContainText('prices pause while this is open');
+  await panel.getByRole('button', { name: '19 Feb' }).click();
+  await expect(panel.getByRole('button', { name: '19 Feb' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
+  const released = page.waitForRequest((r) => /quotes(\/stream)?\?/.test(r.url()) && !r.url().includes('flow='));
+  await page.getByRole('button', { name: 'Options flow' }).click();
+  await released; // the ingest lets the contracts go
+  await expect(panel).toHaveCount(0);
+  expect(page.url()).not.toContain('flow=');
+  expect(await refusals(page)).toEqual([]);
+});
+
 const refusals = (page: Page) => page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
 
 for (const theme of ['light', 'dark'] as const) {
