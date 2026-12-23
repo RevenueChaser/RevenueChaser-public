@@ -256,7 +256,7 @@ test('a panel that was off during a drag comes back in its own place, and the dr
     return [Math.round(at.x), Math.round(at.y)];
   };
   await page.waitForTimeout(400);
-  const [breadth, curve] = [await box('macro-breadth'), await box('macro-curve')];
+  const [breadth, beside] = [await box('macro-breadth'), await box('macro-risk')];
   const add = page.locator('[data-rc="add-menu"]');
   const toggle = async () => {
     await add.locator('summary').click();
@@ -274,7 +274,7 @@ test('a panel that was off during a drag comes back in its own place, and the dr
   await page.waitForTimeout(400);
   await toggle();
   expect(await box('macro-breadth')).toEqual(breadth);
-  expect(await box('macro-vix')).toEqual(curve);
+  expect(await box('macro-vix')).toEqual(beside);
   // The panel he dropped onto went under it, as the grid does without a hidden panel.
-  expect((await box('macro-curve'))[1]).toBeGreaterThan(curve[1]);
+  expect((await box('macro-risk'))[1]).toBeGreaterThan(beside[1]);
 });
