@@ -343,7 +343,7 @@ def test_r3_and_r7_scores_move_nothing_on_the_card_while_their_weight_is_0(monke
     audit = read["with"].rule_audit
     assert audit["rule3_financial"]["score"] < 0 and audit["rule7_accounting"]["score"] < 0
     for field in ("direction_score", "confidence_score", "volatility_edge_score", "final_action", "bias_label", "conviction",
-                  "trade_read", "attention_score"):
+                  "trade_read", "attention_score", "key_thesis"):
         assert getattr(read["with"], field) == getattr(read["without"], field), field
     assert read["with"].direction_score == 20.0
     assert nrc_from_card(read["with"]) == nrc_from_card(read["without"])

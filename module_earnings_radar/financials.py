@@ -6,7 +6,7 @@ records are those of ``core.fundamentals_layer.records_many``, which gives ``(an
 
 A test on past reports calls the same function on the facts of ``facts_filed_before``. For a company that files US GAAP
 in dollars that is what the card would have scored. The layer also converts IFRS and other currencies, which this path
-does not: such a company has no rows here, and a test has to count it as left out.
+does not: such a company has rows on the board and none in a test, which has to count it as left out.
 
 The board reads it once per run through ``store_reads.rule_financials``; both rules are scored and shown and have no vote
 (avo, 23 Dec 2026, #2350). Design: claude-coordinator ``repos/revenuechaser/board_earnings_radar/backtesting/r3_financial/``.

@@ -32,7 +32,8 @@ SHARES_DIRECTION = 18
 #    medians are true medians (#2128).
 # 5: R6 warns and no longer blocks a card with NO_TRADE (#2291).
 # 6: R3 (financials) and R7 (accounting) weight 0, no vote; coverage stays over 0.45 (avo, 23 Dec 2026).
-SELECTION_VERSION = "6"
+# 7: R3 and R7 score the SEC statements again, recorded and shown, still no vote (#2350).
+SELECTION_VERSION = "7"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
