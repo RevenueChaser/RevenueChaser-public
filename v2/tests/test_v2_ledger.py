@@ -195,7 +195,7 @@ IDS = {
     "module_value_chain": "VC1-7 VD9 KVC1-3",
     "module_relatedness": "RE1-8",
     "module_sector_rotation": "SR1-17",
-    "module_asymmetric_growth": "AG1-11",
+    "module_asymmetric_growth": "AG1-12",
     "module_swing_potential": "SW1-12",
     "module_fundamentals": "FU1-12 VD7-8 KFU1-6",
     "module_sec_13f": "OF1-15",

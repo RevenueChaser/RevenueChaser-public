@@ -444,7 +444,8 @@
         "AG8": {"item": "Institutional table per card", "state": "pending", "note": "", "proof": "", "cell": true},
         "AG9": {"item": "States", "state": "pending", "note": "", "proof": ""},
         "AG10": {"item": "Fetch: the button posts to a route that does not exist", "state": "pending", "note": "", "proof": ""},
-        "AG11": {"item": "Last sync; industry path; earnings date; \"Data checks\" line; high-dilution warning; Technological Breakthrough badge", "state": "pending", "note": "", "proof": ""}
+        "AG11": {"item": "Last sync; industry path; earnings date; \"Data checks\" line; high-dilution warning; Technological Breakthrough badge", "state": "pending", "note": "", "proof": ""},
+        "AG12": {"item": "Hiring tile (#1866): only at or above $200B, — for a company without an entry, no tile at all when the store holds no counts; change on a year earlier; tooltip; its row in the methodology table", "state": "pending", "note": "", "proof": ""}
       }
     },
     "module_swing_potential": {
