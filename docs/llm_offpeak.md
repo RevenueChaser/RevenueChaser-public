@@ -124,7 +124,7 @@ call. The Grok and Claude subscription writers were one-off and are removed (avo
 profiles stay current at the current `prompt_version` (`store.is_stale`).
 
 Since #1255 the scheduled row no longer runs the module itself: it waits for the store to be idle and posts
-`/run/module_relatedness` with `usd_cap=10`, so the writer runs in the dashboard, the one process that holds the
+`/run/module_relatedness` with `mode=fetch` and `usd_cap=10`, so the writer runs in the dashboard, the one process that holds the
 board file. The 10 USD is the same ceiling the row's `--run --cap 10` carried; it counts only when the board's
 writer is DeepSeek.
 

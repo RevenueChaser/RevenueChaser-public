@@ -45,7 +45,7 @@ def _nightly() -> int:
         print(json.dumps({"status": "not_ready", "reason": "the SEC layer is not the corpus; a Fetch would download"}))
         return EXIT_NOT_READY
     try:
-        r = httpx.post(f"{DASHBOARD}/run/module_value_chain", headers=_HEADERS, timeout=60)
+        r = httpx.post(f"{DASHBOARD}/run/module_value_chain", headers=_HEADERS, data={"mode": "fetch"}, timeout=60)
         body = r.json()
         if r.status_code != 202:
             out = {"status": "refused", "http": r.status_code, "error": body.get("error")}
