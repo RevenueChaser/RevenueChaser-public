@@ -209,7 +209,23 @@ def test_a_client_name_is_cleaned(name, key):
 @pytest.mark.parametrize("name, ticker", [
     ("AMAZON.COM SERVICES LLC", "AMZN"), ("GOOGLE CLIENT SERVICES LLC", "GOOGL"), ("ALTRIA CLIENT SERVICES LLC", "MO"),
     ("CHEVRON U.S.A. INC.", "CVX"), ("T-MOBILE USA, INC.", "TMUS"), ("JOHNSON & JOHNSON SERVICES INC", "JNJ"),
-    ("PMI US CORPORATE SERVICES INC. (FKA PMI GLOBAL SERVICES INC.)", "PM"), ("MASTERCARD WORLDWIDE", "MA")])
+    ("PMI US CORPORATE SERVICES INC. (FKA PMI GLOBAL SERVICES INC.)", "PM"), ("MASTERCARD WORLDWIDE", "MA"),
+    ("EXXON MOBIL CORP", "XOM"), ("PACIFIC GAS AND ELECTRIC COMPANY", "PCG"), ("TRANSCANADA PIPELINES, LTD", "TRP"),
+    ("TARGET CORPORATION", "TGT"), ("BLUE OWL CAPITAL INC.", "OWL"), ("THE TORO COMPANY", "TTC"),
+    ("UBS GROUP AG", "UBS"), ("INTERNATIONAL PAPER", "IP"), ("U.S. BANCORP", "USB"),
+    ("STATE STREET BANK AND TRUST COMPANY", "STT"), ("UNION PACIFIC RAILROAD COMPANY", "UNP"),
+    ("ROCKET LAB USA, INC.", "RKLB"), ("NORTHROP GRUMMAN SYSTEMS CORPORATION", "NOC"),
+    ("FRESENIUS MEDICAL CARE NORTH AMERICA", "FMS"), ("HONEYWELL AEROSPACE US LLC", "HONA"),
+    ("GENERAL MILLS SERVICES INC. (FKA GENERAL MILLS)", "GIS"),
+    ("COGNIZANT TECHNOLOGY SOLUTIONS U.S. CORPORATION", "CTSH"), ("RIO TINTO SERVICES, INC.", "RIO"),
+    ("WASTE CONNECTIONS US, INC.", "WCN"), ("NATIONAL GRID USA", "NGG"),
+    ("CHARTER COMMUNICATIONS OPERATING, LLC", "CHTR"), ("VENTURE GLOBAL LNG", "VG"), ("T-MOBILE", "TMUS"),
+    ("DUKE ENERGY BUSINESS SERVICES LLC", "DUK"), ("BEONE MEDICINES USA, INC. (FKA BEIGENE USA, INC.)", "ONC"),
+    ("LIVE OAK BANK", "LOB"), ("ELBIT SYSTEMS OF AMERICA", "ESLT"), ("D-WAVE GOVERNMENT, INC", "QBTS"),
+    ("TARGA RESOURCES PARTNERS LP", "TRGP"), ("ENERGY TRANSFER PARTNERS", "ET"),
+    ("GENERAL DYNAMICS LAND SYSTEMS INC.", "GD"), ("CONSOLIDATED EDISON COMPANY OF NEW YORK INC", "ED"),
+    ("BERKSHIRE HATHAWAY ENERGY", "BRK-B"), ("RAI SERVICES COMPANY", "BTI"),
+    ("PARAMOUNT SKYDANCE CORPORATION", "PSKY")])
 def test_the_large_filers_have_an_alias(name, ticker):
     assert lobbying.ALIASES[lobbying.client_key(name)] == ticker
 
@@ -230,6 +246,19 @@ def test_a_name_two_companies_share_or_a_blocked_name_takes_no_ticker(lda, monke
     assert got == {"twin": (None, None), "acme": (None, None), "alphabet": ("GOOG", "lda:name"),
                    "google client services": ("GOOGL", "lda:alias"), "amazoncom services": (None, None),
                    "nobody": (None, None)}
+
+
+def test_a_company_takes_the_share_class_on_the_list(lda, monkeypatch):
+    """23 Dec 2026: the first by the alphabet named Comcast CCZ (a note) and Novo Nordisk NONOF."""
+    monkeypatch.setattr(read, "my_universe_tickers", lambda *_a: ["GOOGL"])
+    assert lobbying.key_tickers({"alphabet"}) == {"alphabet": ("GOOGL", "lda:name")}
+
+
+def test_the_notes_dollars_count_a_client_once(lda):
+    """The company's own 9 million already hold the 5 million its outside firm reports."""
+    lda.filings[:] = [_f("a", income="5000000.00"), _f("c", registrant=2, expenses="9000000.00")]
+    _run()
+    assert "lobbying: 2 of 2 reports name a listed company, $9M of $9M" in ops.latest_check(lobbying.NAME)["note"]
 
 
 def test_the_quarters_asked_are_the_ones_that_ended():

@@ -67,23 +67,34 @@ SERVED = SCHEMA + [("ticker", "TEXT"), ("ticker_source", "TEXT"), ("source", "TE
 # How a client's name became a ticker (``ticker_source``).
 BY_ALIAS, BY_NAME = "lda:alias", "lda:name"
 #: ``client_key`` -> ticker, for a large filer whose reporting company is not the listed one (read from the filings
-#: of 2026 Q3: every one of $400,000 or more and a sample of the rest). None blocks a name that would match the wrong
-#: company.
+#: of 2026 Q3: every one of $400,000 or more and a sample of the rest), or whose name two listed companies share
+#: (Target, Toro). None blocks a name that would match the wrong company.
 ALIASES: dict[str, str | None] = {
     "accenture llp": "ACN", "alaska airlines": "ALK", "allstate insurance": "ALL", "altria client services": "MO",
     "amazoncom services": "AMZN", "american honda motor": "HMC", "anheuser busch companies": "BUD", "asml us": "ASML",
-    "astrazeneca pharmaceuticals": "AZN", "at and t services": "T", "blackrock funds services": "BLK",
-    "bp america": "BP", "chevron usa": "CVX", "chubb ina": "CB", "citigroup washington": "C", "coinbase": "COIN",
-    "constellation energy generation": "CEG", "corteva agriscience": "CTVA", "disney worldwide services": "DIS",
-    "dow chemical": "DOW", "entergy services": "ETR", "exelon business services": "EXC",
-    "ge vernova international": "GEV", "globalfoundries us": "GFS", "google client services": "GOOGL",
-    "h and r block management llc a subsidiary of h and r block": "HRB", "jackson national life insurance": "JXN",
-    "johnson and johnson services": "JNJ", "lyondell chemical": "LYB", "mastercard worldwide": "MA",
-    "molson coors beverage company usa": "TAP", "oracle america": "ORCL", "parker meggitt": "PH",
-    "pmi us corporate services": "PM", "polaris industries": "PII", "sanofi us services": "SNY",
-    "santander holdings usa": "SAN", "sap america": "SAP", "shell usa": "SHEL", "spotify usa": "SPOT",
-    "sylvamo north america": "SLVM", "t mobile usa": "TMUS", "takeda pharmaceuticals america": "TAK",
-    "toyota motor north america": "TM", "travelers cos": "TRV", "ups": "UPS", "w r berkley": "WRB", "waymo": "GOOGL",
+    "astrazeneca pharmaceuticals": "AZN", "at and t services": "T", "beone medicines usa": "ONC",
+    "berkshire hathaway energy": "BRK-B", "blackrock funds services": "BLK", "blue owl capital": "OWL",
+    "bp america": "BP", "charter communications operating": "CHTR", "chevron usa": "CVX", "chubb ina": "CB",
+    "citigroup washington": "C", "cognizant technology solutions us": "CTSH", "coinbase": "COIN",
+    "consolidated edison company of new york": "ED", "constellation energy generation": "CEG",
+    "corteva agriscience": "CTVA", "d wave government": "QBTS", "disney worldwide services": "DIS",
+    "dow chemical": "DOW", "duke energy business services": "DUK", "elbit systems of america": "ESLT",
+    "energy transfer partners": "ET", "entergy services": "ETR", "exelon business services": "EXC",
+    "exxon mobil": "XOM", "fresenius medical care north america": "FMS", "ge vernova international": "GEV",
+    "general dynamics land systems": "GD", "general mills services": "GIS", "globalfoundries us": "GFS",
+    "google client services": "GOOGL", "h and r block management llc a subsidiary of h and r block": "HRB",
+    "honeywell aerospace us": "HONA", "international paper": "IP", "jackson national life insurance": "JXN",
+    "johnson and johnson services": "JNJ", "live oak bank": "LOB", "lyondell chemical": "LYB",
+    "mastercard worldwide": "MA", "molson coors beverage company usa": "TAP", "national grid usa": "NGG",
+    "northrop grumman systems": "NOC", "oracle america": "ORCL", "pacific gas and electric": "PCG",
+    "paramount skydance": "PSKY", "parker meggitt": "PH", "pmi us corporate services": "PM",
+    "polaris industries": "PII", "rai services": "BTI", "rio tinto services": "RIO", "rocket lab usa": "RKLB",
+    "sanofi us services": "SNY", "santander holdings usa": "SAN", "sap america": "SAP", "shell usa": "SHEL",
+    "spotify usa": "SPOT", "state street bank and trust": "STT", "sylvamo north america": "SLVM", "t mobile": "TMUS",
+    "t mobile usa": "TMUS", "takeda pharmaceuticals america": "TAK", "targa resources partners": "TRGP",
+    "target": "TGT", "toro": "TTC", "toyota motor north america": "TM", "transcanada pipelines": "TRP",
+    "travelers cos": "TRV", "ubs": "UBS", "union pacific railroad": "UNP", "ups": "UPS", "us bancorp": "USB",
+    "venture global lng": "VG", "w r berkley": "WRB", "waste connections us": "WCN", "waymo": "GOOGL",
 }
 
 _PARENS = re.compile(r"\([^()]*\)?")
@@ -182,9 +193,12 @@ def mark_effective(rows: list[dict]) -> list[dict]:
 
 
 def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
-    """``{client_key: (ticker, ticker_source)}``: the alias, else the one spine company with that cleaned name (its
-    first ticker when it has several share classes), else none."""
+    """``{client_key: (ticker, ticker_source)}``: the alias, else the one spine company with that cleaned name (of its
+    share classes one on avo's own list first: Comcast is CMCSA, not its note CCZ), else none."""
+    from ... import read
+
     names, ciks = common.spine_names(), common.spine_ciks() or {}
+    mine = set(read.my_universe_tickers() or ())
     companies: dict[str, dict[str, list[str]]] = {}
     for ticker, name in names.items():
         key = normalise_sponsor(name)
@@ -197,7 +211,7 @@ def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
             out[key] = (ticker, BY_ALIAS) if ticker in names else (None, None)
         else:
             hits = list(companies.get(key, {}).values())
-            out[key] = (min(hits[0]), BY_NAME) if len(hits) == 1 else (None, None)
+            out[key] = (min(hits[0], key=lambda t: (t not in mine, t)), BY_NAME) if len(hits) == 1 else (None, None)
     return out
 
 
@@ -354,10 +368,12 @@ class Lobbying:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         added, removed = base.compare_with_live(con, KIND, TABLE, ["filing_uuid", "effective", "income", "expenses"])
         newest = con.execute(f"SELECT max(posted) FROM {TABLE}").fetchone()[0]
+        # A client's own expenses already hold its outside firms' income, so a client counts one of the two.
         n, named, usd, named_usd = con.execute(f"""
-            SELECT count(*), count(ticker), sum(coalesce(expenses, income)),
-                   sum(coalesce(expenses, income)) FILTER (ticker IS NOT NULL)
-            FROM {TABLE} WHERE effective""").fetchone()
+            SELECT sum(n), sum(named), sum(usd), sum(usd) FILTER (named > 0)
+            FROM (SELECT count(*) AS n, count(ticker) AS named,
+                         coalesce(sum(expenses) FILTER (expenses > 0), sum(income)) AS usd
+                  FROM {TABLE} WHERE effective GROUP BY quarter, client_key)""").fetchone()
         if n:
             ctx.notes.append(f"lobbying: {named} of {n} reports name a listed company, "
                              f"${(named_usd or 0) / 1e6:.0f}M of ${(usd or 0) / 1e6:.0f}M")
