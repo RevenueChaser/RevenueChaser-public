@@ -18,7 +18,7 @@ export function fmtInt(v: unknown): string {
 }
 
 export const LOADING_TEXT = 'Loading the scan…';
-/** v1's did-not-load line without its "Press Refresh." (W18: v2 has no Refresh press). */
+/** v1's did-not-load line without its "Press Refresh.", which a board adds itself. */
 export function didNotLoadText(detail: string): string {
   return `The scan did not load (${detail}).`;
 }

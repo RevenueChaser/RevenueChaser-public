@@ -5,13 +5,13 @@ import { describe, expect, it } from 'vitest';
 import type { ColumnSpec, Envelope, TableBody, Value } from '../board/envelope';
 import { barFilters, defaults, passAll, without, type FilterState } from './filters';
 import type { Payload } from './kit';
-import { LOADING_TEXT } from './scan';
-import { selectScreener } from './select';
+import { LOADING_TEXT, noDataText } from './scan';
+import { columnsAt, selectScreener } from './select';
 import sample from './swing.sample.json';
 import {
   barOf, caption, direction, flags, fmtVal, gateBlocks, hasSlider, levelsAt, levelsLine, METHODS, methodology,
   NO_FILTER_MATCH_TEXT, NO_MATCH_TEXT, NO_RUN_TEXT, outdated, problems, regimeOf,
-  scanTiles, summaryProse, SWING_DATA, SWING_RULES, swingFooter, swingText,
+  scanTiles, summaryProse, SWING_DATA, SWING_RULES, swingFooter, swingNotLoaded, swingText, WIDE_COLUMNS,
 } from './swing';
 
 const NOW = Date.parse('2026-12-10T09:00:00Z');
@@ -57,6 +57,12 @@ describe("a row's cells", () => {
   });
 });
 
+it('at 1884 px the sector follows the name and the two risk figures the R:R (W8)', () => {
+  expect(columnsAt(body.columns, true, WIDE_COLUMNS).map((c) => c.key)).toEqual([
+    'ticker', 'sector', 'quality', 'price', 'change_1m', 'market_cap', 'rs_rating', 'levels', 'rr', 'atr_pct', 'stop_dist', 'minervini', 'weinstein', 'qullamaggie',
+  ]);
+});
+
 describe('the Methods filter', () => {
   const facts = Object.values(view.facts.setups);
   const shown = (ticked: readonly string[]) => {
@@ -82,6 +88,12 @@ describe('the Methods filter', () => {
     expect(shown(ticked)).toBe(names);
   });
 
+  it('stands beside the other filters: a name has to pass both', () => {
+    const F: FilterState = { ...defaults(SWING_RULES), q: 'rail' };
+    expect(facts.filter((f) => passAll(f, F, new Date(NOW), 'filter')).map((f) => f.ticker)).toEqual(['ADVT']);
+    expect(facts.filter((f) => passAll(f, { ...F, q: 'contoso' }, new Date(NOW), 'filter'))).toEqual([]);
+  });
+
   it('taking the chip off shows every name; a row from before the methods is never hidden', () => {
     expect(facts.every((f) => passAll(f, without(defaults(SWING_RULES), 'rules'), new Date(NOW), 'filter'))).toBe(true);
     const { methods: _none, ...old } = ADVT;
@@ -91,8 +103,8 @@ describe('the Methods filter', () => {
 
 describe('the levels', () => {
   it("print v1's line under the bar", () => {
-    expect(caption(NWND)).toBe('R:R 2.0 · RS +99 · ATR 4.0% · Stop 8.1%');
-    expect(caption(FBRK)).toBe('R:R n/a · RS — · ATR N/A · Stop 8.1%');
+    expect(caption(NWND)).toBe('(R:R 2.0 · RS +99 · ATR 4.0% · Stop 8.1%)');
+    expect(caption(FBRK)).toBe('(R:R n/a · RS — · ATR N/A · Stop 8.1%)');
     expect(levelsLine(levelsAt(NWND, null))).toBe('Stop $37.16 · Entry $40.42 · Target $46.94');
   });
 
@@ -157,12 +169,15 @@ describe('the scan strip and the fold', () => {
       'Qullamaggie 337 | 6/7 breakout', 'Avg Quality 81.51 | 40/30/30 quality',
     ]);
     expect(scanTiles({ universe_total: 9 })[0]).toEqual({ label: 'Scanned Universe', value: '9', comparison: 'US-listed · all caps' });
+    expect(scanTiles({ avg_quality: 82 })[4].value).toBe('82.0');
     expect(scanTiles(null).map((t) => t.value)).toEqual(['—', '—', '—', '—', '—']);
   });
 
   it("says each problem in v1's words, and nothing on a clean run", () => {
     expect(problems(HEAD)).toEqual([]);
-    expect(problems({ summary: { stale_ohlc: 1234, spy_stale: true, spy_missing: true } })).toEqual([
+    const provider_health = { provider: 'yfinance', calls: 10, failed: 2, failures: [{ endpoint: 'quote', status: 429 }] };
+    expect(problems({ provider_health, summary: { stale_ohlc: 1234, spy_stale: true, spy_missing: true } })).toEqual([
+      'Data incomplete. 2 of 10 Yahoo Finance calls failed (e.g. quote: 429). This board may be missing rows — run Fetch again later.',
       'Stale price cache (refetch failed, last cached bars used): 1,234 tickers + SPY.',
       "SPY has no bar of the latest session: the RS rating and Weinstein's relative-strength rule are unknown, so no name passes Weinstein on this Fetch.",
     ]);
@@ -182,6 +197,8 @@ describe('the scan strip and the fold', () => {
     expect([LOADING_TEXT, NO_FILTER_MATCH_TEXT, NO_RUN_TEXT]).toEqual([
       'Loading the scan…', 'No setups match the current filters.', 'No Swing Potential data yet. Click Refresh to generate it.',
     ]);
+    expect(swingNotLoaded('door answered 503')).toBe('The scan did not load (door answered 503). Press Refresh.');
+    expect(noDataText({ no_data: true, no_data_reason: 'no_scan_stored', no_data_message: 'No stored scan yet.' })).toBe('No stored scan yet.');
     expect(NO_MATCH_TEXT).toBe("No name met the screeners' thresholds in this scan. That means no setup passed the rules, not that the market had no activity.");
   });
 

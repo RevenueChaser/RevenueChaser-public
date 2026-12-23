@@ -6,7 +6,7 @@ import type { ColumnSpec, PriceCell, Row, Tone, Value } from '../board/envelope'
 import { Chip, PriceStack, RangeBar } from '../components';
 import { isMissing, MISSING, signTone } from '../format/format';
 import type { Payload, ScreenKit } from './kit';
-import { DISCLAIMER, didNotLoadText, LOADING_TEXT, noDataText, provenance } from './scan';
+import { DISCLAIMER, LOADING_TEXT, noDataText, provenance } from './scan';
 import { FunnelList, GateBlock, RailList, ScanStrip } from './ScanParts';
 import { move, num, strings } from './select';
 import {
@@ -33,6 +33,7 @@ import {
   summaryProse,
   SWING_RULES,
   swingFooter,
+  swingNotLoaded,
   swingText,
   WIDE_COLUMNS,
 } from './swing';
@@ -164,7 +165,7 @@ export const SWING_SCREEN: ScreenKit = {
   loading: LOADING_TEXT,
   noMatch: NO_MATCH_TEXT,
   noFilterMatch: NO_FILTER_MATCH_TEXT,
-  didNotLoad: didNotLoadText,
+  didNotLoad: swingNotLoaded,
   noRun: NO_RUN_TEXT,
   noData: noDataText,
   outdated,

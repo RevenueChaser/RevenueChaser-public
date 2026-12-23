@@ -8,8 +8,8 @@
 import type { ColumnSpec, PriceCell, Row, Value } from '../board/envelope';
 import { providerHealth } from '../board/health';
 import type { RuleChips, RuleState } from './filters';
-import type { DataKit, Payload } from './kit';
-import { DISCLAIMER, fmtInt, int, obj, regime, ruleMark, whenText, type ScanTile } from './scan';
+import type { DataKit, Payload, WideColumn } from './kit';
+import { didNotLoadText, DISCLAIMER, fmtInt, int, obj, regime, ruleMark, whenText, type ScanTile } from './scan';
 import { num, pts, screenerText, SECTOR_COLUMN, strings, value } from './select';
 
 // ── The rows ──
@@ -66,10 +66,10 @@ function stopDistance(c: Payload): number | null {
 const share = (v: number | null) => (v === null ? 'N/A' : `${(v * 100).toFixed(1)}%`);
 const rsText = (v: unknown) => (num(v) === null ? '—' : `+${Math.round(num(v)!)}`);
 
-/** v1's line under the bar: `R:R 2.0 · RS +99 · ATR 4.0% · Stop 8.1%`; `r` is a moved slider's reward. */
+/** v1's line under the bar: `(R:R 2.0 · RS +99 · ATR 4.0% · Stop 8.1%)`; `r` is a moved slider's reward. */
 export function caption(c: Payload, r: number | null = null): string {
   const rr = r ?? num(c.rr);
-  return `R:R ${rr === null ? 'n/a' : rr.toFixed(1)} · RS ${rsText(c.rs_rating)} · ATR ${share(atrPct(c))} · Stop ${share(stopDistance(c))}`;
+  return `(R:R ${rr === null ? 'n/a' : rr.toFixed(1)} · RS ${rsText(c.rs_rating)} · ATR ${share(atrPct(c))} · Stop ${share(stopDistance(c))})`;
 }
 
 /** The bar's two end labels and the mark between them; null where the row has no stop or no target. */
@@ -133,11 +133,11 @@ export const SWING_DATA: DataKit = {
   },
 };
 
-/** The columns 1884 px adds after the name (W8). */
-export const WIDE_COLUMNS: readonly ColumnSpec[] = [
+/** The columns 1884 px adds: the sector after the name, the two risk figures after the R:R (W8). */
+export const WIDE_COLUMNS: readonly WideColumn[] = [
   SECTOR_COLUMN,
-  { key: 'atr_pct', label: 'ATR', kind: 'percent' },
-  { key: 'stop_dist', label: 'Stop dist.', kind: 'percent' },
+  { key: 'atr_pct', label: 'ATR', kind: 'percent', after: 'rr' },
+  { key: 'stop_dist', label: 'Stop dist.', kind: 'percent', after: 'rr' },
 ];
 
 /** The cell text: v1's signed 1M change and RS; the rest is the shared form. */
@@ -207,6 +207,9 @@ export function flags(c: Payload, head: Payload | null): { chips: Array<{ text: 
 }
 
 // ── The SCAN strip, the problems and the fold ──
+/** v1 prints the stored figure as it is: `81.51`, and `82.0` for a whole one. */
+const avgText = (v: unknown) => (num(v) === null ? '—' : Number.isInteger(v) ? `${v}.0` : String(v));
+
 /** v1's five tiles, in v1's order; a missing count is "—" and keeps its place. */
 export function scanTiles(head: Payload | null): ScanTile[] {
   const n = (v: unknown) => (num(v) === null ? '—' : num(v)!.toLocaleString('en-US'));
@@ -221,7 +224,7 @@ export function scanTiles(head: Payload | null): ScanTile[] {
     { label: 'Minervini', value: n(passing.minervini), comparison: '7 price rules · RS ranks' },
     { label: 'Weinstein', value: n(passing.weinstein), comparison: '5/5 stage 2' },
     { label: 'Qullamaggie', value: n(passing.qullamaggie), comparison: '6/7 breakout' },
-    { label: 'Avg Quality', value: num(head?.avg_quality) === null ? '—' : String(head!.avg_quality), comparison: '40/30/30 quality' },
+    { label: 'Avg Quality', value: avgText(head?.avg_quality), comparison: '40/30/30 quality' },
   ];
 }
 
@@ -255,7 +258,7 @@ export function summaryProse(head: Payload | null): string {
     `Regime ${r.label}${spy} — ${r.momentum}. ${fmtInt(s.filtered_universe)} stocks in the filtered universe; ` +
     `${fmtInt(obj(s.passing).minervini)} pass the Minervini gate. Layer 1: three momentum traders (Minervini Trend / ` +
     `Weinstein Stage 2 / Qullamaggie breakout) filter. Layer 2: survivors ranked by the 40/30/30 quality. ` +
-    `Strongest ${fmtInt(s.top_n)} LONG.${months === null ? '' : ` SPY 3mo ${signed(months)}.`}`
+    `${s.top_n === undefined ? '' : `Strongest ${fmtInt(s.top_n)} LONG.`}${months === null ? '' : ` SPY 3mo ${signed(months)}.`}`
   );
 }
 
@@ -283,6 +286,7 @@ export function outdated(head: Payload | null): string | null {
 export const NO_MATCH_TEXT =
   "No name met the screeners' thresholds in this scan. That means no setup passed the rules, not that the market had no activity.";
 export const NO_FILTER_MATCH_TEXT = 'No setups match the current filters.';
+export const swingNotLoaded = (detail: string) => `${didNotLoadText(detail)} Press Refresh.`;
 /** v1 `templates/empty_view.html.j2`. */
 export const NO_RUN_TEXT = 'No Swing Potential data yet. Click Refresh to generate it.';
 

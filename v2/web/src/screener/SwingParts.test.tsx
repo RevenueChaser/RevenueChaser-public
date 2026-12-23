@@ -56,6 +56,12 @@ describe('the detail rail', () => {
     expect(sections[5].textContent).toContain('Old price');
   });
 
+  it('shows at most three themes, then the indexes (SW5)', () => {
+    const { container } = render(<SwingRail row={ROWS[0]} rules={null} head={HEAD} />);
+    const section = container.querySelector('[data-rc="rail-section"][aria-label="Themes and indexes"]')!;
+    expect([...section.querySelectorAll('[data-rc="chip"]')].map((c) => c.textContent)).toEqual(['Robotics', 'Defence', 'Space', 'S&P 500']);
+  });
+
   it('the slider moves the target, the bar and the line under it, and another row starts at its own (SW6, SW12)', () => {
     const { container, rerender } = render(<SwingRail row={ROWS[0]} rules={RULES} head={HEAD} />);
     const said = (rc: string) => container.querySelector(`[data-rc="${rc}"]`)?.textContent;
@@ -63,7 +69,7 @@ describe('the detail rail', () => {
     expect([slider()!.min, slider()!.max, slider()!.step, slider()!.value]).toEqual(['1', '5', '0.1', '2']);
     fireEvent.change(slider()!, { target: { value: '3' } });
     expect(said('levels')).toBe('Stop $37.16 · Entry $40.42 · Target $50.20');
-    expect(said('levels-caption')).toBe('R:R 3.0 · RS +99 · ATR 4.0% · Stop 8.1%');
+    expect(said('levels-caption')).toBe('(R:R 3.0 · RS +99 · ATR 4.0% · Stop 8.1%)');
     expect(parseFloat(container.querySelector<HTMLElement>('.rc-range-dot')!.style.left)).toBeCloseTo(25, 1);
     rerender(<SwingRail row={ROWS[1]} rules={RULES} head={HEAD} />);
     expect(said('levels')).toBe('Stop $11.00 · Entry $12.50 · Target $15.50');
@@ -108,11 +114,12 @@ const answer = (runId: string): FromWorker => ({
 
 describe('the screen', () => {
   let refuse = false;
+  let partRun: string | undefined;
   const fetchFn = vi.fn((url: string, _init?: RequestInit) => {
     const ok = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
     const part = /\/part\/(.+)$/.exec(url)?.[1];
     if (part === 'swing-head') return ok({ data: HEAD });
-    if (part !== undefined) return refuse ? Promise.resolve({ ok: false, status: 502 } as Response) : ok({ data: sample.parts[part as 'swing-gates-000'] });
+    if (part !== undefined) return refuse ? Promise.resolve({ ok: false, status: 502 } as Response) : ok({ run_id: partRun, data: sample.parts[part as 'swing-gates-000'] });
     if (url.includes('/run/')) return ok({ ok: true, job_id: 'j1' });
     if (url.includes('/api/job/')) return ok({ ok: true, job: { status: 'running' } });
     return ok(url.includes('watchlists') ? { lists: [] } : {});
@@ -121,6 +128,7 @@ describe('the screen', () => {
 
   beforeEach(() => {
     refuse = false;
+    partRun = undefined;
     fetchFn.mockClear();
     window.localStorage.clear();
     vi.stubGlobal('Worker', FakeWorker);
@@ -141,12 +149,12 @@ describe('the screen', () => {
     return { container, rows, press, rules };
   }
 
-  it('opens on the names that pass Minervini, and "None" shows every one (SW3, SW4)', async () => {
+  it('opens on the names that pass Minervini; its chip taken off shows every one (SW3, SW4)', async () => {
     const { container, rows } = await open();
     expect(rows()).toHaveLength(2);
     expect(container.querySelector('[data-rc="panel-footer"]')?.textContent).toMatch(/^2 of 4 setups/);
-    await act(async () => fireEvent.click([...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Methods'))!));
-    await act(async () => fireEvent.click([...container.querySelectorAll('[role="group"][aria-label="Methods"] button')][0]));
+    await act(async () => fireEvent.click(container.querySelector('[aria-label="Methods: Minervini"]')!));
+    await act(async () => fireEvent.click(container.querySelector('[role="group"][aria-label="Methods"] button')!));
     expect(rows()).toHaveLength(4);
   });
 
@@ -157,8 +165,19 @@ describe('the screen', () => {
     await press('ADVT');
     expect([asked('swing-gates-000'), asked('swing-gates-001'), asked('swing-gates')]).toEqual([1, 0, 0]);
     await act(async () => FakeWorker.last?.onmessage?.({ data: answer('run2') } as MessageEvent<FromWorker>));
-    await waitFor(() => expect(asked('swing-gates-000')).toBe(2));
-    expect(container.querySelector('[data-rc="detail-rail"]')?.textContent).toContain('Price above 150 & 200-day MA');
+    await waitFor(() => expect(container.querySelector('[data-rc="detail-rail"]')?.textContent).toContain('Price above 150 & 200-day MA'));
+    expect(asked('swing-gates-000')).toBe(2);
+  });
+
+  it("a part of another run is never shown under this run's scores, and is asked again", async () => {
+    partRun = 'run2';
+    const { press, rules } = await open();
+    await press('NWND');
+    await waitFor(() => expect(asked('swing-gates-000')).toBe(1));
+    expect(rules()).toBe(0);
+    partRun = 'run1';
+    await press('ADVT');
+    await waitFor(() => expect(rules()).toBeGreaterThan(0));
   });
 
   it('a part that did not load leaves titles and scores, and the next click asks again (W15)', async () => {

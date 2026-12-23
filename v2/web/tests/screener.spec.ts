@@ -255,7 +255,7 @@ async function openSwing(page: Page, width: number, height: number) {
   const base = SWING.envelope.data.rows as Array<Record<string, unknown>>;
   const rows = Array.from({ length: MAIN_ROWS }, (_, i) =>
     i < base.length ? base[i] : {
-      ...base[0], ticker: `WIDE${i % 10}`, price: 1234.56, entry: 1234.56, stop: 1101.22, target: 1501.24, market_cap: 4.123e12,
+      ...base[0], ticker: `WDE${i}`, price: 1234.56, entry: 1234.56, stop: 1101.22, target: 1501.24, market_cap: 4.123e12,
       change_pct: 0.1012, change_1w: -0.1234, change_1m: -0.4567,
       ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
     });

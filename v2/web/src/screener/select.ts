@@ -8,7 +8,7 @@
 import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
 import { isMissing, MISSING } from '../format/format';
 import type { FilterRow } from './filters';
-import type { DataKit, Payload } from './kit';
+import type { DataKit, Payload, WideColumn } from './kit';
 
 /** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. `symbol` is another
  * currency's (the Countries table's `money`). */
@@ -56,10 +56,12 @@ export function screenerText(column: ColumnSpec, value: Value | PriceCell): stri
 
 /** The Sector column a board adds at 1884 px (W8; at 1187 the sector is in the detail rail). */
 export const SECTOR_COLUMN: ColumnSpec = { key: 'sector', label: 'Sector', kind: 'text' };
-/** W8: when wide, the kit's `extra` columns follow the first one, each only where the board has no such column yet. */
-export function columnsAt(columns: ColumnSpec[], wide: boolean, extra: readonly ColumnSpec[] = [SECTOR_COLUMN]): ColumnSpec[] {
+/** W8: when wide, the kit's `extra` columns take their places, each only where the board has no such column yet. */
+export function columnsAt(columns: ColumnSpec[], wide: boolean, extra: readonly WideColumn[] = [SECTOR_COLUMN]): ColumnSpec[] {
   const added = wide && columns.length > 0 ? extra.filter((x) => !columns.some((c) => c.key === x.key)) : [];
-  return added.length === 0 ? columns : [columns[0], ...added, ...columns.slice(1)];
+  if (added.length === 0) return columns;
+  const home = (x: WideColumn) => (columns.some((c) => c.key === x.after) ? x.after : columns[0].key);
+  return columns.flatMap((c) => [c, ...added.filter((x) => home(x) === c.key).map(({ after: _after, ...column }) => column)]);
 }
 
 /** The table's columns, with the second lines the rows carry. */

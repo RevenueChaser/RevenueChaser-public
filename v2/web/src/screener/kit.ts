@@ -11,6 +11,9 @@ import type { FilterRow, RuleChips } from './filters';
 
 export type Payload = Record<string, unknown>;
 
+/** A column for 1884 px only; it stands right of the column `after`, or of the first one. */
+export type WideColumn = ColumnSpec & { after?: string };
+
 /** The worker's half: how a payload row becomes a table row, its filter facts and its detail-rail fields. */
 export type DataKit = {
   /** The payload keys of the price cell's 1D and 1W moves, as fractions. */
@@ -51,7 +54,7 @@ export type ScreenKit = {
   refresh: string;
   rules: RuleChips | null;
   /** The columns that follow the first one at 1884 px (W8), each only where the layout lacks it. */
-  wide: readonly ColumnSpec[];
+  wide: readonly WideColumn[];
   /** By `rowsFrom`, columns the web's table adds after the layout's; the detail rail does not repeat them. */
   added?: Readonly<Record<string, readonly ColumnSpec[]>>;
   /** By `rowsFrom`, the layout's columns that step aside beside the open detail rail; the rail says each in full. */

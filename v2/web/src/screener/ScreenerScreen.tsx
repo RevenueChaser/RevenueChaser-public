@@ -260,15 +260,17 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
   const cards = tuning?.cards ?? null;
+  const outdated = kit.outdated(headData);
   // One rule for the list and for the menus' counts: a menu counts with its own filter left out (v1 `base`).
   const keeps = useCallback(
     (item: (typeof rows)[number], F: FilterState) => {
       if (!filtered) return true;
       const fact = facts[item.id];
       if (cards !== null && cardRails?.[item.id] !== undefined && !cards.has(item.id)) return false;
-      return fact === undefined || passAll(fact, F, now, mode);
+      // An old payload draws no rule filter, so none may hide a row (v1 `METHODS_ON`).
+      return fact === undefined || passAll(fact, outdated === null ? F : without(F, 'rules'), now, mode);
     },
-    [filtered, facts, now, mode, cardRails, cards],
+    [filtered, facts, now, mode, cardRails, cards, outdated],
   );
   const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
   // avo 12 Dec 2026 ("ekle"): each choice in an open menu with its count, as v1 shows it.
@@ -282,13 +284,13 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
   const noData = kit.noData(headData);
-  const outdated = kit.outdated(headData);
   const side = kit.sideLists[body?.rowsFrom ?? ''];
   const barOn = body !== undefined && rows.length > 0 && filtered;
 
   // The selected row's detail part: the row's own where the board splits it (Swing), else the layout's one.
   const part = rail === null || !body?.detail ? null : kit.detailPart === undefined ? body.detail.part : kit.detailPart(rail);
-  const detailKey = part === null || loaded.status !== 'ready' ? null : `${loaded.runId}/${part}`;
+  const runId = loaded.status === 'ready' ? loaded.runId : null;
+  const detailKey = part === null || runId === null ? null : `${runId}/${part}`;
   // Fetched once a run, on the first click of a row in it (plan step 2b), and again for the open row after a Refresh.
   useEffect(() => {
     const asked = detailsAsked.current;
@@ -298,10 +300,14 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     // A refused or failed answer is asked again on the next row click, never kept as "no detail".
     fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
-      .then((p: { data?: { tickers?: Record<string, Obj> } }) => setDetails((now) => ({ ...now, [detailKey]: p.data?.tickers ?? {} })))
+      .then((p: { run_id?: string; data?: { tickers?: Record<string, Obj> } }) => {
+        // A Fetch that landed since the table was read: its rules never stand under this run's scores.
+        if (p.run_id !== undefined && p.run_id !== runId) throw new Error('a part of another run');
+        setDetails((now) => ({ ...now, [detailKey]: p.data?.tickers ?? {} }));
+      })
       .catch(() => asked.delete(detailKey));
     // `selected` is here for the retry: another row of the same part asks again after a failure.
-  }, [board, part, detailKey, selected]);
+  }, [board, part, runId, detailKey, selected]);
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
   // Beside the open detail rail a 1187 px table has no room for every column: some step aside so that the others stand
   // whole (avo 23 Dec 2026), and the rail says them in full.
