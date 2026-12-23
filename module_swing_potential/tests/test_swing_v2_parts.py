@@ -75,6 +75,7 @@ def test_the_head_carries_what_v1_shows_outside_the_rows(monkeypatch):
     assert (head["regime"], head["data_as_of"]) == ("RISK-OFF", "2026-12-08")     # the Welcome tile's keys
     assert (head["filters"]["board"], head["filters"]["themes"]) == ("swing", {"ai": "AI"})
     assert head["gate_spec"] == report._gate_spec(report._run_settings(payload))
+    assert head["scan_line"] == ""                      # this run carries no funnel; v1 prints no line either
     assert head["price_flags"] == price_hygiene.LABELS
     assert head["universe_spine"] == {**spine, "market_caps": True}
     json.dumps(head, allow_nan=False)

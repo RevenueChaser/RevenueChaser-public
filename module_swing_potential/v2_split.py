@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html as _html
 
+from revenuechaser.core import funnel as funnel_mod
 from revenuechaser.core import price_hygiene
 from revenuechaser.core import universe as _universe
 from revenuechaser.core.reporting_common import filters_meta
@@ -20,13 +21,15 @@ ROWS_A_PART = 150
 
 def head_part(payload: dict | None) -> dict:
     """``{"swing-head": ...}``: what v1's page shows outside the rows. The run payload without its rows, the regime as
-    :mod:`head` resolves it (the Welcome tile reads that key), the filter meta, the gate and price-flag texts, the
-    methodology rows as plain text, and what v1's provenance line reads beside the payload."""
+    :mod:`head` resolves it (the Welcome tile reads that key), the filter meta, the scan line, the gate and price-flag
+    texts, the methodology rows as plain text, and what v1's provenance line reads beside the payload."""
     payload = payload or {}
     run = report._run_settings(payload)
     head = {k: v for k, v in payload.items() if k != "candidates"}
     head.update(swing_head.part(payload)[swing_head.KEY])
     head["filters"] = filters_meta("swing", earnings_mode="filter", themes=report._theme_catalog())
+    steps = funnel_mod.from_dict(payload.get("funnel_steps"))
+    head["scan_line"] = funnel_mod.scan_line(steps, payload.get("data_as_of"))
     head["gate_spec"] = report._gate_spec(run)
     head["price_flags"] = price_hygiene.LABELS
     head["methodology"] = [dict(zip(("screener", "criteria", "scoring"), map(_html.unescape, row)))
