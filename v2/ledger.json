@@ -2,6 +2,7 @@
   "why": "Every item a v1 board shows, and every v2-only feature that must stay, with its state in v2. A board enters complete only when none of its ids is pending. The rules are the docstring of v2/tests/test_v2_ledger.py, which checks them.",
   "inventory": "claude-coordinator repos/revenuechaser/_V2plan/reviews/2026-12-22_2151_claude-b_v1-to-v2-inventory.md",
   "complete": [
+    "module_value_chain",
     "module_watchlists"
   ],
   "boards": {
@@ -40,7 +41,7 @@
         "SH9c": {"item": "Page state: empty board with hint", "state": "same", "note": "v1's hint in the notice, with the control that starts one beside it.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::no list yet: says how to get one and offers a new list"},
         "SH9d": {"item": "Page state: loading universe", "state": "pending", "note": "", "proof": ""},
         "SH9e": {"item": "Page state: option list unreadable", "state": "same", "note": "v1's sentence on that view, and the other lists still open.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::an unreadable option list: says so on its view and leads back to the other lists"},
-        "SH10": {"item": "\"Data incomplete.\" provider banner; universe provenance line", "state": "pending", "note": "", "proof": ""},
+        "SH10": {"item": "\"Data incomplete.\" provider banner; universe provenance line", "state": "same", "note": "v1's words; the provenance line stands with the summary on Fundamentals.", "proof": "v2/web/src/valuechain/ValueChainScreen.test.tsx::says over the tiles when the last sync missed data, and nothing after a clean one or a Refresh (VC2, SH10) + v2/web/src/screener/fund.test.ts::each problem in v1 words and order"},
         "SH11": {"item": "\"What am I looking at?\" help on every board", "state": "same", "note": "v1's title and text, folded under the board. Each board proves its own under its shell line.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::carries the list's picker, stamp, export and menu, and v1's help"},
         "SH12a": {"item": "Watch-list button: count", "state": "same", "note": "The number stands beside the symbol tile.", "proof": "v2/web/src/components/panel.test.tsx::wears the number of lists the name is on, with v1\\'s words on hover, and nothing at none + v2/web/tests/screener.spec.ts::the symbol tile opens the watch lists and wears the mark for a listed name (W11)"},
         "SH12b": {"item": "Watch-list menu: two groups with sizes", "state": "same", "note": "v1's two groups, a count on each list.", "proof": "v2/web/src/screener/watch.test.tsx::opens the menu on a tap, ticked from the lists, and does not open the row"},
@@ -342,12 +343,12 @@
       }
     },
     "module_value_chain": {
-      "compared_at": "",
+      "compared_at": "6cd2f75094034fe15cfe18b0793f2d35e8bc7d19",
       "shell": {
         "SH6i": "v2/web/src/valuechain/ValueChainScreen.test.tsx::has no Fetch press, as in v1; REFRESH asks only for the redraw (VC7, SH6i)",
         "SH9a": "v2/web/src/valuechain/ValueChainScreen.test.tsx::a locked store: REFRESH says who holds it and what to do, and the board stays (SH9a)",
         "SH9b": "v2/web/src/valuechain/ValueChainScreen.test.tsx::no data yet is not a failure: it says how the links come; a door that is down says so (SH9b)",
-        "SH10": "",
+        "SH10": "v2/web/src/valuechain/ValueChainScreen.test.tsx::says over the tiles when the last sync missed data, and nothing after a clean one or a Refresh (VC2, SH10)",
         "SH11": "v2/web/src/valuechain/ValueChainScreen.test.tsx::carries the help of v1 with the words of the run (SH11)",
         "SH12a": "v2/web/src/valuechain/ValueChainScreen.test.tsx::the tile wears its count and opens the two groups; a refusal says why; Escape closes (SH12)",
         "SH12b": "v2/web/src/valuechain/ValueChainScreen.test.tsx::the tile wears its count and opens the two groups; a refusal says why; Escape closes (SH12)",
@@ -371,7 +372,7 @@
       },
       "ids": {
         "VC1": {"item": "Header subtitle, sync date", "state": "same", "note": "One line over the tiles.", "proof": "v2/web/src/valuechain/ValueChainScreen.test.tsx::says what the links are and when they were last read (VC1) + v2/web/src/valuechain/data.test.ts::writes the sync day as v1 does, and says when there was none (VC1)"},
-        "VC2": {"item": "Health banner", "state": "pending", "note": "", "proof": ""},
+        "VC2": {"item": "Health banner", "state": "same", "note": "v1's words, over the tiles.", "proof": "v2/web/src/valuechain/ValueChainScreen.test.tsx::says over the tiles when the last sync missed data, and nothing after a clean one or a Refresh (VC2, SH10) + module_value_chain/tests/test_vc_head_2094.py::test_the_part_carries_the_health_v1_draws_its_banner_from"},
         "VC3": {"item": "Tiles, status notes, legend, focal line, evidence rows, unnamed customers, states", "state": "same", "note": "v1's words in v1's order.", "proof": "v2/web/tests/valuechain.spec.ts::the head draws v1's five tiles, its note, the theme filter and the run's help sentences (#2094) + v2/web/src/valuechain/ValueChainScreen.test.tsx::writes the legend, the filing line, each link with its words and source, and the customers without a name (VC3)"},
         "VC4": {"item": "Filters and combobox", "state": "same", "note": "The shared bar, its parts are SH13 to SH15; an exact ticker outside the list says why.", "proof": "v2/web/src/valuechain/ValueChainScreen.test.tsx::%s: a count on each choice, its (i) text, and the list follows the pick (VC4, SH13) + v2/web/src/valuechain/data.test.ts::lists the names of the picker with the open one first, and says why an exact ticker is not among them (#2677, SH16)"},
         "VC5": {"item": "Chart: draggable nodes, private-company mark on hover", "state": "changed", "note": "The companies stand at fixed places, suppliers left and customers right: v2/design/CONTRACT.md:384. The mark is on the hover, as in v1.", "proof": "v2/web/src/valuechain/ValueChainScreen.test.tsx::marks a company on both sides, and names the funds that hold a private one on hover (VC5, KVC2)"},

@@ -151,6 +151,17 @@ describe('the board', () => {
     expect(down.container.textContent).not.toContain('Last sync');
   });
 
+  it('says over the tiles when the last sync missed data, and nothing after a clean one or a Refresh (VC2, SH10)', async () => {
+    const health = { provider: 'SEC EDGAR', calls: 10, failed: 2, auth_error: null, failures: [{ endpoint: 'AAA.1', error: 'timeout' }] };
+    const missed = open({ '/part/vc-head': answer({ data: { ...HEAD, provider_health: health } }) });
+    await waitFor(() => expect(notices(missed.container)).toContain(
+      'Data incomplete. 2 of 10 SEC EDGAR calls failed (e.g. AAA.1: timeout). This board may be missing rows — run Fetch again later.'));
+    missed.unmount();
+    const clean = open({ '/part/vc-head': answer({ data: { ...HEAD, provider_health: { ...health, failed: 0, failures: [] } } }) });
+    await screen.findByRole('button', { name: 'Theme (10-K): All themes' });
+    expect(notices(clean.container)).not.toContain('Data incomplete');
+  });
+
   it('carries the help of v1 with the words of the run (SH11)', async () => {
     const { container } = open();
     await waitFor(() => expect(container.querySelector('[data-rc="vc-help"]')?.textContent).toContain('are shown too.'));
