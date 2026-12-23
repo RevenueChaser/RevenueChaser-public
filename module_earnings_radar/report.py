@@ -460,32 +460,33 @@ def _clip(s, n: int) -> str:
 # Redesign column model. Every column is rendered server-side; the client hides
 # columns by ``data-col`` for the active view (see ``_VIEWS``). Groups drive the
 # header spans. Tuple: (id, label, group, align, width_px, cell_class, mode,
-# char_px, measure) — mode "fixed" uses width_px as the width.
+# char_px, measure) — mode "fixed" uses width_px as the width. The table fills the pane, so a view's columns share it by
+# these widths: a Scan sum over 1160 squeezes the text or scrolls sideways at 1187 px (avo's screen, #1867).
 _COLUMNS = [
     ("datetime", "Date/Time", "identity", "left", 62, "td-g1", "text", 6.0, lambda c, cal: f"{c.earnings_date.strftime('%m/%d') if c.earnings_date else '—'} {c.report_time_label or '—'}"),
     ("tradeBy", "Trade By", "identity", "left", 46, "td-g1", "text", 5.6, lambda c, cal: "MM/DD"),
-    ("ticker", "Ticker", "identity", "left", 50, "td-g1 sticky-tick", "text", 6.2, lambda c, cal: (c.ticker or "") + "⚠⛔"),
-    ("name", "Name", "identity", "left", 114, "td-g1 sticky-name name-cell", "text", 5.6, lambda c, cal: _clip(c.name if c.name and c.name != c.ticker else "—", 18)),
-    ("insiderBuys", "Insider buys 90d", "identity", "center", 88, "td-g1 insider-cell", "fixed", 0, None),
+    ("ticker", "Ticker", "identity", "left", 77, "td-g1 sticky-tick", "text", 6.2, lambda c, cal: (c.ticker or "") + "⚠⛔"),
+    ("name", "Name", "identity", "left", 122, "td-g1 sticky-name name-cell", "text", 5.6, lambda c, cal: _clip(c.name if c.name and c.name != c.ticker else "—", 18)),
+    ("insiderBuys", "Insider buys 90d", "identity", "center", 81, "td-g1 insider-cell", "fixed", 0, None),
     ("sector", "Sector", "identity", "left", 84, "td-g1", "text", 5.6, lambda c, cal: _clip(c.sector or "—", 20)),
-    ("rotation", "Rotation", "identity", "left", 62, "td-g1", "text", 5.6, lambda c, cal: _clip(c.rotation_quadrant or "N/A", 9) + " ↑"),
-    ("cov", "Cov", "decision", "right", 40, "td-g6", "text", 5.6, lambda c, cal: "100%"),
-    ("bias", "Bias", "decision", "left", 72, "td-g6", "text", 5.6, lambda c, cal: c.bias_label or "NEUTRAL"),
-    ("action", "Action", "decision", "left", 92, "td-g6", "fixed", 0, None),
-    ("expMove", "Exp. Move", "earnings", "right", 50, "td-g2", "text", 5.6, lambda c, cal: f"{c.expected_move_pct or 0:.1f}%"),
-    ("edge", "Edge", "earnings", "right", 92, "td-g2", "fixed", 0, None),
-    ("surprises", "Return since print", "earnings", "left", 130, "td-g2", "fixed", 0, None),
+    ("rotation", "Rotation", "identity", "left", 83, "td-g1", "text", 5.6, lambda c, cal: _clip(c.rotation_quadrant or "N/A", 9) + " ↑"),
+    ("cov", "Cov", "decision", "right", 54, "td-g6", "text", 5.6, lambda c, cal: "100%"),
+    ("bias", "Bias", "decision", "left", 90, "td-g6", "text", 5.6, lambda c, cal: c.bias_label or "NEUTRAL"),
+    ("action", "Action", "decision", "left", 108, "td-g6", "fixed", 0, None),
+    ("expMove", "Exp. Move", "earnings", "right", 56, "td-g2", "text", 5.6, lambda c, cal: f"{c.expected_move_pct or 0:.1f}%"),
+    ("edge", "Edge", "earnings", "right", 114, "td-g2", "fixed", 0, None),
+    ("surprises", "Return since print", "earnings", "left", 102, "td-g2", "fixed", 0, None),
     ("beatMiss", "Beat/miss 8Q", "earnings", "left", 156, "td-g2", "fixed", 0, None),
-    ("sinceEr", "Since ER", "earnings", "left", 86, "td-g2", "fixed", 0, None),
-    ("price", "Price", "market", "right", 72, "td-g4 sticky-price", "text", 5.6, lambda c, cal: c.current_price or "$000.00"),
+    ("sinceEr", "Since ER", "earnings", "left", 94, "td-g2", "fixed", 0, None),
+    ("price", "Price", "market", "right", 76, "td-g4 sticky-price", "text", 5.6, lambda c, cal: c.current_price or "$000.00"),
     ("gex", "GEX profile", "gex", "left", 280, "td-g4", "fixed", 0, None),
-    ("liquidity", "Liquidity", "gex", "left", 88, "td-g4", "text", 5.6, lambda c, cal: c.liquidity_label or "Tradeable"),
+    ("liquidity", "Liquidity", "gex", "left", 90, "td-g4", "text", 5.6, lambda c, cal: c.liquidity_label or "Tradeable"),
     ("mcap", "MCap", "gex", "right", 72, "td-g4", "text", 5.6, lambda c, cal: c.market_cap or "$000.0B"),
     ("stkVol", "Stk Vol", "gex", "right", 72, "td-g4", "text", 5.6, lambda c, cal: c.stock_volume or "000.0M"),
     ("optVol", "Opt Vol", "gex", "right", 72, "td-g4", "text", 5.6, lambda c, cal: c.option_volume or "000.0M"),
     ("oi", "OI", "gex", "right", 72, "td-g4", "text", 5.6, lambda c, cal: c.total_open_interest or "000.0K"),
-    ("score", "Score (0-9)", "hunter", "center", 64, "td-g5", "text", 5.6, lambda c, cal: "9/9"),
-    ("acceleration", "Acceleration", "hunter", "center", 64, "td-g5", "text", 5.6, lambda c, cal: "Yes"),
+    ("score", "Score (0-9)", "hunter", "center", 78, "td-g5", "text", 5.6, lambda c, cal: "9/9"),
+    ("acceleration", "Acceleration", "hunter", "center", 75, "td-g5", "text", 5.6, lambda c, cal: "Yes"),
     ("owners", "Owners (AG)", "hunter", "left", 100, "td-g5", "text", 5.6, lambda c, cal: "Accumulating DIL"),
 ]
 
@@ -1321,7 +1322,7 @@ def _insider_cell(card) -> str:
            + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
               if b["dropped"] else ""))
     return (f'<span title="{esc(tip)}">{_usd(b["usd"])}<span class="tw-pct">{b["buyers"]} '
-            f'insider{"" if b["buyers"] == 1 else "s"}{" ✱" if b["cluster"] else ""}</span></span>')
+            f'buyer{"" if b["buyers"] == 1 else "s"}{" ✱" if b["cluster"] else ""}</span></span>')
 
 
 def _usd(v: float) -> str:

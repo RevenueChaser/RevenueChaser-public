@@ -57,7 +57,7 @@ def test_a_missing_ownership_file_is_none_not_no_buy(monkeypatch):
 
 def test_the_cell_tells_a_buy_from_no_buy_and_from_not_read():
     cell = report._insider_cell(TradeCard(ticker="AAA", insider_buys=ROW))
-    assert "$2.50M" in cell and "2 insiders ✱" in cell and "newest 2026-11-20" in cell
+    assert "$2.50M" in cell and "2 buyers ✱" in cell and "newest 2026-11-20" in cell
     none, unread = (report._insider_cell(TradeCard(ticker="AAA", insider_buys=v)) for v in ({}, None))
     assert ">—<" in none and "No open-market insider buy" in none
     assert ">N/A<" in unread and "could not be read" in unread
@@ -72,3 +72,12 @@ def test_the_column_stands_right_of_the_company():
     for view in ("scan", "earnings", "full"):
         cols = report._VIEWS[view]
         assert cols[cols.index("name") + 1] == "insiderBuys"
+
+
+def test_the_new_column_leaves_the_scan_view_room_at_1187_px():
+    """The first cut squeezed Bias and Ticker: a view's columns share the pane by these widths. 1160 px is the pane
+    of avo's 1187 px window less the scroll bar; past it the table scrolls sideways."""
+    width = dict(zip(report._COL_IDS, report._compute_col_widths([])))
+    for view in ("scan", "earnings"):
+        assert sum(width[c] for c in report._VIEWS[view]) <= 1160, view
+    assert width["ticker"] >= 77 and width["bias"] >= 90, "a five-letter ticker with its icon, a NEUTRAL pill"
