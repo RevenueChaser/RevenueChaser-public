@@ -108,8 +108,9 @@ WARN_PART_GZIP_BYTES = 50_000
 WARN_SERIES_PART_GZIP_BYTES = 100_000
 FAIL_SERIES_PART_GZIP_BYTES = 300_000
 SERIES_PART_PREFIXES = ("close-",)
-# A part that is a whole view of its board at another setting (Co-movement's ``co-v-…``) has the envelope's own lines.
-VIEW_PART_PREFIXES = ("co-v-",)
+# A part that is a whole view of its board at another setting (Co-movement's ``co-v-…``), or a stretch of its table (SEC
+# 13F's ``ix-…``), has the envelope's own lines.
+VIEW_PART_PREFIXES = ("co-v-", "ix-")
 
 
 def part_verdict(key: str, gzip_bytes: int) -> str:

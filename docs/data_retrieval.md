@@ -60,6 +60,12 @@ ships: with 14,656 tickers the page is about 15 KB and the payload about 2.5 MB 
 Refresh takes about 3 s (was 79-121 s; the old render grew one page string row by row, which Windows copies on
 every append). A NaN or infinite number gets an empty sort value, since `JSON.parse` refuses them.
 
+**SEC 13F for v2 (`module_sec_13f/v2_split.py`).** The same draw writes the envelope (the head and the first 300 rows)
+and its parts: `ix-<nnn>` (1,000 rows each, the board's order), `rows-<xxx>` (one row in full and its chart's numbers)
+and `type-<tag>` (an investor type's three charts). A v1 Refresh drops v1's page and rows only: v2 keeps its files until
+the new draw has written its own. `GET /api/sec_13f/v2/state` says whether a newer ownership build is in the store and
+whether a draw runs.
+
 ---
 
 ## Why the split exists
