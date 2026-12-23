@@ -309,10 +309,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const hasScreens = body !== undefined && views.names.length > 0 && noData === null;
   const railBeside = hasScreens && !railOpen;
   // At 1187 px some columns make room for the saved screens. ADD lists them unticked, and a tick brings one back.
-  const aside = useMemo(
-    () => (hasScreens && !wide && !narrow ? kit.besideScreens?.[body?.rowsFrom ?? ''] ?? [] : []).filter((key) => !kept.includes(key)),
-    [hasScreens, wide, narrow, kit, body, kept],
-  );
+  const steps = hasScreens && !wide && !narrow ? kit.besideScreens?.[body.rowsFrom ?? ''] : undefined;
+  const aside = useMemo(() => (steps ?? []).filter((key) => !kept.includes(key)), [steps, kept]);
   const off = useMemo(() => (railBeside ? [...hidden, ...aside] : hidden), [hidden, railBeside, aside]);
   const allColumns = useMemo(
     () => {
@@ -395,8 +393,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               hidden={off}
               onToggle={(id, show) => {
                 setKept(show ? [...kept, id] : kept.filter((key) => key !== id));
-                // An untick of a column ADD brought back only lets it step aside again; it stays on at other widths.
-                if (show || !kept.includes(id)) setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
+                // An untick of a column that steps aside here only lets it do so again; it stays on at other widths.
+                if (show || !railBeside || !steps?.includes(id)) setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
               }}
             />
           }

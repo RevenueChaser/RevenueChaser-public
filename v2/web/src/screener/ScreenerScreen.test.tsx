@@ -131,6 +131,8 @@ describe('the screen', () => {
     await act(async () => fireEvent.click(sorted));
     expect(heads()).toBe(all);
     expect(order()).toBe(byRo40);
+    await act(async () => fireEvent.click(sorted));
+    expect(heads()).toBe(all - 1); // off again at the first press
     window.localStorage.clear();
   });
 
@@ -196,6 +198,7 @@ describe('the screen', () => {
     // A view saved with the thresholds the scan ran at differs from the screen in nothing.
     expect(rail()?.textContent).not.toContain('Own thresholds');
     await act(async () => fireEvent.click([...rail()!.querySelectorAll('button')].find((el) => el.textContent?.includes('Two'))!));
+    expect(rail()?.querySelector('[aria-pressed="true"]')?.textContent).toContain('Two');
     expect(rail()?.textContent).not.toContain('Changed, not saved');
   });
 
