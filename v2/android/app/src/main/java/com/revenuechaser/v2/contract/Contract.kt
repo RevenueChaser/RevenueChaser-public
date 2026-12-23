@@ -34,7 +34,7 @@ data class AsymmetricGrowthData(
     @SerialName("vocab") val vocab: JsonObject,
     @SerialName("signal_shapes") val signalShapes: List<JsonArray>,
     @SerialName("signal_copies") val signalCopies: JsonObject,
-    @SerialName("rows") val rows: List<JsonElement>,
+    @SerialName("columns") val columns: List<JsonArray>,
     @SerialName("odd") val odd: JsonObject,
 )
 
