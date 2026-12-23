@@ -264,10 +264,16 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       .catch(() => (detailsAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  // Beside the open detail rail a 1187 px table has no room for the added column, and the rail says it in full.
+  // Beside the open detail rail a 1187 px table has no room for every column: some step aside so that the others stand
+  // whole (avo 23 Dec 2026), and the rail says them in full.
   const railOpen = row !== undefined && !wide;
   const columns = useMemo(
-    () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(railOpen ? [] : kit.added?.[body.rowsFrom ?? ''] ?? [])]),
+    () => {
+      if (body === undefined) return [];
+      const from = body.rowsFrom ?? '';
+      const all = columnsAt(body.columns, wide, kit.wide);
+      return railOpen ? all.filter((c) => !kit.besideRail?.[from]?.includes(c.key)) : [...all, ...(kit.added?.[from] ?? [])];
+    },
     [body, wide, kit, railOpen],
   );
   // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
