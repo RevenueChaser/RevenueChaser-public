@@ -322,7 +322,7 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     # A split's day can still change while closes within ``SLIP_DAYS`` of it arrive, to a day before it too, and the
     # caps in between are on the split's basis: its security is rebuilt from before the earliest of them (#2648).
     slip = 2 * split_days.SLIP_DAYS                      # a stored row is up to SLIP_DAYS off its recorded day
-    if False:
+    if newest is not None:
         add(con.execute(f"""
             SELECT security_id, CAST(min(ex_date) - INTERVAL {slip} DAY AS DATE) FROM (
                 SELECT security_id, ex_date FROM (

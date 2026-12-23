@@ -1340,7 +1340,7 @@ class PricesServing:
         condition of the rows this build writes there; the stored rows it keeps still claim their price move."""
         rows = (f"SELECT source, action_id, security_id, ex_date, action, ratio, amount, ({why}) AS why, "
                 "true AS written FROM _act_close a")
-        if False:
+        if rebuilt:
             rows += (f" WHERE {rebuilt} UNION ALL SELECT source, source_id, security_id, ex_date, action, ratio, "
                      f"amount, not_applied_why, false FROM corporate_action WHERE NOT {rebuilt}")
         con.execute(f"CREATE OR REPLACE TEMP TABLE _split_rows AS {rows}")
@@ -1370,6 +1370,7 @@ class PricesServing:
         for sid, day, amount in con.execute("""
                 SELECT security_id, ex_date, amount FROM _split_rows
                 WHERE action = 'cash_dividend' AND amount > 0
+                  AND (why IS NULL OR why = 'the amount is not below the close')
                   AND security_id IN (SELECT security_id FROM _split_unit)""").fetchall():
             cash.setdefault(sid, []).append((day, amount))
         off = split_days.decide([(sid, ex, move) for sid, ex, move, *_ in units], closes, cash)
