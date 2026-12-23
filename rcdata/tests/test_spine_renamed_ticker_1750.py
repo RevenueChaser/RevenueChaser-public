@@ -45,26 +45,32 @@ def test_the_link_follows_the_newest_compustat_ticker_only_when_the_sec_file_lis
 def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file(built, monkeypatch):
     """#2747, 23 Dec 2026: ``comp.secd`` carried OMSW while ``security.tic`` and the open ``TIC`` period still said OMH.
     RITR: the name file's open ticker is one the SEC file does not list, its former one is. A ticker the SEC file gives
-    another company is not taken, nor a former ticker beside the present one (a last priced day before the rename)."""
+    another company is not taken, nor a former ticker beside the present one (a last priced day before the rename), nor
+    an OTC one (AMZED). The name file's venue is of before the rename too: RITR stood there as OTC, which is Tier C."""
     _with(monkeypatch,
           [[4000041, "DAILY BIO INC", "DAYO", "Nasdaq"], [4000041, "DAILY BIO INC", "DAYN", "Nasdaq"],
            [4000042, "REITER CORP", "REIT", "Nasdaq"],
            [4000043, "KEPT CORP", "KEPT", "Nasdaq"], [4000044, "OTHER INC", "OTHR", "Nasdaq"],
-           [4000045, "HALTED CORP", "HLTO", "Nasdaq"], [4000045, "HALTED CORP", "HLTN", "Nasdaq"]],
+           [4000045, "HALTED CORP", "HLTO", "Nasdaq"], [4000045, "HALTED CORP", "HLTN", "Nasdaq"],
+           [4000046, "COUNTER CORP", "CNTR", "Nasdaq"], [4000046, "COUNTER CORP", "CNTRD", "OTC"]],
           [_co("050041", "DAILY BIO", "0004000041"), _co("050042", "REITER", "0004000042"),
-           _co("050043", "KEPT", "0004000043"), _co("050045", "HALTED", "0004000045")],
-          [_security("050041", "DAYO", "75500X201"), _security("050042", "REITD", "75500X202"),
-           _security("050043", "KEPT", "75500X203"), _security("050045", "HLTN", "75500X205")])
+           _co("050043", "KEPT", "0004000043"), _co("050045", "HALTED", "0004000045"),
+           _co("050046", "COUNTER", "0004000046")],
+          [_security("050041", "DAYO", "75500X201"), _security("050042", "REITD", "75500X202", exchg=19),
+           _security("050043", "KEPT", "75500X203"), _security("050045", "HLTN", "75500X205"),
+           _security("050046", "CNTR", "75500X206")])
     monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
         _tic("050041", "DAYO", "2021-07-29", None), _tic("050042", "REITD", "2026-11-12", None),
         _tic("050042", "REIT", "2024-08-23", "2026-11-11"), _tic("050043", "KEPT", "2020-01-01", None),
         _tic("050045", "HLTO", "2020-01-01", "2026-11-19"), _tic("050045", "HLTN", "2026-11-20", None)])
-    put_secd([r for g, t in (("050041", "DAYN"), ("050042", "REIT"), ("050043", "OTHR"), ("050045", "HLTO"))
+    put_secd([r for g, t in (("050041", "DAYN"), ("050042", "REIT"), ("050043", "OTHR"), ("050045", "HLTO"),
+                               ("050046", "CNTRD"))
               for r in series(g, "01", t, 3, 1e6, last=date(2026, 11, 20))])
     _wrds_snapshot(ARMED_DAY)
 
     assert (_sec("DAYN")["gvkey"], _sec("DAYN")["link_source"]) == ("050041", "tic")
     assert _sec("DAYO")["gvkey"] is None and ("compustat_renamed", "DAYO") in _issues()
-    assert (_sec("REIT")["gvkey"], _sec("REIT")["link_source"]) == ("050042", "tic")
+    assert (_sec("REIT")["gvkey"], _sec("REIT")["link_source"], _sec("REIT")["tier"]) == ("050042", "tic", "A")
     assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
+    assert _sec("CNTR")["gvkey"] == "050046" and _sec("CNTRD")["gvkey"] is None

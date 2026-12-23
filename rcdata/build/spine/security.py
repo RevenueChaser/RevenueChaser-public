@@ -702,15 +702,16 @@ class SpineSecurity:
         # AVZO and VESI were Tier A rows with no gvkey beside the old tickers that held it.
         # #2747: the daily price file has the last word. It had OMSW and TSGB while three weekly name files still said
         # OMH and TGL (23 Dec 2026). Its last priced day may be older than a rename, so it does not bring back a
-        # former ticker while the present one is in the SEC file.
+        # former ticker while the present one is in the SEC file. Only a ticker on a listed exchange: an OTC one (AMZED,
+        # AHTR) would take the link, and with it the universe place, of the ticker the SEC file still lists.
         still_open = f"(effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}')"
         names = "FROM stg_wrds_idhist WHERE upper(item) = 'TIC' AND itemvalue IS NOT NULL AND"
         former = {(gk, ii, compustat_ticker(tic)) for gk, ii, tic in con.execute(
             f"SELECT gvkey, iid, itemvalue {names} NOT {still_open}").fetchall()}
         newest = con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom), FALSE {names} {still_open} "
                              "GROUP BY gvkey, iid").fetchall()
-        newest += [(gk, ii, t, True)
-                   for t, (gk, ii, _) in etf.etf_series([r["ticker"] for r in sec], ctx.as_of).items()]
+        newest += [(gk, ii, t, True) for t, (gk, ii, _) in etf.etf_series(
+            [r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of).items()]
         renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
         for gk, ii, tic, daily in newest:
             new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
@@ -719,6 +720,8 @@ class SpineSecurity:
                 if (s["iid"] == ii and new != old and new in listed
                         and not (daily and old in listed and (gk, ii, new) in former)):
                     s["tic"] = tic
+                    if daily:
+                        s["exchg"] = None       # of before the rename (RITR: still OTC); the SEC file's exchange counts
                     if old in listed:
                         renamed[old] = (cik, gk, ii, new)
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
