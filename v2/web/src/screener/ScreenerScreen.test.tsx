@@ -256,7 +256,7 @@ describe('the screen', () => {
       url.endsWith('/proxy/api/jobs') ? json({ jobs }) : url.endsWith('/api/settings/tickers') ? json({ tickers }) : door(url));
     const { container, findByText, queryByText } = render(<ScreenerScreen />);
     await down(404);
-    await findByText('No Fundamentals data yet. Press REFRESH to generate it.');
+    await findByText('No Fundamentals data yet. Click Refresh to generate it.');
     expect(container.querySelector('[data-rc="freshness"]')?.textContent).toBe('no data');
     expect(queryByText('module_fundamentals')).toBeNull(); // the board's name stands, not its key
     jobs = [{ module: 'swing', status: 'running' }];
@@ -278,7 +278,7 @@ describe('the screen', () => {
         : url.endsWith('/api/settings/tickers') ? json({ tickers: [{ ticker: 'TOP', name: '' }] }) : door(url));
     const { findByText, queryByText } = render(<ScreenerScreen />);
     await act(async () => FakeWorker.last?.onmessage?.({ data: { kind: 'down', board: 'module_fundamentals', code: 404, detail: '', fetchMs: 1 } } as MessageEvent<FromWorker>));
-    await findByText('No Fundamentals data yet. Press REFRESH to generate it.');
+    await findByText('No Fundamentals data yet. Click Refresh to generate it.');
     expect(queryByText(/Loading universe/)).toBeNull();
   });
 

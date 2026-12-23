@@ -58,18 +58,15 @@ const JOB_POLL_MS = 5000;
 
 const ask = (path: string) => fetch(`/api/v1/proxy/api/${path}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
 
-/** Whether a job that loads the universe is queued or running, and whether there is no universe yet (v1 `_universe_loading`). */
-async function universeState(): Promise<{ running: boolean; none: boolean }> {
-  try {
-    const { jobs = [] } = (await ask('jobs')) as { jobs?: Array<{ module?: string; status?: string }> };
-    if (!jobs.some((job) => UNIVERSE_JOBS.includes(job.module ?? '') && ['queued', 'running'].includes(job.status ?? ''))) return { running: false, none: false };
-    // A store that cannot be read has no universe either, as in v1.
-    const { tickers = [] } = (await ask('settings/tickers').catch(() => ({}))) as { tickers?: unknown[] };
-    return { running: true, none: tickers.length === 0 };
-  } catch {
-    return { running: false, none: false };
-  }
-}
+/** Whether a job that loads the universe is queued or running; a job list that cannot be read says no. */
+const universeJob = () =>
+  ask('jobs').then(
+    ({ jobs = [] }: { jobs?: Array<{ module?: string; status?: string }> }) =>
+      jobs.some((job) => UNIVERSE_JOBS.includes(job.module ?? '') && ['queued', 'running'].includes(job.status ?? '')),
+    () => false,
+  );
+/** Whether there is no universe yet; a store that cannot be read has none either, as in v1 (`_universe_loading`). */
+const noUniverse = () => ask('settings/tickers').then(({ tickers = [] }: { tickers?: unknown[] }) => tickers.length === 0, () => true);
 
 type Cost = { doorMs: number; workerMs: number; wireBytes: number };
 
@@ -180,8 +177,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     let live = true;
     // The board fills in by itself: while a job that can write it runs, look again, and load once it has ended.
     async function waitForRun() {
+      let none = true;
       for (let waited = false; ; waited = true) {
-        const { running, none } = await universeState();
+        const running = await universeJob();
+        // Once there is a universe there is no need to read its whole list again.
+        if (running && none) none = await noUniverse();
         if (!live) return;
         if (waited && !running) return setReload((n) => n + 1);
         setLoaded({ status: 'no data', why: running && none ? UNIVERSE_LOADING_TEXT : kit.noRun });

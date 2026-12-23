@@ -34,7 +34,7 @@ export function didNotLoadText(detail: string): string {
   return `The scan did not load (${detail}).`;
 }
 /** v1 `templates/empty_view.html.j2`: a board with no artifact yet. */
-export const NO_RUN_TEXT = 'No Fundamentals data yet. Press REFRESH to generate it.';
+export const NO_RUN_TEXT = 'No Fundamentals data yet. Click Refresh to generate it.';
 // `fund-head.scorer_version` is the version the scorer runs now; a head from before that key falls back to this
 // mirror of `module_fundamentals/config.py` SELECTION_VERSION.
 export const SELECTION_VERSION = '17';
