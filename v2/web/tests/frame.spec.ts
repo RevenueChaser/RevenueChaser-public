@@ -176,14 +176,14 @@ test('a phone-width page stays readable, which is the floor and not a design rou
   // No screenshot: contract §5.1 — no v2 web screen is drawn, shot or approved at a phone width.
 });
 
-test('the Dashboard prototype draws its fourteen widgets on a drag grid, and says so when the door is away', async ({ page }) => {
+test('the Dashboard prototype draws its fifteen widgets on a drag grid, and says so when the door is away', async ({ page }) => {
   // CI has no door: every widget must land in its own "upstream down" notice, never a spinner that never ends
   // (contract §8), and the frame must still fit 1187 px.
   await openAt(page, 'light', 1187, '&view=dashboard');
   await expect(page.locator('[data-rc="dashboard"]')).toBeVisible();
-  // Six board slices, the derivatives stress block (#64), the six macro widgets (#1820, #1834 N7) and the price history (#1762).
-  await expect(page.locator('[data-widget]')).toHaveCount(14);
-  await expect(page.locator('[data-widget] [data-rc="notice"]')).toHaveCount(14);
+  // Six board slices, the derivatives stress block (#64), the seven macro widgets (#1820, #1834 N7) and the price history (#1762).
+  await expect(page.locator('[data-widget]')).toHaveCount(15);
+  await expect(page.locator('[data-widget] [data-rc="notice"]')).toHaveCount(15);
   await expect(page.locator('[data-rc="status-cost"]')).toHaveCount(4);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   mkdirSync(SHOTS, { recursive: true });
@@ -192,7 +192,7 @@ test('the Dashboard prototype draws its fourteen widgets on a drag grid, and say
 
 test('the Dashboard grid fills the 1884 px work area and is one column at 411 px (#1812)', async ({ page }) => {
   await openAt(page, 'light', 1884, '&view=dashboard');
-  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  await expect(page.locator('[data-widget]')).toHaveCount(15);
   const work = await page.locator('[data-rc="work-area"]').boundingBox();
   const grid = await page.locator('[data-rc="dashboard"]').boundingBox();
   // The work area's padding aside, the grid takes all of it, not one of the two columns of `.rc-work-panels`.
@@ -201,7 +201,7 @@ test('the Dashboard grid fills the 1884 px work area and is one column at 411 px
   await page.screenshot({ path: join(SHOTS, 'dashboard-1884-light-no-door.png'), fullPage: true });
 
   await openAt(page, 'light', 411, '&view=dashboard');
-  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  await expect(page.locator('[data-widget]')).toHaveCount(15);
   // The grid measures its width after mount and its items move there with a 200 ms transition: wait for one column.
   const lefts = () => page.locator('[data-widget]').evaluateAll((items) =>
     new Set(items.map((item) => Math.round(item.getBoundingClientRect().left))).size);
@@ -215,4 +215,66 @@ test('the Dashboard grid fills the 1884 px work area and is one column at 411 px
   const byTop = [...boxes].sort((a, b) => a.top - b.top);
   for (let i = 1; i < byTop.length; i++) expect(byTop[i].top).toBeGreaterThanOrEqual(byTop[i - 1].bottom - 1);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+});
+
+test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put them back in place in any order (#2198)', async ({ page }) => {
+  await openAt(page, 'light', 1187, '&view=dashboard');
+  await expect(page.locator('[data-widget]').first()).toBeVisible();
+  const all = await page.locator('[data-widget]').count();
+  const tops = () => page.locator('[data-widget]').evaluateAll((items) =>
+    Object.fromEntries(items.map((item) => [item.getAttribute('data-widget'), Math.round(item.getBoundingClientRect().top + window.scrollY)])));
+  await page.waitForTimeout(400); // the grid's 200 ms move after it measures its width
+  const before = await tops();
+  const add = page.locator('[data-rc="add-menu"]');
+  const toggle = (name: string) => add.getByRole('menuitemcheckbox', { name }).click();
+  await add.locator('summary').click();
+  // First hidden, first back: the order that lost its place when the closed-up grid was stored.
+  for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
+  await expect(page.locator('[data-widget]')).toHaveCount(all - 2);
+  await expect.poll(async () => (await tops())['macro-vix']).toBe(before['macro-breadth']);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+  await page.reload();
+  await expect(page.locator('[data-widget]')).toHaveCount(all - 2);
+  await add.locator('summary').click();
+  for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
+  await expect(page.locator('[data-widget]')).toHaveCount(all);
+  await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
+  // Every panel off is a card with the way back, not an empty page; the status line counts what is on screen.
+  for (const item of await add.getByRole('menuitemcheckbox').all()) await item.click();
+  await expect(page.locator('[data-widget]')).toHaveCount(0);
+  await expect(page.locator('[data-rc="status-bar"]')).toContainText('0 of 0 panels');
+  await page.locator('[data-rc="next-step-card"] button').click();
+  await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
+});
+
+test('a panel that was off during a drag comes back in its own place, and the drag is kept (#2198)', async ({ page }) => {
+  await openAt(page, 'light', 1187, '&view=dashboard');
+  await expect(page.locator('[data-widget]').first()).toBeVisible();
+  const box = async (id: string) => {
+    const at = (await page.locator(`[data-widget="${id}"]`).boundingBox())!;
+    return [Math.round(at.x), Math.round(at.y)];
+  };
+  await page.waitForTimeout(400);
+  const [breadth, beside] = [await box('macro-breadth'), await box('macro-risk')];
+  const add = page.locator('[data-rc="add-menu"]');
+  const toggle = async () => {
+    await add.locator('summary').click();
+    await add.getByRole('menuitemcheckbox', { name: 'Market breadth' }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  };
+  await toggle();
+  const title = (await page.locator('[data-widget="macro-vix"] .rc-panel-title').boundingBox())!;
+  await page.mouse.move(title.x + 5, title.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 300, title.y + 30, { steps: 8 });
+  await page.mouse.move(title.x + 600, title.y + 30, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  await toggle();
+  expect(await box('macro-breadth')).toEqual(breadth);
+  expect(await box('macro-vix')).toEqual(beside);
+  // The panel he dropped onto went under it, as the grid does without a hidden panel.
+  expect((await box('macro-risk'))[1]).toBeGreaterThan(beside[1]);
 });

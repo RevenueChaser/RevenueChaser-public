@@ -110,6 +110,54 @@ describe('the screen', () => {
     expect(container.querySelectorAll('.rc-tr[data-clickable="true"]').length).toBe(total);
   });
 
+  it('ADD takes a column off the table and brings it back, never the first one, and its sort goes with it (#2198)', async () => {
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/?view=board&board=module_fundamentals&sort=ro40&dir=asc');
+    const { container } = render(<ScreenerScreen />);
+    const add = () => [...container.querySelectorAll<HTMLElement>('[data-rc="screen-toolbar"] .rc-button')].find((b) => b.textContent === 'ADD')!;
+    expect(add().title).toBe('No table is on screen to add a column to');
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const items = () => [...container.querySelectorAll<HTMLElement>('[data-rc="add-menu"] [role="menuitemcheckbox"]')];
+    const heads = () => container.querySelectorAll('.rc-th-cell').length;
+    await waitFor(() => expect(items().length).toBeGreaterThan(1));
+    const order = () => [...container.querySelectorAll('.rc-tr[data-clickable="true"]')].map((row) => row.textContent?.slice(0, 8)).join();
+    const all = heads();
+    const byRo40 = order();
+    expect(items().length).toBe(all - 1);
+    const sorted = items().find((item) => item.textContent?.endsWith('Ro40'))!;
+    await act(async () => fireEvent.click(sorted));
+    expect(heads()).toBe(all - 1);
+    expect(order()).not.toBe(byRo40);
+    await act(async () => fireEvent.click(sorted));
+    expect(heads()).toBe(all);
+    expect(order()).toBe(byRo40);
+    window.localStorage.clear();
+  });
+
+  it('SAVE carries the hidden columns the board has, and RESET and a picked view set them (#2198)', async () => {
+    window.localStorage.setItem('rc-hidden.module_fundamentals', '["roic","gone column"]');
+    const saved: unknown[] = [];
+    const View = { v: 1, screen: { hidden: ['period', 'ro40'] } };
+    fetchFn.mockImplementation(((url: string, init?: RequestInit) => {
+      if (!url.includes('/settings/views/')) return door(url);
+      if (init?.body) saved.push(JSON.parse(String(init.body)));
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, views: { Two: View } }) } as Response);
+    }) as typeof door);
+    const { container, findByText, getByText, getByRole } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const off = () => [...container.querySelectorAll('[data-rc="add-menu"] [aria-checked="false"]')].map((el) => el.textContent);
+    await waitFor(() => expect(off()).toEqual(['ROIC']));
+    await act(async () => fireEvent.click(getByText('SAVE')));
+    fireEvent.change(getByRole('textbox', { name: 'Name' }), { target: { value: 'One' } });
+    await act(async () => fireEvent.click(getByText('Save')));
+    expect((saved[0] as { view: { screen: { hidden: string[] } } }).view.screen.hidden).toEqual(['roic']);
+    await act(async () => fireEvent.click(await findByText('Two')));
+    expect(off()).toEqual(['Period', 'Ro40']);
+    await act(async () => fireEvent.click(getByText('RESET')));
+    expect(off()).toEqual([]);
+    window.localStorage.clear();
+  });
+
   it('FU9: the pool stays under the selected rows whatever the sort', async () => {
     const { container, getByRole, getByText } = render(<ScreenerScreen />);
     const answer = ready() as Extract<FromWorker, { kind: 'ready' }>;
