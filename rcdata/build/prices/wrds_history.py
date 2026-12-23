@@ -79,7 +79,7 @@ from ... import caps, serving
 from .. import base, secd
 from ..fundamentals import wrds_fund
 from ..spine import wrds
-from . import KIND, incremental, stage
+from . import KIND, incremental, stage, universe
 
 NAME = "wrds/prices"
 COMPUSTAT, CRSP = "wrds/compustat", "wrds/crsp"          # the bar sources in ``price_bar_daily``
@@ -189,7 +189,7 @@ TABLES: dict[str, dict] = {
                      "AND (exchg IN (" + _EXCHG + ") OR (gvkey, iid) IN (SELECT gvkey, iid FROM comp.sec_idhist "
                      "WHERE item = 'EXCHG' AND itemvalue IN (" + ", ".join(f"'{e}'" for e in COMPUSTAT_EXCHG)
                      + ")))"),
-             "bar": (COMPUSTAT, "gvkey || ':' || iid", "replace(upper(tic), '.', '-')", "prcod", "prchd", "prcld",
+             "bar": (COMPUSTAT, "gvkey || ':' || iid", universe.norm("tic"), "prcod", "prchd", "prcld",
                      "prccd", "cshtrd")},
     "dsf": {"wrds": "crsp.dsf_v2", "schema": DSF, "key": ["permno", "dlycaldt"], "date": "dlycaldt",
             "last_year": CRSP_LAST_YEAR, "needed": ("dlyprc", "dlyret", "shrout", "hdrcusip", "ticker"),
@@ -868,7 +868,7 @@ CRSP_BARS = f"""
       AND coalesce(l.security_id, 'permno:' || d.permno) IN (SELECT security_id FROM _universe)"""
 COMP_BARS = f"""
     SELECT coalesce((SELECT a.security_id FROM _gvkey_alias a WHERE a.gid = gvkey || ':' || iid), gvkey || ':' || iid)
-               AS security_id, datadate AS session_date, replace(upper(tic), '.', '-') AS symbol,
+               AS security_id, datadate AS session_date, {universe.norm('tic')} AS symbol,
            CAST(NULL AS TEXT) AS cik, prcod AS open, prchd AS high, prcld AS low, prccd AS close, cshtrd AS volume,
            CAST(NULL AS DOUBLE) AS vwap, CAST(NULL AS BIGINT) AS trade_count, cshoc AS shares_outstanding,
            '{COMPUSTAT}' AS source, source_as_of, fetched_at, run_id, {COMP_RETURN} AS own_return,
