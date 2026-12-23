@@ -86,12 +86,13 @@ def _wait_idle(deadline: float) -> list[str]:
     """Poll ``/api/idle`` until it says idle (``[]``) or ``deadline`` passes (the last reasons). The builder runs
     hourly, not after a fixed nightly step, so a timer alone cannot order a Fetch after it (17 Nov 2026).
 
-    A lost connection is a dashboard being restarted, most often by a deploy, so it is waited out like a busy store: on
-    22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline`` raises."""
+    A lost connection, or a page that is not JSON, is a dashboard being restarted, most often by a deploy, so it is waited
+    out like a busy store: on 22 Dec 2026 it ended all five daily Fetches. Only a dashboard still away at ``deadline``
+    raises."""
     while True:
         try:
             body = httpx.get(f"{DASHBOARD}/api/idle", timeout=30).json()
-        except httpx.TransportError:
+        except (httpx.TransportError, ValueError):       # ValueError: an HTML page where JSON was asked (#2127)
             if time.monotonic() > deadline:
                 raise
         else:
@@ -106,7 +107,7 @@ def run(board: str) -> int:
     deadline = time.monotonic() + _BOARD_WAIT_S.get(board, _WAIT_S)
     try:
         busy = _wait_idle(deadline)
-    except (httpx.HTTPError, ValueError) as exc:     # ValueError: an HTML page where JSON was asked (#2127)
+    except (httpx.HTTPError, ValueError) as exc:
         print(json.dumps({"board": board, "status": "dashboard_down", "error": str(exc)}))
         return 1
     if busy:

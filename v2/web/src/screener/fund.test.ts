@@ -17,6 +17,7 @@ import {
   poolButton,
   preV6,
   problems,
+  provenance,
   scanTiles,
   summaryProse,
 } from './fund';
@@ -104,10 +105,26 @@ describe('SCAN (W2) and problems first (W3)', () => {
         'Rule of 40. Layer 1: three quality-growth methods (Rule of 40 / Quality / Momentum) filter. Layer 2: survivors ' +
         'ranked by rules passed, then Rule of 40; DISTORTED last at an equal count. Strongest 555 names. [DISTORTED] 3.',
     );
+    const zero = '0 names report in a currency other than USD and could not be scored.';
+    expect(summaryProse({ data_quality: { non_usd_measured: 12 } })).toContain(zero);
+    expect(summaryProse({ data_quality: { non_usd_measured: 12, dropped: { non_usd_currency: 1 } } })).not.toContain('currency');
+    expect(summaryProse({ data_quality: {} })).not.toContain('currency');
   });
 });
 
 describe('footer (W19, avo D6 = A)', () => {
+  it('the provenance line: the identity spine and its caps, as v1; the old store without one (SH10, FU2)', () => {
+    const run = { universe_refreshed_by: 'Fundamentals', universe_generated_at: '2026-12-22T10:33:05+00:00', universe_partial: true };
+    const spine = { built_at: '2026-12-23 04:10 UTC', source_as_of: '2026-12-22', market_caps: true };
+    const names = 'Universe: identity spine (SEC company tickers, OpenFIGI, Compustat, index fund files)';
+    expect(provenance({ ...run, universe_spine: spine })).toBe(
+      `${names} · SEC file of 2026-12-22 · built 2026-12-23 04:10 UTC · market caps refreshed by Fundamentals Dec 22, 2026 10:33 UTC · market caps partly stale`,
+    );
+    expect(provenance({ universe_spine: { ...spine, built_at: null, market_caps: false } })).toBe(`${names} · SEC file of 2026-12-22 · market caps: none loaded yet`);
+    expect(provenance(run)).toBe('Universe refreshed by Fundamentals · Dec 22, 2026 10:33 UTC · partial fetch');
+    expect(provenance({})).toBeNull();
+  });
+
   it('N of C names · source · as of <date> · <age in days> · build <8> · disclaimer', () => {
     const line = fundFooter({ shown: 40, total: 555, head: { statements_source: 'layer' }, asof: '2026-12-08', nowMs: NOW, runId: '64a92a3992bbff' });
     expect(line).toBe(

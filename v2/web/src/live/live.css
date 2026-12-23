@@ -20,8 +20,19 @@
 .rc-live-panes[data-size='Compact'] .rc-live-chart { position: sticky; top: var(--sp-3); }
 .rc-live-name { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .rc-live-open { height: calc(var(--row) - 1px); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
-.rc-live-last { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.rc-live-last { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
 .rc-live-last b { font-size: var(--fs-lg); }
+.rc-live-last .rc-button { --touch: 28px; margin-left: auto; }
+.rc-live-last .rc-button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); }
+/* The chart and the option flow under it: together taller than the window, so they scroll as one beside the list. */
+.rc-live-chart { display: grid; gap: var(--sp-3); }
+.rc-live-panes[data-size='Compact'] .rc-live-chart[data-flow='true'] { max-height: calc(100vh - 2 * var(--sp-3)); overflow-y: auto; }
+.rc-flow-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); }
+.rc-flow-table th, .rc-flow-table td { height: var(--row); padding: 2px 4px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.rc-flow-table thead th { color: var(--muted); font-weight: 500; }
+.rc-flow-table th:nth-child(3) { width: 14%; padding-inline: 0; }
+.rc-flow-table th:first-child, .rc-flow-table th:last-child { width: 25%; }
+.rc-flow-table small { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .rc-live .l { text-align: left; }
 .rc-live .c { text-align: center; }
 .rc-live .r { text-align: right; }
@@ -31,6 +42,7 @@
 .rc-live-note { color: var(--muted); font-size: var(--fs-xs); }
 @media (max-width: 760px) {
   .rc-live-panes { grid-template-columns: minmax(0, 1fr); }
+  .rc-live-panes[data-size='Compact'] .rc-live-chart[data-flow='true'] { max-height: none; overflow-y: visible; }
   .rc-live-table th:nth-child(3), .rc-live-table td:nth-child(3),
   .rc-live-table th:nth-child(4), .rc-live-table td:nth-child(4) { display: none; }
 }

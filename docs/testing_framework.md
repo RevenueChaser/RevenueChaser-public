@@ -266,14 +266,14 @@ including keyword priority order and the sectors that deliberately fall through 
 | R3 financial | Sector-adaptive quality | Coverage gate (<2 signals → unavailable); −10 per cluster red flag; per-cluster metrics for SaaS / hardware / crypto / marketplace / energy; z-divergence is antisymmetric and `None` below min length |
 | R4 volatility | Options edge | Short gamma boosts, long gamma dampens |
 | R5 positioning | Institutional flow, in-sector squeeze | Unavailable is None with no flow AND no short data; imbalance-scaled flow (±20×); squeeze tag `none`/`fuel` from short interest or borrow fee (no peer Z ladder and no peer fallback, #256); a tag, weight 0; retail euphoria removed (R8 owns it) |
-| R6 macro | Veto only | Unavailable is None with no beta; `|β| > R6_RATE_VETO` (26) vetoes, `> R6_RATE_HIGH` (22) is a reason only (`core/config.py`); yield_beta needs ≥20 paired returns |
+| R6 macro | Warning only, never a block | Unavailable is None with no beta; `|β| > R6_RATE_VETO` (26) warns, `> R6_RATE_HIGH` (22) is a reason only (`core/config.py`); yield_beta needs ≥20 paired returns |
 | R7 accounting | Signed Sloan | `> +10% → −30`, `> +5% → −10`, else +20; cash-rich (negative) is not penalized; no DR term; unavailable is None |
 | R8 sentiment | Retail call share | `>65% → +20` unscaled (momentum; `R8_SIGN` default `+1`); no data → None; coverage 1.0 or 0; LM/small-lot kwargs optional, not passed by pipeline |
 
 Every one of them has an explicit unavailable-not-zero case. That repetition is the point.
 
 **`pipeline.py`** is covered from several angles: `test_nrc.py` pins the NRC tiers (A ≥70 / B 55–69 /
-C 40–54 / Ignore <40) and the quality<12 cap at 49; `test_earnings_detail.py` covers the drawer's
+C 40–54 / Ignore <40) and that R7 at weight 0 does not move the score; `test_earnings_detail.py` covers the drawer's
 quarter history, including that a missing implied move stays `None` rather than being reused from a
 prior quarter; `test_trade_summary.py` covers liquidity labels, edge ratio, trade read, and
 attention.

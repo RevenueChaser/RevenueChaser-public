@@ -3,7 +3,9 @@
 newest snapshot served as ``estimate_latest`` and the old ``estimate_snapshots`` shape."""
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import duckdb
 import pytest
@@ -43,6 +45,8 @@ def yf(monkeypatch):
         def __init__(self, ticker):
             asked.append(ticker)
             self.answer = answers.get(ticker, _blocks())
+            if isinstance(self.answer, dict) and "trend" in self.answer:
+                self._analysis = SimpleNamespace(_earnings_trend=self.answer["trend"])
 
         def _get(self, name):
             if isinstance(self.answer, Exception):
@@ -82,6 +86,22 @@ def test_one_request_per_company_and_the_newest_snapshot_served(yf):
     assert fx.q("SELECT ticker, session_date, period, eps_est_avg, source FROM estimate_snapshots "
                 "WHERE ticker = 'ORCL' AND period = '0q'") == [("ORCL", date(2026, 10, 28), "0q", 1.5, "yfinance")]
     assert "4 of 4 Tier A companies have estimates" in check["note"]
+
+
+def test_the_day_each_period_ends_is_kept_with_the_answer(yf):
+    """Earnings Radar R1's test (ES01) must show which quarter a ``0q`` row was: Yahoo says it, the library drops it."""
+    asked, answers = yf
+    ends = {"0q": "2027-01-31", "+1q": "2027-04-30", "0y": "2027-01-31", "+1y": "2028-01-31"}
+    answers["MSFT"] = {**_blocks(), "trend": [{"period": p, "endDate": d} for p, d in ends.items()]}
+    check = fx.run(estimates.NAME, "2026-10-28")
+    assert len(asked) == 4                                        # no request of its own
+    raw = base.read_raw_json(estimates.day_dir("2026-10-28") / "MSFT.json.gz")
+    assert raw["blocks"]["period_end"] == {"endDate": ends}
+    served = dict(fx.q("SELECT period, payload FROM estimate_latest WHERE ticker = 'MSFT'"))
+    assert {p: json.loads(v)["period_end"]["endDate"] for p, v in served.items()} == ends
+    assert "3 answers without a period end date" in check["note"]  # the other companies: their estimates are kept
+    assert "period_end" not in json.loads(fx.q("SELECT payload FROM estimate_latest WHERE ticker = 'ORCL' "
+                                               "AND period = '0q'")[0][0])
 
 
 def test_asked_again_after_a_week_and_the_newer_snapshot_wins(yf):

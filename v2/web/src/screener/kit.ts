@@ -62,6 +62,8 @@ export type ScreenKit = {
   noMatch: string;
   noFilterMatch: string;
   didNotLoad: (detail: string) => string;
+  /** The door has no envelope: the board's job has not written one yet. */
+  noRun: string;
   /** The no-data text, or null when the run has data. */
   noData: (head: Payload | null) => string | null;
   /** Why the payload predates the rule chips, or null; with a text, the Rules filter is not drawn. */

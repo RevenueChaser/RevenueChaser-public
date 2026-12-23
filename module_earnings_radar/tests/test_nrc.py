@@ -33,17 +33,6 @@ def test_missing_accel_does_not_fill_50():
     assert nrc == 100.0
 
 
-def test_quality_below_12_caps_at_49():
-    nrc, tier = compute_nrc_score(growth=100, quality=5, beat=100, acceleration=100)
-    assert nrc == 49.0
-    assert tier == "Tier C — Emerging"
-
-
-def test_quality_at_12_no_cap():
-    nrc, _ = compute_nrc_score(growth=100, quality=12, beat=100, acceleration=100)
-    assert nrc > 49.0
-
-
 def test_rotation_bonus_applied():
     nrc, _ = compute_nrc_score(growth=100, quality=100, beat=100, acceleration=100,
                                rotation_bonus=10)
@@ -61,7 +50,16 @@ def test_nrc_acceleration_from_agh_flag():
     assert nrc_acceleration(TradeCard()) is None
 
 
-def test_nrc_quality_from_r7():
+def test_r7_without_a_vote_does_not_move_nrc(rawstore_tmp_db):
+    """R7 is logged only since 23 Dec 2026, so NRC's quality slot is skipped too."""
+    audit = {"rule7_accounting": {"available": True, "score": 20}}
+    assert nrc_quality(TradeCard(rule_audit=audit)) is None
+    assert nrc_from_card(TradeCard(ticker="AAA", rule_audit=audit)) == nrc_from_card(TradeCard(ticker="AAA"))
+
+
+def test_nrc_quality_from_r7(monkeypatch):
+    from revenuechaser.core.config import RULE_WEIGHTS
+    monkeypatch.setitem(RULE_WEIGHTS, "rule7_accounting", 0.15)
     card = TradeCard(rule_audit={"rule7_accounting": {"available": True, "score": 20}})
     assert nrc_quality(card) == pytest.approx(60.0)  # (20+100)/2
     assert nrc_quality(TradeCard()) is None

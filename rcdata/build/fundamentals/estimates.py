@@ -12,7 +12,9 @@ without one value is a failed run too, and none of them counts as read (#2642). 
 run left and what failed (#2636: under a weekly cadence 1,296 companies waited a whole week); with nothing due it
 makes no request.
 
-Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as null; the resume marker). Parquet:
+Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as null; the resume marker). Since
+#2721 with ``period_end``, the day each period ends when Yahoo gives it (``0q`` alone does not name its quarter); in
+Parquet it stands in ``payload``. Parquet:
 ``parquet/yfinance/estimates/date=<as-of>/part-0.parquet``, every answer of that day (rewritten from the day's raw
 files, so a resumed day loses none), every day kept. Staging: ``stg_yf_estimates``, every snapshot.
 
@@ -43,6 +45,9 @@ EMPTY_RUN = 20
 #: The kinds a later run that asks the same ticker again closes (#1423 G-13): a failed ticker is due again at once.
 RETRIED_KINDS = ("fetch_failed",)
 STAGING = "stg_yf_estimates"
+#: The provider's key for the day each period ends (``core/providers/yfinance.PERIOD_END``; that module is imported
+#: inside ``fetch`` only, as in the other Yahoo datasets).
+PERIOD_END = "period_end"
 
 
 PERIODS = ("0q", "+1q", "0y", "+1y")
@@ -103,6 +108,9 @@ def trend_rows(ticker: str, blocks: dict, session_date: date, stamps: dict) -> l
                     values[f"{prefix}_{suffix}"] = _num(by_period[period])
         if all(v is None for v in values.values()):
             continue
+        ends = ((blocks or {}).get(PERIOD_END) or {}).get("endDate") or {}
+        if ends.get(period):
+            payload[PERIOD_END] = {"endDate": ends[period]}
         rows.append({"ticker": ticker, "session_date": session_date, "period": period, **values,
                      "payload": payload, "source": "yfinance", **stamps})
     return rows
@@ -154,7 +162,7 @@ class Estimates:
             if newest is None or (as_of - newest).days >= WEEK_DAYS:
                 due.append((newest or date.min, ticker, cik))
         due.sort()
-        out, empty, failed, streak, not_asked = [], [], [], 0, 0
+        out, empty, failed, streak, not_asked, no_end = [], [], [], 0, 0, 0
         for n, (_, ticker, cik) in enumerate(due):
             raw = day_dir(as_of) / f"{ticker}.json.gz"
             if streak >= FAIL_STREAK:
@@ -174,6 +182,7 @@ class Estimates:
                                      f"yfinance earningsTrend: {(res.error or {}).get('error')}")
                 continue
             streak = 0
+            no_end += any(res.data.values()) and PERIOD_END not in res.data
             doc = {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(), "fetched_at": time.time(),
                    "run_id": ctx.run_id, "blocks": json_safe(res.data)}
             if trend_rows(ticker, doc["blocks"], as_of, {}):
@@ -193,6 +202,7 @@ class Estimates:
                                    + (f"; {FAIL_STREAK} in a row, {not_asked} not asked" if not_asked else ""))
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{len(out)} companies read, {len(failed)} failed"
+                         + (f"; {no_end} answers without a period end date" if no_end else "")
                          + (f"; {FAIL_STREAK} failures in a row, {not_asked} not asked" if not_asked else "")
                          + (f"; {len(companies()) - len(due)} read within {WEEK_DAYS} days" if due else
                             f"; every company read within {WEEK_DAYS} days"))

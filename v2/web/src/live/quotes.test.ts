@@ -72,6 +72,7 @@ describe('quotesUrl', () => {
     expect(quotesUrl(7, { list: '1-buyume-motoru' })).toBe('/api/v1/quotes?since=7&list=1-buyume-motoru');
     expect(quotesUrl(0, { list: null, board: 'module_swing_potential' })).toBe('/api/v1/quotes?since=0&board=module_swing_potential');
     expect(quotesUrl(7, { list: 'x', sym: 'BRK.B' }, '/api/v1/quotes/stream')).toBe('/api/v1/quotes/stream?since=7&list=x&sym=BRK.B');
+    expect(quotesUrl(7, { sym: 'BRK.B', flow: 'BRK.B' })).toBe('/api/v1/quotes?since=7&sym=BRK.B&flow=BRK.B');
   });
 });
 

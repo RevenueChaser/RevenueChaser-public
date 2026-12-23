@@ -19,6 +19,15 @@ _REPO = Path(__file__).resolve().parents[2]
     ("module_welcome/brand_new.py", True),              # a new file counts until it is named as no calculation
     ("module_sec_13f/report.py", True),                 # its "% Out" is computed there
     ("core/prices.py", True),
+    ("core/fiscal_year.py", True),
+    ("core/fundamentals_layer.py", True),
+    ("core/earnings_dates.py", True),
+    ("module_welcome/rules_v1.yaml", True),             # a threshold moves a shown number as code does
+    ("module_financials/config/sector_defaults.json", True),
+    ("module_value_chain/fixtures/labeled_80.json", False),
+    ("module_welcome/tests/rules.yaml", False),
+    ("module_settings/anything.json", False),
+    ("fly.json", False),
     ("module_sec_13f/store.py", False),
     ("module_sec_13f/tests/test_enrich.py", False),
     ("module_testing/e2e/harness/seed.py", False),
@@ -92,6 +101,9 @@ def test_an_unknown_commit_fails(pr):
     ("**Live check:** n/a - a comment only", "pass"),
     ("Live check: n/a", "fail"),
     ("Live check: n/a - <reason>", "fail"),
+    ("Live check: n/a -  <reason>.", "fail"),
+    ("Live check: n/a - <1% of rows move", "pass"),
+    ("Live check: n/a - <1% of rows move, >99% stay", "pass"),
     ("Live check: done", "fail"),
     ("", "fail"),
 ])

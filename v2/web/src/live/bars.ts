@@ -31,8 +31,19 @@ export function lastIsForming(bars: Bars): boolean {
   return last !== undefined && bars.ts < last + 60;
 }
 
-/** Poll one ticker until `stop()`. `onBars` hears every new answer; a failed read keeps the bars on screen. */
 export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: typeof fetch = fetch): () => void {
+  return startStored('bars', BARS_MS, sym, onBars, fetchFn);
+}
+
+/** Poll what the ingest stored for one ticker until `stop()`. `onNew` hears every new answer; a failed read keeps
+ * the last one on screen. */
+export function startStored<T extends { ts: number }>(
+  kind: 'bars' | 'flow',
+  everyMs: number,
+  sym: string,
+  onNew: (stored: T) => void,
+  fetchFn: typeof fetch = fetch,
+): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let since = 0;
@@ -42,18 +53,18 @@ export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: ty
     tries += 1;
     request = limited();
     try {
-      const resp = await fetchFn(`/api/v1/bars/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store', signal: request.signal });
+      const resp = await fetchFn(`/api/v1/${kind}/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store', signal: request.signal });
       if (resp.status === 200) {
-        const bars = (await resp.json()) as Bars;
+        const stored = (await resp.json()) as T;
         if (stopped) return;
-        since = bars.ts;
-        onBars(bars);
+        since = stored.ts;
+        onNew(stored);
       }
     } catch {
       // The feed line above the table already says the door is away.
     }
     request.end();
-    if (!stopped) timer = setTimeout(tick, since === 0 && tries < FIRST_TRIES ? FIRST_BARS_MS : BARS_MS);
+    if (!stopped) timer = setTimeout(tick, since === 0 && tries < FIRST_TRIES ? FIRST_BARS_MS : everyMs);
   };
   void tick();
   return () => {

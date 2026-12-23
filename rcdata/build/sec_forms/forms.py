@@ -470,20 +470,30 @@ class Forms:
         if scope and scope.names:
             forced = set(companies)       # a named successor's predecessors too, whose cut it serves (#749)
         docs, old = held()
+        # The build serves every partition, so a company that left the universe is brought to the current rules too
+        # (#2273 item 22), but only from every document its rows came from: its rows are never dropped here.
+        left = set() if forced else old - set(companies)
+        companies = companies + sorted(left, key=int)
         out: list[Path] = []
-        stale = 0
+        stale = kept = 0
         for cik in companies:
             ctx.check_pause()
             found = targets(cik)
+            have = {(f["accession"], p.name) for f, p, _ in found}
+            if cik in left and not (found and docs.get(cik, set()) <= have):
+                kept += 1
+                continue
             if not found:
                 continue
-            if ({(f["accession"], p.name) for f, p, _ in found} == docs.get(cik, set()) and cik not in old
-                    and cik not in forced):
+            if have == docs.get(cik, set()) and cik not in old and cik not in forced:
                 continue
             out += [p for _, p, _ in found]
             stale += 1
         ctx.notes.append(f"{stale} of {len(companies)} companies to cut, {len(out)} documents "
                          f"(sections {rows_version()}, notes {NOTES_VERSION})")
+        if kept:
+            ctx.notes.append(f"{kept} companies outside the universe keep an older cut: "
+                             "their rows came from a document that is gone or no longer picked")
         return out
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:

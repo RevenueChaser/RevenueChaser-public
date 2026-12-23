@@ -11,6 +11,8 @@ describe('the symbol tile fallback', () => {
   it('gives the same tint for the same ticker, every time', () => {
     expect(monogramTint('AAPL')).toBe(monogramTint('AAPL'));
     expect(hashTicker('AAPL')).toBe(hashTicker('aapl'));
+    // The same figure as the Android app's ContractTest (`hashTicker` in Format.kt): one tint on both surfaces (#2244).
+    expect(hashTicker('AAPL')).toBe(1489842955);
     expect(MONOGRAM_TINTS).toContain(monogramTint('AAPL'));
   });
 
