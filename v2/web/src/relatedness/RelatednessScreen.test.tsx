@@ -19,8 +19,9 @@ const LISTS = {
 };
 const RUN = 'testrun00000';
 const envelope = (data: object = sample.data, run = RUN) => ({ run_id: run, data_asof: '2026-12-20T21:20:05Z', data });
+/** A new object on each read, as a door's answer is. */
 const answer = (body: unknown, status = 200) => () =>
-  Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) } as Response);
+  Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
 const partRoutes = Object.fromEntries(Object.entries(sample.parts).map(([key, data]) => [`/part/${key}`, answer({ run_id: RUN, data })]));
 const ALDR = `/part/${sample.keys.ALDR}`;
 
@@ -89,7 +90,7 @@ describe('the board', () => {
     const { container } = open();
     await drawn(container);
     const focal = () => container.querySelector('[data-rc="rel-focal"]') as HTMLElement;
-    expect(focal().textContent).toContain('ALDR— Alder Grid Systems');
+    expect(focal().textContent).toContain('ALDR — Alder Grid Systems');
     expect(focal().querySelector('[data-rc="symbol-tile"]')?.nextElementSibling?.textContent).toBe('ALDR');
     choose(picker(), 'HOLT-B');
     await settled('HOLT-B');
@@ -130,6 +131,8 @@ describe('the board', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sort by 5d' }));
     expect(rows(container).slice(0, 2)).toEqual(['MOSS', 'LARK']);
     expect(window.location.search).toContain('sort=d5&dir=desc');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Score' }));
+    expect(new URLSearchParams(window.location.search).get('sort')).toBe(null);
   });
 
   it('opens what the address says', async () => {
@@ -177,6 +180,16 @@ describe('the states of the board (RE7)', () => {
     expect(container.querySelector('[data-rc="rel-tiles"]')).toBeNull();
   });
 
+  it.each([
+    ['did not answer', answer({}, 502)],
+    ['are of another run', answer({ run_id: 'newrun000000', data: sample.head })],
+  ])('totals that %s are not drawn, and no job is asked for', async (_, head) => {
+    const { container } = open({ '/part/rel-head': head });
+    await drawn(container);
+    expect(notices(container)).toBe('The totals of this run did not load. Reload the page.');
+    expect(container.querySelector('[data-rc="rel-tiles"]')).toBeNull();
+  });
+
   it('peers of another run are never drawn: the board is read again, once', async () => {
     let board = envelope();
     const { container, calls } = open({
@@ -195,6 +208,18 @@ describe('the states of the board (RE7)', () => {
     const { container, calls } = open({ [ALDR]: answer({ run_id: 'oldrun000000', data: {} }) });
     await waitFor(() => expect(notices(container)).toContain('The peers did not load.'));
     expect(calls.filter((u) => u.endsWith('/boards/module_relatedness'))).toHaveLength(2);
+  });
+
+  it('Try again reads the board too, once the newer run is whole', async () => {
+    let board = envelope();
+    const { container } = open({
+      '/boards/module_relatedness': () => answer(board)(),
+      [ALDR]: answer({ run_id: 'newrun000000', data: (sample.parts as Record<string, unknown>)[sample.keys.ALDR] }),
+    });
+    await waitFor(() => expect(notices(container)).toContain('The peers did not load.'));
+    board = envelope(sample.data, 'newrun000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await drawn(container);
   });
 
   it('says over the tiles when a run missed data (RE1, SH10)', async () => {
@@ -293,6 +318,8 @@ describe('the shared filters on this board', () => {
     expect(names(container)).toContain('13 names; no filter is on');
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search ticker or name' }), { target: { value: 'dune' } });
     await settled('DUNE');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset all' }));
+    await waitFor(() => expect(names(container)).toContain('13 names; no filter is on'));
     expect(window.localStorage.getItem(SHARED_KEY)).toContain('"key":"t1"');
   });
 

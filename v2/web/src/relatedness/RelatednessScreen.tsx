@@ -32,11 +32,14 @@ import './relatedness.css';
 const BOARD = 'module_relatedness';
 
 type Envelope = { run_id: string; data_asof: string | null; data: RelData };
-type Loaded = { status: 'loading' } | { status: 'no data' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
+/** Null is a run from before this screen; 'unread' a part that did not load, or that another run wrote. */
+type Head = RelHead | null | 'unread';
+type Loaded = { status: 'loading' } | { status: 'no data' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope; stored: Head };
 /** A company's peers, for one read of the board. */
 type Peers = { env: Envelope; ticker: string; list: Peer[] | null };
 
 const url = (path: string) => new URL(`/api/v1/boards/${BOARD}${path}`, window.location.href).href;
+const byScore = (sort: Sort) => sort.key === BY_SCORE.key && sort.direction === BY_SCORE.direction;
 /** The body, or null when the door has none (404). */
 async function read(path: string): Promise<unknown> {
   const r = await fetch(url(path));
@@ -50,8 +53,6 @@ export default function RelatednessScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
-  // `undefined` until the part has answered; null is a run from before this screen.
-  const [head, setHead] = useState<RelHead | null | undefined>(undefined);
   const [reload, setReload] = useState(0);
   const [again, setAgain] = useState(0);
   const [peers, setPeers] = useState<Peers | null>(null);
@@ -67,13 +68,16 @@ export default function RelatednessScreen() {
 
   useEffect(() => {
     let live = true;
-    read('')
-      .then((env) => live && setLoaded(env === null ? { status: 'no data' } : { status: 'ready', env: env as Envelope }))
+    // Side by side, and shown together: the totals belong to one run.
+    Promise.all([read(''), read('/part/rel-head').catch(() => 'unread' as const)])
+      .then(([body, part]) => {
+        if (!live) return;
+        if (body === null) return setLoaded({ status: 'no data' });
+        const env = body as Envelope;
+        const run = (part as { run_id?: string } | null)?.run_id;
+        setLoaded({ status: 'ready', env, stored: part === null ? null : run === env.run_id ? headOf(part) : 'unread' });
+      })
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
-    // Beside the envelope, not after it. A head that cannot be read is one that is not there.
-    read('/part/rel-head')
-      .then((part) => live && setHead(headOf(part)))
-      .catch(() => live && setHead(null));
     return () => {
       live = false;
     };
@@ -90,6 +94,8 @@ export default function RelatednessScreen() {
   }
 
   const env = loaded.status === 'ready' ? loaded.env : null;
+  const stored = loaded.status === 'ready' ? loaded.stored : null;
+  const head = stored === 'unread' ? null : stored;
   const names = useMemo(() => (env === null ? [] : namesOf(env.data)), [env]);
   const byTicker = useMemo(() => new Map(names.map((n) => [n.ticker, n])), [names]);
   const everyStale = useMemo(() => allStale(names), [names]);
@@ -124,7 +130,7 @@ export default function RelatednessScreen() {
 
   useEffect(() => {
     if (focal === null) return;
-    const to = searchWithSort(searchWith(window.location.search, { focal, all }), sort === BY_SCORE ? null : sort);
+    const to = searchWithSort(searchWith(window.location.search, { focal, all }), byScore(sort) ? null : sort);
     if (to !== window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}${to}${window.location.hash}`);
   }, [focal, all, sort]);
 
@@ -152,12 +158,12 @@ export default function RelatednessScreen() {
   // Saved views: the shared filters, the search, the company, the open fold and the sort.
   const views = useScreenViews(
     BOARD,
-    () => ({ filters, query, focal, allPeers: all, sort: sort === BY_SCORE ? null : sort }),
+    () => ({ filters, query, focal, allPeers: all, sort: byScore(sort) ? null : sort }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const q = typeof s.query === 'string' ? s.query : '';
       const by = s.sort as Sort | null | undefined;
-      change({ ...filtersFrom(s.filters), q }, true);
+      change({ ...filtersFrom(s.filters), q });
       setQuery(q);
       if (typeof s.focal === 'string') {
         picker.ask(s.focal);
@@ -170,6 +176,7 @@ export default function RelatednessScreen() {
 
   const main = head?.writer ?? env?.data.writer ?? null;
   const company = picker.row;
+  const title = company === undefined || company.name === company.ticker ? '' : ` — ${company.name}`;
   const shown = peers !== null && peers.env === env && peers.ticker === focal ? peers.list : undefined;
   const limit = all ? Infinity : head?.visible_peers ?? 10;
   const rows = useMemo(() => (shown ? peerRows(shown, sort, limit) : []), [shown, sort, limit]);
@@ -210,6 +217,7 @@ export default function RelatednessScreen() {
             type="button"
             className="rc-button"
             onClick={() => {
+              followed.current = null; // the newer run may be whole by now
               setPeers(null);
               setAgain((n) => n + 1);
             }}
@@ -221,6 +229,7 @@ export default function RelatednessScreen() {
     if (shown.length === 0) return <Notice>No peers.</Notice>;
     return (
       <>
+        <p className="rc-rel-sub">1d to 10d: how alike the two prices moved (correlation of moves over that many days).</p>
         <DataTable
           columns={columns}
           rows={rows}
@@ -228,7 +237,7 @@ export default function RelatednessScreen() {
           onSortChange={setSort}
           listCount={watch.count}
           onOpenWatchLists={(t) => setWatchOpen(watchOpen === t ? null : t)}
-          caption={`${rows.length} of ${shown.length} related companies · 1d to 10d: how alike the two prices moved (correlation of moves over that many days)`}
+          caption={`${rows.length} of ${shown.length} related companies`}
           formatCell={figureText}
           renderCell={cell}
         />
@@ -280,7 +289,11 @@ export default function RelatednessScreen() {
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {health !== null && <Notice tone="amber">{health}</Notice>}
-        {env !== null && head === null && <Notice tone="amber">The totals of this run are not stored. Press REFRESH to write them.</Notice>}
+        {env !== null && head === null && (
+          <Notice tone="amber">
+            {stored === null ? 'The totals of this run are not stored. Press REFRESH to write them.' : 'The totals of this run did not load. Reload the page.'}
+          </Notice>
+        )}
         {head && (
           <>
             <p className="rc-rel-sub" data-rc="rel-sub">
@@ -310,7 +323,7 @@ export default function RelatednessScreen() {
           onLinked={setLinked}
           notes={notes}
           onClear={() => {
-            change(defaults(), true);
+            change(defaults());
             setQuery('');
             setEditing(null);
           }}
@@ -346,9 +359,10 @@ export default function RelatednessScreen() {
         )}
         {company !== undefined && (
           <div className="rc-rel-focal" data-rc="rel-focal">
-            <h2>
+            <h2 aria-label={`Most related to ${company.ticker}${title}`}>
               Most related to <SymbolTile ticker={company.ticker} lists={watch.count(company.ticker)} onOpen={() => setWatchOpen(watchOpen === company.ticker ? null : company.ticker)} />
-              <b>{company.ticker}</b> {`— ${company.name}`} <Marks marks={marksOf(company, main, everyStale)} />
+              <b>{company.ticker}</b>
+              {title} <Marks marks={marksOf(company, main, everyStale)} />
             </h2>
             <p>{classLine(company)}</p>
           </div>
