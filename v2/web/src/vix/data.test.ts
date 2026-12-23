@@ -101,6 +101,10 @@ describe('VIX board data', () => {
       front: 'Session 2026-12-18: front-month Calls 114,011 contracts.',
       close: 'Last close: VIX 15.55 on 2026-12-17.',
     });
+    const noIv = { ...term.expiries[1], expiry: '2027-03-17', atm_iv: null };
+    expect(termSentences({ term: { expiries: [...term.expiries, noIv] }, history }).atm).toBe(
+      'Front expiry Dec 23: ATM IV 81.2% · farthest expiry with an IV Dec 30: 76.4%.',
+    );
     expect(termSentences(empty).atm).toBe('Front expiry —: ATM IV —.');
     expect(termSentences(empty).close).toBe('Last close: VIX — on —.');
   });
