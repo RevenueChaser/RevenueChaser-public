@@ -351,10 +351,11 @@ private fun rank(row: FilterRow, q: String): Int? {
 
 const val CO_PICKS = 8
 /** The names that pass the filters for what is typed, and v1's lines under them. */
-fun coFind(view: CoView, pass: ((FilterRow) -> Boolean)?, typed: String): Pair<List<FilterRow>, List<String>> {
+fun coFind(view: CoView, pass: ((FilterRow) -> Boolean)?, typed: String) = findNames(view.names, pass, typed)
+fun findNames(names: List<FilterRow>, pass: ((FilterRow) -> Boolean)?, typed: String): Pair<List<FilterRow>, List<String>> {
     val q = typed.trim().lowercase()
     if (q.isEmpty()) return emptyList<FilterRow>() to emptyList()
-    val hits = view.names.mapNotNull { r -> rank(r, q)?.let { it to r } }.sortedWith(compareBy({ it.first }, { it.second.ticker })).map { it.second }
+    val hits = names.mapNotNull { r -> rank(r, q)?.let { it to r } }.sortedWith(compareBy({ it.first }, { it.second.ticker })).map { it.second }
     val found = if (pass == null) hits else hits.filter(pass)
     val hidden = hits.size - found.size
     return found.take(CO_PICKS) to listOfNotNull(
