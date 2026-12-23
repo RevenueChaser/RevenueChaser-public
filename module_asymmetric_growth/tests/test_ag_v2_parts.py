@@ -77,7 +77,7 @@ def test_a_card_in_another_shape_stays_whole_and_keeps_its_place():
 
 
 def test_a_card_with_signals_of_another_shape_stops_nothing():
-    """The page and the store write come after the split in the job, so a strange card is kept whole, as in the payload."""
+    """The page and the store write come after the split in the job: a strange card is kept whole, as in the payload."""
     def strange(cards):
         cards[0]["signals"] = ["not a group"]
         cards[1]["signals"][0]["subs"][0].pop("value")
@@ -218,7 +218,7 @@ def test_the_layout_is_one_table_over_the_cards():
     assert [c["key"] for c in body["columns"]] == [
         "ticker", "total_points", "tier", "price", "market_cap", "rev_growth", "gross_margin", "fcf", "runway_years",
         "growth", "survival", "momentum"]
-    assert [c["label"] for c in body["columns"]][-3:] == ["A", "S", "M"]
+    assert [c["label"] for c in body["columns"]][-3:] == ["G", "S", "M"]
 
 
 def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(rawstore_tmp_db, monkeypatch, tmp_path):

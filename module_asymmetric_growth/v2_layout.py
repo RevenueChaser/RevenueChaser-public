@@ -7,7 +7,6 @@ rail's parts: a card's own part is in its ``detail_part``.
 """
 from __future__ import annotations
 
-from revenuechaser.module_asymmetric_growth.engine import SIGNAL_NAMES
 from revenuechaser.module_asymmetric_growth.v2_split import DETAIL_PART, HEAD_PART
 
 LAYOUT_VERSION = 1
@@ -22,13 +21,15 @@ COLUMNS = [
     _col("ticker", "Ticker", "text", detailKey="name"),
     _col("total_points", "Pts", "number", precision=0),
     _col("tier", "Tier", "number", precision=0),
-    _col("price", "Price", "price", symbol="$", precision=2),
+    _col("price", "Price", "number", symbol="$", precision=2),        # no 1D / 1W: v1 shows no change either
     _col("market_cap", "Mkt cap", "currency", symbol="$"),
     _col("rev_growth", "Rev. growth", "percent", precision=1),
     _col("gross_margin", "Gross margin", "percent", precision=1),
     _col("fcf", "FCF", "currency", symbol="$"),
     _col("runway_years", "Runway", "number", precision=1),
-    *(_col(key, name[0], "number", precision=0) for key, name in SIGNAL_NAMES.items()),
+    _col("growth", "G", "number", precision=0),
+    _col("survival", "S", "number", precision=0),
+    _col("momentum", "M", "number", precision=0),
 ]
 
 
