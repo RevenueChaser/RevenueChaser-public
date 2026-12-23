@@ -347,7 +347,7 @@ describe('the Watch lists screen', () => {
       '/columns/trend': () => (++asked === 1 ? answer({ ok: false, error: 'held' }, 503) : answer({ ok: true, values: { 'NASDAQ:NVDA': { p3M: 12.5, line: [1, 2, 3] } } })),
     });
     await screen.findByText('The 3M lines could not be read: held');
-    fireEvent.click(screen.getByText('REFRESH'));
+    fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
     expect((await screen.findByRole('img', { name: '3M 12.50%' })).getAttribute('data-tone')).toBe('pos');
     expect(document.querySelectorAll('[data-rc="sparkline"]')).toHaveLength(1);
     expect(screen.queryByText(/could not be read/)).toBeNull();
