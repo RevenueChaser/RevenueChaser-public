@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Banner, Notice, Panel, SkeletonRows } from '../components';
 import { age, amsterdamTime, num } from '../format/format';
-import { expiries, isOld, lastFive, startFlow, strikes, wholeDay, type Cell, type Flow } from './flow';
+import { expiries, fullFive, isOld, lastFive, startFlow, strikes, wholeDay, type Cell, type Flow } from './flow';
 import type { Feed } from './quotes';
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
@@ -32,7 +32,7 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
 
   const days = flow === null ? [] : expiries(flow);
   const exp = picked !== null && days.includes(picked) ? picked : days[0];
-  const since = amsterdamTime(flow?.since == null ? null : flow.since * 1000);
+  const five = flow === null || fullFive(flow) ? '5 min' : `since ${amsterdamTime(flow.since! * 1000)}`;
   const asof = flow === null ? null : flow.ts * 1000;
 
   const behindS = asof === null ? 0 : Math.round((nowMs - asof) / 1000);
@@ -49,7 +49,7 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
         scope={sym}
         count={flow === null ? undefined : flow.contracts.length}
         description="What traded in the options of the opened ticker: premium, contracts, and the side the last five minutes leaned to."
-        honestScope="The 10 strikes nearest the price in the 4 nearest expiries. The day's premium is volume times the average price."
+        honestScope="The 10 strikes nearest the price in the 4 nearest expiries. The day's premium is volume times the average price; 'partial' is only what traded while this was open."
         segmented={
           exp === undefined
             ? undefined
@@ -64,20 +64,20 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
           <table className="rc-flow-table">
             <thead>
               <tr>
-                <th className="l">Calls $<small>5 min</small></th>
+                <th className="l">Calls $<small>{five}</small></th>
                 <th className="c">Calls $<small>today</small></th>
                 <th className="c">Strike</th>
                 <th className="c">Puts $<small>today</small></th>
-                <th className="r">Puts $<small>5 min</small></th>
+                <th className="r">Puts $<small>{five}</small></th>
               </tr>
             </thead>
             <tbody>
               {strikes(flow, exp).map((row) => (
                 <tr key={row.strike}>
                   <FlowCell side="l" cell={lastFive(row.call)} />
-                  <FlowCell side="c" cell={wholeDay(row.call, since)} />
+                  <FlowCell side="c" cell={wholeDay(row.call)} />
                   <th scope="row" className="c num">{num(row.strike, Number.isInteger(row.strike) ? 0 : 2)}</th>
-                  <FlowCell side="c" cell={wholeDay(row.put, since)} />
+                  <FlowCell side="c" cell={wholeDay(row.put)} />
                   <FlowCell side="r" cell={lastFive(row.put)} />
                 </tr>
               ))}

@@ -106,7 +106,9 @@ test('the options flow opens under the chart, asks for its ticker, and closes', 
   await panel.getByRole('button', { name: '19 Feb' }).click();
   await expect(panel.getByRole('button', { name: '19 Feb' })).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
+  const released = page.waitForRequest((r) => /quotes(\/stream)?\?/.test(r.url()) && !r.url().includes('flow='));
   await page.getByRole('button', { name: 'Options flow' }).click();
+  await released; // the ingest lets the contracts go
   await expect(panel).toHaveCount(0);
   expect(page.url()).not.toContain('flow=');
   expect(await refusals(page)).toEqual([]);

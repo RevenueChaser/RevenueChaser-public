@@ -69,13 +69,18 @@ export function strikes(flow: Flow, exp: string): StrikeRow[] {
   return [...rows.values()].sort((a, b) => a.strike - b.strike);
 }
 
-/** Which side of the midpoint the last five minutes' premium traded on; `''` when no trade had a side. */
+/** Which side of the midpoint the last five minutes' premium leaned to, as a share of what had a side; `''` when no
+ * trade had one. */
 export function lean(c: Contract): string {
-  if (c.prem5 <= 0 || c.above5 + c.below5 <= 0) return '';
-  if (Math.abs(c.above5 - c.below5) / c.prem5 < 0.02) return 'balanced';
+  const sided = c.above5 + c.below5;
+  if (sided <= 0) return '';
+  if (Math.abs(c.above5 - c.below5) / sided < 0.02) return 'balanced';
   const [share, side] = c.above5 > c.below5 ? [c.above5, 'ask'] : [c.below5, 'bid'];
-  return `${Math.round((share / c.prem5) * 100)}% ${side}`;
+  return `${Math.round((share / sided) * 100)}% ${side}`;
 }
+
+/** The buckets start empty when the panel opens: until five minutes were seen, the column says since when. */
+export const fullFive = (flow: Flow): boolean => flow.since === null || flow.ts - flow.since >= 300;
 
 const count = (n: number): string => (n < 1_000 ? num(n) : compact(n));
 
@@ -90,10 +95,10 @@ export function lastFive(c: Contract | undefined): Cell {
   return { figure: compact(c.prem5), detail: [count(c.vol5), lean(c)].filter(Boolean).join(' · ') };
 }
 
-/** The day so far. Without a VWAP the premium is only what was seen since the panel opened, and `since` says so. */
-export function wholeDay(c: Contract | undefined, since: string): Cell {
+/** The day so far. Without a VWAP the premium is only what was seen while the panel was open, and it says "partial". */
+export function wholeDay(c: Contract | undefined): Cell {
   if (c === undefined || !c.vol) return { figure: MISSING, detail: '' };
   if (c.prem !== null) return { figure: compact(c.prem), detail: count(c.vol) };
-  if (c.seen > 0) return { figure: compact(c.seen), detail: `since ${since}` };
+  if (c.seen > 0) return { figure: compact(c.seen), detail: 'partial' };
   return { figure: MISSING, detail: count(c.vol) };
 }
