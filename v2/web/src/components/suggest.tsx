@@ -30,20 +30,26 @@ export function SuggestBox({
 }: SuggestBoxProps) {
   const listId = useId();
   const [open, setOpen] = useState(false);
-  // The row the user moved to; null until they do, and after each key typed.
-  const [moved, setMoved] = useState<number | null>(null);
+  // The row the user moved to, by id: the rows may change under it. Null until they move, and once they type or leave.
+  const [moved, setMoved] = useState<string | null>(null);
   const shown = open && suggestions.length > 0;
   const listed = open && (suggestions.length > 0 || foot.length > 0);
-  const at = Math.min(moved ?? (unpicked ? -1 : 0), suggestions.length - 1);
+  // A row they moved to that is gone from the list leaves no row, never the one now in its place.
+  const at = moved !== null ? suggestions.findIndex((item) => item.id === moved) : unpicked || suggestions.length === 0 ? -1 : 0;
 
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [at]);
 
-  function pick(item: Suggestion | undefined) {
+  function close() {
     setOpen(false);
-    if (item !== undefined) onPick(item);
+    setMoved(null);
+  }
+
+  function pick(item: Suggestion) {
+    close();
+    onPick(item);
   }
 
   return (
@@ -67,7 +73,7 @@ export function SuggestBox({
           // What is typed replaces the name that stands in the box; it is not added to it (#2677).
           event.target.select();
         }}
-        onBlur={() => setOpen(false)}
+        onBlur={close}
         onChange={(event) => {
           onFirstUse?.();
           onChange(event.target.value);
@@ -79,16 +85,15 @@ export function SuggestBox({
             event.preventDefault();
             if (!shown) return setOpen(true);
             const next = event.key === 'ArrowDown' ? at + 1 : Math.max(at, 0) - 1;
-            setMoved((next + suggestions.length) % suggestions.length);
+            setMoved(suggestions[(next + suggestions.length) % suggestions.length].id);
           } else if (event.key === 'Enter') {
             event.preventDefault();
-            if (at < 0 && suggestions.length > 0) setOpen(true);
-            else if (shown) pick(suggestions[at]);
-            else if (suggestions.length > 0 && value.trim() !== '') pick(suggestions[0]);
+            if (at >= 0 && (shown || value.trim() !== '')) pick(suggestions[at]);
+            else if (suggestions.length > 0) setOpen(true);
             else if (value.trim() !== '') onEnterFree?.(value.trim());
           } else if (event.key === 'Escape' && listed) {
             event.preventDefault();
-            setOpen(false);
+            close();
           }
         }}
       />

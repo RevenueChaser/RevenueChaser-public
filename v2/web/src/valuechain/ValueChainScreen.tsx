@@ -238,10 +238,14 @@ export default function ValueChainScreen() {
     if (data !== null) askNames();
   }, [data, askNames]);
 
-  // A name that is not here is said, and the open company stays (#2627). With no board to look in, the panel says why.
+  // A name that is not here is said, and the open company stays (#2627). A board that did not load says only that.
   useEffect(() => {
-    if (loaded.status !== 'loading' && data === null) setAsked(null);
-    if (data === null || asked === null) return;
+    if (loaded.status === 'loading' || asked === null) return;
+    if (data === null) {
+      setAway(loaded.status === 'no data' ? asked.trim().toUpperCase() : null);
+      setAsked(null);
+      return;
+    }
     const row = rowOf(visible, asked);
     if (row !== undefined) setFocal(row.ticker);
     if (row === undefined || row.ticker === focal) setPickText(focalText);

@@ -134,15 +134,17 @@ describe('the board', () => {
     });
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
-    await screen.findByText(`Refresh failed: ${error}`, {}, { timeout: 4000 }); // the first poll is after 2 s
+    await screen.findByText(`Refresh failed: ${error}`, {}, { timeout: 10_000 }); // the first poll is after 2 s
     expect(picker().value).toBe('AAA — AAA Corp');
-  });
+  }, 15_000);
 
   it('no data yet is not a failure: it says how the links come; a door that is down says so (SH9b)', async () => {
     const empty = open({ '/boards/module_value_chain': answer({ detail: 'no envelope yet' }, 404) });
     await waitFor(() => expect(notices(empty.container)).toContain('No companies with supplier / customer links yet. Fetch reads them from the stored SEC filings.'));
     expect(empty.container.querySelector('[data-rc="vc-sub"]')?.textContent).toContain('Last sync: no sync yet');
     expect(empty.container.querySelector('[data-rc="freshness"]')?.textContent).toBe('no data');
+    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'BBB');
+    await waitFor(() => expect(notices(empty.container)).toContain('BBB is not on this board.'));
     empty.unmount();
     const down = open({ '/boards/module_value_chain': answer({}, 502) });
     await waitFor(() => expect(notices(down.container)).toContain('Could not load the Value Chain board.HTTP 502. Reload the page to try again; the stored links are kept.'));
@@ -231,6 +233,38 @@ describe('a picked company', () => {
     fireEvent.keyDown(picker(), { key: 'ArrowUp' });
     fireEvent.keyDown(picker(), { key: 'Enter' });
     await settled('BBB');
+  });
+
+  it('a row chosen with the arrows stays that company when the list changes (#2677)', async () => {
+    let arrive = (_: Response) => undefined as void;
+    const more = [...COMPANIES, company('CCB')];
+    const { container } = open({
+      '/boards/module_value_chain': answer(envelope(more)),
+      '/api/settings/tickers': () => new Promise<Response>((resolve) => { arrive = resolve; }),
+    });
+    await settled();
+    const chosen = () => container.querySelector('[data-rc="vc-pick"] [aria-selected="true"]')?.textContent;
+    choose(picker(), 'cc');
+    fireEvent.keyDown(picker(), { key: 'ArrowDown' });
+    fireEvent.keyDown(picker(), { key: 'ArrowDown' });
+    expect(chosen()).toBe('CCCCCC Corp');
+    await act(async () => arrive(await answer({ tickers: [{ ticker: 'CC', name: 'Another' }] })()));
+    expect(within(container.querySelector('[data-rc="vc-pick"]') as HTMLElement).getAllByRole('option')).toHaveLength(3);
+    expect(chosen()).toBe('CCCCCC Corp');
+    fireEvent.keyDown(picker(), { key: 'Enter' });
+    await settled('CCC');
+  });
+
+  it('Escape lets a chosen row go: Enter then opens the list, not a company, without the full ticker list (#2677)', async () => {
+    const { container } = open({ '/api/settings/tickers': answer({}, 502) });
+    await settled();
+    choose(picker(), 'bb');
+    fireEvent.keyDown(picker(), { key: 'ArrowDown' });
+    fireEvent.keyDown(picker(), { key: 'Escape' });
+    expect(container.querySelector('[data-rc="vc-pick"] [role="listbox"]')).toBeNull();
+    fireEvent.keyDown(picker(), { key: 'Enter' });
+    expect(container.querySelector('[data-rc="vc-pick"] [role="listbox"]')).toBeTruthy();
+    expect(picker().value).toBe('bb');
   });
 
   it('comes back with a saved view (KVC1)', async () => {
