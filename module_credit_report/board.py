@@ -116,7 +116,7 @@ _HELP = help_html(
     "stored rows. Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
     "(CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). "
     "Under it, our own count of the debt registered funds hold per listed company of the list, from SEC N-PORT "
-    "(#1753, #1925). Nothing here is a forecast or advice. Issue #63.")
+    "(#1753, #1925), beside the company's total debt from its own filings. Nothing here is a forecast or advice. Issue #63.")
 
 _CSS = """
 .cr{max-width:960px;margin:0 auto;padding:16px}

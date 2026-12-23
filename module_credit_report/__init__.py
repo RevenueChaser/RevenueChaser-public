@@ -15,5 +15,7 @@ calibration ledger are later slices. Nothing from a real report (PDF, text, numb
 
 # The weekly report's only input is the inbox folder; the AI debt section (#1753) reads TickerInside's file as the
 # builder serves it, and the market's credit spreads.
-# The own-count section (#1753) reads avo's list and the ownership store's fund_debt_holding.
-READS = ("identity.my_universe", "market.ai_debt", "market.series", "ownership.fund_debt")
+# The own-count section (#1753) reads avo's list and the ownership store's fund_debt_holding, and each shown company's
+# total debt through ``core.fundamentals_layer`` (its statements, and the SEC service's ``debt.note`` answers).
+READS = ("fundamentals.companies", "fundamentals.statements", "identity.my_universe", "market.ai_debt",
+         "market.series", "ownership.fund_debt", "sec.read")
