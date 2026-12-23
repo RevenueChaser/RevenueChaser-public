@@ -215,7 +215,7 @@ def test_routes_refuse_a_bad_body_or_screen_and_write_nothing(client):
     r = client.post(f"/api/settings/views/{FUND}/save", json={"name": "x", "view": {"v": 9}})
     assert r.status_code == 400 and r.get_json()["errors"]
     assert client.post(f"/api/settings/views/{FUND}/save", data="not json").status_code == 400
-    assert client.get("/api/settings/views/module_swing_potential").status_code == 404
+    assert client.get("/api/settings/views/nope").status_code == 404
     assert client.post("/api/settings/views/nope/save", json={"name": "x", "view": GOOD_FUND}).status_code == 404
     assert ops.setting_changes(view_store.board(FUND)) == []
 
