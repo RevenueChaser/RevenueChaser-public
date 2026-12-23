@@ -189,9 +189,10 @@ def test_a_split_first_heard_of_months_later_restates_the_caps_before_its_record
 
 
 def test_a_late_split_displaces_another_sources_record_from_before_the_move(live, monkeypatch):
-    """Compustat recorded it 27 days before it traded, Alpaca 23 days after, and Alpaca's row arrives months later:
+    """Compustat recorded it 27 days before it traded, Alpaca 23 days after, and Alpaca's row arrives months later
+    (over 60 days, so no other reason rebuilds these days):
     Compustat's has to be written again, or both stay applied until the next whole build."""
-    recorded, traded, ex, late = date(2026, 12, 1), date(2026, 12, 28), date(2027, 1, 20), date(2027, 3, 15)
+    recorded, traded, ex, late = date(2026, 12, 1), date(2026, 12, 28), date(2027, 1, 20), date(2027, 4, 15)
     _add_days({recorded: 203.0, date(2026, 12, 23): 204.0, traded: 6090.0, ex: 6100.0, late: 6120.0}, ajexdi=30.0)
     _clock(late)
     _serve()
@@ -199,8 +200,8 @@ def test_a_late_split_displaces_another_sources_record_from_before_the_move(live
                  "AND action = 'split'", [AAPL, wrds_history.NAME, recorded])
     assert _q(*compustat) == [{"applied": True}]
     _alpaca(_reverse(ex))
-    _add_days({date(2027, 3, 16): 6130.0}, ajexdi=30.0)
-    _clock(date(2027, 3, 16))
+    _add_days({date(2027, 4, 16): 6130.0}, ajexdi=30.0)
+    _clock(date(2027, 4, 16))
     row = _serve()
     assert _splits() == [("rs-1", traded, True)], _note(row)
     assert _q(*compustat) == [{"applied": False}], _note(row)
