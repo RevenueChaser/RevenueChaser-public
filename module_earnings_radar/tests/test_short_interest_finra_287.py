@@ -259,7 +259,8 @@ def test_a_float_not_restated_for_the_split_stays_on_finras_basis(store):
 
 def test_a_float_is_converted_only_by_the_splits_its_own_history_shows(store):
     """The shapes of 22 Dec 2026, a 1-for-20 split. MOVED: the float changed, but not by the split's ratio, so it is
-    still pre-split (KAPA); FINRA's count is of the float before it (4 million). SETTLED: FINRA's count is already post-split, the float is not (CHAI).
+    still pre-split (KAPA); FINRA's count belongs to the float before it (4 million). SETTLED: FINRA's count is already
+    post-split, the float is not (CHAI).
     BOTH: the float was restated days after the split, and an older 1-for-3 split has its period last, as
     ``read._split_factors`` gives the one with no start (BLNK read as empty)."""
     split = date(2026, 10, 26)
