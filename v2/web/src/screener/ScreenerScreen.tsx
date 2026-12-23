@@ -37,6 +37,7 @@ import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { ScreensRail, criteriaOf } from './ScreensRail';
 import { columnsAt, type ScreenerView } from './select';
 import { panelName, useWatchLists, WatchSheet } from './watch';
 
@@ -266,6 +267,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
   // Beside the open detail rail a 1187 px table has no room for the added column, and the rail says it in full.
   const railOpen = row !== undefined && !wide;
+  // The saved screens stand beside the table (#2388); the open detail rail takes their place at 1187 px.
+  const railBeside = body !== undefined && noData === null && !railOpen;
   const columns = useMemo(
     () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(railOpen ? [] : kit.added?.[body.rowsFrom ?? ''] ?? [])]),
     [body, wide, kit, railOpen],
@@ -280,9 +283,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   }
 
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
+  const captured = (): ScreenState => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null });
   const views = useScreenViews(
     board,
-    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null }),
+    captured,
     (state: ScreenState | null) => {
       const s = state ?? {};
       const at = tables.findIndex((panel) => panel.title === s.tab);
@@ -450,6 +454,15 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         )}
         {view !== null && side === undefined && filtered && cardRails && tuning?.sliders(cardRails, listed)}
         {filtered && tuning !== undefined && tuning.note !== null && <Notice tone="amber">{tuning.note}</Notice>}
+        <div className="rc-screens-grid" data-rail={railBeside}>
+        {railBeside && (
+          <ScreensRail
+            views={views}
+            criteria={(state) => criteriaOf(state, kit, head.meta, now, tables[0]?.title ?? '')}
+            now={captured()}
+            count={shown.length}
+          />
+        )}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>
@@ -474,6 +487,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               renderCell={kit.renderCell}
             />
           ))}
+        </div>
         {side !== undefined && pool.length > 0 && (
           <button type="button" className="rc-button" onClick={() => setShowPool(!showPool)}>
             {kit.poolButton(showPool, pool.length)}
