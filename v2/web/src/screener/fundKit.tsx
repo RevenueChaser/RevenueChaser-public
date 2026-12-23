@@ -110,6 +110,7 @@ export const FUND_SCREEN: ScreenKit = {
   rules: FUND_RULES,
   wide: [SECTOR_COLUMN],
   added: { rows: [FLAGS_COLUMN] },
+  besideRail: { rows: ['period', 'fcf_margin', 'roic'], turnaround: ['sector', 'fcf_turn', 'margin_up3', 'ro40_up10'] },
   loading: LOADING_TEXT,
   noMatch: NO_MATCH_TEXT,
   noFilterMatch: NO_FILTER_MATCH_TEXT,

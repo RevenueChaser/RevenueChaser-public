@@ -186,6 +186,10 @@ describe('the as-of a panel footer shows', () => {
     expect(asofOf({ part: 'macro-stress', data_asof: '2026-12-04', data: { as_of: '2026-12-01' } })).toBe('2026-12-01');
   });
 
+  it('is unknown when the part says it has no dated figure, never the board\'s day', () => {
+    expect(asofOf({ part: 'macro-risk', data_asof: '2026-12-04', data: { as_of: null } })).toBeNull();
+  });
+
   it('is the board\'s data_asof for a part without one, and for a whole board', () => {
     expect(asofOf({ part: 'ag-top', data_asof: '2026-12-04T00:00:00Z', data: { cards: [] } })).toBe('2026-12-04T00:00:00Z');
     expect(asofOf({ data_asof: '2026-12-04', data: { as_of: '2026-12-01' } })).toBe('2026-12-04');

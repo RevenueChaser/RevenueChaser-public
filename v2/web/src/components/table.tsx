@@ -17,7 +17,7 @@ const OVERSCAN = 8;
 /** The phone floor of app.css: a table becomes stacked row cards instead of clipping (contract §5.2, §9). */
 const PHONE = '(max-width: 640px)';
 
-function useNarrow(): boolean {
+export function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia?.(PHONE).matches ?? false);
   useEffect(() => {
     const list = window.matchMedia?.(PHONE);
