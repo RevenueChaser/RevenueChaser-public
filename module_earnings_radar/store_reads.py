@@ -21,6 +21,8 @@ rather than the board:
 - ``company_names`` (``identity.security``): the company names, which the stored calendar does not carry (#2666).
 - ``insider_buys`` (``ownership.insider``, ``ownership.periods_13f``): the 13F board's open-market insider buys of the last 90 days, a display
   column (#1867).
+- ``reported_quarters`` (``fundamentals.earnings_reported``, ``fundamentals.companies``): the reported EPS series rule R2
+  scores, one per company and found through its CIK (#2276).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
   the options store's earnings set, which ``uw/option_screener`` fetches the evening before a report (avo's O1 = A).
   This one reader has a live fallback, in the pipeline and not here: a name the store has no evening for is asked live.
@@ -667,6 +669,36 @@ def _previous(out: dict[str, dict], cal: dict[str, dict]) -> None:
             halves = _halves(rows_of)
             if ticker in out and halves is not None:
                 out[ticker]["prev"] = {**halves, "quarter": label}
+
+
+def reported_quarters(tickers) -> dict[str, list[dict]] | None:
+    """``{ticker: earnings_reported rows}`` of the asked tickers, for rule R2; a ticker without rows is absent. ``None``:
+    the series could not be read.
+
+    A company has one series, stored under one of its tickers, so the rows are found through the CIK: GOOG and GOOGL
+    read the same quarters (#2276). A ticker the company table lacks is matched to the series' newest ticker."""
+    names = {str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()}
+    if not names:
+        return {}
+    try:
+        by_cik: dict[str, list[dict]] = {}
+        for r in read.earnings_reported():
+            by_cik.setdefault(str(r.get("cik")), []).append(r)
+    except Exception as exc:                                  # noqa: BLE001 - R2 says "no data"; the cards stand
+        logger.warning("reported earnings read failed: %s: %s", type(exc).__name__, exc)
+        return None
+    try:
+        cik_of = {str(r["ticker"]).upper(): str(r["cik"]) for r in read.fundamental_companies(names)
+                  if r.get("ticker") and r.get("cik")}
+    except Exception as exc:                                  # noqa: BLE001 - the series' own ticker still matches
+        logger.warning("company read failed, second share classes have no R2: %s: %s", type(exc).__name__, exc)
+        cik_of = {}
+    for cik, rows in by_cik.items():
+        newest = next((r["ticker"] for r in sorted(rows, key=lambda r: str(r.get("period_end")), reverse=True)
+                       if r.get("ticker")), None)
+        if newest:
+            cik_of.setdefault(str(newest).upper(), cik)
+    return {t: by_cik[cik_of[t]] for t in names if cik_of.get(t) in by_cik}
 
 
 #: Quarters of reported-EPS history a card shows (avo, 2 Dec 2026, the beat/miss mock).

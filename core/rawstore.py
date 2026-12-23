@@ -849,7 +849,7 @@ MANIFEST: dict[str, dict] = {
             # (ALTER TABLE ADD COLUMN) on the first store call.
             "share_pct DOUBLE",
             # #410: where the edge came from: ``profile`` (the company profile's customers / suppliers),
-            # ``xbrl`` (the annual report's major customers), ``compustat`` (the US government's share, #1863) or
+            # ``xbrl`` (the annual report's major customers), ``compustat`` (its customer data, #1863, #2637) or
             # ``regex`` (sentences and keywords);
             # NULL on an edge stored before the column. Added like ``share_pct``.
             "source TEXT",
@@ -858,7 +858,7 @@ MANIFEST: dict[str, dict] = {
             # Added like ``share_pct``.
             "accession TEXT",
             # #2371: who the edge names: the issuer ticker when resolved, ``name:`` and the strict key when not
-            # (``aliases.counterparty``); the store key with src and relation. NULL on a row stored before the key
+            # (``engine._counterparty``); the store key with src and relation. NULL on a row stored before the key
             # until a sync covers its filer. Added like ``share_pct``.
             "counterparty TEXT",
         ],
