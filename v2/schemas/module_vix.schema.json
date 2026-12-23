@@ -128,6 +128,7 @@
                 "required": [
                   "expiry",
                   "dte_days",
+                  "new_expiry",
                   "call_oi_total",
                   "put_oi_total",
                   "strikes",
@@ -142,6 +143,10 @@
                   },
                   "dte_days": {
                     "type": "integer"
+                  },
+                  "new_expiry": {
+                    "type": "boolean",
+                    "description": "true when the prior session did not hold this expiry"
                   },
                   "call_oi_total": {
                     "type": "integer"
