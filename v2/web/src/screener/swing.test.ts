@@ -63,6 +63,31 @@ it('at 1884 px the sector follows the name and the two risk figures the R:R (W8)
   ]);
 });
 
+describe('the Reclaim list (RC-public #1834 N2)', () => {
+  const both = structuredClone(sample.envelope) as unknown as { layout: { panels: unknown[] }; data: Record<string, unknown> };
+  both.layout.panels.push(sample.reclaim.panel);
+  both.data.reclaims = sample.reclaim.rows;
+  const list = selectScreener(both as unknown as Envelope, NOW, SWING_DATA)!.panels[1].body as TableBody;
+
+  it('prints the average, the distance above it and the days below, a missing value in its place', () => {
+    for (const [id, cells] of Object.entries(sample.reclaim.cells)) {
+      const row = list.rows.find((r) => r.id === id)!;
+      expect(Object.fromEntries(list.columns.filter((c) => c.key in cells).map((c) => [c.key, swingText(c, row.cells[c.key] as Value)]))).toEqual(cells);
+    }
+  });
+
+  it('at 1884 px adds the sector only: the two risk figures belong to the R:R, which this list has not', () => {
+    const wide = columnsAt(list.columns, true, WIDE_COLUMNS);
+    expect(wide.map((c) => c.key).slice(0, 4)).toEqual(['ticker', 'sector', 'price', 'sma50']);
+    expect(wide).toHaveLength(list.columns.length + 1);
+  });
+
+  it('counts names, not setups', () => {
+    const a = { shown: 2, total: 2, head: null, asof: '2026-12-08', nowMs: NOW, runId: 'sample0000ab' };
+    expect([swingFooter({ ...a, from: 'reclaims' }), swingFooter({ ...a, from: 'rows' })].map((t) => t.slice(0, 15))).toEqual(['2 of 2 names · ', '2 of 2 setups ·']);
+  });
+});
+
 describe('the Methods filter', () => {
   const facts = Object.values(view.facts.setups);
   const shown = (ticked: readonly string[]) => {

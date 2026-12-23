@@ -144,6 +144,8 @@ export const WIDE_COLUMNS: readonly WideColumn[] = [
 export function swingText(column: ColumnSpec, v: Value | PriceCell): string {
   if (column.key === 'change_1m' && typeof v === 'number') return signed(v);
   if (column.key === 'rs_rating' && typeof v === 'number') return rsText(v);
+  if (column.key === 'sma50' && typeof v === 'number') return dollars(v);
+  if (column.key === 'above_sma50' && typeof v === 'number') return signed(v);
   return screenerText(column, v);
 }
 
@@ -286,10 +288,18 @@ export function outdated(head: Payload | null): string | null {
 export const NO_MATCH_TEXT =
   "No name met the screeners' thresholds in this scan. That means no setup passed the rules, not that the market had no activity.";
 export const NO_FILTER_MATCH_TEXT = 'No setups match the current filters.';
+
+// ── The Reclaim tab (RC-public #1834 N2; the rule is `module_swing_potential/reclaim.py`) ──
+export const RECLAIMS = 'reclaims'; // the payload's list, and the layout's `rowsFrom`
+export const RECLAIM_NOTE =
+  'Closed back above the 50-day average on the last session, after at least 10 sessions in a row below it. A name is listed ' +
+  'on that day only. It need not pass a method or the direction rule: the chips show where it stands. Filters do not apply here.';
+export const NO_RECLAIM_TEXT = 'No stock closed back above its 50-day average on the last session after 10 or more sessions below it.';
+
 export const swingNotLoaded = (detail: string) => `${didNotLoadText(detail)} Press Refresh.`;
 /** v1 `templates/empty_view.html.j2`. */
 export const NO_RUN_TEXT = 'No Swing Potential data yet. Click Refresh to generate it.';
 
-export function swingFooter(a: { shown: number; total: number; asof: string | null; nowMs: number; runId: string }): string {
-  return `${a.shown} of ${a.total} setups · ${SOURCES} · ${HORIZONS} · ${whenText(a.asof, a.nowMs)} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
+export function swingFooter(a: { from?: string; shown: number; total: number; asof: string | null; nowMs: number; runId: string }): string {
+  return `${a.shown} of ${a.total} ${a.from === RECLAIMS ? 'names' : 'setups'} · ${SOURCES} · ${HORIZONS} · ${whenText(a.asof, a.nowMs)} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
 }

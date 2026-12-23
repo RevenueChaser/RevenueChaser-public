@@ -56,11 +56,12 @@ export function screenerText(column: ColumnSpec, value: Value | PriceCell): stri
 
 /** The Sector column a board adds at 1884 px (W8; at 1187 the sector is in the detail rail). */
 export const SECTOR_COLUMN: ColumnSpec = { key: 'sector', label: 'Sector', kind: 'text' };
-/** W8: when wide, the kit's `extra` columns take their places, each only where the board has no such column yet. */
+/** W8: when wide, the kit's `extra` columns take their places, each only where the table has no such column yet and has
+ * the one it follows. */
 export function columnsAt(columns: ColumnSpec[], wide: boolean, extra: readonly WideColumn[] = [SECTOR_COLUMN]): ColumnSpec[] {
-  const added = wide && columns.length > 0 ? extra.filter((x) => !columns.some((c) => c.key === x.key)) : [];
+  const added = wide && columns.length > 0 ? extra.filter((x) => !columns.some((c) => c.key === x.key) && (x.after === undefined || columns.some((c) => c.key === x.after))) : [];
   if (added.length === 0) return columns;
-  const home = (x: WideColumn) => (columns.some((c) => c.key === x.after) ? x.after : columns[0].key);
+  const home = (x: WideColumn) => x.after ?? columns[0].key;
   return columns.flatMap((c) => [c, ...added.filter((x) => home(x) === c.key).map(({ after: _after, ...column }) => column)]);
 }
 

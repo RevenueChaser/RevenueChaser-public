@@ -7,7 +7,7 @@ import type { FromWorker } from '../hub/messages';
 import type { Payload } from './kit';
 import ScreenerScreen from './ScreenerScreen';
 import { selectScreener } from './select';
-import { HELP_TEXT, NO_RUN_TEXT, SWING_DATA } from './swing';
+import { HELP_TEXT, NO_RECLAIM_TEXT, NO_RUN_TEXT, RECLAIM_NOTE, SWING_DATA } from './swing';
 import sample from './swing.sample.json';
 import { SwingAbout, swingCell, SwingRail } from './SwingParts';
 
@@ -107,8 +107,14 @@ class FakeWorker {
   postMessage() {}
   terminate() {}
 }
-const answer = (runId: string): FromWorker => ({
-  kind: 'ready', board: 'module_swing_potential', runId, asof: '2026-12-08', views: { screener: view() },
+const withReclaim = (rows: unknown[]) => {
+  const e = structuredClone(sample.envelope) as unknown as { layout: { panels: unknown[] }; data: Record<string, unknown> };
+  e.layout.panels.push(sample.reclaim.panel);
+  e.data.reclaims = rows;
+  return selectScreener(e as unknown as Envelope, NOW, SWING_DATA)!;
+};
+const answer = (runId: string, screener = view()): FromWorker => ({
+  kind: 'ready', board: 'module_swing_potential', runId, asof: '2026-12-08', views: { screener },
   fetchMs: 1, parseMs: 1, selectMs: 1, doorMs: 1, wireBytes: 1, jsonBytes: 1,
 });
 
@@ -137,9 +143,11 @@ describe('the screen', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  async function open() {
+  const reclaimTab = (container: HTMLElement) => [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Reclaim'));
+
+  async function open(screener = view()) {
     const { container } = render(<ScreenerScreen />);
-    await act(async () => FakeWorker.last?.onmessage?.({ data: answer('run1') } as MessageEvent<FromWorker>));
+    await act(async () => FakeWorker.last?.onmessage?.({ data: answer('run1', screener) } as MessageEvent<FromWorker>));
     const rows = () => [...container.querySelectorAll<HTMLElement>('.rc-tr[data-clickable="true"]')];
     await waitFor(() => expect(rows().length).toBeGreaterThan(0));
     const press = async (ticker: string) => {
@@ -156,6 +164,27 @@ describe('the screen', () => {
     await act(async () => fireEvent.click(container.querySelector('[aria-label="Methods: Minervini"]')!));
     await act(async () => fireEvent.click(container.querySelector('[role="group"][aria-label="Methods"] button')!));
     expect(rows()).toHaveLength(4);
+  });
+
+  it('has no Reclaim tab until the job writes the list', async () => {
+    const { container } = await open();
+    expect(reclaimTab(container)).toBeUndefined();
+  });
+
+  it('the Reclaim tab shows every name of its list and says the rule', async () => {
+    const { container, rows, press } = await open(withReclaim(sample.reclaim.rows));
+    await act(async () => fireEvent.click(reclaimTab(container)!));
+    expect(rows()).toHaveLength(2); // the ticked Minervini hides none of them
+    expect(container.querySelector('[data-rc="turn-note"]')?.textContent).toBe(RECLAIM_NOTE);
+    expect(container.querySelector('[data-rc="panel-footer"]')?.textContent).toMatch(/^2 of 2 names/);
+    await press('TRCK');
+    expect(asked('swing-gates-001')).toBe(1);
+  });
+
+  it('a session without a Reclaim says so', async () => {
+    const { container } = await open(withReclaim([]));
+    await act(async () => fireEvent.click(reclaimTab(container)!));
+    expect(container.textContent).toContain(NO_RECLAIM_TEXT);
   });
 
   it("reads a row's rules from the part it names, once a run, and again after a Refresh", async () => {

@@ -84,7 +84,8 @@ export type ScreenKit = {
   detailPart?: (row: Payload) => string | null;
   /** The detail rail's sections; `detail` is the row's entry in its detail part, null until that is in. */
   rail: (row: Payload | null, detail: Payload | null, nowMs: number, head: Payload | null) => ReactNode;
-  footer: (a: { shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
+  /** `from` is the open table's `rowsFrom`. */
+  footer: (a: { from?: string; shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
   /** A hook: absent on a board without threshold sliders. A board's kit never changes while its screen is mounted. */
   useTuning?: (a: { board: string; headKey: string | undefined; head: Payload | null; reload: number; onRequest: () => void }) => Tuning;
 };

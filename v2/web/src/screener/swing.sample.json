@@ -904,5 +904,225 @@
     }
    }
   }
+ },
+ "reclaim": {
+  "_note": "The second list, as the job writes it beside `rows`: a test puts the panel and the rows into the envelope.",
+  "panel": {
+   "id": "reclaim",
+   "title": "Reclaim",
+   "description": "Names back above their 50-day average on the last session, after at least 10 sessions below it.",
+   "honestScope": "Every name of the last scan that crossed on that session, whatever else it passes.",
+   "body": {
+    "kind": "table",
+    "columns": [
+     {
+      "key": "ticker",
+      "label": "Ticker",
+      "kind": "text",
+      "detailKey": "name"
+     },
+     {
+      "key": "price",
+      "label": "Price",
+      "kind": "price",
+      "symbol": "$",
+      "precision": 2
+     },
+     {
+      "key": "sma50",
+      "label": "50-day avg",
+      "kind": "number",
+      "precision": 2
+     },
+     {
+      "key": "above_sma50",
+      "label": "Above",
+      "kind": "percent",
+      "precision": 1
+     },
+     {
+      "key": "below_sessions",
+      "label": "Days below",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "change_1m",
+      "label": "1M",
+      "kind": "percent",
+      "precision": 1
+     },
+     {
+      "key": "market_cap",
+      "label": "Mkt cap",
+      "kind": "currency",
+      "symbol": "$"
+     },
+     {
+      "key": "rs_rating",
+      "label": "RS",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "minervini",
+      "label": "M",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "weinstein",
+      "label": "W",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "qullamaggie",
+      "label": "Q",
+      "kind": "number",
+      "precision": 0
+     }
+    ],
+    "rows": [],
+    "rowsFrom": "reclaims",
+    "detail": {
+     "part": "swing-gates"
+    },
+    "sort": null
+   }
+  },
+  "rows": [
+   {
+    "ticker": "TRCK",
+    "name": "Trackline Foods Inc",
+    "price": 21.3,
+    "change_pct": 0.0312,
+    "change_1w": -0.0456,
+    "change_1m": -0.034,
+    "market_cap": 1840000000.0,
+    "sector": "Consumer Defensive",
+    "industry": "Packaged Foods",
+    "themes": [],
+    "earnings_date": null,
+    "quality": 21.3,
+    "momentum": 90.0,
+    "direction_ok": false,
+    "methods": [],
+    "bucket": "",
+    "rs_rating": 34.0,
+    "ma_alignment": true,
+    "entry": 21.3,
+    "target": 23.9,
+    "stop": 20.0,
+    "rr": 2.0,
+    "atr": 0.65,
+    "gates": {
+     "minervini": {
+      "passed": false,
+      "score": "3/8"
+     },
+     "weinstein": {
+      "passed": false,
+      "score": "1/5"
+     },
+     "qullamaggie": {
+      "passed": false,
+      "score": "2/7"
+     },
+     "direction": {
+      "passed": false,
+      "score": "0/2"
+     }
+    },
+    "flow": {
+     "status": "not_scanned"
+    },
+    "index": [],
+    "gics": [
+     "Industrials",
+     "Capital Goods",
+     "Machinery",
+     "Industrial Machinery"
+    ],
+    "theme_ids": [
+     "robotics"
+    ],
+    "gates_part": "swing-gates-001",
+    "sma50": 21.05,
+    "above_sma50": 0.011876,
+    "below_sessions": 23
+   },
+   {
+    "ticker": "ZENP",
+    "name": "Zenith Papers Ltd",
+    "price": 7.02,
+    "change_pct": 0.0312,
+    "change_1w": -0.0456,
+    "change_1m": 0.0,
+    "market_cap": null,
+    "sector": null,
+    "industry": null,
+    "themes": [],
+    "earnings_date": null,
+    "quality": 12.5,
+    "momentum": 90.0,
+    "direction_ok": false,
+    "methods": [],
+    "bucket": "",
+    "rs_rating": null,
+    "ma_alignment": true,
+    "entry": 7.02,
+    "target": null,
+    "stop": null,
+    "rr": null,
+    "atr": null,
+    "gates": {
+     "minervini": {
+      "passed": false,
+      "score": "2/8"
+     },
+     "weinstein": {
+      "passed": false,
+      "score": "1/5"
+     },
+     "qullamaggie": {
+      "passed": false,
+      "score": "1/7"
+     },
+     "direction": {
+      "passed": false,
+      "score": "0/2"
+     }
+    },
+    "flow": {
+     "status": "not_scanned"
+    },
+    "index": [],
+    "gics": [],
+    "theme_ids": [],
+    "gates_part": "swing-gates-001",
+    "sma50": 6.98,
+    "above_sma50": 0.005731,
+    "below_sessions": 10
+   }
+  ],
+  "cells": {
+   "TRCK": {
+    "sma50": "$21.05",
+    "above_sma50": "+1.2%",
+    "below_sessions": "23",
+    "change_1m": "-3.4%",
+    "market_cap": "$1.84B",
+    "rs_rating": "+34"
+   },
+   "ZENP": {
+    "sma50": "$6.98",
+    "above_sma50": "+0.6%",
+    "below_sessions": "10",
+    "change_1m": "+0.0%",
+    "market_cap": "—",
+    "rs_rating": "—"
+   }
+  }
  }
 }

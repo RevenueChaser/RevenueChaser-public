@@ -585,7 +585,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {view !== null && kit.about(headData)}
         {loaded.status === 'ready' && body !== undefined && (
           <p className="rc-panel-footer" data-rc="panel-footer">
-            {kit.footer({ shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
+            {kit.footer({ from: body.rowsFrom, shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
           </p>
         )}
       </div>
