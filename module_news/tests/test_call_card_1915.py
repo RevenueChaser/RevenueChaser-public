@@ -63,21 +63,22 @@ def test_a_read_under_an_unaudited_prompt_shows_only_a_note(store):
     assert c["state"] == "not_audited" and "waiting for its audit" in page and "Revenue" not in page
 
 
-@pytest.mark.parametrize("version, hidden", [("earnings.call-4", True), ("earnings.call-2", False)])
-def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store, version, hidden):
+def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store):
     """#2273 item 4: call-4 is shown without its analyst figures, capital actions and one-offs, and says so."""
-    store["reads"]["1"] = _row("1", _answer(
+    answer = _answer(
         segment_kpis=[{"name": "Cloud revenue", "value": 5, "unit": "USD billion", "source": "R1", "quote": "5"}],
         analyst_figures=[{"figure": "Street margin", "value": 9, "unit": "%", "source": "T7", "quote": "9%"}],
         capital_actions=[{"item": "Credit facility", "kind": "debt", "amount": 1, "source": "T2", "quote": "1"}],
         one_offs=[{"item": "Tariff refund", "amount": 12, "source": "T4", "quote": "12"}],
-        checked={"kept": 4, "dropped": 0, "release": True}), version=version)
-    page = _page()
-    assert "Cloud revenue" in page
-    for text in ("Street margin", "Credit facility", "Tariff refund"):
-        assert (text not in page) is hidden
-    assert ("one-offs of this read are not shown" in page) is hidden
-    assert f"{1 if hidden else 4} items, each checked" in page
+        checked={"kept": 4, "dropped": 0, "release": True})
+    for version, hidden in (("earnings.call-4", True), ("earnings.call-2", False)):
+        store["reads"]["1"] = _row("1", answer, version=version)
+        page = _page()
+        assert "Cloud revenue" in page
+        for text in ("Street margin", "Credit facility", "Tariff refund"):
+            assert (text not in page) is hidden
+        assert ("one-offs of this read are not shown" in page) is hidden
+        assert f"{1 if hidden else 4} items, each checked" in page
 
 
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
