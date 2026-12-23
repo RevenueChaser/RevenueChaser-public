@@ -25,7 +25,7 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
     if (response.status === 404 && fallback !== undefined) response = await fetch(fallback);
     const fetched = performance.now();
     if (!response.ok) {
-      answer = { kind: 'down', board, detail: `door answered ${response.status} for ${board}`, fetchMs: fetched - started };
+      answer = { kind: 'down', board, code: response.status, detail: `door answered ${response.status} for ${board}`, fetchMs: fetched - started };
     } else {
       const envelope = (await response.json()) as Record<string, unknown>;
       const parsed = performance.now();

@@ -246,6 +246,57 @@ describe('the screen', () => {
     expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/proxy/api/job/j1'))).toBe(true);
   });
 
+  it('no run yet says so, or that the universe is loading; a door that is down is another text (SH9b, SH9d)', async () => {
+    const down = (code?: number) =>
+      act(async () => FakeWorker.last?.onmessage?.({ data: { kind: 'down', board: 'module_fundamentals', code, detail: 'door answered 502', fetchMs: 1 } } as MessageEvent<FromWorker>));
+    let jobs: object[] = [{ module: 'module_news', status: 'running' }, { module: 'swing', status: 'done' }];
+    let tickers: object[] = [{ ticker: 'TOP', name: '' }];
+    const json = (body: object) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
+    fetchFn.mockImplementation((url: string) =>
+      url.endsWith('/proxy/api/jobs') ? json({ jobs }) : url.endsWith('/api/settings/tickers') ? json({ tickers }) : door(url));
+    const { container, findByText, queryByText } = render(<ScreenerScreen />);
+    await down(404);
+    await findByText('No Fundamentals data yet. Click Refresh to generate it.');
+    expect(container.querySelector('[data-rc="freshness"]')?.textContent).toBe('no data');
+    expect(queryByText('module_fundamentals')).toBeNull(); // the board's name stands, not its key
+    jobs = [{ module: 'swing', status: 'running' }];
+    tickers = [];
+    await down(404);
+    await findByText('Loading universe… the board fills in when the universe job finishes.');
+    const before = FakeWorker.last;
+    jobs = [];
+    await waitFor(() => expect(FakeWorker.last).not.toBe(before), { timeout: 12_000 }); // the job ended: the board is asked for again
+    await down(502);
+    await findByText('The scan did not load (door answered 502).');
+    expect(queryByText(/Loading universe/)).toBeNull();
+  }, 20_000);
+
+  it('another board\'s job is not "Loading universe" when a universe is stored (SH9d)', async () => {
+    const json = (body: object) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response);
+    fetchFn.mockImplementation((url: string) =>
+      url.endsWith('/proxy/api/jobs') ? json({ jobs: [{ module: 'swing', status: 'running' }] })
+        : url.endsWith('/api/settings/tickers') ? json({ tickers: [{ ticker: 'TOP', name: '' }] }) : door(url));
+    const { findByText, queryByText } = render(<ScreenerScreen />);
+    await act(async () => FakeWorker.last?.onmessage?.({ data: { kind: 'down', board: 'module_fundamentals', code: 404, detail: '', fetchMs: 1 } } as MessageEvent<FromWorker>));
+    await findByText('No Fundamentals data yet. Click Refresh to generate it.');
+    expect(queryByText(/Loading universe/)).toBeNull();
+  });
+
+  it('a job that met a locked store: REFRESH shows who holds it and what to do, and the table stays (SH9a)', async () => {
+    const error = 'The database is currently locked by another process: python (PID 7). Close it and retry.';
+    fetchFn.mockImplementation((url: string) => {
+      if (url.includes('/proxy/run/')) return Promise.resolve({ ok: true, status: 202, json: () => Promise.resolve({ ok: true, job_id: 'j1' }) } as Response);
+      if (url.includes('/proxy/api/job/')) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, job: { status: 'error', error } }) } as Response);
+      return door(url);
+    });
+    const { container, findByText } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const button = [...container.querySelectorAll<HTMLButtonElement>('[data-rc="screen-toolbar"] button')].find((b) => b.textContent === 'REFRESH')!;
+    await act(async () => fireEvent.click(button));
+    await findByText(`Refresh failed: ${error}`, {}, { timeout: 10_000 }); // the first poll is after 2 s
+    expect(container.querySelectorAll('.rc-tr[data-clickable="true"]').length).toBeGreaterThan(0);
+  }, 15_000);
+
   it('a refused REFRESH shows the answer and leaves the press on (D7 = B)', async () => {
     fetchFn.mockImplementation((url: string) =>
       Promise.resolve(

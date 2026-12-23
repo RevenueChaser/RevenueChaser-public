@@ -33,6 +33,8 @@ export const PRE_V6_TEXT = 'Scored before v6 (data-health gates and the rule tog
 export function didNotLoadText(detail: string): string {
   return `The scan did not load (${detail}).`;
 }
+/** v1 `templates/empty_view.html.j2`: a board with no artifact yet. */
+export const NO_RUN_TEXT = 'No Fundamentals data yet. Click Refresh to generate it.';
 // `fund-head.scorer_version` is the version the scorer runs now; a head from before that key falls back to this
 // mirror of `module_fundamentals/config.py` SELECTION_VERSION.
 export const SELECTION_VERSION = '17';
@@ -132,6 +134,7 @@ export function summaryProse(head: Obj | null): string {
   const s: Obj = Object.keys(obj(h.summary)).length
     ? obj(h.summary)
     : { regime: h.regime, filtered_universe: h.universe_total, passing: h.passing, distorted_count: h.distorted_count };
+  const dq = obj(h.data_quality);
   const r = regime(s.regime);
   const price = typeof s.spy_price === 'number' ? s.spy_price : null;
   const sma = typeof s.spy_sma200 === 'number' ? s.spy_sma200 : null;
@@ -154,6 +157,8 @@ export function summaryProse(head: Obj | null): string {
     `${fmtInt(passing.rule_of_40)} pass the Rule of 40. Layer 1: three quality-growth methods (Rule of 40 / Quality / ` +
     `Momentum) filter. Layer 2: survivors ranked by rules passed, then Rule of 40; DISTORTED last at an equal count. ` +
     `Strongest ${fmtInt(s.top_n)} names.${m3}${elim.length ? ` Eliminated: ${elim.join(' · ')}.` : ''}` +
+    // A measured 0 is a result (v1 `summary` #46); above 0 it is one of `problems`.
+    (int(dq.non_usd_measured) && !int(obj(dq.dropped)[NON_USD_DROP]) ? ' 0 names report in a currency other than USD and could not be scored.' : '') +
     (s.distorted_count ? ` [DISTORTED] ${fmtInt(s.distorted_count)}.` : '')
   );
 }
@@ -197,16 +202,26 @@ export function funnelRows(steps: unknown): Array<{ label: string; count: string
   });
 }
 
-/** The header provenance line from the payload's own keys (v1 `universe_provenance_html`, old-store form). */
+/** v1 `universe_provenance_html`: the identity spine and its market caps (`universe_spine`), or the old store's form. */
 export function provenance(head: Obj | null): string | null {
   const by = head?.universe_refreshed_by;
-  const partial = head?.universe_partial ? ' · partial fetch' : '';
-  if (!by) return partial ? `Universe${partial}` : null;
   const ms = Date.parse(String(head?.universe_generated_at ?? ''));
   const ts = Number.isFinite(ms)
     ? `${new Date(ms).toLocaleString('en-US', { month: 'short', day: '2-digit', year: 'numeric', timeZone: 'UTC' })} ` +
       `${new Date(ms).toISOString().slice(11, 16)} UTC`
     : String(head?.universe_generated_at ?? '');
+  if (head?.universe_spine) {
+    const spine = obj(head.universe_spine);
+    return [
+      'Universe: identity spine (SEC company tickers, OpenFIGI, Compustat, index fund files)',
+      spine.source_as_of && `SEC file of ${String(spine.source_as_of)}`,
+      spine.built_at && `built ${String(spine.built_at)}`,
+      spine.market_caps === false ? 'market caps: none loaded yet' : by && `market caps refreshed by ${String(by)}${ts ? ` ${ts}` : ''}`,
+      head.universe_partial && 'market caps partly stale',
+    ].filter(Boolean).join(' · ');
+  }
+  const partial = head?.universe_partial ? ' · partial fetch' : '';
+  if (!by) return partial ? `Universe${partial}` : null;
   return `Universe refreshed by ${String(by)}${ts ? ` · ${ts}` : ''}${partial}`;
 }
 
