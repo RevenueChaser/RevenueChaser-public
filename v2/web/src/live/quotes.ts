@@ -23,6 +23,8 @@ export interface Feed {
   lines_used: string;
   last_error: string;
   not_live: Record<string, string>;
+  /** False on a New York holiday; the door knows the calendar, this screen only the clock. */
+  trading_day?: boolean | null;
 }
 
 export interface Frame {
@@ -32,6 +34,8 @@ export interface Frame {
 }
 
 export const POLL_MS = 1_000;
+/** A request without an answer by then has failed: a network that went silently would leave it open for minutes. */
+export const LIMIT_MS = 5_000;
 /** A hidden tab gets no animation frame; past this many waiting frames they are applied at once. */
 const MAX_WAITING = 64;
 const NO_FEED: Feed = { state: 'down', since: '', lines_used: '', last_error: '', not_live: {} };
@@ -73,7 +77,7 @@ export class QuoteStore {
     const moved = new Set<string>();
     for (const frame of frames) {
       // An old, empty answer. A feed that is not live is news at any number: Redis was emptied and counts again.
-      if (frame.seq < this.seq && frame.feed.state === 'live' && Object.keys(frame.quotes).length === 0) continue;
+      if (frame.seq < this.seq && this.feed.state === 'live' && frame.feed.state === 'live' && Object.keys(frame.quotes).length === 0) continue;
       this.seq = frame.seq;
       this.feed = frame.feed;
       for (const [sym, q] of Object.entries(frame.quotes)) {
@@ -142,6 +146,19 @@ export function quotesUrl(seq: number, need: Need, path = '/api/v1/quotes'): str
   return `${path}?${q.toString()}`;
 }
 
+/** The signal of one request, aborted after `LIMIT_MS`; `end()` closes it, answered or not. */
+export function limited(): { signal: AbortSignal; end: () => void } {
+  const request = new AbortController();
+  const timer = setTimeout(() => request.abort(), LIMIT_MS);
+  return {
+    signal: request.signal,
+    end: () => {
+      clearTimeout(timer);
+      request.abort();
+    },
+  };
+}
+
 /** Poll until `stop()`. One request at a time; a failed one is the feed being away for this screen, not a crash. */
 export function startPolling(
   store: QuoteStore,
@@ -150,36 +167,33 @@ export function startPolling(
 ): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // The last feed the door itself sent. A 204 after a down frame of ours puts it back: the door is answering again and
-  // nothing moved, so its own word stands, never a feed made up here (#2352 PD-rc-a-2-F3).
-  let doorFeed: Feed | null = null;
-  // The feed this poller pushed last: the store's own feed moves only on a frame flush, which a hidden tab delays.
-  let pushed: Feed | null = null;
+  let request: ReturnType<typeof limited>;
+  // After a failure everything is asked for again: a 204 would leave the down feed made up here on screen (#2352 PD-rc-a-2-F3).
+  let failed = false;
+  const down = (why: string): Frame => {
+    failed = true;
+    return { seq: store.seq, feed: { ...NO_FEED, last_error: why }, quotes: {} };
+  };
   const tick = async () => {
+    request = limited();
+    let frame: Frame | null = null;
     try {
-      const resp = await fetchFn(quotesUrl(store.seq, need()), { cache: 'no-store' });
-      if (resp.status === 200) {
-        const frame = (await resp.json()) as Frame;
-        doorFeed = pushed = frame.feed;
-        store.push(frame);
-      } else if (resp.status === 204) {
-        if (doorFeed !== null && pushed !== doorFeed) {
-          pushed = doorFeed;
-          store.push({ seq: store.seq, feed: doorFeed, quotes: {} });
-        }
-      } else {
-        pushed = { ...NO_FEED, last_error: `door ${resp.status}` };
-        store.push({ seq: store.seq, feed: pushed, quotes: {} });
-      }
+      const resp = await fetchFn(quotesUrl(failed ? 0 : store.seq, need()), { cache: 'no-store', signal: request.signal });
+      if (resp.status === 200) frame = (await resp.json()) as Frame;
+      failed = false;
+      if (resp.status !== 200 && resp.status !== 204) frame = down(`door ${resp.status}`);
     } catch {
-      pushed = { ...NO_FEED, last_error: 'door unreachable' };
-      store.push({ seq: store.seq, feed: pushed, quotes: {} });
+      frame = down('door unreachable');
     }
-    if (!stopped) timer = setTimeout(tick, POLL_MS);
+    request.end();
+    if (stopped) return; // the stream speaks now, or the screen is gone: this answer is late
+    if (frame !== null) store.push(frame);
+    timer = setTimeout(tick, POLL_MS);
   };
   void tick();
   return () => {
     stopped = true;
+    request.end();
     if (timer !== undefined) clearTimeout(timer);
   };
 }

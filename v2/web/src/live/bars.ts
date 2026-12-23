@@ -3,6 +3,8 @@
  * The ingest streams bars only for a ticker a screen marks with `sym=` on its quotes request, so this read never
  * asks IBKR for anything: a 404 means the first answer is still on its way.
  */
+import { limited } from './quotes';
+
 export interface Bars {
   /** Bar start, epoch seconds; the columns are aligned. */
   t: number[];
@@ -35,10 +37,12 @@ export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: ty
   let timer: ReturnType<typeof setTimeout> | undefined;
   let since = 0;
   let tries = 0;
+  let request: ReturnType<typeof limited>;
   const tick = async () => {
     tries += 1;
+    request = limited();
     try {
-      const resp = await fetchFn(`/api/v1/bars/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store' });
+      const resp = await fetchFn(`/api/v1/bars/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store', signal: request.signal });
       if (resp.status === 200) {
         const bars = (await resp.json()) as Bars;
         if (stopped) return;
@@ -48,11 +52,13 @@ export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: ty
     } catch {
       // The feed line above the table already says the door is away.
     }
+    request.end();
     if (!stopped) timer = setTimeout(tick, since === 0 && tries < FIRST_TRIES ? FIRST_BARS_MS : BARS_MS);
   };
   void tick();
   return () => {
     stopped = true;
+    request.end();
     if (timer !== undefined) clearTimeout(timer);
   };
 }

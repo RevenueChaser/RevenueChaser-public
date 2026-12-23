@@ -18,7 +18,8 @@ import './live.css';
 const TICKER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHART_PX = { Compact: 320, Expanded: 520 } as const;
 
-/** US equity hours, 09:30-16:00 New York, Monday to Friday (holidays read as open: the feed then says closed by its silence). */
+/** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays (`Feed.trading_day`).
+ * shortcut: a half day (24 Dec, closes at 13:00) reads as open until 16:00; needs the early closes in core/calendar.py. */
 export function marketOpen(ms: number): boolean {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
@@ -34,7 +35,7 @@ export function marketOpen(ms: number): boolean {
 }
 
 /** The one line above the table: what the feed is doing, in words a glance can take. */
-export function feedLine(feed: Feed, reached: boolean, open: boolean, lastMs: number | null): { tone: string; text: string } {
+export function feedLine(feed: Feed, reached: boolean, open: boolean, lastMs: number | null, nowMs = Date.now()): { tone: string; text: string } {
   if (!reached) return { tone: 'muted', text: 'Connecting to the live feed' };
   if (feed.state === 'down') {
     const since = Number(feed.since);
@@ -42,13 +43,22 @@ export function feedLine(feed: Feed, reached: boolean, open: boolean, lastMs: nu
     return { tone: 'amber', text: `Feed down${from}${feed.last_error ? ` · ${feed.last_error}` : ''}` };
   }
   if (feed.state === 'stale') return { tone: 'amber', text: 'Feed stale · the ingest stopped answering' };
-  if (!open) return { tone: 'muted', text: lastMs === null ? 'Market closed' : `Market closed · last quote ${amsterdamTime(lastMs)}` };
+  if (!open) return { tone: 'muted', text: lastMs === null ? 'Market closed' : `Market closed · last quote ${stamp(lastMs, nowMs)}` };
   return { tone: 'pos', text: `Live · ${feed.lines_used || 0} lines` };
+}
+
+const NY_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
+const sameSession = (a: number, b: number) => NY_DAY.format(a) === NY_DAY.format(b);
+
+/** `19:00` for a time of today's New York day, `23 Dec 19:00` for an older one. */
+function stamp(ms: number, nowMs: number): string {
+  return sameSession(ms, nowMs) ? amsterdamTime(ms) : `${DAY.format(ms)} ${amsterdamTime(ms)}`;
 }
 
 function quoteTime(tsSeconds: number, nowMs: number): string {
   const ageS = Math.max(0, Math.round(nowMs / 1000 - tsSeconds));
-  return ageS < 60 ? `${ageS}s` : amsterdamTime(tsSeconds * 1000);
+  return ageS < 60 ? `${ageS}s` : stamp(tsSeconds * 1000, nowMs);
 }
 
 type RowProps = {
@@ -67,7 +77,8 @@ type RowProps = {
 function QuoteMark({ ts, why, nowMs, open }: { ts?: number; why?: string; nowMs: number; open: boolean }) {
   if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : ''}</span>;
   if (ts === undefined) return '—';
-  return <span className={open ? 'rc-live-mark' : 'rc-live-age'}>{open ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
+  const live = open && sameSession(ts * 1000, nowMs); // an older session's price is never live
+  return <span className={live ? 'rc-live-mark' : 'rc-live-age'}>{live ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
 }
 
 function Row({ store, sym, why, nowMs, open, chosen, onLists, onChoose, onOpenLists }: RowProps) {
@@ -181,9 +192,9 @@ export default function LiveScreen() {
     const ts = store.quote(s)?.ts;
     return ts === undefined ? m : Math.max(m ?? 0, ts);
   }, null);
-  const open = marketOpen(nowMs);
+  const open = marketOpen(nowMs) && feed.trading_day !== false;
   const live = open && feed.state === 'live'; // a price is marked live only while the feed is
-  const line = feedLine(feed, reached, open, lastTs === null ? null : lastTs * 1000);
+  const line = feedLine(feed, reached, open, lastTs === null ? null : lastTs * 1000, nowMs);
 
   return (
     <main className="rc-live" data-rc="live-screen">

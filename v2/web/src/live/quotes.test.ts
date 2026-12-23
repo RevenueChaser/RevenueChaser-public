@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { feedLine, marketOpen } from './LiveScreen';
 import { lastIsForming, startBars, type Bars } from './bars';
-import { QuoteStore, quotesUrl, SILENCE_MS, startPolling, startStream, STREAM_RETRY_MS, type Feed, type Frame } from './quotes';
+import { LIMIT_MS, POLL_MS, QuoteStore, quotesUrl, SILENCE_MS, startPolling, startStream, STREAM_RETRY_MS, type Feed, type Frame } from './quotes';
 
 const LIVE: Feed = { state: 'live', since: '1', lines_used: '3', last_error: '', not_live: {} };
 
@@ -106,18 +106,21 @@ describe('startPolling', () => {
   });
 });
 
-describe('a 204 after a down frame (#2352 PD-rc-a-2-F3)', () => {
-  it("puts the door's last feed back", async () => {
+describe('after a failed poll (#2352 PD-rc-a-2-F3)', () => {
+  it('asks for everything, so the answer is never an empty 204', async () => {
     vi.useFakeTimers();
     const { store, run } = manual();
     const frame: Frame = { seq: 3, feed: LIVE, quotes: {} };
     const answers = [
       () => Promise.resolve(new Response(JSON.stringify(frame), { status: 200 })),
       () => Promise.reject(new Error('offline')),
-      () => Promise.resolve(new Response(null, { status: 204 })),
+      () => Promise.resolve(new Response(JSON.stringify(frame), { status: 200 })),
     ];
-    let n = 0;
-    const fetchFn = vi.fn(() => answers[n++]()) as unknown as typeof fetch;
+    const urls: string[] = [];
+    const fetchFn = vi.fn((url: string) => {
+      urls.push(url);
+      return answers[urls.length - 1]();
+    }) as unknown as typeof fetch;
     const stop = startPolling(store, () => ({ list: 'x' }), fetchFn);
     await vi.advanceTimersByTimeAsync(0);
     run();
@@ -128,7 +131,58 @@ describe('a 204 after a down frame (#2352 PD-rc-a-2-F3)', () => {
     run();
     stop();
     vi.useRealTimers();
+    expect(urls[2]).toBe('/api/v1/quotes?since=0&list=x');
     expect(store.feed).toEqual(LIVE);
+  });
+
+  it('comes back from its own down frame when an emptied Redis answers with nothing yet', () => {
+    const { store, run } = manual();
+    store.push({ seq: 500, feed: { ...LIVE, state: 'down' }, quotes: {} });
+    run();
+    store.push({ seq: 0, feed: LIVE, quotes: {} });
+    run();
+    expect(store.feed.state).toBe('live');
+  });
+});
+
+/** A network that went silently: no answer, no error, only the caller's own abort ends the request. */
+const silent = () =>
+  vi.fn((_: string, init: RequestInit) => new Promise((_ok, fail) => init.signal!.addEventListener('abort', () => fail(new Error('aborted')))));
+
+describe('a request without an answer', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('fails after five seconds, for the prices and for the bars', async () => {
+    const { store, run } = manual();
+    store.push({ seq: 3, feed: LIVE, quotes: {} });
+    run();
+    const quotes = silent();
+    const bars = silent();
+    const stops = [startPolling(store, () => ({ sym: 'A' }), quotes as unknown as typeof fetch), startBars('A', vi.fn(), bars as unknown as typeof fetch)];
+    await vi.advanceTimersByTimeAsync(4_999);
+    run();
+    expect(store.feed.state).toBe('live');
+    await vi.advanceTimersByTimeAsync(1);
+    run();
+    expect(store.feed.last_error).toBe('door unreachable');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(quotes).toHaveBeenCalledTimes(2);
+    expect(bars).toHaveBeenCalledTimes(2);
+    stops.forEach((stop) => stop());
+  });
+
+  it('is aborted by the stop and says nothing more', async () => {
+    const { store, run } = manual();
+    store.push({ seq: 3, feed: LIVE, quotes: {} });
+    run();
+    const fetchFn = silent();
+    startPolling(store, () => ({ sym: 'A' }), fetchFn as unknown as typeof fetch)();
+    expect(fetchFn.mock.calls[0][1].signal!.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(LIMIT_MS + POLL_MS);
+    run();
+    expect(store.feed.state).toBe('live');
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -10,11 +10,11 @@ const OPEN_HOURS = new Date('2026-12-22T16:00:00Z');
 const TS = OPEN_HOURS.getTime() / 1000 - 5;
 const LIVE: Feed = { state: 'live', since: '1', lines_used: '1', last_error: '', not_live: {} };
 
-function door(watchlists: Response, feed: Feed = LIVE) {
+function door(watchlists: Response, feed: Feed = LIVE, ts = TS) {
   vi.stubGlobal('fetch', (url: string) => {
     if (url.includes('/watchlists')) return Promise.resolve(watchlists);
     if (url.includes('/quotes')) {
-      return Promise.resolve(new Response(JSON.stringify({ seq: 1, feed, quotes: { AAA: { last: 10, ts: TS, seq: 1 } } })));
+      return Promise.resolve(new Response(JSON.stringify({ seq: 1, feed, quotes: { AAA: { last: 10, ts, seq: 1 } } })));
     }
     return Promise.resolve(new Response('{}', { status: 404 }));
   });
@@ -57,5 +57,19 @@ describe('LiveScreen', () => {
     const down = render(<LiveScreen />).container;
     await waitFor(() => expect(down.querySelectorAll('.rc-live-age')).toHaveLength(2));
     expect(down.querySelector('.rc-live-mark')).toBeNull();
+  });
+
+  it('never marks a price of an earlier day live, and names its day', async () => {
+    door(lists(['AAA']), LIVE, TS - 86_400);
+    const { container } = render(<LiveScreen />);
+    await waitFor(() => expect(container.querySelectorAll('.rc-live-age')).toHaveLength(2));
+    expect(container.querySelector('tr[data-sym="AAA"] .rc-live-age')!.textContent).toBe('21 Dec 16:59');
+  });
+
+  it('reads as closed on a holiday, also in market hours', async () => {
+    door(lists(['AAA']), { ...LIVE, trading_day: false });
+    const { container } = render(<LiveScreen />);
+    expect(await screen.findByText(/Market closed/)).toBeTruthy();
+    expect(container.querySelector('.rc-live-mark')).toBeNull();
   });
 });
