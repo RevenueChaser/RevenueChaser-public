@@ -28,6 +28,9 @@ LABEL_MODEL = ("Report structure, not advice: no live quotes at the Fetch, so th
                "on UW's IV) on the target Friday's chain; a model price is not a market price.")
 LABEL_MIXED = ("Report structure, not advice: priced from UW quotes (mid) where quoted and modeled (Black-Scholes "
                "on UW's IV) elsewhere; a model price is not a market price.")
+#: A ThetaData chain day (#2709): the table the board reads has no quotes, so every leg is modeled.
+LABEL_CHAIN = ("Report structure, not advice: the stored ThetaData chain table has no quotes, so the legs are modeled "
+               "(Black-Scholes on the chain's IV) on the target Friday's chain; a model price is not a market price.")
 XSP_PER_SPX = 0.1
 
 
