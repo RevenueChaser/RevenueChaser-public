@@ -30,7 +30,7 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    ts}`` (column arrays, ``t`` in epoch seconds) with the quote's TTL. ``ts`` is when the last bar data came: an
    ``error`` written on a drawn chart does not move it, so its clock stays old. A refused stream writes ``error``
    there, leaves the quote alone and is asked again after ``CHART_RETRY_S``, and so is a stream IBKR has not answered
-   by then. While its history farm is broken (2105) an empty chart says so; 2106, or an answer to a request, ends that
+   by then. No chart is repeated within ``CHART_REPEAT_S`` for a fault's end. While its history farm is broken (2105) an empty chart says so; 2106, or an answer to a request, ends that
    and asks for every silent chart once more. The key goes when the ticker has been closed for ``RELEASE_S``.
 6. **Option flow** (#1684, ``flow.py``). One ticker's contracts, up to 80 lines, taken before the lists: while the
    panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes.
@@ -364,7 +364,9 @@ class Ingest:
         elif self.again:
             for sym in sorted(self.charting):
                 silent = sym in self.unanswered or self.bars_ts.get(sym, 0.0) < now
-                if silent and not self._just_asked(sym, now):      # one just asked for has its own retry
+                if silent and self._just_asked(sym, now):
+                    self.unanswered.setdefault(sym, self.asked_at[sym])      # answered, but maybe silent since: retried later
+                elif silent:
                     self._ask_chart(sym, now)
 
     def _just_asked(self, sym: str, now: float) -> bool:

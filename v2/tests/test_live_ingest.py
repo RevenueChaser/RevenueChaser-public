@@ -696,3 +696,19 @@ def test_bars_in_the_step_of_an_error_get_a_later_time_than_the_error(r):
     src.push(HISTORY_BROKEN, ("bars", "A", [ROW]))
     ing.step(T0 + 1)                                                      # a client may have read the error in between
     assert T0 + 1 < bars(c, p, "A")["ts"] < T0 + 1.01
+
+
+def test_a_chart_answered_just_before_a_short_fault_is_asked_for_again_later(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 1)
+    src.push(HISTORY_BROKEN)
+    ing.step(T0 + 3)
+    src.push(HISTORY_BACK)
+    ing.step(T0 + 10)
+    assert got == ["A"]
+    ing.step(T0 + ingest.CHART_RETRY_S)
+    assert got == ["A", "A"]                                              # silent since the fault
