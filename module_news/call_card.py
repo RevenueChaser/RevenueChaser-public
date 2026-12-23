@@ -5,6 +5,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 
 * **Audited prompts only.** An answer is shown only when its prompt version passed the audit (more than 5 % wrong
   numbers and no board shows it). A newer read under a prompt still waiting for its audit shows a short note instead.
+* **Weak parts stay hidden.** A part of an audited read whose labels failed is left out and the foot says so
+  (:data:`HIDDEN_PARTS`).
 * **Every item carries its source** (``R3`` a release paragraph, ``T12`` a call turn) and its quote, behind a tap.
 * **A range stays whole.** A guide with one number whose quote holds a range (``call_read.a_range``, read here
   and not stored) shows the quote's words, never the one end.
@@ -137,7 +139,11 @@ def card(ticker: str) -> dict:
     if row.get("prompt_version") not in AUDITED:
         return {**base, "state": "not_audited"}
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
-    return {**base, "state": "shown", "answer": {k: v for k, v in row["answer"].items() if k not in hidden},
+    answer = {k: v for k, v in row["answer"].items() if k not in hidden}
+    if hidden and answer.get("checked"):
+        out = sum(len(row["answer"].get(k) or []) for k in hidden)
+        answer["checked"] = {**answer["checked"], "kept": int(answer["checked"].get("kept") or 0) - out}
+    return {**base, "state": "shown", "answer": answer,
             "hidden": bool(hidden), "peers": peers(ticker),
             "against": against(cik, row.get("accession"))}
 
@@ -278,7 +284,8 @@ def blocks(c: dict) -> dict | None:
                                         "The read found nothing the text supports."),
             "foot": (f"{int(checked.get('kept') or 0)} items, each checked against its source; "
                      f"{int(checked.get('dropped') or 0)} the text did not support were left out. {left}"
-                     f"Tap a source chip for its quote. {'R = release, ' if checked.get('release') else ''}T = call turn.")}
+                     f"Tap a source chip for its quote. "
+                     f"{'R = release, ' if checked.get('release') else ''}T = call turn.")}
 
 
 #: Draws :func:`blocks` into ``#tq-call`` with ``textContent`` only (the page's rule: stored text is never HTML).
