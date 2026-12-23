@@ -28,6 +28,7 @@ from . import config
 from . import settings as swing_settings
 from revenuechaser.core.scan_quality import ohlc_drop_reason
 from .indicators import compute_indicators, normalize_ohlcv, return_measures
+from .reclaim import reclaim
 from .ranking import composite, execution_levels, ma_alignment, percentile_ranks, quality_403030, return_ranks
 from .screeners import evaluate_direction, evaluate_minervini, evaluate_qullamaggie, evaluate_weinstein
 
@@ -99,6 +100,10 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     themes = assign_themes(t)
     earnings_date = _to_float((row.get("quote") or {}).get("earningsTimestampStart"))
 
+    stale = bool(df.attrs.get("stale"))
+    # #1834 N2: stocks only, and only on the newest session: an older last bar would list a cross of another day.
+    crossed = None if stale or row.get("security_type") in _universe.EXCLUDED_TYPES else reclaim(df)
+
     return {
         "ticker": row["ticker"],
         "name": name,
@@ -108,7 +113,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         "themes": themes,
         "earnings_date": earnings_date,
         "ind": ind,
-        "ohlc_stale": bool(df.attrs.get("stale")),
+        "ohlc_stale": stale,
+        "reclaim": crossed,
     }
 
 
@@ -163,7 +169,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
                   rank_pool: list[dict] | None = None) -> dict:
     """The board payload. Every candidate is a LONG setup that passes the direction gate and one method (#384 SW-S1);
     ``top_n`` cuts only when given. ``eff`` is the run's effective settings (#384 SW-S4), resolved once here when
-    the caller has none. ``rank_pool`` (``rank_only``) joins the RS and momentum percentiles only (#2401)."""
+    the caller has none. ``rank_pool`` (``rank_only``) joins the RS and momentum percentiles only (#2401).
+    ``reclaims`` holds the scored names with a Reclaim (``reclaim``), whatever else they pass: v2's second list. v1's
+    page does not read it."""
     e = eff or swing_settings.effective()
     run_stats = run_stats or {}
     results = results or []
@@ -174,7 +182,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     cons_pct = percentile_ranks([(r["ticker"], r["ind"].get("consistency_6m")) for r in results])
 
     passing = {"minervini": 0, "weinstein": 0, "qullamaggie": 0, "direction": 0}
-    candidates = []
+    candidates, reclaims = [], []
     direction_failed: list[str] = []          # passed a method, failed the direction rule: the funnel names them
     # #116 flags: a flagged name is dropped by ``run_screen`` under the cap, so a flag that reaches a card is one
     # the cap kept (above ``price_hygiene.DROP_MAX_SHARE`` nothing drops). The card says so (Swing review F6).
@@ -197,14 +205,16 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         direction_ok = bool(gates["direction"]["passed"])
         if methods and not direction_ok:
             direction_failed.append(t)
-        if not direction_ok or not methods:
-            continue                                    # direction required, at least one method (#384 SW-S1)
+        setup = direction_ok and bool(methods)          # direction required, at least one method (#384 SW-S1)
+        crossed = r.get("reclaim")
+        if not setup and not crossed:
+            continue
 
         quality = quality_403030(_known_passes(gates["minervini"]), _known_passes(gates["weinstein"]),
                                  _known_passes(gates["qullamaggie"]))
         momentum = composite(mom_pct.get(t), prox_pct.get(t), cons_pct.get(t), eff=e)
         levels = execution_levels(ind, eff=e)
-        candidates.append({
+        card = {
             "ticker": t,
             "name": r.get("name", ""),
             "price": ind["price"],
@@ -232,7 +242,11 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             # Swing review F15: above the stale-drop cap a stale name is scored; its card says so.
             **({"ohlc_stale": True} if r.get("ohlc_stale") else {}),
             **({"price_flag": price_flag[t]} if t in price_flag else {}),
-        })
+        }
+        if setup:
+            candidates.append(card)
+        if crossed:
+            reclaims.append({**card, **crossed})
 
     candidates.sort(key=lambda c: (-c["quality"],
                                    -(c["momentum"] if c["momentum"] is not None else float("-inf")),
@@ -246,7 +260,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
                                   "200-day MA, 3-month return ≥ 0)", direction_failed)]
     if top_n:
         candidates = candidates[:top_n]
+    reclaims.sort(key=lambda c: (-c["below_sessions"], c["ticker"]))       # the longest time below first
     annotate_cards(candidates)
+    annotate_cards(reclaims)
 
     regime = run_stats.get("regime")
     return {
@@ -287,6 +303,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
+        "reclaims": reclaims,
         "settings": e.payload(),               # the run's thresholds: card text and ledger version read these
     }
 

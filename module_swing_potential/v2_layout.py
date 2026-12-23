@@ -8,7 +8,7 @@ itself: a row's own part is in its ``gates_part``.
 from __future__ import annotations
 
 from revenuechaser.module_swing_potential.head import KEY as HEAD_PART
-from revenuechaser.module_swing_potential.v2_split import GATES_PART
+from revenuechaser.module_swing_potential.v2_split import GATES_PART, RECLAIMS
 
 LAYOUT_VERSION = 1
 
@@ -33,8 +33,26 @@ COLUMNS = [
 ]
 
 
-def layout() -> dict:
-    """The layout dict for the envelope. Static: every figure comes from ``data`` and the ``swing-head`` part."""
+_BY_KEY = {c["key"]: c for c in COLUMNS}
+RECLAIM_COLUMNS = [
+    _BY_KEY["ticker"], _BY_KEY["price"],
+    _col("sma50", "50-day avg", "number", precision=2),
+    _col("above_sma50", "Above", "percent", precision=1),
+    _col("below_sessions", "Days below", "number", precision=0),
+    *(_BY_KEY[k] for k in ("change_1m", "market_cap", "rs_rating", "minervini", "weinstein", "qullamaggie")),
+]
+RECLAIM_PANEL = {
+    "id": "reclaim", "title": "Reclaim",
+    "description": "Names back above their 50-day average on the last session, after at least 10 sessions below it.",
+    "honestScope": "Every name of the last scan that crossed on that session, whatever else it passes.",
+    "body": {"kind": "table", "columns": RECLAIM_COLUMNS, "rows": [], "rowsFrom": RECLAIMS,
+             "detail": {"part": GATES_PART}, "sort": None},
+}
+
+
+def layout(reclaims: bool = False) -> dict:
+    """The layout dict for the envelope: every figure comes from ``data`` and the ``swing-head`` part. ``reclaims``:
+    the run carries the Reclaim list, empty or not; a Fetch from before it does not, and then no tab is drawn."""
     return {
         "layout_version": LAYOUT_VERSION,
         "title": "Swing Potential",
@@ -48,5 +66,5 @@ def layout() -> dict:
             "honestScope": "Every candidate of the last scan; filters narrow it in the browser.",
             "body": {"kind": "table", "columns": COLUMNS, "rows": [], "rowsFrom": "rows",
                      "detail": {"part": GATES_PART}, "sort": None},
-        }],
+        }, *([RECLAIM_PANEL] if reclaims else [])],
     }
