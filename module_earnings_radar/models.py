@@ -208,6 +208,8 @@ class TradeCard:
     last_beat: str = ""
     # The last eight reported quarters (``store_reads.beat_history``): non-GAAP EPS and the source's surprise.
     beat_history: list = field(default_factory=list)
+    # The open-market insider buys of the last 90 days (``store_reads.insider_buys``, #1867): ``{}`` none, None not read.
+    insider_buys: Optional[dict] = None
     stock_volume: str = ""
     option_volume: str = ""
     market_cap: str = ""

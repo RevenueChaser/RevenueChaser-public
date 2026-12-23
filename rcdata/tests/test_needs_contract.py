@@ -354,10 +354,10 @@ def test_a_market_series_need_declares_the_provider_whose_source_writes_its_seri
             assert need.filter_prefix == dol.PREFIX or need.filter_prefix.startswith(f"{cftc.SOURCE}:"), name
             expected = {provider(dol if need.filter_prefix == dol.PREFIX else cftc)}
         else:
-            # #64: ``market.cot_stress`` names CFTC report fields one by one (four contracts share no prefix).
+            # #64: ``market.cot_stress`` names CFTC report fields one by one (its contracts share no prefix).
             expected = {provider(cftc) if s.startswith(f"{cftc.SOURCE}:") else provider(writers[s])
                         for s in need.filter_values}
         assert set(need.providers) == expected, name
         checked.append(name)
     assert {"market.vix", "market.spx_close", "market.cot", "market.cot_release", "market.cot_stress",
-            "macro.dgs10"} <= set(checked)
+            "market.risk_score", "macro.dgs10"} <= set(checked)
