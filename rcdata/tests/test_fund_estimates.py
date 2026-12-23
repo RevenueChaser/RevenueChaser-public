@@ -244,6 +244,16 @@ def test_an_empty_answer_before_a_dead_source_does_not_count_as_read_2642(yf, mo
     assert asked[4:] == ["MSFT", "ORCL", "TM"]
 
 
+def test_an_empty_answer_between_failures_does_not_start_the_count_again_2642(yf, monkeypatch):
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 2)
+    answers.update(MSFT=RuntimeError("429 Too Many Requests"), ORCL={}, TM=RuntimeError("429 Too Many Requests"))
+    fx.run(estimates.NAME, "2026-10-28")
+    answers.clear()
+    fx.run(estimates.NAME, "2026-10-29")
+    assert sorted(asked[4:]) == ["MSFT", "ORCL", "TM"]
+
+
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):
     """avo, 23 Nov 2026 (#1473): no rate limit of ours on Yahoo."""
     asked = []

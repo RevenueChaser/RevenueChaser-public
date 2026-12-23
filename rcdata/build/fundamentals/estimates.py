@@ -189,14 +189,13 @@ class Estimates:
                 retried_issues.issue(ctx, "fetch_failed", ticker,
                                      f"yfinance earningsTrend: {(res.error or {}).get('error')}")
                 continue
-            streak = 0
             no_end += any(res.data.values()) and PERIOD_END not in res.data
             doc = {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(), "fetched_at": time.time(),
                    "run_id": ctx.run_id, "blocks": json_safe(res.data)}
             if trend_rows(ticker, doc["blocks"], as_of, {}):
                 # Yahoo does answer: the empty ones before it are companies without an estimate.
                 out += [keep(*e) for e in empty] + [keep(raw, doc)]
-                empty = []
+                empty, streak = [], 0                       # an empty answer does not show that Yahoo is back
             else:
                 empty.append((raw, doc))
         if len(empty) < EMPTY_RUN:

@@ -675,6 +675,7 @@ def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
     not contradicted by the old report's figure. No total below 0 is compared as such, so the combined amount that
     stands in is positive and is itself checked once."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
     first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
 
     def above(field: str) -> bool:
@@ -791,12 +792,12 @@ def _ifrs_long_term_is_noncurrent(index: _Index, end: str | None, long_term: dic
 
 
 def _tagged(index: _Index, concept: str, end: str | None) -> dict | None:
-    """A tag the extraction does not collect, on ``end``, as a row (its USD value and newest filing)."""
+    """A tag the extraction does not collect, on ``end``, as a row (its USD value, newest filing and first report)."""
     value, p = index.usd_at_span.get((concept, "", end or "")), index.at_span.get((concept, "", end or ""))
     if value is None or p is None:
         return None
     return {"field": concept, "value": value, "period_end": _day(end), "accn": p[1], "filed": _day(p[0]),
-            "form": index.form.get(p[1])}
+            "form": index.form.get(p[1]), **_first(index, (concept,), "USD", None, end, p)}
 
 
 def _annual_end(facts: dict, rec: dict, concepts: list[str], unit: str) -> str | None:

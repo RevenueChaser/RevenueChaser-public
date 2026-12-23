@@ -239,6 +239,8 @@ def test_a_total_its_own_sheet_contradicts_is_replaced_or_unknown_2658(tags, tot
     ({"LongTermDebt": 1_000, "DebtLongtermAndShorttermCombinedAmount": 1_000}, {"LongTermDebt": 600}, 600,
      "restated since: the old report's amount agreed with its own total"),
     ({"LongTermDebt": 1_000, "NotesAndLoansPayable": 1_050}, {"LongTermDebt": 600}, 600, "the same for a proof line"),
+    ({"LongTermDebtNoncurrent": 500, "CommercialPaper": 500, "DebtLongtermAndShorttermCombinedAmount": 1_000},
+     {"LongTermDebtNoncurrent": 300, "CommercialPaper": 300}, 600, "a line read by its tag alone has a first value too"),
     ({"LongTermDebt": 100, "DebtLongtermAndShorttermCombinedAmount": 1_000}, {"LongTermDebt": 90}, 1_000,
      "a part in the old report as well"),
     ({"LongTermDebt": 100, "UnsecuredDebt": 1_000}, {"LongTermDebt": 90}, None, "the same for a proof line"),
