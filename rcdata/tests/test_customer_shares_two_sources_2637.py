@@ -35,9 +35,7 @@ def test_one_fiscal_year_with_two_period_ends_keeps_both_sources(shares):
     shares("1", "2025-12-31", "Acme", 0.2, "wrds/segments")
     shares("1", "2024-12-29", "Old", 0.9, "sec/filings", "b")
     assert _got("1") == [("Acme", "sec/filings"), ("Acme", "wrds/segments")]        # the filing first on the tie
-
-
-def test_a_source_that_is_a_year_behind_gives_nothing(shares):
+    # A source that is a year behind gives nothing beside a newer one, and its own rows when it stands alone.
     shares("2", "2025-12-31", "Acme", 0.2, "sec/filings", "a")
     shares("2", "2024-12-31", "Bolt", 0.9, "wrds/segments")
     assert _got("2") == [("Acme", "sec/filings")]

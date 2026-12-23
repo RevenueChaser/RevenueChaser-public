@@ -116,6 +116,13 @@ def test_a_compustat_customer_is_not_called_the_filings_xbrl():
     assert [e["source"] for e in engine._one_per_pair(engine.merge_profile([edge], [profile]))] == ["profile"]
 
 
+def test_a_share_of_nothing_is_no_edge_and_hides_none():
+    zero = {"customer": "Apple Inc.", "share": 0.0, "period_end": "2025-06-30", "source": "sec/filings"}
+    assert engine._xbrl_customer_edges("MSFT", [zero]) == []
+    (edge,) = engine._xbrl_customer_edges("MSFT", [zero, {**zero, "share": 0.12, "source": "wrds/segments"}])
+    assert (edge["source"], edge["share_pct"]) == ("compustat", 12.0)
+
+
 def test_xbrl_customer_edges_and_filing_edges_carry_the_accession():
     rows = [{"customer": "Apple Inc", "share": 0.12, "period_end": "2025-06-30", "source": "sec/filings",
              "form": "10-K", "accession": "0000789019-25-000001"}]

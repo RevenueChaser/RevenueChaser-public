@@ -142,5 +142,5 @@ def test_a_mexican_legal_form_is_no_part_of_the_name():
         {**_sec("AMXOF", "AMERICA MOVIL SAB DE CV/", cik="1129137"), "tier": "C"}])
     for name in ("América Móvil", "America Movil, S.A.B. de C.V.", "America Movil S.A.P.I. DE C.V", "America Movil SA de CV"):
         assert aliases.resolve(name, names)["ticker"] == "AMX", name
-    assert aliases.strict("Acme S. de R.L. de C.V.") == "ACME"
+    assert aliases.strict("Acme S. de R.L. de C.V.") == "ACME" == aliases.strict("Acme, S.A.B.")
     assert aliases.strict("Sab de Cv Partners") == "SAB DE CV PARTNERS"      # only at the end of a name

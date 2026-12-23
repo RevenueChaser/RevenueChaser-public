@@ -33,8 +33,8 @@ _NAME_WORDS = re.compile(
     r"\b(holdings?|group|technologies|technology|semiconductor|manufacturing|international)\b", re.I)
 
 # A Mexican company's legal form ends its name ("AMERICA MOVIL SAB DE CV/", "S.A.P.I. de C.V."); a filer leaves it out
-# (#2671). Read off the cleaned name, where the dots are gaps.
-_MEXICAN_FORM = re.compile(r" (S ?A( ?B| ?P ?I( ?B)?)?|S DE R ?L) DE C ?V$")
+# (#2671). "S.A.B." also stands alone ("GRUPO TELEVISA, S.A.B."). Read off the cleaned name, where the dots are gaps.
+_MEXICAN_FORM = re.compile(r" ((S ?A( ?B| ?P ?I( ?B)?)?|S DE R ?L) DE C ?V|S ?A ?B)$")
 
 _SUFFIXES = re.compile(
     r"\b(incorporated|inc|corporation|corp|company|co|limited|ltd|plc|llc|"

@@ -410,9 +410,9 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         if kind and kind != "COMPANY":
             continue
         hit = aliases.resolve(c.get("customer") or "", names)
-        if hit is None or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
-            continue
         pct, compustat = round(float(c["share"]) * 100, 2), c.get("source") == _COMPUSTAT
+        if hit is None or pct <= 0 or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
+            continue        # a share of nothing would take the place of a stated one (#2637)
         out[hit["ticker"]] = {
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": _compustat_text(c["customer"], pct, c.get("period_end")) if compustat else (
