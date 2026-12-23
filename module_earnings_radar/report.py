@@ -1740,11 +1740,11 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
-        ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
         ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
-        ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:

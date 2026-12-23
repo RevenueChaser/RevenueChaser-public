@@ -79,7 +79,7 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreeme
 | Earnings calendar | `/api/earnings/{premarket,afterhours}` | Event timing, estimates, sector |
 | Earnings history | `/api/earnings/{ticker}` | R2 (beat history), price reactions |
 | Stock OHLC | `/api/stock/{ticker}/ohlc/1d` | Price action, returns, Since ER |
-| Financials | `/api/stock/{ticker}/financials` | R3 (income, balance), R7 (cash flow) |
+| Financials | SEC statements in `fundamentals.duckdb` (`store_reads.rule_financials`) | R3, R7 |
 | Options flow | `/api/stock/{ticker}/flow-recent` | R5 (flow asymmetry), R8 (retail share) |
 | Short interest | `/api/short_screener` | R5 (in-sector squeeze Z) |
 | Dark pool | `/api/darkpool/ticker` | reserved (unused by R5 today) |

@@ -16,8 +16,9 @@ import pytest
 
 from revenuechaser.core import fundamentals_layer
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.module_earnings_radar import financials, store_reads
-from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
+from revenuechaser.module_earnings_radar import financials, pipeline, store_reads
+from revenuechaser.module_earnings_radar.models import RuleResult
+from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline, nrc_from_card
 from revenuechaser.module_earnings_radar.report import export_html
 from revenuechaser.module_earnings_radar.rules import rule3_financial, rule7_accounting
 from revenuechaser.rcdata.build.fundamentals import companyfacts
@@ -315,3 +316,34 @@ def test_the_statements_are_read_in_chunks_and_a_failed_chunk_costs_only_its_own
     assert calls == [["T0", "T1"], ["T2"]]
     assert got["T0"] == got["T1"] == ([], financials.UNREADABLE)
     assert got["T2"][0][0]["revenue"] == 1000.0 and got["T2"][1] == ""
+
+
+def test_one_company_with_broken_records_costs_only_itself_and_its_card_stands(monkeypatch):
+    monkeypatch.setattr(fundamentals_layer, "reads_layer", lambda: True)
+    monkeypatch.setattr(fundamentals_layer, "records_many", lambda tickers: {
+        "BAD": ([], [{**QUARTER, "period": "not a day"}], {}), "GOOD": ([], [QUARTER], {})})
+    cards, p = _cards({"BAD": "2026-11-20", "GOOD": "2026-11-20"})
+    assert cards["BAD"].rule_audit["rule7_accounting"]["reasons"] == [financials.UNREADABLE]
+    assert p.input_sources["financials"] == {financials.UNREADABLE: 1, "stored": 1}
+    assert p.input_sources["scoring"]["failed"] == 0
+
+
+def test_r3_and_r7_scores_move_nothing_on_the_card_while_their_weight_is_0(monkeypatch):
+    """Both rules negative against a positive R8: with a vote they would turn the direction, coverage and NRC."""
+    rows = [{"fiscal_date": end, "revenue": 1e9, "gross_margin": 0.3, "operating_margin": margin, "operating_income": margin * 1e9,
+             "net_income": 3e8, "cash_from_operations": 0.0, "total_assets": 1e9, "receivables": None, "inventory": None}
+            for end, margin in (("2026-09-30", 0.0), ("2026-06-30", 0.2), ("2026-03-31", 0.2), ("2025-12-31", 0.2),
+                                ("2025-09-30", 0.2))]
+    monkeypatch.setattr(pipeline, "_score_sentiment", lambda *a: RuleResult(score=20.0, available=True, coverage=1.0))
+    read = {}
+    for name, answer in (("with", (rows, "")), ("without", ([], financials.NO_QUARTERS))):
+        monkeypatch.setattr(store_reads, "rule_financials", lambda days, answer=answer: dict.fromkeys(days, answer))
+        cards, _p = _cards({"AAA": "2026-11-20"})
+        read[name] = cards["AAA"]
+    audit = read["with"].rule_audit
+    assert audit["rule3_financial"]["score"] < 0 and audit["rule7_accounting"]["score"] < 0
+    for field in ("direction_score", "confidence_score", "volatility_edge_score", "final_action", "bias_label", "conviction",
+                  "trade_read", "attention_score"):
+        assert getattr(read["with"], field) == getattr(read["without"], field), field
+    assert read["with"].direction_score == 20.0
+    assert nrc_from_card(read["with"]) == nrc_from_card(read["without"])

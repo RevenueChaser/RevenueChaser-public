@@ -422,12 +422,17 @@ def rule_financials(report_days: dict[str, date | None]) -> dict[str, tuple[list
         chunk = names[i:i + STATEMENT_CHUNK]
         try:
             found = fundamentals_layer.records_many(chunk)
-            for ticker in chunk:
-                annual, quarterly, _meta = found.get(str(ticker).strip().upper()) or ([], [], {})
-                out[ticker] = financials.rule_records(quarterly=quarterly, annual=annual, report_day=report_days[ticker])
         except Exception as exc:                              # noqa: BLE001 - R3 and R7 say "no data"; the cards stand
             logger.warning("earnings financials read failed: %s: %s", type(exc).__name__, exc)
             out.update(dict.fromkeys(chunk, unread))
+            continue
+        for ticker in chunk:
+            annual, quarterly, _meta = found.get(str(ticker).strip().upper()) or ([], [], {})
+            try:
+                out[ticker] = financials.rule_records(quarterly=quarterly, annual=annual, report_day=report_days[ticker])
+            except Exception as exc:                          # noqa: BLE001 - one company's records cost only that company
+                logger.warning("earnings financials of %s failed: %s: %s", ticker, type(exc).__name__, exc)
+                out[ticker] = unread
     return out
 
 
