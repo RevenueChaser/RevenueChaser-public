@@ -49,9 +49,9 @@ for (const width of WIDTHS) {
       // The ticker tape is off: our data is hourly and a moving tape would lie (contract §6).
       await expect(page.locator('[data-rc="ticker-tape"]')).toHaveCount(0);
 
-      // The shell: a 64 px icon rail below 1440 px, a 240 px sidebar from 1440 px (contract §5.1).
+      // The shell: a 64 px rail below 1440 px, an 84 px one from 1440 px (contract §5.1).
       const rail = await page.locator('[data-rc="sidebar"]').boundingBox();
-      expect(Math.round(rail?.width ?? 0)).toBe(width < 1440 ? 64 : 240);
+      expect(Math.round(rail?.width ?? 0)).toBe(width < 1440 ? 64 : 84);
 
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 
@@ -119,7 +119,7 @@ test('sorting a column reorders the rows and travels in the URL', async ({ page 
   await expect(page.locator('.rc-tr:not(.rc-tr-head)').last()).toContainText('Intuitive');
 });
 
-test('every control is 44 px, apart from the three exceptions the contract names', async ({ page }) => {
+test('every control is 44 px, apart from the exceptions the contract names', async ({ page }) => {
   await openAt(page, 'dark', 1187);
   const small = await page.evaluate(() => {
     const out: string[] = [];
@@ -130,9 +130,10 @@ test('every control is 44 px, apart from the three exceptions the contract names
       const box = element.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) continue;
       // The third (avo's card D8 = A): a toolbar's or filter strip's controls are 28 px.
+      // The fourth: a group's name in the rail is 28 px.
       // The symbol tile's hit area is its row's height (§9.1), and the row follows the density step (contract 7).
       const row = element.classList.contains('rc-symbol-hit') ? element.closest('.rc-tr') : null;
-      const floor = row !== null ? row.getBoundingClientRect().height : element.closest('.rc-toolbar, .rc-filter-bar') !== null ? 28 : 44;
+      const floor = row !== null ? row.getBoundingClientRect().height : element.closest('.rc-toolbar, .rc-filter-bar, .rc-sidebar-header') !== null ? 28 : 44;
       if (box.height < floor) out.push(`${element.className || element.tagName}: ${box.height.toFixed(1)}px`);
     }
     return out;

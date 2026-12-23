@@ -78,8 +78,10 @@ And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
 And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
 screen allowlist (`core/view_store.SCREENS`).
-And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones) and `/api/sec_13f/{ticker}/extras`
-(what an opened row shows beside its own numbers). Both read the store; the board's v1 chart routes are not in the table.
+And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
+(what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
+`/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
+`/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
 
 Class **Write**, the presses Settings makes:
 

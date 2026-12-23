@@ -55,3 +55,32 @@
 .rc-dialog:has(.rc-13f-charts) { width: min(960px, calc(100% - var(--sp-6))); }
 .rc-dialog:has(.rc-13f-charts) .rc-dialog-body, .rc-dialog:has(.rc-13f-breaks) .rc-dialog-body { max-height: 75vh; overflow-y: auto; }
 .rc-13f-charts { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+/* ---- Investors, ETFs, Congress ----------------------------------------------------------------------- */
+.rc-13f > .rc-segmented { align-self: flex-start; }
+.rc-13f-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-13f-pick .rc-suggest { flex: 0 1 380px; }
+.rc-13f-pick .rc-suggest .rc-input { width: 100%; }
+.rc-13f-pick select.rc-input { width: auto; }
+.rc-13f-pick label { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rc-13f-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
+.rc-13f-tiles > div, .rc-13f-card { min-width: 0; padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-13f-tiles dt { color: var(--muted); font-size: var(--fs-xs); }
+.rc-13f-tiles dd { margin: 0; color: var(--bright); font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rc-13f-card { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-13f-card h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); }
+.rc-13f-card a { color: var(--accent); }
+.rc-13f-card span.rc-chip, .rc-13f-tags .rc-chip { min-height: 0; margin-left: var(--sp-1); padding: 0 var(--sp-1); font-size: var(--fs-xs); }
+.rc-13f-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--sp-3); }
+.rc-13f-two[data-wide='first'] { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.rc-13f-small { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.rc-13f-small figure { min-width: 0; margin: 0; }
+.rc-13f-small figcaption { color: var(--bright); font-size: var(--fs-xs); }
+.rc-13f-small .rc-chart-method:empty { display: none; }
+.rc-13f-list[data-cols='2'] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.rc-13f-bar { display: inline-block; width: 48px; height: 4px; margin-right: var(--sp-2); overflow: hidden; vertical-align: middle; background: var(--border); border-radius: var(--r-pill); }
+.rc-13f-bar i { display: block; height: 100%; background: var(--accent); }
+@media (max-width: 900px) {
+  .rc-13f-two, .rc-13f-two[data-wide='first'], .rc-13f-small { grid-template-columns: minmax(0, 1fr); }
+  .rc-13f-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

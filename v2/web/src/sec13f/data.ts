@@ -43,6 +43,8 @@ export type Head = {
   source: string;
   stamp: string | null;
   provider_health?: unknown;
+  types: Array<{ tag: string; label: string; filers: number | null }>;
+  defaults: { filer: string; etf: string; type: string };
 };
 export type BoardData = {
   head: Head;

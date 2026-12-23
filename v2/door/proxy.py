@@ -134,10 +134,18 @@ ROUTES: tuple[Route, ...] = (
         # avo, 13 Dec 2026 ("4B", RC-public #2187): a v2 screen's saved views. The dashboard keeps the screen
         # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
         "/api/settings/views/{screen}",
-        # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, and what an opened
-        # row shows beside its own numbers. Both read the store; v1's chart routes of the board stay out of the table.
+        # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, what an opened
+        # row shows beside its own numbers, and the lists of its Investors, ETFs and Congress tabs. All read the store;
+        # v1's chart routes of the board stay out of the table.
         "/api/sec_13f/v2/state",
         "/api/sec_13f/{ticker}/extras",
+        "/api/sec_13f/filers",
+        "/api/sec_13f/v2/filers/{cik}",
+        "/api/sec_13f/reported_by",
+        "/api/sec_13f/reveals",
+        "/api/sec_13f/etfs",
+        "/api/sec_13f/etfs/{etf}",
+        "/api/sec_13f/congress",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so

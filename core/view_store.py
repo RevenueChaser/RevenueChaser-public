@@ -24,7 +24,8 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
     "module_relatedness": frozenset({"filters", "query", "focal", "allPeers", "sort"}),
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
-    "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty"}),
+    "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type",
+                                 "etf", "etfQuarter", "congressQuery"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
 PREFIX = "v2_views:"
@@ -208,10 +209,17 @@ def validate(screen: str, view) -> dict:
         errors.append(f"{screen} views do not keep {sorted(extra)}")
     checks = {
         "layout": lambda v: _layout(v, errors),
-        "tab": lambda v: _text(v, "tab", errors, segment=screen == "module_watchlists"),
+        "tab": lambda v: _text(v, "tab", errors, segment=screen in ("module_watchlists", "module_sec_13f")),
         "list": lambda v: _text(v, "list", errors, segment=True),
         "focal": lambda v: _text(v, "focal", errors, segment=True, allow_none=True),
         "query": lambda v: _text(v, "query", errors),
+        "congressQuery": lambda v: _text(v, "congressQuery", errors),
+        "mode": lambda v: _text(v, "mode", errors, segment=True),
+        "window": lambda v: _text(v, "window", errors, segment=True),
+        "filer": lambda v: _text(v, "filer", errors, segment=True, allow_none=True),
+        "type": lambda v: _text(v, "type", errors, segment=True, allow_none=True),
+        "etf": lambda v: _text(v, "etf", errors, segment=True, allow_none=True),
+        "etfQuarter": lambda v: _text(v, "etfQuarter", errors, segment=True, allow_none=True),
         "sort": lambda v: _sort(v, errors),
         "hidden": lambda v: _hidden(v, _ID if screen == "dashboard" else _KEY, errors),
         "filters": lambda v: _filters(v, errors),

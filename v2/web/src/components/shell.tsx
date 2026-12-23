@@ -1,15 +1,16 @@
 /** The frame of contract §6, row by row: app bar, board tabs, document tabs, screen toolbar, work area,
  * status bar, and the ask bubble. The ticker tape is **off** — our data is hourly and a moving tape would lie.
  *
- * The web shell is desktop-only (contract §5.1): a 64 px icon rail below 1440 px, a 240 px sidebar from 1440 px.
+ * The web shell is desktop-only (contract §5.1): a 64 px rail below 1440 px, an 84 px one from 1440 px
+ * (avo 23 Dec 2026: 35 % of the 240 px it was), the boards in v1's groups (`rail.tsx`).
  * v2 web is given no phone layout — the phone is the Android app — but a page opened on one stays readable.
  */
 import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import brand from '../assets/brand.webp';
 import { amsterdamTime } from '../format/format';
 import { DENSITIES, DENSITY_LABEL, setDensity, useDensity } from '../theme/density';
 import { Badge } from './primitives';
+import { Rail } from './rail';
 import { SuggestBox, type Suggestion } from './suggest';
 import { matchTickers, useTickerNames } from './tickers';
 
@@ -362,28 +363,7 @@ export function Shell({
     <div className="rc-shell" data-rc="shell">
       {appBar}
       <div className="rc-shell-main">
-        <nav className="rc-sidebar" data-rc="sidebar" aria-label="Board groups">
-          {/* v1's sidebar mark (avo 23 Dec 2026): the picture alone in the 64 px rail, with its name from 1440 px. */}
-          <div className="rc-brand" data-rc="brand" aria-hidden="true">
-            <img className="rc-brand-icon" src={brand} alt="" width="170" height="170" />
-            <span className="rc-brand-name">REVENUE CHASER</span>
-          </div>
-          {boards.map((board) => (
-            <button
-              type="button"
-              key={board.key}
-              className="rc-sidebar-item"
-              title={board.name}
-              aria-current={board.key === active ? 'page' : undefined}
-              onClick={() => onSelectBoard(board.key)}
-            >
-              <span className="rc-sidebar-icon" aria-hidden="true">
-                {board.icon ?? board.name.slice(0, 1)}
-              </span>
-              <span className="rc-sidebar-name">{board.name}</span>
-            </button>
-          ))}
-        </nav>
+        <Rail boards={boards} active={active} onSelect={onSelectBoard} />
         <div className="rc-shell-screen">
           {sections !== undefined && (
             <BoardTabs boards={sections.items} active={sections.active} onSelect={sections.onSelect} />

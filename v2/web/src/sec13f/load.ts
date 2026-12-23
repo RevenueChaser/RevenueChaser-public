@@ -11,16 +11,16 @@ const BOARD = 'module_sec_13f';
 const url = (path: string) => new URL(`/api/v1/boards/${BOARD}${path}`, window.location.href).href;
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The body, or null when the door has none (404). */
-async function read(at: string): Promise<unknown> {
+/** The body, or null when the door has none. */
+async function read(at: string, none: readonly number[] = [404]): Promise<unknown> {
   const r = await fetch(at);
-  if (r.status === 404) return null;
+  if (none.includes(r.status)) return null;
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
 
-/** The dashboard's own answers, through the door's proxy. */
-export const lookup = (path: string) => read(new URL(`/api/v1/proxy/api/sec_13f/${path}`, window.location.href).href);
+/** The dashboard's own answers, through the door's proxy. It says 400 to a name that cannot be one of its names. */
+export const lookup = (path: string) => read(new URL(`/api/v1/proxy/api/sec_13f/${path}`, window.location.href).href, [404, 400]);
 
 export type Loaded = { status: 'loading' } | { status: 'no data' } | { status: 'old run' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 
@@ -115,30 +115,57 @@ export function useRows(env: Envelope | null, part: Part, want: number) {
   return { packs, have, done: mine ? state.done : 0, failed: mine ? state.failed : null, retry: () => (setState((s) => ({ ...s, failed: null })), setTries((n) => n + 1)) };
 }
 
-/** One row's detail: undefined while it is read, null when the board has no such ticker, else its words of failure. */
-export type DetailState = { status: 'loading' } | { status: 'none' } | { status: 'failed'; detail: string } | { status: 'ready'; detail: Detail };
+export type Got = { status: 'loading' } | { status: 'failed'; detail: string } | { status: 'ready'; body: unknown };
+const LOADING: Got = { status: 'loading' };
 
-export function useDetail(env: Envelope | null, part: Part, ticker: string | null) {
-  const [state, setState] = useState<{ env: Envelope; ticker: string; got: DetailState } | null>(null);
+/** One part by its key, whole; nothing is read for a null key. */
+export function usePart(env: Envelope | null, part: Part, key: string | null) {
+  const [state, setState] = useState<{ env: Envelope; key: string; got: Got } | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
-    if (env === null || ticker === null) return;
+    if (env === null || key === null) return;
     let live = true;
-    const say = (got: DetailState) => live && setState({ env, ticker, got });
-    part(detailKey(ticker, (env.data as BoardData).parts.detail))
-      .then((body) => {
-        const detail = detailIn(body, ticker);
-        say(detail === null ? { status: 'none' } : { status: 'ready', detail });
-      })
+    const say = (got: Got) => live && setState({ env, key, got });
+    part(key)
+      .then((body) => say({ status: 'ready', body }))
       .catch((e: unknown) => {
         if (!(e instanceof OtherRun)) say({ status: 'failed', detail: words(e) });
       });
     return () => {
       live = false;
     };
-  }, [env, part, ticker, tries]);
-  const got: DetailState = state !== null && state.env === env && state.ticker === ticker ? state.got : { status: 'loading' };
-  return { got, retry: () => (setState(null), setTries((n) => n + 1)) };
+  }, [env, part, key, tries]);
+  return { got: state !== null && state.env === env && state.key === key ? state.got : LOADING, retry: () => (setState(null), setTries((n) => n + 1)) };
+}
+
+/** One answer of the dashboard, by its path after `/api/sec_13f/`; `body` is null where it has none (404). */
+export function useLookup(path: string | null) {
+  const [state, setState] = useState<{ path: string; got: Got } | null>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (path === null) return;
+    let live = true;
+    lookup(path)
+      .then((body) => live && setState({ path, got: { status: 'ready', body } }))
+      .catch((e: unknown) => live && setState({ path, got: { status: 'failed', detail: words(e) } }));
+    return () => {
+      live = false;
+    };
+  }, [path, tries]);
+  return { got: state !== null && state.path === path ? state.got : LOADING, retry: () => (setState(null), setTries((n) => n + 1)) };
+}
+
+/** One row's detail: undefined while it is read, null when the board has no such ticker, else its words of failure. */
+export type DetailState = { status: 'loading' } | { status: 'none' } | { status: 'failed'; detail: string } | { status: 'ready'; detail: Detail };
+
+export function useDetail(env: Envelope | null, part: Part, ticker: string | null) {
+  const { got: read, retry } = usePart(env, part, env === null || ticker === null ? null : detailKey(ticker, (env.data as BoardData).parts.detail));
+  const got = useMemo((): DetailState => {
+    if (read.status !== 'ready' || ticker === null) return read.status === 'failed' ? read : { status: 'loading' };
+    const detail = detailIn(read.body, ticker);
+    return detail === null ? { status: 'none' } : { status: 'ready', detail };
+  }, [read, ticker]);
+  return { got, retry };
 }
 
 /** Whether the rows are the live ones, asked when they are read. While the dashboard draws the board the question is
