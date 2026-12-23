@@ -175,6 +175,51 @@ def test_the_public_icon_set_goes_before_logodev(fh, monkeypatch):
     assert not fh.calls("ticker_icons/QQQ")
 
 
+def _logodev(fh, monkeypatch, names: dict) -> None:
+    monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
+    monkeypatch.setattr(logo, "companies", lambda: names)
+    _serve(fh, {})
+    fh.add("api.logo.dev", json.dumps({"data": {"url": ASSET}}))
+    fh.add(ASSET, WORDMARK)                                                 # a mark only because Logo.dev gave it
+
+
+def test_a_refresh_without_credit_keeps_the_logos_we_hold(fh, monkeypatch):
+    _logodev(fh, monkeypatch, {"1": ["ORCL"], "fund-QQQ": ["QQQ"]})
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    before = _versions()
+    assert before["ORCL"] and before["QQQ"]
+    fh.routes.insert(0, ("api.logo.dev", b"{}", 402, {}))
+    day = date.fromisoformat(DAY) + timedelta(days=logo.DUE_DAYS)
+    for again in (day, day + timedelta(days=logo.LATER_DAYS)):
+        fx.run(logo.NAME, again.isoformat(), no_duckdb=True)
+        assert _versions() == before
+        assert len(fh.calls("stock/profile2")) == 2                         # the week after asks Logo.dev alone
+
+
+def test_an_icon_set_that_is_down_spends_no_credit(fh, monkeypatch):
+    _logodev(fh, monkeypatch, {"1": ["ORCL"]})
+    fh.routes.insert(0, ("ticker_icons/", b"", 503, {}))
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    assert not fh.calls("api.logo.dev")
+    fh.routes.pop(0)
+    fx.run(logo.NAME, (date.fromisoformat(DAY) + timedelta(days=logo.LATER_DAYS)).isoformat(), no_duckdb=True)
+    assert len(fh.calls("ticker_icons/")) == 2 and _versions()["ORCL"]
+
+
+def test_logodevs_picture_host_down_stops_the_lookups(fh, monkeypatch):
+    _logodev(fh, monkeypatch, {f"fund-X{n}": [f"X{n}"] for n in range(9)})
+    fh.routes.insert(0, (ASSET, b"", 503, {}))
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    assert len(fh.calls("api.logo.dev")) == logo.FAIL_STREAK
+
+
+def test_a_picture_too_large_is_not_kept(fh, monkeypatch):
+    _logodev(fh, monkeypatch, {"fund-QQQ": ["QQQ"]})
+    monkeypatch.setattr(logo, "MAX_BYTES", len(WORDMARK) - 1)
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    assert not _versions()["QQQ"] and not list(logo.raw_dir().glob("*.img"))
+
+
 def test_a_white_logo_on_no_ground_gets_a_dark_one():
     im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
     ImageDraw.Draw(im).ellipse((40, 40, 160, 160), fill="white")

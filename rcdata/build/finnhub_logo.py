@@ -10,13 +10,14 @@ px). For such a name, and for one Finnhub has no logo of, two more sources are a
 the answer is stored in its place: the public set ``nvstly/icons`` on GitHub (no key, CC BY-NC-SA 4.0; a short word up
 to :data:`ICON_ASPECT` passes), then Logo.dev's square logo, whose ratio is not limited. Logo.dev's free plan holds
 250 logos a month and answers 402 after them, never a bill: the names left over are asked again after ``LATER_DAYS``.
-A name with neither keeps its monogram, and a Logo.dev fault never fails the run.
+A name with neither keeps its monogram, and a Logo.dev fault never fails the run. Where the icon set does not answer,
+Logo.dev is not asked either, and a picture already held stays until its sources answer again.
 
 The funds of ``my_universe`` are asked of Logo.dev alone (avo, 23 Dec 2026, "Butun tickerlarin logosunu bul"): Finnhub
 has no logo of a fund, and Logo.dev answers with its issuer's, which is charged once per issuer and day.
 
 Raw: ``raw/finnhub/logo/<cik>.json.gz``, ``fund-<TICKER>.json.gz`` for a fund (when and what was asked, and
-``square``, which other source gave the image) and ``<cik>.img`` (the image as received).
+``square``, which other source gave the image, or ``later``) and ``<cik>.img`` (the image as received).
 Marks: ``config.V2_MARKS_DIR/<TICKER>.png``, one per ticker of the company, and ``index.json``,
 ``{ticker: {of, v}}``: ``of`` is the raw answer it was cut from, ``v`` the mark's version, empty where there is none.
 Written from the raw files alone, so a cleared ``.cache`` is refilled by the next run. No table: the v2 door serves
@@ -35,6 +36,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import duckdb
+import httpx
 from PIL import Image, ImageChops, ImageStat
 
 from ...core import calendar, config, credentials
@@ -59,6 +61,7 @@ DARK = (43, 47, 54)                      # the ground of a logo drawn in white, 
 MAX_ASPECT = 2.2                         # contract §9.1
 MARK_PX = 78                             # the 26 px tile at three device pixels
 MAX_SIDE = 4096
+MAX_BYTES = 2 * 1024 * 1024
 INK = 48                                 # a pixel this far from the corner's colour is the logo, not a gradient
 
 
@@ -165,26 +168,50 @@ class FinnhubLogo:
         url = image_url(logo)
         if url is None:
             return None
-        if "_pacer_finnhub_files" not in ctx.pending:
-            ctx.pending["_pacer_finnhub_files"] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
-        r = base.http_get(ctx, finnhub.PROVIDER, url, accept=(403, 404), follow_redirects=False,
-                          pacer=ctx.pending["_pacer_finnhub_files"])
-        return r.content if r.status_code == 200 else None
+        return self._file(ctx, finnhub.PROVIDER, url, gone=(403, 404))
 
-    def _icon(self, ctx: base.RunContext, ticker: str) -> bytes | None:
-        """The ticker's file in ``nvstly/icons``, which writes BRK-B as BRKB, or None; its faults never fail the run."""
-        if ctx.pending.get("_icon_faults", 0) >= FAIL_STREAK:
-            return None
-        if "_pacer_icons" not in ctx.pending:
-            ctx.pending["_pacer_icons"] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
+    def _file(self, ctx: base.RunContext, provider: str, url: str, params: dict | None = None,
+              gone: tuple[int, ...] = (404,)) -> bytes | None:
+        """One picture without any key, or None: a status in ``gone``, or more than ``MAX_BYTES``. Counted and logged as
+        ``base.http_get`` counts and logs, but streamed, since that one holds any body in memory; one attempt."""
+        pacers = ctx.pending.setdefault("_pacers_logo", {})
+        if provider not in pacers:
+            pacers[provider] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
+        ctx.check_cap(provider)
+        ctx.count(provider, calls=1, logged=True)
+        pacers[provider].wait()
+        started, status, result, body = time.monotonic(), None, "", bytearray()
         try:
-            r = base.http_get(ctx, "github", f"{ICONS_URL}{ticker.replace('-', '')}.png", accept=(404,), attempts=1,
-                              follow_redirects=False, pacer=ctx.pending["_pacer_icons"])
+            with ctx.http.stream("GET", url, params=params, follow_redirects=False) as r:
+                status = r.status_code
+                if status == 200:
+                    for chunk in r.iter_bytes():
+                        body += chunk
+                        if len(body) > MAX_BYTES:
+                            break
+        except httpx.HTTPError as e:
+            status, result = None, type(e).__name__
+        base._log_http(ctx, provider, "GET", url, result or f"HTTP {status}", started)
+        if status == 200:
+            return bytes(body) if len(body) <= MAX_BYTES else None
+        if status in gone:
+            return None
+        if base.counts_as_failure(status):
+            ctx.count(provider, failures=1, logged=True)
+        raise base.SourceError(f"{provider} {url}: {result or f'HTTP {status}'}", status=status,
+                               transport=status is None)
+
+    def _icon(self, ctx: base.RunContext, ticker: str) -> tuple[bool, bytes | None]:
+        """``(answered, image)`` of ``nvstly/icons``, which writes BRK-B as BRKB; its faults never fail the run."""
+        if ctx.pending.get("_icon_faults", 0) >= FAIL_STREAK:
+            return False, None
+        try:
+            image = self._file(ctx, "github", f"{ICONS_URL}{ticker.replace('-', '')}.png")
         except base.SourceError:
             ctx.pending["_icon_faults"] = ctx.pending.get("_icon_faults", 0) + 1
-            return None
+            return False, None
         ctx.pending["_icon_faults"] = 0
-        return r.content if r.status_code == 200 else None
+        return True, image
 
     def _square(self, ctx: base.RunContext, ticker: str) -> tuple[str, bytes | None]:
         """``(state, image)`` of Logo.dev's square logo: ``held``, ``none`` (it has none) or ``later``."""
@@ -194,12 +221,12 @@ class FinnhubLogo:
             return "later", None
         if "_pacer_logodev" not in ctx.pending:
             ctx.pending["_pacer_logodev"] = base.Pacer(*IMAGE_PACE, clock=ctx.clock, sleep=ctx.sleep)
-        ask = {"follow_redirects": False, "pacer": ctx.pending["_pacer_logodev"]}
         try:
             r = base.http_get(ctx, SQUARE, SQUARE_URL, {"ticker": recommendation.symbol_of(ticker)},
-                              headers={"Authorization": f"Bearer {key}"}, keyed=True, accept=(404,), attempts=1, **ask)
-            ctx.pending["_logodev_faults"] = 0
+                              headers={"Authorization": f"Bearer {key}"}, keyed=True, accept=(404,), attempts=1,
+                              follow_redirects=False, pacer=ctx.pending["_pacer_logodev"])
             if r.status_code == 404:
+                ctx.pending["_logodev_faults"] = 0
                 return "none", None
             if r.status_code != 200:
                 return "later", None         # 202: Logo.dev is still reading the brand
@@ -207,9 +234,10 @@ class FinnhubLogo:
             if url.scheme != "https" or url.hostname != "img.logo.dev":
                 return "none", None
             # the address is signed: its query travels as params, which no log holds, and the key stays behind
-            image = base.http_get(ctx, SQUARE, f"https://{url.hostname}{url.path}",
-                                  {**dict(parse_qsl(url.query)), "format": "png", "size": "256"}, **ask)
-            return ("held", image.content) if image.status_code == 200 else ("later", None)
+            image = self._file(ctx, SQUARE, f"https://{url.hostname}{url.path}",
+                               {**dict(parse_qsl(url.query)), "format": "png", "size": "256"})
+            ctx.pending["_logodev_faults"] = 0       # only now: the lookup alone may answer while the pictures are down
+            return ("held", image) if image else ("none", None)
         except base.SourceError as e:
             faults = ctx.pending["_logodev_faults"] = ctx.pending.get("_logodev_faults", 0) + 1
             if e.status in (401, 402, 403) or faults >= FAIL_STREAK:
@@ -244,9 +272,13 @@ class FinnhubLogo:
                 why = f"the run's budget of {RUN_BUDGET_S // 60} minutes"
                 break
             asked += 1
-            logo = image = square = None
+            raw, fund = raw_dir() / f"{cik}.json.gz", cik.startswith(FUND)
+            prev = base.read_raw_json(raw) if raw.exists() else {}
+            full = prev.get("full")          # the day Finnhub and the icon set last both answered
+            owed = prev.get("square") == "later" and full and (as_of - date.fromisoformat(full)).days < DUE_DAYS
+            logo, image, square = prev.get("logo") if owed else None, None, None
             try:
-                if not cik.startswith(FUND):
+                if not fund and not owed:
                     logo, image = self._ask(ctx, names[cik][0])
             except base.SourceError as e:
                 if e.status is None and not e.transport:
@@ -256,21 +288,26 @@ class FinnhubLogo:
                     streak += 1
                     continue             # due again at once
             streak = 0
-            raw = raw_dir() / f"{cik}.json.gz"
+            full = full if owed else as_of.isoformat()
             if image is None or mark_of(image) is None:
-                icon = None if cik.startswith(FUND) else self._icon(ctx, names[cik][0])
+                answered, icon = (True, None) if fund or owed else self._icon(ctx, names[cik][0])
                 if icon and mark_of(icon, ICON_ASPECT):
                     square, image = "icon", icon
+                elif not answered:
+                    square, full = "later", None         # no Logo.dev credit for what the set may hold
                 else:
                     square, held = self._square(ctx, names[cik][0])
                     image = held or image
-            if image is not None:
-                base.write_raw(image_path(raw), image)
-                images += 1
+            path, kept = image_path(raw), None
+            if square == "later" and path.exists():
+                kept = prev.get("kept") or prev.get("square")    # the picture we hold stays, with where it is from
+            elif image is not None:
+                base.write_raw(path, image)
             else:
-                image_path(raw).unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
+            images += path.exists()
             base.write_raw_json(raw, {"cik": cik, "ticker": names[cik][0], "as_of": as_of.isoformat(), "logo": logo,
-                                      "square": square,
+                                      "square": square, "kept": kept, "full": full,
                                       "fetched_at": time.time(), "run_id": ctx.run_id})
         if down:
             ctx.issue("fetch_failed", as_of.isoformat(), f"{len(down)} companies not answered, first {down[0]}")
@@ -296,7 +333,8 @@ class FinnhubLogo:
             image = image_path(raw)
             # Logo.dev's is the brand's own square icon: a short word on it (VISA, DELL) is what the brand shows small
             limits = {"held": float("inf"), "icon": ICON_ASPECT}
-            limit = limits.get(base.read_raw_json(raw).get("square"), MAX_ASPECT)
+            held = base.read_raw_json(raw)
+            limit = limits.get(held.get("kept") or held.get("square"), MAX_ASPECT)
             mark = mark_of(image.read_bytes(), limit) if image.exists() else None
             for ticker in tickers:
                 png = index_path().with_name(f"{ticker}.png")
