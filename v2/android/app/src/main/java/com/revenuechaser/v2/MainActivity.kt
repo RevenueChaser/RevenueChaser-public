@@ -96,12 +96,10 @@ import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.CO_BOARD
 import com.revenuechaser.v2.ui.REL_BOARD
-import com.revenuechaser.v2.ui.REL_RULES
 import com.revenuechaser.v2.ui.RelState
 import com.revenuechaser.v2.ui.RelUiState
 import com.revenuechaser.v2.ui.RelatednessScreen
 import com.revenuechaser.v2.ui.relHeadNote
-import com.revenuechaser.v2.ui.relViewState
 import com.revenuechaser.v2.ui.CO_RULES
 import com.revenuechaser.v2.ui.CoSetting
 import com.revenuechaser.v2.ui.CoState
@@ -582,16 +580,8 @@ fun App(vm: RcViewModel) {
     if (moreKey == REL_BOARD) relOpened[0] = true
     val relViews: ViewsUi? = if (relOpened[0]) rememberViewsUi(
         screen = REL_BOARD,
-        capture = { relViewState(relUi.filters, relUi.query, relUi.shown, relUi.allFor != null && relUi.allFor == relUi.shown) },
-        apply = { state ->
-            val view = applyScreenerView(state, REL_RULES)
-            relUi.filters = view.filters.copy(q = "", theme = null)
-            relUi.query = view.query
-            // A view without a company leaves the open one; RESET goes back to the board's first.
-            val focal = (state?.get("focal") as? JsonPrimitive)?.takeIf { it.isString }?.content
-            if (focal != null || state == null) relUi.picked = focal
-            relUi.allFor = (focal ?: relUi.shown).takeIf { (state?.get("allPeers") as? JsonPrimitive)?.booleanOrNull == true }
-        },
+        capture = relUi::capture,
+        apply = relUi::show,
         get = { path, done -> vm.doorGet(path, done) },
         post = { path, body, done -> vm.doorPost(path, body, done) },
     ) else null

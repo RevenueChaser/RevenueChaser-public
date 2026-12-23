@@ -3,6 +3,7 @@ package com.revenuechaser.v2.ui
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.graphPartKey
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -64,7 +65,7 @@ class RelHead(o: JsonObject) {
     val sub = o.str("sub") ?: ""
     val help = o.str("help") ?: ""
     val writer = o.str("writer")
-    val visiblePeers = o.num("visible_peers")?.toInt() ?: REL_VISIBLE
+    val visiblePeers = o.num("visible_peers")?.toInt()?.coerceAtLeast(1) ?: REL_VISIBLE
     val beyondH = o.num("beyond_h")?.toInt() ?: 1
     val meta = filterMeta(o)
     val health = o.obj("provider_health")?.let(::providerHealth)
@@ -98,6 +99,9 @@ fun relMarks(n: RelName?, main: String?, allStale: Boolean): List<String> {
     if (n == null) return emptyList()
     return listOfNotNull(REL_STALE.takeIf { n.stale && !allStale }, n.writer?.takeIf { it != main }?.substringAfterLast('/'))
 }
+/** v1's words on a badge. */
+fun relMarkWords(mark: String, n: RelName) =
+    if (mark == REL_STALE) "stale: profiled under an older model/prompt; refreshes on the next run" else "Profile written by ${n.writer}"
 fun relAllStale(n: Int) = "All ${coWhole(n)} companies: profiled under an older model/prompt; refreshes on the next run."
 
 // ── the companies to pick from ──
@@ -108,6 +112,11 @@ fun relPass(f: FilterState, query: String, now: LocalDate): (FilterRow) -> Boole
 
 /** v1 `rebuildOptions`: a company the filters hide gives way to the first that passes. */
 fun relFocal(visible: List<FilterRow>, picked: String?): String? = visible.firstOrNull { it.ticker == picked }?.ticker ?: visible.firstOrNull()?.ticker
+
+/** The names for what is typed; before that the first ones the filters leave, so a short list can be read through. */
+fun relPicks(rows: List<FilterRow>, visible: List<FilterRow>, pass: (FilterRow) -> Boolean, typed: String): Pair<List<FilterRow>, List<String>> =
+    if (typed.isNotBlank()) findNames(rows, pass, typed)
+    else visible.take(CO_PICKS) to listOfNotNull("Showing $CO_PICKS of ${coWhole(visible.size)} — type to narrow".takeIf { visible.size > CO_PICKS })
 
 // ── a company's peers ──
 
@@ -122,13 +131,13 @@ fun relPartPath(ticker: String, shards: Int) = "api/v1/boards/$REL_BOARD/part/${
 fun parseRelPeers(body: String, ticker: String): Pair<String?, List<RelPeer>> {
     val o = json.parseToJsonElement(body) as JsonObject
     val peers = o.obj("data")?.obj("tickers")?.obj(ticker)?.arr("peers").orEmpty().mapNotNull { it as? JsonObject }
-    return o.str("run_id") to peers.map { p ->
+    return o.str("run_id") to peers.mapNotNull { p ->
         val move = p.obj("move")
         RelPeer(
-            p.str("peer") ?: "", p.str("name"), p.num("score") ?: 0.0, p.num("percentile"), p.num("n_shared")?.toInt(), words(p, "shared").orEmpty(),
+            p.str("peer") ?: return@mapNotNull null, p.str("name"), p.num("score") ?: 0.0, p.num("percentile"), p.num("n_shared")?.toInt(), words(p, "shared").orEmpty(),
             REL_HORIZONS.mapNotNull { h -> move?.num(h)?.let { h to it } }.toMap(), p.num("beyond_spy"),
         )
-    }.sortedByDescending { it.score }
+    }.distinctBy { it.ticker }.sortedByDescending { it.score }
 }
 
 /** v1's figures of a peer; one it does not have is left out. */
@@ -144,13 +153,13 @@ fun relMoves(p: RelPeer, beyondH: Int): List<Pair<String, String>> {
 
 fun relMoreText(all: Int, shown: Int) = "Show all $all related companies (${all - shown} more)"
 
-/** The state the web's Relatedness screen saves: `{filters, query, focal, allPeers, sort}`. The phone has no sort. */
-fun relViewState(filters: FilterState, query: String, focal: String?, all: Boolean) = JsonObject(
+/** The state the web's Relatedness screen saves: `{filters, query, focal, allPeers, sort}`. The phone hands [sort] back. */
+fun relViewState(filters: FilterState, query: String, focal: String?, all: Boolean, sort: JsonElement = JsonNull) = JsonObject(
     mapOf(
         "filters" to filtersToJson(filters.copy(q = query), REL_RULES),
         "query" to JsonPrimitive(query),
         "focal" to (focal?.let(::JsonPrimitive) ?: JsonNull),
         "allPeers" to JsonPrimitive(all),
-        "sort" to JsonNull,
+        "sort" to sort,
     ),
 )

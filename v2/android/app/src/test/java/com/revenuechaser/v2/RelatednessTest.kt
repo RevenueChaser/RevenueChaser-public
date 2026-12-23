@@ -17,6 +17,7 @@ import com.revenuechaser.v2.ui.RelPeer
 import com.revenuechaser.v2.ui.RelPeers
 import com.revenuechaser.v2.ui.RelRun
 import com.revenuechaser.v2.ui.RelState
+import com.revenuechaser.v2.ui.RelUiState
 import com.revenuechaser.v2.ui.applyScreenerView
 import com.revenuechaser.v2.ui.findNames
 import com.revenuechaser.v2.ui.obj
@@ -32,6 +33,7 @@ import com.revenuechaser.v2.ui.relMoreText
 import com.revenuechaser.v2.ui.relMoves
 import com.revenuechaser.v2.ui.relPartPath
 import com.revenuechaser.v2.ui.relPass
+import com.revenuechaser.v2.ui.relPicks
 import com.revenuechaser.v2.ui.relViewState
 import com.revenuechaser.v2.ui.str
 import kotlinx.coroutines.test.runTest
@@ -179,6 +181,46 @@ class RelatednessTest {
         val back = applyScreenerView(saved, REL_RULES)
         assertEquals("grid", back.query)
         assertEquals(f.gics, back.filters.gics)
+    }
+
+    @Test fun aViewOpensAsItWasSavedAndGivesTheWebsSortBack() {
+        val sort = Json.parseToJsonElement("""{"key":"d5","direction":"asc"}""")
+        val theme = Choice("t1", "Chips", 1)
+        val saved = relViewState(FilterState(theme = theme), "grid", "BRIO", true, sort)
+        val ui = RelUiState().apply { opened("ALDR"); show(saved) }
+        assertEquals("BRIO" to "BRIO", ui.picked to ui.allFor)
+        ui.opened("BRIO")
+        assertEquals(saved, ui.capture())
+        ui.show(relViewState(FilterState(), "", null, true))
+        assertEquals("a view without a company leaves the open one", "BRIO" to "BRIO", ui.picked to ui.allFor)
+        ui.show(null)
+        assertNull(ui.picked)
+        assertNull(ui.allFor)
+        assertEquals("", ui.query)
+    }
+
+    @Test fun theCompanyThatTookAHiddenOnesPlaceStaysAndANewOneOpensShort() {
+        val ui = RelUiState().apply { picked = "MOSS"; allFor = "MOSS"; opened("MOSS") }
+        ui.opened(relFocal(run.rows.filter { it.ticker == "BRIO" }, ui.picked))
+        assertEquals("BRIO", relFocal(run.rows, ui.picked))
+        ui.opened("MOSS")
+        assertNull(ui.allFor)
+        ui.opened(null)
+        assertEquals("an empty list keeps the company for later", "MOSS", ui.picked)
+    }
+
+    @Test fun beforeAnythingIsTypedTheFirstNamesAreListed() {
+        val all = relPass(FilterState(), "", now)
+        val (names, foot) = relPicks(run.rows, run.rows, all, " ")
+        assertEquals(run.rows.take(8), names)
+        assertEquals(listOf("Showing 8 of 13 — type to narrow"), foot)
+        assertEquals(run.rows.take(2) to emptyList<String>(), relPicks(run.rows, run.rows.take(2), all, ""))
+        assertEquals("BRIO", relPicks(run.rows, run.rows, all, "brio").first.first().ticker)
+    }
+
+    @Test fun aPeerWithoutANameOrTwiceIsOneRow() {
+        val body = """{"run_id":"r","data":{"tickers":{"A":{"peers":[{"score":1},{"peer":"B","score":0.5},{"peer":"B","score":0.4}]}}}}"""
+        assertEquals(listOf("B"), parseRelPeers(body, "A").second.map { it.ticker })
     }
 
     @Test fun theBoardIsInMoreAfterCoMovement() {

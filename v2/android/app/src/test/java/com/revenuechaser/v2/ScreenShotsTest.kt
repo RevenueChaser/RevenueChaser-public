@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -327,10 +328,11 @@ class ScreenShotsTest {
     }
 
     private val rel = relRun()
+    private val relHeadPart = relHead()
 
     @Composable
-    private fun Relatedness(ui: RelUiState = RelUiState(), ticker: String = "ALDR", head: RelHeadPart? = relHead(), note: String? = null) {
-        ui.picked = ticker
+    private fun Relatedness(ticker: String = "ALDR", all: Boolean = false, head: RelHeadPart? = relHeadPart, note: String? = null) {
+        val ui = remember { RelUiState().apply { picked = ticker; allFor = ticker.takeIf { all } } }
         RelatednessScreen(
             Snapshot("{}".toByteArray(), null), rel, head, note, relPeers(rel, ticker), RefreshState.Idle, coNow, ui,
             lists = listOf(WatchList("c", "Core", listOf("ALDR", "DUNE"))),
@@ -349,9 +351,15 @@ class ScreenShotsTest {
     }
 
     @Test fun relatednessAllPeers() {
-        shot { Relatedness(RelUiState().apply { allFor = "ALDR" }) }
+        shot { Relatedness(all = true) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("SEC annual reports", substring = true))
         compose.onNodeWithText("What am I looking at?", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun relatednessPicker() {
+        shot { Relatedness(ticker = "CSTL") }
+        compose.onNode(hasSetTextAction()).performClick()
         capture()
     }
 
@@ -359,7 +367,7 @@ class ScreenShotsTest {
         shot {
             Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
                 FilterSheet(
-                    coSemis.copy(gics = Choice("Technology", "Technology", 1)), {}, "grid", {}, relHead().head!!.meta, LocalDate.parse("2026-12-23"),
+                    coSemis.copy(gics = Choice("Technology", "Technology", 1)), {}, "grid", {}, relHeadPart.head!!.meta, LocalDate.parse("2026-12-23"),
                     gicsNodes(rel.rows), emptyMap(), 7, chips = REL_RULES, theme = false,
                 )
             }

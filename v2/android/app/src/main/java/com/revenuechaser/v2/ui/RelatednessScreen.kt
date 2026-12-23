@@ -32,12 +32,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.ZoneId
 
@@ -55,6 +60,29 @@ class RelUiState {
     var shown by mutableStateOf<String?>(null)
     /** The company whose list is open to the end: another one opens short. */
     var allFor by mutableStateOf<String?>(null)
+    /** The web's sort of the view on screen: the phone draws none, and saves it back as it was. */
+    private var sort: JsonElement = JsonNull
+
+    fun capture() = relViewState(filters, query, shown, shown != null && allFor == shown, sort)
+
+    /** A saved view; null is RESET. A view without a company leaves the open one. */
+    fun show(state: JsonObject?) {
+        val view = applyScreenerView(state, REL_RULES)
+        filters = view.filters.copy(q = "")
+        query = view.query
+        val focal = state?.str("focal")
+        if (focal != null || state == null) picked = focal
+        allFor = (focal ?: shown).takeIf { state?.truthy("allPeers") == true }
+        sort = state?.get("sort") ?: JsonNull
+    }
+
+    /** The company on screen now. The one that took a hidden one's place stays, and a new one opens short (v1). */
+    fun opened(focal: String?) {
+        shown = focal
+        if (focal == null) return
+        picked = focal
+        if (allFor != focal) allFor = null
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,11 +113,13 @@ fun RelatednessScreen(
     val focal = relFocal(visible, ui.picked)
     LaunchedEffect(run, focal) {
         if (run != null) {
-            ui.shown = focal
+            ui.opened(focal)
             onFocal(focal)
         }
     }
     var typed by rememberSaveable { mutableStateOf("") }
+    var picking by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     var filtersOpen by remember { mutableStateOf(false) }
     var watchFor by remember { mutableStateOf<String?>(null) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
@@ -140,10 +170,11 @@ fun RelatednessScreen(
         }
         item {
             CoPanel {
-                RcField(typed, "Search ticker or name", { typed = it }, Modifier.fillMaxWidth())
-                if (typed.isNotBlank()) RcSuggestions(remember(run, pass, typed) { findNames(run.rows, pass, typed) }, { it.name }) {
+                RcField(typed, "Search ticker or name", { typed = it }, Modifier.fillMaxWidth().onFocusChanged { picking = it.isFocused })
+                if (picking || typed.isNotBlank()) RcSuggestions(remember(run, pass, typed) { relPicks(run.rows, visible, pass, typed) }, { it.name }) {
                     ui.picked = it
                     typed = ""
+                    focus.clearFocus()
                 }
                 run.byTicker[focal]?.let { RelFocal(it, marks(it.row.ticker), onList(it.row.ticker)) { watchFor = it.row.ticker } }
                 if (run.allStale) CoQuiet(relAllStale(run.names.size))
@@ -224,7 +255,8 @@ private fun RelFilters(context: String, on: Int, onFilters: () -> Unit, onClear:
     }
 }
 
-/** The tile, the ticker, the name on as many lines as it needs, and v1's badges. */
+/** The tile, the ticker and the name on as many lines as it needs; v1's badges under them, for a model's name can be long. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RelTitle(ticker: String, name: String?, marks: List<String>, onList: Boolean, size: Int, onWatch: () -> Unit) {
     val c = LocalRc.current
@@ -232,6 +264,8 @@ private fun RelTitle(ticker: String, name: String?, marks: List<String>, onList:
         RcSymbolTile(ticker, onList = onList, onOpen = onWatch)
         Text(ticker, color = c.bright, fontSize = size.sp, fontWeight = FontWeight.SemiBold)
         Text(name?.takeIf { it != ticker }.orEmpty(), color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+    }
+    if (marks.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         marks.forEach { if (it == REL_STALE) Chip(it, c.amber, c.amberSoft) else Chip(it, c.fg, c.card2) }
     }
 }
@@ -241,6 +275,7 @@ private fun RelFocal(n: RelName, marks: List<String>, onList: Boolean, onWatch: 
     CoQuiet("Most related to")
     RelTitle(n.row.ticker, n.row.name, marks, onList, 16, onWatch)
     CoQuiet(relClassLine(n))
+    marks.forEach { CoQuiet(relMarkWords(it, n)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -262,8 +297,8 @@ private fun RelPeerCard(p: RelPeer, beyondH: Int, marks: List<String>, onList: B
     RelTitle(p.ticker, p.name, marks, onList, 13, onWatch)
     RelFigures(relFigures(p))
     relMoves(p, beyondH).takeIf { it.isNotEmpty() }?.let { RelFigures(it) }
-    if (p.shared.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        p.shared.forEach { Text(it, color = c.muted, fontSize = 11.5.sp) }
+    if (p.shared.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        p.shared.forEach { Chip(it, c.fg, c.card2) }
     }
 }
 
