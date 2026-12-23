@@ -74,7 +74,7 @@ export function strikes(flow: Flow, exp: string): StrikeRow[] {
 export function lean(c: Contract): string {
   const sided = c.above5 + c.below5;
   if (sided <= 0) return '';
-  if (Math.abs(c.above5 - c.below5) / sided < 0.02) return 'balanced';
+  if (Math.abs(c.above5 - c.below5) / c.prem5 < 0.02) return 'balanced'; // of all the premium (avo's rule)
   const [share, side] = c.above5 > c.below5 ? [c.above5, 'ask'] : [c.below5, 'bid'];
   return `${Math.round((share / sided) * 100)}% ${side}`;
 }

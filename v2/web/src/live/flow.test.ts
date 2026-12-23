@@ -12,6 +12,7 @@ describe('lean', () => {
     expect(lean(contract({ prem5: 100, above5: 6, below5: 2 }))).toBe('75% ask');
     expect(lean(contract({ prem5: 100, above5: 20, below5: 80 }))).toBe('80% bid');
     expect(lean(contract({ prem5: 100, above5: 50, below5: 49 }))).toBe('balanced');
+    expect(lean(contract({ prem5: 1_000, above5: 3, below5: 2 }))).toBe('balanced');
     expect(lean(contract({ prem5: 100 }))).toBe('');
     expect(lean(contract())).toBe('');
   });
