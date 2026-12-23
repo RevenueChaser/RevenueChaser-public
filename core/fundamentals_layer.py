@@ -272,15 +272,17 @@ def _summed_ytd(quarterly: list[dict], i: int, f: str, fy_start: date | None) ->
     return {"start": fy_start.isoformat(), "months": 3 * len(run), "val": sum(float(q[f]) for q in run)}
 
 
-def records_many(tickers) -> dict[str, tuple[list[dict], list[dict], dict]]:
+def records_many(tickers, annual_years: int = ANNUAL_YEARS,
+                 quarters: int = QUARTERS) -> dict[str, tuple[list[dict], list[dict], dict]]:
     """``{ticker: (annual, quarterly, meta)}`` from the layer for every ticker it names a company for (a ticker it
-    does not hold is absent). Two reads for the whole list: the companies, then their statements."""
+    does not hold is absent). Two reads for the whole list: the companies, then their statements (``annual_years``
+    and ``quarters`` of them; a board that needs only the newest balance sheets asks for fewer)."""
     from ..rcdata import read
     companies = {str(c["ticker"]).strip().upper(): c for c in read.fundamental_companies(tickers)}
     if not companies:
         return {}
     rows_of: dict[str, list[dict]] = {}
-    for r in read.statements_many({c["cik"] for c in companies.values()}, ANNUAL_YEARS, QUARTERS):
+    for r in read.statements_many({c["cik"] for c in companies.values()}, annual_years, quarters):
         rows_of.setdefault(str(r["cik"]), []).append(r)
     notes = _debt_notes({c["cik"] for c in companies.values()})
     out = {}

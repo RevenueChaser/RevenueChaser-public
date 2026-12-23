@@ -252,6 +252,8 @@ CSS = """
 .ad-t th,.ad-t td{padding:5px 6px;border-bottom:1px solid var(--border);text-align:center;vertical-align:top;white-space:nowrap}
 .ad-t th{font-size:11px;color:var(--muted);font-weight:500}.ad-t .l{text-align:left}.ad-t .r{text-align:right}
 .ad-d{display:block;font-size:11px}.ad .pos{color:var(--pos)}.ad .neg{color:var(--neg)}.ad-src{margin-top:8px}
+.ad-part{border-bottom:1px dotted var(--amber)}.ad-warn{color:var(--amber)}
+.od .ad-t{table-layout:fixed}.ad-more summary{min-height:28px;display:flex;align-items:center;font-size:13px;cursor:pointer}
 @media (max-width:760px){.ad .ad-tiles,.ad .ad-kinds{grid-template-columns:1fr 1fr}
 .ad-tile:nth-child(2n),.ad-kind:nth-child(2n){text-align:right}.ad-tile:nth-child(2n+1),.ad-kind:nth-child(2n+1){text-align:left}
 .ad-t thead{display:none}.ad-t tr{display:block;border:1px solid var(--border);border-radius:10px;padding:8px;margin-top:8px}

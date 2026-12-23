@@ -33,7 +33,7 @@ import {
 import { PanelFromSpec } from './screen/BoardScreen';
 import { screenFor } from './valuechain/data';
 import DashboardScreen from './dashboard/DashboardScreen';
-import { boardFrom, useSearch } from './components/boards';
+import { boardFrom, nowFromSearch, useSearch } from './components/boards';
 import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
@@ -64,16 +64,6 @@ const FILTERS = [
   { id: 'index', label: 'Index', value: 'S&P 500', on: true },
   { id: 'sector', label: 'Sector', value: 'any', on: false },
 ];
-
-/** The frame's clock and ages are read once per render from a fixed value in tests, so a screenshot is stable. */
-function nowFromSearch(search: string): number {
-  const pinned = new URLSearchParams(search).get('now');
-  if (pinned !== null) {
-    const ms = Date.parse(pinned);
-    if (Number.isFinite(ms)) return ms;
-  }
-  return Date.now();
-}
 
 /** The frame sample keeps no views and reads no board (#2187: a greyed press says why). */
 const SAMPLE_ONLY = 'The frame sample keeps no saved views and reads no board';

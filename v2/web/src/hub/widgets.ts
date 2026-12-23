@@ -675,6 +675,65 @@ function eventDetail(event: string | null, period: string | null): string | null
   return [whole, period].filter((part) => part !== null).join(' · ') || null;
 }
 
+/** The score's rows in their fixed order: a row the part does not hold is "—" in its place. */
+const RISK_INPUTS = [
+  ['trend', 'S&P 500 trend'],
+  ['vix', 'VIX'],
+  ['credit', 'Credit spread'],
+  ['audjpy', 'AUD/JPY'],
+  ['copper_gold', 'Copper / gold'],
+] as const;
+
+/** The risk-on / risk-off score and the five rows it is the mean of (#1820 step 6). The words follow the part's own
+ * cut-offs, so the page holds no threshold. A withheld score is `DEGRADED` with its reason, never a number. */
+export const RISK_WIDGET: PartWidget = {
+  id: 'macro-risk',
+  board: 'module_welcome',
+  part: 'macro-risk',
+  title: 'Risk-on / risk-off',
+  scope: '0-100 · FIVE INPUTS',
+  description: 'How the last year ranks today: 100 is the most risk-on day of the last 252 sessions, 0 the most risk-off, over five equal inputs.',
+  honestScope: 'A description, not a signal: three of the five inputs are equity risk. Not the Swing regime, which has its own rule. All five are read on one day; copper and gold are front-month futures, not roll-adjusted.',
+  select: (data) => {
+    const part = obj(data);
+    const cuts = list(part.regimes).map(obj);
+    const word = (value: number | null) =>
+      value === null ? null : text(cuts.find((cut) => num(cut.below) === null || Math.round(value) < (num(cut.below) ?? 0))?.regime);
+    const inputs = new Map(list(part.inputs).map(obj).map((input) => [text(input.input) ?? '', input]));
+    const reasons = list(part.degraded_reasons).map(String);
+    const score: Row = {
+      id: 'score',
+      cells: {
+        input: 'Score',
+        what: reasons.length > 0 ? reasons.join('; ') : 'mean of the five',
+        value: num(part.composite),
+        reads: text(part.regime),
+        asof: text(part.as_of),
+      },
+      partial: reasons.length > 0 ? ['reads'] : [],
+    };
+    const rows = RISK_INPUTS.map(([id, label]): Row => {
+      const input = inputs.get(id) ?? {};
+      const value = num(input.value);
+      return {
+        id,
+        cells: { input: label, what: text(input.what), value, reads: word(value), asof: text(input.as_of) },
+        partial: input.stale === true ? ['asof'] : [],
+      };
+    });
+    return {
+      kind: 'table',
+      columns: [
+        { key: 'input', label: 'Input', kind: 'text', detailKey: 'what', sortable: false },
+        { key: 'value', label: '0-100', kind: 'number', precision: 0, sortable: false },
+        { key: 'reads', label: 'Reads', kind: 'text', sortable: false },
+        { key: 'asof', label: 'Day', kind: 'date', sortable: false },
+      ],
+      rows: data === null || data === undefined ? [] : [score, ...rows],
+    };
+  },
+};
+
 /** The coming week's economic releases (#1820 step 5), from the News board's calendar, in time order. */
 export const CALENDAR_WIDGET: PartWidget = {
   id: 'macro-calendar',
@@ -714,19 +773,19 @@ export const CALENDAR_WIDGET: PartWidget = {
   }),
 };
 
-/** The six macro widgets (the boards tiles of #1834 N7 among them), in their Dashboard order. The risk score (#1820 step 6) waits on account A for AUD/JPY
- * and the two metal prices; it has no widget until its part exists. */
-export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, BOARDS_WIDGET, VIX_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET];
+/** The seven macro widgets (the boards tiles of #1834 N7 among them), in their Dashboard order. */
+export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, BOARDS_WIDGET, VIX_WIDGET, RISK_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET];
 
 /** The as-of a panel's footer shows: a part that states its own `as_of` (the Welcome parts: the stress block's CFTC
- * positions date, #64) is dated by it; anything else by its board's `data_asof`, which a part only copies. */
+ * positions date, #64) is dated by it; anything else by its board's `data_asof`, which a part only copies. A part
+ * whose own `as_of` is null has no dated figure, so it gets no date rather than the board's. */
 export function asofOf(envelope: Record<string, unknown>): string | null {
   const own = obj(envelope.data).as_of;
-  if (typeof envelope.part === 'string' && typeof own === 'string' && own !== '') return own;
+  if (typeof envelope.part === 'string' && (own === null || (typeof own === 'string' && own !== ''))) return own;
   return typeof envelope.data_asof === 'string' ? envelope.data_asof : null;
 }
 
-/** Every Dashboard widget: the six board slices, the stress block, the six macro widgets, then the price history. */
+/** Every Dashboard widget: the six board slices, the stress block, the seven macro widgets, then the price history. */
 export const ALL_WIDGETS: readonly (Widget | ChartWidget | PartWidget)[] = [...WIDGETS, STRESS_WIDGET, ...MACRO_WIDGETS, PRICE_WIDGET];
 
 /** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers

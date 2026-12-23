@@ -2711,6 +2711,18 @@ def api_sec13f_reveals():
     return jsonify({"ok": True, "reveals": ownership.sec13f_late_reveals(20)})
 
 
+@app.route("/api/sec_13f/congress")
+def api_sec13f_congress():
+    """The 13F Congress view (#1864): the trades members of Congress reported in the last year, newest filing first.
+    503 when the store cannot be read."""
+    from revenuechaser.core import ownership
+    from revenuechaser.module_sec_13f.report import congress_view
+    rows = ownership.congress_reports()
+    if rows is None:
+        return jsonify({"ok": False, "error": "store unreadable"}), 503
+    return jsonify({"ok": True, "days": ownership.CONGRESS_DAYS, **congress_view(rows)})
+
+
 @app.route("/api/sec_13f/types/<tag>")
 def api_sec13f_types(tag: str):
     """Plotly figure and note for one investor type's top 13F holdings per quarter (#760). 404 for a type the board
