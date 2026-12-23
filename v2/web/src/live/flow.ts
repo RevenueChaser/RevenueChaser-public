@@ -4,7 +4,7 @@
  * batched updates: no single prints, and the side is an estimate from the bid/ask midpoint.
  */
 import { startStored } from './bars';
-import { compact, MISSING, num } from '../format/format';
+import { amsterdamTime, compact, MISSING, num } from '../format/format';
 
 /** One contract. Money is in dollars; the `5` figures are this minute's and the four before it. */
 export interface Contract {
@@ -34,6 +34,10 @@ export interface Flow {
   /** The option market's own hours. */
   open: boolean;
   contracts: Contract[];
+  /** Chosen contracts IBKR refused; they are not in `contracts`. */
+  refused?: number;
+  /** Contracts with only delayed prices; they are in `contracts`, with empty figures. */
+  delayed?: number;
   error?: string;
 }
 
@@ -81,6 +85,53 @@ export function lean(c: Contract): string {
 
 /** The buckets start empty when the panel opens: until five minutes were seen, the column says since when. */
 export const fullFive = (flow: Flow): boolean => flow.since === null || flow.ts - flow.since >= 300;
+
+/** What is missing from the table and why, or `''`. */
+export function gaps(flow: Flow): string {
+  const { refused = 0, delayed = 0 } = flow;
+  const total = flow.contracts.length + refused;
+  return [
+    refused > 0 ? `IBKR refused ${refused} of ${total} contracts.` : '',
+    delayed > 0 ? `${delayed} of ${total} contracts have only delayed prices; their figures stay empty.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** When each contract joined. The server counts one from zero when the price moves and its strike comes in. */
+export interface Joined {
+  since: number | null;
+  at: Map<number, number>;
+}
+
+/** shortcut: a contract that joined before this screen's first answer counts from the start; the server's own time per contract would fix it. */
+export function join(before: Joined | null, flow: Flow): Joined {
+  const known = before !== null && before.since === flow.since ? before.at : null;
+  const first = flow.since ?? flow.ts;
+  return { since: flow.since, at: new Map(flow.contracts.map((c) => [c.id, known === null ? first : known.get(c.id) ?? flow.ts])) };
+}
+
+export interface Stored {
+  flow: Flow;
+  joined: Joined;
+}
+
+/** The next answer beside what is drawn. Opened again after the close, the server has no contracts: the last table stays. */
+export function take(before: Stored | null, next: Flow): Stored {
+  if (before !== null && before.flow.contracts.length > 0 && !next.open && next.contracts.length === 0) {
+    return { ...before, flow: { ...before.flow, open: false } };
+  }
+  return { flow: next, joined: join(before === null ? null : before.joined, next) };
+}
+
+/** What the last-five-minutes columns really hold for the expiry on screen. */
+export function fiveLabel(flow: Flow, joined: Joined, exp: string | undefined): string {
+  const started = flow.since ?? 0;
+  const late = flow.contracts.some((c) => {
+    const at = joined.at.get(c.id) ?? started;
+    return c.exp === exp && at > started && flow.ts - at < 300;
+  });
+  if (late) return 'up to 5 min';
+  return fullFive(flow) ? '5 min' : `since ${amsterdamTime(flow.since! * 1000)}`;
+}
 
 const count = (n: number): string => (n < 1_000 ? num(n) : compact(n));
 
