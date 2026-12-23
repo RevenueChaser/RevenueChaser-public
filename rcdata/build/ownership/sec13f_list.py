@@ -109,9 +109,15 @@ class Sec13fList:
             held = hashlib.sha256(base.read_raw(path)).digest() if path.exists() else None
             if held and earlier.setdefault(held, quarter) == quarter:
                 continue
-            body = sec.get(ctx, pacer, url).content
-            if not any(ROW.match(line) for line in body.splitlines()[:20]):
-                raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
+            try:
+                body = sec.get(ctx, pacer, url).content
+                if not any(ROW.match(line) for line in body.splitlines()[:20]):
+                    raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
+            except base.SourceError as e:
+                if held is None:
+                    raise
+                ctx.notes.append(f"the held copy stays, asked again next run: {e}")    # the newer lists still come
+                continue
             same = earlier.setdefault(hashlib.sha256(body).digest(), quarter)
             if same != quarter:
                 ctx.notes.append(f"13(f) list {quarter}: {url} is the list of {same}, not kept; asked again next run")

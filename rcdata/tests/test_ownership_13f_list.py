@@ -68,6 +68,19 @@ def test_a_list_that_repeats_an_earlier_quarters_is_not_kept_and_a_held_one_is_a
     assert not sets.calls("/files/investment/")
 
 
+@pytest.mark.parametrize("answer", [(b"gone", 404), (b"<html>busy</html>", 200)])
+def test_a_held_copy_that_cannot_be_asked_again_does_not_stop_the_newer_lists(sets, answer):
+    sec13f_list.raw_dir().mkdir(parents=True)
+    for quarter in ("2026q1", "2026q2"):
+        (sec13f_list.raw_dir() / f"{quarter}.txt").write_bytes(LIST)
+    q1 = "/files/investment/13flist2026q1.txt"
+    page = f'<a href="{q1}">q1</a><a href="{Q2}">q2</a><a href="{Q3}">q3</a>'.encode()
+    sets.routes[:0] = [(PAGE, page, 200, {}), (Q2, *answer, {})]
+    ctx, _ = _run()
+    assert (sec13f_list.raw_dir() / "2026q3.txt").exists() and any("held copy stays" in n for n in ctx.notes)
+    assert (sec13f_list.raw_dir() / "2026q2.txt").read_bytes() == LIST
+
+
 def test_an_answer_that_is_not_the_list_is_not_kept(sets):
     sets.routes.insert(0, (Q3, b"<html>busy</html>", 200, {}))
     with pytest.raises(base.SourceError, match="not the fixed-width list"):
