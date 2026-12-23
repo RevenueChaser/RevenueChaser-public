@@ -776,7 +776,7 @@ CREATE OR REPLACE TEMP TABLE _act AS
         FROM a JOIN _symsec m ON m.alpaca_symbol = upper(a.symbol)
         UNION ALL
         SELECT a.action_id, s.security_id, 1 AS pri, 0 AS dist
-        FROM a JOIN stg_spine s ON s.ticker = replace(upper(a.symbol), '.', '-')
+        FROM a JOIN stg_spine s ON s.ticker = {tick}
         WHERE s.security_id IN (SELECT security_id FROM _symsec)),
     best AS (SELECT action_id, security_id FROM cand
              QUALIFY row_number() OVER (PARTITION BY action_id ORDER BY pri, dist, security_id) = 1)
@@ -900,7 +900,7 @@ class PricesServing:
         con.execute(BUILD_SQL.format(in_universe_alp=universe.IN_UNIVERSE.format(
                                          sid="coalesce(s.security_id, b.security_id)"),
                                      bars=ALPACA_BARS, actions=ALPACA_ACTIONS, link=wrds_history.PERMNO_LINK,
-                                     alias=wrds_history.GVKEY_ALIAS, pred=wrds_history.PREDECESSOR))
+                                     alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"), pred=wrds_history.PREDECESSOR))
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
