@@ -20,6 +20,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "dashboard": frozenset({"layout", "hidden"}),
     "module_fundamentals": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_swing_potential": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
+    "module_asymmetric_growth": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }

@@ -445,6 +445,23 @@ def test_the_swing_refresh_press_is_a_write_and_is_forwarded_as_sent(client):
     assert client.sent[0]["body"] == b"no_fetch=1"
 
 
+@pytest.mark.parametrize("body, media", FETCHES)
+def test_an_asymmetric_growth_press_that_would_fetch_is_400_and_is_never_forwarded(client, body, media):
+    headers = {**PRESS, "Content-Type": media} if media else PRESS
+    assert client.post(_url("/run/module_asymmetric_growth"), headers=headers, content=body).status_code == 400
+    assert client.sent == [], "a Fetch reached the dashboard"
+
+
+def test_the_asymmetric_growth_refresh_press_is_a_write_and_is_forwarded_as_sent(client):
+    route = proxy.classify("/run/module_asymmetric_growth")
+    assert route is not None and route.klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", "/run/module_asymmetric_growth", {}).allowed, "no login, no press"
+    headers = {**PRESS, "Content-Type": FORM}
+    r = client.post(_url("/run/module_asymmetric_growth"), headers=headers, content=b"no_fetch=1")
+    assert r.status_code == 200
+    assert client.sent[0]["body"] == b"no_fetch=1"
+
+
 def test_a_write_without_a_login_is_403_and_is_never_forwarded(client):
     r = client.post(_url("/api/build/request/spine/security"), headers={"X-RC-Panel": "v2"})
     assert r.status_code == 403
