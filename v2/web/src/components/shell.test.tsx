@@ -58,6 +58,19 @@ describe('command box', () => {
     const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />);
     expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Ticker or board');
   });
+  it('Enter on a list closed with Escape opens it again; only the next Enter takes the row', () => {
+    const picked = vi.fn();
+    const { container, getByRole } = render(<CommandBox boards={boards} onPickBoard={picked} />);
+    const box = getByRole('combobox');
+    const press = (key: string) => fireEvent.keyDown(box, { key });
+    fireEvent.change(box, { target: { value: 'chain' } });
+    press('Escape');
+    press('Enter');
+    expect(picked).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('[role="option"]')).toHaveLength(1);
+    press('Enter');
+    expect(picked).toHaveBeenCalledWith('module_value_chain');
+  });
   it('offers the exact ticker first, over a board that only holds its letters; a board by its own name still leads (#2677)', async () => {
     const tickers = [{ ticker: 'VALE', name: 'Vale' }, { ticker: 'VAL', name: 'Valaris' }, { ticker: 'VIX', name: 'A fund' }];
     vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, json: () => Promise.resolve({ tickers }) }));
