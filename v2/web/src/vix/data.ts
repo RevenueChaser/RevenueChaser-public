@@ -1,9 +1,11 @@
 /** The VIX board envelope as the screen reads it, and the pure helpers behind its charts. */
-import { MISSING, num } from '../format/format';
+import { MISSING, num, price } from '../format/format';
 
 export type VixPositioningExpiry = {
   expiry: string;
   dte_days: number;
+  /** The prior session did not hold this expiry, so there is nothing to compare. */
+  new_expiry: boolean;
   call_oi_total: number;
   put_oi_total: number;
   strikes: number[];
@@ -85,18 +87,11 @@ export function strikePairs(
   return strikes.map((strike, index) => [strike, values[index] ?? null]);
 }
 
-/** A new expiry has no prior session to compare against: every change at every strike is null. */
-export function isNewExpiry(
-  expiry: Pick<VixPositioningExpiry, 'call_oi_change' | 'put_oi_change'>,
-): boolean {
-  return [...expiry.call_oi_change, ...expiry.put_oi_change].every((value) => value === null);
-}
-
 /** The change chart's two series, or null when the expiry is new and has nothing to compare. */
 export function changeSeries(
   expiry: VixPositioningExpiry,
 ): { calls: Array<[number, number | null]>; puts: Array<[number, number | null]> } | null {
-  if (isNewExpiry(expiry)) return null;
+  if (expiry.new_expiry) return null;
   return {
     calls: strikePairs(expiry.strikes, expiry.call_oi_change),
     puts: strikePairs(expiry.strikes, expiry.put_oi_change),
@@ -107,6 +102,33 @@ export function changeSeries(
 export function atmPercent(atmIv: number | null): number | null {
   if (atmIv === null || !Number.isFinite(atmIv)) return null;
   return atmIv * 100;
+}
+
+/** The sentence that ends each Term structure panel, stating the chart's own numbers (CONTRACT.md §10). */
+export function termSentences(
+  data: Pick<VixData, 'term' | 'history'>,
+): { atm: string; oi: string; front: string; close: string } {
+  const { expiries } = data.term;
+  const { sessions, front_call_oi, vix_close } = data.history;
+  const front = expiries[0];
+  // The chart's legend prints the last point; naming its expiry keeps the two figures from reading as a contradiction.
+  const far = expiries.filter((expiry) => atmPercent(expiry.atm_iv) !== null).at(-1);
+  const farLabel = far === expiries.at(-1) ? 'farthest expiry' : 'farthest expiry with an IV';
+  const farText = far && far !== front ? ` · ${farLabel} ${shortExpiry(far.expiry)}: ${percentLabel(far.atm_iv)}` : '';
+  const last = sessions.length - 1;
+  let lastClose = last;
+  while (lastClose >= 0 && (vix_close[lastClose] ?? null) === null) lastClose -= 1;
+  return {
+    atm: `Front expiry ${front ? shortExpiry(front.expiry) : MISSING}: ATM IV ${percentLabel(front?.atm_iv ?? null)}${farText}.`,
+    oi: `All expiries: Calls ${num(sumDefined(expiries.map((e) => e.call_oi)))} · Puts ${num(sumDefined(expiries.map((e) => e.put_oi)))} contracts.`,
+    front: `Session ${sessions[last] ?? MISSING}: front-month Calls ${num(front_call_oi[last] ?? null)} contracts.`,
+    close: `Last close: VIX ${price(vix_close[lastClose] ?? null)} on ${sessions[lastClose] ?? MISSING}.`,
+  };
+}
+
+function percentLabel(atmIv: number | null): string {
+  const percent = atmPercent(atmIv);
+  return percent === null ? MISSING : `${num(percent, 1)}%`;
 }
 
 /** Session dates as unix seconds, the x-axis of the history charts. */
