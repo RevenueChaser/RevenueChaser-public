@@ -16,8 +16,11 @@ it needs a case. ``left_out`` and ``not a defect`` need no proof: there is nothi
 
 A board in ``complete`` has no pending id, names in ``compared_at`` the v1 commit it was compared at, and gives for each
 shared piece it uses (``shell``: banner, help, watch menu, filters) the proof on that board, because a piece that works
-on one board says nothing about the next one. VIX has no v1 page, so it names no commit. ``shell`` enters ``complete``
-like a board, and has to be there once every board is. Ids starting with K are what only v2 has and a port must not drop.
+on one board says nothing about the next one. The first board that shows a shared piece marks its id in ``shell``, with
+that board's case: the mark says v2 has the piece, not that every board shows it, also where the item reads "on every
+board" (SH11). A board without it stays out of ``complete`` until its own proof is there. VIX has no v1 page, so it
+names no commit. ``shell`` enters ``complete`` like a board, and has to be there once every board is. Ids starting with
+K are what only v2 has and a port must not drop.
 
 The test sees whether a mark has its form. Whether the case named really shows the item is for the review of the port.
 """
