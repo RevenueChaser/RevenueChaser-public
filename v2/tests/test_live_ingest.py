@@ -509,7 +509,10 @@ def asks(src, monkeypatch):
     return got
 
 
-def test_a_broken_history_farm_is_named_on_the_empty_chart_and_its_return_asks_again(r, monkeypatch):
+@pytest.mark.parametrize("back", [
+    (2106, "HMDS data farm connection is OK:ushmds"),
+    (2107, "HMDS data farm connection is inactive but should be available upon demand.ushmds")])
+def test_a_broken_history_farm_is_named_on_the_empty_chart_and_its_return_asks_again(r, monkeypatch, back):
     src, ing, c, p, opened = chart(r, "A", "B")
     got = asks(src, monkeypatch)
     want(c, p, T0, "A", "B")
@@ -523,10 +526,10 @@ def test_a_broken_history_farm_is_named_on_the_empty_chart_and_its_return_asks_a
     ing.step(T0 + 3)
     assert "2105" in bars(c, p, "C")["error"]
     assert got == ["A", "B", "C"]
-    src.push(("error", None, 2106, "HMDS data farm connection is OK:ushmds"))
+    src.push(("error", None, *back))
     ing.step(T0 + 4)
     assert got[3:] == ["A", "B", "C"]
-    src.push(("error", None, 2106, "HMDS data farm connection is OK:ushmds"),
+    src.push(("error", None, *back),
              ("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
     ing.step(T0 + 5)
     assert len(got) == 6 and "error" not in bars(c, p, "A")               # nothing was broken: no second round
@@ -554,3 +557,25 @@ def test_a_chart_ibkr_never_answers_says_so_and_is_asked_for_again_each_minute(r
     for t in range(ingest.CHART_RETRY_S + 1, 3 * ingest.CHART_RETRY_S):
         ing.step(T0 + t)
     assert got == ["A", "A"] and "error" not in bars(c, p, "A")
+
+
+def test_an_empty_chart_leaves_the_asking_and_the_reason_to_a_competing_session(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bar_error", "A", 10197, COMPETING))
+    for t in range(1, 2 * ingest.COMPETING_RETRY_S):
+        ing.step(T0 + t)
+    assert got == ["A", "A"] and bars(c, p, "A") is None                  # one round a minute, not two
+
+
+def test_a_drawn_chart_asked_for_again_after_lost_data_is_repeated_when_it_stays_silent(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]), ("error", None, ingest.DATA_LOST, "data lost"))
+    for t in range(1, ingest.CHART_RETRY_S + 2):
+        ing.step(T0 + t)
+    assert got == ["A"] * 3 and bars(c, p, "A")["t"] == [60]

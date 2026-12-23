@@ -57,9 +57,10 @@ LINK_LOST, DATA_LOST, LINK_BACK = 1100, 1101, 1102   # IBKR unreachable; back, s
 NOTICE_CODES = range(2100, 2200)
 FARM_BROKEN, FARM_OK = 2103, 2104                    # one market-data farm; its name ends the text
 # shortcut: that US stocks come from these farms alone is not measured; the notices are printed to check it live.
-HISTORY_BROKEN, HISTORY_OK, HISTORY_FARMS = 2105, 2106, "ushmds"    # the farm the charts' bars come from
 STOCK_FARMS = "usfarm"       # usfarm, usfarm.nj ...; cashfarm and the rest carry none of our lines
 OPTION_FARMS = "usopt"       # their fault stops the option flow alone; not measured either
+HISTORY_BROKEN, HISTORY_BACK = 2105, (2106, 2107)   # 2107: idle, and it wakes on the next request
+HISTORY_FARM = "ushmds"      # the farm the charts' bars come from
 OPTION_NOTICES = {10090, 10167}                      # part not subscribed (the index), delayed: the option still answers
 COMPETING = 10197            # no market data during a competing live session: avo is logged in himself
 COMPETING_RETRY_S = 60
@@ -182,13 +183,13 @@ class Ingest:
         if over:
             self._clear(now, *over)
 
-    def _ask_again(self) -> None:
+    def _ask_again(self, now: float) -> None:
         """Every line and chart once more on the same connection; the source replaces the request it holds."""
         self.asked_again = True
         for sym in sorted(self.subscribed):
             self.source.subscribe(sym)
         for sym in sorted(self.charting):
-            self.source.subscribe_bars(sym)
+            self._ask_chart(sym, now)
         for contract in self.options.values():
             self.source.subscribe_option(contract)
 
@@ -236,7 +237,7 @@ class Ingest:
         order = self._wanted(now)
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
-            self._ask_again()
+            self._ask_again(now)
         opened = self.opened[:MAX_CHARTS]
         self.no_chart = {s: until for s, until in self.no_chart.items() if s in opened and now < until}
         charts = {s for s in opened if s not in self.no_chart}
@@ -279,6 +280,8 @@ class Ingest:
 
     def _ask_silent_charts(self, now: float) -> None:
         """IBKR may leave a history request without any answer; the chart says so and is asked for again."""
+        if self.faults:                      # the feed says why nothing comes, and 10197 has its own round of asking
+            return
         for sym, at in list(self.unanswered.items()):
             if now - at >= CHART_RETRY_S:
                 self._write_bars(sym, now, error=self.history_fault or f"no answer from IBKR in {CHART_RETRY_S} s")
@@ -345,7 +348,7 @@ class Ingest:
                 self.options_fault_at = now if code == FARM_BROKEN else None
             if not farm.startswith(STOCK_FARMS):
                 return
-        if code in (HISTORY_BROKEN, HISTORY_OK) and farm.startswith(HISTORY_FARMS):
+        if code in (HISTORY_BROKEN, *HISTORY_BACK) and HISTORY_FARM in text:     # 2107 has no colon before the farm
             self._history(code, text, now)
         elif code == LINK_LOST:
             self._fault(now, LINK_KEY, f"{code} {text}")
@@ -364,7 +367,7 @@ class Ingest:
         elif code == LINK_BACK:
             self._clear(now, LINK_KEY)
         elif code == DATA_LOST:
-            self._ask_again()
+            self._ask_again(now)
             self._clear(now, LINK_KEY)
         elif code in NOTICE_CODES:           # the other farm notices, and warnings on one request: not errors
             pass
