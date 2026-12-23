@@ -295,6 +295,31 @@ def test_a_request_that_names_a_company_cuts_it_again_whatever_it_holds_2273(sec
     assert _cut(names=["NOPE"])["result"] == "skipped"
 
 
+def test_a_company_that_left_the_universe_is_brought_to_the_current_rules_too_2273(sec):
+    """#2273 item 22: the build serves every partition, but only the universe's companies were ever cut again, so 40
+    companies kept rows of an older cutter for good."""
+    _stored(sec)
+    _cut()
+    before = q("SELECT count(*) FROM filing_section WHERE cik = ?", MSFT)
+    _age_the_stored_rows()
+    fx.spine([r for r in fx.COMPANIES if r["ticker"] != "MSFT"])
+    assert _cut()["result"] != "failed"
+    assert q("SELECT DISTINCT rules_version FROM filing_section WHERE cik = ?", MSFT) == [(forms.SECTIONS_VERSION,)]
+    assert q("SELECT count(*) FROM filing_section WHERE cik = ?", MSFT) == before
+    assert "0 of" in (_cut().get("note") or ""), "cut once, not every night"
+
+
+def test_a_company_that_left_keeps_its_old_rows_when_a_document_is_gone(sec):
+    _stored(sec)
+    _cut()
+    _age_the_stored_rows()
+    fx.spine([r for r in fx.COMPANIES if r["ticker"] != "MSFT"])
+    next(p for f, p, _ in forms.targets(MSFT) if f["form"] == "10-K").unlink()
+    check = _cut()
+    assert "1 companies outside the universe keep an older cut" in (check.get("note") or ""), check.get("note")
+    assert forms.held()[0][MSFT] and MSFT in forms.held()[1]
+
+
 def test_a_build_after_this_files_own_code_changed_reloads_the_live_copy_whole(sec):
     """A deploy that changes ``forms.py`` makes the next build a recode on the live copy (``dirty.ALL``, #2173). That
     build used to CREATE the section table over the one the live copy holds and fail, so no fix reached the board."""
