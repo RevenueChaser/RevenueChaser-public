@@ -300,6 +300,30 @@ def render_swing_board(payload: dict) -> tuple[str, dict | None]:
     return _render(payload, inline=False)
 
 
+def filter_rows(candidates: list[dict]) -> list[dict]:
+    """The rows the shared filter bar reads (#383 C1c): a copy of each candidate plus the store's ``gics`` +
+    ``theme_ids``. A store read only, so a Refresh stays network-free; the stored payload is never mutated."""
+    rows = [dict(c) for c in candidates]
+    fields = _universe.filter_fields([c.get("ticker") for c in rows])
+    for c in rows:
+        f = fields.get(c.get("ticker"))
+        if f:
+            c["gics"] = f["gics"]
+            c["theme_ids"] = f["theme_ids"]
+        else:
+            c["gics"] = sector_path(c.get("sector") or "Unclassified", c.get("industry") or "")
+            c["theme_ids"] = []
+    # An ETF card (the universe keeps funds when "operating only" is off) shows its 13F holders and $ held with
+    # their quarter change, never a % (avo, 2 Dec 2026, #1436).
+    owners = _etf_owners([c.get("ticker") for c in rows])
+    for c in rows:
+        own = owners.get(c.get("ticker"))
+        if own:
+            holders, money = ownership.etf_13f_text(own)
+            c["own13f"] = {"holders": holders, "value": money, "period": own["period"]}
+    return rows
+
+
 def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     payload = payload or {}
     candidates = payload.get("candidates") or []
@@ -328,26 +352,7 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         partial=bool(payload.get("universe_partial")))
     names_from = "identity spine"
 
-    # The rows the shared filter bar reads (#383 C1c): a copy of each candidate plus the store's
-    # ``gics`` + ``theme_ids``. A store read only, so a Refresh stays network-free; the stored payload is never mutated.
-    rows = [dict(c) for c in candidates]
-    fields = _universe.filter_fields([c.get("ticker") for c in rows])
-    for c in rows:
-        f = fields.get(c.get("ticker"))
-        if f:
-            c["gics"] = f["gics"]
-            c["theme_ids"] = f["theme_ids"]
-        else:
-            c["gics"] = sector_path(c.get("sector") or "Unclassified", c.get("industry") or "")
-            c["theme_ids"] = []
-    # An ETF card (the universe keeps funds when "operating only" is off) shows its 13F holders and $ held with
-    # their quarter change, never a % (avo, 2 Dec 2026, #1436).
-    owners = _etf_owners([c.get("ticker") for c in rows])
-    for c in rows:
-        own = owners.get(c.get("ticker"))
-        if own:
-            holders, money = ownership.etf_13f_text(own)
-            c["own13f"] = {"holders": holders, "value": money, "period": own["period"]}
+    rows = filter_rows(candidates)
     meta = script_json(filters_meta("swing", earnings_mode="filter",
                                     themes=_theme_catalog()))
 

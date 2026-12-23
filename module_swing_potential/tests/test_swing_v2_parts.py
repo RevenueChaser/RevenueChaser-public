@@ -6,6 +6,7 @@ import copy
 import gzip
 import html as _html
 import json
+from pathlib import Path
 from random import Random
 
 from revenuechaser.app import runners
@@ -44,6 +45,24 @@ def test_view_and_parts_hold_every_row_exactly_once():
 
 def test_no_rows_give_no_view_and_no_part():
     assert v2_split.split(None) == (None, {})
+    assert v2_split.split(None, [_row("AAA")]) == (None, {})
+
+
+def test_the_reclaims_join_the_view_and_the_parts_hold_each_name_once():
+    data = {"rows": [_row(f"T{i}") for i in range(v2_split.ROWS_A_PART)]}
+    both, new = {**_row("T3"), "sma50": 39.5}, {**_row("NEW"), "sma50": 40.0, "sector": "Energy", "industry": "Coal"}
+    reclaims = [both, new]
+    before = copy.deepcopy(reclaims)
+    view, parts = v2_split.split(data, reclaims)
+    assert reclaims == before, "the stored payload is never changed"
+    assert view["rows"] == v2_split.split(data)[0]["rows"], "the setups are as without the list"
+    assert [(r["ticker"], r["gates_part"], r["sma50"]) for r in view["reclaims"]] == [
+        ("T3", "swing-gates-000", 39.5), ("NEW", "swing-gates-001", 40.0)]
+    assert list(parts["swing-gates-001"]["tickers"]) == ["NEW"]
+    assert "rules" not in view["reclaims"][1]["gates"]["minervini"]
+    assert view["reclaims"][1]["gics"] and view["reclaims"][1]["theme_ids"] == []    # the rail's fields, as the rows'
+    assert "reclaims" not in v2_split.split(data)[0]                                 # a Fetch from before the list
+    assert v2_split.split(data, [])[0]["reclaims"] == []
 
 
 def test_a_thousand_real_shaped_rows_stay_under_the_part_line():
@@ -68,9 +87,9 @@ def test_the_head_carries_what_v1_shows_outside_the_rows(monkeypatch):
     spine = {"built_at": "2026-12-23 04:10 UTC", "source_as_of": "2026-12-22"}
     monkeypatch.setattr(v2_split._universe, "spine_provenance", lambda: spine)
     monkeypatch.setattr(v2_split._universe, "has_market_caps", lambda: True)
-    payload = _payload()
+    payload = {**_payload(), "reclaims": [_row("NEW")]}
     head = v2_split.head_part(payload)["swing-head"]
-    assert "candidates" not in head
+    assert "candidates" not in head and "reclaims" not in head
     assert (head["universe_total"], head["avg_quality"], head["passing"]) == (5423, 81.51, {"minervini": 525})
     assert (head["regime"], head["data_as_of"]) == ("RISK-OFF", "2026-12-08")     # the Welcome tile's keys
     assert (head["filters"]["board"], head["filters"]["themes"]) == ("swing", {"ai": "AI"})
@@ -120,6 +139,37 @@ def test_the_layout_is_one_table_over_the_rows():
                                                    "qullamaggie"]
 
 
+def test_the_reclaim_tab_is_drawn_only_when_the_run_carries_the_list():
+    setups, tab = v2_layout.layout(reclaims=True)["panels"]
+    assert [setups] == v2_layout.layout()["panels"]
+    assert (tab["title"], tab["body"]["rowsFrom"]) == ("Reclaim", "reclaims")
+    assert tab["body"]["detail"] == {"part": "swing-gates"}
+    assert [c["key"] for c in tab["body"]["columns"]] == [
+        "ticker", "price", "sma50", "above_sma50", "below_sessions", "change_1m", "market_cap", "rs_rating",
+        "minervini", "weinstein", "qullamaggie"]
+
+
+def test_the_clients_sample_is_the_panel_the_job_writes():
+    """The web's and the phone's tests draw the Reclaim tab from this file, so its panel is this one, key by key."""
+    sample = Path(__file__).parents[2] / "v2" / "web" / "src" / "screener" / "swing.sample.json"
+    assert json.loads(sample.read_text(encoding="utf-8"))["reclaim"]["panel"] == v2_layout.RECLAIM_PANEL
+
+
+def test_the_runner_writes_the_list_for_v2_only(monkeypatch):
+    seen, data = {}, {"rows": [_row("AAA")]}
+    monkeypatch.setattr(pipeline, "run_scan", lambda *a, **k: {**_payload(), "reclaims": [_row("NEW")]})
+    monkeypatch.setattr(pipeline, "save_payload", lambda *a, **k: None)
+    monkeypatch.setattr(report, "render_swing_board", lambda payload: ("<html/>", data))
+    monkeypatch.setattr(runners, "_price_parts", dict)
+    monkeypatch.setattr(runners, "_end_empty_fetch", lambda *a, **k: None)
+    monkeypatch.setattr(reporting_common, "write_board",
+                        lambda path, html, payload, **kw: seen.update(payload=payload, **kw))
+    runners.run_swing(None, no_fetch=True)
+    assert seen["payload"] == {"rows": [_row("AAA")]}
+    assert [r["ticker"] for r in seen["envelope_data"]["reclaims"]] == ["NEW"]
+    assert [p["id"] for p in seen["layout"]["panels"]] == ["setups", "reclaim"]
+
+
 def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(monkeypatch):
     seen, data = {}, {"rows": [_row("AAA")]}
     monkeypatch.setattr(pipeline, "run_scan", lambda *a, **k: _payload())
@@ -133,5 +183,6 @@ def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(monkey
     assert seen["payload"] is data
     assert seen["envelope_data"]["rows"][0]["gates_part"] == "swing-gates-000"
     assert seen["layout"]["title"] == "Swing Potential"
+    assert "reclaims" not in seen["envelope_data"] and len(seen["layout"]["panels"]) == 1
     assert {"close-aaa", "swing-head", "swing-gates-000", "swing-top"} <= set(seen["extras"])
     assert "module_swing_potential" in v2_envelope.DEFAULT_VIEW_BOARDS
