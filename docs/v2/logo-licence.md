@@ -8,7 +8,7 @@ Source: the `logo` file Finnhub's `/stock/profile2` names, fetched by `finnhub/l
   on or through the Website": **no licence to the logos is granted**;
 - "All data must be deleted should your subscription to that data ends."
 
-The owner chose this source knowing that (23 Dec 2026). Where Finnhub's logo is a wordmark, too wide for the tile, the square logo comes from Logo.dev (the owner's choice,
+The owner chose this source knowing that (23 Dec 2026). Where Finnhub has no logo, or a wordmark too wide for the tile, the square logo comes from Logo.dev (the owner's choice,
 23 Dec 2026). Its docs, read that day: [every plan may store the logos its API
 returns](https://docs.logo.dev/platform/self-hosting), a personal project [needs no
 link](https://docs.logo.dev/platform/attribution), and it grants no trademark licence either. The files come through the

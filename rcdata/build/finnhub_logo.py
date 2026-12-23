@@ -6,7 +6,7 @@ answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list name
 ``RUN_BUDGET_S`` and the next one goes on.
 
 A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at
-26 px). For such a name Logo.dev's square logo is asked instead (avo, 23 Dec 2026), by ticker, and stored in its place;
+26 px). For such a name, and for one Finnhub has no logo of, Logo.dev's square logo is asked instead (avo, 23 Dec 2026), by ticker, and stored in its place;
 its ratio is not limited.
 The free plan holds 250 logos a month and answers 402 after them, never a bill: the names left over are asked again
 after ``LATER_DAYS``. A name with neither keeps its monogram, and a Logo.dev fault never fails the run.
@@ -223,7 +223,7 @@ class FinnhubLogo:
                     continue             # due again at once
             streak = 0
             raw = raw_dir() / f"{cik}.json.gz"
-            if image is not None and mark_of(image) is None:
+            if image is None or mark_of(image) is None:
                 square, held = self._square(ctx, names[cik][0])
                 image = held or image
             if image is not None:

@@ -128,9 +128,9 @@ def test_a_wordmark_is_replaced_by_logodevs_square_logo(fh, monkeypatch, icon):
     fh.add("api.logo.dev", json.dumps({"data": {"url": ASSET}}))
     fh.add(ASSET, icon)
     fx.run(logo.NAME, DAY, no_duckdb=True)
-    assert _versions()["ORCL"]
+    assert _versions()["ORCL"] and _versions()["TM"]                       # TM: Finnhub has no logo of it
     asked = fh.calls("api.logo.dev")
-    assert [r.url.params["ticker"] for r in asked] == ["ORCL"]             # only the wordmark costs a credit
+    assert "MSFT" not in {r.url.params["ticker"] for r in asked}           # a logo that fits costs no credit
     assert all("authorization" not in r.headers for r in fh.calls(ASSET))
 
 
@@ -144,7 +144,7 @@ def test_without_credit_the_wordmark_waits_a_month_and_the_run_goes_on(fh, monke
     assert got["MSFT"] and not got["ORCL"] and not got["HEI"]
     names, day = logo.companies(), date.fromisoformat(DAY)
     later = {names[c][0] for c in logo.due(day + timedelta(days=logo.LATER_DAYS), names)}
-    assert later == {"ORCL", "HEI"}
+    assert {"ORCL", "HEI"} <= later and "MSFT" not in later
 
 
 def test_a_watched_share_class_goes_first_though_its_list_writes_a_dot(monkeypatch, market_roots):

@@ -110,7 +110,7 @@ PROVIDERS: dict[str, Provider] = {
         label="Logo.dev",
         env_var="LOGO_DEV_SECRET_KEY",
         signup_url="https://www.logo.dev/signup",
-        required_for="the v2 tiles' square logo where Finnhub's is a wordmark (optional; free plan)",
+        required_for="the v2 tiles' square logo where Finnhub's is a wordmark or missing (optional; free plan)",
     ),
 }
 

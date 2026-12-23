@@ -399,7 +399,7 @@ one component with one fallback, never two layouts.
   anywhere. The job asks companies only, so an ETF keeps its monogram.
 - **A wordmark is not a tile.** Three of those 17 (ISRG, CDNS, SPY) are served as a horizontal wordmark — 96 × 19 px
   after trimming — which is unreadable in a 26 px square. **A mark whose trimmed aspect ratio is wider than 2.2 : 1
-  is rejected by the cache job and Logo.dev's square logo is asked instead** (avo, 23 Dec 2026), whatever is
+  is rejected by the cache job and Logo.dev's square logo is asked instead, as it is where Finnhub has none** (avo, 23 Dec 2026), whatever is
   drawn on it; a row with neither falls back to its monogram, rather than printing a smear.
 - **The monogram is the fallback and it must look finished.** The letters come from the ticker and the tint is a
   deterministic hash over the palette's data colours, so every instrument — an ETF, an index, a name no logo set
