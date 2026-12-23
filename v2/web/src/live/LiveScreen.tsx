@@ -11,6 +11,7 @@ import { CandleChart, Notice, Panel, SkeletonRows, SymbolTile } from '../compone
 import { amsterdamTime, num, price } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { startBars, type Bars } from './bars';
+import { FlowPanel } from './FlowPanel';
 import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
@@ -65,7 +66,7 @@ type RowProps = {
 
 /** The quote's own mark: live with its age, the time of the last one, or why the ticker has none (A17). */
 function QuoteMark({ ts, why, nowMs, open }: { ts?: number; why?: string; nowMs: number; open: boolean }) {
-  if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : ''}</span>;
+  if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : why.includes('options flow') ? ' (options flow)' : ''}</span>;
   if (ts === undefined) return '—';
   return <span className={open ? 'rc-live-mark' : 'rc-live-age'}>{open ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
 }
@@ -89,10 +90,10 @@ function Row({ store, sym, why, nowMs, open, chosen, onAList, onChoose, onLists 
   );
 }
 
-type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void };
+type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void; flow: boolean; onFlow: () => void };
 
 /** The opened ticker's panel. Keyed by its ticker, so one name's bars never stand under another's title. */
-function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) {
+function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow }: ChartProps) {
   const [bars, setBars] = useState<Bars | null>(null);
   const q = useQuote(store, sym);
   useEffect(() => startBars(sym, setBars), [sym]);
@@ -109,6 +110,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) 
       <p className="rc-live-last">
         <b className="num">{q?.last === undefined ? '—' : price(q.last, '$')}</b>{' '}
         <QuoteMark ts={q?.ts} why={feed.not_live[sym]} nowMs={nowMs} open={open} />
+        <button type="button" className="rc-button" aria-pressed={flow} onClick={onFlow}>Options flow</button>
       </p>
       {bars !== null && bars.t.length > 0 ? (
         <CandleChart bars={bars} label={`${sym}, one-minute candles and volume`} height={CHART_PX[size]} />
@@ -123,10 +125,10 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) 
   );
 }
 
-/** Writes the address without a reload, so a list and its open ticker can be sent to someone. */
-function remember(list: string | null, sym: string | null) {
+/** Writes the address without a reload, so a list, its open ticker and that ticker's option flow can be sent to someone. */
+function remember(list: string | null, sym: string | null, flow: string | null) {
   const q = new URLSearchParams(window.location.search);
-  for (const [key, value] of [['list', list], ['sym', sym]] as const) {
+  for (const [key, value] of [['list', list], ['sym', sym], ['flow', flow]] as const) {
     if (value === null) q.delete(key);
     else q.set(key, value);
   }
@@ -138,7 +140,11 @@ export default function LiveScreen() {
   const start = useMemo(() => new URLSearchParams(window.location.search), []);
   const watch = useWatchLists();
   const [picked, setPicked] = useState(() => start.get('list'));
-  const [asked, setAsked] = useState(() => (TICKER.test(start.get('sym') ?? '') ? start.get('sym')!.toUpperCase() : null));
+  const [asked, setAsked] = useState(() => {
+    const named = start.get('sym') ?? start.get('flow') ?? '';
+    return TICKER.test(named) ? named.toUpperCase() : null;
+  });
+  const [flow, setFlow] = useState(() => start.has('flow'));
   const [size, setSize] = useState<keyof typeof CHART_PX>('Compact');
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -151,7 +157,7 @@ export default function LiveScreen() {
   // The first ticker is open from the start, so the pane never jumps in later.
   const sym = asked ?? tickers[0] ?? null;
 
-  useEffect(() => startStream(store, { list: listId, sym }), [store, listId, sym]);
+  useEffect(() => startStream(store, { list: listId, sym, flow: flow ? sym : null }), [store, listId, sym, flow]);
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1_000);
     return () => clearInterval(t);
@@ -160,12 +166,17 @@ export default function LiveScreen() {
   function pick(id: string) {
     setPicked(id);
     setAsked(null);
-    remember(id, null);
+    remember(id, null, flow ? lists.find((l) => l.id === id)?.tickers[0] ?? null : null);
   }
 
   function choose(next: string) {
     setAsked(next);
-    remember(listId, next);
+    remember(listId, next, flow ? next : null);
+  }
+
+  function toggleFlow() {
+    setFlow(!flow);
+    remember(listId, sym, flow ? null : sym);
   }
 
   function openTyped(event: FormEvent<HTMLFormElement>) {
@@ -237,8 +248,9 @@ export default function LiveScreen() {
           <p className="rc-live-note">Prices from IBKR snapshots, about one a second. A board price carries its own as-of date.</p>
         </div>
         {sym !== null && (
-          <div className="rc-live-chart">
-            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={open} size={size} onSize={setSize} />
+          <div className="rc-live-chart" data-flow={flow}>
+            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={open} size={size} onSize={setSize} flow={flow} onFlow={toggleFlow} />
+            {flow && <FlowPanel key={`flow-${sym}`} sym={sym} feed={feed} nowMs={nowMs} />}
           </div>
         )}
       </div>

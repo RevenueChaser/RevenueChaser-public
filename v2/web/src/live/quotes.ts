@@ -122,11 +122,13 @@ export function useFeed(store: QuoteStore): { feed: Feed; reached: boolean } {
   return { feed, reached: store.reached };
 }
 
-/** What a screen needs live: a watch list, a board, and the one ticker it opened (which also gets its bars). */
+/** What a screen needs live: a watch list, a board, the one ticker it opened (which also gets its bars), and that
+ * ticker again as `flow` while its option flow is on screen. */
 export interface Need {
   list?: string | null;
   board?: string | null;
   sym?: string | null;
+  flow?: string | null;
 }
 
 /** The URL one poll or stream asks: the store's `seq`, and what this screen needs live. */
@@ -135,6 +137,7 @@ export function quotesUrl(seq: number, need: Need, path = '/api/v1/quotes'): str
   if (need.list) q.set('list', need.list);
   if (need.board) q.set('board', need.board);
   if (need.sym) q.set('sym', need.sym);
+  if (need.flow) q.set('flow', need.flow);
   return `${path}?${q.toString()}`;
 }
 

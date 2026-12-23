@@ -1,0 +1,87 @@
+/** The option flow of the opened ticker, under its chart (#1684). One expiry at a time, calls left and puts right. */
+import { useEffect, useState } from 'react';
+
+import { Banner, Notice, Panel, SkeletonRows } from '../components';
+import { age, amsterdamTime, num } from '../format/format';
+import { expiries, isOld, lastFive, startFlow, strikes, wholeDay, type Cell, type Flow } from './flow';
+import type { Feed } from './quotes';
+
+const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const dayOf = (exp: string) => DAY.format(Date.UTC(Number(exp.slice(0, 4)), Number(exp.slice(4, 6)) - 1, Number(exp.slice(6))));
+
+function FlowCell({ side, cell }: { side: 'l' | 'c' | 'r'; cell: Cell }) {
+  return (
+    <td className={`${side} num`}>
+      {cell.figure}
+      <small>{cell.detail}</small>
+    </td>
+  );
+}
+
+/** Keyed by its ticker, like the chart above it, so one name's figures never stand under another's title. */
+export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs: number }) {
+  const [flow, setFlow] = useState<Flow | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => startFlow(sym, setFlow), [sym]);
+
+  const days = flow === null ? [] : expiries(flow);
+  const exp = picked !== null && days.includes(picked) ? picked : days[0];
+  const since = amsterdamTime(flow?.since == null ? null : flow.since * 1000);
+  const asof = flow === null ? null : flow.ts * 1000;
+
+  let banner;
+  if (flow !== null && days.length > 0) {
+    if (isOld(flow, nowMs)) banner = <Banner>Old figures: the last update came at {amsterdamTime(asof)}, {age(asof, nowMs)}.</Banner>;
+    else if (!flow.open) banner = <Banner tone="sky">Options are closed. These are the last figures, from {amsterdamTime(asof)}.</Banner>;
+  }
+
+  return (
+    <Panel
+      title="Options flow"
+      scope={sym}
+      count={flow === null ? undefined : flow.contracts.length}
+      description="What traded in the options of the opened ticker: premium, contracts, and the side the last five minutes leaned to."
+      honestScope="The 10 strikes nearest the price in the 4 nearest expiries. The day's premium is volume times the average price."
+      segmented={
+        exp === undefined
+          ? undefined
+          : { label: 'Expiry', options: days.map(dayOf), selected: dayOf(exp), onSelect: (d) => setPicked(days.find((e) => dayOf(e) === d) ?? null) }
+      }
+      banner={banner}
+      subsetNote="Contracts near the money, not the whole chain. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. While this is open, the list keeps fewer live rows."
+      footer={{ source: 'IBKR', asof: asof === null ? null : new Date(asof).toISOString(), nowMs, build: 'live, batched' }}
+    >
+      {flow?.error !== undefined && <Notice tone="amber" detail={flow.error}>IBKR gives no option figures for {sym} now.</Notice>}
+      {flow !== null && exp !== undefined ? (
+        <table className="rc-flow-table">
+          <thead>
+            <tr>
+              <th className="l">Calls $<small>5 min</small></th>
+              <th className="c">Calls $<small>today</small></th>
+              <th className="c">Strike</th>
+              <th className="c">Puts $<small>today</small></th>
+              <th className="r">Puts $<small>5 min</small></th>
+            </tr>
+          </thead>
+          <tbody>
+            {strikes(flow, exp).map((row) => (
+              <tr key={row.strike}>
+                <FlowCell side="l" cell={lastFive(row.call)} />
+                <FlowCell side="c" cell={wholeDay(row.call, since)} />
+                <th scope="row" className="c num">{num(row.strike, Number.isInteger(row.strike) ? 0 : 2)}</th>
+                <FlowCell side="c" cell={wholeDay(row.put, since)} />
+                <FlowCell side="r" cell={lastFive(row.put)} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : flow?.error !== undefined ? null : flow !== null && !flow.open ? (
+        <Notice>Options are closed. The figures start when the US option market opens.</Notice>
+      ) : feed.state !== 'live' ? (
+        <Notice tone="amber" detail={feed.last_error || undefined}>No option figures for {sym} yet: the live feed is not running.</Notice>
+      ) : (
+        <SkeletonRows widths={['21%', '21%', '16%', '21%', '21%']} rows={10} running={`Waiting for the first option figures of ${sym}`} />
+      )}
+    </Panel>
+  );
+}
