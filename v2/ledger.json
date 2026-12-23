@@ -212,7 +212,8 @@
         "ER10c": {"item": "Empty state: no artifact", "state": "pending", "note": "", "proof": ""},
         "ER10d": {"item": "Keys j / k / Enter / Esc / 1-4 / slash", "state": "pending", "note": "", "proof": ""},
         "ER11": {"item": "\"Excluded by Filters\" section; the \"Other\" timing group", "state": "pending", "note": "", "proof": ""},
-        "ER12": {"item": "Watch buttons in the drawer; \"as of\" clock; Last sync", "state": "pending", "note": "", "proof": ""}
+        "ER12": {"item": "Watch buttons in the drawer; \"as of\" clock; Last sync", "state": "pending", "note": "", "proof": ""},
+        "ER13": {"item": "Table: Insider buys 90d (#1867), cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true}
       }
     },
     "module_spx_gamma": {

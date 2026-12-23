@@ -510,6 +510,45 @@ def _as_column(values: np.ndarray, null: np.ndarray):
     return np.full(len(values), None, dtype=object) if null.all() else values
 
 
+PRICE_LOOKBACK_DAYS = 10     # a quarter end on a weekend or a holiday still finds the session before it
+
+
+def quarter_end_closes(tickers, quarters) -> dict[str, dict[str, float]]:
+    """``{ticker: {quarter_end: close}}``: the last D01 nominal close on or before each quarter end, within
+    ``PRICE_LOOKBACK_DAYS``.
+
+    The K8a window (``daily_bars(start=)``) has no upper bound (an adjusted bar needs the closes after it),
+    so one window per quarter end would read every bar from 2025 to today for the whole 13F universe: about 53 s on
+    a 2,222-ticker store, against a 3 s Refresh. This read is bounded on both sides instead: only the bars inside
+    the quarter-end windows, plus the splits after the first window. The nominal series is ``apply_events``
+    (the rule ``daily_bars`` applies: a split divides the bars fetched before it), so a close is the one
+    ``daily_bars(basis="nominal")`` returns for that session. Dividends do not change a nominal close.
+    """
+    names = sorted({str(t).strip().upper() for t in tickers if t})
+    qs = sorted(set(quarters))
+    out: dict[str, dict[str, float]] = {}
+    if not names or not qs:
+        return out
+    windows = [(date.fromisoformat(q) - timedelta(days=PRICE_LOOKBACK_DAYS), date.fromisoformat(q)) for q in qs]
+    marks = ", ".join("?" * len(names))
+    ranges = " OR ".join("session_date BETWEEN ? AND ?" for _ in windows)
+    bars: dict[str, list[dict]] = {}
+    for r in _read(f"SELECT * FROM price_bars_daily WHERE ticker IN ({marks}) AND ({ranges})",
+                   [*names, *(d for w in windows for d in w)], layer=True):
+        bars.setdefault(r["ticker"], []).append(r)
+    splits: dict[str, list[dict]] = {}
+    for r in _read(f"SELECT * FROM price_actions WHERE action = 'split' AND ticker IN ({marks}) "
+                   f"AND ex_date > ?", [*names, windows[0][0]], layer=True):
+        splits.setdefault(r["ticker"], []).append(r)
+    for ticker, rows in bars.items():
+        series = [b for b in apply_events(rows, splits.get(ticker, []), "nominal") if b.get("close") is not None]
+        for (start, end), q in zip(windows, qs):
+            inside = [b for b in series if start <= b["session_date"] <= end]
+            if inside:
+                out.setdefault(ticker, {})[q] = float(inside[-1]["close"])
+    return out
+
+
 # ── Data Health ──────────────────────────────────────────────────────────────
 
 
@@ -519,4 +558,5 @@ def _as_column(values: np.ndarray, null: np.ndarray):
 # ── nightly ──────────────────────────────────────────────────────────────────
 
 
-__all__ = ["BENCHMARKS", "daily_bars", "daily_bars_bases", "sessions_behind", "apply_events", "source_state"]
+__all__ = ["BENCHMARKS", "daily_bars", "daily_bars_bases", "sessions_behind", "apply_events", "source_state",
+           "quarter_end_closes"]
