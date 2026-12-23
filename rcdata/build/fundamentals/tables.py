@@ -740,7 +740,10 @@ def _split_products(con: duckdb.DuckDBPyConnection, ciks=None) -> None:
 
 
 def _customers(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``customer_share``: the annual report's major customers, and Compustat's customers over the SEC's revenue."""
+    """``customer_share``: the annual report's major customers, and Compustat's customers over the SEC's revenue.
+
+    Compustat can state a customer for the whole company (no ``stype``) and again per segment. A reader adds the rows
+    of one customer, so the segment rows are left out where the company's own row states the sales (#2637)."""
     seg = wrds_fund.SEGMENTS
     _clear(con, "customer_share", ciks, f"source = '{filings.NAME}' AND cik IN {DIRTY}", f"source <> '{filings.NAME}'")
     con.execute(f"""
@@ -754,7 +757,10 @@ def _customers(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                     THEN w.salecs * {wrds_fund.MILLION} / r.value END,
                w.salecs * {wrds_fund.MILLION}, w.ctype, NULL, NULL, w.srcdate, '{seg.name}', w.source_as_of,
                w.fetched_at, w.run_id
-        FROM {seg.STAGING['seg_customer']} w JOIN {_links()} c ON c.gvkey = w.gvkey
+        FROM (SELECT *, coalesce(trim(stype), '') = '' AND salecs IS NOT NULL AS whole
+              FROM {seg.STAGING['seg_customer']}
+              QUALIFY whole OR NOT bool_or(whole) OVER (PARTITION BY gvkey, datadate, cnms)) w
+        JOIN {_links()} c ON c.gvkey = w.gvkey
         LEFT JOIN (SELECT cik, period_end, value FROM fundamental_fact
                    WHERE field = 'revenue' AND period_type = '{facts.ANNUAL}' AND NOT preliminary) r
           ON r.cik = c.cik AND abs(date_diff('day', r.period_end, w.datadate)) <= {wrds_fund.PERIOD_DAYS}

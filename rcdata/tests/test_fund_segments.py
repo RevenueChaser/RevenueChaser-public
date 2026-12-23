@@ -91,6 +91,23 @@ def test_compustat_segments_and_customers(fake):
     assert "1 of 4 Tier A companies with segments" in check["note"]
 
 
+def test_a_customers_segment_rows_are_left_out_only_where_the_company_states_the_total_2637(fake, monkeypatch):
+    """The company's own row already holds the segments' sales, and a reader adds the rows of one customer."""
+    def row(customer, sales, stype, sid):
+        return {"gvkey": "012141", "datadate": "2025-06-30", "cnms": customer, "ctype": "GOVDOM", "salecs": sales,
+                "stype": stype, "sid": sid}
+
+    monkeypatch.setattr(fx, "SEG_CUSTOMER_ROWS", [
+        row("Total stated", "0.03", "", "0"), row("Total stated", "0.02", "BUSSEG", "1"),
+        row("Segments only", "0.02", "BUSSEG", "1"), row("Segments only", "0.01", "BUSSEG", "2"),
+        row("Total without sales", None, "", "0"), row("Total without sales", "0.02", "BUSSEG", "1")])
+    check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
+    assert check["result"] == "changed", check["note"]
+    assert fx.q("SELECT customer, round(sales) FROM customer_share WHERE sales IS NOT NULL ORDER BY 1, 2") == [
+        ("Segments only", 10_000.0), ("Segments only", 20_000.0), ("Total stated", 30_000.0),
+        ("Total without sales", 20_000.0)]
+
+
 def test_only_the_annual_reports_rows_name_their_report_tables_compustats_are_null(fake, sec):
     """#1048: ``report_tables`` comes from the filing's definition linkbase, which Compustat's rows do not have."""
     fx.filing_routes(sec, {"789019": fx.submissions(789019, fx.MSFT_FILINGS)},
