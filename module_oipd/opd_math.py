@@ -134,7 +134,7 @@ def half_width(w_atm: float, min_half_width: float = 2.5, sd_mult: float = 8.0, 
 
 
 def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points: int = 5,
-            guard_n: int = 201, min_half_width: float = 2.5, sd_mult: float = 8.0,
+            guard_n: int = 801, min_half_width: float = 2.5, sd_mult: float = 8.0,
             half_cap: float = 6.0) -> dict | None:
     """Least-squares fit of raw SVI to ``(k, w)`` total variance.
 

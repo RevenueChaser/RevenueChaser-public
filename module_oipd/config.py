@@ -42,7 +42,7 @@ TAIL_FLAG_RATIO = 2.0
 # g(k) must fall below -G_FLAG_TOL to flag "negative density": the board shows g-min to 3 decimals.
 G_FLAG_TOL = 5e-4
 PENALTY_WEIGHT = 25.0
-GUARD_N = 201              # points of the fit's butterfly guard, spread over the density window
+GUARD_N = 801              # points of the butterfly guard over the density window; at 201 a sharp bend slipped through
 
 # ── Fit inputs (review N3/N4, avo's D1, 18 Nov 2026) ───────────────────────────
 # A quote wider than this share of its mid stays out of the fit. The measured median relative spread on the stored

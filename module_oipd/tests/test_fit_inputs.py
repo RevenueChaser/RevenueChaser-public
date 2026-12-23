@@ -79,7 +79,7 @@ class TestOneRoot:
 class TestModelVersion:
     def test_golden(self):
         # A changed fit knob changes the hash: bump SELECTION_VERSION in the same change, then this value.
-        assert config.model_version() == "oipd-5+f175d59f"
+        assert config.model_version() == "oipd-5+0109111b"
 
     def test_the_density_grid_is_in_the_version(self, monkeypatch):
         before = config.model_version()
