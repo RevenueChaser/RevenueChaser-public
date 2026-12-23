@@ -41,20 +41,20 @@ const RELATEDNESS =
 const SEC_13F = 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6';
 const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
-/** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place. VIX has no v1
- * tab: it stands where v1's Research group does. */
+/** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
+ * v1's group. VIX has no v1 tab: it stands in v1's Research group. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
-  { key: 'dashboard', name: 'Welcome', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
-  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
-  { key: 'module_vix', name: 'VIX', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
-  { key: 'module_comovement', name: 'Co-movement', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
-  { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
-  { key: 'module_relatedness', name: 'Relatedness', href: '?view=board&board=module_relatedness', icon: <V1Icon d={RELATEDNESS} /> },
-  { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
-  { key: 'module_swing_potential', name: 'Swing Potential', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
-  { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
-  { key: 'module_sec_13f', name: 'SEC 13F', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
-  { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
+  { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
+  { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
+  { key: 'module_vix', name: 'VIX', group: 'Research', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
+  { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
+  { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
+  { key: 'module_relatedness', name: 'Relatedness', group: 'Classification', href: '?view=board&board=module_relatedness', icon: <V1Icon d={RELATEDNESS} /> },
+  { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
+  { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
+  { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
+  { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
+  { key: 'module_settings', name: 'Settings', group: 'Ops', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
 /** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to

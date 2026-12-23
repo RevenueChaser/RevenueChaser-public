@@ -183,7 +183,9 @@ fun ComovementScreen(
                         ui.level = it.toInt()
                     }
                     RcField(typed, "Find a ticker or company", { typed = it; if (it.isEmpty()) found = null }, Modifier.fillMaxWidth())
-                    if (typed.isNotEmpty() && typed != found) CoSuggestions(view, cut, pass, typed) { found = it; typed = it }
+                    if (typed.isNotEmpty() && typed != found) RcSuggestions(
+                        remember(view, pass, typed) { coFind(view, pass, typed) }, { "${it.name} · ${coGroupOf(view, cut, it.ticker)?.label.orEmpty()}" },
+                    ) { found = it; typed = it }
                     found?.let { ticker ->
                         val row = view.names.firstOrNull { it.ticker == ticker }
                         val group = coGroupOf(view, cut, ticker)
@@ -254,7 +256,7 @@ fun ComovementScreen(
 // ── the parts of the page ──
 
 @Composable
-private fun CoPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun CoPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(LocalRc.current.card).then(modifier).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -262,7 +264,7 @@ private fun CoPanel(modifier: Modifier = Modifier, content: @Composable () -> Un
 }
 
 @Composable
-private fun CoQuiet(text: String, color: Color = LocalRc.current.muted) = Text(text, color = color, fontSize = 11.5.sp, lineHeight = 15.sp)
+internal fun CoQuiet(text: String, color: Color = LocalRc.current.muted) = Text(text, color = color, fontSize = 11.5.sp, lineHeight = 15.sp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -344,9 +346,9 @@ private fun CoComputing(words: String, job: CoJob) {
 }
 
 @Composable
-private fun CoSuggestions(view: CoView, cut: String, pass: ((FilterRow) -> Boolean)?, typed: String, onPick: (String) -> Unit) {
+internal fun RcSuggestions(found: Pair<List<FilterRow>, List<String>>, about: (FilterRow) -> String, onPick: (String) -> Unit) {
     val c = LocalRc.current
-    val (rows, foot) = remember(view, pass, typed) { coFind(view, pass, typed) }
+    val (rows, foot) = found
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.card2)) {
         rows.forEach { row ->
             Row(
@@ -354,10 +356,7 @@ private fun CoSuggestions(view: CoView, cut: String, pass: ((FilterRow) -> Boole
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(row.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "${row.name} · ${coGroupOf(view, cut, row.ticker)?.label.orEmpty()}", color = c.muted, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Text(about(row), color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         foot.forEach { Text(it, color = c.muted, fontSize = 11.5.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) }

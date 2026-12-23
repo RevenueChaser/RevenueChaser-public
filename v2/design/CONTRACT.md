@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 12
+    contract_version: 13
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -69,7 +69,9 @@ line ends with v1's disclaimer. No token or state changed.
 run A to Z and whose third press unsorts, a list avo orders by hand. No token, state or component row changed.
 `contract_version 11` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
 live candle chart reads the live lane, and a candle's colour is its direction. No token or state changed.
-`contract_version 12` (23 Dec 2026, v1's SEC 13F carried over whole): §10 names a second chart that is not drawn from an
+`contract_version 12` (23 Dec 2026, avo: "35% kadar olsun, yazilari sigdir"): §5.1's rail is 84 px from 1440 px, was a
+240 px sidebar, and lists the boards in v1's groups, opened and closed by a click. No token or state changed.
+`contract_version 13` (23 Dec 2026, v1's SEC 13F carried over whole): §10 names a second chart that is not drawn from an
 envelope, one 13F filer's holdings over time. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
@@ -249,10 +251,10 @@ The surfaces are **not** two renderings of one layout. Each has its own shape, s
 
 | | |
 |---|---|
-| Target widths | **1187 px** (laptop; 64 px icon rail, board gets ~1123 px) and **1884 px** (extra screen; 240 px sidebar, board gets ~1644 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
-| Shell | below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip; from 1440 px a 240 px sidebar. |
+| Target widths | **1187 px** (laptop; 64 px rail, board gets ~1123 px) and **1884 px** (extra screen; 84 px rail, board gets ~1800 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
+| Shell | a rail of 64 px below 1440 px and 84 px from there (avo 23 Dec 2026): each board is its icon with its name under it, a long name on two lines. The boards stand in v1's groups; a group's name opens and closes it, the browser remembers the closed ones, and arriving at a board opens its group. |
 | Screenshots | 1187 and 1884 from CI's `screenshots-v2-web` artifact; what avo is shown is **light only** (avo, 23 Nov 2026 13:48 and 7 Dec 2026 09:27: "Tek tema yeterli"; claude-coordinator `rules/ui-design.md`). CI may still shoot both themes. |
-| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). Body rows follow the density slider (§7, contract_version 7). |
+| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). (4) a group's name in the rail (`.rc-sidebar-header`) is 28 px, so that six of them leave the rail's height to the boards (contract_version 12). Body rows follow the density slider (§7, contract_version 7). |
 | No sideways scroll | a board fits its pane at 1187 px: fewer columns, value and change stacked, detail behind a row click. |
 
 **v2 web is not given a phone layout.** avo decided on 21 Nov 2026 00:41 that the phone view **is** the native

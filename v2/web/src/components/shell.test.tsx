@@ -3,7 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setDensity } from '../theme/density';
-import { CommandBox, ScreenToolbar } from './shell';
+import { CommandBox, ScreenToolbar, Shell } from './shell';
 import { forgetTickerNames } from './tickers';
 
 /** #2187 (avo "tam bir universal design"): six controls in one order on every screen; a greyed one says why. */
@@ -85,4 +85,14 @@ describe('command box', () => {
     vi.unstubAllGlobals();
     forgetTickerNames();
   });
+});
+
+/** avo 23 Dec 2026: v1's picture stands at the head of the rail in v2 too. */
+it('draws the RevenueChaser mark first in the rail, above the boards', () => {
+  const { container } = render(
+    <Shell boards={[{ key: 'a', name: 'A' }]} active="a" onSelectBoard={() => undefined} appBar={null} statusBar={null}>x</Shell>,
+  );
+  const first = container.querySelector('[data-rc="sidebar"]')!.firstElementChild!;
+  expect(first.getAttribute('data-rc')).toBe('brand');
+  expect(first.querySelector('img')?.getAttribute('src')).toMatch(/brand/);
 });

@@ -4,8 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>RevenueChaser v2</title>
-    <!-- An icon in the page, so no browser asks the door for /favicon.ico and logs its 404 (#2188). -->
-    <link rel="icon" href="data:," />
+    <!-- v1's icon (app/static/icons/icon-512.png) cropped to its art; the tab takes the head alone, which still reads at
+         16 px. A page that names its icon is never asked for /favicon.ico, whose 404 the door logged (#2188). -->
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/tab-64.png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="manifest" href="/manifest.json" />
   </head>
   <body>
     <div id="root"></div>
