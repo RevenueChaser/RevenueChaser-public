@@ -107,6 +107,10 @@ Code, comments, commit messages, issues and docs are written in **English**.
   the table (`Criterion | Today | Target | How it is measured`, no placeholder Target), or one line
   `DFSS: <plan path in claude-coordinator>.md`, or `DFSS: n/a - <reason>` (listed to avo every night). The rules are
   `scripts/dfss_gate.py`; job `plan` runs it. A body edit starts no run: push, or add `full-ci`, after editing.
+- **A PR that changes a board's calculation names its live read** (avo 23 Dec 2026, 22 Dec 8D P1). `merge-gate` is red until
+  the PR body has `Live check: <commit>, <N> names changed, <N> above the limit` (the new code was run over the live data on
+  that commit, and no calculation file changed since), or `Live check: n/a - <reason>`. Which files count:
+  `scripts/live_check_gate.py`. A body edit starts no run: push, or add `full-ci`, after editing.
 - **TDD, read in CI:** "seen red first" is the `red-on-base` job's result (the PR's new tests run against the
   merge-base), quoted in the PR report. It does not cover e2e tests: say "e2e: not checked". A mutation check is a
   commit: push the mutation, read the red run, push the revert; required only for money, store, identity and
