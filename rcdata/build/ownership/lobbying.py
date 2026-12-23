@@ -221,6 +221,7 @@ class Lobbying:
     tables = (TABLE,)
     feeds: tuple[str, ...] = ()
     cadence = "daily"
+    long_read = True                  # a pass stages it under its own fetch lock and builds it afterwards
     starts_by_hand = True             # the first fill is hours of requests: the server thread's, after a backup
 
     def default_as_of(self) -> date:
@@ -231,12 +232,14 @@ class Lobbying:
 
         When that page no longer holds the filings it held, the list moved under the stored pages: the quarter is
         read again from page 1, over as many runs as it takes (``reread.json`` says how far it is). Meanwhile no filing
-        is missing: the list only moves up, so what left an old page is on the new page before it."""
+        is missing: the list only moves up, so what left an old page is on the new page before it. A list that gets
+        shorter while a run reads it is read again by the next run."""
         held, state = pages(quarter), _reread(quarter)
         page = first = max(1, (state["page"] or (_number(held[-1]) if held else 1)) - 1)
         asked = ctx.pending.setdefault(NAME + ":asked", [0])     # shared by the run's quarters
         params = {"filing_year": quarter[:4], "filing_period": PERIODS[int(quarter[5]) - 1], "ordering": "dt_posted",
                   "page_size": PAGE_SIZE}
+        listed, shorter = 0, False
         while True:
             if limit is not None and asked[0] >= limit:
                 ctx.pending[NAME + ":more"] = True
@@ -246,6 +249,8 @@ class Lobbying:
             r = base.http_get(ctx, PROVIDER, URL, params={**params, "page": page}, accept=(404,),
                               pacer=base.run_pacer(ctx, PROVIDER))
             past_end = r.status_code == 404                # filings were withdrawn since
+            if past_end and page == 1:
+                raise base.SourceError(f"{URL} knows no first page of {quarter}")
             answer = {"results": [], "next": None} if past_end else r.json()
             path = page_path(quarter, page)
             old = base.read_raw_json(path)["results"] if path.exists() else None
@@ -254,6 +259,10 @@ class Lobbying:
                 base.write_raw_json(_reread_path(quarter), state)
                 continue
             if not past_end:
+                if answer["count"] < listed:
+                    shorter, state["page"] = True, 1
+                    base.write_raw_json(_reread_path(quarter), state)
+                listed = answer["count"]
                 base.write_raw_json(_meta(path), {"url": URL, "params": {**params, "page": page},
                                                   "count": answer["count"], "fetched_at": time.time(),
                                                   "run_id": ctx.run_id})
@@ -264,11 +273,12 @@ class Lobbying:
                 for gone in pages(quarter):                # kept beside the list, no longer a page of it
                     if _number(gone) > last:
                         gone.replace(gone.with_name("past-end-" + gone.name))
-                if state["page"]:
+                        page_path(quarter, 1).touch()      # the quarter is typed again (``_untyped``)
+                if state["page"] and not shorter:
                     base.write_raw_json(_reread_path(quarter), {**state, "page": None})
                 return
             page += 1
-            if state["page"]:
+            if state["page"] and not shorter:
                 state["page"] = page
                 base.write_raw_json(_reread_path(quarter), state)
 
@@ -315,12 +325,13 @@ class Lobbying:
                     rows[r["filing_uuid"]] = {**r, "fetched_at": meta["fetched_at"], "run_id": meta["run_id"]}
             listed = max(metas, key=lambda m: m["fetched_at"])["count"]
             ctx.notes.append(f"lobbying {quarter}: {len(seen)} of {listed} filings stored, {len(rows)} reports")
-            retried_issues.tried(ctx, quarter)
             gap, state = listed - len(seen), _reread(quarter)
-            if gap and not state["page"] and not ctx.pending.get(NAME + ":more"):
-                retried_issues.issue(ctx, COUNT_ISSUE, quarter, f"{len(seen)} of {listed} filings stored")
-                if gap != state["gap"]:                    # the next run reads the quarter again
-                    base.write_raw_json(_reread_path(quarter), {"page": 1, "gap": gap})
+            if not state["page"] and not ctx.pending.get(NAME + ":more"):          # the quarter was read to its end
+                retried_issues.tried(ctx, quarter)
+                if gap:
+                    retried_issues.issue(ctx, COUNT_ISSUE, quarter, f"{len(seen)} of {listed} filings stored")
+                if gap != state["gap"]:                    # a new gap: the next run reads the quarter again
+                    base.write_raw_json(_reread_path(quarter), {"page": 1 if gap else None, "gap": gap})
             con = base.scratch_con()
             try:
                 base.rows_table(con, "rows", SCHEMA, mark_effective(list(rows.values())))
@@ -358,8 +369,6 @@ class Lobbying:
         out = {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                "source_as_of": (newest or ctx.as_of or self.default_as_of()).isoformat(),
                "rows": common.count(con, TABLE), "added": added, "removed": removed}
-        if ctx.pending.get(NAME + ":more") and ctx.as_of is not None:
-            out["next_check_due"] = ctx.as_of.isoformat()
         return out
 
 

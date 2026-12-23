@@ -7,7 +7,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from revenuechaser.rcdata import read, serving
+from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.ownership import common, lobbying
 
@@ -26,7 +26,7 @@ class Lda:
     """The filing list of 2026 Q3 (every other quarter is empty), two filings a page."""
 
     def __init__(self, filings):
-        self.filings, self.asked = filings, []
+        self.filings, self.asked, self.before, self.extra = filings, [], {}, 0
 
     def __call__(self, request):
         q = request.url.params
@@ -34,12 +34,14 @@ class Lda:
         listed = self.filings if (q["filing_year"], q["filing_period"]) == ("2026", "third_quarter") else []
         page = int(q["page"])
         if listed:
+            self.before.pop(page, lambda: None)()
+        if listed:
             self.asked.append(page)
         rows = listed[2 * page - 2:2 * page]
         if page > 1 and not rows:
             return 404, b'{"detail": "Invalid page."}', {}
         import json
-        return 200, json.dumps({"count": len(listed), "next": "more" if 2 * page < len(listed) else None,
+        return 200, json.dumps({"count": len(listed) + self.extra * bool(listed), "next": "more" if 2 * page < len(listed) else None,
                                 "previous": None, "results": rows}).encode(), {}
 
 
@@ -61,6 +63,10 @@ def lda(monkeypatch, http_mock):
 
 def _run(day="2026-11-20", **params) -> dict:
     return base.run_request({"dataset": lobbying.NAME, "params": {"as_of": day, **params}}, sleep=lambda s: None)
+
+
+def _open_issues() -> list[tuple]:
+    return [(r["kind"], r["key"]) for r in ops.open_issues(lobbying.NAME)[1]]
 
 
 def _served(sql: str) -> list[tuple]:
@@ -131,6 +137,43 @@ def test_a_page_past_the_new_end_no_longer_counts(lda):
     del lda.filings[3:]                                   # [a, b] [c]: page 3 is gone
     _run("2026-11-23", allow_shrink=True)
     assert {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")} == set("abc")
+
+
+def test_a_last_page_that_empties_takes_its_filing_out(lda):
+    lda.filings[:] = [_f(x, registrant=n) for n, x in enumerate("abcde")]
+    _run()
+    del lda.filings[4]                                    # [a, b] [c, d]: no other page changes
+    _run("2026-11-23", allow_shrink=True)
+    assert {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")} == set("abcd")
+
+
+def test_a_list_that_gets_shorter_while_it_is_read_is_read_again(lda):
+    lda.filings[:] = [_f(x, registrant=n) for n, x in enumerate("abcdef")]
+    lda.before = {2: lambda: lda.filings.pop(0)}          # a goes after page 1 was read: c moves to page 1
+    _run()
+    assert "c" not in {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")}
+    _run("2026-11-23", allow_shrink=True)
+    assert {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")} == set("bcdef")
+
+
+def test_a_count_that_does_not_fit_is_an_issue_and_asks_for_one_second_reading(lda):
+    lda.extra = 1                                         # the source says one more than it lists
+    _run()
+    assert _open_issues() == [("filings_missing", "2026q3")]
+    lda.asked.clear()
+    _run("2026-11-23")
+    assert lda.asked == [1, 2] and lobbying._reread("2026q3") == {"page": None, "gap": 1}
+    lda.extra = 0
+    lda.filings.append(_f("d", registrant=3))
+    _run("2026-11-24")
+    assert _open_issues() == [] and lobbying._reread("2026q3") == {"page": None, "gap": 0}
+
+
+def test_a_source_that_knows_no_first_page_hides_no_stored_page(lda, http_mock):
+    _run()
+    http_mock.routes[:] = [("lda.gov/api/v1/filings/", b"{}", 404, {})]
+    assert _run("2026-11-23")["result"] in ("failed", "skipped")
+    assert len(lobbying.pages("2026q3")) == 2
 
 
 def test_a_backfill_types_a_stored_quarter_again(lda, monkeypatch):
