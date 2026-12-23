@@ -146,16 +146,43 @@ describe('the screen', () => {
     const { container, findByText, getByText, getByRole } = render(<ScreenerScreen />);
     act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
     const off = () => [...container.querySelectorAll('[data-rc="add-menu"] [aria-checked="false"]')].map((el) => el.textContent);
-    await waitFor(() => expect(off()).toEqual(['ROIC']));
+    // Period and FCF margin step aside for the saved screens' rail (#2388).
+    await waitFor(() => expect(off()).toEqual(['Period', 'FCF margin', 'ROIC']));
     await act(async () => fireEvent.click(getByText('SAVE')));
     fireEvent.change(getByRole('textbox', { name: 'Name' }), { target: { value: 'One' } });
     await act(async () => fireEvent.click(getByText('Save')));
     expect((saved[0] as { view: { screen: { hidden: string[] } } }).view.screen.hidden).toEqual(['roic']);
-    await act(async () => fireEvent.click(await findByText('Two')));
-    expect(off()).toEqual(['Period', 'Ro40']);
+    // The saved screens' rail (#2388) names the view too; LAYOUTS is the menu under test here.
+    await act(async () => fireEvent.click(await findByText('Two', { selector: '.rc-views-pick' })));
+    expect(off()).toEqual(['Period', 'FCF margin', 'Ro40']);
     await act(async () => fireEvent.click(getByText('RESET')));
-    expect(off()).toEqual([]);
+    expect(off()).toEqual(['Period', 'FCF margin']);
     window.localStorage.clear();
+  });
+
+  it("the saved screens' rail stands beside the table, and ADD brings back a column that made room for it (#2388)", async () => {
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/?view=board&board=module_fundamentals&sort=fcf_margin&dir=asc');
+    fetchFn.mockImplementation(((url: string) =>
+      url.includes('/settings/views/')
+        ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, views: { Two: { v: 1, screen: {} } } }) } as Response)
+        : door(url)) as typeof door);
+    const { container } = render(<ScreenerScreen />);
+    const rail = () => container.querySelector('[data-rc="saved-screens"]');
+    await act(async () => undefined);
+    expect(rail()).toBeNull(); // no table yet
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    await waitFor(() => expect(rail()?.textContent).toContain('Two'));
+    const heads = () => [...container.querySelectorAll('.rc-th-cell')].map((el) => el.textContent ?? '');
+    const sorted = () => container.querySelector('[aria-sort="ascending"], [aria-sort="descending"]');
+    expect(heads().some((h) => h.includes('FCF margin'))).toBe(false);
+    expect(sorted()).toBeNull(); // nothing sorts by a column that is not on screen
+    const item = [...container.querySelectorAll<HTMLElement>('[data-rc="add-menu"] [role="menuitemcheckbox"]')].find((el) => el.textContent === 'FCF margin')!;
+    await act(async () => fireEvent.click(item));
+    expect(heads().some((h) => h.includes('FCF margin'))).toBe(true);
+    expect(sorted()).not.toBeNull();
+    fireEvent.click(container.querySelector('.rc-tr[data-clickable="true"]')!);
+    expect(rail()).toBeNull(); // the open detail takes its place
   });
 
   it('FU9: the pool stays under the selected rows whatever the sort', async () => {

@@ -27,6 +27,8 @@ describe('the saved screens beside the table (#2388)', () => {
     expect(queryByText('Changed, not saved')).toBeNull();
     fireEvent.click(getByRole('button', { name: /Default/ }));
     expect(pick).toHaveBeenLastCalledWith('Default');
+    rerender(<ScreensRail views={views} criteria={criteria} now={{ ...LARGE, thresholds: { ps: 4 } }} count={40} />);
+    expect(queryByText('Changed, not saved')).not.toBeNull();
     rerender(<ScreensRail views={views} criteria={criteria} now={{ ...LARGE, query: 'nv' }} count={3} />);
     expect(queryByText('Changed, not saved')).not.toBeNull();
     expect(getByRole('button', { name: /Big/ }).textContent).toContain('Search: “nv”');

@@ -28,14 +28,20 @@ export function ScreensRail({
   count: number;
 }) {
   const current = criteria(now);
+  // The words say only that the thresholds are own ones, so their values are compared too.
+  const same = (a: ScreenState | null, b: ScreenState | null) => {
+    const key = (s: ScreenState | null) => JSON.stringify([criteria(s), Object.entries(s?.thresholds ?? {}).sort()]);
+    return key(a) === key(b);
+  };
   return (
     <nav className="rc-screens" data-rc="saved-screens" aria-label="Saved screens">
       <h2 className="rc-screens-title">Saved screens</h2>
       <ul>
         {[DEFAULT_VIEW, ...views.names].map((name) => {
-          const kept = criteria(name === DEFAULT_VIEW ? null : views.saved[name]?.screen ?? null);
+          const saved = name === DEFAULT_VIEW ? null : views.saved[name]?.screen ?? null;
+          const kept = criteria(saved);
           const on = name === views.active;
-          const changed = on && kept.join('|') !== current.join('|');
+          const changed = on && !same(saved, now);
           return (
             <li key={name}>
               <button type="button" className="rc-screens-pick" aria-pressed={on} onClick={() => views.pick(name)}>

@@ -303,19 +303,25 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   );
 
   // The saved screens stand beside the table once there is one (#2388); the open detail rail takes their place at 1187 px.
-  const railBeside = views.names.length > 0 && noData === null && !railOpen;
+  const railBeside = body !== undefined && views.names.length > 0 && noData === null && !railOpen;
+  // At 1187 px some columns make room for the saved screens. ADD lists them unticked, and a tick brings one back.
+  const [kept, setKept] = useState<readonly string[]>([]);
+  const aside = useMemo(
+    () => (railBeside && !wide && !narrow ? kit.besideScreens?.[body?.rowsFrom ?? ''] ?? [] : []).filter((key) => !kept.includes(key)),
+    [railBeside, wide, narrow, kit, body, kept],
+  );
+  const off = useMemo(() => [...hidden, ...aside], [hidden, aside]);
   const allColumns = useMemo(
     () => {
       if (body === undefined) return [];
       const from = body.rowsFrom ?? '';
-      const aside = railOpen ? kit.besideRail?.[from] : railBeside && !wide && !narrow ? kit.besideScreens?.[from] : undefined;
-      const all = columnsAt(body.columns, wide, kit.wide).filter((c) => !aside?.includes(c.key));
-      return railOpen ? all : [...all, ...(kit.added?.[from] ?? [])];
+      const all = columnsAt(body.columns, wide, kit.wide);
+      return railOpen ? all.filter((c) => !kit.besideRail?.[from]?.includes(c.key)) : [...all, ...(kit.added?.[from] ?? [])];
     },
-    [body, wide, narrow, kit, railOpen, railBeside],
+    [body, wide, kit, railOpen],
   );
   // The first column names the row: it is not in ADD's list and always shows (#2198).
-  const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !hidden.includes(c.key)), [allColumns, hidden]);
+  const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !off.includes(c.key)), [allColumns, off]);
   // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
   const withPool = showPool && pool.length > 0;
   const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
@@ -383,8 +389,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
             <AddMenu
               label="Columns"
               items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
-              hidden={hidden}
-              onToggle={(id, show) => setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id])}
+              hidden={off}
+              onToggle={(id, show) => {
+                setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
+                setKept(show ? [...kept, id] : kept.filter((key) => key !== id));
+              }}
             />
           }
           onRefused={setRefreshNote}
@@ -505,9 +514,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               columns={columns}
               rows={tableRows}
               groups={withPool ? POOL_GROUPS : undefined}
-              // A sort by a column he took off would order the rows with nothing to show why. A column that only steps
-              // aside for the open rail keeps its sort: the rows must not move under the click that opened it.
-              sort={sort !== null && hidden.includes(sort.key.split('.')[0]) ? null : sort}
+              // A sort by a column that is off would order the rows with nothing to show why. A column that only steps
+              // aside for the open detail rail keeps its sort: the rows must not move under the click that opened it.
+              sort={sort !== null && off.includes(sort.key.split('.')[0]) ? null : sort}
               onSortChange={applySort}
               onRowClick={openRow}
               listCount={watch.count}
