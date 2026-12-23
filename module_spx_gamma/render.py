@@ -650,6 +650,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "dte_band_walls": _dte_band_rows(snapshot),
         "target_walls": _target_wall_row(snapshot),
         "flip_methods": _flip_methods(snapshot),
+        "from_chain": _from_chain(snapshot),     # the notes name the day's source (#2709)
         # The report's §2 and §15: both derived from this snapshot and the history already read above.
         "regime_conditions": change_conditions(snapshot, _hist, snapshot.get("asof_date")),
         "net_delta_trend": net_delta_trend(_hist, snapshot.get("asof_date"), source=_src),
@@ -678,7 +679,7 @@ _BOOK_ROWS = (("gamma", "Gamma ($ per 1 %)", True), ("gamma_down50", "Gamma, spo
 def _structures(snapshot: dict) -> dict | None:
     """A2: the report structures priced on the target Friday's quotes, formatted (points; XSP a tenth)."""
     from .scenarios import scenario_bands
-    from .structures import build_structures
+    from .structures import LABEL_CHAIN, build_structures
     rows = snapshot.get("target_chain_rows") or []
     built = build_structures(scenario_bands(snapshot), rows, rows[0].get("expiry") if rows else None)
     if not built or not built["structures"]:
@@ -700,7 +701,8 @@ def _structures(snapshot: dict) -> dict | None:
             "reward_risk": "n/a" if s["reward_risk"] is None else f"{s['reward_risk']:.2f}",
             "missing": ", ".join(s["missing"]),
         })
-    return {"expiry": built["expiry"], "label": built["label"], "rows": out,
+    return {"expiry": built["expiry"], "label": LABEL_CHAIN if _from_chain(snapshot) else built["label"],
+            "rows": out,
             "live": any(s["net"] is not None for s in built["structures"])}
 
 

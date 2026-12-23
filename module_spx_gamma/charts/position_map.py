@@ -11,6 +11,7 @@ from plotly.subplots import make_subplots
 
 from .. import expected_move
 from ..config import CHARM_AXIS_LIMIT_PCT
+from ..normalize import day_source
 from .tornado import _level_entries, bar_value_and_overflow, tornado_range, tornado_rows
 
 BG = "#0b1220"
@@ -74,6 +75,7 @@ def build(snapshot: dict, include_tornado: bool = True) -> go.Figure | None:
     em = expected_move.shown(snapshot)      # no band from a later session's IV (review S1)
     current = snapshot.get("current_level")
     asof = snapshot.get("asof_date", "")
+    levels_source = "ThetaData evening chain" if day_source(snapshot) == "chain" else "Unusual Whales API"
     first = snapshot.get("first_session_date", "")
     last = snapshot.get("last_session_date", "")
 
@@ -118,7 +120,7 @@ def build(snapshot: dict, include_tornado: bool = True) -> go.Figure | None:
             ),
             dict(
                 text=("Candles: yfinance (^GSPC)" if has_ohlc else "Closes: Cboe SPX (market store)")
-                + ". Option levels: Unusual Whales API.",
+                + f". Option levels: {levels_source}.",
                 xref="paper", yref="paper", x=0, y=-0.02,
                 showarrow=False, font=dict(size=9, color="#64748b"),
             ),
