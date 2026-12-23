@@ -46,6 +46,11 @@ export type ScreenViews = {
   /** A refusal or a failure in words, for the screen's notice line (contract §8: never a silent no-op). */
   note: string | null;
   setNote: (note: string | null) => void;
+  /** For a list of the saved views on the screen itself (#2388): the names A-Z, what each keeps, the picked one. */
+  names: readonly string[];
+  saved: Readonly<Record<string, View>>;
+  active: string;
+  pick: (name: string) => void;
 };
 
 export function useScreenViews(screen: string, capture: () => ScreenState, apply: (state: ScreenState | null) => void): ScreenViews {
@@ -185,6 +190,10 @@ export function useScreenViews(screen: string, capture: () => ScreenState, apply
     off: unreachable === undefined ? {} : { LAYOUTS: unreachable, SAVE: unreachable },
     note,
     setNote,
+    names,
+    saved: views,
+    active,
+    pick,
     onPress: (action) => {
       if (action === 'SAVE') {
         setSaving({ name: active === DEFAULT_VIEW ? '' : active, errors: [] });

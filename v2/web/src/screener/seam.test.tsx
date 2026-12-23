@@ -21,7 +21,7 @@ import { SCREEN_KITS } from './kits';
 import { Screener } from './ScreenerScreen';
 import { screenerText, selectScreener } from './select';
 
-const SHARED = ['ScreenerScreen.tsx', 'select.ts', 'filters.ts', 'filterState.ts', 'refresh.ts', 'editors.tsx', 'kit.ts', 'watch.tsx'];
+const SHARED = ['ScreenerScreen.tsx', 'select.ts', 'filters.ts', 'filterState.ts', 'refresh.ts', 'editors.tsx', 'kit.ts', 'watch.tsx', 'ScreensRail.tsx'];
 const MAY_IMPORT = new Set([...SHARED.map((f) => f.replace(/\.tsx?$/, '')), 'boards', 'kits']);
 const HERE = join(process.cwd(), 'src/screener');
 const source = (file: string) => readFileSync(join(HERE, file), 'utf8');
