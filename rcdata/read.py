@@ -1736,8 +1736,9 @@ def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text
     """The turns of an earnings call (``earnings.transcript``), in the order spoken.
 
     One company's newest stored quarter unless ``quarter`` names one (``YYYYQn``, the company's **fiscal**
-    quarter, which is how the provider labels a call). ``text=False`` leaves the words out, for a caller that only
-    wants to know which calls are held and how long they are.
+    quarter, which is how the provider labels a call). Newest is the quarter ``fiscal_calendar`` names as the last
+    reported one when that call is stored, else the highest stored label. ``text=False`` leaves the words out, for a
+    caller that only wants to know which calls are held and how long they are.
 
     The turns are **not** split into prepared remarks and Q&A, because the provider sends no such field: the first
     analyst turn is the boundary, and splitting there is the caller's step
@@ -1756,10 +1757,12 @@ def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text
                "ORDER BY ticker, seq")
         params.append(str(quarter).strip().upper())
     else:
-        # The newest quarter per company is the newest ``source_as_of``, not the highest label: a company that
-        # changed its fiscal year can hold a lower label for a later call.
-        sql = (f"WITH newest AS (SELECT ticker, quarter FROM earnings_transcript WHERE ticker IN ({marks}) "
-               "QUALIFY dense_rank() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, quarter DESC) = 1) "
+        # Never by ``source_as_of``, the day the call was fetched: a backfilled old call is the newest fetch (#2618).
+        # The calendar's label goes before the highest one, because a company that changed its fiscal year can hold a
+        # lower label for a later call.
+        sql = ("WITH newest AS (SELECT t.ticker, coalesce(max(t.quarter) FILTER (WHERE t.quarter = c.latest_label), "
+               "max(t.quarter)) AS quarter FROM earnings_transcript t LEFT JOIN fiscal_calendar c "
+               f"ON c.ticker = t.ticker WHERE t.ticker IN ({marks}) GROUP BY t.ticker) "
                f"SELECT {cols} FROM earnings_transcript SEMI JOIN newest USING (ticker, quarter) "
                f"WHERE ticker IN ({marks}) ORDER BY ticker, seq")
         params = params * 2
@@ -1997,14 +2000,19 @@ def customers(cik) -> list[dict]:
 
 def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
     """``customer_share`` rows of several companies at once: per company its newest period's customers with a share
-    of ``benchmark``, the biggest share first."""
+    of ``benchmark``, the biggest share first, the annual report's own row first on a tie.
+
+    Compustat dates a 52-week filer's year at the month's end, so one fiscal year has two period ends: each source
+    gives its newest period, when that is within 31 days of the company's newest (#2637)."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
     return _rows("customer_share", "SELECT * FROM customer_share WHERE benchmark = ? AND share IS NOT NULL "
                                    f"AND cik IN ({', '.join('?' * len(wanted))}) "
-                                   "QUALIFY rank() OVER (PARTITION BY cik ORDER BY period_end DESC) = 1 "
-                                   "ORDER BY cik, share DESC, customer", [str(benchmark), *wanted])
+                                   "QUALIFY rank() OVER (PARTITION BY cik, source ORDER BY period_end DESC) = 1 "
+                                   "AND period_end >= max(period_end) OVER (PARTITION BY cik) - INTERVAL 31 DAY "
+                                   "ORDER BY cik, share DESC, source <> 'sec/filings', customer, "
+                                   "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
 
 
 def peers(cik) -> list[dict]:
@@ -2940,7 +2948,8 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
 
     An answer is current whoever wrote it, so every writer's rows are read: an answer under the question's current
     prompt version wins over any other, then a complete ``ok`` answer over a ``partial`` one (#1555: avo, 5 Dec 2026,
-    a newer partial read must not hide an older complete one), then the newest filing, then the newest asked. A
+    a newer partial read must not hide an older complete one), then the newest filing, then the newest asked. An
+    earnings call, whose accession is ``<ticker>:<quarter>``, has its highest quarter before all of these. A
     company whose only answers are ``partial`` still gets its newest. In a process that has not
     registered the question the prompt version is not known and the newest filing decides. ``provider`` / ``model`` narrow the read to
     one writer (a comparison). ``answer`` is the parsed JSON; only ``ok`` and ``partial`` rows are
@@ -2966,7 +2975,12 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     # The current prompt's row first, even over a newer filing read under an older prompt (an imported or rolled
     # back row); bound last, as the QUALIFY is last in the SQL. Within it ``ok`` before ``partial`` (#1555): a
     # partial read misses chunks, and a year-older complete description is the better profile.
-    sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY (prompt_version = ?) DESC, (status = 'ok') DESC, "
+    # An earnings call's quarter goes before all of that: an old call, read by mistake under the current prompt, must
+    # not stand for the newest one (#2618). An SEC accession holds no quarter and ties here.
+    # shortcut: the highest label wins, so a company whose year-end moved its labels back keeps the older call;
+    # join ``fiscal_calendar`` as ``earnings_transcript`` does if one shows up.
+    sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY "
+            "regexp_extract(accession, ':([0-9]{4}Q[1-4])', 1) DESC, (prompt_version = ?) DESC, (status = 'ok') DESC, "
             "filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
     params.append(q.prompt_version if q else "")
     rows = _rows("read_answer", sql, params)

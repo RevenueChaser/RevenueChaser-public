@@ -86,8 +86,7 @@ def render_nrc_section(nrc_results: dict[str, dict], cards: list) -> str:
         '<div class="header"><h1>NRC Filter — Notable Revenue Candidates</h1>'
         '<div class="desc"><b>All tickers advance</b> — NRC categorizes, <b>never eliminates</b>. '
         '<span>Tier A</span> (NRC &ge; 70) · <span>Tier B</span> (55–69) · <span>Tier C</span> (40–54) · <span>Ignore</span> (&lt;40)</div></div>'
-        '<div class="formula"><b>NRC = live slots only (growth · AGH accel · R7 quality · event), weights renormalized. No 50-fills.</b>'
-        '<br><b>Quality gate:</b> NRC capped at 49 if R7-mapped quality &lt; 12</div>'
+        '<div class="formula"><b>NRC = live slots only (growth · AGH accel · event), weights renormalized. No 50-fills.</b></div>'
         + body + '</div>'
     )
 

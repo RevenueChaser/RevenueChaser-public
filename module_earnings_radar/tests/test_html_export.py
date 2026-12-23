@@ -762,11 +762,6 @@ class TestDecisionAttribution:
         assert "<50" in content                     # R4 below the 50 options gate
         assert "shares or defined risk" in content.lower()
 
-    def test_no_trade_shows_r6_veto(self):
-        card = _minimal_card(final_action="NO_TRADE", direction_score=80.0)
-        content = self._html(card)
-        assert "R6 veto" in content
-
     def test_low_coverage_shows_reason(self):
         card = _minimal_card(final_action="WATCH_LOW_COVERAGE", confidence_score=30.0)
         content = self._html(card)
@@ -824,12 +819,12 @@ class TestDecisionAttribution:
     def test_phase1_roles_present_in_methodology(self):
         """Methodology names the Phase 1 role of each rule (no R5 vote)."""
         content = export_html([], [], {}).read_text(encoding="utf-8")
-        assert "direction 20%" in content
+        assert "direction 20%" not in content and "direction 15%" not in content   # R3, R7: logged, no vote
         assert "tag 0% (no vote)" in content
-        assert "veto 0%" in content
+        assert "warning 0%" in content
         assert "momentum 10%" in content
         # Direction vote list excludes R5 but includes R8 momentum.
-        assert "Direction comes from R3/R7 and the R8 retail-call momentum; R2 is logged (0%)" in content
+        assert "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%)" in content
         assert "R2 · EPS surprise history" in content and "Guidance" not in content
 
     def test_drawer_chart_svg_uses_scaling_viewbox(self):

@@ -34,7 +34,7 @@ import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
 import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
-import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
+import { UNIVERSE_JOBS, V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
@@ -47,8 +47,25 @@ type Obj = Record<string, unknown>;
 
 type Loaded =
   | { status: 'loading' }
+  /** The door has no envelope yet (404); `why` is the sentence, null until the job list answered. */
+  | { status: 'no data'; why: string | null }
   | { status: 'down'; detail: string }
   | { status: 'ready'; view: ScreenerView | null; runId: string; asof: string | null; cost: Cost };
+
+/** v1 `core/scan_quality.py` `no_data_message("universe_loading")`; the jobs that load it are `UNIVERSE_JOBS`. */
+const UNIVERSE_LOADING_TEXT = 'Loading universe… the board fills in when the universe job finishes.';
+const JOB_POLL_MS = 5000;
+
+const ask = (path: string) => fetch(`/api/v1/proxy/api/${path}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+
+/** Whether a job that loads the universe is queued or running; a job list that cannot be read says no. */
+const universeJob = () =>
+  ask('jobs')
+    .then(({ jobs = [] }: { jobs?: Array<{ module?: string; status?: string }> }) =>
+      jobs.some((job) => UNIVERSE_JOBS.includes(job.module ?? '') && ['queued', 'running'].includes(job.status ?? '')))
+    .catch(() => false);
+/** Whether there is no universe yet; a store that cannot be read has none either, as in v1 (`_universe_loading`). */
+const noUniverse = () => ask('settings/tickers').then(({ tickers = [] }: { tickers?: unknown[] }) => tickers.length === 0).catch(() => true);
 
 type Cost = { doorMs: number; workerMs: number; wireBytes: number };
 
@@ -156,10 +173,28 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   }
 
   useEffect(() => {
+    let live = true;
+    // The board fills in by itself: while a job that can write it runs, look again, and load once it has ended.
+    async function waitForRun() {
+      let none = true;
+      for (let waited = false; ; waited = true) {
+        const running = await universeJob();
+        // Once there is a universe there is no need to read its whole list again.
+        if (running && none) none = await noUniverse();
+        if (!live) return;
+        if (waited && !running) return setReload((n) => n + 1);
+        setLoaded({ status: 'no data', why: running && none ? UNIVERSE_LOADING_TEXT : kit.noRun });
+        if (!running) return;
+        await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
+      }
+    }
     const worker = new Worker(new URL('../hub/worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
-      if (message.kind === 'down') setLoaded({ status: 'down', detail: message.detail });
+      if (message.kind === 'down' && message.code === 404) {
+        setLoaded({ status: 'no data', why: null });
+        void waitForRun();
+      } else if (message.kind === 'down') setLoaded({ status: 'down', detail: message.detail });
       else
         setLoaded({
           status: 'ready',
@@ -170,8 +205,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         });
     };
     worker.postMessage({ board, url: new URL(`/api/v1/boards/${board}`, window.location.href).href, screener: true });
-    return () => worker.terminate();
-  }, [board, reload]);
+    return () => {
+      live = false;
+      worker.terminate();
+    };
+  }, [board, reload, kit]);
 
   const view = loaded.status === 'ready' ? loaded.view : null;
   const headKey = view?.head;
@@ -309,10 +347,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const hasScreens = body !== undefined && views.names.length > 0 && noData === null;
   const railBeside = hasScreens && !railOpen;
   // At 1187 px some columns make room for the saved screens. ADD lists them unticked, and a tick brings one back.
-  const aside = useMemo(
-    () => (hasScreens && !wide && !narrow ? kit.besideScreens?.[body?.rowsFrom ?? ''] ?? [] : []).filter((key) => !kept.includes(key)),
-    [hasScreens, wide, narrow, kit, body, kept],
-  );
+  const steps = hasScreens && !wide && !narrow ? kit.besideScreens?.[body.rowsFrom ?? ''] : undefined;
+  const aside = useMemo(() => (steps ?? []).filter((key) => !kept.includes(key)), [steps, kept]);
   const off = useMemo(() => (railBeside ? [...hidden, ...aside] : hidden), [hidden, railBeside, aside]);
   const allColumns = useMemo(
     () => {
@@ -350,8 +386,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     />
   );
 
+  // Without an envelope the board still has its name.
+  const title = view?.title ?? V2_BOARDS.find((item) => item.key === board)?.name ?? board;
   // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
-  const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
+  const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: title }];
   const listed = filtered ? shown.length : null;
   const mainRails = (tables[0] && view?.rails[tables[0].id]) || {};
   return (
@@ -361,7 +399,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       onSelectBoard={openBoard}
       sections={{
         items: [
-          { key: 'screener', name: view?.title ?? board },
+          { key: 'screener', name: title },
           ...(tuning === undefined ? [] : [{ key: 'rules', name: 'Rules' }]),
         ],
         active: section,
@@ -378,7 +416,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       toolbar={
         <>
         <ScreenToolbar
-          name={view?.title ?? board}
+          name={title}
           state={refreshing ? 'running' : loaded.status}
           count={shown.length}
           scope={view?.scope ?? ''}
@@ -394,8 +432,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
               hidden={off}
               onToggle={(id, show) => {
-                setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
                 setKept(show ? [...kept, id] : kept.filter((key) => key !== id));
+                // An untick of a column that steps aside here only lets it do so again; it stays on at other widths.
+                if (show || !railBeside || !steps?.includes(id)) setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
               }}
             />
           }
@@ -436,6 +475,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
+        {loaded.status === 'no data' && loaded.why !== null && <Notice>{loaded.why}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
         {view !== null && kit.scan(headData)}
         {outdated !== null && <Notice tone="amber">{outdated}</Notice>}
@@ -497,7 +537,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         <div className="rc-screens-grid" data-rail={railBeside}>
         {railBeside && (
           <ScreensRail
-            views={views}
+            views={tuning === undefined ? views : { ...views, saved: Object.fromEntries(Object.entries(views.saved).map(([name, view]) => [name, { ...view, screen: { ...view.screen, thresholds: tuning.own(view.screen.thresholds) } }])) }}
             criteria={(state) => criteriaOf(state, kit, head.meta, now, tables[0]?.title ?? '')}
             now={captured()}
             count={shown.length}

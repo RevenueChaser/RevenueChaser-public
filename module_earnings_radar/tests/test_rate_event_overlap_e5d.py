@@ -4,7 +4,7 @@ the market store (``store_reads.dgs10_map``) — no run asks FRED.
 The yield reader's own cases live in ``test_store_reads.py``; what is pinned here is the rule and the wiring.
 
 Offline: temp stores seeded with the rows, a fake client with a duration-like price series. The rule itself
-(FOMC/CPI only, the ±1 trading-day window, None = no veto) is pinned here; the pipeline wiring is in
+(FOMC/CPI only, the ±1 trading-day window, None = no rate event) is pinned here; the pipeline wiring is in
 ``test_pipeline_score.py::TestR6YieldBetaWiring``.
 """
 from __future__ import annotations
@@ -147,7 +147,7 @@ def test_payrolls_gdp_and_fed_speakers_are_not_rate_events():
 
 
 def test_a_report_outside_the_stored_span_is_none():
-    """The store holds this week only: a print three months out has no answer, and None is not a veto."""
+    """The store holds this week only: a print three months out has no answer, and None names no rate event."""
     _serve(_rate_event_in_span())
     assert stored_inputs.rate_event_overlap(date(2026, 4, 21)) is None
 
@@ -209,7 +209,7 @@ def test_an_older_sweep_answers_a_window_the_newest_does_not_span():
 
 
 def test_sweeps_that_each_cover_half_the_window_are_none():
-    """Two sweeps together span the window but neither does alone: no single calendar answers, so no veto."""
+    """Two sweeps together span the window but neither does alone: no single calendar answers, so no rate event."""
     start, end = WINDOW
     _serve([
         _event("Jobs Report", "report", datetime(start.year, start.month, start.day, 8, 30, tzinfo=NY),
@@ -227,7 +227,7 @@ def _seed_dgs10(yields: dict):
     serve_market({d: v for d, v in yields.items()})
 
 
-# ── the pipeline: stored macro in, veto out ──────────────────────────────────────────────────────────────────────
+# ── the pipeline: stored macro in, warning out ──────────────────────────────────────────────────────────────────
 
 def _pipeline(ohlc, report=REPORT):
     cal = {"AAPL": {"earnings_date": report.isoformat(), "full_name": "Aple", "sector": "Technology",
@@ -239,7 +239,7 @@ def _pipeline(ohlc, report=REPORT):
     return p
 
 
-def test_stored_dgs10_and_a_rate_event_veto_an_extreme_duration():
+def test_stored_dgs10_and_a_rate_event_warn_on_an_extreme_duration_and_never_block_it():
     ohlc, yields = _duration_ohlc_and_yields(duration=EXTREME_DURATION)
     _seed_dgs10(yields)
     _serve(_rate_event_in_span())
@@ -250,12 +250,13 @@ def test_stored_dgs10_and_a_rate_event_veto_an_extreme_duration():
 
     assert p.input_sources["dgs10"] == "stored"
     assert p.input_sources["rate_events"] == "stored"
-    assert card.macro_veto is True
-    assert card.final_action == "NO_TRADE"
-    assert "MACRO VETO" in (card.badges_json or "")
+    # avo, 23 Dec 2026: "Engel kalksın, uyarı kalsın" (#2291).
+    assert card.final_action != "NO_TRADE"
+    audit = (card.rule_audit or {}).get("rule6_macro", {})
+    assert "FOMC/CPI day beside the report" in audit["reasons"][0]
     assert p._dgs10_cache == yields
-    # #635: the veto's inputs ride the card, so a NO_TRADE can be audited from the stored row.
-    m = (card.rule_audit or {}).get("rule6_macro", {}).get("metrics") or {}
+    # #635: the warning's inputs ride the card, so it can be audited from the stored row.
+    m = audit.get("metrics") or {}
     assert m.get("rate_sensitivity") == pytest.approx(-EXTREME_DURATION, abs=0.01)
     assert m.get("noisy_beta") is False
     assert m.get("beta_tstat") is not None and abs(m["beta_tstat"]) >= 2.0
@@ -270,9 +271,9 @@ def test_a_report_outside_the_stored_span_keeps_the_badge_only():
     p._warm_dgs10()
     card = p._score("AAPL")
 
-    assert card.macro_veto is False
     audit = (card.rule_audit or {}).get("rule6_macro", {})
     assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
+    assert not any("FOMC/CPI" in x for x in audit["reasons"])
     assert p.input_sources["rate_events"] == "none"
 
 
@@ -298,12 +299,12 @@ def test_the_raw_packet_carries_the_overlap():
     assert json.loads(p2._score("AAPL").raw_packet_json)["rate_event_overlap"] is None
 
 
-# ── the noise gate: |t| < 2 is no veto (docs/module_earnings_radar/redesign.md, "Noisy gate") ───────────────────────────────────
+# ── the noise gate: |t| < 2 does not name the rate event (docs/module_earnings_radar/r6_macro.md) ─────
 
 def _noisy_ohlc_and_yields(true_beta=-(EXTREME_DURATION), n=60, seed=4, noise=0.02 * EXTREME_DURATION / 8.0):
     """A volatile name: a real yield dependence buried in daily noise, so |beta| > R6_RATE_VETO and |t| < 2.
 
-    Beta and noise are scaled together off the veto cut (#635), which leaves the t statistic where it was
+    Beta and noise are scaled together off R6_RATE_VETO (#635), which leaves the t statistic where it was
     (~1.4): scaling every return by k scales the slope and the residual sigma by the same k."""
     import random
     rng = random.Random(seed)
@@ -360,11 +361,9 @@ def test_a_noisy_extreme_beta_with_a_rate_event_is_a_badge_not_a_veto():
 
     card = p._score("AAPL")
 
-    assert card.macro_veto is False
-    assert card.final_action != "NO_TRADE"
     audit = (card.rule_audit or {}).get("rule6_macro", {})
     assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
-    assert not any("macro veto" in x for x in audit.get("reasons") or [])
+    assert not any("FOMC/CPI" in x for x in audit["reasons"])
 
 
 def test_the_economic_calendar_is_read_once_per_run(monkeypatch):
@@ -380,4 +379,4 @@ def test_the_economic_calendar_is_read_once_per_run(monkeypatch):
     first, second = p._score("AAPL"), p._score("AAPL")
 
     assert len(reads) == 1
-    assert first.macro_veto is True and second.macro_veto is True
+    assert first.rule_audit["rule6_macro"]["score"] == second.rule_audit["rule6_macro"]["score"] == -15.0

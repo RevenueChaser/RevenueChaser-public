@@ -40,10 +40,10 @@ def yield_beta_tstat(stock_by_date: dict[str, float], yield_by_date: dict[str, f
                      beta: float | None, exclude: frozenset | set = frozenset()) -> float | None:
     """The OLS t-stat of R6's yield beta, over the same return pairs as ``rule6_macro.yield_beta``.
 
-    ``rule6_macro.score`` skips the NO_TRADE veto when ``|t| < 2`` (the noise gate, ``docs/module_earnings_radar/redesign.md``): a
+    ``rule6_macro.score`` does not name the rate event when ``|t| < 2`` (the noise gate, ``docs/module_earnings_radar/r6_macro.md``): a
     60-return beta of a volatile name can pass 4 from noise alone. None when there is no beta or the t-stat
-    cannot be formed (fewer than three pairs, no yield variance, a perfect fit) — since #635 a missing t keeps
-    the extreme reading a badge and never a veto.
+    cannot be formed (fewer than three pairs, no yield variance, a perfect fit) — since #635 a missing t
+    counts as noise too.
     """
     if beta is None:
         return None
@@ -151,7 +151,9 @@ def nrc_acceleration(card) -> float | None:
 
 
 def nrc_quality(card) -> float | None:
-    """Map R7 Sloan score (−100..+100) to 0–100. Unavailable → None."""
+    """Map R7 Sloan score (−100..+100) to 0–100. Unavailable, or R7 at weight 0 (no vote anywhere) → None."""
+    if RULE_WEIGHTS.get("rule7_accounting", 0) <= 0:
+        return None
     r7 = (getattr(card, "rule_audit", None) or {}).get("rule7_accounting") or {}
     if not r7.get("available") or r7.get("score") is None:
         return None
@@ -479,6 +481,10 @@ class EarningsPipeline:
         self.input_sources["insider_buys"] = (
             "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
         self._warm_earnings_tape(scoring)
+        reported = store_reads.reported_quarters(scoring)
+        self._reported = reported or {}
+        self.input_sources["reported"] = (
+            "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._warm_estimates()
         self._warm_er_options(scoring)
         # R8's transcripts too, before the workers start: warmed lazily, each worker read the store again (08.1-F3).
@@ -615,33 +621,20 @@ class EarningsPipeline:
         return result
 
     def _reported_series(self, ticker: str) -> list[dict]:
-        """R2's input from ``earnings_reported``: the company's quarters reported by today, in the shape
-        ``report_inputs.inputs_of`` builds. One store read per run."""
-        if getattr(self, "_reported_by_ticker", None) is None:
-            by_cik: dict[str, list[dict]] = {}
-            for r in read.earnings_reported():
-                by_cik.setdefault(str(r.get("cik")), []).append(r)
-            by_ticker = {}
-            for rows in by_cik.values():
-                newest = next((r["ticker"] for r in sorted(rows, key=lambda r: str(r.get("period_end")),
-                                                           reverse=True) if r.get("ticker")), None)
-                if newest:
-                    by_ticker[str(newest).upper()] = rows
-            self._reported_by_ticker = by_ticker
-        rows = self._reported_by_ticker.get(str(ticker).upper())
+        """R2's input: the company's quarters of ``earnings_reported`` reported by today, in the shape
+        ``report_inputs.inputs_of`` builds. One store read per run (``run`` makes it before the workers start)."""
+        if getattr(self, "_reported", None) is None:
+            self._reported = store_reads.reported_quarters(self.tickers) or {}
+        rows = self._reported.get(str(ticker).upper())
         return report_inputs.inputs_of(rows, today_ny()) if rows else []
 
     def _score(self, ticker: str) -> TradeCard:
         captured: dict = {}      # stored answers behind R4 that only a derived value keeps (the history row's inputs)
         # #644: the stored earnings set's tape when it holds this name's, else none.
         earn, hist = self._earnings_rows(ticker)
-        # R2 reads the raw EPS print series, not the calendar/straddle tape that feeds R4: the served
-        # earnings_reported (#1977), else the stored tape's history.
+        # R2 reads the served earnings_reported (#1977) and nothing else: the stored tape's history is another source with
+        # other estimates, so a company without rows says "no data" instead of a score from a second scale (#2276).
         r2_hist = self._reported_series(ticker)
-        # E4 (#372 ER-5): only the series' own rows are stored; the fallback copy is not.
-        r2_own = bool(r2_hist)
-        if not r2_hist:
-            r2_hist = hist
         # The option tape has no store (UW is off, #1860): the flow terms (R5's lean, R8's retail share, the
         # institutional flow column) read "no data", never a value.
         flow_recent_raw: list = []
@@ -752,8 +745,8 @@ class EarningsPipeline:
         )
         beta, beta_t = r6_beta(ohlc, self._dgs10_cache or {}, _gap_sessions(hist, ohlc))
         # rate_event_overlap: FOMC/CPI within the print's ±1 trading day, from the stored economic calendar
-        # (E5d, #372). None — the store does not span the window — keeps the old behaviour: an extreme duration
-        # is a badge, never a veto (design doc). A noisy beta (|t| < 2) is a badge too.
+        # (E5d, #372). None (the store does not span the window) or a noisy beta (|t| < 2): R6's warning stands
+        # without the rate event.
         overlap = stored_inputs.rate_event_overlap(ed, self._warm_rate_events())
         if overlap is not None:
             self.input_sources["rate_events"] = "stored"
@@ -766,8 +759,7 @@ class EarningsPipeline:
         direction = composite["direction_score"]
         vol_edge = composite["volatility_edge_score"]
         conf = composite["confidence_score"]
-        veto = bool(r6.flags)
-        action = select_action(direction, vol_edge, veto, conf)
+        action = select_action(direction, vol_edge, conf)
         bias_label = classify_bias(direction)
         conviction = classify_conviction(direction, conf, composite.get("rule_results", {}))
         r4m = r4.raw_metrics if r4 else {}
@@ -781,12 +773,10 @@ class EarningsPipeline:
         # row with zero volume/OI is still evaluated and stays "Thin".
         liquidity = _liquidity_label(opt_vol_raw, oi_raw) if has_row else "N/A"
         binary = em_pct > 25.0
-        trade_read = _trade_read(direction, conf, veto, binary, liquidity)
+        trade_read = _trade_read(direction, conf, binary, liquidity)
 
         if trade_read == "AVOID":
-            if veto:
-                trade_reason = "Macro veto blocks this event"
-            elif binary:
+            if binary:
                 trade_reason = f"Binary expected move ({em_pct:.0f}%)"
             else:
                 trade_reason = "Thin options liquidity"
@@ -820,8 +810,6 @@ class EarningsPipeline:
             badges.append("NO SCREENER ROW")
         if binary:
             badges.append("BINARY RISK")
-        if veto:
-            badges.append("MACRO VETO")
         if not cluster or "unmapped" in str(cluster).lower():
             badges.append("UNMAPPED")
         if not has_implied:
@@ -872,7 +860,7 @@ class EarningsPipeline:
             "filter_status": self._filter_outcome.get(ticker, ("", []))[0],
             "filter_reasons": self._filter_outcome.get(ticker, ("", []))[1],
         }
-        if r2_own:                          # only the endpoint's own series, never the fallback copy (E4)
+        if r2_hist:
             raw_packet["r2_series"] = r2_hist
         raw_packet_json = json.dumps(raw_packet, default=str)
 
@@ -926,7 +914,7 @@ class EarningsPipeline:
                 "contribution": None,
                 "reasons": r6.reasons,
                 "flags": r6.flags or [],
-                # rate_sensitivity, beta_tstat, noisy_beta: the veto's inputs, so a NO_TRADE can be audited (#635).
+                # rate_sensitivity, beta_tstat, noisy_beta: the warning's inputs, so it can be audited (#635).
                 "metrics": r6.raw_metrics,
             }
 
@@ -971,7 +959,6 @@ class EarningsPipeline:
             r5_score=r5.display_score(), r7_score=r7.display_score(),
             r8_score=r8.display_score(), r4_score=r4.display_score(),
             volatility_edge_score=vol_edge, confidence_score=conf,
-            macro_veto=veto, veto_reasons="; ".join(r6.flags),
             expected_move_pct=round(em_pct, 1),
             iv_rv_ratio=round(r4m.get("iv_rv") or 0, 2),
             key_thesis="; ".join(thesis)[:200] if thesis else "",
@@ -1322,9 +1309,9 @@ def _straddle_payoff_median(hist: list[dict]):
     return statistics.median(pays)
 
 
-def _trade_read(direction: float, confidence: float, veto: bool, binary: bool, liquidity: str) -> str:
+def _trade_read(direction: float, confidence: float, binary: bool, liquidity: str) -> str:
     # Only "Thin" liquidity avoids: "N/A" (no screener row) is unknown, never a reason to avoid (E2, #372).
-    if veto or binary or liquidity == "Thin":
+    if binary or liquidity == "Thin":
         return "AVOID"
     if direction >= 12 and confidence >= 50:
         return "BULLISH"
@@ -1712,9 +1699,6 @@ def compute_nrc_score(growth: float = None, quality: float = None, beat: float =
         return 0.0, "Ignore"
     nrc = sum(w[k] * live[k] for k in live) / tw + rotation_bonus
     nrc = round(max(0, min(100, nrc)), 1)
-
-    if quality is not None and quality < 12:
-        nrc = min(nrc, 49)
 
     if nrc >= 70:
         tier = "Tier A — Revenue Catalyst"

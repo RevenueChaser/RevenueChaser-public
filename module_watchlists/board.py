@@ -55,6 +55,9 @@ HISTORY_SESSIONS = max(indicators.WINDOWS.values()) + 1
 HISTORY_DAYS = -(-HISTORY_SESSIONS * 36525 // 25000) + 30
 #: The Financials tab's beta is the one-year one, so it reads a year of bars and not five.
 FINANCIALS_DAYS = (indicators.WINDOWS["1Y"] + 1) * 7 // 5 + 60
+#: The Price tab's 3M line on v2 (#2392): the window plus the bar it is measured from, with room for holidays.
+TREND_SESSIONS = indicators.WINDOWS["3M"] + 1
+TREND_DAYS = TREND_SESSIONS * 7 // 5 + 20
 #: The index the beta columns are against, as TradingView's are against the S&P 500.
 MARKET_TICKER = "SPY"
 #: The issue that is looking for a source for the symbols we cannot serve.
@@ -477,7 +480,7 @@ def columns(list_id: str, tab: str) -> dict | None:
     """
     if tab == "options":
         return _option_state(list_id)
-    whole = _whole(list_id) if tab in DERIVED_TABS else None
+    whole = _whole(list_id) if tab in (*DERIVED_TABS, "trend") else None
     if whole is None:
         return None
     job = bool(job_kind(list_id)) or list_id == SET_VIEW_ID or bool(fed(whole))   # all hold bare US tickers
@@ -485,6 +488,13 @@ def columns(list_id: str, tab: str) -> dict | None:
     wanted = sorted({p.ticker for p in parsed if p.coverage == "us_equity"})
     if tab == "financials":
         return {"tab": tab, "values": _financials(parsed, wanted)}
+    if tab == "trend":     # no tab of its own: v2 draws it on the Price tab, asked for after the first payload (#2392)
+        history = _history(wanted, TREND_DAYS)
+        return {"tab": tab, "values": {p.raw: {"p3M": indicators.performance(bars, TREND_SESSIONS - 1),
+                                               # five digits draw the same line at about half the bytes
+                                               "line": [float(f"{b.close:.5g}") for b in bars[-TREND_SESSIONS:]]}
+                                       for p in parsed if p.coverage == "us_equity" and p.ticker in history
+                                       and len(bars := history[p.ticker]["bars"]) >= TREND_SESSIONS}}
     history = _history(sorted(set(wanted) | {MARKET_TICKER}))
     market = history.get(MARKET_TICKER) or {}
     this_year = calendar.today_ny().year   # the sessions are New York dates (13.2-F5)

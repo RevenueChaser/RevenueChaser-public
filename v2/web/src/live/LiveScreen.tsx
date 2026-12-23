@@ -5,17 +5,20 @@
  * (A8); outside US market hours "closed" with the last quote and its time; every live price carries a live mark
  * and its time (A17). A symbol past the 90-line cap stays in its row and says so, it is never dropped.
  */
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 
 import { CandleChart, Notice, Panel, SkeletonRows, SymbolTile } from '../components';
-import { amsterdamTime, num, price } from '../format/format';
+import { amsterdamTime, num, price, sameSession, stamp } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { startBars, type Bars } from './bars';
+import { FlowPanel } from './FlowPanel';
 import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
 /** `v2/live/wants.py` `KEY`: what the door accepts as a ticker. */
 const TICKER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A look elsewhere this short keeps the option flow. The server drops it seconds after the request does, and its sums with it. */
+export const HOLD_MS = 45_000;
 const CHART_PX = { Compact: 320, Expanded: 520 } as const;
 
 /** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays (`Feed.trading_day`).
@@ -47,15 +50,6 @@ export function feedLine(feed: Feed, reached: boolean, open: boolean, lastMs: nu
   return { tone: 'pos', text: `Live · ${feed.lines_used || 0} lines` };
 }
 
-const NY_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
-const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
-const sameSession = (a: number, b: number) => NY_DAY.format(a) === NY_DAY.format(b);
-
-/** `19:00` for a time of today's New York day, `23 Dec 19:00` for an older one. */
-function stamp(ms: number, nowMs: number): string {
-  return sameSession(ms, nowMs) ? amsterdamTime(ms) : `${DAY.format(ms)} ${amsterdamTime(ms)}`;
-}
-
 function quoteTime(tsSeconds: number, nowMs: number): string {
   const ageS = Math.max(0, Math.round(nowMs / 1000 - tsSeconds));
   return ageS < 60 ? `${ageS}s` : stamp(tsSeconds * 1000, nowMs);
@@ -75,7 +69,7 @@ type RowProps = {
 
 /** The quote's own mark: live with its age, the time of the last one, or why the ticker has none (A17). */
 function QuoteMark({ ts, why, nowMs, open }: { ts?: number; why?: string; nowMs: number; open: boolean }) {
-  if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : ''}</span>;
+  if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : why.includes('options flow') ? ' (options flow)' : ''}</span>;
   if (ts === undefined) return '—';
   const live = open && sameSession(ts * 1000, nowMs); // an older session's price is never live
   return <span className={live ? 'rc-live-mark' : 'rc-live-age'}>{live ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
@@ -100,10 +94,10 @@ function Row({ store, sym, why, nowMs, open, chosen, onLists, onChoose, onOpenLi
   );
 }
 
-type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void };
+type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void; flow: boolean; onFlow: () => void };
 
 /** The opened ticker's panel. Keyed by its ticker, so one name's bars never stand under another's title. */
-function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) {
+function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow }: ChartProps) {
   const [bars, setBars] = useState<Bars | null>(null);
   const q = useQuote(store, sym);
   useEffect(() => startBars(sym, setBars), [sym]);
@@ -120,6 +114,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) 
       <p className="rc-live-last">
         <b className="num">{q?.last === undefined ? '—' : price(q.last, '$')}</b>{' '}
         <QuoteMark ts={q?.ts} why={feed.not_live[sym]} nowMs={nowMs} open={open} />
+        <button type="button" className="rc-button" aria-pressed={flow} onClick={onFlow}>Options flow</button>
       </p>
       {bars !== null && bars.t.length > 0 ? (
         <CandleChart bars={bars} label={`${sym}, one-minute candles and volume`} height={CHART_PX[size]} />
@@ -134,22 +129,34 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) 
   );
 }
 
-/** Writes the address without a reload, so a list and its open ticker can be sent to someone. */
-function remember(list: string | null, sym: string | null) {
+/** Writes the address without a reload, so a list, its open ticker and that ticker's option flow can be sent to someone. */
+function remember(list: string | null, sym: string | null, flow: string | null) {
   const q = new URLSearchParams(window.location.search);
-  for (const [key, value] of [['list', list], ['sym', sym]] as const) {
+  for (const [key, value] of [['list', list], ['sym', sym], ['flow', flow]] as const) {
     if (value === null) q.delete(key);
     else q.set(key, value);
   }
   window.history.replaceState(null, '', `${window.location.pathname}?${q.toString()}`);
 }
 
+function onVisibility(listener: () => void): () => void {
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
+}
+const isHidden = () => document.visibilityState === 'hidden';
+
 export default function LiveScreen() {
   const store = useMemo(() => new QuoteStore(), []);
   const start = useMemo(() => new URLSearchParams(window.location.search), []);
   const watch = useWatchLists('live');
   const [picked, setPicked] = useState(() => start.get('list'));
-  const [asked, setAsked] = useState(() => (TICKER.test(start.get('sym') ?? '') ? start.get('sym')!.toUpperCase() : null));
+  const [asked, setAsked] = useState(() => {
+    const named = start.get('sym') ?? start.get('flow') ?? '';
+    return TICKER.test(named) ? named.toUpperCase() : null;
+  });
+  // Only for the ticker the address opens: `flow=` naming nothing, or another one, would take 80 lines for a name nobody asked for.
+  const [flow, setFlow] = useState(() => asked !== null && start.get('flow')?.toUpperCase() === asked);
+  const hidden = useSyncExternalStore(onVisibility, isHidden);
   const [size, setSize] = useState<keyof typeof CHART_PX>('Compact');
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -162,7 +169,22 @@ export default function LiveScreen() {
   // The first ticker is open from the start, so the pane never jumps in later.
   const sym = asked ?? tickers[0] ?? null;
 
-  useEffect(() => startStream(store, { list: listId, sym }), [store, listId, sym]);
+  const open = marketOpen(nowMs) && feed.trading_day !== false;
+  // A tab hidden for longer lets the option contracts go, until it is looked at again. Not while the market is closed:
+  // they hold no lines then, and asking again would empty the closing table.
+  const [released, setReleased] = useState(false);
+  useEffect(() => {
+    if (!hidden) {
+      setReleased(false);
+      setNowMs(Date.now()); // a hidden tab's clock runs slow: old figures would look fresh
+      return undefined;
+    }
+    if (!open) return undefined;
+    const t = setTimeout(() => setReleased(true), HOLD_MS);
+    return () => clearTimeout(t);
+  }, [hidden, open]);
+  const flowSym = flow && !released ? sym : null;
+  useEffect(() => startStream(store, { list: listId, sym, flow: flowSym }), [store, listId, sym, flowSym]);
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1_000);
     return () => clearInterval(t);
@@ -171,12 +193,17 @@ export default function LiveScreen() {
   function pick(id: string) {
     setPicked(id);
     setAsked(null);
-    remember(id, null);
+    remember(id, null, flow ? lists.find((l) => l.id === id)?.tickers[0] ?? null : null);
   }
 
   function choose(next: string) {
     setAsked(next);
-    remember(listId, next);
+    remember(listId, next, flow ? next : null);
+  }
+
+  function toggleFlow() {
+    setFlow(!flow);
+    remember(listId, sym, flow ? null : sym);
   }
 
   function openTyped(event: FormEvent<HTMLFormElement>) {
@@ -192,7 +219,6 @@ export default function LiveScreen() {
     const ts = store.quote(s)?.ts;
     return ts === undefined ? m : Math.max(m ?? 0, ts);
   }, null);
-  const open = marketOpen(nowMs) && feed.trading_day !== false;
   const live = open && feed.state === 'live'; // a price is marked live only while the feed is
   const line = feedLine(feed, reached, open, lastTs === null ? null : lastTs * 1000, nowMs);
 
@@ -253,8 +279,9 @@ export default function LiveScreen() {
           <p className="rc-live-note">Prices from IBKR snapshots, about one a second. A board price carries its own as-of date.</p>
         </div>
         {sym !== null && (
-          <div className="rc-live-chart">
-            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={live} size={size} onSize={setSize} />
+          <div className="rc-live-chart" data-flow={flow}>
+            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={live} size={size} onSize={setSize} flow={flow} onFlow={toggleFlow} />
+            {flow && <FlowPanel key={`flow-${sym}`} sym={sym} feed={feed} reached={reached} paused={released || (hidden && !open)} nowMs={nowMs} />}
           </div>
         )}
       </div>

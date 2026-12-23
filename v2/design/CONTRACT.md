@@ -405,8 +405,8 @@ one component with one fallback, never two layouts.
 - **A wordmark is not a tile.** Three of those 17 (ISRG, CDNS, SPY) are served as a horizontal wordmark — 96 × 19 px
   after trimming — which is unreadable in a 26 px square. **A mark whose trimmed aspect ratio is wider than 2.2 : 1 is
   rejected by the cache job and a square one is asked of `nvstly/icons`, then of Logo.dev, as it is where Finnhub has
-  none** (avo, 23 Dec 2026), whatever is drawn on it; a row with neither falls back to its monogram, rather than
-  printing a smear.
+  none** (avo, 23 Dec 2026), whatever is drawn on it. A long word of `nvstly/icons` is the mark until Logo.dev has a
+  square one (avo, 23 Dec 2026, *"Hepsini ayarla"*); a row with none of these falls back to its monogram.
 - **The monogram is the fallback and it must look finished.** The letters come from the ticker and the tint is a
   deterministic hash over the palette's data colours, so every instrument — an ETF, an index, a name no logo set
   covers — gets one, offline, with no request.

@@ -629,7 +629,7 @@ INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock'
 
 def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
                  ref_price: dict[str, float] | None = None,
-                 splits: dict[str, list] | None = None) -> dict[str, dict]:
+                 splits: dict[str, list] | None = None, receipts=()) -> dict[str, dict]:
     """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the open-market purchases (Form 4 code ``P``,
     common stock lines) of officers, directors and 10 % owners with a transaction date in the last ``days`` up to
     ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
@@ -640,7 +640,11 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
 
     ``ref_price`` is on today's share basis, a Form 4 price on the buy day's: ``splits`` (``{ticker: [(ex_date,
     ratio)]}``, ``price_actions``' split rows) divides a line's price by each split after its day before the band
-    check (#2251 M2), so a buy before a 10-for-1 split is not a typo. ``usd`` (shares x price) needs no split."""
+    check (#2251 M2), so a buy before a 10-for-1 split is not a typo. ``usd`` (shares x price) needs no split.
+
+    ``receipts`` are the depositary receipts (ADR) among the tickers. Their insiders also buy the home share, filed in
+    US dollars per ordinary share, and one receipt can stand for many of them (TSM: 5, EVAX: 50), so a low price is
+    not a typo there and only the upper limit holds (#2659)."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -662,7 +666,8 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         for ex_date, ratio in (splits or {}).get(ticker, []):
             if ratio and 0 < float(ratio) < float("inf") and day < ex_date:   # NaN fails both
                 basis /= float(ratio)
-        if ref and not ref / INSIDER_PRICE_BAND <= basis <= ref * INSIDER_PRICE_BAND:
+        low = 0.0 if ticker in receipts else (ref or 0.0) / INSIDER_PRICE_BAND
+        if ref and not low <= basis <= ref * INSIDER_PRICE_BAND:
             row["dropped"] += 1
             continue
         row["usd"] += float(shares) * float(price)
@@ -685,10 +690,12 @@ def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[s
     """``insider_buys`` with each line checked against the newest quarter-end close (``closes``,
     ``prices.quarter_end_closes``), a line's price first put on today's basis by the splits of the window (#2251 M2).
     The 13F board and the Earnings Radar both read this, so they show one number (#1867). Unread splits check every
-    line as filed; an unreadable Form 4 table is raised, as ``insider_buys`` does."""
+    line as filed, and unread security types check a depositary receipt like any share; an unreadable
+    Form 4 table is raised, as ``insider_buys`` does."""
     from datetime import timedelta
 
     from revenuechaser.core import prices
+    from revenuechaser.rcdata import read
     ref = {t: px[max(px)] for t, px in closes.items() if px}
     names = sorted({str(t).strip().upper() for t in tickers if t})
     splits: dict[str, list] = {}
@@ -700,7 +707,12 @@ def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[s
             splits.setdefault(r["ticker"], []).append((r["ex_date"], r["value"]))
     except Exception as exc:  # noqa: BLE001 - no split rows is "prices as filed", never a lost cell
         logger.warning("insider splits unread, prices checked as filed: %s: %s", type(exc).__name__, exc)
-    return insider_buys(tickers, ref_price=ref, splits=splits)
+    try:
+        receipts = {r["ticker"] for r in read.identity(names) if r.get("security_type") == "adr"}
+    except Exception as exc:  # noqa: BLE001 - no type is "checked like any share", never a lost cell
+        logger.warning("insider security types unread: %s: %s", type(exc).__name__, exc)
+        receipts = set()
+    return insider_buys(tickers, ref_price=ref, splits=splits, receipts=receipts)
 
 
 def short_pct(rows: dict[str, tuple]) -> dict[str, float]:

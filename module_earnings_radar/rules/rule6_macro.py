@@ -1,14 +1,14 @@
-"""Rule 6: Macro veto — 0% composite weight, never a direction vote.
+"""Rule 6: Macro warning — 0% composite weight, never a direction vote, never a block.
 
-Answers one question for ``select_action``: should this event be blocked
-(``NO_TRADE``) because the name is extremely rate-sensitive? A high
-``|beta|`` vs the 10Y yield means duration risk; only the extreme bucket
-sets a veto flag. The score is audit-only (like R4's vol-edge).
+Says on the card that the name is extremely rate-sensitive, and whether a
+rate event (FOMC/CPI) falls beside its report. It blocked such a card
+(``NO_TRADE``) until 23 Dec 2026; avo: "Engel kalksın, uyarı kalsın" (#2291).
+The score is audit-only (like R4's vol-edge).
 
 Live input (wired):
 - OLS beta of ticker daily returns vs Δ 10Y yield (FRED DGS10 in decimal,
   so beta ≈ equity duration). ``|beta| > R6_RATE_HIGH`` is a reason;
-  ``|beta| > R6_RATE_VETO`` is a veto. Both are calibrated to the measured
+  ``|beta| > R6_RATE_VETO`` is the warning. Both are calibrated to the measured
   scale of this beta (config, #635): the upper quartile and the top decile
   of a run's names, not 100% and 82% of them. Fewer than 20 paired
   observations, or zero yield variance, is unavailable — never a 0 fill.
@@ -84,7 +84,6 @@ def score(
 ) -> RuleResult:
     score_val = 0.0
     reasons: list[str] = []
-    flags: list[str] = []
     raw_metrics: dict = {}
     live = False
 
@@ -92,26 +91,26 @@ def score(
         live = True
         raw_metrics["rate_sensitivity"] = round(float(rate_sensitivity), 3)
         mag = abs(rate_sensitivity)
-        # Badge (reason) above RATE_VETO; NO_TRADE only when a rate event
-        # (FOMC/CPI) overlaps the earnings window ±1 trading day. A bare high
-        # duration is a sector trait, not an earnings veto (design doc). The
-        # two cuts are the measured p75 / p90 of the beta (#635, config).
+        # Warning above RATE_VETO; it names the rate event (FOMC/CPI) when one
+        # overlaps the earnings window ±1 trading day. The two cuts are the
+        # measured p75 / p90 of the beta (#635, config).
         if mag > RATE_VETO:
-            reasons.append(f"extreme rate sensitivity ({rate_sensitivity:.1f}x)")
+            warning = f"extreme rate sensitivity ({rate_sensitivity:.1f}x)"
             raw_metrics["rate_badge"] = True
-            # No t statistic = no evidence the beta is real: badge only, never a veto (owner, 10 Nov 2026, #635).
+            # No t statistic = no evidence the beta is real, so the rate event is not named (owner, 10 Nov 2026, #635).
             noisy = beta_tstat is None or abs(beta_tstat) < 2.0
             raw_metrics["noisy_beta"] = noisy
             raw_metrics["beta_tstat"] = round(float(beta_tstat), 2) if beta_tstat is not None else None
             if rate_event_overlap and not noisy:
                 score_val -= 15
-                flags.append("extreme rate sensitivity")
-                reasons.append("rate event (FOMC/CPI) overlaps earnings — macro veto")
+                # One line, because the drawer shows only a rule's first reason.
+                warning += ", FOMC/CPI day beside the report"
+            reasons.append(warning)
         elif mag > RATE_HIGH:
             score_val -= 15
             reasons.append(f"high rate sensitivity ({rate_sensitivity:.1f}x)")
         if rate_event_overlap and mag <= RATE_HIGH:
-            reasons.append("rate event overlap but duration not extreme — no veto")
+            reasons.append("rate event overlap but duration not extreme")
 
     if not live:
         return RuleResult(
@@ -129,6 +128,6 @@ def score(
         available=True,
         coverage=1.0,
         reasons=reasons if reasons else ["no macro concerns"],
-        flags=flags,
+        flags=[],
         raw_metrics=raw_metrics,
     )

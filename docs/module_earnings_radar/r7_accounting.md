@@ -1,6 +1,6 @@
 # R7 — Accounting Quality
 
-**Weight:** 15% of composite direction score
+**Weight:** 0% of the composite direction score: scored and shown, no vote since 23 Dec 2026 (avo) until a forward test shows an edge; NRC skips its quality slot too
 **Source:** provider financials (the same `fin_records` as R3); no store serves them to this board yet (#1860), so R7 is unavailable in a live run
 **File:** `module_earnings_radar/rules/rule7_accounting.py`
 
@@ -34,4 +34,4 @@ Coverage is 1.0 when Sloan is present, else 0. The score is **not** scaled by co
 ## Interpretation
 
 R7 leans the **direction** score (Sloan: high positive accruals underperform).
-It is not a veto — that is R6.
+It is not a veto; no rule blocks a card.

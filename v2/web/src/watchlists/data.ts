@@ -43,6 +43,15 @@ export function columnsOf(v1: readonly V1Column[]): ColumnSpec[] {
  * column and not a line under the row, because a box is a grid of cells (contract §11). */
 export const NOTE_COLUMN: ColumnSpec = { key: 'hand', label: 'Short name', kind: 'text', detailKey: 'lab' };
 
+/** The Price tab's 3-month line (#2392, avo 23 Dec 2026): its cell is the 3M change, so the column sorts by it. */
+export const TREND_COLUMN: ColumnSpec = { key: 'p3M', label: '3M', kind: 'percent' };
+
+/** The Price tab's columns, with the line right after the day's change. */
+export function withTrend(columns: ColumnSpec[]): ColumnSpec[] {
+  const at = columns.findIndex((c) => c.key === 'chg');
+  return at < 0 ? columns : [...columns.slice(0, at + 1), TREND_COLUMN, ...columns.slice(at + 1)];
+}
+
 /** The tab's columns, with the short name right after the symbol on a map list. */
 export function withNote(columns: ColumnSpec[], map: boolean): ColumnSpec[] {
   return map && columns.length > 0 ? [columns[0], NOTE_COLUMN, ...columns.slice(1)] : columns;
@@ -112,6 +121,7 @@ export function rowsOf(rows: readonly V1Row[], v1: readonly V1Column[], values: 
       if (kind === 'rating' && typeof score === 'number') cells[`title.${key}`] = cellText('num', score);
       if ((key === 'rev' || key === 'eps') && typeof merged.fb === 'string') cells[`title.${key}`] = merged.fb;
     }
+    if (typeof merged.p3M === 'number') cells.p3M = merged.p3M;
     const name = (r.nm ?? r.sym) as string;
     cells.sym = r.sym;
     cells['title.t'] = noSource(r) ? r.sym : name;

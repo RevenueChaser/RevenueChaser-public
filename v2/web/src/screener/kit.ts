@@ -41,6 +41,8 @@ export type Tuning = {
   /** What a saved view keeps of the thresholds, and how a picked view (or RESET, `null`) sets them. */
   saved: unknown;
   restore: (saved: unknown) => void;
+  /** A view's saved thresholds as this scan reads them; null when they are the scan's own. */
+  own: (saved: unknown) => unknown;
 };
 
 /** The screen's half. `head` is the board's head part, null until it is in. */
@@ -60,6 +62,8 @@ export type ScreenKit = {
   noMatch: string;
   noFilterMatch: string;
   didNotLoad: (detail: string) => string;
+  /** The door has no envelope: the board's job has not written one yet. */
+  noRun: string;
   /** The no-data text, or null when the run has data. */
   noData: (head: Payload | null) => string | null;
   /** Why the payload predates the rule chips, or null; with a text, the Rules filter is not drawn. */

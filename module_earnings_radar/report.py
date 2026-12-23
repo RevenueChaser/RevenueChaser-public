@@ -10,13 +10,12 @@ from .composite import classify_bias
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
-    OUTPUT_DIR, MIN_OPTION_VOLUME, MIN_TOTAL_OI, MIN_DOLLAR_OPTION_VOLUME, RULE_WEIGHTS, R6_RATE_VETO,
+    COVERAGE_WEIGHT_TOTAL, OUTPUT_DIR, MIN_OPTION_VOLUME, MIN_TOTAL_OI, MIN_DOLLAR_OPTION_VOLUME, RULE_WEIGHTS,
 )
 from revenuechaser.core.calendar import NY
 
-# E3 (#372 ER-C): the Coverage denominator, rendered from the config so it cannot drift from
-# composite.py (the sum of the direction weights R3/R7/R8 carry; R2 is 0 since #1980).
-_DIRECTION_WEIGHT_SUM = sum(w for w in RULE_WEIGHTS.values() if w > 0)
+# E3 (#372 ER-C): the Coverage figures in the texts come from the config, so they cannot drift from composite.py.
+_R8_MAX_COVERAGE = 100 * RULE_WEIGHTS["rule8_sentiment"] / COVERAGE_WEIGHT_TOTAL
 
 
 CSS = """<style>
@@ -655,8 +654,7 @@ function renderDecision() {
   // Action color by meaning.
   var act = d.action || '—';
   var actColor = '#8b949e';
-  if (act === 'NO_TRADE') actColor = '#f85149';
-  else if (act.indexOf('OPTIONS_BULL') === 0 || act.indexOf('SHARES_BULL') === 0) actColor = '#3fb950';
+  if (act.indexOf('OPTIONS_BULL') === 0 || act.indexOf('SHARES_BULL') === 0) actColor = '#3fb950';
   else if (act.indexOf('OPTIONS_BEAR') === 0 || act.indexOf('SHARES_BEAR') === 0) actColor = '#f85149';
   else if (act.indexOf('WATCH') === 0) actColor = '#d2991d';
 
@@ -714,7 +712,6 @@ function renderRuleList() {
     var kind = 'tag';
     var score = r.score;
     if (score !== null && score !== undefined) kind = (score > 0 ? 'pos' : (score < 0 ? 'neg' : 'tag'));
-    else if (r.role && r.role.indexOf('direction') === 0) kind = 'tag';
     var why = (r.reasons && r.reasons.length) ? r.reasons[0] : '—';
     var mark = '';
     if (kind === 'pos') mark = '<span class="ok">✓</span> ';
@@ -738,8 +735,7 @@ function renderRuleWeb() {
   if (!axes.length) { el.innerHTML = '<span style="color:#484f58">no rule data</span>'; return; }
   var W = 200, H = 200, cx = 100, cy = 100, R = 68, n = axes.length;
   function valueOf(k) {
-    if (k === 'R5') return 0;                                    // tag: never a vote
-    if (k === 'R6') return (d.action === 'NO_TRADE') ? -1 : 0;   // veto-only
+    if (k === 'R5' || k === 'R6') return 0;   // tag and warning: never a vote
     var sc = byName[k].score;
     if (sc === null || sc === undefined) return 0;
     return Math.max(-1, Math.min(1, sc / 100));
@@ -763,7 +759,7 @@ function renderRuleWeb() {
   axes.forEach(function(k, i){
     var v = valueOf(k), p = xy(i, v);
     var col = v > 0 ? '#3fb950' : (v < 0 ? '#f85149' : '#8b949e');
-    var lbl = k + ' ' + (k === 'R5' ? 'tag' : (k === 'R6' && d.action === 'NO_TRADE' ? 'veto' : fmtSigned(byName[k].score || 0)));
+    var lbl = k + ' ' + (k === 'R5' ? 'tag' : fmtSigned(byName[k].score || 0));
     s += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.5" fill="' + col + '"><title>' + lbl + '</title></circle>';
     var lp = xy(i, 1.16);
     var anchor = 'middle';
@@ -1201,9 +1197,8 @@ def _conf_cell(confidence: float) -> str:
         c = "#d2991d"
     else:
         c = "#f85149"
-    tip = ("Coverage = the weight of the direction rules that returned data (each × its own coverage) ÷ the weight of "
-           "ALL four direction rules, × (1 − disagreement). A missing rule counts as 0 and lowers it. "
-           "NOT a hit rate. −20% only when R3 and R7 oppose.")
+    tip = ("Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed "
+           f"{COVERAGE_WEIGHT_TOTAL:.2f}. Only R8 votes now, so it cannot pass {_R8_MAX_COVERAGE:.0f}%. NOT a hit rate.")
     pct = max(0.0, min(100.0, confidence))
     return (f'<span class="num" style="display:inline-block;min-width:34px">'
             f'<span style="font-size:10px;font-weight:600;color:{c}" title="{tip}">{confidence:.0f}%</span>'
@@ -1219,7 +1214,7 @@ def _bias_cell(bias: str, direction: float) -> str:
         cls, tone = "bd-bear", "bear"
     else:
         cls, tone = "bd-neutral", "neutral"
-    tip = "Direction lean from the R3/R7 + R8 votes (R2 is logged, R5 does not vote)."
+    tip = "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote)."
     return f'<span class="badge {cls} tone-{tone}" title="{tip}">{esc(bias)}</span>'
 
 
@@ -1427,11 +1422,11 @@ _RULE_SHORT = {
 _RULE_ROLE = {
     "rule1_drivers": "logged (0%)",
     "rule2_guidance": "EPS surprise history · logged (0%)",
-    "rule3_financial": "direction 20%",
+    "rule3_financial": "no vote (0%)",
     "rule4_volatility": "vehicle 0%",
     "rule5_positioning": "tag (no vote)",
-    "rule6_macro": "veto 0%",
-    "rule7_accounting": "direction 15%",
+    "rule6_macro": "warning 0%",
+    "rule7_accounting": "no vote (0%)",
     "rule8_sentiment": "momentum 10%",
 }
 
@@ -1442,8 +1437,6 @@ def _action_basis(card) -> str:
     d = card.direction_score or 0
     v = card.volatility_edge_score or 0
     c = card.confidence_score or 0
-    if a == "NO_TRADE":
-        return "R6 veto"
     if "OPTIONS" in a:
         return f"dir {d:+.0f} ≥25 · R4 {v:.0f} ≥50"
     if "SHARES" in a:
@@ -1461,18 +1454,16 @@ def _action_tip(card) -> str:
     """Longer tooltip explaining which rule(s) produced the Action."""
     a = card.final_action or ""
     v = card.volatility_edge_score or 0
-    if a == "NO_TRADE":
-        return (f"R6 macro veto (|rate beta| > {R6_RATE_VETO:g} + FOMC/CPI overlap) blocks this event.")
     if "OPTIONS" in a:
-        return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R3/R7/R8) "
+        return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R8) "
                 "-> options vehicle.")
     if "SHARES" in a:
         return (f"|dir| ≥ 18 but R4 vol-edge {v:.0f} < 50 "
                 "(small EM / long gamma / no edge) -> shares or defined risk.")
     if a == "WATCH_LOW_COVERAGE":
-        return "Weighted rule coverage (R3/R7/R8, a missing rule counts as 0) < 50%. Coverage is not a hit rate."
+        return "Weighted rule coverage < 50% (only R8 votes). Coverage is not a hit rate."
     if a == "WATCH":
-        return "Composite direction |dir| < 12 (R3/R7/R8) — no edge."
+        return "Composite direction |dir| < 12 (R8) — no edge."
     if a == "DIRECTIONAL_WATCH":
         return "Directional but |dir| is 12–18 — not yet the options/shares tier."
     return ""
@@ -1580,10 +1571,7 @@ def _hard_block_icon(card) -> str:
         badges = json.loads(card.badges_json or "[]")
     except (json.JSONDecodeError, TypeError):
         badges = []
-    hard = [b for b in badges if b in ("MACRO VETO", "BINARY RISK")]
-    if not hard:
-        return ""
-    return f'<span class="excl-tag" title="{" · ".join(hard)}">⚠</span>'
+    return '<span class="excl-tag" title="BINARY RISK">⚠</span>' if "BINARY RISK" in badges else ""
 
 
 def _inst_flow_window_text(card) -> str:
@@ -1727,7 +1715,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     nrc_rows = [
         ("R0 · Composite lean", "25%", "Mapped from v1 direction score (not raw revenue growth)", "50 + 0.5 × direction"),
         ("R0 · Growth Acceleration", "20%", "AGH: revenue growth accelerating YoY", "ticker_scores; skipped if unknown"),
-        ("R0 · Accounting quality", "15%", "Signed Sloan (R7) mapped 0–100", "R7; skipped if unavailable"),
+        ("R0 · Accounting quality", "15%", "Signed Sloan (R7) mapped 0–100", "Skipped while R7 has no vote (since 23 Dec 2026)"),
         ("R0 · Event Beat Rate", "10%", "R2's own read: strong beat 60, beat 45, miss 30, neither 50",
          "card.rule_audit (R2)"),
         ("R0 · Rotation Bonus", "±", "Sector/theme quadrant adjustment", "LEADING +10, IMPROVING +5, LAGGING −10"),
@@ -1735,7 +1723,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     for comp, wt, measures, src in nrc_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{comp}</td><td>{wt}</td><td style="color:#8b949e">{measures}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
     h += '</table>'
-    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Live slots only — revision/corroboration dropped. Missing accel/R7 skip their weight (no 50-fill). Quality gate: if R7-mapped quality &lt; 12 → capped at 49. Tiers: A ≥70, B 55–69, C 40–54, Ignore &lt;40.</p>'
+    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Live slots only — revision/corroboration dropped. A missing accel skips its weight (no 50-fill), and R7 quality is skipped while R7 has no vote. Tiers: A ≥70, B 55–69, C 40–54, Ignore &lt;40.</p>'
 
     # Table 2.5: Active Rules (scoring rules)
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Active Scoring Rules — Composite Inputs</h3>'
@@ -1743,29 +1731,26 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
-        ("R3 · Financials", "direction 20%", "GAAP operating-margin vote + opex/franchise tag", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
-        ("R6 · Macro", "veto 0%", "Badge on extreme 10Y rate beta; NO_TRADE only w/ FOMC/CPI", "FRED DGS10 (stored)"),
-        ("R7 · Accounting", "direction 15%", "Signed Sloan accruals, last filed quarter", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
+        ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
         ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
     h += '</table>'
-    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from R3/R7 and the R8 retail-call momentum; R2 is logged (0%), R5 is a tag (never a vote), R4/R6 vehicle/veto. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
+    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
 
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">What Is Coverage %?</h3>'
     h += '<div style="font-size:11px;color:#8b949e;line-height:1.6">'
-    h += (f'<b>Coverage = 100 × (Σ weight × rule coverage) / (Σ all direction weights '
-          f'({_DIRECTION_WEIGHT_SUM:.2f})) × (1 − disagreement)</b><br>')
-    h += ('The sum on top runs over the rules that returned data; the denominator is always all four direction rules '
-          '(R2, R3, R7, R8), whether or not they returned data. Example: with R8 missing and R2, R3, R7 fully '
-          'covered, Coverage = 0.55 / 0.65 = 84.6%, not 100%.<br><br>')
-    h += 'This is <b>not a hit rate</b>. An 80 does not mean “right 80% of the time.” It means most of the direction weight returned data and R3 and R7 did not disagree on sign.<br>'
-    h += '· <b>Disagreement penalty:</b> −20% only when R3 (GAAP quality) and R7 (cash vs NI) land on opposite signs.<br>'
-    h += '· <span style="color:#3fb950">≥50%</span> — enough rules fired to act on coverage grounds.<br>'
-    h += '· <span style="color:#d2991d">25–49%</span> — thin coverage or mixed signs → WATCH_LOW_COVERAGE.<br>'
+    h += (f'<b>Coverage = 100 × (Σ weight × rule coverage) / {COVERAGE_WEIGHT_TOTAL:.2f}</b><br>')
+    h += ('The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 '
+          'and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = '
+          f'0.10 / {COVERAGE_WEIGHT_TOTAL:.2f} = {_R8_MAX_COVERAGE:.1f}%, never 100%, and one rule alone calls no trade.<br><br>')
+    h += 'This is <b>not a hit rate</b>. A 22 does not mean “right 22% of the time.” It means R8 returned data.<br>'
+    h += 'A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE.<br>'
     h += '</div>'
 
     # Rotation: the rule as built (plan v5 7e). The typed cluster-to-ETF table that stood here named pairs nothing reads.
@@ -2145,8 +2130,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
       {filter_html}
       <details class="section methodology" style="margin-top:4px"><summary class="section-title" style="color:#d2991d;cursor:pointer">Scoring formulas (Rotation + NRC)</summary>
       <div class="formula" style="line-height:1.7"><b>Rotation Mapping:</b> Weekly candles vs SPY · C1 SaaS→IGV/WCLD/SKYY · C2 Hardware→SMH/SOXX/XLK · C3 Fintech→XLF/KRE/XHB · C4 Crypto→IWM/BLOK/XLK · C5 Consumer→XLY/JETS/XRT · C6 Energy→XLE/XOP/XLU · C7 Healthcare→IHI/IBB/XBI</div>
-      <div class="formula" style="line-height:1.7"><b>NRC:</b> live slots only (growth · accel · R7 quality · event), weights renormalized. No 50-fills.<br>
-      Quality gate: capped at 49 if R7-mapped quality &lt;12<br>
+      <div class="formula" style="line-height:1.7"><b>NRC:</b> live slots only (growth · accel · event), weights renormalized. No 50-fills.<br>
       <span>Tier A</span> (≥70) · <span>Tier B</span> (55–69) · <span>Tier C</span> (40–54) · <span>Ignore</span> (&lt;40)</div>
       </details>
       {body}

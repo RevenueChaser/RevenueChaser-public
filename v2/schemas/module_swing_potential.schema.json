@@ -56,7 +56,7 @@
     },
     "data": {
       "type": "object",
-      "description": "the board's payload, exactly as /view/<board>/payload.json serves it",
+      "description": "the default view, not the payload file: every row, its gates without rules; gates_part names the part that holds them",
       "required": [
         "rows"
       ],

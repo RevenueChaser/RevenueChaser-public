@@ -22,10 +22,13 @@ export const BAR_W = 10;
 // Ribbons meet as one band on the focal bar (avo 12 Dec 2026, "A"), thinner than v1's (same day, "Çizgiler daha ince").
 export const RIBBON = 5;
 const MIN_BAR = 10;
-const LABEL_GAP = 4;
+const LABEL_GAP = 6;
 const FOCAL_LABEL_ROOM = 18;
 const LABEL_HALF = 8;
 const BAR_GAP = 6;
+/** Half a bold letter's width, and the points read along a ribbon: only to keep the focal name clear of the ribbons. */
+const LABEL_CHAR_HALF = 4.5;
+const CURVE_STEPS = 48;
 
 export type SankeyBar = {
   id: string;
@@ -105,23 +108,13 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
       : { ...base, labelX: x + BAR_W + LABEL_GAP, labelY: y + h / 2, anchor: 'start' };
   });
 
-  // Fit the box to what is drawn: the focal label above its bar, a tall bar past the packed rows.
-  // A label is taller than a one-ribbon bar: the box holds both.
-  const reach = (b: SankeyBar) => Math.max(b.h / 2, LABEL_HALF);
-  const top = Math.min(...bars.map((b) => b.y + b.h / 2 - reach(b) - (b.kind === 'focal' ? FOCAL_LABEL_ROOM : 0)));
-  const shift = Math.max(0, INSET - top);
-  for (const b of bars) {
-    b.y += shift;
-    b.labelY += shift;
-  }
-
   const bar = new Map(bars.map((b) => [b.id, b]));
   const portY = (id: string, side: 'l' | 'r', edge: string) => {
     const list = ports.get(`${id}|${side}`) ?? [];
     const b = bar.get(id) as SankeyBar;
     return b.y + (b.h - list.length * RIBBON) / 2 + list.findIndex((p) => p.edge === edge) * RIBBON + RIBBON / 2;
   };
-  const ribbons: SankeyRibbon[] = live.map((e) => {
+  const curves = live.map((e) => {
     const s = bar.get(e.source) as SankeyBar;
     const t = bar.get(e.target) as SankeyBar;
     const [a, b] = sides(e);
@@ -131,8 +124,42 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
     const y2 = portY(e.target, b, e.id);
     // Same column: a loop out on the inner side; else the usual S between the two.
     const c1 = a === b ? x1 + (a === 'r' ? 40 : -40) : (x1 + x2) / 2;
-    return { id: e.id, relation: e.relation, d: `M${x1},${y1}C${c1},${y1} ${c1},${y2} ${x2},${y2}`, title: sentence(e.link) };
+    return { e, x1, y1, c1, x2, y2 };
   });
+
+  // A label is taller than a one-ribbon bar: both count.
+  const reach = (b: SankeyBar) => Math.max(b.h / 2, LABEL_HALF);
+  // The focal name stands above every ribbon that comes down to its bar (VD9), and under a company above it.
+  const own = bars.find((b) => b.kind === 'focal');
+  if (own !== undefined) {
+    const half = own.label.length * LABEL_CHAR_HALF + LABEL_GAP;
+    for (const { e, x1, y1, c1, x2, y2 } of curves) {
+      if (e.source !== own.id && e.target !== own.id) continue;
+      for (let i = 0; i <= CURVE_STEPS; i++) {
+        const t = i / CURVE_STEPS;
+        const mid = 3 * t * (1 - t);
+        const x = x1 * (1 - t) ** 3 + c1 * mid + x2 * t ** 3;
+        const y = y1 * (1 - t) ** 2 * (1 + 2 * t) + y2 * t ** 2 * (3 - 2 * t);
+        if (Math.abs(x - own.labelX) <= half) own.labelY = Math.min(own.labelY, y - RIBBON / 2 - LABEL_HALF);
+      }
+    }
+    const over = bars.filter((b) => byId.get(b.id)?.col === 0 && b.y < own.y).map((b) => b.y + b.h / 2 + reach(b) + LABEL_HALF);
+    own.labelY = Math.max(own.labelY, ...over);
+  }
+
+  // Fit the box to what is drawn: the focal label above its bar, a tall bar past the packed rows.
+  const top = Math.min(...bars.map((b) => Math.min(b.y + b.h / 2 - reach(b), b.labelY - LABEL_HALF)));
+  const shift = Math.max(0, INSET - top);
+  for (const b of bars) {
+    b.y += shift;
+    b.labelY += shift;
+  }
+  const ribbons: SankeyRibbon[] = curves.map(({ e, x1, y1, c1, x2, y2 }) => ({
+    id: e.id,
+    relation: e.relation,
+    d: `M${x1},${y1 + shift}C${c1},${y1 + shift} ${c1},${y2 + shift} ${x2},${y2 + shift}`,
+    title: sentence(e.link),
+  }));
 
   const bottom = Math.max(...bars.map((b) => b.y + b.h / 2 + reach(b)));
   return { bars, ribbons, width: packed.width, height: Math.max(packed.height + shift, Math.ceil(bottom + INSET)) };
@@ -141,6 +168,8 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
 export type NetworkGraphProps = {
   packed: Packed;
   dual: ReadonlySet<string>;
+  /** A second line for a company's hover: the funds' mark of a private one, as in v1. */
+  marks?: ReadonlyMap<string, string>;
   /** The edge whose evidence row is open, or null. */
   selectedEdge: string | null;
   onEdge: (id: string) => void;
@@ -149,7 +178,7 @@ export type NetworkGraphProps = {
   onDrawn?: () => void;
 };
 
-export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDrawn }: NetworkGraphProps) {
+export function NetworkGraph({ packed, dual, marks, selectedEdge, onEdge, onNode, onDrawn }: NetworkGraphProps) {
   const g = useMemo(() => sankey(packed, dual), [packed, dual]);
   const svg = useRef<SVGSVGElement>(null);
   const drawn = useRef(onDrawn);
@@ -218,7 +247,7 @@ export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDra
           data-on={on.has(b.id) ? 'true' : 'false'}
           onClick={() => onNode(b.id)}
         >
-          <title>{b.id}</title>
+          <title>{[b.id, marks?.get(b.id)].filter(Boolean).join('\n')}</title>
           <rect x={b.x} y={b.y} width={BAR_W} height={b.h} rx={2} />
           <text x={b.labelX} y={b.labelY} textAnchor={b.anchor} dominantBaseline="central">
             {b.label}

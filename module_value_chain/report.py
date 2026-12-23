@@ -189,18 +189,23 @@ V2_HEAD_PART = "vc-head"
 
 
 def v2_head_part(payload: dict) -> dict:
-    """``{"vc-head": ...}`` (#2094): the tiles, notes, help sentences and filter meta of v2's Value Chain screen.
+    """``{"vc-head": ...}`` (#2094): the tiles, notes, help sentences, filter meta and call health of v2's Value Chain.
 
     An allowlist, never "the payload minus its lists": the payload holds ``private_review`` (names waiting for avo's
     mark), which must never reach a page.
     """
     payload = payload or {}
-    return {V2_HEAD_PART: {
+    head = {
         "tiles": head_tiles(payload),
         "notes": status_notes(payload),
         "help": help_sentences(payload),
         "filters": filters_meta("value_chain", earnings_mode="filter", themes=payload.get("theme_catalog") or {}),
-    }}
+    }
+    # The "Data incomplete." banner. A Refresh records no calls and leaves the field out, as on the v1 page.
+    if health := payload.get("provider_health"):
+        head["provider_health"] = {k: health.get(k) for k in ("provider", "calls", "failed", "auth_error")}
+        head["provider_health"]["failures"] = (health.get("failures") or [])[:1]    # the banner names one
+    return {V2_HEAD_PART: head}
 
 
 def _picker_rows(filings: list[dict], extra: set[str]) -> list[dict]:
@@ -380,6 +385,8 @@ function sentence(l){
   if(l.relation === "customer") return s + "'s filing names " + d + " as a possible customer";
   return s + " mentions " + d;
 }
+// Only a quote stands in quotation marks: an XBRL or Compustat line is written by the job (#2637).
+function snippetText(l){ return l.source === "xbrl" || l.source === "compustat" ? l.snippet : "“" + l.snippet + "”"; }
 function suspicious(l){
   // The chip names the list the snippet reads like, so it never says "customer list" on a customer edge (DF60).
   var s = (l.snippet || "").toLowerCase();
@@ -566,7 +573,7 @@ function edgeRows(links){
     return '<div class="edge"><div><span class="rel r-'+rcEsc(rel)+'">'+rcEsc(rel)+'</span>' +
       '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share + fund +
       (l.hop === 2 ? ' <span class="chip">2-hop</span>' : '') + flag + '</div>' +
-      '<div class="snip">“'+rcEsc(l.snippet)+'”</div>' +
+      '<div class="snip">'+rcEsc(snippetText(l))+'</div>' +
       '<div class="meta">'+(l.source === "compustat" ? "from Compustat customer data, not the filing"
         : (l.source === "profile" ? "from the company profile (LLM reading)"
         : l.source === "xbrl" ? "from the filing's XBRL" : "auto-extracted, unverified") +
@@ -608,17 +615,18 @@ function init(){
     fetch_help = f"<b>{head}</b> {rest}"
     help_block = help_html(
         "A link is a customer or supplier that a company's latest annual report (10-K, 20-F or 40-F) names. "
-        "Customers come from the filing's XBRL tags; links read from the company profile (an LLM reading of the "
+        "Customers come from the filing's XBRL tags, or from Compustat when the filing tags none; links read "
+        "from the company profile (an LLM reading of the "
         "same report) "
         + hs["profile"] + " "
         + "The arrow shows the direction: "
         "a <b>supplier</b> sells to the focal company, a <b>customer</b> buys from it. "
         "A <b>2-hop</b> edge is one step further out: a supplier or a customer of a first-hop company. "
-        "A <b>percentage</b> on an edge is the share of the filer's sales its filing states for that customer; "
+        "A <b>percentage</b> on an edge is the share of the filer's sales for that customer; "
         "those edges are listed first, largest share first. A supplier link carries no share. "
         "A customer is linked only when its name resolves to a listed company; an unnamed one "
         "(\"Customer A\") gives no link, and the company's row says how many it has. "
-        "The US government is one customer; when its share is Compustat's and not the filing's, the row says so. "
+        "The US government is one customer. When a share is Compustat's and not the filing's, the row says so. "
         + fetch_help + "; <b>Refresh</b> redraws the board from the stored links with no network call.")
     return f"""<!DOCTYPE html>
 <html lang="en">

@@ -50,6 +50,10 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
  * Fundamentals instead of reaching a door path unchecked. Swing and Asymmetric Growth come back here in the change that
  * gives their envelopes a layout; until then their numbers stay in the Dashboard widgets (#2387). */
 export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals'];
+
+/** The jobs that load the shared universe, for every board that reads it (v1 `app/dashboard.py` `_UNIVERSE_JOBS`). */
+export const UNIVERSE_JOBS: readonly string[] = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];
+
 export function boardFrom(search: string): string {
   const asked = new URLSearchParams(search).get('board');
   return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';

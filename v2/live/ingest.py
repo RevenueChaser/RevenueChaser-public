@@ -27,9 +27,11 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    a snapshot; A6 measures from it).
 5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS``)
    also has a stream of 1-minute bars, counted inside the same 90 lines. ``<p>:bars:<sym>`` = ``{t, o, h, l, c, v,
-   ts}`` (column arrays, ``t`` in epoch seconds) with the quote's TTL; a refused stream writes ``error`` there, leaves
-   the quote alone and is asked again after ``CHART_RETRY_S``. The key goes when the ticker has been closed for
-   ``RELEASE_S``.
+   ts}`` (column arrays, ``t`` in epoch seconds) with the quote's TTL. ``ts`` is when the last bar data came: an
+   ``error`` written on a drawn chart does not move it, so its clock stays old. A refused stream writes ``error``
+   there, leaves the quote alone and is asked again after ``CHART_RETRY_S``, and so is a stream IBKR has not answered
+   by then. No chart is repeated within ``CHART_REPEAT_S`` for a fault's end. While its history farm is broken (2105) an empty chart says so; 2106, or an answer to a request, ends that
+   and asks for every silent chart once more. The key goes when the ticker has been closed for ``RELEASE_S``.
 6. **Option flow** (#1684, ``flow.py``). One ticker's contracts, up to 80 lines, taken before the lists: while the
    panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes.
 7. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
@@ -44,6 +46,7 @@ from typing import Callable, Protocol
 
 MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo's answer Q1 = A)
 MAX_CHARTS = 4               # bar streams at once; each counts as a line (whether IBKR counts it was not measurable)
+CHART_REPEAT_S = 15          # IBKR refuses the same history request again sooner than this (162)
 CHART_RETRY_S = 60           # a chart can fail for a passing reason (10182, 162), so it is asked again; a quote is not
 MAX_BARS = 800               # two regular sessions of minutes, 780
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
@@ -58,7 +61,9 @@ FARM_BROKEN, FARM_OK = 2103, 2104                    # one market-data farm; its
 # shortcut: that US stocks come from these farms alone is not measured; the notices are printed to check it live.
 STOCK_FARMS = "usfarm"       # usfarm, usfarm.nj ...; cashfarm and the rest carry none of our lines
 OPTION_FARMS = "usopt"       # their fault stops the option flow alone; not measured either
-OPTION_NOTICES = {10090, 10167}                      # part not subscribed (the index), delayed: the option still answers
+HISTORY_BROKEN, HISTORY_BACK = 2105, (2106, 2107)   # 2107: idle, and it wakes on the next request
+HISTORY_FARM = "ushmds"      # the farm the charts' bars come from
+PART_MISSING, DELAYED = 10090, 10167                 # an option that still answers; one with delayed ticks only, not read
 COMPETING = 10197            # no market data during a competing live session: avo is logged in himself
 COMPETING_RETRY_S = 60
 COMPETING_KEY, LINK_KEY = "session", "link"
@@ -115,7 +120,13 @@ class Ingest:
         self.charting: set[str] = set()        # the charts on a stream
         self.opened_seen: dict[str, float] = {}
         self.no_chart: dict[str, float] = {}   # refused chart -> when it may be asked again
+        self.unanswered: dict[str, float] = {} # chart on a stream without a bar yet -> when it was asked for
+        self.history_fault = ""                # IBKR's words while its history farm is broken
+        self.history_fault_at = 0.0
+        self.again = ""                        # what this step's events want asked for once more: "charts" or "all"
         self.bars: dict[str, dict[int, tuple]] = {}
+        self.bars_ts: dict[str, float] = {}    # chart -> the ``ts`` last written: its last bar data, or an empty chart's error
+        self.asked_at: dict[str, float] = {}   # chart -> its last request
         self.drawn: set[str] = set()           # the charts with a key in Redis, also a refused one
 
     # ── state ──
@@ -141,6 +152,8 @@ class Ingest:
         self.quoted.clear()
         self.refused.clear()
         self.no_chart.clear()
+        self.unanswered.clear()
+        self.history_fault = ""
         self._down(now, why)
         self.next_try = now + self.backoff
         self.backoff = min(self.backoff * 2, BACKOFF_MAX_S)
@@ -176,13 +189,13 @@ class Ingest:
         if over:
             self._clear(now, *over)
 
-    def _ask_again(self) -> None:
+    def _ask_again(self, now: float) -> None:
         """Every line and chart once more on the same connection; the source replaces the request it holds."""
         self.asked_again = True
         for sym in sorted(self.subscribed):
             self.source.subscribe(sym)
         for sym in sorted(self.charting):
-            self.source.subscribe_bars(sym)
+            self._ask_chart(sym, now)
         for contract in self.options.values():
             self.source.subscribe_option(contract)
 
@@ -200,6 +213,7 @@ class Ingest:
             self._sync(now)
             self._write_symbols()     # before the events: a client skips past a quote whose symbol is not in the set yet
             self._events(now)
+            self._ask_silent_charts(now)
             if self.flow is not None:
                 self.flow.write(self.r, self.p, now, live=self.state == "up" and self.options_fault_at is None)
         self._write_symbols()
@@ -229,7 +243,7 @@ class Ingest:
         order = self._wanted(now)
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
-            self._ask_again()
+            self._ask_again(now)
         opened = self.opened[:MAX_CHARTS]
         self.no_chart = {s: until for s, until in self.no_chart.items() if s in opened and now < until}
         charts = {s for s in opened if s not in self.no_chart}
@@ -237,6 +251,7 @@ class Ingest:
             self.source.unsubscribe_bars(sym)
         for sym in sorted(self.drawn.difference(opened)):
             self.bars.pop(sym, None)
+            self.bars_ts.pop(sym, None)
             self.r.delete(f"{self.p}:bars:{sym}")     # reopened later, it must not start from an old chart
             self.drawn.discard(sym)
         self.refused = {s: why for s, why in self.refused.items() if s in order}
@@ -255,13 +270,34 @@ class Ingest:
             if sym not in self.subscribed:
                 self.source.subscribe(sym)
         self.subscribed = set(keep)
+        self.unanswered = {s: at for s, at in self.unanswered.items() if s in charts}
+        self.asked_at = {s: at for s, at in self.asked_at.items() if s in opened}
         for sym in sorted(charts - self.charting):
-            self.source.subscribe_bars(sym)
+            self._ask_chart(sym, now)
+            if self.history_fault:
+                self._write_bars(sym, now, error=self.history_fault)
         self.charting = charts
         for con_id in options:
             if con_id not in self.options:
                 self.source.subscribe_option(options[con_id])
         self.options = dict(options)
+
+    def _ask_chart(self, sym: str, now: float) -> None:
+        self.source.subscribe_bars(sym)
+        self.unanswered[sym] = self.asked_at[sym] = now
+
+    def _ask_silent_charts(self, now: float) -> None:
+        """IBKR may leave a history request without any answer; the chart says so and is asked for again."""
+        if self.faults:                      # the feed says why nothing comes, and 10197 has its own round of asking
+            return
+        if self.history_fault:               # a drawn chart gone silent: its answer may be all that ends the fault
+            for sym in sorted(self.charting - self.unanswered.keys()):
+                if now - max(self.bars_ts.get(sym, 0.0), self.history_fault_at) >= CHART_RETRY_S:
+                    self._ask_chart(sym, now)
+        for sym, at in list(self.unanswered.items()):
+            if now - at >= CHART_RETRY_S:
+                self._write_bars(sym, now, error=self.history_fault or f"no answer from IBKR in {CHART_RETRY_S} s")
+                self._ask_chart(sym, now)
 
     def _write_symbols(self) -> None:
         """The set the door serves: the symbols on a line after this step's refusals, nothing else."""
@@ -272,6 +308,7 @@ class Ingest:
         pipe.execute()
 
     def _events(self, now: float) -> None:
+        self.again = ""
         for ev in self.source.poll():
             kind = ev[0]
             if kind == "dropped":
@@ -287,7 +324,10 @@ class Ingest:
             elif kind == "bars":
                 _, sym, rows = ev
                 if sym in self.charting:
+                    answered = self.unanswered.pop(sym, None) is not None
                     self._bars(sym, rows, now)
+                    if answered and self.history_fault and now - self.history_fault_at > SETTLE_S:
+                        self._history_back()     # IBKR may never send the 2106
             elif kind == "option":
                 _, con_id, fields = ev
                 self.flow.tick(con_id, fields)
@@ -297,7 +337,9 @@ class Ingest:
                 _, con_id, code, text = ev
                 if code == COMPETING:
                     self._error(None, code, text, now)
-                elif con_id in self.options and code not in OPTION_NOTICES and code not in NOTICE_CODES:
+                elif code == DELAYED:
+                    self.flow.late(con_id)
+                elif con_id in self.options and code != PART_MISSING and code not in NOTICE_CODES:
                     self.source.unsubscribe_option(con_id)
                     del self.options[con_id]
                     self.flow.refuse(con_id, f"{code} {text}")
@@ -311,8 +353,24 @@ class Ingest:
                 elif sym in self.charting and code not in NOTICE_CODES:
                     self.source.unsubscribe_bars(sym)
                     self.charting.discard(sym)
+                    self.unanswered.pop(sym, None)
                     self.no_chart[sym] = now + CHART_RETRY_S
                     self._write_bars(sym, now, error=f"{code} {text}")
+        # Only now: an event later in this batch may still be the error of the request that is replaced here.
+        if self.again:
+            self.no_chart = {s: until for s, until in self.no_chart.items() if self._just_asked(s, now)}
+        if self.again == "all":
+            self._ask_again(now)
+        elif self.again:
+            for sym in sorted(self.charting):
+                silent = sym in self.unanswered or self.bars_ts.get(sym, 0.0) < now
+                if silent and self._just_asked(sym, now):
+                    self.unanswered.setdefault(sym, self.asked_at[sym])      # answered, but maybe silent since: retried later
+                elif silent:
+                    self._ask_chart(sym, now)
+
+    def _just_asked(self, sym: str, now: float) -> bool:
+        return now - self.asked_at.get(sym, 0.0) < CHART_REPEAT_S
 
     def _error(self, sym: str | None, code: int, text: str, now: float) -> None:
         farm = text.rpartition(":")[2].strip()
@@ -322,7 +380,9 @@ class Ingest:
                 self.options_fault_at = now if code == FARM_BROKEN else None
             if not farm.startswith(STOCK_FARMS):
                 return
-        if code == LINK_LOST:
+        if code in (HISTORY_BROKEN, *HISTORY_BACK) and HISTORY_FARM in text:     # 2107 has no colon before the farm
+            self._history(code, text, now)
+        elif code == LINK_LOST:
             self._fault(now, LINK_KEY, f"{code} {text}")
         elif code == FARM_BROKEN:
             if farm not in self.faults:      # told twice, the lines it froze are no longer the recent ones
@@ -333,13 +393,14 @@ class Ingest:
             if COMPETING_KEY not in self.faults:
                 self.competing_retry = now + COMPETING_RETRY_S
             self.asked_again = False
+            self.again = ""                  # the pause has its own round of asking
             self._fault(now, COMPETING_KEY, "paused: IBKR is in use in another session")
         elif code == FARM_OK:
             self._clear(now, farm)
         elif code == LINK_BACK:
             self._clear(now, LINK_KEY)
         elif code == DATA_LOST:
-            self._ask_again()
+            self.again = "all"
             self._clear(now, LINK_KEY)
         elif code in NOTICE_CODES:           # the other farm notices, and warnings on one request: not errors
             pass
@@ -351,6 +412,23 @@ class Ingest:
             self.last_error = f"{sym}: {code} {text}"
         else:
             self.last_error = f"{code} {text}"
+
+    def _history(self, code: int, text: str, now: float) -> None:
+        """The history farm broke or came back. The prices do not come from it, so the feed stays up."""
+        print(f"live ingest: {code} {text}", flush=True)
+        if code == HISTORY_BROKEN:
+            self.history_fault, self.history_fault_at = f"{code} {text}", now
+            if self.again == "charts":
+                self.again = ""
+            for sym in self.unanswered:
+                self._write_bars(sym, now, error=self.history_fault)
+        elif self.history_fault:
+            self._history_back()
+
+    def _history_back(self) -> None:
+        """Asks for the drawn charts too: a stream open through the fault may stay silent."""
+        self.history_fault = ""
+        self.again = self.again or "charts"
 
     def _quote(self, sym: str, fields: dict, now: float) -> None:
         old = self.last.get(sym, {})
@@ -372,14 +450,22 @@ class Ingest:
         held = self.bars.setdefault(sym, {})
         held.update((row[0], row) for row in rows)
         self.bars[sym] = {t: held[t] for t in sorted(held)[-MAX_BARS:]}
+        if rows:
+            self._stamp(sym, now)
         self._write_bars(sym, now)
+
+    def _stamp(self, sym: str, now: float) -> None:
+        """Always a later one: a client asks for what is newer than the ``ts`` it has."""
+        self.bars_ts[sym] = max(now, self.bars_ts.get(sym, 0.0) + 0.001)
 
     def _write_bars(self, sym: str, now: float, *, error: str = "") -> None:
         self.drawn.add(sym)
         rows = list(self.bars.get(sym, {}).values())
+        if not rows:
+            self._stamp(sym, now)
         doc = {k: [row[i] for row in rows] for i, k in enumerate("tohlcv")}
-        self.r.set(f"{self.p}:bars:{sym}", json.dumps({**doc, "ts": now, **({"error": error} if error else {})}),
-                   ex=QUOTE_TTL_S)
+        self.r.set(f"{self.p}:bars:{sym}", json.dumps({
+            **doc, "ts": self.bars_ts[sym], **({"error": error} if error else {})}), ex=QUOTE_TTL_S)
 
     def _write_feed(self, now: float) -> None:
         full = "options flow holds the lines" if self.options else f"over the {MAX_LINES}-line cap"

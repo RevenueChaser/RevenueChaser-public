@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from revenuechaser.core.config import RULE_WEIGHTS, DIRECTION_RANGE, VOLATILITY_EDGE_RANGE
+from revenuechaser.core.config import COVERAGE_WEIGHT_TOTAL, RULE_WEIGHTS, DIRECTION_RANGE, VOLATILITY_EDGE_RANGE
 from revenuechaser.module_earnings_radar.models import RuleResult
 
 # ── The cuts the board turns a score into a call with (#580) ──
@@ -30,14 +30,18 @@ SHARES_DIRECTION = 18
 # 3: R2 (EPS surprise history) weight 0: recorded, no vote (#1980).
 # 4: no UW input (#1860, PR 2021); liquidity from the nightly chain, Alpaca then ThetaData (#2148); edge and straddle
 #    medians are true medians (#2128).
-SELECTION_VERSION = "4"
+# 5: R6 warns and no longer blocks a card with NO_TRADE (#2291).
+# 6: R3 (financials) and R7 (accounting) weight 0, no vote; coverage stays over 0.45 (avo, 23 Dec 2026).
+# 8: the expected move is 0.85 of the call plus put, UW's scale, on which the cuts were set (7 was never on main).
+# 9: R2 reads earnings_reported only, found through the CIK, so every share class has its company's series (#2276).
+SELECTION_VERSION = "9"
 
 # The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
     "BIAS_LEAN": BIAS_LEAN, "CONVICTION_HIGH": list(CONVICTION_HIGH), "CONVICTION_MEDIUM": list(CONVICTION_MEDIUM),
     "WATCH_DIRECTION": WATCH_DIRECTION, "WATCH_CONFIDENCE": WATCH_CONFIDENCE,
     "OPTIONS_DIRECTION": OPTIONS_DIRECTION, "OPTIONS_VOL_EDGE": OPTIONS_VOL_EDGE,
-    "SHARES_DIRECTION": SHARES_DIRECTION,
+    "SHARES_DIRECTION": SHARES_DIRECTION, "COVERAGE_WEIGHT_TOTAL": COVERAGE_WEIGHT_TOTAL,
 }
 
 
@@ -61,21 +65,18 @@ def compute_confidence_score(rule_results: dict[str, RuleResult]) -> float:
         for r, v in rule_results.items()
         if v.available and RULE_WEIGHTS.get(r, 0) > 0
     )
-    total = sum(w for w in RULE_WEIGHTS.values() if w > 0)
-    if total == 0:
-        return 0.0
-
-    # Disagreement penalty is R3 (financial) × R7 (accounting) ONLY. R2 vs R3
-    # sign tension is a headline, not a confidence multiplier (design doc).
+    # Disagreement penalty is R3 (financial) × R7 (accounting) ONLY, and only while both vote: a rule at weight 0
+    # does not touch a card's numbers. R2 vs R3 sign tension is a headline, not a confidence multiplier (design doc).
     r3 = rule_results.get("rule3_financial")
     r7 = rule_results.get("rule7_accounting")
     disagreement = 0.0
-    if r3 is not None and r7 is not None and r3.available and r7.available \
+    both_vote = RULE_WEIGHTS.get("rule3_financial", 0) > 0 and RULE_WEIGHTS.get("rule7_accounting", 0) > 0
+    if both_vote and r3 is not None and r7 is not None and r3.available and r7.available \
             and r3.score is not None and r7.score is not None \
             and r3.score != 0 and r7.score != 0 \
             and (r3.score > 0) != (r7.score > 0):
         disagreement = 0.2
-    raw = 100 * (weighted_available / total) * (1 - disagreement)
+    raw = 100 * (weighted_available / COVERAGE_WEIGHT_TOTAL) * (1 - disagreement)
     return max(0.0, min(100.0, round(raw, 1)))
 
 
@@ -140,20 +141,16 @@ def classify_conviction(direction_score: float, confidence_score: float, rule_re
 def select_action(
     direction_score: float,
     volatility_edge_score: float,
-    veto_flag: bool,
     confidence_score: float = 0,
 ) -> str:
     """Vehicle + R4 gate, signed by direction.
 
-    - veto                         -> NO_TRADE
     - |dir| < 12                   -> WATCH
     - conf < 50                    -> WATCH_LOW_COVERAGE
     - |dir| >= 25 and vol-edge>=50 -> OPTIONS_BULL / OPTIONS_BEAR  (use options)
     - |dir| >= 18                  -> SHARES_BULL / SHARES_BEAR     (R4 said no)
     - else                         -> DIRECTIONAL_WATCH
     """
-    if veto_flag:
-        return "NO_TRADE"
     if abs(direction_score) < WATCH_DIRECTION:
         return "WATCH"
     if confidence_score < WATCH_CONFIDENCE:

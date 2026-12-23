@@ -182,6 +182,8 @@ def test_an_html_answer_is_one_outcome_line_not_a_traceback(seams, monkeypatch, 
             return _Html(500, None)
         return real(url, timeout=timeout)
     monkeypatch.setattr(cli.httpx, "get", get)
+    if where == "idle":
+        monkeypatch.setattr(cli, "_WAIT_S", -1)         # before the deadline the page is waited out (#2655)
     assert cli.main(["swing"]) == 1
     assert _line(capsys)["status"] == "dashboard_down"
 
@@ -205,6 +207,14 @@ def test_a_restart_while_the_fetch_waits_is_waited_out(seams, monkeypatch, capsy
     refused = _away(monkeypatch, "/api/idle", 2)
     assert cli.main(["rotation"]) == 0
     assert len(refused) == 2 and len(seams["posts"]) == 1 and _line(capsys)["status"] == "done"
+
+
+def test_a_page_that_is_not_json_while_the_fetch_waits_is_waited_out(seams, monkeypatch, capsys):
+    real, pages = cli.httpx.get, [_Html(502, None)]
+    monkeypatch.setattr(cli.httpx, "get", lambda url, timeout=None: (
+        pages.pop() if pages and url.endswith("/api/idle") else real(url, timeout=timeout)))
+    assert cli.main(["rotation"]) == 0
+    assert pages == [] and len(seams["posts"]) == 1 and _line(capsys)["status"] == "done"
 
 
 def test_a_dashboard_still_away_at_the_deadline_is_down(seams, monkeypatch, capsys):

@@ -31,6 +31,8 @@ import json
 import os
 import re
 
+from ..identity.sources import norm_ticker
+
 #: The API root. ``RC_TICKERINSIDE_BASE`` is the mock's, as every other provider's base is.
 BASE = (os.getenv("RC_TICKERINSIDE_BASE") or "https://tickerinside.com/api/v1").rstrip("/")
 #: The provider slug used by the call counter, the pacer and the ``provider`` column of a stored row.
@@ -196,7 +198,7 @@ def parse_identifiers(data: bytes) -> dict[str, dict]:
     for row in rows:
         if not isinstance(row, list) or len(row) < len(fields):
             continue
-        t = str(row[at["ticker"]] or "").strip().upper().replace(".", "-")
+        t = norm_ticker(row[at["ticker"]])
         if not t:
             continue
         rec = {c: (str(row[at[c]]).strip() or None) if row[at[c]] is not None else None for c in ID_COLUMNS}
@@ -220,7 +222,7 @@ def parse_funds(data: bytes) -> dict[str, dict]:
     out = {}
     for layer, funds in lists.items():
         for f in funds:
-            t = str((f or {}).get("t") or "").strip().upper().replace(".", "-")
+            t = norm_ticker((f or {}).get("t"))
             if not t or t in out:
                 continue
             try:
