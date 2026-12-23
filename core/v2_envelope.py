@@ -82,7 +82,10 @@ WARN_ONLY_UNTIL_SPLIT: frozenset = frozenset()
 # (claude-coordinator plan 2026-12-09_2351 step 2b; 1.64 MB text on 8 Dec, over the 1.5 MB line).
 # Swing joined on 23 Dec 2026: its view leaves the gate rules to the ``swing-gates-<nnn>`` parts (1.40 MB text on
 # 10 Dec).
-DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f", "module_fundamentals", "module_swing_potential"})
+# Asymmetric Growth joined on 23 Dec 2026: its view is packed by column with shorter figures and leaves the rail's
+# fields to the ``ag-detail-<nnn>`` parts (1.88 MB text and 627 kB gzip that day).
+DEFAULT_VIEW_BOARDS = frozenset({"module_asymmetric_growth", "module_sec_13f", "module_fundamentals",
+                                 "module_swing_potential"})
 OK, WARN, FAIL = "ok", "warn", "fail"
 BUDGET_LEVELS = (OK, WARN, FAIL)
 
