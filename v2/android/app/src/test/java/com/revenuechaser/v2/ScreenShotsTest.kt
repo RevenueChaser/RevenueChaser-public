@@ -12,11 +12,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.VcData
+import com.revenuechaser.v2.ui.AG_KIT
 import com.revenuechaser.v2.ui.AboutFold
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.Choice
@@ -31,6 +33,7 @@ import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ScanPanel
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.SortSheet
+import com.revenuechaser.v2.ui.agCount
 import com.revenuechaser.v2.ui.factOf
 import com.revenuechaser.v2.ui.filterMeta
 import com.revenuechaser.v2.ui.gicsNodes
@@ -204,6 +207,42 @@ class ScreenShotsTest {
 
     @Test fun swingScanPanel() {
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(swingHead, SWING_KIT) } }
+        capture()
+    }
+
+    // Asymmetric Growth (its plan, PR C), on the web's invented cards.
+    private val agBody = AG_SAMPLE.obj("envelope").toString().encodeToByteArray()
+    private val ag = parseScreener(agBody, now)!!
+    private val agHead = AG_SAMPLE.obj("head")!!
+
+    @Test fun agList() {
+        shot { BoardScreen("module_asymmetric_growth", Snapshot(agBody, null), ag, agHead, null, now, false, {}) }
+        capture()
+    }
+
+    @Test fun agThresholds() {
+        val ui = ScreenerUiState(AG_KIT.rules.start()).apply { thresholds = mapOf("gross_margin" to 0.75, "fcf" to 0.0, "tier" to 4.0) }
+        shot { BoardScreen("module_asymmetric_growth", Snapshot(agBody, null), ag, agHead, null, now, false, {}, ui = ui) }
+        compose.onNodeWithText("Thresholds (adjustable on the go)").performClick()
+        capture()
+    }
+
+    @Test fun agDetailSheet() {
+        val row = agCount(ag.tabs[0].rows, agHead, null).rows.first { it.id == "CNTS" }
+        val detail = AG_SAMPLE.obj("parts")!!.obj("ag-detail-000")!!.obj("tickers")!!.obj(row.id)
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                RcDetailSheet(row, detail, now, kit = AG_KIT, head = agHead)
+            }
+        }
+        // The board's own sections stand under the twelve figures.
+        compose.onNodeWithText("Holders").performScrollTo()
+        capture()
+    }
+
+    @Test fun agScanPanel() {
+        val tiles = agCount(ag.tabs[0].rows, agHead, null).tiles
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(agHead, AG_KIT, tiles) } }
         capture()
     }
 

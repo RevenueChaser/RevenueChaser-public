@@ -131,7 +131,11 @@ private fun finishFilters(default: FilterState, r: JsonObject): FilterState {
 }
 
 /** The web's `apply(state)`: reads any field it does not like as that field's default. */
-fun applyScreenerView(state: JsonObject?, chips: RuleChips = FUND_RULES): ScreenerViewState {
+fun applyScreenerView(
+    state: JsonObject?, chips: RuleChips = FUND_RULES,
+    /** The kit's own reading of the numbers (`Tuning.clean`); Fundamentals' sliders without one. */
+    clean: ((JsonElement?) -> Map<String, Double>?)? = null,
+): ScreenerViewState {
     val s = state ?: JsonObject(emptyMap())
     val tab = (s["tab"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
     val sortEl = s["sort"] as? JsonObject
@@ -141,6 +145,6 @@ fun applyScreenerView(state: JsonObject?, chips: RuleChips = FUND_RULES): Screen
     val filters = filtersFromJson(s["filters"], chips)
     val query = (s["query"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
     val th = s["thresholds"]
-    val thresholds = if (th is JsonObject) cleanThresholds(th) else null
+    val thresholds = if (clean != null) clean(th) else if (th is JsonObject) cleanThresholds(th) else null
     return ScreenerViewState(tab, sort, filters.copy(q = query), query, thresholds)
 }

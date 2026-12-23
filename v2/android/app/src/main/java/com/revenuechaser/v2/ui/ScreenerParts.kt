@@ -70,7 +70,7 @@ fun RcToggle(label: String, on: Boolean, enabled: Boolean = true, onClick: () ->
 
 /** A 28 dp text field (search, a size bound). */
 @Composable
-private fun RcField(value: String, placeholder: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, number: Boolean = false) {
+internal fun RcField(value: String, placeholder: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, number: Boolean = false) {
     val c = LocalRc.current
     BasicTextField(
         value, onChange, singleLine = true,
@@ -130,7 +130,7 @@ fun FilterSheet(
     val bar = barFilters(state, meta, now, chips = chips).associateBy { it.id }
     fun title(id: String) = bar.getValue(id).let { "${it.label} · ${it.value}" }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        if (rules) {
+        if (rules && chips.chips.isNotEmpty()) {
             SheetTitle(title("rules"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 chips.chips.forEach { (k, label) ->
@@ -253,7 +253,7 @@ fun sortLabel(columns: List<ScreenColumn>, sort: Sort?): String {
 /** The SCAN panel (W2, W3): the regime chip in the header, v1's tiles two a row, then the problems or one "all good" line,
  * and optionally the saved scan settings ([settings]) under them. */
 @Composable
-fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, settings: (@Composable () -> Unit)? = null) {
+fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, tiles: List<Tile> = kit.tiles(head), settings: (@Composable () -> Unit)? = null) {
     val c = LocalRc.current
     val r = headRegime(head)
     val lines = kit.problems(head)
@@ -262,7 +262,7 @@ fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, settings: (@Composab
             Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
             Spacer(Modifier.width(8.dp))
             Text("SCAN", color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
-            when (r.tone) {
+            if (kit.regime) when (r.tone) {
                 "pos" -> Chip("Regime ${r.label}", c.pos, c.posSoft)
                 "neg" -> Chip("Regime ${r.label}", c.neg, c.negSoft)
                 else -> Chip("Regime ${r.label}", c.fg, c.card2)
@@ -270,7 +270,7 @@ fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, settings: (@Composab
         }
         HorizontalDivider(color = c.border)
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            kit.tiles(head).chunked(2).forEach { pair ->
+            tiles.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { t ->
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(c.card2).padding(10.dp)) {
