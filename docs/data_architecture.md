@@ -1569,8 +1569,10 @@ such fund the manual file did not then remove is one `my_universe_etf_row_gone` 
 `etf` is the union of three sources (Alpha Vantage's listing, N-CEN's `IS_ETF` series, the spine's `etp` rows), so a
 fund one of them alone carries — GLD, SLV, USO and the bitcoin trusts file no N-CEN — is missing from the whole
 table when that source comes back short, and the `left` row that followed was irreversible. The check asks the whole
-`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves; an
-`etf_aum` fund that vanished leaves too, because that is the AUM source's own story.
+`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves. An
+`etf_aum` fund that vanished is held too, but only while Compustat still prices its ticker (a priced day at most 14
+days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
+list dropped it for four days); a fund that closed stops being priced and leaves.
 
 **Tier rule v9** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
