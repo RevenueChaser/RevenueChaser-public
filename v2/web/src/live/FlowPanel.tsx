@@ -56,7 +56,7 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
             : { label: 'Expiry', options: days.map(dayOf), selected: dayOf(exp), onSelect: (d) => setPicked(days.find((e) => dayOf(e) === d) ?? null) }
         }
         banner={banner}
-        subsetNote="Contracts near the money, not the whole chain. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. While this is open, the list keeps fewer live rows."
+        subsetNote="Contracts near the money, not the whole chain. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. Most watch list prices pause while this is open; they return about a minute after it closes."
         footer={{ source: 'IBKR', asof: asof === null ? null : new Date(asof).toISOString(), nowMs, build: 'live, batched' }}
       >
         {flow?.error !== undefined && <Notice tone="amber" detail={flow.error}>IBKR gives no option figures for {sym} now.</Notice>}

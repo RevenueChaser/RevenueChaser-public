@@ -32,7 +32,7 @@ describe('the cells', () => {
 
   it('says partial, where IBKR sends no average price', () => {
     expect(wholeDay(contract({ vol: 900, seen: 2_000 }))).toEqual({ figure: '2.0K', detail: 'partial' });
-    expect(wholeDay(contract({ vol: 900 }))).toEqual({ figure: '—', detail: '900' });
+    expect(wholeDay(contract({ vol: 900, prem: null }))).toEqual({ figure: '—', detail: '900' }); // no VWAP: a dash, never 0
   });
 });
 
