@@ -228,6 +228,18 @@ def test_a_watched_name_in_neither_list_is_asked_and_stays_when_the_lists_cannot
     assert _versions()["QRVO"]
 
 
+def test_an_empty_spine_prunes_no_mark_and_asks_no_watched_name(fh, monkeypatch):
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["MSFT"])
+    _serve(fh, {"MSFT": SQUARE, "HEI": SQUARE})
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    before = _versions()
+    assert before["HEI"]
+    fh.requests.clear()
+    monkeypatch.setattr("revenuechaser.rcdata.build.fundamentals.common.universe", lambda: [])
+    fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
+    assert _versions() == before and not fh.requests
+
+
 def test_an_icon_set_that_is_down_spends_no_credit(fh, monkeypatch):
     _logodev(fh, monkeypatch, {"1": ["ORCL"]})
     fh.routes.insert(0, ("ticker_icons/", b"", 503, {}))

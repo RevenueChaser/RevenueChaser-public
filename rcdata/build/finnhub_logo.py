@@ -150,7 +150,7 @@ def companies() -> dict[str, list[str]]:
         return out
     names = watched()
     if names is None:                    # the names asked before stay, or their marks would be pruned
-        names = {p.name.removeprefix(WATCH).removesuffix(".json.gz") for p in raw_dir().glob(f"{WATCH}*.json.gz")}
+        names = {t for t, e in read_index().items() if e["of"].startswith(WATCH)}
     # a list also holds ^VIX and ES=F, which no source has a logo of and the door does not serve
     return out | {WATCH + t: [t] for t in names.difference(*out.values())
                   if re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,14}", t)}
