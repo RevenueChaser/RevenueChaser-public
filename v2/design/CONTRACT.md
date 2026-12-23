@@ -394,16 +394,16 @@ one component with one fallback, never two layouts.
 
 - **The mark is served by us, never hot-linked and never taken from another product's icon set.** TradingView's
   and Unusual Whales' sets are their assets: no file, sprite or URL of theirs is copied into this repository or
-  fetched by a screen. A mark enters the cache only from the company's own site, through a job that maps a ticker
-  to its domain, and the door serves it from our own store, so a screen makes no outbound request.
-- **The source is a ticker-keyed logo service, cached by us.** Measured 21 Nov 2026 against two of them:
-  `financialmodelingprep.com/image-stock/<TICKER>.png` answered **17 of 17** symbols tried, ETFs included
-  (SPY, XLK, QQQ, IWM); `eodhd.com/img/logos/US/<TICKER>.png` answered 11 of 17. So FMP is the source the
-  ticker→domain job replaces, and the licence of whichever one ships is checked and named in `docs/v2/` before
-  the first cached file. Reaching a company's own site stays the fallback path.
+  fetched by a screen. A mark enters the cache only through the job below, and the door serves it from our own
+  store (`/api/v1/marks`), so a screen makes no outbound request.
+- **The source is Finnhub's company profile** (`finnhub/logo`, #1858; avo, 23 Dec 2026: *"Yine de Finnhub"*, after its
+  terms were read: `docs/v2/logo-licence.md`). It replaces the two services measured on 21 Nov 2026; FMP is not used
+  anywhere. An ETF wears its issuer's logo, from Logo.dev.
 - **A wordmark is not a tile.** Three of those 17 (ISRG, CDNS, SPY) are served as a horizontal wordmark — 96 × 19 px
-  after trimming — which is unreadable in a 26 px square. **A mark whose trimmed aspect ratio is wider than 2.2 : 1
-  is rejected by the cache job and the row falls back to its monogram**, rather than printing a smear.
+  after trimming — which is unreadable in a 26 px square. **A mark whose trimmed aspect ratio is wider than 2.2 : 1 is
+  rejected by the cache job and a square one is asked of `nvstly/icons`, then of Logo.dev, as it is where Finnhub has
+  none** (avo, 23 Dec 2026), whatever is drawn on it; a row with neither falls back to its monogram, rather than
+  printing a smear.
 - **The monogram is the fallback and it must look finished.** The letters come from the ticker and the tint is a
   deterministic hash over the palette's data colours, so every instrument — an ETF, an index, a name no logo set
   covers — gets one, offline, with no request.

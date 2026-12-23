@@ -1073,7 +1073,10 @@ stays as `<kind>.prev.duckdb`.
 The market kind also holds one dataset with no served table, `tickerinside/archive` (#1945): each night the fund
 files and flows files TickerInside changed are kept under `raw/tickerinside/archive/<day>/`, the fund holdings also as
 Parquet under `parquet/tickerinside/archive/fund_holdings/`. Internal only (F34); the rule is the module doc of
-`rcdata/build/tickerinside_archive.py`.
+`rcdata/build/tickerinside_archive.py`. A second one, `finnhub/logo` (#1858, `rcdata/build/finnhub_logo.py`), keeps
+each company's logo as received (`nvstly/icons`' or Logo.dev's square one where Finnhub's is a wordmark or missing) under
+`raw/finnhub/logo/` and writes the v2 symbol tiles' small PNGs and their `index.json` to `.cache/v2_marks/`
+(`config.V2_MARKS_DIR`), which the v2 door serves; a cleared cache is rewritten from the raw files by the next run.
 
 **The swap rule.** A kind is built as a new file `<kind>.<build_id>.duckdb`, from Parquet only (no network), and
 checked before it replaces anything: its `serving_schema_version` row, the row count of every table, the run's

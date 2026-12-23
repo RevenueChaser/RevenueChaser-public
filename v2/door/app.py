@@ -26,7 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from revenuechaser.core import v2_envelope, v2_parts
-from revenuechaser.v2.door import boards, config, health, metrics, proxy, quotes, writelog
+from revenuechaser.v2.door import boards, config, health, marks, metrics, proxy, quotes, writelog
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -150,6 +150,21 @@ def _routes(app: FastAPI) -> None:
                             headers={"Cache-Control": "no-store"})
 
     quotes.register(app, api)  # GET /quotes?since= (#1764): the live lane, logic in v2/door/quotes.py
+
+    @app.get(f"{api}/marks")
+    def get_marks() -> Response:
+        """``{ticker: version}`` of every company mark we hold (#1858), so a tile never asks for one we do not."""
+        return JSONResponse(marks.index(), headers={"Cache-Control": "no-cache"})
+
+    @app.get(f"{api}/marks/{{ticker}}")
+    def get_mark(ticker: str, v: str = "") -> Response:
+        """One company's mark as a small PNG (contract §9.1). Kept by the browser when asked by its version."""
+        version = marks.index().get(ticker)
+        raw = marks.stored_bytes(ticker) if version else None
+        if raw is None:
+            return JSONResponse({"detail": "no mark for this ticker"}, status_code=404)
+        fresh = "private, max-age=31536000, immutable" if v == version else "no-cache"
+        return Response(raw, media_type="image/png", headers={"Cache-Control": fresh})
 
     @app.get(f"{api}/boards")
     def get_boards() -> Response:
