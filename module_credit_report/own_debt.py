@@ -68,10 +68,9 @@ def _larger(rec: dict, total: float | None) -> float | None:
 def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: date) -> dict | None:
     """``{value, date, basis}`` (``filed`` or ``note``) of the company's total debt on the balance sheet nearest to
     ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins. A total
-    that is only a part (:func:`_larger`) is passed over, and so is one of another sheet that a larger line shows to be
-    a part as well: a sheet at least as far from the holdings when it is below that line, a nearer one only when it is
-    closer to the partial total than to the line, for debt can be paid down (#2688). When none is left, ``value`` is
-    None and ``basis`` is ``partial``."""
+    that is only a part (:func:`_larger`) is passed over, and so is one below that larger line on a sheet at least as far
+    from the holdings. A nearer sheet stands: debt can be paid down (#2688), and a total that equals its neighbour's part
+    was right on 170 of 310 such sheets (23 Dec 2026). When none is left, ``value`` is None and ``basis`` is ``partial``."""
     from revenuechaser.module_fundamentals import debt   # here: the package loads the Fundamentals pipeline
     found = []
     for rec in annual:
@@ -93,8 +92,7 @@ def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: d
     parts = [f for f in near if f[5] is not None]
 
     def is_part(days: int, value: float) -> bool:
-        return any(value * 1.1 < p[5] if p[0] <= days else p[4] is not None and value ** 2 <= p[4] * p[5]
-                   for p in parts)
+        return any(p[0] <= days and value * 1.1 < p[5] for p in parts)
     whole = [f for f in near if f[4] is not None and f[5] is None and not is_part(f[0], f[4])]
     _, _, end, basis, value, _ = min(whole or parts, key=lambda f: f[:3])
     return {"value": value if whole else None, "date": date.fromisoformat(end), "basis": basis if whole else PARTIAL}

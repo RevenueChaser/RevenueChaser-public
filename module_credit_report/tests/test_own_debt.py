@@ -174,9 +174,6 @@ def test_a_partial_sheet_farther_away_does_not_refuse_a_nearer_whole_one_2688(se
     old["period_ends"]["debt_combined_total"] = "2030-12-31"
     row = _shown(serve, ([old], [{"period": "2031-06-30", "total_debt": 4.0e9}], {}))          # debt was paid down
     assert "$4.00B" in row and "2031-06-30" in row and "only a part" not in row
-    # the nearer sheet still reads the same part: its filing just does not tag the larger line
-    row = _shown(serve, ([old], [{"period": "2031-06-30", "total_debt": 0.6e9}], {}))
-    assert "2030-12-31 · only a part" in row and "$600M" not in row
 
 
 def test_a_sheet_with_a_debt_line_and_no_total_refuses_an_older_smaller_total_2688(serve):
