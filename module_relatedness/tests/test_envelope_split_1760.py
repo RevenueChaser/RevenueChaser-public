@@ -127,10 +127,10 @@ def test_the_runner_writes_the_parts_and_a_later_run_drops_the_shards_it_no_long
     monkeypatch.setattr(engine, "run", lambda **k: p)
     runners.run_relatedness(None, no_fetch=True)
     keys = {report.peers_part_key(t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE")}
-    # ``rel-themes`` is the Dashboard widget's part (#1788), written by the same runner beside the detail parts.
-    assert set(v2_parts.existing(html)) == {"themes", "rel-themes"} | keys
+    # ``rel-themes`` is the Dashboard widget's part (#1788) and ``rel-head`` v2's head, by the same runner.
+    assert set(v2_parts.existing(html)) == {"themes", "rel-themes", "rel-head"} | keys
 
     smaller = {**p, "companies": p["companies"][:1], "peers": {"AAA": p["peers"]["AAA"]}}
     monkeypatch.setattr(engine, "run", lambda **k: smaller)
     runners.run_relatedness(None, no_fetch=True)
-    assert set(v2_parts.existing(html)) == {"themes", "rel-themes", report.peers_part_key("AAA")}
+    assert set(v2_parts.existing(html)) == {"themes", "rel-themes", "rel-head", report.peers_part_key("AAA")}

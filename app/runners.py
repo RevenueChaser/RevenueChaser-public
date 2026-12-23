@@ -1205,7 +1205,7 @@ def _write_relatedness_peers(peers: dict) -> None:
     shutil.rmtree(old, ignore_errors=True)
 
 
-def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = None) -> Path:
+def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = None, keep_v2: bool = False) -> Path:
     """Run the Relatedness board (business-profile similarity).
 
     The board calls no model since #1520 (#2257 F7): a Fetch reads the SEC reading service's profiles for the pilot
@@ -1213,8 +1213,10 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
 
     ``usd_cap`` is still passed through (the weekly task sends avo's 10 USD of 2 Nov 2026) but reaches no model.
     Since #2369 a run sets no ``stopped_reason``, so of the branch below only ``pending > 0`` still fires.
+
+    ``keep_v2``: v1's page draws itself inside a GET. That writes the page alone; v2's files are a dashboard job's.
     """
-    from revenuechaser.module_relatedness import engine, report
+    from revenuechaser.module_relatedness import engine, report, v2_split
     from revenuechaser.module_relatedness import settings as rel_settings
 
     # The model is a parameter (PR 362 review S1): a Refresh and a Save beside a Fetch never change a module default.
@@ -1231,10 +1233,12 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload),
                  # #1760: the board's detail parts, beside its default view; #1788: the Dashboard widget's themes,
                  # counted from the run's companies (the default view no longer carries their themes).
-                 extras={**report.detail_parts(payload), **v2_widget_parts.relatedness(payload)})
+                 # ``rel-head``: what v1's page shows around the rows.
+                 extras=None if keep_v2 else {**report.detail_parts(payload), **v2_widget_parts.relatedness(payload),
+                                              **v2_split.head_part(payload)}, keep_v2=keep_v2)
     # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
     # or left work pending is not a silent success: say what is done and what waits.
-    # A Refresh is a GET that writes nothing and must never raise (C-F6), so the
+    # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.
     pending = payload.get("pending") or 0
     if not no_fetch and (payload.get("stopped_reason") or pending > 0):

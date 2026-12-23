@@ -386,6 +386,9 @@ nested grouping). Count is `{n} names`.
   rest of the stored `config.TOP_PEERS` and the fold returns when the focal ticker changes (#1568).
 - Each peer: ticker + full name; sector → industry; theme path coarse→medium→fine.
   Color: sector gutter (11 Morningstar names) + three theme hues.
+- **v2 (23 Dec 2026):** only a dashboard job writes v2's files, so v1's Refresh Tab draws v1's page alone. The part
+  `rel-head` (`module_relatedness/v2_split.py`) holds what v1 shows around the rows; both draw from the same functions. A deploy that changes these files is
+  followed by one `POST /run/module_relatedness/refresh`: until a job runs, v2 keeps the files of the old code.
 
 ---
 

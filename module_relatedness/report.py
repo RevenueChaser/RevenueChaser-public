@@ -83,41 +83,44 @@ def _friendly(as_of: str) -> str:
         return str(as_of or "")
 
 
-def _summary_html(payload: dict) -> str:
-    n = payload.get("n") or 0
-    pending = payload.get("pending") or 0
-    no_text = payload.get("no_text") or 0
-    short_text = payload.get("short_text") or 0
+def summary_tiles(payload: dict) -> list[dict]:
+    """The four head tiles, each ``{key, value, label, lines}`` in plain text: the one source of v1's tile HTML and of
+    v2's ``rel-head`` part (``v2_split``)."""
     # The pairs the board stores and shows (each company's top peers), not every pair compared (#391 R4).
     shown = sum(len(v) for v in (payload.get("peers") or {}).values())
     compared = payload.get("n_pairs") or len(payload.get("scores") or [])
     # Which scorer the peers came from (#669): the board looked the same either way, so it says so (WP0, 11 Nov 2026).
     method = ("description embeddings + customers/suppliers" if payload.get("similarity") == "embedding"
               else "shared tags (fallback)")
-    # The names without filing text are not pending (#388 D4): they wait for a 10-K text, not for the next run.
-    # Nor are the ones whose Item 1 came out under the splitter's own floor (#313): too short to profile from.
-    no_text_line = f'<div class="d">{no_text:,} without filing text</div>' if no_text else ""
-    # A shell company is neither profiled nor pending (#400); the banner names it apart (#2264 BD-P8-F4).
-    shell = payload.get("shell") or 0
-    shell_line = f'<div class="d">{shell:,} shell companies</div>' if shell else ""
-    no_cik = payload.get("no_cik") or 0
-    no_cik_line = f'<div class="d">{no_cik:,} without a company record</div>' if no_cik else ""
-    short_text_line = (f'<div class="d">{short_text:,} with too short a filing text</div>'
-                       if short_text else "")
-    no_parties = len(payload.get("no_parties") or [])
-    no_parties_line = (f'<div class="d">{no_parties:,} name no customer, supplier or competitor</div>'
-                       if no_parties else "")
-    return "".join([
-        f'<div class="stat"><div class="v">{n}</div>'
-        f'<div class="l">Profiled</div><div class="d">business profiles</div>{no_parties_line}</div>',
-        f'<div class="stat"><div class="v">{pending}</div>'
-        f'<div class="l">Pending</div><div class="d">no SEC service read yet</div>{no_text_line}{short_text_line}{shell_line}{no_cik_line}</div>',
-        f'<div class="stat"><div class="v">{payload.get("universe_total") or 0}</div>'
-        f'<div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div>',
-        f'<div class="stat"><div class="v">{shown:,}</div>'
-        f'<div class="l">Peer pairs</div><div class="d">top {config.TOP_PEERS} per company of {compared:,} '
-        f'compared · {method}</div></div>',
-    ])
+
+    def counted(n: int, words: str) -> list[str]:
+        return [f"{n:,} {words}"] if n else []
+
+    return [
+        {"key": "profiled", "value": str(payload.get("n") or 0), "label": "Profiled", "lines": [
+            "business profiles",
+            *counted(len(payload.get("no_parties") or []), "name no customer, supplier or competitor")]},
+        # The names without filing text are not pending (#388 D4): they wait for a 10-K text, not for the next run.
+        # Nor are the ones whose Item 1 came out under the splitter's own floor (#313): too short to profile from.
+        # A shell company is neither profiled nor pending (#400); the banner names it apart (#2264 BD-P8-F4).
+        {"key": "pending", "value": str(payload.get("pending") or 0), "label": "Pending", "lines": [
+            "no SEC service read yet",
+            *counted(payload.get("no_text") or 0, "without filing text"),
+            *counted(payload.get("short_text") or 0, "with too short a filing text"),
+            *counted(payload.get("shell") or 0, "shell companies"),
+            *counted(payload.get("no_cik") or 0, "without a company record")]},
+        {"key": "universe", "value": str(payload.get("universe_total") or 0), "label": "Universe",
+         "lines": ["operating companies, no market-cap floor"]},
+        {"key": "pairs", "value": f"{shown:,}", "label": "Peer pairs",
+         "lines": [f"top {config.TOP_PEERS} per company of {compared:,} compared · {method}"]},
+    ]
+
+
+def _summary_html(payload: dict) -> str:
+    return "".join(
+        f'<div class="stat"><div class="v">{t["value"]}</div><div class="l">{t["label"]}</div>'
+        + "".join(f'<div class="d">{line}</div>' for line in t["lines"]) + "</div>"
+        for t in summary_tiles(payload))
 
 
 # The default view (#1760, plan A4: ≤ 300 kB gzip and ≤ 1.5 MB of JSON text; measured on the Dell 6 Dec 2026 the
@@ -223,6 +226,44 @@ def detail_parts(payload: dict) -> dict[str, dict]:
     return parts
 
 
+# What stands around the rows on v1's page: the page and v2's ``rel-head`` part (``v2_split``) read the same text.
+SUB = "Business similarity from 10-K Item 1 / 20-F Item 4 — not price, not supply chain"
+
+
+def sync_text(payload: dict) -> str:
+    # #392: no run that scored a name means no data date, never "now".
+    return _friendly(payload.get("as_of")) if payload.get("as_of") and payload.get("n") else "no run yet"
+
+
+def run_writer(payload: dict) -> str | None:
+    """``provider/model`` of the run; a company another writer profiled wears that writer's name."""
+    return "/".join((payload.get("writer") or {}).get(k) or "" for k in ("provider", "model")) or None
+
+
+def board_filters() -> dict:
+    return filters_meta("relatedness", earnings_mode="filter", facets=["index", "mc", "gics", "earnings"])
+
+
+def help_body(payload: dict) -> str:
+    """The "What am I looking at?" paragraph, as HTML."""
+    n, model = payload.get("n") or 0, _html.escape(str(payload.get("model") or ""))
+    return ("Each company's profile is the SEC reading service's answer for its latest 10-K, 20-F or 40-F: what it "
+            "sells, to whom, its customers and suppliers, its value-chain role. Relatedness measures "
+            "<b>similar business</b>, not co-movement (see Co-movement) or trading links "
+            f"(see Value Chain). {n} companies · model <b>{model}</b>. This board calls no model itself. Its "
+            "<b>Fetch</b> has no button: it is the <b>weekly Sunday run</b>, and a Saturday scoring step rescores "
+            "every pair when the service read something new; <b>Refresh</b> rebuilds the board from "
+            f"the stored profiles and scores with no network call. A pair's score is {config.W_DO:g} × how alike the "
+            f"two business descriptions read (local embeddings) + {config.W_CHAIN:g} × the customer and supplier "
+            f"types and names they share + {config.W_STRUCT:g} × matching structure "
+            f"({', '.join(f.replace('_', ' ') for f in STRUCT_FIELDS)}). Each "
+            f"company shows its top {config.TOP_PEERS} peers — the first {config.VISIBLE_PEERS} open with the board "
+            "and the rest on the button under them; "
+            + ("the percentile ranks a peer among every pair compared."
+               if payload.get("similarity") == "embedding" else
+               "on the shared-tag fallback the percentile ranks a peer among the pairs that share a tag."))
+
+
 MODULE = "module_relatedness"
 # The per-ticker peer list the board fetches (#383 K10 + the 35 MB page, coordinator PR #919 §8): the served page
 # holds no peer row, so it stays small; app/dashboard.py serves the files ``runners`` writes.
@@ -248,10 +289,6 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     payload = payload or {}
     companies = payload.get("companies") or []
     peers = payload.get("peers") or {}
-    # #392: no run that scored a name means no data date, never "now".
-    sync = _friendly(payload.get("as_of")) if payload.get("as_of") and payload.get("n") else "no run yet"
-    model = _html.escape(str(payload.get("model") or ""))
-    n = payload.get("n") or 0
     body = f"""
   <div class="banner">{_summary_html(payload)}</div>
   <div class="controls">
@@ -451,28 +488,9 @@ function init(){
                    "__MOD__": script_json(MODULE),
                    "__BOOT__": script_json(boot),
                    "__PEERS_URL__": script_json(PEERS_URL),
-                   "__WRITER__": script_json("/".join((payload.get("writer") or {}).get(k) or "" for k in
-                                                       ("provider", "model")) or None),
-                   "__META__": script_json(filters_meta(
-                       "relatedness", earnings_mode="filter",
-                       facets=["index", "mc", "gics", "earnings"]))})
+                   "__WRITER__": script_json(run_writer(payload)),
+                   "__META__": script_json(board_filters())})
 
-    help_block = help_html(
-        "Each company's profile is the SEC reading service's answer for its latest 10-K, 20-F or 40-F: what it "
-        "sells, to whom, its customers and suppliers, its value-chain role. Relatedness measures "
-        "<b>similar business</b>, not co-movement (see Co-movement) or trading links "
-        f"(see Value Chain). {n} companies · model <b>{model}</b>. This board calls no model itself. Its "
-        "<b>Fetch</b> has no button: it is the <b>weekly Sunday run</b>, and a Saturday scoring step rescores "
-        "every pair when the service read something new; <b>Refresh</b> rebuilds the board from "
-        f"the stored profiles and scores with no network call. A pair's score is {config.W_DO:g} × how alike the "
-        f"two business descriptions read (local embeddings) + {config.W_CHAIN:g} × the customer and supplier "
-        f"types and names they share + {config.W_STRUCT:g} × matching structure "
-        f"({', '.join(f.replace('_', ' ') for f in STRUCT_FIELDS)}). Each "
-        f"company shows its top {config.TOP_PEERS} peers — the first {config.VISIBLE_PEERS} open with the board and "
-        "the rest on the button under them; "
-        + ("the percentile ranks a peer among every pair compared."
-           if payload.get("similarity") == "embedding" else
-           "on the shared-tag fallback the percentile ranks a peer among the pairs that share a tag."))
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -487,12 +505,12 @@ function init(){
   <div class="topbar">
     <div>
       <h1>Relatedness</h1>
-      <div class="sub">Business similarity from 10-K Item 1 / 20-F Item 4 — not price, not supply chain</div>
+      <div class="sub">{SUB}</div>
     </div>
-    <div class="sync">Last sync: {_html.escape(sync)}</div>
+    <div class="sync">Last sync: {_html.escape(sync_text(payload))}</div>
   </div>
   {provider_health_html(payload.get("provider_health"))}
-  {help_block}
+  {help_html(help_body(payload))}
   
   {body}
 </div>

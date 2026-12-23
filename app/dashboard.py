@@ -553,9 +553,13 @@ def view(mod: str):
     if is_refresh and mod in _STORE_REFRESHABLE and not (mod == "module_sec_13f" and _SEC13F_RERENDER.locked()):
         # Drop the cache, then fall through to the same self-heal path the board
         # already uses when its artifact is missing (recompute from raw.duckdb).
-        # The payload file (K10) and the v2 envelope go with it: the rebuild writes new ones or none.
+        # The payload file (K10) goes with it, and so does the v2 envelope on a board whose rebuild writes it: the
+        # rebuild writes new ones or none.
         f.unlink(missing_ok=True)
-        drop_board_data(f)
+        if mod == "module_relatedness":
+            payload_path(f).unlink(missing_ok=True)  # K10 only: a job writes v2's files, as on Co-movement
+        else:
+            drop_board_data(f)
     if mod == "module_sec_13f" and f.exists() and _sec13f_stale():
         # A build or a new day the board file has not taken (#732): the older page is served now and the new one is
         # rendered beside it, because one draw takes over 5 minutes (311 and 344 s, 23 Dec 2026).
@@ -619,7 +623,7 @@ _MODEL_ONLY_RENDERERS = {
     "module_financials": lambda: _import_runners().run_quick_cached(),
     "module_comovement": lambda: _import_runners().run_comovement(None, no_fetch=True, keep_v2=True),
     "module_value_chain": lambda: _import_runners().run_value_chain(None, no_fetch=True),
-    "module_relatedness": lambda: _import_runners().run_relatedness(None, no_fetch=True),
+    "module_relatedness": lambda: _import_runners().run_relatedness(None, no_fetch=True, keep_v2=True),
     "module_oipd": lambda: _import_runners().run_oipd_cached(),
     "module_news": lambda: _import_runners().run_news_cached(),
     "module_welcome": lambda: _import_runners().run_welcome_cached(),
@@ -1402,6 +1406,16 @@ def run_module_relatedness():
             return jsonify({"ok": False, "error": "usd_cap must not be negative"}), 400
         params["usd_cap"] = cap
     return _submit("module_relatedness", params)
+
+
+@app.route("/run/module_relatedness/refresh", methods=["POST"])
+def run_module_relatedness_refresh():
+    """v2's Relatedness REFRESH: the board drawn again from the stored profiles and scores, never the weekly Fetch
+    above. The body is ignored on purpose, so no ``usd_cap`` and no ``no_fetch=0`` gets through."""
+    refused = _busy(("module_relatedness",), "A Relatedness job is already queued or running.")
+    if refused:
+        return refused
+    return _submit("module_relatedness", {"no_fetch": True})
 
 
 def _comovement_windows() -> tuple[int, ...]:
