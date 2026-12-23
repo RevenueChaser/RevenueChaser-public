@@ -44,7 +44,7 @@ export type ChartBlockProps = {
 
 export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockProps) {
   const host = useRef<HTMLDivElement | null>(null);
-  const [axis, setAxis] = useState<'fixed' | 'fit'>(body.axis ?? 'fit');
+  const [axis, setAxis] = useState<'fixed' | 'fit'>(body.axis ?? (body.fixedRange === undefined ? 'fit' : 'fixed'));
 
   const tokens = useMemo(() => {
     try {

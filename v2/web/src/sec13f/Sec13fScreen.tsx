@@ -1,6 +1,6 @@
 /** The SEC 13F board in v2 (claude-coordinator `repos/revenuechaser/board_sec_13f/plans/2026-12-23_2240_claude-a_v2-sec-
- * 13f-board-plan.md`, PR B1: the Tickers tab). v1 (`module_sec_13f/report.py`) is the input: what every 13F filer holds
- * of each company, quarter by quarter, and a row's detail.
+ * 13f-board-plan.md`). v1 (`module_sec_13f/report.py`) is the input: what every 13F filer holds of each company, quarter
+ * by quarter, and a row's detail; beside that Tickers tab, one filer or type of filer, one ETF, and Congress.
  *
  * The board holds about 25,000 rows. The envelope has the first of them in v1's own order; the next page of that order
  * reads the next part. A sort, a filter, a search or the rows with no shares need every row, so they read all parts
@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ColumnSpec, Row } from '../board/envelope';
 import { providerHealth } from '../board/health';
 import {
-  AppBar, CommandBox, DataTable, DetailRail, Dialog, FilterBar, Notice, ScreenToolbar, Shell, SkeletonRows, StatusLine,
+  AppBar, CommandBox, DataTable, DetailRail, Dialog, FilterBar, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine,
 } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useNarrow } from '../components/table';
@@ -27,7 +27,12 @@ import {
   boardOrder, canSort, cellOf, columnsOf, emptiesText, linesOf, moreText, newestSettled, olderPeriod, ordered, PAGE, sameSort, staleText, tableRow, type Line,
 } from './data';
 import { Breaks, BREAKS_NOTE, NotReady, TickerRail } from './Detail';
-import { useBoard, useDetail, useLive, useRows } from './load';
+import { Congress } from './Congress';
+import { Etfs } from './Etfs';
+import { Investors } from './Investors';
+import { useBoard, useDetail, useLive, useLookup, useRows } from './load';
+import { useSettled } from './parts';
+import { placeFrom, placeToSearch, placeToView, TABS, withRemembered, type Place, type Tab } from './tabs';
 import './sec13f.css';
 
 const BOARD = 'module_sec_13f';
@@ -54,6 +59,16 @@ export default function Sec13fScreen() {
   const [watchOpen, setWatchOpen] = useState<string | null>(null);
   const watch = useWatchLists(panelName(BOARD));
   const narrow = useNarrow();
+  const [place, setPlace] = useState<Place>(() => {
+    const q = new URLSearchParams(address);
+    return withRemembered(placeFrom((key) => q.get(key), window.location.hash));
+  });
+  const go = useCallback((to: Partial<Place>) => setPlace((was) => ({ ...was, ...to })), []);
+  const { tab } = place;
+  // Read when the tab is first opened, and kept: the answer is of about 1.6 MB.
+  const [congressSeen, setCongressSeen] = useState(tab === 'Congress');
+  if (tab === 'Congress' && !congressSeen) setCongressSeen(true);
+  const congress = useLookup(congressSeen ? 'congress' : null);
   const searchBox = useRef<HTMLInputElement>(null);
 
   /** The names whose tree the Sector filter shows: every one, or none yet. */
@@ -131,6 +146,16 @@ export default function Sec13fScreen() {
     if (to !== window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}${to}${window.location.hash}`);
   }, [head, sort, usualSort, showEmpty]);
 
+  // The tab and its picks are in the address; v1's `#investors` has done its work once it is.
+  const said = useSettled(place, 200);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    placeToSearch(said, q);
+    const { pathname, search, hash } = window.location;
+    const to = `${pathname}${q.size === 0 ? '' : `?${q}`}${TABS.some((t) => `#${t.toLowerCase()}` === hash) ? '' : hash}`;
+    if (to !== `${pathname}${search}${hash}`) window.history.replaceState(window.history.state, '', to);
+  }, [said]);
+
   function refresh() {
     setRefreshing(true);
     setNote(null);
@@ -141,10 +166,10 @@ export default function Sec13fScreen() {
     });
   }
 
-  // Saved views: the shared filters, the search, the sort and the rows with no shares.
+  // Saved views: the shared filters, the search, the sort, the rows with no shares, and the tab with every tab's picks.
   const views = useScreenViews(
     BOARD,
-    () => ({ filters: kept, query, sort: usualSort ? null : sort, showEmpty }),
+    () => ({ filters: kept, query, sort: usualSort ? null : sort, showEmpty, ...placeToView(place) }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const q = typeof s.query === 'string' ? s.query : '';
@@ -153,6 +178,8 @@ export default function Sec13fScreen() {
       setQuery(q);
       setAsked(typeof by?.key === 'string' && (by.direction === 'asc' || by.direction === 'desc') ? { key: by.key, direction: by.direction } : null);
       setShowEmpty(s.showEmpty === true);
+      const to = withRemembered(placeFrom((key) => s[key as keyof ScreenState]));
+      setPlace((was) => (state === null ? { ...to, tab: was.tab } : to)); // RESET puts the picks back, not the reader
     },
   );
 
@@ -223,6 +250,10 @@ export default function Sec13fScreen() {
   );
 
   const health = providerHealth(head?.provider_health);
+  const onTickers = tab === 'Tickers';
+  const tiles = useMemo(() => ({ count: watch.count, onOpen: (t: string) => setWatchOpen((was) => (was === t ? null : t)) }), [watch.count]);
+  /** The other lists are read live; only the rows and the investor types are of the board's own draw. */
+  const ofDraw = onTickers || (tab === 'Investors' && place.mode === 'group');
   const stale = head === null || refreshing ? null : staleText(head, live);
   const scope = data === null ? '' : narrowed ? `${total.toLocaleString('en-US')} of ${data.row_count.toLocaleString('en-US')} names` : `${data.row_count.toLocaleString('en-US')} names`;
   const build = env === null ? 'build —' : `build ${env.run_id.slice(0, 8)}`;
@@ -238,11 +269,14 @@ export default function Sec13fScreen() {
     </Notice>
   );
 
-  const body = (() => {
+  const noBoard = (() => {
     if (loaded.status === 'loading') return <SkeletonRows widths={['20%', '12%', '48%', '20%']} rows={12} running="Loading rows…" />;
     if (loaded.status === 'down') return <Notice tone="neg">{`The board did not load (${loaded.detail}). Reload the page.`}</Notice>;
     if (loaded.status === 'no data') return <Notice>No SEC 13F data stored yet. The hourly builder reads the SEC Form 13F data sets; press REFRESH when they are in.</Notice>;
-    if (loaded.status === 'old run' || head === null) return <Notice tone="amber">The stored run is older than this screen. Press REFRESH to build it again.</Notice>;
+    return loaded.status === 'old run' ? <Notice tone="amber">The stored run is older than this screen. Press REFRESH to build it again.</Notice> : null;
+  })();
+  const body = (() => {
+    if (noBoard !== null || head === null) return noBoard;
     if (loadingAll) return failed !== null ? Retry : <SkeletonRows widths={['20%', '12%', '48%', '20%']} rows={12} running={`Loading all rows (${done} of ${parts})…`} progress={parts === 0 ? null : done / parts} />;
     if (visible.length === 0) return <Notice>No names match the filters.</Notice>;
     return (
@@ -283,7 +317,7 @@ export default function Sec13fScreen() {
             name="SEC 13F"
             state={refreshing ? 'running' : loaded.status}
             count={total}
-            scope={scope}
+            scope={onTickers ? scope : `${scope} on Tickers`}
             off={{ ADD: ADD_LATER, ...views.off, ...(refreshing ? { REFRESH: 'A refresh is running' } : live?.drawing ? { REFRESH: 'The board is being drawn already' } : {}) }}
             layouts={views.layouts}
             onRefused={setNote}
@@ -322,9 +356,10 @@ export default function Sec13fScreen() {
       <div className="rc-13f" data-rc="sec13f">
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
-        {health !== null && <Notice tone="amber">{health}</Notice>}
-        {live?.drawing && !refreshing ? <Notice>The board is being drawn (about 5 minutes). This page reads it again when it is done.</Notice> : stale !== null && <Notice tone="amber">{stale}</Notice>}
-        {head !== null && (
+        {ofDraw && health !== null && <Notice tone="amber">{health}</Notice>}
+        {!ofDraw ? null : live?.drawing && !refreshing ? <Notice>The board is being drawn (about 5 minutes). This page reads it again when it is done.</Notice> : stale !== null && <Notice tone="amber">{stale}</Notice>}
+        <SegmentedControl label="Tab" options={TABS} selected={tab} onSelect={(t) => go({ tab: t as Tab })} />
+        {onTickers && head !== null && (
           <>
             {head.notices.map((n) => <Notice key={n}>{n}</Notice>)}
             <p className="rc-13f-quiet" data-rc="13f-sub">
@@ -372,8 +407,8 @@ export default function Sec13fScreen() {
           </>
         )}
         {watchOpen !== null && <WatchSheet key={watchOpen} ticker={watchOpen} watch={watch} onClose={() => setWatchOpen(null)} />}
-        {body}
-        {head !== null && !loadingAll && (
+        {onTickers && body}
+        {onTickers && head !== null && !loadingAll && (
           <div className="rc-13f-more">
             {left > 0 && (
               <button type="button" className="rc-button" disabled={drawn.length < pages * PAGE} onClick={() => setPages((n) => n + 1)}>
@@ -387,6 +422,9 @@ export default function Sec13fScreen() {
             )}
           </div>
         )}
+        {tab === 'Investors' && <Investors env={env} part={part} again={again} noBoard={noBoard} watch={tiles} place={place} go={go} />}
+        {tab === 'ETFs' && <Etfs head={head} noBoard={noBoard} watch={tiles} place={place} go={go} />}
+        {tab === 'Congress' && <Congress answer={congress} now={now} watch={tiles} place={place} go={go} />}
         {breaksOf !== null && (
           <Dialog
             title={`${breaksOf}: where the filer flow breaks`}
@@ -401,7 +439,7 @@ export default function Sec13fScreen() {
             {breaks.got.status === 'ready' ? <Breaks breaks={breaks.got.detail.row[4]} /> : <NotReady ticker={breaksOf} got={breaks.got} onRetry={() => (again(), breaks.retry())} />}
           </Dialog>
         )}
-        {head !== null && (
+        {onTickers && head !== null && (
           <details className="rc-13f-help" data-rc="13f-help">
             <summary>What am I looking at?</summary>
             <p>{head.help}</p>

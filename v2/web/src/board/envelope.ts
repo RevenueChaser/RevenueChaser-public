@@ -105,7 +105,8 @@ export type ChartBody = {
   series: SeriesSpec[];
   /** The full sentence naming the rule that produced the line (contract §10). */
   method: string;
-  /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). */
+  /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). `fixedRange` without it is a scale that several small
+   * charts share, and offers no switch. */
   axis?: 'fixed' | 'fit';
   fixedRange?: [number, number];
   /** Absent means a line (contract §10). `'bars'` draws each series as bars on one axis. */

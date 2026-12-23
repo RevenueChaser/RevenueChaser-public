@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 11
+    contract_version: 12
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -69,6 +69,8 @@ line ends with v1's disclaimer. No token or state changed.
 run A to Z and whose third press unsorts, a list avo orders by hand. No token, state or component row changed.
 `contract_version 11` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
 live candle chart reads the live lane, and a candle's colour is its direction. No token or state changed.
+`contract_version 12` (23 Dec 2026, v1's SEC 13F carried over whole): §10 names a second chart that is not drawn from an
+envelope, one 13F filer's holdings over time. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -427,7 +429,9 @@ both surfaces.
 
 - **Input.** A chart is drawn from the board's envelope — `{schema_version, board, run_id, data_asof, built_at,
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
-  candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of.
+  candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
+  exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend

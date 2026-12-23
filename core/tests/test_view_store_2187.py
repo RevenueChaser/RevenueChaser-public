@@ -90,6 +90,17 @@ def test_sec13f_keeps_its_sort_by_a_quarter_and_the_rows_with_no_shares(backend)
             view_store.save("module_sec_13f", "b", {"v": 1, "screen": bad}, by="avo")
 
 
+def test_sec13f_keeps_its_tab_with_the_picks_of_every_tab(backend):
+    view = {"v": 1, "screen": {"tab": "investors", "mode": "filer", "filer": "1067983", "window": "all", "type": None,
+                               "etf": "VTI", "etfQuarter": None, "congressQuery": "hale & sons"}}
+    view_store.save("module_sec_13f", "a", view, by="avo")
+    assert view_store.views("module_sec_13f") == {"a": view}
+    for bad in ({"tab": "a/b"}, {"mode": None}, {"filer": "../x"}, {"window": 12}, {"etf": "a b"},
+                {"congressQuery": "x" * 61}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_sec_13f", "b", {"v": 1, "screen": bad}, by="avo")
+
+
 def test_a_view_row_is_invisible_to_every_saved_board(backend):
     before = {b: settings_store.overrides(b) for b in settings_store.SAVEABLE}
     view_store.save(FUND, "a", GOOD_FUND, by="avo")
