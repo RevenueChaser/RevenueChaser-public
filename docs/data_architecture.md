@@ -1858,8 +1858,8 @@ row is held back unapplied; the other source's, where both days fall in the same
 NVDA's 2-for-1 of Sep 2001, avo 22 Nov 2026), `split_ratio_unexplained` (an **applied** split, reverse split or stock dividend whose ratio the served raw closes across its ex-date do not show: the move and 1/ratio 1.5 times or more apart, between two served bars at most 7 days apart with no second split between them. Named only: nothing is dropped and no factor changes; key security:session; #1333 drafts P-D and P-E),
 `split_traded_other_day` (a split of 2.5 times or more with an ex-date since 22 Dec 2025 that the raw closes show on
 another session within 30 days: an Alpaca row is applied from that session, its `ex_date` the traded day, another
-source's is left as recorded; one no close shows is held back unapplied, named `action_not_applied`; key
-security:recorded ex-date; `prices/split_days.py`, #2648, avo 23 Dec 2026), `adjustment_differs` (the store's total-return day return more than 1 bp from Alpaca's own, or
+source's is left as recorded; one no close shows is held back unapplied, named `action_not_applied`,
+as is Alpaca's second row of one split on one day; key security:recorded ex-date; `prices/split_days.py`, #2648, avo 23 Dec 2026), `adjustment_differs` (the store's total-return day return more than 1 bp from Alpaca's own, or
 more than half a cent on each of Alpaca's cent-rounded adjusted closes, the exact bound, where that is larger: about
 1.5 bp at $70, 5 bp at $20, 50 bp at $2, so below a few dollars of adjusted close a dividend-sized gap hides in it;
 checked on every served bar Alpaca, the tester, has a bar for), `alpaca_close_differs` (the tester: a Compustat or CRSP

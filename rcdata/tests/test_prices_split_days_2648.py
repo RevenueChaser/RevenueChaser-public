@@ -22,12 +22,13 @@ from .prices_incremental_world import (  # noqa: F401 (the shared world and its 
 EX = date(2026, 10, 15)
 
 
-def _decide(splits, closes, cash=()):
+def _decide(splits, closes, cash=(), others=()):
     """``decide`` over one security: ``splits`` and ``closes`` by days from ``EX``; the answer likewise."""
     from revenuechaser.rcdata.build.prices import split_days
     got = split_days.decide([("s", EX + timedelta(days=d), move) for d, move in splits],
                             {"s": [(EX + timedelta(days=d), c) for d, c in closes]},
-                            {"s": [(EX + timedelta(days=d), a) for d, a in cash]})
+                            {"s": [(EX + timedelta(days=d), a) for d, a in cash]},
+                            [("s", EX + timedelta(days=d), move) for d, move in others])
     return {(ex - EX).days: day and (day - EX).days for (_, ex), day in got.items()}
 
 
@@ -69,6 +70,16 @@ def test_a_jump_of_the_ratio_wins_over_half_a_move_on_the_ex_date():
 def test_one_price_move_shows_one_split():
     """GFAI: 1-for-40 on two days, one jump, on the second."""
     assert _decide([(-7, 40.0), (0, 40.0)], [(-8, 0.13), (-7, 0.12), (-1, 0.085), (0, 2.9)]) == {-7: None}
+
+
+@pytest.mark.parametrize("other, want", [
+    ([(-5, 30.0)], {0: None}),      # an applied split that is not judged took the move: the second record waits
+    ([(-5, 1.05)], {0: -5}),        # a small stock dividend that day does not show in a 30x move
+    ([(-9, 30.0)], {0: -5}),        # ... nor does one whose own day shows nothing
+])
+def test_an_applied_split_that_is_not_judged_still_takes_its_move(other, want):
+    closes = [(-10, 1.0), (-9, 1.0), (-6, 1.0), (-5, 30.0), (-1, 30.0), (0, 30.0)]
+    assert _decide([(0, 30.0)], closes, others=other) == want
 
 
 # ── Through the build ─────────────────────────────────────────────────────────────────────────────────────────
@@ -173,6 +184,46 @@ def test_a_split_first_heard_of_months_later_restates_the_caps_before_its_record
     shares = _q("SELECT shares FROM market_cap_daily WHERE security_id = ? AND session_date = ?", [AAPL, moved])
     assert shares == [{"shares": pytest.approx(15e9 / 30)}]
     _same_as_whole(monkeypatch, row)
+
+
+def test_a_late_split_displaces_another_sources_record_from_before_the_move(live, monkeypatch):
+    """Compustat recorded it 27 days before it traded, Alpaca 23 days after, and Alpaca's row arrives months later:
+    Compustat's has to be written again, or both stay applied until the next whole build."""
+    recorded, traded, ex, late = date(2026, 12, 1), date(2026, 12, 28), date(2027, 1, 20), date(2027, 3, 15)
+    _add_days({recorded: 203.0, date(2026, 12, 23): 204.0, traded: 6090.0, ex: 6100.0, late: 6120.0}, ajexdi=30.0)
+    _clock(late)
+    _serve()
+    compustat = ("SELECT applied FROM corporate_action WHERE security_id = ? AND source = ? AND ex_date = ? "
+                 "AND action = 'split'", [AAPL, wrds_history.NAME, recorded])
+    assert _q(*compustat) == [{"applied": True}]
+    _alpaca(_reverse(ex))
+    _add_days({date(2027, 3, 16): 6130.0}, ajexdi=30.0)
+    _clock(date(2027, 3, 16))
+    row = _serve()
+    assert _splits() == [("rs-1", traded, True)], _note(row)
+    assert _q(*compustat) == [{"applied": False}], _note(row)
+    _same_as_whole(monkeypatch, row)
+
+
+def test_a_split_from_before_the_first_checked_day_keeps_its_move(live):
+    """Compustat has it on 19 Dec 2025, the day it traded; Alpaca's record of ten days later is not a second one."""
+    traded, ex, end = date(2025, 12, 19), date(2025, 12, 29), date(2025, 12, 30)
+    _alpaca(_reverse(ex))
+    _add_days({date(2025, 12, 18): 203.0})
+    _add_days({traded: 6090.0, ex: 6100.0, end: 6110.0}, ajexdi=30.0)
+    row = _serve()
+    assert _q("SELECT applied FROM corporate_action WHERE security_id = ? AND source = ? AND ex_date = ? "
+              "AND action = 'split'", [AAPL, wrds_history.NAME, traded]) == [{"applied": True}], _note(row)
+    assert _splits() == [("rs-1", ex, False)], _note(row)
+
+
+def test_a_split_written_twice_on_one_day_is_applied_once(live):
+    ex = date(2026, 10, 28)
+    _alpaca(_reverse(ex), _reverse(ex, "rs-2"))
+    _add_days({ex: 6090.0})
+    _clock(ex)
+    row = _serve()
+    assert sorted(_splits()) == [("rs-1", ex, True), ("rs-2", ex, False)], _note(row)
 
 
 def test_the_check_starts_on_a_fixed_day_and_a_held_back_split_stays_held_back(live):

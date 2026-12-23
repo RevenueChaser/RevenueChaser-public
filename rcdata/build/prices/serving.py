@@ -1267,6 +1267,11 @@ class PricesServing:
         # and ``action_not_applied`` names it with this reason (avo, 22 Nov 2026).
         # The splits the closes never show (``_split_days`` fills it, over the reasons below).
         con.execute("CREATE OR REPLACE TEMP TABLE _split_unshown (source TEXT, action_id TEXT)")
+        # Alpaca's second row of one split, same day and ratio: applied too, the factor is the ratio squared (#2648).
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _split_twice AS
+            SELECT source, action_id FROM _act_close
+            WHERE source = '{ALPACA_ACTIONS}' AND action IN ('split', 'stock_dividend') AND ratio > 0
+            QUALIFY row_number() OVER (PARTITION BY security_id, ex_date, ratio ORDER BY action_id) > 1""")
         restated_by = ("(SELECT max(r.crsp_ex_date) FROM _split_restated_by_crsp r "
                        "WHERE r.security_id = a.security_id AND r.dup_ex_date = a.ex_date)")
         why = f"""CASE
@@ -1280,6 +1285,8 @@ class PricesServing:
                      || CAST({restated_by} AS TEXT) || ', the real ex-date, which CRSP''s row carries'
             WHEN action IN ('split', 'stock_dividend') AND ex_date IS NULL THEN 'no ex-date'
             WHEN action IN ('split', 'stock_dividend') AND ratio IS NULL THEN 'no ratio'
+            WHEN EXISTS (SELECT 1 FROM _split_twice r WHERE r.source = a.source AND r.action_id = a.action_id)
+                THEN 'written twice: the same split on the same day under another action id (#2648)'
             WHEN action = 'cash_dividend' AND ex_date IS NULL THEN 'no ex-date'
             WHEN action = 'cash_dividend' AND coalesce(upper(currency), 'USD') <> 'USD' THEN 'paid in ' || currency
             WHEN action = 'cash_dividend' AND NOT (amount > 0) THEN 'no amount'
@@ -1373,7 +1380,14 @@ class PricesServing:
                   AND (why IS NULL OR why = 'the amount is not below the close')
                   AND security_id IN (SELECT security_id FROM _split_unit)""").fetchall():
             cash.setdefault(sid, []).append((day, amount))
-        off = split_days.decide([(sid, ex, move) for sid, ex, move, *_ in units], closes, cash)
+        # The applied splits of these securities that are not judged still take the price move they show.
+        others = con.execute("""
+            SELECT security_id, ex_date, 1 / product(ratio) FROM _split_rows r
+            WHERE action IN ('split', 'stock_dividend') AND ratio > 0 AND why IS NULL
+              AND security_id IN (SELECT security_id FROM _split_unit)
+              AND NOT EXISTS (SELECT 1 FROM _split_unit u WHERE u.security_id = r.security_id AND u.ex_date = r.ex_date)
+            GROUP BY ALL""").fetchall()
+        off = split_days.decide([(sid, ex, move) for sid, ex, move, *_ in units], closes, cash, others)
         moved = held_back = stale = 0
         for sid, ex, move, written, movable, held, sources in units:
             day = off.get((sid, ex), ex)
@@ -1542,6 +1556,7 @@ class PricesServing:
             for sid, ticker, last in con.execute(f"""
                     SELECT s.security_id, s.ticker, max(b.session_date) FROM stg_spine s
                     LEFT JOIN price_bar_daily b ON b.security_id = s.security_id
+                        AND NOT (b.open IS NULL AND b.volume IS NULL)          -- a carried close is no trade
                     WHERE {universe.STOCK_MEMBER} AND s.security_id IS NOT NULL
                       AND s.ticker IN (SELECT ticker FROM _universe_ticker)
                     GROUP BY 1, 2 HAVING coalesce(max(b.session_date), DATE '0001-01-01') < ?::DATE
