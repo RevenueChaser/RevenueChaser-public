@@ -1132,22 +1132,6 @@ def adopt_medium_catalog(target_run: str, source_run: str) -> dict:
     }
 
 
-# Morningstar sector name (core.gics_map.MORNINGSTAR_SECTORS) -> SPDR sector ETF
-_SECTOR_SPDR = {
-    "Basic Materials": "XLB",
-    "Communication Services": "XLC",
-    "Consumer Cyclical": "XLY",
-    "Consumer Defensive": "XLP",
-    "Energy": "XLE",
-    "Financial Services": "XLF",
-    "Healthcare": "XLV",
-    "Industrials": "XLI",
-    "Real Estate": "XLRE",
-    "Technology": "XLK",
-    "Utilities": "XLU",
-}
-
-
 def _sector_by_ticker() -> dict[str, str]:
     """``ticker -> Morningstar sector name`` for every spine ``security`` row that has a sector value (#642 PR 3; it
     read the old ``equity_universe`` before). ``canonical_sector`` maps an old GICS spelling (``Information
@@ -1203,6 +1187,7 @@ def match_theme_etfs(run_id: str) -> dict:
         t: info for t, info in rotation_reference.rotation_etfs().items()
         if info.get("group") in ("sector", "theme")
     }
+    sector_etf = rotation_reference.sector_etf()
     from revenuechaser.rcdata import read
     holdings = {t: ht for t, ht in read.etf_holding_tickers(candidates).items() if ht}
 
@@ -1228,7 +1213,7 @@ def match_theme_etfs(run_id: str) -> dict:
 
         secs = [sector_by_ticker[t] for t in tset if sector_by_ticker.get(t)]
         modal = Counter(secs).most_common(1)[0][0] if secs else ""
-        spdr = _SECTOR_SPDR.get(modal) if modal else None
+        spdr = sector_etf.get(modal)
 
         # top 3 by overlap; force sector SPDR to rank 1 if missing
         top_etfs = [s[2] for s in scored[:3]]

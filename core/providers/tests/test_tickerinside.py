@@ -168,11 +168,13 @@ def test_identifiers_are_read_by_their_fields_with_the_dash_ticker_and_the_sec_c
         ["AAA", "Alternative Access ETF", "etf", "NYSE Arca", "BBG01B0JRCS6", "BBG01B0JRCT5", "0001587982",
          "S000076539", "C000236514"],
         ["BRK.B", "Berkshire Hathaway", "stock", "NYSE", "BBG000DWG505", "BBG001S5WXJ2", "0001067983", None, None],
+        ["ABR$D", "A preferred", "stock", "NYSE", None, None, None, None, None],
         ["NOCIK", "No CIK ETF", "etf", None, None, None, None, None, None]]}).encode()
     got = ti.parse_identifiers(body)
     assert got["AAA"] == {"asset_type": "etf", "composite_figi": "BBG01B0JRCS6", "share_class_figi": "BBG01B0JRCT5",
                           "cik": "1587982", "series_id": "S000076539", "class_id": "C000236514"}
     assert got["BRK-B"]["cik"] == "1067983" and got["NOCIK"]["cik"] is None
+    assert "ABR-PD" in got                  # the identity sources' own spelling rule (#2244 xs2-35-I6)
 
 
 @pytest.mark.parametrize("body", [b"[]", b"{}", b'{"fields": ["name"], "securities": []}', b"not json"])
