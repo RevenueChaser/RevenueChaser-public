@@ -11,6 +11,10 @@ next day's run, while the filing is inside the last ``sec_index.LOOKBACK_DAYS`` 
 facts at all is read too, up to ``NEW_PER_RUN`` a run (a new name; the first fill is the backfill). Requests are
 through the shared SEC bucket (``common.SEC_INTERVAL_S`` apart if it falls back) and counted under ``sec``.
 
+A report filed jointly with a subsidiary can be missing from the company's own answer and stand in the co-filer's
+(#2743). After the re-reads, a run looks there for each 10-Q and 10-K of the last ``co_filer.GAP_DAYS`` days that the
+company's filing list or the daily index shows and its facts do not hold; ``co_filer.py`` has the rule and the files.
+
 Backfill (``backfill sec/companyfacts``, no ``--from``): every Tier A company with no stored facts, resumable (a
 company read is not read again).
 
@@ -37,7 +41,7 @@ from ....core import calendar
 from ....core.providers import sec_edgar
 from .. import base
 from .. import dirty as dirty_set
-from . import KIND, common, facts, fx_rates, sec_index
+from . import KIND, co_filer, common, facts, fx_rates, sec_index
 
 NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
@@ -73,7 +77,7 @@ def _untyped(cik: str) -> Path | None:
     folder = common.parquet_dir(NAME) / f"cik={cik}"
     part = folder / "company.parquet"
     # shortcut: mtime order, not the as-of in company.parquet; a restore that bumps mtimes only retypes (no request).
-    if not part.exists() or part.stat().st_mtime < raws[-1].stat().st_mtime:
+    if not part.exists() or part.stat().st_mtime < max(raws[-1].stat().st_mtime, co_filer.newest_mtime(cik_dir(cik))):
         return raws[-1]
     try:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
@@ -89,11 +93,11 @@ def _absent_since(cik: str) -> date | None:
 
 
 def _held(cik: str) -> set[str]:
-    """The accessions the newest stored facts of ``cik`` hold."""
+    """The accessions the newest stored facts of ``cik`` hold, those taken from a co-filer included (#2743)."""
     raws = _raws(cik)
     if not raws:
         return set()
-    return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or [])
+    return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or []) | co_filer.held(cik_dir(cik))
 
 
 # The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
@@ -163,10 +167,13 @@ class CompanyFacts:
         companies = common.with_predecessors(ctx, rows, companies)
         tier_a = set(companies)
         wanted: dict[str, set[str]] = {}
+        filed: dict[str, dict[str, date]] = {}
         days = sec_index.lookback(ctx, NAME, as_of, lambda: min(filter(None, map(_newest_read, companies)),
                                                                 default=None))
         for f in sec_index.filings(ctx, as_of, forms=set(facts.STATEMENT_FORMS), ciks=tier_a, lookback=days):
             wanted.setdefault(f["cik"], set()).add(f["accession"])
+            if f["form"] in co_filer.FORMS:
+                filed.setdefault(f["cik"], {})[f["accession"]] = date.fromisoformat(f["filed"])
         due = {cik: accs - _held(cik) for cik, accs in wanted.items()}
         due = {cik: accs for cik, accs in due.items() if accs}
         new = [c for c in companies if c not in due and not _raws(c) and not self._recently_absent(c, as_of)]
@@ -181,6 +188,8 @@ class CompanyFacts:
             raw = read_company(ctx, cik, as_of)
             if raw is not None:
                 out.append(raw)
+        taken = self._from_co_filers(ctx, companies, filed, as_of)
+        pending = [p for p in pending if p not in taken]
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
         # new again: type it here, with no request (#659).
         untyped = [r for c in companies if c not in due and (r := _untyped(c)) and r not in out]
@@ -193,6 +202,33 @@ class CompanyFacts:
                              + ", ".join(pending[:5]))
         sec_index.mark_scanned(ctx, NAME, as_of)
         return out
+
+    @staticmethod
+    def _from_co_filers(ctx: base.RunContext, companies: list[str], filed: dict[str, dict[str, date]],
+                        as_of: date) -> set[str]:
+        """The reports taken from a co-filer's facts (#2743), as ``<cik>:<accession>``. An SEC refusal ends the search
+        with a note and an issue, never the run: the company's own answers are read by then."""
+        lists = co_filer.listed(companies, as_of)
+        taken, index = set(), {}
+        for cik in companies:
+            raws = _raws(cik)
+            reports = {**lists.get(cik, {}), **filed.get(cik, {})}
+            have = _held(cik) if raws and reports else set()
+            missing = {a: day for a, day in reports.items()
+                       if a not in have and co_filer.due(cik_dir(cik), a, day, as_of)}
+            if not raws or not missing:
+                continue
+            try:
+                found = co_filer.fill(ctx, cik, cik_dir(cik), base.read_raw_json(raws[-1]), missing, as_of, index, url)
+            except base.SourceError as e:
+                ctx.issue("co_filer_search_failed", cik, str(e)[:400])
+                ctx.notes.append(f"the search in co-filers' facts stopped at {cik}: {e}")
+                break
+            taken |= {f"{cik}:{a}" for a in found}
+        if taken:
+            ctx.notes.append(f"{len(taken)} report(s) of {len({t.split(':', 1)[0] for t in taken})} companies read from "
+                             "a co-filer's facts: " + ", ".join(sorted(taken)[:5]))
+        return taken
 
     @staticmethod
     def _recently_absent(cik: str, as_of: date) -> bool:
@@ -251,9 +287,11 @@ class CompanyFacts:
     def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None) -> int:
         """Write one company's two Parquet files from ``raw``; the number of values without an accession."""
         meta = base.read_raw_json(common.meta_path(raw))
-        rows, company, counts = facts.fact_rows(base.read_raw_json(raw), cik, fx)
-        stamps = {"preliminary": False, "source": facts.SOURCE, "source_as_of": date.fromisoformat(meta["as_of"]),
-                  "fetched_at": float(meta["fetched_at"]), "run_id": meta["run_id"]}
+        rows, company, counts = facts.fact_rows(co_filer.merged(raw.parent, base.read_raw_json(raw)), cik, fx)
+        as_of, fetched_at = max(filter(None, ((date.fromisoformat(meta["as_of"]), float(meta["fetched_at"])),
+                                              co_filer.read_on(raw.parent))))
+        stamps = {"preliminary": False, "source": facts.SOURCE, "source_as_of": as_of, "fetched_at": fetched_at,
+                  "run_id": meta["run_id"]}
         folder = common.parquet_dir(NAME) / f"cik={cik}"
         con = base.scratch_con()
         try:
