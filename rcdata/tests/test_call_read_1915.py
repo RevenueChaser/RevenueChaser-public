@@ -13,6 +13,7 @@ import pytest
 
 from revenuechaser.core.providers import deepseek, evren
 from revenuechaser.rcdata import call_read as cr, read, serving
+from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.sec_reads import earnings_call, questions, reads
 
 from . import fund_fixture as fx
@@ -284,9 +285,11 @@ def test_inputs_carry_the_call_and_its_release_and_name_why_a_company_has_none(m
 def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_2761(monkeypatch):
     """The plan of 3,399 companies opened a store five times for each. Read together, every company still gets the
     very input it gets when it is asked for alone."""
-    companies = {"1": ["AA"], "2": ["BB", "BB-B"], "3": ["CC"], "4": ["DD"], "5": ["EE"]}
+    companies = {"1": ["AA"], "2": ["BB", "BB-B"], "3": ["CC"], "4": ["DD"], "5": ["EE"], "6": ["FF"], "7": ["GG"]}
     cik_of = {t: c for c, ts in companies.items() for t in ts}
-    turns = {t: [{**x, "ticker": t, "content": f"{t} {x['content']}"} for x in TURNS] for t in cik_of if t != "BB"}
+    turns = {t: [{**x, "ticker": t, "content": f"{t} {x['content']}"} for x in TURNS]
+             for t in cik_of if t not in ("BB", "FF")}                               # BB and FF: no turns stored
+    turns["GG"][0]["content"] = "x" * cr.MAX_CHARS                              # GG: too long for one message
     opens: list[str] = []
 
     def rows(name, make):
@@ -295,7 +298,8 @@ def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_
             return [row for k in sorted(keys) for row in make(k)]
         monkeypatch.setattr(read, name, reader)
 
-    monkeypatch.setattr(earnings_call, "_ready", lambda: None)
+    ready: list[str | None] = ["no transcripts yet"]
+    monkeypatch.setattr(read, "missing", lambda kind, dataset: ready[0])
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in cik_of])
     monkeypatch.setattr(read, "fundamental_companies", lambda ts: [{"cik": cik_of[t], "ticker": t} for t in ts])
     rows("earnings_transcript", lambda t: turns.get(t, []))
@@ -305,18 +309,23 @@ def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_
         "promises": [{"promise": f"Plant {c}", "due": "2026", "quote": "q"}]}}] if c != "5" else [])
     rows("filing_items", lambda c: [{"cik": c, "accession": f"off-{c}", "filing_date": date(2026, 8, 1),
                                      "item": "5.02"}])
+    with pytest.raises(base.SourceError, match="no transcripts yet"):
+        earnings_call.inputs(list(companies))
+    assert opens == [], "a store that is not ready is not read"
+    ready[0] = None
     got, whys = earnings_call.inputs([*companies, "77"])
     assert sorted(opens) == ["earnings_transcript", "filing_items", "fiscal_calendar", "form_release", "sec_reads"]
-    assert whys == {"77": earnings_call.NO_CALL}
+    assert whys == {"77": earnings_call.NO_CALL, "6": earnings_call.NO_CALL, "7": earnings_call.TOO_LONG}
     assert {c: i.accession for c, i in got.items()} == {
         "1": "AA:2026Q2+rel-1", "2": "BB-B:2026Q2+rel-2", "3": "CC:2026Q2", "4": "DD:2026Q2", "5": "EE:2026Q2+rel-5"}
     assert "Plant 2" in got["2"].messages[0] and "off-2" in got["2"].messages[0]
     assert "off-3" not in got["3"].messages[0], "no report day, so no officer filings"
     assert "Plant" not in got["5"].messages[0]
     for cik in companies:
-        assert earnings_call.inputs([cik])[0] == {cik: got[cik]}
+        assert earnings_call.inputs([cik]) == ({cik: got[cik]} if cik in got else {},
+                                               {cik: whys[cik]} if cik in whys else {})
     monkeypatch.setattr(earnings_call, "BATCH", 2)
-    assert earnings_call.inputs(list(companies))[0] == got
+    assert earnings_call.inputs([*companies, "77"]) == (got, whys)
 
 
 def test_the_previous_promises_are_only_those_of_a_call_of_the_year_before():
