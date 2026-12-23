@@ -21,7 +21,7 @@ export function ScreensRail({
   now,
   count,
 }: {
-  views: Pick<ScreenViews, 'names' | 'saved' | 'active' | 'pick' | 'off'>;
+  views: Pick<ScreenViews, 'names' | 'saved' | 'active' | 'pick'>;
   criteria: (state: ScreenState | null) => string[];
   /** What the screen shows now, as SAVE would keep it. */
   now: ScreenState;
@@ -54,11 +54,6 @@ export function ScreensRail({
           );
         })}
       </ul>
-      {views.off.LAYOUTS !== undefined ? (
-        <p className="rc-screens-line">{views.off.LAYOUTS}</p>
-      ) : (
-        views.names.length === 0 && <p className="rc-screens-line">Set the filters, then press SAVE to keep a screen here.</p>
-      )}
     </nav>
   );
 }

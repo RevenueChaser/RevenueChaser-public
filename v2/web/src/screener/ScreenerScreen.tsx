@@ -32,6 +32,7 @@ import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
+import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
@@ -136,6 +137,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // Every request this screen sends the door: the envelope, the watch lists, then the head and detail parts.
   const requests = useRef(2);
   const wide = useWide();
+  const narrow = useNarrow();
   // REFRESH (D7 = B): while the job runs the toolbar reads `running`; when it is done the envelope and head reload.
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
@@ -265,23 +267,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       .catch(() => (detailsAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  // Beside the open detail rail a 1187 px table has no room for the added column, and the rail says it in full.
-  const railOpen = row !== undefined && !wide;
-  // The saved screens stand beside the table (#2388); the open detail rail takes their place at 1187 px.
-  const railBeside = body !== undefined && noData === null && !railOpen;
-  const columns = useMemo(
-    () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(railOpen ? [] : kit.added?.[body.rowsFrom ?? ''] ?? [])]),
-    [body, wide, kit, railOpen],
-  );
-  // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
-  const withPool = showPool && pool.length > 0;
-  const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
-
-  function applySort(next: { key: string; direction: SortDirection } | null) {
-    setSort(next);
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
-  }
-
+  // Beside the open detail rail a 1187 px table has no room for every column: some step aside so that the others stand
+  // whole (avo 23 Dec 2026), and the rail says them in full.
+  // The phone's cards have a line for each column, so they keep them all.
+  const railOpen = row !== undefined && !wide && !narrow;
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
   const captured = (): ScreenState => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null });
   const views = useScreenViews(
@@ -304,6 +293,27 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       tuning?.restore(s.thresholds);
     },
   );
+
+  // The saved screens stand beside the table once there is one (#2388); the open detail rail takes their place at 1187 px.
+  const railBeside = views.names.length > 0 && noData === null && !railOpen;
+  const columns = useMemo(
+    () => {
+      if (body === undefined) return [];
+      const from = body.rowsFrom ?? '';
+      const aside = railOpen ? kit.besideRail?.[from] : railBeside && !wide && !narrow ? kit.besideScreens?.[from] : undefined;
+      const all = columnsAt(body.columns, wide, kit.wide).filter((c) => !aside?.includes(c.key));
+      return railOpen ? all : [...all, ...(kit.added?.[from] ?? [])];
+    },
+    [body, wide, narrow, kit, railOpen, railBeside],
+  );
+  // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
+  const withPool = showPool && pool.length > 0;
+  const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
+
+  function applySort(next: { key: string; direction: SortDirection } | null) {
+    setSort(next);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
+  }
 
   // The tabs sit on the filter bar's row when the bar is drawn (avo 10 Dec 2026: compact upper panels), else alone.
   const tabs = (

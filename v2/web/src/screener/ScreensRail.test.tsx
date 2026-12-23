@@ -19,7 +19,7 @@ describe('the saved screens beside the table (#2388)', () => {
 
   it('marks the picked screen with the row count, and says when its filters were changed', () => {
     const pick = vi.fn();
-    const views = { names: ['Big'], saved: { Big: { v: 1 as const, screen: LARGE } }, active: 'Big', pick, off: {} };
+    const views = { names: ['Big'], saved: { Big: { v: 1 as const, screen: LARGE } }, active: 'Big', pick };
     const { getByRole, queryByText, rerender } = render(<ScreensRail views={views} criteria={criteria} now={LARGE} count={42} />);
     const big = getByRole('button', { name: /Big/ });
     expect(big.getAttribute('aria-pressed')).toBe('true');
