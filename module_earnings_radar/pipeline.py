@@ -499,6 +499,10 @@ class EarningsPipeline:
             "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
         self._warm_earnings_tape(scoring)
         self._warm_financials(scoring)
+        reported = store_reads.reported_quarters(scoring)
+        self._reported = reported or {}
+        self.input_sources["reported"] = (
+            "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._warm_estimates()
         self._warm_er_options(scoring)
         # R8's transcripts too, before the workers start: warmed lazily, each worker read the store again (08.1-F3).
@@ -635,33 +639,20 @@ class EarningsPipeline:
         return result
 
     def _reported_series(self, ticker: str) -> list[dict]:
-        """R2's input from ``earnings_reported``: the company's quarters reported by today, in the shape
-        ``report_inputs.inputs_of`` builds. One store read per run."""
-        if getattr(self, "_reported_by_ticker", None) is None:
-            by_cik: dict[str, list[dict]] = {}
-            for r in read.earnings_reported():
-                by_cik.setdefault(str(r.get("cik")), []).append(r)
-            by_ticker = {}
-            for rows in by_cik.values():
-                newest = next((r["ticker"] for r in sorted(rows, key=lambda r: str(r.get("period_end")),
-                                                           reverse=True) if r.get("ticker")), None)
-                if newest:
-                    by_ticker[str(newest).upper()] = rows
-            self._reported_by_ticker = by_ticker
-        rows = self._reported_by_ticker.get(str(ticker).upper())
+        """R2's input: the company's quarters of ``earnings_reported`` reported by today, in the shape
+        ``report_inputs.inputs_of`` builds. One store read per run (``run`` makes it before the workers start)."""
+        if getattr(self, "_reported", None) is None:
+            self._reported = store_reads.reported_quarters(self.tickers) or {}
+        rows = self._reported.get(str(ticker).upper())
         return report_inputs.inputs_of(rows, today_ny()) if rows else []
 
     def _score(self, ticker: str) -> TradeCard:
         captured: dict = {}      # stored answers behind R4 that only a derived value keeps (the history row's inputs)
         # #644: the stored earnings set's tape when it holds this name's, else none.
         earn, hist = self._earnings_rows(ticker)
-        # R2 reads the raw EPS print series, not the calendar/straddle tape that feeds R4: the served
-        # earnings_reported (#1977), else the stored tape's history.
+        # R2 reads the served earnings_reported (#1977) and nothing else: the stored tape's history is another source with
+        # other estimates, so a company without rows says "no data" instead of a score from a second scale (#2276).
         r2_hist = self._reported_series(ticker)
-        # E4 (#372 ER-5): only the series' own rows are stored; the fallback copy is not.
-        r2_own = bool(r2_hist)
-        if not r2_hist:
-            r2_hist = hist
         # The option tape has no store (UW is off, #1860): the flow terms (R5's lean, R8's retail share, the
         # institutional flow column) read "no data", never a value.
         flow_recent_raw: list = []
@@ -890,7 +881,7 @@ class EarningsPipeline:
             "filter_status": self._filter_outcome.get(ticker, ("", []))[0],
             "filter_reasons": self._filter_outcome.get(ticker, ("", []))[1],
         }
-        if r2_own:                          # only the endpoint's own series, never the fallback copy (E4)
+        if r2_hist:
             raw_packet["r2_series"] = r2_hist
         raw_packet_json = json.dumps(raw_packet, default=str)
 

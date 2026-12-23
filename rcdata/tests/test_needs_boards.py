@@ -62,6 +62,7 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 8 Dec 2026: the liquidity gate without UW reads the nightly Alpaca chain's sums, options.liquidity.
     # 23 Dec 2026 (#1867): the insider-buys column reads Form 4 through core.ownership, ownership.insider, and takes
     # the 13F board's newest quarter, ownership.periods_13f.
+    # 23 Dec 2026 (#2276): R2 finds a company's quarters through its CIK, fundamentals.companies.
     # 23 Dec 2026 (#2666): the company names come from the spine, identity.security; the stored calendar has none.
     # 23 Dec 2026 (#2350): R3 and R7 read the SEC statements through core.fundamentals_layer: fundamentals.companies,
     # fundamentals.statements, and sec.read, which the layer asks for the debt notes.
