@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { expiries, fullFive, isOld, lastFive, lean, startFlow, strikes, wholeDay, type Contract, type Flow } from './flow';
+import { expiries, fiveLabel, fullFive, gaps, isOld, join, lastFive, lean, startFlow, strikes, wholeDay, type Contract, type Flow } from './flow';
 
 const contract = (over: Partial<Contract> = {}): Contract => ({
   id: 1, exp: '20261224', strike: 100, right: 'C', bid: 1, ask: 1.2, last: 1.1, vol: 0, prem: null, seen: 0, vol5: 0, prem5: 0, above5: 0, below5: 0, ...over,
@@ -58,6 +58,39 @@ describe('fullFive', () => {
     expect(fullFive(flow())).toBe(false);
     expect(fullFive(flow({ ts: 1_200 }))).toBe(true);
     expect(fullFive(flow({ since: null }))).toBe(true);
+  });
+});
+
+describe('gaps', () => {
+  it('counts the refused beside the contracts, and names the delayed', () => {
+    expect(gaps(flow())).toBe(''); // an ingest that does not send the two counts yet
+    expect(gaps(flow({ contracts: [contract()], refused: 0, delayed: 0 }))).toBe('');
+    expect(gaps(flow({ contracts: [contract()], refused: 3, delayed: 1 }))).toBe(
+      'IBKR refused 3 of 4 contracts. 1 of 4 contracts have only delayed prices; their figures stay empty.',
+    );
+  });
+});
+
+describe('fiveLabel', () => {
+  it('says up to 5 min while a contract that joined later fills, for its own expiry only', () => {
+    const old = contract({ id: 1 });
+    const first = flow({ ts: 1_200, contracts: [old] }); // open since 900
+    const joined = join(null, first);
+    expect(fiveLabel(first, joined, '20261224')).toBe('5 min');
+
+    const moved = flow({ ts: 1_201, contracts: [old, contract({ id: 2, strike: 105 })] });
+    const later = join(joined, moved);
+    expect(fiveLabel(moved, later, '20261224')).toBe('up to 5 min');
+    expect(fiveLabel(moved, later, '20261231')).toBe('5 min');
+
+    const filled = { ...moved, ts: 1_501 };
+    expect(fiveLabel(filled, join(later, filled), '20261224')).toBe('5 min');
+  });
+
+  it('starts again when the server does', () => {
+    const joined = join(null, flow({ contracts: [contract()] }));
+    const again = flow({ ts: 2_001, since: 2_000, contracts: [contract()] });
+    expect(fiveLabel(again, join(joined, again), '20261224')).toBe('since 01:33');
   });
 });
 

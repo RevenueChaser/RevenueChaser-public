@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { Banner, Notice, Panel, SkeletonRows } from '../components';
-import { age, amsterdamTime, num } from '../format/format';
-import { expiries, fullFive, isOld, lastFive, startFlow, strikes, wholeDay, type Cell, type Flow } from './flow';
+import { age, num, stamp } from '../format/format';
+import { expiries, fiveLabel, gaps, isOld, join, lastFive, startFlow, strikes, wholeDay, type Cell, type Flow, type Joined } from './flow';
 import type { Feed } from './quotes';
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' });
@@ -19,10 +19,14 @@ function FlowCell({ side, cell }: { side: 'l' | 'c' | 'r'; cell: Cell }) {
 }
 
 /** Keyed by its ticker, like the chart above it, so one name's figures never stand under another's title. */
-export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs: number }) {
-  const [flow, setFlow] = useState<Flow | null>(null);
+export function FlowPanel({ sym, feed, reached, hidden, nowMs }: { sym: string; feed: Feed; reached: boolean; hidden: boolean; nowMs: number }) {
+  const [stored, setStored] = useState<{ flow: Flow; joined: Joined } | null>(null);
+  const flow = stored === null ? null : stored.flow;
   const [picked, setPicked] = useState<string | null>(null);
-  useEffect(() => startFlow(sym, setFlow), [sym]);
+  useEffect(() => {
+    if (hidden) return undefined;
+    return startFlow(sym, (next) => setStored((before) => ({ flow: next, joined: join(before?.joined ?? null, next) })));
+  }, [sym, hidden]);
   // It opens under the chart, below the fold: bring it into view, and again when its rows replace the skeleton.
   const box = useRef<HTMLDivElement>(null);
   const drawn = flow !== null;
@@ -32,14 +36,17 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
 
   const days = flow === null ? [] : expiries(flow);
   const exp = picked !== null && days.includes(picked) ? picked : days[0];
-  const five = flow === null || fullFive(flow) ? '5 min' : `since ${amsterdamTime(flow.since! * 1000)}`;
+  const five = stored === null ? '5 min' : fiveLabel(stored.flow, stored.joined, exp);
+  const feedOff = reached && feed.state !== 'live';
   const asof = flow === null ? null : flow.ts * 1000;
 
   const behindS = asof === null ? 0 : Math.round((nowMs - asof) / 1000);
   let banner;
   if (flow !== null && days.length > 0) {
-    if (isOld(flow, nowMs)) banner = <Banner>Old figures: the last update came at {amsterdamTime(asof)}, {behindS < 60 ? `${behindS}s ago` : age(asof, nowMs)}.</Banner>;
-    else if (!flow.open) banner = <Banner tone="sky">Options are closed. These are the last figures, from {amsterdamTime(asof)}.</Banner>;
+    const last = stamp(flow.ts * 1000, nowMs);
+    if (feedOff) banner = <Banner>The live feed is not running. These are the last figures, from {last}.</Banner>;
+    else if (isOld(flow, nowMs)) banner = <Banner>Old figures: the last update came at {last}, {behindS < 60 ? `${behindS}s ago` : age(asof, nowMs)}.</Banner>;
+    else if (!flow.open) banner = <Banner tone="sky">Options are closed. These are the last figures, from {last}.</Banner>;
   }
 
   return (
@@ -56,10 +63,11 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
             : { label: 'Expiry', options: days.map(dayOf), selected: dayOf(exp), onSelect: (d) => setPicked(days.find((e) => dayOf(e) === d) ?? null) }
         }
         banner={banner}
-        subsetNote="Contracts near the money, not the whole chain. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. Most watch list prices pause while this is open; they return about a minute after it closes."
+        subsetNote="Contracts near the money, not the whole chain. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. Most watch list prices pause while this is on screen; they return about a minute later."
         footer={{ source: 'IBKR', asof: asof === null ? null : new Date(asof).toISOString(), nowMs, build: 'live, batched' }}
       >
         {flow?.error !== undefined && <Notice tone="amber" detail={flow.error}>IBKR gives no option figures for {sym} now.</Notice>}
+        {flow !== null && exp !== undefined && gaps(flow) !== '' && <Notice tone="amber">{gaps(flow)}</Notice>}
         {flow !== null && exp !== undefined ? (
           <table className="rc-flow-table">
             <thead>
@@ -85,7 +93,7 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
           </table>
         ) : flow?.error !== undefined ? null : flow !== null && !flow.open ? (
           <Notice>Options are closed. The figures start when the US option market opens.</Notice>
-        ) : feed.state !== 'live' ? (
+        ) : feedOff ? (
           <Notice tone="amber" detail={feed.last_error || undefined}>No option figures for {sym} yet: the live feed is not running.</Notice>
         ) : (
           <SkeletonRows widths={['21%', '21%', '16%', '21%', '21%']} rows={10} running={`Waiting for the first option figures of ${sym}`} />
