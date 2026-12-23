@@ -5,13 +5,14 @@ The rule is tested on the staging tables directly; the two sources' parsers and 
 inputs. No network: nothing here asks a provider."""
 from __future__ import annotations
 
+import itertools
 import json
 from datetime import date
 
 import duckdb
 import pytest
 
-from revenuechaser.rcdata.build import ticker_history
+from revenuechaser.rcdata.build import base, ticker_history
 from revenuechaser.rcdata.build.base import SourceError
 from revenuechaser.rcdata.build.fundamentals import av_earnings, tables, uw_frozen, yf_earnings
 
@@ -148,3 +149,49 @@ def test_a_yahoo_row_on_alpha_vantages_report_day_is_not_a_second_quarter(con):
     _quarter(con, av_earnings.STAGING, ORCL, "2018-01-31", "2018-02-15", 0.43, av_earnings.NAME)
     tables._earnings_reported(con)
     assert _served(con) == [(ORCL, "ORCL", date(2018, 1, 31), 0.43, av_earnings.NAME)]
+
+
+WOLF = "895419"
+
+
+def _yahoo_answer(rows, ticker="WOLF", cik=WOLF, as_of="2026-12-05", fetched_at=1.0):
+    """One stored Yahoo answer, as ``fetch`` writes it: ``rows`` are ``(report day, reported, estimate, surprise)``."""
+    names = ("report_date", "eps_reported", "eps_estimate", "surprise_pct")
+    return base.write_raw_json(yf_earnings.day_dir(as_of) / f"{ticker}.json.gz", {
+        "ticker": ticker, "cik": cik, "as_of": as_of, "fetched_at": fetched_at, "run_id": "y",
+        "rows": [dict(zip(names, r)) for r in rows]})
+
+
+def _staged(c, raws):
+    yf_earnings.DATASET.to_parquet_all(None, raws)
+    yf_earnings.DATASET.build(None, c)
+    return c.execute(f"SELECT report_date, eps_reported, eps_estimate, surprise_pct FROM {yf_earnings.STAGING} "
+                     "ORDER BY report_date").fetchall()
+
+
+@pytest.mark.parametrize("reported_first", [True, False])
+def test_of_two_yahoo_rows_of_one_day_the_reported_eps_is_served(con, reported_first):
+    """#2718: Yahoo gave WOLF's 19 Aug 2026 twice in one answer, once with -2.26 and once with no reported EPS. The
+    build kept either, so the quarter was Yahoo's in one build and the frozen UW row's in the next."""
+    con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES ('WOLF', ?)", [WOLF])
+    con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
+                f"('{WOLF}', DATE '2026-06-30', DATE '2026-08-19', 'wrds/fundq')")
+    _quarter(con, uw_frozen.STAGING, WOLF, "2026-06-30", "2026-08-19", -2.44, uw_frozen.NAME)
+    rows = [("2026-08-19", -2.26, -0.75, -201.0), ("2026-08-19", None, -0.75, None)]
+    _staged(con, [_yahoo_answer(rows if reported_first else rows[::-1])])
+    tables._earnings_reported(con)
+    assert _served(con) == [(WOLF, "WOLF", date(2026, 6, 30), -2.26, yf_earnings.NAME)]
+
+
+def test_the_row_yahoo_happens_to_list_first_never_decides(con):
+    # Every order of the four rows stages the same one: reported EPS, then an estimate, then the lower reported EPS.
+    rows = [("2022-10-27", -0.55, -0.50, -10.0), ("2022-10-27", -0.60, -0.50, -20.0),
+            ("2022-10-27", -0.70, None, None), ("2022-10-27", None, -0.50, None)]
+    got = [_staged(con, [_yahoo_answer(order)]) for order in itertools.permutations(rows)]
+    assert got == [[(date(2022, 10, 27), -0.60, -0.50, -20.0)]] * 24
+
+
+def test_a_newer_yahoo_answer_still_wins_over_a_fuller_older_one(con):
+    old = _yahoo_answer([("2026-08-19", -2.26, -0.75, -201.0)], as_of="2026-11-05", fetched_at=1.0)
+    new = _yahoo_answer([("2026-08-19", -2.30, None, None)], as_of="2026-12-05", fetched_at=2.0)
+    assert _staged(con, [old, new]) == [(date(2026, 8, 19), -2.30, None, None)]
