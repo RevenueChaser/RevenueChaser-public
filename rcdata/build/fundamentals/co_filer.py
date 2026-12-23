@@ -25,8 +25,12 @@ refused; four reports a co-filer had filed for itself alone agreed on 0 %.
 **What is kept.** ``raw/sec/companyfacts/<cik>/co_filer/<accession>.json.gz``: the facts taken, the co-filer's CIK,
 the URL, and the two counts. A search with no answer or a refusal writes ``<accession>.none.json`` with its reason,
 and is made again after a day while the filing is young, then after ``RETRY_DAYS``. The company's own raw answer is
-never changed: ``merged`` adds the facts when the rows are typed, and drops them again for an accession the
-company's own answer holds by then. Deleting the ``co_filer`` folder and typing the company again undoes it.
+never changed: ``merged`` adds the facts when the rows are typed, each one only while the company's own answer does not
+hold that fact of that accession. Deleting the ``co_filer`` folder and typing the company again undoes it.
+
+**Why not the SEC's quarterly data set** (``sec/fsds``): it names the parent and marks a co-filer's values, but comes
+once a quarter, so in December 2026 it still ended at 30 September and held neither NextEra's October report nor any
+other of that season. It is the independent check of what is taken here, not a second route.
 """
 from __future__ import annotations
 
@@ -64,10 +68,11 @@ def newest_mtime(folder: Path) -> float:
     return max((p.stat().st_mtime for p in _taken(folder)), default=0.0)
 
 
-def read_on(folder: Path) -> tuple[date, float] | None:
-    """The newest ``(as-of day, fetch time)`` of the reports taken, None without one."""
-    kept = [base.read_raw_json(p) for p in _taken(folder)]
-    return max(((date.fromisoformat(k["as_of"]), float(k["fetched_at"])) for k in kept), default=None)
+def stamps(folder: Path) -> dict[str, dict]:
+    """``{accession: its row stamps}`` of the reports taken: the day and the run that read the co-filer's answer."""
+    return {k["accession"]: {"source_as_of": date.fromisoformat(k["as_of"]), "fetched_at": float(k["fetched_at"]),
+                             "run_id": k["run_id"]}
+            for k in map(base.read_raw_json, _taken(folder))}
 
 
 def due(folder: Path, accession: str, filed: date, as_of: date) -> bool:
@@ -130,23 +135,26 @@ def refusal(own: dict, found: dict) -> tuple[str | None, dict]:
 
 
 def merged(folder: Path, body: dict) -> dict:
-    """``body`` with the reports taken for this company added; ``body`` itself when there are none. An accession the
-    body holds itself is the company's own and wins."""
+    """``body`` with the reports taken for this company added; ``body`` itself when there are none. A fact the body
+    holds itself, of the same accession, is the company's own and wins. Per fact and not per accession: the SEC can
+    list a part of one report under each CIK (0000753308-14-000075: 369 facts under NextEra, 136 under its
+    subsidiary), and a part must not hide the rest."""
     paths = _taken(folder)
     if not paths:
         return body
-    own = {f.get("accn") for _, _, f in _facts(body)}
+    kept_reports = [base.read_raw_json(p) for p in paths]
+    taken = {k["accession"] for k in kept_reports}
+    own = {(concept, unit, f.get("start"), f.get("end"), f["accn"])
+           for concept, unit, f in _facts(body) if f.get("accn") in taken}
     branches = body.get("facts") or {}
     gaap = dict(branches.get(TAXONOMY) or {})
-    for path in paths:
-        kept = base.read_raw_json(path)
-        if kept["accession"] in own:
-            continue
+    for kept in kept_reports:
         for concept, units in kept["facts"].items():
             c = gaap.get(concept) or {}
             have = dict(c.get("units") or {})
             for unit, items in units.items():
-                have[unit] = list(have.get(unit) or []) + items
+                have[unit] = list(have.get(unit) or []) + [
+                    f for f in items if (concept, unit, f.get("start"), f.get("end"), f.get("accn")) not in own]
             gaap[concept] = {**c, "units": have}
     return {**body, "facts": {**branches, TAXONOMY: gaap}}
 
@@ -174,10 +182,33 @@ def listed(companies: list[str], as_of: date) -> dict[str, dict[str, date]]:
     return out
 
 
+class _Unreadable(base.SourceError):
+    """A daily index or a facts answer that came and cannot be read: the search goes on with the next one."""
+
+
+def _answer(ctx: base.RunContext, cik: str, url: str) -> dict:
+    """The facts body of a co-filer, ``{}`` when the SEC has none."""
+    r = common.sec_get(ctx, url, missing=(404,))
+    if r is None:
+        return {}
+    try:
+        body = r.json()
+    except ValueError as e:
+        raise _Unreadable(f"sec companyfacts {cik}: the answer is not JSON") from e
+    if not isinstance(body, dict) or not isinstance(body.get("facts"), dict):
+        raise _Unreadable(f"sec companyfacts {cik}: not the documented shape")
+    return body
+
+
 def _co_filers(ctx: base.RunContext, accession: str, cik: str, filed: date, as_of: date, index: dict) -> list[str]:
     """The other CIKs the daily index of ``filed`` lists for ``accession``; ``index`` keeps each day read once."""
     if filed not in index:
-        raw = sec_index.fetch_day(ctx, filed, as_of)
+        try:
+            raw = sec_index.fetch_day(ctx, filed, as_of)
+        except base.SourceError as e:
+            if type(e) is base.SourceError and e.status is None and not e.transport:   # it came, in another shape
+                raise _Unreadable(str(e)) from e
+            raise
         days: dict[str, set[str]] = {}
         for row in sec_index.parse(base.read_raw(raw).decode("latin-1")) if raw is not None else ():
             if row["form"] in FORMS:
@@ -190,19 +221,28 @@ def fill(ctx: base.RunContext, cik: str, folder: Path, own: dict, missing: dict[
          facts_url) -> list[str]:
     """Look for the ``missing`` reports (``{accession: filed}``) of ``cik`` under their co-filers; the accessions
     taken. ``own`` is the company's body, ``facts_url`` the address of a CIK's facts. The oldest report goes first:
-    what it adds is what the next one is compared with."""
+    what it adds is what the next one is compared with. A failed request (a 403, the day cap) is raised; an answer that
+    cannot be read is an issue, and the next co-filer or report is asked for."""
     taken: list[str] = []
     answers: dict[str, dict[str, dict]] = {}            # co-filer -> {accession: its facts}, never a whole body kept
     for accession, filed in sorted(missing.items(), key=lambda kv: (kv[1], kv[0])):
         why = "no co-filer in the daily index"
-        for other in _co_filers(ctx, accession, cik, filed, as_of, index):
+        try:
+            others = _co_filers(ctx, accession, cik, filed, as_of, index)
+        except _Unreadable as e:
+            ctx.issue("co_filer_search_failed", cik, str(e)[:400])
+            continue
+        for other in others:
             if other not in answers:
-                r = common.sec_get(ctx, facts_url(other), missing=(404,))
                 try:
-                    body = r.json() if r is not None else {}
-                except ValueError as e:
-                    raise base.SourceError(f"sec companyfacts {other}: the answer is not JSON") from e
-                answers[other] = {a: of_accession(body, a) for a in missing}
+                    body = _answer(ctx, other, facts_url(other))
+                    answers[other] = {a: of_accession(body, a) for a in missing}
+                except _Unreadable as e:
+                    ctx.issue("co_filer_search_failed", cik, str(e)[:400])
+                    answers[other] = {}
+            if not answers[other]:
+                why = f"the answer of CIK {other} cannot be read" if why.startswith("no co-filer") else why
+                continue
             found = answers[other][accession]
             if not found:
                 why = "in no co-filer's facts" if why.startswith("no co-filer") else why

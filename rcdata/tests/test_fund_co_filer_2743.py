@@ -158,6 +158,51 @@ def test_the_companys_own_answer_wins_once_it_holds_the_report(sec):
     assert len(merged["facts"]["us-gaap"]["Assets"]["units"]["USD"]) == 7
 
 
+def test_a_part_of_the_report_in_the_companys_own_answer_does_not_hide_the_rest(sec):
+    """The SEC listed 0000753308-14-000075 in part under NextEra and in part under its subsidiary."""
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, JOINT)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+    part = _body(P, "NEXTERA ENERGY INC", [*OWN, OCTOBER], {"Assets": 3.0})
+    gaap = part["facts"]["us-gaap"]
+    for concept in set(gaap) - {"Assets"}:
+        gaap[concept]["units"]["USD"] = [f for f in gaap[concept]["units"]["USD"] if f["accn"] != Q3]
+    merged = co_filer.merged(companyfacts.cik_dir(P), part)["facts"]["us-gaap"]
+    assert [f["val"] for f in merged["Revenues"]["units"]["USD"] if f["accn"] == Q3 and f["end"] == "2026-09-30"] == [
+        _value("Revenues", "2026-09-30")]
+    assert merged["Assets"] == gaap["Assets"]                                        # the company's own value, once
+
+
+def test_each_row_carries_the_stamps_of_the_answer_it_was_read_from(sec):
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY, OCTOBER])}, JOINT)
+    fx.run(companyfacts.NAME, "2026-11-10")
+    days = dict(fx.q("SELECT accn, max(source_as_of) FROM fundamental_fact WHERE cik = ? GROUP BY accn "
+                     "HAVING min(source_as_of) = max(source_as_of)", P))
+    assert days == {Q1: date(2026, 11, 5), Q2: date(2026, 11, 10), Q3: date(2026, 11, 10)}
+
+
+def test_a_company_that_lacks_no_report_costs_no_request(sec):
+    _stored(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [JULY])}, JOINT, listed=((Q1, "2026-04-23"),))
+    before = len(sec.calls("companyfacts"))
+    fx.run(companyfacts.NAME, "2026-11-10")
+    assert len(sec.calls("companyfacts")) == before
+    assert not (companyfacts.cik_dir(P) / "co_filer").exists()
+
+
+@pytest.mark.parametrize("answer", ["not json", "[1, 2]"])
+def test_a_co_filers_answer_that_cannot_be_read_does_not_stop_the_next_co_filer(sec, answer):
+    """Duke Energy's report has seven co-filers; one unreadable answer must not end the search."""
+    first = "17797"
+    index = _index(("20261021", [(P, "NEXTERA ENERGY INC", Q3), (first, "OTHER SUBSIDIARY", Q3),
+                                 (S, "FLORIDA POWER & LIGHT CO", Q3)]))
+    _stored(sec, {first: answer, S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])}, index,
+            listed=((Q1, "2026-04-23"), (Q3, "2026-10-21")))
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert "1 report(s) of 1 companies" in check["note"], check["note"]
+    assert _asked(sec, first) == 1
+    assert _revenue("2026-09-30") == [(_value("Revenues", "2026-09-30"), Q3)]
+
+
 def test_a_refused_request_ends_the_search_and_not_the_run(sec):
     _stored(sec, {}, JOINT)
     sec.add(f"companyfacts/CIK{int(S):010d}.json", "refused", status=403)

@@ -2149,7 +2149,8 @@ index names for the same accession, and takes the us-gaap facts of that accessio
 are the company's own: at least 20 values of earlier periods can be compared with what it reported itself, 60 % of
 them agree within 0.5 %, and so do more than half of its net income and equity values. Otherwise nothing is stored
 and a `co_filer_refused` issue says why. The facts are kept beside the raw answer, with the co-filer's CIK
-(`raw/sec/companyfacts/<cik>/co_filer/`); the company's own answer wins as soon as it holds the report. Foreign forms are
+(`raw/sec/companyfacts/<cik>/co_filer/`); the company's own answer wins, fact by fact, as soon as it holds the report, and a row carries the
+read day of the answer it came from. Foreign forms are
 not covered (#2174).
 
 **Every value carries its filing.** A served fact has its accession, filed date and form; a value the SEC

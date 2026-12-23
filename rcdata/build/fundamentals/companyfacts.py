@@ -288,19 +288,22 @@ class CompanyFacts:
         """Write one company's two Parquet files from ``raw``; the number of values without an accession."""
         meta = base.read_raw_json(common.meta_path(raw))
         rows, company, counts = facts.fact_rows(co_filer.merged(raw.parent, base.read_raw_json(raw)), cik, fx)
-        as_of, fetched_at = max(filter(None, ((date.fromisoformat(meta["as_of"]), float(meta["fetched_at"])),
-                                              co_filer.read_on(raw.parent))))
-        stamps = {"preliminary": False, "source": facts.SOURCE, "source_as_of": as_of, "fetched_at": fetched_at,
-                  "run_id": meta["run_id"]}
+        own = {"source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
+               "run_id": meta["run_id"]}
+        # A row of a report read from a co-filer's facts (#2743) carries that read's stamps, any other row its own.
+        held = set(meta.get("accessions") or [])
+        read = {a: s for a, s in co_filer.stamps(raw.parent).items() if a not in held}
+        fixed = {"preliminary": False, "source": facts.SOURCE}
+        last = max([own, *read.values()], key=lambda s: (s["source_as_of"], s["fetched_at"]))
         folder = common.parquet_dir(NAME) / f"cik={cik}"
         con = base.scratch_con()
         try:
-            base.rows_table(con, "rows", facts.FACT, [{**r, **stamps} for r in rows])
+            base.rows_table(con, "rows", facts.FACT, [{**r, **fixed, **read.get(r["accn"], own)} for r in rows])
             written = [base.write_parquet(con, "SELECT * FROM rows ORDER BY field, period_type, period_end",
                                           folder / "part-0.parquet")]
             base.rows_table(con, "company", facts.COMPANY, [{
-                **company, "facts_as_of": stamps["source_as_of"], "fetched_at": stamps["fetched_at"],
-                "run_id": stamps["run_id"]}])
+                **company, "facts_as_of": last["source_as_of"], "fetched_at": last["fetched_at"],
+                "run_id": last["run_id"]}])
             written.append(base.write_parquet(con, "SELECT * FROM company", folder / "company.parquet"))
         finally:
             con.close()
