@@ -171,7 +171,8 @@ def test_a_change_never_stands_in_for_a_level_that_failed_its_check(rawstore_tmp
     _store_one(_level_and_change("999", "+7"), day="2026-01-24")
     data = board.payload()
     assert data["trend"][0]["cells"][0]["status"] == "rejected"
-    table = board.render_html(data, today=date(2026, 1, 25)).split("</table>")[0]
+    page = board.render_html(data, today=date(2026, 1, 25))
+    table = page.split('<table class="cr-w">')[1].split("</table>")[0]
     assert "not shown" in table and ">7</td>" not in table and "999" not in table
 
 
