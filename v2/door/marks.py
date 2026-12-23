@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 
 _TICKER = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,14}")
@@ -18,11 +19,17 @@ def marks_dir() -> Path:
     return Path(config.V2_MARKS_DIR)
 
 
+@lru_cache(maxsize=1)
+def _read(path: Path, _mtime_ns: int) -> dict[str, str]:
+    return {t: e["v"] for t, e in json.loads(path.read_bytes()).items() if e["v"]}
+
+
 def index() -> dict[str, str]:
-    """``{ticker: version}`` of the marks held; empty before the first run or when the file cannot be read."""
+    """``{ticker: version}`` of the marks held; empty before the first run or when the file cannot be read. Parsed once
+    per file version, because a board asks for hundreds of marks."""
+    path = marks_dir() / "index.json"
     try:
-        held = json.loads((marks_dir() / "index.json").read_bytes())
-        return {t: e["v"] for t, e in held.items() if e["v"]}
+        return _read(path, path.stat().st_mtime_ns)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
 

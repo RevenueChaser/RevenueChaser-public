@@ -147,6 +147,31 @@ def test_without_credit_the_wordmark_waits_a_month_and_the_run_goes_on(fh, monke
     assert {"ORCL", "HEI"} <= later and "MSFT" not in later
 
 
+def test_a_fund_wears_its_issuers_logo_and_finnhub_is_not_asked(fh, monkeypatch):
+    monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
+    monkeypatch.setattr(logo, "companies", lambda: {"789019": ["MSFT"], "fund-QQQ": ["QQQ"], "1373715": ["NOW"]})
+    _serve(fh, {"MSFT": SQUARE, "NOW": SQUARE})
+    fh.add("api.logo.dev", json.dumps({"data": {"url": ASSET}}))
+    fh.add(ASSET, SQUARE)
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    got = _versions()
+    assert got["QQQ"] and got["MSFT"] and not got["NOW"]                   # NOW keeps its letters
+    assert "QQQ" not in {r.url.params.get("symbol") for r in fh.calls("stock/profile2")}
+    monkeypatch.setattr(logo, "companies", lambda: {"789019": ["MSFT"]})
+    fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
+    assert set(_versions()) == {"MSFT"} and not (config.V2_MARKS_DIR / "QQQ.png").exists()
+
+
+def test_logodev_down_is_left_alone_after_a_few_faults_and_the_run_goes_on(fh, monkeypatch):
+    monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
+    monkeypatch.setattr(logo, "companies", lambda: {f"fund-X{n}": [f"X{n}"] for n in range(9)})
+    _serve(fh, {})
+    fh.add("api.logo.dev", b"", 503)
+    assert fx.run(logo.NAME, DAY, no_duckdb=True)["result"] != "failed"
+    assert len(fh.calls("api.logo.dev")) == logo.FAIL_STREAK
+    assert not any(_versions().values())
+
+
 def test_a_watched_share_class_goes_first_though_its_list_writes_a_dot(monkeypatch, market_roots):
     monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["BRK.B"])
     assert logo.due(date(2026, 12, 1), {"1": ["AAA"], "2": ["BRK-B"]}) == ["2", "1"]

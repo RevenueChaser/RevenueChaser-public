@@ -396,7 +396,7 @@ one component with one fallback, never two layouts.
   store (`/api/v1/marks`), so a screen makes no outbound request.
 - **The source is Finnhub's company profile** (`finnhub/logo`, #1858; avo, 23 Dec 2026: *"Yine de Finnhub"*, after its
   terms were read: `docs/v2/logo-licence.md`). It replaces the two services measured on 21 Nov 2026; FMP is not used
-  anywhere. The job asks companies only, so an ETF keeps its monogram.
+  anywhere. An ETF wears its issuer's logo, from Logo.dev.
 - **A wordmark is not a tile.** Three of those 17 (ISRG, CDNS, SPY) are served as a horizontal wordmark — 96 × 19 px
   after trimming — which is unreadable in a 26 px square. **A mark whose trimmed aspect ratio is wider than 2.2 : 1 is
   rejected by the cache job and Logo.dev's square logo is asked instead, as it is where Finnhub has none** (avo, 23

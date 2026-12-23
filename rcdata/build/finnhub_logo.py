@@ -11,8 +11,11 @@ by ticker, and stored in its place; its ratio is not limited. The free plan hold
 after them, never a bill: the names left over are asked again after ``LATER_DAYS``. A name with neither keeps its
 monogram, and a Logo.dev fault never fails the run.
 
-Raw: ``raw/finnhub/logo/<cik>.json.gz`` (when and what was asked, and ``square``, Logo.dev's part) and ``<cik>.img``
-(the image as received).
+The funds of ``my_universe`` are asked of Logo.dev alone (avo, 23 Dec 2026, "Butun tickerlarin logosunu bul"): Finnhub
+has no logo of a fund, and Logo.dev answers with its issuer's, which costs one credit per issuer and day.
+
+Raw: ``raw/finnhub/logo/<cik>.json.gz``, ``fund-<TICKER>.json.gz`` for a fund (when and what was asked, and
+``square``, Logo.dev's part) and ``<cik>.img`` (the image as received).
 Marks: ``config.V2_MARKS_DIR/<TICKER>.png``, one per ticker of the company, and ``index.json``,
 ``{ticker: {of, v}}``: ``of`` is the raw answer it was cut from, ``v`` the mark's version, empty where there is none.
 Written from the raw files alone, so a cleared ``.cache`` is refilled by the next run. No table: the v2 door serves
@@ -41,7 +44,9 @@ from . import finnhub
 
 NAME = "finnhub/logo"
 DUE_DAYS = 90
-LATER_DAYS = 30                          # Logo.dev's free credits renew each month
+LATER_DAYS = 7                           # Logo.dev had no credit left or did not answer
+FUND = "fund-"                           # the raw name of a fund: a trust's CIK is shared by all its funds
+MONOGRAM = frozenset({"NOW"})            # its square icon is unreadable at 26 px (avo, 23 Dec 2026)
 FAIL_STREAK = 5
 RUN_BUDGET_S = 20 * 60
 IMAGE_PACE = (2, 1.0)                    # the file host names no limit: the politeness of the other keyless files
@@ -109,14 +114,17 @@ def mark_of(data: bytes, max_aspect: float = MAX_ASPECT) -> bytes | None:
 
 
 def companies() -> dict[str, list[str]]:
-    """``{cik: tickers}`` of the Tier A companies, the shortest ticker (the one that is asked) first."""
+    """``{cik: tickers}`` of the companies, the ticker that is asked (the shortest) first, and ``{fund-X: [X]}``."""
+    from .. import read
     from .fundamentals import common
+    funds = read.my_universe_tickers(("etf", "trust")) or ()
     return {cik: sorted(ts, key=lambda t: (len(t), t))
-            for cik, ts in common.tickers_by_cik(common.universe()).items()}
+            for cik, ts in common.tickers_by_cik(common.universe()).items()} | {FUND + t: [t] for t in funds}
 
 
 def due(as_of: date, names: dict[str, list[str]]) -> list[str]:
-    """The CIKs to ask on ``as_of``: watch-list names first, then never asked, then the longest ago."""
+    """The CIKs to ask on ``as_of``: watch-list names first, then never asked, then the longest ago;
+    funds before companies, because one credit answers for all funds of an issuer."""
     from .. import read
     from . import finnhub_news
     try:
@@ -129,8 +137,8 @@ def due(as_of: date, names: dict[str, list[str]]) -> list[str]:
         held = base.read_raw_json(raw) if raw.exists() else {}
         day = date.fromisoformat(held["as_of"]) if held else date.min
         if (as_of - day).days >= (LATER_DAYS if held.get("square") == "later" else DUE_DAYS):
-            out.append((watched.isdisjoint(tickers), day, cik))
-    return [cik for _, _, cik in sorted(out)]
+            out.append((watched.isdisjoint(tickers), day, not cik.startswith(FUND), cik))
+    return [cik for *_, cik in sorted(out)]
 
 
 class FinnhubLogo:
@@ -167,7 +175,8 @@ class FinnhubLogo:
         ask = {"follow_redirects": False, "pacer": ctx.pending["_pacer_logodev"]}
         try:
             r = base.http_get(ctx, SQUARE, SQUARE_URL, {"ticker": recommendation.symbol_of(ticker)},
-                              headers={"Authorization": f"Bearer {key}"}, keyed=True, accept=(404,), **ask)
+                              headers={"Authorization": f"Bearer {key}"}, keyed=True, accept=(404,), attempts=1, **ask)
+            ctx.pending["_logodev_faults"] = 0
             if r.status_code == 404:
                 return "none", None
             if r.status_code != 200:
@@ -180,11 +189,12 @@ class FinnhubLogo:
                                   {**dict(parse_qsl(url.query)), "format": "png", "size": "256"}, **ask)
             return ("held", image.content) if image.status_code == 200 else ("later", None)
         except base.SourceError as e:
-            if e.status in (401, 402, 403):
+            faults = ctx.pending["_logodev_faults"] = ctx.pending.get("_logodev_faults", 0) + 1
+            if e.status in (401, 402, 403) or faults >= FAIL_STREAK:
                 ctx.pending["_logodev_stop"] = True
-                ctx.notes.append(f"Logo.dev answered {e.status}: no more square logos this run")
+                ctx.notes.append(f"Logo.dev answered {e.status or 'nothing'}: no more square logos this run")
             return "later", None
-        except (ValueError, KeyError, TypeError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             return "later", None
 
     def _ask(self, ctx: base.RunContext, ticker: str) -> tuple[str | None, bytes | None]:
@@ -214,7 +224,8 @@ class FinnhubLogo:
             asked += 1
             logo = image = square = None
             try:
-                logo, image = self._ask(ctx, names[cik][0])
+                if not cik.startswith(FUND):
+                    logo, image = self._ask(ctx, names[cik][0])
             except base.SourceError as e:
                 if e.status is None and not e.transport:
                     raise                # no key, the pace file, a cap: the run's fault, not the name's
@@ -262,11 +273,16 @@ class FinnhubLogo:
             mark = mark_of(image.read_bytes(), limit) if image.exists() else None
             for ticker in tickers:
                 png = index_path().with_name(f"{ticker}.png")
-                if mark is None:
+                if mark is None or ticker in MONOGRAM:
                     png.unlink(missing_ok=True)
                 else:
                     base.write_raw(png, mark)
-                index[ticker] = {"of": stamp, "v": hashlib.sha256(mark).hexdigest()[:12] if mark else ""}
+                index[ticker] = {"of": stamp, "v": hashlib.sha256(mark).hexdigest()[:12]
+                                 if mark and ticker not in MONOGRAM else ""}
+        listed = {t for ts in names.values() for t in ts}
+        for gone in set(index) - listed if listed else ():      # its ticker may be another company's next
+            index_path().with_name(f"{gone}.png").unlink(missing_ok=True)
+            del index[gone]
         base.write_raw(index_path(), json.dumps(index, sort_keys=True).encode("utf-8"))
         return []
 
