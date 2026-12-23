@@ -46,6 +46,8 @@ describe('the data table', () => {
     const grid = container.querySelector('.rc-table-grid') as HTMLElement;
     // The symbol column plus one track per column: the tracks live on the grid, not on each row.
     expect(grid.style.gridTemplateColumns.split(' ').length).toBe(COLUMNS.length + 1);
+    // Only the price column gives up no width when the pane is narrow.
+    expect(grid.style.gridTemplateColumns).toBe('max-content minmax(0,max-content) minmax(max-content,max-content) minmax(0,max-content) minmax(0,max-content)');
     // No row carries tracks of its own: the stylesheet gives every row `grid-template-columns: subgrid`.
     for (const row of container.querySelectorAll('.rc-tr')) {
       expect((row as HTMLElement).style.gridTemplateColumns).toBe('');

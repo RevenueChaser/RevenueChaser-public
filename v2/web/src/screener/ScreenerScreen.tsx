@@ -60,13 +60,12 @@ const ask = (path: string) => fetch(`/api/v1/proxy/api/${path}`, { cache: 'no-st
 
 /** Whether a job that loads the universe is queued or running; a job list that cannot be read says no. */
 const universeJob = () =>
-  ask('jobs').then(
-    ({ jobs = [] }: { jobs?: Array<{ module?: string; status?: string }> }) =>
-      jobs.some((job) => UNIVERSE_JOBS.includes(job.module ?? '') && ['queued', 'running'].includes(job.status ?? '')),
-    () => false,
-  );
+  ask('jobs')
+    .then(({ jobs = [] }: { jobs?: Array<{ module?: string; status?: string }> }) =>
+      jobs.some((job) => UNIVERSE_JOBS.includes(job.module ?? '') && ['queued', 'running'].includes(job.status ?? '')))
+    .catch(() => false);
 /** Whether there is no universe yet; a store that cannot be read has none either, as in v1 (`_universe_loading`). */
-const noUniverse = () => ask('settings/tickers').then(({ tickers = [] }: { tickers?: unknown[] }) => tickers.length === 0, () => true);
+const noUniverse = () => ask('settings/tickers').then(({ tickers = [] }: { tickers?: unknown[] }) => tickers.length === 0).catch(() => true);
 
 type Cost = { doorMs: number; workerMs: number; wireBytes: number };
 
