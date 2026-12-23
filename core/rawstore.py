@@ -849,7 +849,8 @@ MANIFEST: dict[str, dict] = {
             # (ALTER TABLE ADD COLUMN) on the first store call.
             "share_pct DOUBLE",
             # #410: where the edge came from: ``profile`` (the company profile's customers / suppliers),
-            # ``xbrl`` (the annual report's major customers) or ``regex`` (sentences and keywords);
+            # ``xbrl`` (the annual report's major customers), ``compustat`` (the US government's share, #1863) or
+            # ``regex`` (sentences and keywords);
             # NULL on an edge stored before the column. Added like ``share_pct``.
             "source TEXT",
             # Plan v31 step 1(d): the filing a ``profile`` edge was read from (its profile's accession), and since
