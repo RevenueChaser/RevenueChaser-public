@@ -122,6 +122,8 @@ body {
   left: 0;
   right: 0;
   z-index: 30;
+  max-height: 420px;
+  overflow-y: auto;
   margin: var(--sp-1) 0 0;
   padding: var(--sp-1);
   background: var(--card);
@@ -151,6 +153,7 @@ body {
 .rc-suggest { flex: 1; }
 .rc-suggest .rc-command-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-command-group { color: var(--muted); font-size: var(--fs-xs); }
+.rc-command-foot { padding: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---- board tabs, document tabs, toolbar --------------------------------------------------------------- */
 
@@ -254,7 +257,7 @@ body {
 .rc-toolbar .rc-button[aria-disabled='true']:hover { background: none; }
 /* LAYOUTS: the screen's saved views (#2187), the board overflow menu's shape; Default first, then A-Z. */
 .rc-views { position: relative; }
-.rc-views > summary { list-style: none; }
+.rc-views > summary { display: inline-flex; align-items: center; list-style: none; }
 .rc-views > summary::-webkit-details-marker { display: none; }
 .rc-views-list {
   position: absolute;

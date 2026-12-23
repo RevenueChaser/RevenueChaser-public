@@ -179,6 +179,11 @@ _NEEDS = (
     # out: the 14 days catch that, not a missed weekly fetch (the builder's own check row reports that one).
     Need("market.cot_release", "market_series", "market_series", "obs_date", "series_id", 14, max_lag_unit=DAYS,
          ask_param="series_ids", filter_values=("CFTC_COT_RELEASE_LAG",), providers=("cftc",)),
+    # #1866: the largest companies' H-1B applications, a value a quarter on its last day. The Department of Labor
+    # publishes a quarter some weeks after it ends, so the newest one is up to about five months old just before the
+    # next: 200 days is late.
+    Need("market.hiring", "market_series", "market_series", "obs_date", "series_id", 200, max_lag_unit=DAYS,
+         ask_param="series_ids", filter_prefix="LCA_H1B.", providers=("dol",)),
     # Cboe's SPX closes, SPX Gamma's 8-week candle window (#330): the need names the series so the board never
     # does. Daily like the VIX family, so the same 3 sessions.
     Need("market.spx_close", "market_series", "market_series", "obs_date", "series_id", 3, ask_param="series_ids",

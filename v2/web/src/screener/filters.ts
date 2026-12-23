@@ -2,13 +2,16 @@
  *
  * A port of v1's shared filter bar, `core/static/rc_filters.js` (`makeCore`'s predicates, `gicsKeys`, `earnKey`,
  * `weekLabel`, the tree nodes and the trigger texts), plus the two filters the v1 Fundamentals page adds itself
- * (`module_fundamentals/report.py`: `rulePasses` over the three rule chips, and the ticker / company search).
+ * (its `report.py`: `rulePasses` over the board's rule chips, and the ticker / company search).
  * Same filters, same order as v1: Rules, Index, Market cap, Sector, Theme, Earnings, then the search. A row passes
  * when it passes every one (`passAll`). Nothing here touches the DOM.
  */
-import { GATES, type GateKey, type RuleState } from './select';
+export type RuleState = 'pass' | 'fail' | 'unknown';
+/** A board's rule filter: the button's label and help, and its chips, `ticked` for one that is on at open. The rules
+ * are the board's own, so its kit brings them. */
+export type RuleChips = { label: string; chips: ReadonlyArray<{ key: string; label: string; ticked?: boolean }>; about: string };
 
-/** The fields of one row the filters read, built in the worker beside the table row (`select.factOf`). */
+/** The fields of one row the filters read, built in the worker beside the table row (the kit's `factOf`). */
 export type FilterRow = {
   ticker: string;
   name: string;
@@ -21,10 +24,11 @@ export type FilterRow = {
   theme_ids: string[];
   /** Unix seconds, milliseconds or an ISO date, as v1's `toDate` reads it. */
   earnings_date: number | string | null;
-  rules: Record<GateKey, RuleState>;
+  /** By rule key; empty on a board with no rule chips. */
+  rules: Record<string, RuleState>;
 };
 
-/** The filter meta of the `fund-head` part (`core/reporting_common.filters_meta`). */
+/** The filter meta of the board's head part (`core/reporting_common.filters_meta`). */
 export type FilterMeta = {
   indexes?: string[];
   index_labels?: Record<string, string>;
@@ -39,7 +43,7 @@ export const EARN_KEYS = ['any', '0', '1', '2', '3', '4', 'unknown'] as const;
 export type EarnKey = (typeof EARN_KEYS)[number];
 
 export type FilterState = {
-  rules: Record<GateKey, boolean>;
+  rules: Record<string, boolean>;
   index: string;
   mc: { b: string[]; min: number | null; max: number | null };
   gics: Choice | null;
@@ -61,12 +65,11 @@ export const GICS_LEVELS = ['sector', 'industry group', 'industry', 'sub-industr
 export const THEME_LEVELS = ['coarse', 'medium', 'fine'];
 export const UNCLASSIFIED = 'Unclassified';
 export const UNTHEMED = '__none__';
-export const RULE_LABEL: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality: 'Quality', momentum: 'Momentum' };
 
-/** v1 `defaults()`, plus the page's rule chips (none ticked on open, avo M1) and an empty search. */
-export function defaults(): FilterState {
+/** v1 `defaults()`, plus the board's rule chips (Fundamentals: none ticked on open, avo M1) and an empty search. */
+export function defaults(rules: RuleChips | null = null): FilterState {
   return {
-    rules: { rule_of_40: false, quality: false, momentum: false },
+    rules: Object.fromEntries((rules?.chips ?? []).map((c) => [c.key, c.ticked === true])),
     index: 'all',
     mc: { b: [], min: null, max: null },
     gics: null,
@@ -79,18 +82,18 @@ export function defaults(): FilterState {
 
 /** A saved view's filters (#2187), field by field: a field that is missing or not the shape `defaults()` has falls
  * back to its default, so a stale or hand-made view can never break the screen. */
-export function filtersFrom(raw: unknown): FilterState {
-  const out = defaults();
+export function filtersFrom(raw: unknown, known: RuleChips | null = null): FilterState {
+  const out = defaults(known);
   if (raw === null || typeof raw !== 'object') return out;
   const r = raw as Record<string, unknown>;
   const rules = r.rules as Record<string, unknown> | undefined;
   if (rules !== null && typeof rules === 'object')
-    for (const key of Object.keys(out.rules) as GateKey[]) if (typeof rules[key] === 'boolean') out.rules[key] = rules[key] as boolean;
+    for (const key of Object.keys(out.rules)) if (typeof rules[key] === 'boolean') out.rules[key] = rules[key] as boolean;
   if (typeof r.index === 'string') out.index = r.index;
   const mc = r.mc as Record<string, unknown> | undefined;
   const bound = (v: unknown) => (v === null ? null : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   if (mc !== null && typeof mc === 'object' && Array.isArray(mc.b) && bound(mc.min) !== undefined && bound(mc.max) !== undefined)
-    out.mc = { b: mc.b.filter((b): b is string => typeof b === 'string'), min: bound(mc.min) ?? null, max: bound(mc.max) ?? null };
+    out.mc = { b: mc.b.filter((b): b is string => MC_BUCKETS.some((known) => known.key === b)), min: bound(mc.min) ?? null, max: bound(mc.max) ?? null };
   const choice = (v: unknown): Choice | null => {
     const c = v as Record<string, unknown> | null;
     return c !== null && typeof c === 'object' && typeof c.key === 'string' && typeof c.label === 'string' && typeof c.level === 'number'
@@ -223,7 +226,7 @@ export function indexFamilies(keys: readonly string[], name: (key: string) => st
 /* ── predicates (v1 `makeCore`, filter mode unless the meta says "mark") ── */
 export function passRules(r: FilterRow, F: FilterState): boolean {
   // v1 `rulePasses`: a row shows when it PASSES every ticked rule; an unknown is not a pass (#386 F2).
-  return GATES.every((k) => !F.rules[k] || r.rules[k] === 'pass');
+  return Object.keys(F.rules).every((k) => !F.rules[k] || r.rules[k] === 'pass');
 }
 export function passIndex(r: FilterRow, F: FilterState): boolean {
   return F.index === 'all' || r.index.includes(F.index);
@@ -270,6 +273,54 @@ export function passAll(r: FilterRow, F: FilterState, now: Date, mode = 'filter'
   );
 }
 
+/** The state with one filter of the bar taken off: what its own menu counts with (v1 `base(skip)`), and what the × on
+ * its chip leaves. */
+export function without(F: FilterState, id: string): FilterState {
+  switch (id) {
+    case 'rules':
+      return { ...F, rules: Object.fromEntries(Object.keys(F.rules).map((k) => [k, false])) };
+    case 'index':
+      return { ...F, index: 'all' };
+    case 'mc':
+      return { ...F, mc: { b: [], min: null, max: null } };
+    case 'gics':
+    case 'theme':
+      return { ...F, [id]: null };
+    case 'earnings':
+      return { ...F, earn: 'any' };
+    case 'search':
+      return { ...F, q: '' };
+    default:
+      return F;
+  }
+}
+
+/** Names per choice of one menu, by the menu's own keys plus `all` (v1's count beside every option). `rows` are the
+ * rows that pass every other filter, one per ticker. */
+export function facetCounts(id: string, rows: readonly FilterRow[], meta: FilterMeta, now: Date): Record<string, number> {
+  const counts: Record<string, number> = { all: rows.length };
+  const label = (k: string) => meta.index_labels?.[k] ?? k;
+  const keysOf = (r: FilterRow): string[] => {
+    switch (id) {
+      case 'index':
+        // A folder counts a name once, however many of the family's indexes carry it.
+        return [...r.index, ...indexFamilies(r.index, label).map((f) => `family:${f.family}`)];
+      case 'mc':
+        return MC_BUCKETS.filter((b) => r.market_cap !== null && r.market_cap >= b.min && r.market_cap < b.max).map((b) => b.key);
+      case 'gics':
+        return gicsKeys(r);
+      case 'theme':
+        return r.theme_ids.length ? r.theme_ids : [UNTHEMED];
+      case 'earnings':
+        return [earnKey(r, now)];
+      default:
+        return [];
+    }
+  };
+  for (const r of rows) for (const k of new Set(keysOf(r))) counts[k] = (counts[k] ?? 0) + 1;
+  return counts;
+}
+
 /* ── the words on the bar (v1 trigger texts) ─────────────────────────────── */
 export function fmtCap(v: number | null): string {
   if (v === null) return 'n/a';
@@ -286,24 +337,17 @@ export function mcText(F: FilterState): string {
 
 export type BarFilter = { id: string; label: string; value: string; on: boolean; about?: string };
 
-/** The bar's buttons, in v1's order, each saying in words what it does. `rules` false leaves the Rules button out:
- * v1 draws no rule toggles on a payload scored before v6, only its notice (`report.py` `rules_row`). */
-export function barFilters(F: FilterState, meta: FilterMeta, now: Date, rules = true): BarFilter[] {
-  return barAll(F, meta, now).filter((f) => rules || f.id !== 'rules');
-}
-function barAll(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
-  const rules = GATES.filter((k) => F.rules[k]).map((k) => RULE_LABEL[k]);
+/** The bar's buttons, in v1's order, each saying in words what it does. No `rules` leaves the Rules button out: the
+ * board has no rule chips, or v1 draws none on this payload (Fundamentals before v6, `report.py` `rules_row`). */
+export function barFilters(F: FilterState, meta: FilterMeta, now: Date, rules: RuleChips | null = null): BarFilter[] {
+  const ticked = (rules?.chips ?? []).filter((c) => F.rules[c.key]).map((c) => c.label);
   const mc = mcText(F);
   const marked = meta.earnings_mode === 'mark' && !F.earnFilter ? ' (marked)' : '';
   const floor = meta.floor_mc ? ` This board only covers names of ${fmtCap(meta.floor_mc)} and up, so smaller buckets are empty here.` : '';
   return [
-    {
-      id: 'rules',
-      label: 'Rules',
-      value: rules.length ? rules.join(' + ') : 'None',
-      on: rules.length > 0,
-      about: 'Show only the names that pass every rule you tick: Rule of 40, Quality, Momentum. None ticked shows every name.',
-    },
+    ...(rules === null
+      ? []
+      : [{ id: 'rules', label: rules.label, value: ticked.length ? ticked.join(' + ') : 'None', on: ticked.length > 0, about: rules.about }]),
     {
       id: 'index',
       label: 'Index',

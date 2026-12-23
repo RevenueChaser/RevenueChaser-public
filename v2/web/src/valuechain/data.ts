@@ -33,8 +33,6 @@ export type VcData = {
 
 export type Row = FilterRow & { company: Company };
 
-const NO_RULES = { rule_of_40: 'unknown', quality: 'unknown', momentum: 'unknown' } as const;
-
 /** The job strips the one pinned theme run from each id (`report.board_payload`); the catalogue keys keep it. */
 export function fullThemeIds(ids: readonly string[], run: string | null): string[] {
   if (!run) return [...ids];
@@ -68,7 +66,7 @@ export function rowsOf(data: VcData): Row[] {
     industry: c.industry,
     theme_ids: fullThemeIds(c.theme_ids ?? [], data.theme_run),
     earnings_date: c.earnings_date ?? null,
-    rules: { ...NO_RULES },
+    rules: {},
     company: c,
   }));
 }

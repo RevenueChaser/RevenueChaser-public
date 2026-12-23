@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
-import { SLIDER_START } from './select';
+import { SLIDER_START } from './fundSelect';
 
 describe('threshold profiles (avo 11 Dec 2026)', () => {
   beforeEach(() => window.localStorage.clear());

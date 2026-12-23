@@ -9,7 +9,7 @@ import duckdb
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.rcdata import ops
+from revenuechaser.rcdata import ops, read
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import common, companyfacts, tables, wrds_fund
 from revenuechaser.rcdata.build.spine import wrds as spine_wrds
@@ -66,6 +66,9 @@ def test_the_monthly_snapshots_make_the_revision_table(fake):
     # MSFT's Sep-2025 quarter agrees with the SEC on all three; HEI's revenue does not.
     assert "revenue 1 of 2, net income 1 of 1, diluted EPS 1 of 1 agree" in check["note"]
     assert fx.q("SELECT count(*) FROM fundamental_revision") == [(0,)]
+    assert [(r["source"], r["field"], r["reason"]) for r in read.source_differences("0000046619")] == [
+        (wrds_fund.FUNDQ.name, "revenue", None)] == [
+        (r["source"], r["field"], r["reason"]) for r in read.source_differences("46619", unexplained=True)]
     check = fx.run(wrds_fund.FUNDQ.name, "2026-11-10")
     assert len(conn.queries) == 1 and "snapshot of 2026-10-27 is current" in check["note"]
     conn.month = 2
@@ -103,6 +106,13 @@ def test_funda_is_compared_with_the_value_the_year_first_reported_277():
                     "?, 'USD', 'a', DATE '2018-08-03', false, false, 'sec/companyfacts', ?)", [cik, value, first])
     assert wrds_fund.agreement(con, "stg", "revt", "revenue", "annual", None, first_reported=True) == (2, 2)
     assert wrds_fund.agreement(con, "stg", "revt", "revenue", "annual", None) == (2, 1)
+
+
+def test_an_eps_one_cent_apart_agrees():
+    con = _agreement_store([("1", "7372", "eps_diluted", 1.20), ("2", "7372", "eps_diluted", 1.20)])
+    con.execute("CREATE TABLE stg AS SELECT * FROM (VALUES ('g1', DATE '2024-12-31', 1.21), "
+                "('g2', DATE '2024-12-31', 1.22)) t(gvkey, datadate, epsfx)")
+    assert wrds_fund.agreement(con, "stg", "epsfx", "eps_diluted", "annual", wrds_fund.EPS_TOLERANCE) == (2, 1)
 
 
 def test_a_held_raw_snapshot_is_typed_again_not_asked_again_503():

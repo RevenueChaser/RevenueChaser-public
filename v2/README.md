@@ -15,6 +15,7 @@ every later v2 step builds against. The order of the work is claude-coordinator
 | `v2/design/` | `CONTRACT.md`: the one versioned design contract, for the web **and** the Android app — tokens, scales, panel anatomy, the state table, the component list with each one's Android counterpart, the shared chart contract | step 7b |
 | `v2/android/` | the Android app (Kotlin, Compose): its contract classes are generated from `v2/schemas/` and the web tokens by `v2/android/tools/gen_contract.py`, checked by `v2/tests/test_android_contract.py` | step 18 / plan P7 (#1766) |
 | `v2/parity.json` | the component parity list, seeded from the contract; a web-only component fails it | step 7b, enforced from step 18 |
+| `v2/ledger.json` | every item of the v1 boards, and every v2-only feature a port must keep, with its state in v2; `v2/tests/test_v2_ledger.py` holds the rules and fails a board called complete with an open item | step 0b of the v1 to v2 board move |
 
 The present dashboard (`app/dashboard.py`, Flask, port 8000) is **not touched** by any v2 step until step 21.
 

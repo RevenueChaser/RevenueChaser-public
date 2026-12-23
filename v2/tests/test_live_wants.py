@@ -98,3 +98,39 @@ def test_a_want_lapses_without_a_poll_and_the_http_reads_are_cached(r):
     assert calls["lists"] == 2
     client.delete(f"{p}:want:list:small")                                  # what the TTL does when the screen closes
     assert w() == []
+
+
+@needs_redis
+def test_the_opened_ticker_comes_before_the_lists_and_is_the_one_charted(r):
+    client, p, w, calls, _ = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    wants.mark(client, "sym", "BRK.B", prefix=p)
+    client.pexpire(f"{p}:want:sym:BRK.B", 4000)                            # the ticker opened before this one
+    wants.mark(client, "sym", "TSLA", prefix=p)
+    assert w() == ["TSLA", "BRK.B", "NVDA", "AAPL"] and w.opened == ["TSLA", "BRK.B"]
+    client.pexpire(f"{p}:want:sym:TSLA", 3000)                             # the other screen renews its own first
+    wants.mark(client, "sym", "BRK.B", prefix=p)
+    w()
+    assert w.opened == ["TSLA", "BRK.B"]                                   # still the last one opened
+    client.delete(f"{p}:want:sym:TSLA", f"{p}:want:sym:BRK.B")
+    assert w() == ["NVDA", "AAPL"] and w.opened == []
+
+
+@needs_redis
+def test_a_failed_read_keeps_what_was_read_and_is_not_repeated_at_once(r):
+    client, p, w, calls, clock = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    assert w() == ["NVDA", "AAPL"]
+    tries = []
+
+    def down():
+        tries.append(clock["t"])
+        raise OSError("timed out")
+    w.lists = down
+    clock["t"] = wants.LISTS_EVERY_S
+    with pytest.raises(OSError):
+        w()
+    assert w() == ["NVDA", "AAPL"] and len(tries) == 1
+    clock["t"] += wants.RETRY_S
+    with pytest.raises(OSError):
+        w()

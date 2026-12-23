@@ -9,8 +9,10 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base, finnhub, market_series as ms
-from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, ssga,
+from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, dol, fed, finnhub_country, fred, ssga,
                                                  treasury, yahoo)
+
+from . import dol_fixture
 
 
 def _keys(rows):
@@ -124,6 +126,7 @@ def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     monkeypatch.setattr(bls, "BASE", "https://bls.test")
     monkeypatch.setattr(cftc_schedule, "BASE", "https://cftcschedule.test")
     monkeypatch.setattr(ssga, "BASE", "https://ssga.test/fund-data")
+    monkeypatch.setattr(dol, "BASE", "https://dol.test")
     history = json.loads(fixture_text("yahoo_history_MOVE.json"))["bars"]
     http_mock.yahoo = []                                    # the symbols yfinance was asked for (no HTTP seam)
     monkeypatch.setattr(yahoo, "_history", lambda symbol: http_mock.yahoo.append(symbol) or history)
@@ -138,6 +141,8 @@ def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     http_mock.add("bls.test", fixture_text("bls.ics"))
     http_mock.add("cftcschedule.test", fixture_text("cftc_release_schedule.htm"))
     http_mock.add("ssga.test", _navhist())
+    http_mock.add("dol.test/agencies", dol_fixture.page())
+    http_mock.add("dol.test", dol_fixture.workbook())
     return http_mock
 
 
@@ -247,8 +252,8 @@ def test_a_daily_run_builds_every_source_and_a_second_run_makes_no_call(sources)
     assert row["result"] == "changed", row
     first_calls = len(sources.requests)
     # 1 Treasury year + 8 Cboe + 13 FRED + 2 CFTC reports + 1 FOMC + 1 BLS + 1 CFTC schedule + 1 Finnhub country
-    # list + 11 SSGA workbooks over HTTP, and 2 yfinance reads
-    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1 + len(ssga.FUNDS)
+    # list + 11 SSGA workbooks + the Department of Labor's page and 2 workbooks over HTTP, and a yfinance read a symbol
+    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1 + len(ssga.FUNDS) + 3
     assert row["calls"] == first_calls + len(yahoo.SYMBOLS) and len(sources.yahoo) == len(yahoo.SYMBOLS)
     assert row["coverage"] == 1.0 and row["added"] == row["rows"] and row["removed"] == 0
     second = _run()
@@ -316,7 +321,8 @@ def test_a_new_as_of_with_the_same_values_is_unchanged(sources):
     later = base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-28"}}, sleep=lambda s: None)
     # Every source fetches again for a new as-of date, except CFTC: it already holds the newest report, and the
     # release schedule is fetched once a week (27 and 28 Oct are one week), and Finnhub's country list once a month.
-    assert later["calls"] == first["calls"] - 2 - 1 - 1
+    # The Department of Labor's page is weekly too, and its two workbooks are held.
+    assert later["calls"] == first["calls"] - 2 - 1 - 1 - 3
     assert later["result"] == "unchanged" and later["added"] == later["removed"] == 0
 
 

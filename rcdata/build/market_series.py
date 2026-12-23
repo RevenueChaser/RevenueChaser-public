@@ -2,9 +2,9 @@
 
 Sources (``rcdata/build/sources/``): Treasury par yields, Cboe index files, FRED, CFTC COT (keyed on contract code),
 FOMC meeting dates, CPI release dates, CFTC's COT release schedule (#227), Yahoo's daily history (MOVE, wheat, AUD/JPY,
-copper, gold), Finnhub's country risk premiums (#1859, monthly), and SSGA's daily shares outstanding for the 11 Select
-Sector SPDRs (#1908; an xlsx, so ``parse`` gets bytes). Each source writes raw files under
-``raw/<source>/<dataset>/`` with a ``<name>.meta.json`` beside each (the as-of date, the fetch time, the run id and the URL without its query; written
+copper, gold), Finnhub's country risk premiums (#1859, monthly), SSGA's daily shares outstanding for the 11 Select
+Sector SPDRs (#1908; an xlsx, so ``parse`` gets bytes), and the Department of Labor's quarterly H-1B applications of
+the largest companies (#1866). Each source writes raw files under ``raw/<source>/<dataset>/`` with a
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
 dropped from Parquet by a later fetch: a series that a source serves only for a window keeps the days it once had.
@@ -27,11 +27,11 @@ import duckdb
 from ...core import calendar
 from . import base, partitions
 from . import dirty as dirty_set
-from .sources import bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, ssga, treasury, yahoo
+from .sources import bls, cboe, cftc, cftc_schedule, dol, fed, finnhub_country, fred, ssga, treasury, yahoo
 
 NAME = "market_series"
 TABLE = "market_series"
-SOURCES = (treasury, cboe, fred, cftc, cftc_schedule, fed, bls, yahoo, finnhub_country, ssga)
+SOURCES = (treasury, cboe, fred, cftc, cftc_schedule, fed, bls, yahoo, finnhub_country, ssga, dol)
 SCHEMA = [("series_id", "TEXT"), ("obs_date", "DATE"), ("source", "TEXT"), ("value", "DOUBLE"),
           ("open", "DOUBLE"), ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("frequency", "TEXT"),
           ("session_date", "DATE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
