@@ -189,6 +189,7 @@ def test_a_refresh_without_credit_keeps_the_logos_we_hold(fh, monkeypatch):
     before = _versions()
     assert before["ORCL"] and before["QQQ"]
     fh.routes.insert(0, ("api.logo.dev", b"{}", 402, {}))
+    fh.routes.insert(0, ("ticker_icons/", _png((20, 145, 280, 165)), 200, {}))      # a long word does not replace it
     day = date.fromisoformat(DAY) + timedelta(days=logo.DUE_DAYS)
     for again in (day, day + timedelta(days=logo.LATER_DAYS)):
         fx.run(logo.NAME, again.isoformat(), no_duckdb=True)
@@ -214,10 +215,11 @@ def test_a_long_word_is_the_mark_until_logodev_has_a_square_one(fh, monkeypatch)
 
 def test_a_watched_name_in_neither_list_is_asked_and_stays_when_the_lists_cannot_be_read(fh, monkeypatch):
     from revenuechaser.rcdata import read
-    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["MSFT", "QRVO"])
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["MSFT", "QRVO", "^VIX", "BRK/B"])
     _serve(fh, {"MSFT": SQUARE, "QRVO": SQUARE})
     fx.run(logo.NAME, DAY, no_duckdb=True)
-    assert _versions()["QRVO"] and not (logo.raw_dir() / "watch-MSFT.json.gz").exists()
+    assert _versions()["QRVO"]
+    assert {p.name for p in logo.raw_dir().glob("watch-*")} == {"watch-QRVO.json.gz", "watch-QRVO.img"}
 
     def locked():
         raise read.JobListUnreadable("locked")

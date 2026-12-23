@@ -33,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -145,10 +146,14 @@ def companies() -> dict[str, list[str]]:
     funds = read.my_universe_tickers(("etf", "trust")) or ()
     out = {cik: sorted(ts, key=lambda t: (len(t), t))
            for cik, ts in common.tickers_by_cik(common.universe()).items()} | {FUND + t: [t] for t in funds}
+    if not out:                          # no spine: every other name's mark would be pruned
+        return out
     names = watched()
     if names is None:                    # the names asked before stay, or their marks would be pruned
         names = {p.name.removeprefix(WATCH).removesuffix(".json.gz") for p in raw_dir().glob(f"{WATCH}*.json.gz")}
-    return out | {WATCH + t: [t] for t in names.difference(*out.values())}
+    # a list also holds ^VIX and ES=F, which no source has a logo of and the door does not serve
+    return out | {WATCH + t: [t] for t in names.difference(*out.values())
+                  if re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,14}", t)}
 
 
 def due(as_of: date, names: dict[str, list[str]]) -> list[str]:
