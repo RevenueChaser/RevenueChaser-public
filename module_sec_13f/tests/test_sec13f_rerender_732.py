@@ -68,7 +68,7 @@ def test_a_stale_page_is_dropped_before_it_is_served(monkeypatch, tmp_path):
 
 
 def test_a_stale_page_is_rendered_again_in_the_background_once(monkeypatch):
-    """The day's first open took ~70 s rendering inside the request (17 Nov 2026): the old page is served and one
+    """One draw takes over 5 minutes (23 Dec 2026), too long inside a request: the old page is served and one
     re-render runs beside it; a second stale load while it runs starts none."""
     import threading
     from revenuechaser.app import dashboard, runners
@@ -90,3 +90,85 @@ def test_a_stale_page_is_rendered_again_in_the_background_once(monkeypatch):
     for t in threading.enumerate():
         if t.name == "sec13f-rerender":
             t.join(5)
+
+
+@pytest.fixture
+def slow_draw(monkeypatch, tmp_path):
+    """A dashboard with no 13F page, and a draw that waits for ``release`` before it writes one."""
+    import threading
+    from types import SimpleNamespace
+    from revenuechaser.app import dashboard, runners
+    page = tmp_path / "sec_13f_latest.html"
+    state = SimpleNamespace(page=page, calls=[], started=threading.Event(), release=threading.Event(), error=None)
+
+    def render(_):
+        state.calls.append(1)
+        state.started.set()
+        state.release.wait(30)
+        if state.error:
+            raise state.error
+        page.write_text("<html>drawn</html>", encoding="utf-8")
+        return page
+    monkeypatch.setattr(runners, "run_sec_13f_latest", render)
+    monkeypatch.setattr(runners, "SEC_13F_LATEST", page)
+    monkeypatch.setattr(dashboard, "_module_file", lambda mod: page)
+    monkeypatch.setattr(dashboard, "_sec13f_stale", lambda: False)
+    monkeypatch.setitem(dashboard.app.config, "TESTING", False)
+    monkeypatch.setitem(dashboard.app.config, "PROPAGATE_EXCEPTIONS", False)
+    state.get = lambda url="/view/module_sec_13f": dashboard.app.test_client().get(url)
+    yield state
+    state.release.set()
+    for t in threading.enumerate():
+        if t.name in ("sec13f-rerender", "sec13f-load"):
+            t.join(30)                                    # it holds the lock the next test needs
+
+
+def _in_thread(fn):
+    import threading
+    out = []
+    t = threading.Thread(target=lambda: out.append(fn()), daemon=True, name="sec13f-load")
+    t.start()
+    return t, out
+
+
+def test_a_load_during_the_draw_of_a_missing_page_starts_no_second_draw(slow_draw):
+    """23 Dec 2026: every load of the missing page started its own draw, and the dashboard died of memory twice."""
+    first, got = _in_thread(slow_draw.get)
+    assert slow_draw.started.wait(5)
+    for url in ("/view/module_sec_13f", "/view/module_sec_13f?refresh=1"):
+        second, during = _in_thread(lambda url=url: slow_draw.get(url))
+        second.join(3)
+        assert during, "the second load waited for the draw"
+        assert during[0].status_code == 503 and "being drawn" in during[0].get_data(as_text=True)
+        assert during[0].headers["Refresh"] == "20; url=/view/module_sec_13f"     # no refresh=1: that would draw again
+    slow_draw.release.set()
+    first.join(30)
+    assert slow_draw.calls == [1] and "drawn</html>" in got[0].get_data(as_text=True)
+    assert "drawn</html>" in slow_draw.get().get_data(as_text=True) and slow_draw.calls == [1]
+
+
+def test_a_missing_page_starts_no_draw_beside_the_background_one(slow_draw):
+    from revenuechaser.app import dashboard
+    assert dashboard._sec13f_rerender_in_background() is True
+    assert slow_draw.started.wait(5)
+    load, got = _in_thread(slow_draw.get)
+    load.join(3)
+    assert got and "being drawn" in got[0].get_data(as_text=True) and slow_draw.calls == [1]
+
+
+def test_a_refresh_during_a_draw_keeps_the_page_it_has(slow_draw):
+    from revenuechaser.app import dashboard
+    slow_draw.page.write_text("<html>older</html>", encoding="utf-8")
+    assert dashboard._sec13f_rerender_in_background() is True
+    assert slow_draw.started.wait(5)
+    load, got = _in_thread(lambda: slow_draw.get("/view/module_sec_13f?refresh=1"))
+    load.join(3)
+    assert got and "older" in got[0].get_data(as_text=True) and slow_draw.calls == [1]
+
+
+def test_a_failed_draw_frees_the_lock(slow_draw):
+    slow_draw.error = RuntimeError("store locked")
+    slow_draw.release.set()
+    assert slow_draw.get().status_code == 500
+    slow_draw.error = None
+    assert "drawn</html>" in slow_draw.get().get_data(as_text=True) and slow_draw.calls == [1, 1]
