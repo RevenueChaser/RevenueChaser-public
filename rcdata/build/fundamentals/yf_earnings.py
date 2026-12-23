@@ -14,7 +14,7 @@ keeping what was answered. A coming report has no reported EPS and is staged but
 
 Raw: ``raw/yfinance/earnings/<as-of>/<ticker>.json.gz`` (the resume marker). Parquet:
 ``parquet/yfinance/earnings/date=<as-of>/part-0.parquet``, rewritten from the day's raw files. Staging:
-``stg_yf_earnings``, the newest snapshot's row per company and report day.
+``stg_yf_earnings``, the newest snapshot's row per company and report day (``ROW_ORDER`` where an answer has two).
 """
 from __future__ import annotations
 
@@ -36,6 +36,13 @@ FAIL_STREAK = 10
 #: Days between Yahoo's report day and ``earnings_report_history``'s for the two to be one quarter's report.
 MATCH_DAYS = 3
 STAGING = "stg_yf_earnings"
+#: Which row of a company's report day is staged (#2718): the newest answer's. One answer can hold two rows of a day,
+#: which tie there (133 of 4,691 companies among their newest 12 days, 23 Dec 2026; in 105 one of the rows has no
+#: reported EPS). So a row with a reported EPS wins, then one with an estimate, then the EPS nearest zero, so that of two
+#: such rows one that no company reports (``tables.EPS_REPORTED_MAX``) loses. The other values only make the choice the
+#: same in every build.
+ROW_ORDER = ("source_as_of DESC, fetched_at DESC, eps_reported IS NULL, eps_estimate IS NULL, "
+             "abs(eps_reported), eps_reported, eps_estimate, surprise_pct, ticker")
 SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("report_date", "DATE"), ("eps_reported", "DOUBLE"),
           ("eps_estimate", "DOUBLE"), ("surprise_pct", "DOUBLE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
           ("run_id", "TEXT")]
@@ -135,7 +142,7 @@ class YahooEarnings:
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         common.stage_glob(con, STAGING, SCHEMA, common.parquet_dir(NAME), "date=*/part-0.parquet",
                           select="SELECT * FROM {src} QUALIFY row_number() OVER (PARTITION BY cik, report_date "
-                                 "ORDER BY source_as_of DESC, fetched_at DESC) = 1")
+                                 f"ORDER BY {ROW_ORDER}) = 1")
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
