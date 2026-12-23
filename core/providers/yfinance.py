@@ -183,17 +183,16 @@ def _period_ends(ticker) -> dict[str, str]:
     """``{period: ISO day}`` of Yahoo's ``endDate``, from the ``earningsTrend`` answer the four blocks were just read from.
 
     The library's ``get_*`` methods drop the field, so its cache on the ticker's ``Analysis`` is read: a list of
-    periods in yfinance 1.7.0, ``{methodology: module}`` since 1.8.0. No request. A private name: when it moves, or a
-    day is not a date, the period is left out and the estimates are kept.
+    periods in yfinance 1.7.0, ``{methodology: module}`` since 1.8.0. No request. A private name: when it moves there are
+    no days, a day that is not a date is left out, and the estimates are kept either way.
     """
     try:
         trend = ticker._analysis._earnings_trend
         if isinstance(trend, dict):
             trend = trend[None]["trend"]
-        items = [(item["period"], item.get("endDate")) for item in trend[:4]]
+        return {item["period"]: item["endDate"] for item in trend[:4] if _is_day(item.get("endDate"))}
     except Exception:  # noqa: BLE001 - an extra field never costs the answer
         return {}
-    return {period: day for period, day in items if _is_day(day)}
 
 
 def _is_day(value) -> bool:

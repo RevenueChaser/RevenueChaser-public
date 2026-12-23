@@ -11,9 +11,9 @@ failed run. The cadence is daily and the week is each company's own, so the next
 run left and what failed (#2636: under a weekly cadence 1,296 companies waited a whole week); with nothing due it
 makes no request.
 
-Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as null; the resume marker), since
-24 Dec 2026 with ``period_end``, the day each period ends as Yahoo says it (``0q`` alone does not name its quarter);
-in Parquet it stands in ``payload``. Parquet:
+Raw: ``raw/yfinance/estimates/<as-of>/<ticker>.json.gz`` (the blocks, NaN as null; the resume marker). Since
+#2721 with ``period_end``, the day each period ends when Yahoo gives it (``0q`` alone does not name its quarter); in
+Parquet it stands in ``payload``. Parquet:
 ``parquet/yfinance/estimates/date=<as-of>/part-0.parquet``, every answer of that day (rewritten from the day's raw
 files, so a resumed day loses none), every day kept. Staging: ``stg_yf_estimates``, every snapshot.
 
