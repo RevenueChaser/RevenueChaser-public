@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from revenuechaser.core import calendar
 from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALENDAR_SOURCE, calendar_rows  # noqa: F401
+from revenuechaser.core.reaction_anchor import timing_kind
 from revenuechaser.rcdata import read as market_read
 
 from .store_reads import _sessions_after  # the same lag count, so the board measures one kind of lag
@@ -79,12 +80,7 @@ def calendar_max_lag() -> int:
 
 def _calendar_session(value) -> str | None:
     """A stored report time as the calendar session it belongs to, or None when it names none."""
-    v = str(value or "").strip().lower().replace("-", "")
-    if v in ("premarket", "bmo", "before"):
-        return "premarket"
-    if v in ("afterhours", "postmarket", "amc", "after"):
-        return "afterhours"
-    return None
+    return {"bmo": "premarket", "amc": "afterhours"}.get(timing_kind(value))
 
 
 # ── #1983 / #1860: the served calendar (Finnhub first, Alpha Vantage after) ─────────────────────────────────────

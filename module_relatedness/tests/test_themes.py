@@ -336,10 +336,15 @@ def _etf_ranks(tid):
         "SELECT etf, rank FROM relatedness_theme_etfs WHERE theme_id = ?", [tid], db="relatedness")}
 
 
-def test_sector_spdr_is_keyed_by_the_morningstar_sector_names():
-    from revenuechaser.core.gics_map import MORNINGSTAR_SECTORS
-    assert themes._SECTOR_SPDR == _SPDR_BY_MORNINGSTAR_SECTOR
-    assert set(themes._SECTOR_SPDR) == set(MORNINGSTAR_SECTORS)
+def test_match_theme_etfs_takes_the_sector_fund_from_the_map_list(rawstore_tmp_db, monkeypatch):
+    """#2241 xs2-30-I6: a sector's fund changed on the Watch lists board counts here too; no second table."""
+    from revenuechaser.core import rotation_reference
+    funds = {t: i for t, i in rotation_reference.rotation_etfs().items() if t != "XLK"}
+    funds["VGT"] = {"name": "Technology", "group": "sector"}
+    monkeypatch.setattr(rotation_reference, "rotation_etfs", lambda: funds)
+    tid = _seed_one_theme("map-run", ["Technology"] * 3, "VGT")
+    themes.match_theme_etfs("map-run")
+    assert _etf_ranks(tid) == {"VGT": 1}
 
 
 @pytest.mark.parametrize("sector, spdr", sorted(_SPDR_BY_MORNINGSTAR_SECTOR.items()))

@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from revenuechaser.module_earnings_radar import stored_inputs
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.core.tests.d01_seed import write_d01
 
@@ -61,3 +62,11 @@ def test_a_stale_stored_series_leaves_the_name_without_bars(monkeypatch):
     p, card = _card(monkeypatch, datetime(2026, 10, 9, 21, 0, tzinfo=timezone.utc))   # store ends two sessions back
     assert p.input_sources["ohlc"] == {"stored": 0, "missing": 1}
     assert not (card.earn_m1_pct or card.earn_m2_pct or card.earn_m3_pct or card.earn_m4_pct)
+
+
+@pytest.mark.parametrize("label, session", [
+    ("premarket", "premarket"), ("pre-market", "premarket"), ("BMO", "premarket"), ("am", "premarket"),
+    ("post-market", "afterhours"), ("amc", "afterhours"), ("pm", "afterhours"), ("dmh", None), (None, None)])
+def test_the_calendar_reads_a_report_time_as_the_reaction_does(label, session):
+    """#2241 xs2-28-I6: one rule for before the open / after the close, ``core.reaction_anchor.timing_kind``."""
+    assert stored_inputs._calendar_session(label) == session
