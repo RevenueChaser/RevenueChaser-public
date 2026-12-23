@@ -22,7 +22,7 @@ import numpy as np
 from revenuechaser.core import calendar
 from revenuechaser.core.config import to_float
 
-from . import config, opd_math, uw_chain
+from . import config, expiry_map, opd_math, uw_chain
 
 logger = logging.getLogger(__name__)
 
@@ -378,6 +378,12 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
     warnings = [] if spot is not None else ["No close stored for this session; the forward stands on the chain."]
     if rate_warning:
         warnings.append(rate_warning)
-    payload = _fit_payload(ticker, pick_expiries(contracts, asof), meta, warnings)
+    picked = pick_expiries(contracts, asof)
+    payload = _fit_payload(ticker, picked, meta, warnings)
+    in_map = picked
+    if src.get("chain_source") in QUOTE_SOURCES:    # the fit's session rule; the open interest still counts as unused
+        kept = {id(c) for c in uw_chain.filter_session_quotes(picked, asof)}
+        in_map = [c if id(c) in kept else {**c, "gamma": None, "iv": None} for c in picked]
+    payload["expiry_map"] = expiry_map.build(contracts, in_map, spot, asof)
     payload.update(source=src["source"], names=names, names_thin=thin_names())
     return payload

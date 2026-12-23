@@ -174,12 +174,13 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
     }
 }
 
-/** One table row (36 dp): first column left, last right, the rest centred (contract §11). */
+/** One table row (36 dp): first column left, last right, the rest centred (contract §11). A row with a detail is
+ * lower (28 dp) and carries it on a muted line under the figures, whole width, so a reason is never cut. */
 @Composable
 private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
     val c = LocalRc.current
     Row(
-        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(if (row.detail == null) 36.dp else 28.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         cols.forEachIndexed { i, col ->
@@ -204,6 +205,9 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
             Spacer(Modifier.width(8.dp))
             RcSparkline(row.line)
         }
+    }
+    row.detail?.let {
+        Text(it, color = c.muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp))
     }
 }
 
