@@ -148,7 +148,7 @@ export default function WatchlistsScreen() {
   const [tab, setTab] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Record<string, TabState>>({});
   const [watchFor, setWatchFor] = useState<string | null>(null);
-  const watch = useWatchLists();
+  const watch = useWatchLists('watchlists');
   const [ask, setAsk] = useState<Ask | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -279,6 +279,7 @@ export default function WatchlistsScreen() {
     const g = gen.current;
     post(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body)
       .then((payload) => {
+        void watch.reload(); // the tile's menu counts the same lists
         if (g !== gen.current) return;      // another list opened meanwhile: its board stays
         gen.current += 1;
         setLoaded({ status: 'ready', board: { ...board, payload } });
@@ -341,7 +342,10 @@ export default function WatchlistsScreen() {
         question: `Delete "${data.list.name}" and its ${data.counts.symbols} symbols?`,
         done: () =>
           void post(`${encodeURIComponent(listId)}/delete`, {})
-            .then(() => openList(''))
+            .then(() => {
+              void watch.reload();
+              openList('');
+            })
             .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
       });
     if (what === 'new')
@@ -350,7 +354,10 @@ export default function WatchlistsScreen() {
         value: '',
         done: (name) =>
           void post('new', { name })
-            .then((made) => openList(made.list.id))
+            .then((made) => {
+              void watch.reload();
+              openList(made.list.id);
+            })
             .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
       });
   }
@@ -514,8 +521,8 @@ export default function WatchlistsScreen() {
                   groups={groups}
                   formatCell={formatCell}
                   renderCell={renderCell}
-                  onList={(t) => watch.held.has(t)}
-                  onOpenWatchLists={setWatchFor}
+                  listCount={watch.count}
+                  onOpenWatchLists={(t) => setWatchFor((now) => (now === t ? null : t))}
                   onMove={jobList ? undefined : moveRow}
                   onMoveGroup={jobList ? undefined : moveSection}
                   groupActions={
@@ -571,7 +578,7 @@ export default function WatchlistsScreen() {
         )}
         {ask !== null && <AskText ask={ask} onClose={() => setAsk(null)} />}
         {watchFor !== null && (
-          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
+          <WatchSheet key={watchFor} ticker={watchFor} watch={watch} onClose={() => setWatchFor(null)} />
         )}
       </div>
     </Shell>

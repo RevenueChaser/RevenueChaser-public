@@ -21,7 +21,7 @@ import { SCREEN_KITS } from './kits';
 import { Screener } from './ScreenerScreen';
 import { screenerText, selectScreener } from './select';
 
-const SHARED = ['ScreenerScreen.tsx', 'select.ts', 'filters.ts', 'refresh.ts', 'editors.tsx', 'kit.ts', 'watch.tsx'];
+const SHARED = ['ScreenerScreen.tsx', 'select.ts', 'filters.ts', 'filterState.ts', 'refresh.ts', 'editors.tsx', 'kit.ts', 'watch.tsx'];
 const MAY_IMPORT = new Set([...SHARED.map((f) => f.replace(/\.tsx?$/, '')), 'boards', 'kits']);
 const HERE = join(process.cwd(), 'src/screener');
 const source = (file: string) => readFileSync(join(HERE, file), 'utf8');
@@ -38,7 +38,10 @@ function workerFiles(): string[] {
     const text = readFileSync(file, 'utf8').replace(/import type [^;]*;/g, '');
     for (const spec of relative(text)) {
       const base = join(dirname(file), spec);
-      queue.push([base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')].find((p) => /\.\w+$/.test(p) && existsSync(p))!);
+      const found = [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')].find((p) => /\.\w+$/.test(p) && existsSync(p));
+      // A miss would end the walk without a word, and "the worker loads no React" would pass on the files it did read.
+      if (found === undefined) throw new Error(`${file} imports ${spec}, which is no file here`);
+      queue.push(found);
     }
   }
   return [...seen];

@@ -10,6 +10,7 @@ import type { ColumnSpec, PriceCell, Row, Tone, Value } from '../board/envelope'
 import { isMissing } from '../format/format';
 import type { FilterRow, RuleChips, RuleState } from './filters';
 import type { DataKit, Payload } from './kit';
+import { AUDIT_TITLE, auditLines, EVENT_TITLE, eventLine } from './fund';
 import { num, pts, screenerText, strings, value } from './select';
 
 type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Array<{ label?: unknown; threshold?: unknown; passed?: boolean | null }> };
@@ -78,14 +79,54 @@ export function gateChip(column: ColumnSpec, row: Row): { label: string; tone: T
 export const COMMODITY = 'commodity';
 export const COMMODITY_TITLE = "Energy or Basic Materials: the turn may be the cycle's";
 
-/** W16: a negative FY0 EBIT margin is drawn in the negative tone. */
+/** The Flags column (FU5): what v1's card face carried as badges, on the row's end. The screen adds it to the main
+ * list (`fundKit.tsx`), so the detail rail, which has its own sections for them, does not repeat it. */
+export const FLAGS_COLUMN: ColumnSpec = { key: 'flags', label: 'Flags', kind: 'text', detailKey: '_flags' };
+const ADR_TITLE = "ADR: the cap is the issuer's and ignores the depositary ratio";
+
+/** v1's face badges in one cell: OLD YEAR, DISTORTED, the 8-K items, then one badge per audit kind, then
+ * v2's own "newer 10-Q" (avo, 11 Dec 2026). The first is the
+ * figure, the next one and how many more the second line, and the cell's title says each in full. */
+function flagCells(c: Payload): Row['cells'] {
+  const event = eventLine(c);
+  const audit = auditLines(c).badges;
+  const newer = newerQuarter(c);
+  const face = [
+    ...(c.old_period ? ['OLD YEAR'] : []),
+    ...(c.distorted ? ['DISTORTED'] : []),
+    ...(event === null ? [] : [`8-K ${(c.corporate_event as { items: unknown[] }).items.map(String).join(', ')}`]),
+  ];
+  const all = [...face, ...audit, ...(newer === null ? [] : [newer])];
+  // A badge alone fills both lines: its name, then its month or quarter.
+  const [first, ...rest] = face.length ? all : all.flatMap((b, i) => (i > 0 ? [b] : b === newer ? ['newer 10-Q', b.slice(11)] : b.split(' · ')));
+  if (first === undefined) return { flags: null };
+  const title = [
+    ...(c.old_period ? [oldTitle(c)] : []),
+    ...(c.distorted ? [DISTORTED_TITLE] : []),
+    ...(event === null ? [] : [`${event}. ${EVENT_TITLE}`]),
+    ...(audit.length ? [`${audit.join(', ')}. ${AUDIT_TITLE}`] : []),
+    ...(newer === null ? [] : [latestQuarterLine(c) ?? newer]),
+  ].join('\n');
+  return { flags: first, _flags: rest.length ? `${rest[0] === newer ? 'newer 10-Q' : rest[0].split(' · ')[0]}${rest.length > 1 ? ` +${rest.length - 1}` : ''}` : null, 'title.flags': title, 'title._flags': title };
+}
+const DISTORTED_TITLE = 'DISTORTED: figures that need a manual look';
+function oldTitle(c: Payload): string {
+  return `OLD YEAR: the period the rules read ended ${String(c.quality_period_end || c.anchor_period_end)}: its rules are unknown`;
+}
+
+const TURN_SIGNALS = ['fcf_turn', 'margin_up3', 'ro40_up10'];
+const STATUS_TONE: Record<string, Tone> = { Selected: 'pos', Pool: 'amber' };
+/** v1's colours in a cell: a negative FY0 EBIT margin, a Turnaround signal's ✓, its status, and a flag. */
 export function cellTone(column: ColumnSpec, row: Row): Tone | null {
   const v = row.cells[column.key];
+  if (TURN_SIGNALS.includes(column.key)) return v === '✓' ? 'pos' : null;
+  if (column.key === 'status') return STATUS_TONE[String(v)] ?? null;
+  if (column.key === 'flags') return isMissing(v) ? null : 'amber';
   return column.key === 'ebit_margin_fy0' && typeof v === 'number' && v < 0 ? 'neg' : null;
 }
 
 // The second lines W8 puts under a figure, from row keys v1 already reads.
-const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr', status: '_reasons' };
+const DETAIL: Record<string, string> = { period: '_age', fcf_margin: '_ebitda', market_cap: '_adr', status: '_reasons' };
 
 // v1 `TURN_WHY`: a pool row's reasons, in words.
 const TURN_WHY: Record<string, string> = {
@@ -188,10 +229,19 @@ function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, now
     cells._reasons = strings(c.reasons).map((r) => TURN_WHY[r] ?? r).join(', ') || null;
   }
   const age = periodAge(c, nowMs);
-  cells._age = newerQuarter(c) ?? (age === '' ? null : age);
+  cells._age = age || null; // the newer 10-Q is a flag, so the age is on every row (FU10)
   cells._adr = c.adr ? '⚠ ADR' : null;
-  // #2175 M5: on an "FY EBITDA" card the scan's `fcf_margin` is the EBITDA margin that stood in: not an FCF margin.
-  if ('fcf_margin' in drawn && String(c.ro40_basis ?? '').includes('EBITDA')) cells.fcf_margin = null;
+  if (c.adr) cells['title._adr'] = ADR_TITLE;
+  // A marked cell says why (v1's tooltip on its badge).
+  if (c.old_period) cells['title.period'] = oldTitle(c);
+  if (c.distorted) cells['title.rev_growth_ttm'] = DISTORTED_TITLE;
+  if (from === 'rows') Object.assign(cells, flagCells(c));
+  // #2175 M5: on an "FY EBITDA" card the scan's `fcf_margin` is the EBITDA margin that stood in: shown as v1 shows it,
+  // and named for what it is.
+  if (!isMissing(drawn.fcf_margin as Value) && String(c.ro40_basis ?? '').includes('EBITDA')) {
+    cells._ebitda = 'EBITDA';
+    cells['title._ebitda'] = 'The EBITDA margin: it stood in for the FCF margin in the Rule of 40';
+  }
   if (c.commodity) cells.commodity = COMMODITY;
   const gates = c.gates as Record<string, Gate> | undefined;
   for (const k of GATES) {

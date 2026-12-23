@@ -148,8 +148,19 @@ describe('SCAN panel and the fold', () => {
     expect(fold.open).toBe(false);
     expect(fold.querySelector('summary')?.textContent).toBe('About these figures');
     expect(fold.textContent).toContain(DISCLAIMER);
-    expect(fold.textContent).not.toContain('Refresh');
-    expect(fold.textContent).not.toContain('Relatedness');
+    // FU2: v1's help is whole here, its Fetch / Refresh sentences and the filing-note paragraph included.
+    expect(fold.textContent).toContain('Fetch runs the scan and stores the scores. Refresh shows the last Fetch');
+    expect(fold.textContent).toContain('go whole, no cap; the largest measured segment note is 64,294 characters');
+  });
+
+  it("FU8: a region's Compustat figure says which countries it adds", () => {
+    const rows = [
+      { label: 'Europe', kind: 'agree', diff: 0, value: 10, compustat: 10, compustat_countries: ['France', 'Spain'] },
+      { label: 'Japan', kind: 'agree', diff: 0, value: 5, compustat: 5 },
+    ];
+    const { container } = render(<RailSections row={{ ticker: 'X' }} countries={{ period_end: '2025-12-31', summary: {}, rows }} nowMs={0} />);
+    const cells = [...container.querySelectorAll('.rc-geo tbody tr td:nth-child(3)')];
+    expect(cells.map((c) => c.getAttribute('title'))).toEqual(['Its region code plus its own rows for France, Spain', null]);
   });
 });
 
@@ -166,20 +177,27 @@ describe('screenerCell (W10, W16)', () => {
     expect(chip.getAttribute('data-tone')).toBe('neg');
   });
 
-  it("prints 1D and 1W as v1's priceMoves: one decimal, + from zero up, a missing move empty (D2)", () => {
+  it("prints 1D and 1W as v1's priceMoves: one decimal, + from zero up, a missing move — (D2, FU12)", () => {
     const priceCol: ColumnSpec = { key: 'price', label: 'Price', kind: 'price', symbol: '$', precision: 2 };
     const c = render(<>{screenerCell(priceCol, row({ price: { price: 10, d1: 1.23, w1: -3.41 } }), '')}</>).container;
     expect(c.querySelector('.rc-price-d1')?.textContent).toBe('+1.2%');
     expect(c.querySelector('.rc-price-w1')?.textContent).toBe('-3.4%');
     const flat = render(<>{screenerCell(priceCol, row({ price: { price: 10, d1: 0, w1: null } }), '')}</>).container;
     expect(flat.querySelector('.rc-price-d1')?.textContent).toBe('+0.0%');
-    expect(flat.querySelector('.rc-price-w1')?.textContent).toBe('');
+    expect(flat.querySelector('.rc-price-w1')?.textContent).toBe('—');
+  });
+
+  it('FU12: a price cell with no figure at all shows —', () => {
+    const priceCol: ColumnSpec = { key: 'price', label: 'Price', kind: 'price', symbol: '$', precision: 2 };
+    const c = render(<>{screenerCell(priceCol, row({ price: { price: null, d1: null, w1: null } }), '')}</>).container;
+    expect(c.textContent).toBe('—');
   });
 
   it('puts the commodity badge on the Sector cell only on a commodity row', () => {
     const on = render(<>{screenerCell(sector, row({ sector: 'Energy', commodity: 'commodity' }), 'Energy')}</>).container;
     expect(on.querySelector('[data-rc="chip"]')?.getAttribute('title')).toBe("Energy or Basic Materials: the turn may be the cycle's");
-    expect(screenerCell(sector, row({ sector: 'Technology' }), 'Technology')).toBeUndefined();
+    // A name over the table's 15 characters stays whole, as in v1.
+    expect(screenerCell(sector, row({ sector: 'Consumer Cyclical' }), 'Consumer Cycli…')).toBe('Consumer Cyclical');
   });
 
   it('tones a negative FY0 EBIT margin and leaves a positive one as text', () => {
