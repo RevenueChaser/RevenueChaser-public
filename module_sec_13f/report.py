@@ -795,6 +795,17 @@ def _moved(ticker: str, raw: list, quarters: list, factors: dict) -> dict[str, t
     return {q: (v[0], v[1]) for q, v in out.items()}
 
 
+#: Why a quarter shows no change (#2664): the ticker's share entered the SEC's list of reportable shares then.
+REPORTABLE_NOTE = ("the share became reportable on Form 13F in {}: most holders reported it for the first time, "
+                   "so no trade is known")
+
+
+def _reportable(raw: list) -> set[str]:
+    """The quarters in which the ticker's share became reportable (breaks of kind ``reportable``, #2664): what its
+    holders add there was held before, so neither a change nor a flow is known."""
+    return {b["period"] for b in raw or [] if b.get("kind") == "reportable"}
+
+
 def _break_mark(raw: list, newest: str | None, factors: dict, shares_by_q: dict) -> bool:
     """The ⚠ beside the ticker (decision H, avo 16 Nov 2026 "Tamam yuzde 5 olsun"): only when the filers that started
     or stopped reporting it in its newest settled quarter hold at least ``BREAK_MARK_NEWEST`` of its 13F shares
@@ -1432,6 +1443,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
     for t, periods in totals.items():
         factors = (enrichment.get(t) or {}).get("split_factor") or {}
         moved = _moved(t, (enrichment.get(t) or {}).get("breaks"), quarters, factors)
+        reportable = _reportable((enrichment.get(t) or {}).get("breaks"))
         flows = []          # per quarter: the change in shares of the filers that reported in both quarters
         filed = []
         shares = []
@@ -1453,7 +1465,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             # started reporting, against the quarter before less the filers that stopped, both on today's basis.
             cont = None
             if not (i == 0 or q in still_arriving or quarters[i - 1] in still_arriving) and s is not None \
-                    and prev is not None:
+                    and prev is not None and q not in reportable:
                 started, stopped = moved.get(q, (0.0, 0.0))
                 cont = (s - started, prev - stopped)
             chgs.append(_pct(*cont) if cont else None)
@@ -1464,6 +1476,9 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
                 # same reason. Its share counts go on today's basis like the columns (#732).
                 f = factors.get(q)
                 last = {**cell, **{k: _on_todays_basis(cell.get(k), f) for k in ("shares", "buy_flow", "sell_flow")}}
+                if q in reportable:         # a closed quarter's stored cell can still hold the counts (#2664)
+                    last.update(dict.fromkeys(("new_holders", "exited_holders", "buy_flow", "sell_flow",
+                                               "breadth_chg")))
                 last_period = q
         info = meta.get(t, {})
         enr = enrichment.get(t, {})
@@ -1504,6 +1519,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             "ticker": t, "name": info.get("name", ""), "sector": _row_sector(info.get("sector")),
             "breaks": _breaks(enr.get("breaks"), quarters, settled_qs, factors, dict(zip(quarters, shares))),
             "break_mark": _break_mark(enr.get("breaks"), last_period, factors, dict(zip(quarters, shares))),
+            "reportable": sorted(reportable),
             "netflow": netflow, "netflow_pct": netflow / so * 100.0 if netflow is not None and so else None,
             "shares": shares, "chgs": chgs, "last": last, "last_period": last_period,
             "streak": streak, "accel": accel, "pct_out": pct_out, "pct_note": pct_note,
@@ -1628,13 +1644,16 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
                                    f"{e['split_factor'].get(q)}"))
             else:
                 cells.append(_cell(_fmt_shares(s), s, "zero", f"{s:,.0f} shares"))
-        for c in e["chgs"][1:]:
+        reportable = e.get("reportable") or ()
+        for q, c in zip(quarters[1:], e["chgs"][1:]):
             if c is None:
-                cells.append(_cell("—", None, "zero"))
+                why = REPORTABLE_NOTE.format(_qlabel(q)) if q in reportable else None
+                cells.append(_cell("—", None, "zero", why))
             else:
                 cells.append(_cell(_f(c), c, _sign_class(c)))
         # The snapshot is the last settled quarter's, which differs per row; each cell says which (#521).
         of = f"as of {_qlabel(e['last_period'])}" if e.get("last_period") else None
+        flow_of = REPORTABLE_NOTE.format(_qlabel(e["last_period"])) if e.get("last_period") in reportable else of
         etf = e.get("etf_13f")
         if etf:     # an ETF row: $ held and holders with their change on the quarter, no % Out (#1436)
             from revenuechaser.core.ownership import etf_13f_text
@@ -1646,7 +1665,7 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
             cells.append(_cell(_fmt_money(last.get("value")), last.get("value"), "zero", of))
             cells.append(_pct_cell(e, of))
         cells.append(_cell(str(_num(last.get("holders"))), last.get("holders"), "zero", of))
-        cells.append(_cell(new_exit or "—", new_exit_val, "zero", of))
+        cells.append(_cell(new_exit or "—", new_exit_val, "zero", flow_of))
         breadth = last.get("breadth")
         breadth_chg = last.get("breadth_chg")
         breadth_text = "—"
@@ -1664,7 +1683,7 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
             why = f"{netflow:+,.0f} shares; no shares-outstanding count, so it sorts as missing"    # is % only (#1794)
             cells.append(_cell(_fmt_shares(netflow), None, _sign_class(netflow), f"{of}; {why}" if of else why))
         else:
-            cells.append(_cell("—", None, "zero", of))
+            cells.append(_cell("—", None, "zero", flow_of))
         cells.append(_cell(str(e["streak"]) if e["streak"] is not None else "—", e["streak"], "zero"))
         cells.append(_cell(_f(e["accel"], 1, "pp"), e["accel"], _sign_class(e["accel"])))
         cells.append(_cell(_f(e["price_delta"]), e["price_delta"], _sign_class(e["price_delta"])))

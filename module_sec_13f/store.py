@@ -155,7 +155,8 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     """``(totals, breaks)``: the builder's rows, except that every period the file holds as closed keeps the file's
     rows. There it takes a builder cell only for a ``(ticker, period)`` the file holds no cell for, from
     ``START_QUARTER`` on (#2152), and a builder break only with such a cell (plan S1: a break with no cell of its
-    own is not taken); a stored break wins over the builder's of the same key."""
+    own is not taken); a stored break wins over the builder's of the same key. A ``reportable`` break (#2664) says why a
+    stored flow is no trade and restates no number, so a closed quarter takes it beside the cell it holds."""
     frozen = closed_periods(stored)
 
     def takes(t: str, p: str) -> bool:
@@ -180,7 +181,8 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
             breaks.setdefault(t, []).extend(kept)
     for t, rows in source_brk.items():
         have = {(b["period"], b["kind"], b.get("cik")) for b in breaks.get(t, [])}
-        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added)
+        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added
+                                      or (b["kind"] == "reportable" and b["period"] in totals.get(t, {})))
                 and (b["period"], b["kind"], b.get("cik")) not in have]
         if kept:
             breaks.setdefault(t, []).extend(kept)
@@ -275,10 +277,10 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
         tx.write_rows(BREAKS, brk)
         tx.insert_new(CELLS, new_cells)
         # A closed quarter takes a break only with the cell this write inserted (an overlapping sync may have
-        # inserted it first: then its breaks are that sync's, plan S1).
+        # inserted it first: then its breaks are that sync's, plan S1); a ``reportable`` one is about the held cell.
         mine = {(t, _iso(p)) for t, p in tx.execute(
             f"SELECT ticker, period FROM {CELLS} WHERE stored_at = ?", [now]).fetchall()} if new_cells else set()
-        tx.insert_new(BREAKS, [r for r in new_brk if (r["ticker"], r["period"]) in mine])
+        tx.insert_new(BREAKS, [r for r in new_brk if r["kind"] == "reportable" or (r["ticker"], r["period"]) in mine])
         tx.write_rows(META, [{"key": SOURCE_KEY, "value": json.dumps(stamp), "updated_at": now}])
 
     rawstore.atomic(_write, db=DB)

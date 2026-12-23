@@ -273,3 +273,17 @@ def test_a_second_write_adds_no_break_to_a_cell_the_first_one_inserted(builder):
         store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}},
                     {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1})
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 7.0)]
+
+
+def test_a_closed_quarter_takes_the_reportable_mark_and_keeps_its_counts(builder):
+    """#2664: a quarter closed before the build knew the rule gets the mark beside the cell it holds (on the stale read
+    too), never without one, and its stored counts stay."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    mark = {**_brk(Q1, 100.0, cik="", kind="reportable"), "filer_name": None}
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(999.0, closed=True)}}
+    builder["breaks"] = {"AAA": [mark], "EEE": [mark]}
+    assert store.read_breaks(["AAA", "EEE"]) == {"AAA": [mark]}
+    store.sync()
+    assert store.stored_breaks() == {"AAA": [mark]} and store.stored_totals()["AAA"][Q1]["shares"] == 100.0
