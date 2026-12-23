@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 9
+    contract_version: 10
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -65,6 +65,8 @@ that takes it off, `Reset all`, and the switch `Same filters on every board`. Th
 missing value shows "—" in its place (§11; v1 printed "N/A"), where the screener left the cell empty; the phone's
 screener still leaves it empty. A long column header takes two lines instead of ending in "…". Fundamentals' footer
 line ends with v1's disclaimer. No token or state changed.
+`contract_version 10` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
+live candle chart reads the live lane, and a candle's colour is its direction. No token or state changed.
 
 ## 1. Where every value in this file comes from
 
@@ -357,6 +359,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `range-bar` | `RangeBar` | `RcRangeBar` | in-row graphic |
 | `heat-cell` | `HeatCell` | `RcHeatCell` | the colour rule is printed on the screen, not left to a legend |
 | `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, markers) shared |
+| `candle-chart` | `CandleChart` | `RcCandleChart` | one-minute candles over their volume, two panes on one time axis (§10); lightweight-charts on the web, native on the phone |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
 | `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on, and each one that is has its own × |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |
@@ -421,7 +424,8 @@ Decision 5 put **native charts on the phone**, so the renderer differs by surfac
 both surfaces.
 
 - **Input.** A chart is drawn from the board's envelope — `{schema_version, board, run_id, data_asof, built_at,
-  private, renderer, layout, data}` — and from nothing else. No surface fetches its own series.
+  private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
+  candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
@@ -440,6 +444,8 @@ both surfaces.
   never as a finished line.
 - **Grid lines use `--grid`.** A chart scales to its container on both surfaces.
 - A line chart with a fixed axis offers a **`Fixed | Fit`** choice (avo, Energy canvas, 21 Nov 2026).
+- **Candles.** Up is `--pos`, down is `--neg`: the colour is the direction, not a series. Volume stands in its own
+  pane under the price, and the minute still running is `--muted`.
 - **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; reference markers (`markers`) are vertical rules with their label. Android: `RcChartBlock` draws the same input in its bar mode (planned with the chart block, §9).
 
 ## 11. Tables, cells and order

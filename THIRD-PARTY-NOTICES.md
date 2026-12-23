@@ -24,11 +24,18 @@ on a production dependency outside that allowlist.
 |---|---|---|
 | [react](https://github.com/facebook/react), [react-dom](https://github.com/facebook/react), scheduler | MIT | yes |
 | [uplot](https://github.com/leeoniya/uPlot) | MIT | yes — the chart renderer of design contract §10, ~50 kB against the 4.56 MB plotly.js the old pages carry |
+| [lightweight-charts](https://github.com/tradingview/lightweight-charts) | Apache-2.0 | yes — the live candle chart, loaded only with it; its NOTICE is below |
+| [fancy-canvas](https://github.com/tradingview/fancy-canvas) | MIT | yes, with lightweight-charts |
 | [@fontsource-variable/inter](https://github.com/fontsource/font-files) | OFL-1.1 (the font files); the package's own wrapper is MIT | yes — two woff2 subsets, latin and latin-ext |
 | [react-grid-layout](https://github.com/react-grid-layout/react-grid-layout), with [react-draggable](https://github.com/react-grid-layout/react-draggable), [react-resizable](https://github.com/react-grid-layout/react-resizable), [clsx](https://github.com/lukeed/clsx), [fast-equals](https://github.com/planttheidea/fast-equals), [prop-types](https://github.com/facebook/prop-types) (and its loose-envify, js-tokens, object-assign, react-is), [resize-observer-polyfill](https://github.com/que-etc/resize-observer-polyfill) | MIT | yes — the Dashboard's drag-and-resize widget grid (#1792), loaded only with that screen |
 | [vite](https://github.com/vitejs/vite), [vitest](https://github.com/vitest-dev/vitest) | MIT | no (build and test only) |
 | [typescript](https://github.com/microsoft/TypeScript), [@playwright/test](https://github.com/microsoft/playwright) | Apache-2.0 | no (build and test only) |
 | [jsdom](https://github.com/jsdom/jsdom), [@testing-library/react](https://github.com/testing-library/react-testing-library), [@testing-library/dom](https://github.com/testing-library/dom-testing-library) | MIT | no (the unit tier's component tests) |
+
+lightweight-charts asks for its NOTICE text and a link to TradingView; the chart prints both in its last line:
+
+> TradingView Lightweight Charts™
+> Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
 
 Fonts are the one other licence family: Inter is SIL OFL-1.1, which allows
 embedding, and is served from the app itself — never from a font host, because

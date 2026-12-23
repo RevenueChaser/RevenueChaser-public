@@ -1,21 +1,22 @@
-/** The live screen (#1765), at `?view=live&list=<id>`: one watch list, its prices as the ingest sees them.
+/** The live screen (#1765), at `?view=live&list=<id>&sym=<ticker>`: one watch list, its prices as the ingest sees
+ * them, and the 1-minute chart of the ticker opened from it (#1684).
  *
  * Plan section 4 rules 6-9: a feed-down banner from `rc:feed`; a quiet symbol shows its quote's age, never "stale"
  * (A8); outside US market hours "closed" with the last quote and its time; every live price carries a live mark
- * and its time (A17). A symbol past the 90-line cap stays in its row and says so, it is never dropped. The candle
- * chart comes in the next step, with the ingest's bars.
+ * and its time (A17). A symbol past the 90-line cap stays in its row and says so, it is never dropped.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
+import { CandleChart, Notice, Panel, SkeletonRows, SymbolTile } from '../components';
 import { amsterdamTime, num, price } from '../format/format';
-import { QuoteStore, startPolling, useFeed, useQuote, type Feed } from './quotes';
+import { useWatchLists, WatchSheet } from '../screener/watch';
+import { startBars, type Bars } from './bars';
+import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
-interface WatchList {
-  id: string;
-  name: string;
-  tickers: string[];
-}
+/** `v2/live/wants.py` `KEY`: what the door accepts as a ticker. */
+const TICKER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const CHART_PX = { Compact: 320, Expanded: 520 } as const;
 
 /** US equity hours, 09:30-16:00 New York, Monday to Friday (holidays read as open: the feed then says closed by its silence). */
 export function marketOpen(ms: number): boolean {
@@ -37,7 +38,8 @@ export function feedLine(feed: Feed, reached: boolean, open: boolean, lastMs: nu
   if (!reached) return { tone: 'muted', text: 'Connecting to the live feed' };
   if (feed.state === 'down') {
     const since = Number(feed.since);
-    return { tone: 'amber', text: since > 0 ? `Feed down since ${amsterdamTime(since * 1000)}` : `Feed down${feed.last_error ? ` · ${feed.last_error}` : ''}` };
+    const from = since > 0 ? ` since ${amsterdamTime(since * 1000)}` : '';
+    return { tone: 'amber', text: `Feed down${from}${feed.last_error ? ` · ${feed.last_error}` : ''}` };
   }
   if (feed.state === 'stale') return { tone: 'amber', text: 'Feed stale · the ingest stopped answering' };
   if (!open) return { tone: 'muted', text: lastMs === null ? 'Market closed' : `Market closed · last quote ${amsterdamTime(lastMs)}` };
@@ -49,63 +51,132 @@ function quoteTime(tsSeconds: number, nowMs: number): string {
   return ageS < 60 ? `${ageS}s` : amsterdamTime(tsSeconds * 1000);
 }
 
-function Row({ store, sym, why, nowMs, open }: { store: QuoteStore; sym: string; why?: string; nowMs: number; open: boolean }) {
+type RowProps = {
+  store: QuoteStore;
+  sym: string;
+  why?: string;
+  nowMs: number;
+  open: boolean;
+  chosen: boolean;
+  onLists: number;
+  onChoose: (sym: string) => void;
+  onOpenLists: (sym: string) => void;
+};
+
+/** The quote's own mark: live with its age, the time of the last one, or why the ticker has none (A17). */
+function QuoteMark({ ts, why, nowMs, open }: { ts?: number; why?: string; nowMs: number; open: boolean }) {
+  if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : ''}</span>;
+  if (ts === undefined) return '—';
+  return <span className={open ? 'rc-live-mark' : 'rc-live-age'}>{open ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
+}
+
+function Row({ store, sym, why, nowMs, open, chosen, onLists, onChoose, onOpenLists }: RowProps) {
   const q = useQuote(store, sym);
   return (
-    <tr data-sym={sym}>
-      <td className="l"><b>{sym}</b></td>
+    <tr data-sym={sym} data-on={chosen} onClick={() => onChoose(sym)}>
+      <td className="l">
+        <span className="rc-live-name">
+          <SymbolTile ticker={sym} lists={onLists} onOpen={() => onOpenLists(sym)} />
+          <button type="button" className="rc-live-open" aria-pressed={chosen} aria-label={`${sym} chart`}>{sym}</button>
+        </span>
+      </td>
       <td className="c num">{q?.last === undefined ? '—' : price(q.last)}</td>
       <td className="c num">{q?.bid === undefined ? '—' : price(q.bid)}</td>
       <td className="c num">{q?.ask === undefined ? '—' : price(q.ask)}</td>
       <td className="c num">{q?.vol === undefined ? '—' : num(q.vol)}</td>
-      <td className="r">
-        {why !== undefined ? (
-          <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : ''}</span>
-        ) : q === undefined ? (
-          '—'
-        ) : (
-          <span className={open ? 'rc-live-mark' : 'rc-live-age'}>{open ? 'live · ' : ''}{quoteTime(q.ts, nowMs)}</span>
-        )}
-      </td>
+      <td className="r"><QuoteMark ts={q?.ts} why={why} nowMs={nowMs} open={open} /></td>
     </tr>
   );
 }
 
+type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void };
+
+/** The opened ticker's panel. Keyed by its ticker, so one name's bars never stand under another's title. */
+function ChartPane({ store, sym, feed, nowMs, open, size, onSize }: ChartProps) {
+  const [bars, setBars] = useState<Bars | null>(null);
+  const q = useQuote(store, sym);
+  useEffect(() => startBars(sym, setBars), [sym]);
+  const why = feed.not_live[sym] ?? bars?.error;
+  return (
+    <Panel
+      title={sym}
+      scope="1 min"
+      description="The opened ticker's trades, minute by minute, as IBKR streams them."
+      honestScope="Regular hours of the last two trading days; up to four tickers are charted at once."
+      segmented={{ label: 'Chart size', options: ['Compact', 'Expanded'], selected: size, onSelect: (s) => onSize(s as keyof typeof CHART_PX) }}
+      footer={{ source: 'IBKR', asof: bars === null ? null : new Date(bars.ts * 1000).toISOString(), nowMs, build: 'live, unsettled' }}
+    >
+      <p className="rc-live-last">
+        <b className="num">{q?.last === undefined ? '—' : price(q.last, '$')}</b>{' '}
+        <QuoteMark ts={q?.ts} why={feed.not_live[sym]} nowMs={nowMs} open={open} />
+      </p>
+      {bars !== null && bars.t.length > 0 ? (
+        <CandleChart bars={bars} label={`${sym}, one-minute candles and volume`} height={CHART_PX[size]} />
+      ) : why !== undefined ? (
+        <Notice tone="amber" detail={why}>IBKR gives no minute bars for {sym}.</Notice>
+      ) : feed.state !== 'live' ? (
+        <Notice tone="amber" detail={feed.last_error || undefined}>No minute bars for {sym} yet: the live feed is not running.</Notice>
+      ) : (
+        <SkeletonRows widths={['100%']} rows={8} running={`Waiting for the first bars of ${sym}`} />
+      )}
+    </Panel>
+  );
+}
+
+/** Writes the address without a reload, so a list and its open ticker can be sent to someone. */
+function remember(list: string | null, sym: string | null) {
+  const q = new URLSearchParams(window.location.search);
+  for (const [key, value] of [['list', list], ['sym', sym]] as const) {
+    if (value === null) q.delete(key);
+    else q.set(key, value);
+  }
+  window.history.replaceState(null, '', `${window.location.pathname}?${q.toString()}`);
+}
+
 export default function LiveScreen() {
   const store = useMemo(() => new QuoteStore(), []);
-  const [lists, setLists] = useState<WatchList[]>([]);
-  const [listId, setListId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('list'));
+  const start = useMemo(() => new URLSearchParams(window.location.search), []);
+  const watch = useWatchLists('live');
+  const [picked, setPicked] = useState(() => start.get('list'));
+  const [asked, setAsked] = useState(() => (TICKER.test(start.get('sym') ?? '') ? start.get('sym')!.toUpperCase() : null));
+  const [size, setSize] = useState<keyof typeof CHART_PX>('Compact');
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const need = useRef<{ list: string | null }>({ list: listId });
-  need.current.list = listId;
   const { feed, reached } = useFeed(store);
 
-  useEffect(() => {
-    fetch('/api/v1/proxy/api/watchlists', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { lists: [] }))
-      .then((d: { lists?: WatchList[] }) => {
-        const own = (d.lists ?? []).filter((l) => (l.tickers ?? []).length > 0);
-        setLists(own);
-        setListId((cur) => cur ?? own[0]?.id ?? null);
-      })
-      .catch(() => setLists([]));
-  }, []);
+  const lists = useMemo(() => watch.lists.filter((l) => l.tickers.length > 0), [watch.lists]);
+  const list = lists.find((l) => l.id === picked) ?? lists[0];
+  const listId = list?.id ?? picked;
+  const tickers = list?.tickers ?? [];
+  // The first ticker is open from the start, so the pane never jumps in later.
+  const sym = asked ?? tickers[0] ?? null;
 
-  useEffect(() => startPolling(store, () => need.current), [store]);
+  useEffect(() => startStream(store, { list: listId, sym }), [store, listId, sym]);
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 1_000);
     return () => clearInterval(t);
   }, []);
 
   function pick(id: string) {
-    setListId(id);
-    const q = new URLSearchParams(window.location.search);
-    q.set('list', id);
-    window.history.replaceState(null, '', `${window.location.pathname}?${q.toString()}`);
+    setPicked(id);
+    setAsked(null);
+    remember(id, null);
   }
 
-  const list = lists.find((l) => l.id === listId);
-  const tickers = list?.tickers ?? [];
+  function choose(next: string) {
+    setAsked(next);
+    remember(listId, next);
+  }
+
+  function openTyped(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const box = event.currentTarget.elements.namedItem('ticker') as HTMLInputElement;
+    const typed = box.value.trim().toUpperCase();
+    if (!TICKER.test(typed)) return;
+    choose(typed);
+    box.value = '';
+  }
+
   const lastTs = tickers.reduce<number | null>((m, s) => {
     const ts = store.quote(s)?.ts;
     return ts === undefined ? m : Math.max(m ?? 0, ts);
@@ -124,26 +195,56 @@ export default function LiveScreen() {
             ))}
           </select>
         </label>
+        <form onSubmit={openTyped}>
+          <input name="ticker" placeholder="Open ticker" aria-label="Open ticker" autoComplete="off" spellCheck={false} />
+        </form>
         <span className={`rc-live-feed rc-tone-${line.tone}`} role="status">{line.text}</span>
       </div>
-      <table className="rc-live-table">
-        <thead>
-          <tr>
-            <th className="l">Ticker</th>
-            <th className="c">Last $</th>
-            <th className="c">Bid</th>
-            <th className="c">Ask</th>
-            <th className="c">Vol</th>
-            <th className="r">Quote</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tickers.map((sym) => (
-            <Row key={sym} store={store} sym={sym} why={feed.not_live[sym]} nowMs={nowMs} open={open} />
-          ))}
-        </tbody>
-      </table>
-      <p className="rc-live-note">Prices from IBKR snapshots, about one a second. A board price carries its own as-of date.</p>
+      <div className="rc-live-panes" data-size={size}>
+        <div>
+          {tickers.length === 0 ? (
+            <SkeletonRows widths={['24%', '14%', '14%', '14%', '18%', '16%']} rows={12} running="Reading the watch lists" />
+          ) : (
+            <table className="rc-live-table">
+              <thead>
+                <tr>
+                  <th className="l">Ticker</th>
+                  <th className="c">Last $</th>
+                  <th className="c">Bid</th>
+                  <th className="c">Ask</th>
+                  <th className="c">Vol</th>
+                  <th className="r">Quote</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tickers.map((s) => (
+                  <Row
+                    key={s}
+                    store={store}
+                    sym={s}
+                    why={feed.not_live[s]}
+                    nowMs={nowMs}
+                    open={open}
+                    chosen={s === sym}
+                    onLists={watch.count(s)}
+                    onChoose={choose}
+                    onOpenLists={setSheetFor}
+                  />
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="rc-live-note">Prices from IBKR snapshots, about one a second. A board price carries its own as-of date.</p>
+        </div>
+        {sym !== null && (
+          <div className="rc-live-chart">
+            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={open} size={size} onSize={setSize} />
+          </div>
+        )}
+      </div>
+      {sheetFor !== null && (
+        <WatchSheet key={sheetFor} ticker={sheetFor} watch={watch} onClose={() => setSheetFor(null)} />
+      )}
     </main>
   );
 }

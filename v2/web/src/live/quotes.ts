@@ -1,6 +1,6 @@
 /** The live quotes, kept outside React (#1765, plan section 4 rule 7).
  *
- * One poller asks the door `GET /api/v1/quotes?since=<seq>&list=<id>&board=<key>` once a second (#1764): the
+ * The door pushes frames over `GET /api/v1/quotes/stream`; where it cannot, one poller asks the door `GET /api/v1/quotes?since=<seq>&list=<id>&board=<key>` once a second (#1764): the
  * answer is the quotes that moved since `seq`, or 204. The poll also tells the door what this screen needs live
  * (Brain, 6 Dec 2026 19:15): the ingest builds the set from it, so there is no subscribe call and nothing to
  * replay on reconnect. Frames land in a buffer and are applied once per animation frame; each price cell
@@ -74,7 +74,8 @@ export class QuoteStore {
       this.feed = frame.feed;
       for (const [sym, q] of Object.entries(frame.quotes)) {
         const old = this.quotes.get(sym);
-        if (old !== undefined && old.seq >= q.seq) continue; // never step a cell back to an older quote
+        // Never step a cell back to an older quote. A lower number with a later time is new: Redis was emptied and counts again.
+        if (old !== undefined && old.seq >= q.seq && old.ts >= q.ts) continue;
         this.quotes.set(sym, q);
         moved.add(sym);
       }
@@ -121,18 +122,26 @@ export function useFeed(store: QuoteStore): { feed: Feed; reached: boolean } {
   return { feed, reached: store.reached };
 }
 
-/** The URL one poll asks: the store's `seq`, and what this screen needs live. */
-export function quotesUrl(seq: number, need: { list?: string | null; board?: string | null }): string {
+/** What a screen needs live: a watch list, a board, and the one ticker it opened (which also gets its bars). */
+export interface Need {
+  list?: string | null;
+  board?: string | null;
+  sym?: string | null;
+}
+
+/** The URL one poll or stream asks: the store's `seq`, and what this screen needs live. */
+export function quotesUrl(seq: number, need: Need, path = '/api/v1/quotes'): string {
   const q = new URLSearchParams({ since: String(seq) });
   if (need.list) q.set('list', need.list);
   if (need.board) q.set('board', need.board);
-  return `/api/v1/quotes?${q.toString()}`;
+  if (need.sym) q.set('sym', need.sym);
+  return `${path}?${q.toString()}`;
 }
 
 /** Poll until `stop()`. One request at a time; a failed one is the feed being away for this screen, not a crash. */
 export function startPolling(
   store: QuoteStore,
-  need: () => { list?: string | null; board?: string | null },
+  need: () => Need,
   fetchFn: typeof fetch = fetch,
 ): () => void {
   let stopped = false;
@@ -168,5 +177,49 @@ export function startPolling(
   return () => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
+  };
+}
+
+/** The door sends a frame at least every 10 s, so a longer silence is a dead stream, not a quiet market. */
+export const SILENCE_MS = 15_000;
+
+/** How long the poll stands in before the stream is asked for again. */
+export const STREAM_RETRY_MS = 30_000;
+
+/** Listen until `stop()`. The door ends each stream after 300 s and the browser reconnects by itself, with the last
+ * frame's id. A refused (503) or silent stream hands over to the poll, and is asked for again every `STREAM_RETRY_MS`. */
+export function startStream(store: QuoteStore, need: Need, poll: typeof startPolling = startPolling): () => void {
+  if (typeof EventSource === 'undefined') return poll(store, () => need);
+  let source: EventSource;
+  let stopPoll: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout>;
+  const fallBack = () => {
+    clearTimeout(timer);
+    source.close();
+    stopPoll ??= poll(store, () => need);
+    timer = setTimeout(listen, STREAM_RETRY_MS);
+  };
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(fallBack, SILENCE_MS);
+  };
+  const listen = () => {
+    const mine = (source = new EventSource(quotesUrl(store.seq, need, '/api/v1/quotes/stream')));
+    mine.onmessage = (event: MessageEvent<string>) => {
+      wait();
+      stopPoll?.(); // the stream speaks, so the poll stands down; not before, or a refusal would leave a gap
+      stopPoll = undefined;
+      store.push(JSON.parse(event.data) as Frame);
+    };
+    mine.onerror = () => {
+      if (mine.readyState === EventSource.CLOSED) fallBack();
+    };
+    wait();
+  };
+  listen();
+  return () => {
+    clearTimeout(timer);
+    source.close();
+    stopPoll?.();
   };
 }
