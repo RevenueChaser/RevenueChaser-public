@@ -4,8 +4,8 @@ Green CI proves the code path on invented rows, not the numbers a board shows: o
 CI and put wrong Short% values on the live 13F page (claude-coordinator
 ``vault-memory/inbox/claude-b/2026-12-22-proposals.md`` P1; avo 23 Dec 2026 00:03 Amsterdam, "A (önerim): Zorunlu olsun").
 
-In scope: a non-test Python file that a board's numbers are computed in is added, changed or removed (``calculates``). Such
-a pull request passes when its body has one of these lines:
+In scope: a non-test file that a board's numbers are computed in, or a rule file (YAML, JSON) of a board, is added, changed
+or removed (``calculates``). Such a pull request passes when its body has one of these lines:
 
   Live check: <commit>, <N> names changed, <N> above the limit
         the commit the live read ran on. It is the head, or an older commit after which none of these files changed.
@@ -32,8 +32,9 @@ import sys
 
 # Shared calculations in core/ whose result a board shows.
 CORE = {f"core/{name}.py" for name in (
-    "gex", "gex_profile", "liquidity", "option_prints", "options", "ownership", "price_hygiene", "prices",
-    "reaction_anchor", "risk_free", "screen_common", "trailing_year", "vol_metrics")}
+    "earnings_dates", "fiscal_year", "fundamentals_layer", "gex", "gex_profile", "liquidity", "option_prints", "options",
+    "ownership", "price_hygiene", "prices", "reaction_anchor", "risk_free", "screen_common", "trailing_year",
+    "vol_metrics")}
 # Board folders that compute no company number, and files of the other boards that only store, lay out or start things. Every
 # other file of a board counts, so a new calculation file is in scope from its first day. ``report`` and ``render`` count: they
 # compute too (``module_sec_13f/report.py`` "% Out").
@@ -41,16 +42,23 @@ NO_NUMBERS = {"module_testing", "module_settings", "module_news"}
 NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "head", "importer", "layout",
                      "run", "settings", "store", "v2_layout", "v2_split"}
 
+# A board keeps thresholds in these too (``module_welcome/rules_v2.yaml``, ``module_financials/config/sector_defaults.json``).
+RULES = (".yaml", ".yml", ".json")
+
 LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Live check\**\s*:\**\s*(.+?)\s*$", re.I | re.M)
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
-NA = re.compile(r"^n/?a\s*[-:–—]\s*[^\s<]", re.I)       # "<reason>" copied from the help is no reason
+NA = re.compile(r"^n/?a\s*[-:–—]\s*(?!<[^>]*>\W*$)\S", re.I)   # "<reason>" copied from the help is no reason; "<1% of rows" is
 
 
 def calculates(path: str) -> bool:
-    """Whether a board's shown numbers are computed in this file."""
+    """Whether a board's shown numbers are computed in this file, or with the rules in it."""
     parts = path.split("/")
     stem = parts[-1].removesuffix(".py")
-    if not path.endswith(".py") or "tests" in parts or stem.startswith(("test_", "conftest")):
+    if "tests" in parts or stem.startswith(("test_", "conftest")):
+        return False
+    if path.endswith(RULES):
+        return parts[0].startswith("module_") and parts[0] not in NO_NUMBERS and "fixtures" not in parts
+    if not path.endswith(".py"):
         return False
     return path in CORE or (parts[0].startswith("module_") and parts[0] not in NO_NUMBERS and stem not in NOT_A_CALCULATION)
 
