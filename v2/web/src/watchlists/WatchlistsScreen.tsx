@@ -14,14 +14,14 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AppBar, CommandBox, DataTable, Dialog, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
+import { AppBar, CommandBox, DataTable, Dialog, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, Sparkline, StatusLine } from '../components';
 import { SuggestBox, type Suggestion } from '../components/suggest';
 import { useScreenViews, type ScreenState } from '../components/views';
 import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { MISSING } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { cellText, columnsOf, countsLine, headings, listFrom, PROXY, rowsOf, toneOf, withNote, type Board, type ListRef } from './data';
+import { cellText, columnsOf, countsLine, headings, listFrom, PROXY, rowsOf, toneOf, TREND_COLUMN, withNote, withTrend, type Board, type ListRef } from './data';
 import { WatchHelp } from './WatchHelp';
 import './watchlists.css';
 
@@ -37,7 +37,9 @@ type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { sta
 type Values = Record<string, Record<string, unknown>>;
 const NO_VALUES: Values = {};
 const NO_COLUMNS: Board['columns'][string] = [];
-type TabState = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; values: Values };
+/** `stale`: numbers read before an edit, drawn until the new ones are in. */
+type TabState = { status: 'loading'; values?: Values } | { status: 'down'; detail: string } | { status: 'ready' | 'stale'; values: Values };
+const valuesOf = (state: TabState | undefined) => (state !== undefined && 'values' in state ? state.values : undefined);
 
 function get(path: string): Promise<Record<string, unknown>> {
   return fetch(new URL(`${PROXY}/${path}`, window.location.href).href, { cache: 'no-store' }).then(async (r) => {
@@ -196,24 +198,27 @@ export default function WatchlistsScreen() {
   const shownTab = tab ?? data?.tab ?? 'price';
   const listId = data?.list.id ?? '';
 
-  // Price rides the first payload; every other tab is asked for once, the first time it is opened (v1 does the same).
+  // Price rides the first payload and asks for its 3M lines after it (#2392); every other tab is asked for once, the
+  // first time it is opened (v1 does the same).
+  const part = shownTab === 'price' ? 'trend' : shownTab;
   useEffect(() => {
-    if (data === null || shownTab === 'price' || tabs[shownTab] !== undefined) return;
+    if (data === null || (tabs[part] !== undefined && tabs[part].status !== 'stale')) return;
     const g = gen.current;
-    const put = (state: TabState) => g === gen.current && setTabs((t) => ({ ...t, [shownTab]: state }));
-    setTabs((t) => ({ ...t, [shownTab]: { status: 'loading' } }));
-    get(`${encodeURIComponent(listId)}/columns/${encodeURIComponent(shownTab)}`)
+    const put = (state: TabState) => g === gen.current && setTabs((t) => ({ ...t, [part]: state }));
+    setTabs((t) => ({ ...t, [part]: { status: 'loading', values: valuesOf(t[part]) } }));
+    get(`${encodeURIComponent(listId)}/columns/${encodeURIComponent(part)}`)
       .then((body) => put({ status: 'ready', values: (body.values ?? {}) as Values }))
       .catch((e: unknown) => put({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
-  }, [data, listId, shownTab, tabs]);
+  }, [data, listId, part, tabs]);
 
   const v1 = board?.columns[shownTab] ?? board?.columns.price ?? NO_COLUMNS;
   const onMap = data?.list.map === true;
   const removable = data !== null && data.list.job !== 'view';
-  const columns = useMemo(() => [...withNote(columnsOf(v1), onMap), ...(removable ? [REMOVE] : [])], [v1, onMap, removable]);
-  const kinds = useMemo(() => new Map(v1.map(([key, , , kind]) => [key, kind])), [v1]);
+  const columns = useMemo(() => [...withNote(shownTab === 'price' ? withTrend(columnsOf(v1)) : columnsOf(v1), onMap), ...(removable ? [REMOVE] : [])], [v1, onMap, removable, shownTab]);
+  const kinds = useMemo(() => new Map([[TREND_COLUMN.key, 'pct'], ...v1.map(([key, , , kind]): [string, string] => [key, kind])]), [v1]);
   const tabState = shownTab === 'price' ? null : tabs[shownTab];
-  const values = tabState?.status === 'ready' ? tabState.values : NO_VALUES;
+  const partState = tabs[part];
+  const values = valuesOf(partState) ?? NO_VALUES;
   const rows = useMemo(
     () => (data?.sections ?? []).flatMap((s) => rowsOf(s.rows, v1, values).map((r) => ({ ...r, id: `${s.id}:${r.id}`, group: s.id }))),
     [data, v1, values],
@@ -222,6 +227,16 @@ export default function WatchlistsScreen() {
   const formatCell = (column: ColumnSpec, value: Value | object) =>
     column.key === 't' ? String(value ?? '') : cellText(kinds.get(column.key) ?? 'text', value as Value);
   const renderCell = (column: ColumnSpec, row: Row, text: string) => {
+    if (column.key === 'p3M' && shownTab === 'price') {
+      const line = values[String(row.cells.sym)]?.line ?? values[String(row.cells.t)]?.line;
+      if (line === undefined && partState?.status === 'loading') return <span aria-hidden="true" />;
+      const label = `3M ${cellText('pct', row.cells.p3M as Value)}`;
+      return Array.isArray(line) ? (
+        <span title={label}>
+          <Sparkline points={line as number[]} label={label} />
+        </span>
+      ) : undefined;
+    }
     if (column.key === 'x') {
       const sym = String(row.cells.sym);
       return (
@@ -303,7 +318,11 @@ export default function WatchlistsScreen() {
         if (g !== gen.current) return;      // another list opened meanwhile: its board stays
         gen.current += 1;
         setLoaded({ status: 'ready', board: { ...board, payload } });
-        setTabs({});
+        // The 3M lines are on the first tab: they stay up while they are read again, so an edit does not blank or re-sort them.
+        setTabs(({ trend }): Record<string, TabState> => {
+          const old = valuesOf(trend);
+          return old === undefined ? {} : { trend: { status: 'stale', values: old } };
+        });
       })
       .catch((e: unknown) => g === gen.current && setRefusal(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
@@ -496,7 +515,8 @@ export default function WatchlistsScreen() {
                 onSelect={(label) => {
                   const key = tabLabels.find((t) => t.label === label)?.key ?? 'price';
                   // A tab whose numbers could not be read is asked for again when it is pressed again.
-                  if (tabs[key]?.status === 'down') setTabs(({ [key]: _, ...rest }) => rest);
+                  const read = key === 'price' ? 'trend' : key;
+                  if (tabs[read]?.status === 'down') setTabs(({ [read]: _, ...rest }) => rest);
                   setTab(key);
                 }}
                 label="Column set"
@@ -547,6 +567,7 @@ export default function WatchlistsScreen() {
               {refusal !== null && <Notice tone="neg">{`Not saved: ${refusal}`}</Notice>}
               {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
               {tabState?.status === 'down' && <Notice tone="neg">{`${tabState.detail}. The numbers could not be read. Press the tab to try again.`}</Notice>}
+              {part === 'trend' && partState?.status === 'down' && <Notice tone="neg">{`The 3M lines could not be read: ${partState.detail}. Press the Price tab to try again.`}</Notice>}
               {tabState?.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%']} rows={4} running="Reading the numbers for this tab…" />}
               {count === 0 && groups.every((g) => g.label === '') ? (
                 <Notice>{view ? 'This list is empty.' : 'This list is empty. Type a ticker above to add one.'}</Notice>
