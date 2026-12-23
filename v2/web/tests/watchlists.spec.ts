@@ -33,7 +33,7 @@ async function open(page: Page, theme: 'light' | 'dark', payload: unknown = PAYL
     return r.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(list ? { ok: true, payload, columns: { price: PRICE } } : { ok: true, lists: [], views: {} }),
+      body: JSON.stringify(list ? { ok: true, payload, columns: { price: PRICE } } : { ok: true, lists: [{ id: 'core', name: 'Core', tickers: ['ALFA'] }], views: {} }),
     });
   });
   await page.addInitScript((t) => window.localStorage.setItem('rc-theme', t), theme);
@@ -103,4 +103,23 @@ test('a map list shows the whole holdings label under the short name', async ({ 
     return [el.scrollWidth - el.clientWidth, cell.scrollHeight - cell.clientHeight, getComputedStyle(el).whiteSpace];
   });
   expect(cut).toEqual([0, 0, 'normal']);
+});
+
+test('the toolbar buttons stand on one line and no column header is cut on this board (VD1)', async ({ page }) => {
+  await open(page, 'light');
+  const middles = await page.locator('.rc-toolbar button, .rc-toolbar summary').evaluateAll((all) =>
+    all.filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect()).map((r) => r.top + r.height / 2)); // not a closed menu's rows
+  expect(middles.length).toBeGreaterThan(3);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
+  const cut = await page.locator('.rc-tr-head .rc-th-label').evaluateAll((all) =>
+    all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+  expect(cut).toEqual([]);
+});
+
+test('a tile wears its number of lists beside the letters, not on them (VD5)', async ({ page }) => {
+  await open(page, 'light');
+  await expect(page.locator('.rc-symbol-count')).toHaveText('1');
+  const count = (await page.locator('.rc-symbol-count').boundingBox())!;
+  const tile = (await page.locator('.rc-symbol-tile').first().boundingBox())!;
+  expect(count.x).toBeGreaterThanOrEqual(tile.x + tile.width);
 });

@@ -309,4 +309,33 @@ describe('the Watch lists screen', () => {
     await waitFor(() => expect(screen.getByText('TSM')).toBeTruthy());
     expect(screen.queryByText('NVDA')).toBeNull();
   });
+
+  it('keeps a symbol typed while another press is being saved', async () => {
+    let saved: (r: Response) => void = () => undefined;
+    const calls = open('/?view=watchlists', {
+      '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
+      '/core/symbol/add': () => new Promise<Response>((done) => (saved = done)),
+    });
+    const box = (await screen.findByRole('combobox', { name: 'Add a symbol' })) as HTMLInputElement;
+    const type = (text: string) => {
+      fireEvent.change(box, { target: { value: text } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+    };
+    type('NYSE:TSM');
+    expect(box.value).toBe('');
+    type('NYSE:IBM');
+    expect(box.value).toBe('NYSE:IBM');
+    expect(calls.filter((c) => c.url.endsWith('/symbol/add'))).toHaveLength(1);
+    saved(await answer({ ok: true, payload: payload(['NASDAQ:NVDA', 'NYSE:TSM']) }));
+    await waitFor(() => expect(screen.getByText('TSM')).toBeTruthy());
+  });
+
+  it('closes an open question when another list opens', async () => {
+    open('/?view=watchlists&list=core', { '/board': boardOf(payload(['NASDAQ:NVDA'])) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove NASDAQ:NVDA' }));
+    expect(screen.getByText('Take NASDAQ:NVDA off this list?')).toBeTruthy();
+    window.history.pushState(null, '', '/?view=watchlists&list=jobs.option');
+    fireEvent.popState(window);
+    await waitFor(() => expect(screen.queryByText('Take NASDAQ:NVDA off this list?')).toBeNull());
+  });
 });

@@ -182,6 +182,7 @@ export default function WatchlistsScreen() {
     pendingTab.current = null;
     setRefusal(null);
     setInto(null);
+    setAsk(null); // an open question is about the list left behind
     get(`${encodeURIComponent(asked || FIRST)}/board`)
       .then((body) => live && setLoaded({ status: 'ready', board: body as unknown as Board }))
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
@@ -322,6 +323,7 @@ export default function WatchlistsScreen() {
   }
 
   function add(symbol: string) {
+    if (busy) return; // the press would be dropped: what was typed stays in the box
     setQuery('');
     setFound([]);
     press('symbol/add', { symbol, ...(intoId !== null && !jobList ? { section_id: intoId } : {}) });
