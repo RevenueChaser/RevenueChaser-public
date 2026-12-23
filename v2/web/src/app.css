@@ -34,6 +34,10 @@ body {
   border-right: 1px solid var(--border);
   overflow-y: auto;
 }
+/* v1's brand block at v1's sizes: 40 px in the icon rail, 170 px with the name under it in the sidebar. */
+.rc-brand { display: flex; flex: none; flex-direction: column; align-items: center; padding: 0 0 var(--sp-2); }
+.rc-brand-icon { display: block; width: 40px; height: 40px; border-radius: 10px; }
+.rc-brand-name { display: none; margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 3px; }
 .rc-sidebar-item {
   display: flex;
   align-items: center;
@@ -68,6 +72,9 @@ body {
 /* From 1440 px a 240 px sidebar, names shown (contract §5.1). */
 @media (min-width: 1440px) {
   .rc-sidebar { flex-basis: 240px; width: 240px; }
+  .rc-brand { padding: var(--sp-2) 0 var(--sp-4); }
+  .rc-brand-icon { width: 170px; height: 170px; border-radius: 12px; }
+  .rc-brand-name { display: block; }
   .rc-sidebar-item { flex-direction: row; justify-content: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2); }
   .rc-sidebar-item .rc-sidebar-icon { height: var(--touch); }
   .rc-sidebar-name { display: inline; font-size: var(--fs-sm); text-align: left; }
