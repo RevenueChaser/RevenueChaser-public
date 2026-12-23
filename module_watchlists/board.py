@@ -491,7 +491,8 @@ def columns(list_id: str, tab: str) -> dict | None:
     if tab == "trend":     # no tab of its own: v2 draws it on the Price tab, asked for after the first payload (#2392)
         history = _history(wanted, TREND_DAYS)
         return {"tab": tab, "values": {p.raw: {"p3M": indicators.performance(bars, TREND_SESSIONS - 1),
-                                               "line": [b.close for b in bars[-TREND_SESSIONS:]]}
+                                               # five digits draw the same line at about half the bytes
+                                               "line": [float(f"{b.close:.5g}") for b in bars[-TREND_SESSIONS:]]}
                                        for p in parsed if p.coverage == "us_equity" and p.ticker in history
                                        and len(bars := history[p.ticker]["bars"]) >= TREND_SESSIONS}}
     history = _history(sorted(set(wanted) | {MARKET_TICKER}))

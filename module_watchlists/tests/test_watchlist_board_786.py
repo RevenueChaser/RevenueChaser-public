@@ -370,6 +370,10 @@ def test_the_history_read_covers_the_five_year_window_with_holidays():
     assert board.HISTORY_DAYS >= board.HISTORY_SESSIONS * 365.25 / 250
 
 
+def test_the_trend_read_covers_the_3m_window_with_holidays():
+    assert board.TREND_DAYS >= board.TREND_SESSIONS * 365.25 / 250 + 10   # and a run of holidays at its start
+
+
 def test_a_split_after_the_filing_puts_eps_on_todays_share_basis_and_doubles_the_pe(monkeypatch):
     import pandas as pd
     today = date.today()

@@ -344,13 +344,25 @@ describe('the Watch lists screen', () => {
     let asked = 0;
     open('/?view=watchlists&list=core', {
       '/board': boardOf(payload(['NASDAQ:NVDA', 'NYSE:NEW']), columns),
-      '/columns/trend': () => (++asked === 1 ? answer({ ok: false, error: 'held' }, 503) : answer({ ok: true, values: { 'NASDAQ:NVDA': { p3M: 12.5, line: [1, 2, 3] } } })),
+      '/columns/trend': () => {
+        asked += 1;
+        if (asked === 1) return answer({ ok: false, error: 'held' }, 503);
+        if (asked === 2) return answer({ ok: true, values: { 'NASDAQ:NVDA': { p3M: 12.5, line: [1, 2, 3] } } });
+        return new Promise<Response>(() => undefined); // the read after an edit, still on its way
+      },
+      '/core/symbol/add': () => answer({ ok: true, payload: payload(['NASDAQ:NVDA', 'NYSE:NEW', 'NASDAQ:MSFT']) }),
     });
-    await screen.findByText('The 3M lines could not be read: held');
-    fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
+    await screen.findByText('The 3M lines could not be read: held. Press the Price tab to try again.');
+    fireEvent.click([...document.querySelectorAll('.rc-segment')].find((b) => b.textContent === 'Price')!); // the header is named Price too
     expect((await screen.findByRole('img', { name: '3M 12.50%' })).getAttribute('data-tone')).toBe('pos');
     expect(document.querySelectorAll('[data-rc="sparkline"]')).toHaveLength(1);
     expect(screen.queryByText(/could not be read/)).toBeNull();
+    // An edit reads the lines again and keeps the old ones up meanwhile.
+    const box = screen.getByRole('combobox', { name: 'Add a symbol' });
+    fireEvent.change(box, { target: { value: 'MSFT' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(asked).toBe(3));
+    expect(screen.getByRole('img', { name: '3M 12.50%' })).toBeTruthy();
   });
 
   it('Enter adds what is typed, never a suggestion found for earlier letters', async () => {
