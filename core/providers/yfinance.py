@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+from datetime import date
 from typing import Any
 
 import pandas as pd
@@ -174,12 +175,39 @@ def health_scope(provider: str = "yfinance"):
 
 # The four ``earningsTrend`` blocks D14 stores (#323), as yfinance's ``Ticker.get_<block>`` methods name them.
 TREND_BLOCKS = ("earnings_estimate", "revenue_estimate", "eps_trend", "eps_revisions")
+# The fifth key of an answer that has them: the day each period ends, ``{"endDate": {"0q": "2027-01-31", ...}}``.
+PERIOD_END = "period_end"
+
+
+def _period_ends(ticker) -> dict[str, str]:
+    """``{period: ISO day}`` of Yahoo's ``endDate``, from the ``earningsTrend`` answer the four blocks were just read from.
+
+    The library's ``get_*`` methods drop the field, so its cache on the ticker's ``Analysis`` is read: a list of
+    periods in yfinance 1.7.0, ``{methodology: module}`` since 1.8.0. No request. A private name: when it moves, or a
+    day is not a date, the period is left out and the estimates are kept.
+    """
+    try:
+        trend = ticker._analysis._earnings_trend
+        if isinstance(trend, dict):
+            trend = trend[None]["trend"]
+        items = [(item["period"], item.get("endDate")) for item in trend[:4]]
+    except Exception:  # noqa: BLE001 - an extra field never costs the answer
+        return {}
+    return {period: day for period, day in items if _is_day(day)}
+
+
+def _is_day(value) -> bool:
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except (TypeError, ValueError):
+        return False
 
 
 def get_earnings_trend(ticker: str) -> ProviderResult:
     """A ticker's analyst estimates (E0 D14, #323): ``{block: {field: {period: value}}}`` for ``TREND_BLOCKS``,
     each block as ``get_<block>(as_dict=True)`` gives it (periods ``0q``, ``+1q``, ``0y``, ``+1y``; a missing value
-    is NaN).
+    is NaN). An answer with estimates also has ``PERIOD_END``, when Yahoo says which day each period ends
+    (:func:`_period_ends`): "0q" alone does not say which quarter it is.
 
     yfinance 1.7.0 reads all four blocks from ONE quoteSummary ``earningsTrend`` request, cached on the ticker's
     ``Analysis`` (``scrapers/analysis.py``); the PC's installed version is checked by the M1 probe
@@ -189,9 +217,15 @@ def get_earnings_trend(ticker: str) -> ProviderResult:
     import yfinance as yf
 
     endpoint = f"{ticker}.earningsTrend"
+
+    def ask() -> dict:
+        t = yf.Ticker(ticker)
+        blocks = {name: getattr(t, f"get_{name}")(as_dict=True) for name in TREND_BLOCKS}
+        ends = _period_ends(t) if any(isinstance(v, dict) and v for v in blocks.values()) else {}
+        return {**blocks, PERIOD_END: {"endDate": ends}} if ends else blocks
+
     # Through ``attempt`` (#2352 PD-rc-a-2-F5): counted in the board's scope and retried once after a 401.
-    blocks, error = attempt(lambda: (lambda t: {name: getattr(t, f"get_{name}")(as_dict=True)
-                                                for name in TREND_BLOCKS})(yf.Ticker(ticker)), endpoint=endpoint,
+    blocks, error = attempt(ask, endpoint=endpoint,
                            empty=lambda b: not b or all(not isinstance(v, dict) or not v for v in b.values()))
     if error is not None:
         return ProviderResult("failed", {}, {"error": error, "attempts": 1}, endpoint)
