@@ -6,9 +6,11 @@ a stale CUSIP or a security that does not belong in a 13F. Nothing is dropped fo
 ``cusip_not_listed`` build issue, the Data/Health card's.
 
 The page (``PAGE_PATH``) links a PDF for every quarter since 1996 and a text file since 2020q1 (some named
-``-txt.txt``); only the text files are read. Each held quarter is not asked again, so a run after the first asks
-the page and the new quarter only. It asks weekly: ``serve`` needs a quarter's list to tell a share that became
-reportable from a buy (#2664), and the SEC has no fixed day for it. Fixed width: the CUSIP in columns 1-9, ``*`` in column 10 when options on it are
+``-txt.txt``); only the text files are read. Each held quarter is not asked again, so a run after the first asks the
+page and the new quarter only. It asks weekly: ``serve`` needs a quarter's list to tell a share that became reportable
+from a buy (#2664), and the SEC has no fixed day for it. A list equal to an earlier quarter's is not that quarter's
+(2025q3 was held as a copy of 2025q1, found 23 Dec 2026): it is not kept, and a held one is asked again each run and
+replaced once the answer differs. Fixed width: the CUSIP in columns 1-9, ``*`` in column 10 when options on it are
 listed too, the issuer in 11-40, the class in 41-60; a row marked ``*D*`` was deleted from the list and is not on it.
 
 Raw: ``raw/sec/13f_list/<yyyy>q<n>.txt``. Parquet: ``parquet/sec/13f_list/part-0.parquet`` (``quarter``, ``cusip``,
@@ -17,9 +19,10 @@ reads the Parquet, so the list costs no serving schema bump.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -47,6 +50,16 @@ def raw_dir() -> Path:
 
 def parquet_path() -> Path:
     return base.parquet_root() / "sec" / "13f_list" / "part-0.parquet"
+
+
+def arrived_after(mtime: float) -> list[date]:
+    """The quarter ends of the held lists whose raw file is newer than ``mtime``."""
+    out = []
+    for path in raw_dir().glob("*.txt"):
+        if path.stat().st_mtime > mtime:
+            year, q = int(path.stem[:4]), int(path.stem[5])
+            out.append(date(year + q // 4, 3 * q % 12 + 1, 1) - timedelta(days=1))
+    return out
 
 
 def links(html: str, page: str) -> dict[str, str]:
@@ -90,14 +103,19 @@ class Sec13fList:
         listed = links(sec.get(ctx, pacer, page).text, page)
         if not listed:
             raise base.SourceError(f"13(f) list: {page} links no 13flist<yyyy>q<n>.txt (its shape changed?)")
-        out = []
+        out, earlier = [], {}                       # earlier: the hash of each list before this one, and its quarter
         for quarter, url in sorted(listed.items()):
             path = raw_dir() / f"{quarter}.txt"
-            if path.exists():
+            held = hashlib.sha256(base.read_raw(path)).digest() if path.exists() else None
+            if held and earlier.setdefault(held, quarter) == quarter:
                 continue
             body = sec.get(ctx, pacer, url).content
             if not any(ROW.match(line) for line in body.splitlines()[:20]):
                 raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
+            same = earlier.setdefault(hashlib.sha256(body).digest(), quarter)
+            if same != quarter:
+                ctx.notes.append(f"13(f) list {quarter}: {url} is the list of {same}, not kept; asked again next run")
+                continue
             out.append(base.write_raw(path, body))
         ctx.pending[NAME] = out
         ctx.notes.append(f"13(f) list: {len(listed)} quarter(s) listed, {len(out)} new")

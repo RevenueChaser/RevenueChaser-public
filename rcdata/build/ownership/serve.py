@@ -139,21 +139,20 @@ dataset's own build code changed since the live file was built (``_recoded``: a 
 store on the next pass, whoever leads it), and carried over from the live file otherwise, so a FINRA or IBKR run
 does not read millions of holdings again.
 
-**Per quarter** (avo, 23 Nov 2026: the whole derive spilled 57 GB and filled the SSD): a ``sec/13f`` run on the
-live copy derives again only the quarters its changed filing days reach (``_quarters``) and keeps every other
-quarter's rows as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are
-checked against Q's, ``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on
-the SEC's data set flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is
-touched or it moved. A new 13(f) list (``sec/13f_list``) changes its own quarter, once filings for it are held: until
-then a share that became reportable reads as a buy (#2664). What those quarters read goes two quarters further back and one further on. Measured on the
-live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a
-usual day derives 9 of 54 quarters and reads 11. It derives everything instead when the live file has no 13F
-tables of this shape or no family map, the spine Parquet it reads changed, this dataset's build code changed, UW
-has a new snapshot, no SEC data-set listing is read yet, the first served quarter moved, or a filer family changed
-in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole derive only. shortcut: a kept quarter keeps
-the spine's names, the prices store's split factors and, but for the newest list's quarter, the 13(f) list of its last
-derive until this dataset's own
-run derives everything; upgrade when a spine change must reach the 13F board within the hour.
+**Per quarter** (avo, 23 Nov 2026: the whole derive spilled 57 GB and filled the SSD): a ``sec/13f`` run on the live
+copy derives again only the quarters its changed filing days reach (``_quarters``) and keeps every other quarter's rows
+as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are checked against Q's,
+``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on the SEC's data set
+flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is touched or it moved.
+Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter, once filings
+for it are held: until then a share that became reportable reads as a buy (#2664). What those quarters read goes two
+quarters further back and one further on. Measured on the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40
+report periods (amendments and late filers), so a usual day derives 9 of 54 quarters and reads 11. It derives
+everything instead when the live file has no 13F tables of this shape or no family map, the spine Parquet it reads
+changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is read yet, the first
+served quarter moved, or a filer family changed in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole
+derive only. shortcut: a kept quarter keeps the spine's names and the prices store's split factors of its last derive
+until this dataset's own run derives everything; upgrade when a spine change must reach the 13F board within the hour.
 
 **Build issues** (``ISSUE_KINDS``), written once the file is live: ``spine_missing``, ``cusip_owner_differs``,
 ``cusip_unmapped_large`` (the ``UNMAPPED_TOP`` largest CUSIPs no source names, of the newest complete quarter, as
@@ -302,8 +301,6 @@ REPORTABLE_BUY = 0.4
 # real (SEAT 2025 Q4: 69 to 78). Measured on the live file, 23 Dec 2026: four such names at 1.05-1.5, the other 58 at 3.7
 # or more.
 REPORTABLE_GROWTH = 3
-# The quarter end of a ``sec/13f_list`` row's ``quarter`` (``2026q1``).
-LIST_QE = "last_day(make_date(CAST(left(quarter, 4) AS INTEGER), 3 * CAST(right(quarter, 1) AS INTEGER), 1))"
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
@@ -633,7 +630,8 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
     before = "CAST(date_trunc('quarter', {}) - INTERVAL 1 DAY AS DATE)"
     con.execute(f"""INSERT INTO _reportable
         WITH l AS MATERIALIZED (
-                 SELECT DISTINCT cusip, {LIST_QE} AS period
+                 SELECT DISTINCT cusip, last_day(make_date(CAST(left(quarter, 4) AS INTEGER),
+                                                           3 * CAST(right(quarter, 1) AS INTEGER), 1)) AS period
                  FROM read_parquet({base.sql_path(sec13f_list.parquet_path())})),
              f AS (SELECT cusip, min(period) AS period FROM l GROUP BY cusip),
              n AS (SELECT cusip, period, {before.format('period')} AS prev FROM f
@@ -1010,10 +1008,9 @@ class OwnershipServe:
                 SELECT c.period FROM _closed c JOIN own_live.sec13f_periods p USING (period)
                 WHERE c.closed IS DISTINCT FROM p.closed OR c.data_set IS DISTINCT FROM p.data_set
                    OR c.data_set_seen IS DISTINCT FROM p.data_set_seen""").fetchall()}
-            if listed and sec13f_list.parquet_path().exists():
-                newest = con.execute(f"SELECT max({LIST_QE}) FROM "
-                                     f"read_parquet({base.sql_path(sec13f_list.parquet_path())})").fetchone()[0]
-                changed |= {newest} & set(periods)
+            if listed:
+                was = (dirty.live_manifest(KIND) or {}).get(sec13f_list.parquet_path().relative_to(root).as_posix())
+                changed |= set(sec13f_list.arrived_after(was[1] if was else 0.0)) & set(periods)
             keep = {shift(q, n) for q in changed if q >= start for n in (-1, 0, 1, 2)}
             as_of = ctx.as_of or self.default_as_of()
             window = [r[0] for r in con.execute("""
