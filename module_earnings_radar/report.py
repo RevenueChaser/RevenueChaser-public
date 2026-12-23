@@ -730,7 +730,7 @@ function renderRuleWeb() {
   var d = DECISION_DATA[CUR_DETAIL.ticker] || {};
   var order = ['R2', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8'];
   var byName = {};
-  (d.rules || []).forEach(function(r){ byName[r.r] = r; });
+  (d.rules || []).forEach(function(r){ if (!r.no_data) byName[r.r] = r; });
   var axes = order.filter(function(k){ return byName[k]; });
   if (!axes.length) { el.innerHTML = '<span style="color:#484f58">no rule data</span>'; return; }
   var W = 200, H = 200, cx = 100, cy = 100, R = 68, n = axes.length;
@@ -1731,11 +1731,11 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
-        ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
         ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
-        ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
         ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:
@@ -2025,7 +2025,9 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
     for c in cards:
         rules = []
         for key, rd in (c.rule_audit or {}).items():
-            if rd.get("available"):
+            # R3 and R7 say why they have no data (#2350); another rule without data is left out.
+            no_data = not rd.get("available")
+            if not no_data or key in ("rule3_financial", "rule7_accounting"):
                 # R5 is a tag, not a vote — never show it as a signed score.
                 show_score = None if key == "rule5_positioning" else rd.get("score")
                 rules.append({
@@ -2034,6 +2036,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                     "score": show_score,
                     "coverage": rd.get("coverage"),
                     "reasons": (rd.get("reasons") or [])[:2],
+                    "no_data": no_data,
                 })
         decision_data[c.ticker] = {
             "action": c.final_action or "",

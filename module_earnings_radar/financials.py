@@ -6,10 +6,10 @@ records are those of ``core.fundamentals_layer.records_many``, which gives ``(an
 
 A test on past reports calls the same function on the facts of ``facts_filed_before``. For a company that files US GAAP
 in dollars that is what the card would have scored. The layer also converts IFRS and other currencies, which this path
-does not: such a company has no rows here, and a test has to count it as left out.
+does not: such a company has rows on the board and none in a test, which has to count it as left out.
 
-Not wired into the board yet: R3 and R7 have a weight, so the wiring waits for avo's answer on both (#2350).
-Design: claude-coordinator ``repos/revenuechaser/board_earnings_radar/backtesting/r3_financial/``.
+The board reads it once per run through ``store_reads.rule_financials``; both rules are scored and shown and have no vote
+(avo, 23 Dec 2026, #2350). Design: claude-coordinator ``repos/revenuechaser/board_earnings_radar/backtesting/r3_financial/``.
 
 What it does that a plain copy would not:
 
@@ -34,6 +34,13 @@ QUARTERS = 8            # what the two rules read
 # Newest quarter end to report day. A quarter is reported about three weeks to three months after it ends, and the one before
 # it is then up to six months old. On the live store of 23 Dec 2026 7 % of the companies were older than this (#2350).
 MAX_AGE_DAYS = 200
+# Why a company has no rows, as the card says it. A served record holds only the last filing of a value, so "the earlier value
+# is gone" and "it was filed on the report day" cannot be told apart: both read ``FILED_SINCE``.
+NO_REPORT_DAY = "no data: no report day"
+FILED_SINCE = "no data: report already filed"
+NO_QUARTERS = "no data: no quarterly SEC statements"
+TOO_OLD = f"no data: newest SEC quarter older than {MAX_AGE_DAYS} days"
+UNREADABLE = "no data: SEC statements could not be read"
 _BALANCE = ("total_assets", "receivables", "inventory")
 # ``cost_of_revenue``: a derived gross profit carries no filing date of its own, its two parts do.
 _FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow")
@@ -71,18 +78,22 @@ def _margin(part: float | None, revenue: float | None) -> float | None:
     return round(part / revenue, 3) if part is not None and revenue is not None and revenue > 0 else None
 
 
-def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date) -> list[dict]:
-    """The last ``QUARTERS`` quarters R3 and R7 may read for a report on ``report_day``, newest first. ``[]`` (the rules then
-    say "unavailable") when the newest one is older than ``MAX_AGE_DAYS`` or a value was filed on or after the day."""
-    day = report_day.isoformat()
-    if not (_all_filed_before(quarterly, _FLOWS + _BALANCE, day) and _all_filed_before(annual, _BALANCE, day)):
-        return []
+def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date | None) -> tuple[list[dict], str]:
+    """``(rows, why)``: the last ``QUARTERS`` quarters R3 and R7 may read for a report on ``report_day``, newest first, and
+    ``""``; or no rows and the reason (one of the constants above)."""
+    if report_day is None:
+        return [], NO_REPORT_DAY
     # A quarter without an income statement (a balance alone) is no quarter to score.
     quarters = sorted((r for r in quarterly
                        if _sec_value(r, "revenue") is not None or _sec_value(r, "net_income") is not None),
                       key=lambda r: r["period"], reverse=True)
-    if not quarters or (report_day - date.fromisoformat(quarters[0]["period"])).days > MAX_AGE_DAYS:
-        return []
+    if not quarters:
+        return [], NO_QUARTERS
+    day = report_day.isoformat()
+    if not (_all_filed_before(quarterly, _FLOWS + _BALANCE, day) and _all_filed_before(annual, _BALANCE, day)):
+        return [], FILED_SINCE
+    if (report_day - date.fromisoformat(quarters[0]["period"])).days > MAX_AGE_DAYS:
+        return [], TOO_OLD
 
     year_end = _year_end_balances(annual)
     out = []
@@ -102,4 +113,4 @@ def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date)
             **balance,
             "sga": None, "deferred_revenue": None, "rpo": None, "cash_net_income": None,
         })
-    return out
+    return out, ""

@@ -1,7 +1,7 @@
 # R3 — Financial Quality (Sector-Adaptive)
 
 **Weight:** 0% of the composite direction score: scored and shown, no vote since 23 Dec 2026 (avo) until a forward test shows an edge  
-**Source:** provider financials (income statements, balance sheets, cash flows); no store serves them to this board yet (#1860), so R3 is unavailable in a live run  
+**Source:** the company's SEC statements in `fundamentals.duckdb`, through `store_reads.rule_financials` and `financials.rule_records` (#2350)  
 **File:** `module_earnings_radar/rules/rule3_financial.py`
 
 ## What It Measures
@@ -12,23 +12,15 @@ The rule adapts its scoring to the ticker's cluster classification (C1–C6).
 
 ## Data Input
 
-UW's financials endpoint provides 54 quarters of:
+The last eight quarters, newest first, as the SEC statements gave them **before the report day**: revenue, gross and
+operating margin, operating income, net income, cash from operations, total assets, receivables, inventory. The quarter a
+10-K closes takes its balance sheet from the annual record.
 
-**Income Statements:**
-- `total_revenue` → revenue
-- `ebit` → used to compute operating margin
-- `cost_of_revenue` → used to compute gross margin
-- `net_income` → net profit
-
-**Balance Sheets:**
-- `inventory` → stock levels (hardware)
-- `total_assets` → company size reference
-- `deferred_revenue` → unearned revenue (SaaS)
-- `net_receivables` → outstanding payments (fintech, hardware)
-- `cash_and_short_term_investments` → liquidity
-
-**Cash Flow:**
-- `operating_cash_flow` → cash from operations (energy, R7)
+- **Not extracted from the SEC facts yet (#2282):** SG&A, deferred revenue, RPO. The signals that need them are left out.
+- **No rows, with the reason in the drawer:** no report day; report already filed (a value was filed on or after the report day,
+  so what was known before may be gone from the store); no quarterly SEC statements; newest quarter older than 200 days;
+  statements not readable.
+- **Same rows as R7,** read once per run. `input_sources["financials"]` counts the names by reason.
 
 ## Per-Cluster Scoring
 
