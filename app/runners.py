@@ -979,10 +979,10 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
     html, data = render_swing_board(payload)
-    view, rules = v2_split.split(data)    # the v2 envelope's default view; the payload file keeps every key
+    view, rules = v2_split.split(data, payload.get(v2_split.RECLAIMS))   # v2's default view; v1's file stays whole
     _write_board(SWING_LATEST, html, data, asof=_run_asof(payload), parts=v2_widget_parts.swing,
                  extras={**_price_parts(), **v2_split.head_part(payload), **rules}, envelope_data=view,
-                 layout=swing_layout())
+                 layout=swing_layout(v2_split.RECLAIMS in payload))
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
