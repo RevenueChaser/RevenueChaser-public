@@ -129,14 +129,15 @@ def test_a_reply_that_is_not_json_writes_nothing(tmp_path, monkeypatch):
     assert not (tmp_path / f"{sha}.extract.json").exists()
 
 
-def test_another_layout_is_written_as_such_and_listed_unread(rawstore_tmp_db, monkeypatch):
+@pytest.mark.parametrize("said, written", [("other", "other"), ("tables", "other (tables)")])   # "tables": a hand reading's word
+def test_another_layout_is_written_as_such_and_listed_unread(rawstore_tmp_db, monkeypatch, said, written):
     folder = ingest.inbox()
     sha = _drop(folder)
-    _use(monkeypatch, [_map_reply(layout="other", sections={})])
+    _use(monkeypatch, [_map_reply(layout=said, sections={})])
     out = reader.run(read_pages=_pages)
     assert out["written"] == 1
     got = json.loads((folder / f"{sha}.extract.json").read_text(encoding="utf-8"))
-    assert got["report"] == {"layout": "other"} and got["cells"] == []
+    assert got["report"] == {"layout": written} and got["cells"] == []
     assert ingest.ingest(read_pages=_pages)[ingest.OTHER_LAYOUT] == 1
     assert _reports()[sha]["status"] == ingest.OTHER_LAYOUT
 

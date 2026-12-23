@@ -190,7 +190,7 @@ IDS = {
     "module_spx_gamma": "SP1-12",
     "module_oipd": "IP1-10",
     "module_financials": "FI1-9",
-    "module_credit_report": "CR1-8",
+    "module_credit_report": "CR1-10",
     "module_comovement": "CO1-11",
     "module_value_chain": "VC1-7 VD9 KVC1-3",
     "module_relatedness": "RE1-8",

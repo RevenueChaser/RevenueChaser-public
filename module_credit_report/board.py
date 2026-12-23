@@ -52,21 +52,33 @@ def _about(label: str) -> frozenset:
 
 
 def _trend(weeks: list[dict]) -> list[dict]:
-    """Per ``TREND`` row its value in each of ``weeks``: the level of the newest observation day the report prints."""
+    """Per ``TREND`` row its value in each of ``weeks``: the level of the newest observation day the report prints.
+
+    A table prints a level and its change under one label. When the level fails its check nothing else of that label may
+    stand in for it: the week's cell is then the rejected one, shown as "not shown".
+    """
     if not weeks:
         return []
     marks = ",".join("?" * len(weeks))
     rows = rawstore.query(
-        f"SELECT sha256, item, printed, value, unit FROM {ingest.FIELDS} "
-        f"WHERE sha256 IN ({marks}) AND status = ? AND value IS NOT NULL "
+        f"SELECT sha256, item, printed, value, unit, asof_date, status FROM {ingest.FIELDS} "
+        f"WHERE sha256 IN ({marks}) AND (status <> ? OR value IS NOT NULL) "
         "AND section IN ('credit_spreads', 'treasury_curve') "
         # a table prints the level before its change, so of one day's cells the first is the level
         "ORDER BY asof_date DESC NULLS LAST, seq", [*(w["sha256"] for w in weeks), extract.OK], db=ingest.DB)
     first: dict[tuple, dict] = {}
+    rejected: dict[tuple, dict] = {}   # whatever its unit: a rejected cell's unit may be the wrong part
     for r in rows:
-        first.setdefault((r["sha256"], _about(r["item"]), r["unit"]), r)
-    return [{"name": name, "unit": unit, "cells": [first.get((w["sha256"], frozenset(about), unit)) for w in weeks]}
-            for name, unit, about in TREND]
+        about = _about(r["item"])
+        if len(about) == 1 and (r["printed"] or "").strip()[:1] in ("+", "-", "−"):
+            continue   # a signed token is a change; only a difference of two levels has a sign
+        if r["status"] != extract.OK:
+            rejected.setdefault((r["sha256"], about), r)
+        else:
+            first.setdefault((r["sha256"], about, r["unit"]), r)
+    return [{"name": name, "unit": unit,
+             "cells": [rejected.get((w["sha256"], frozenset(about))) or first.get((w["sha256"], frozenset(about), unit))
+                       for w in weeks]} for name, unit, about in TREND]
 
 
 def payload(week: str | None = None) -> dict:
@@ -134,27 +146,30 @@ def _picker(weeks: list[dict], shown: dict | None) -> str:
         f'<option value="{esc(w["report_date"])}"{" selected" if shown and w["sha256"] == shown["sha256"] else ""}>'
         f'{esc(w["report_date"])}{" · " + esc(w["run"]) if w["run"] else ""}</option>' for w in weeks)
     return (f'<form class="cr-pick" method="get"><label for="cr-week">Report week</label>'
-            f'<select id="cr-week" name="week" onchange="this.form.submit()">{options}</select></form>')
+            f'<select id="cr-week" name="week" onchange="this.form.submit()">{options}</select><noscript><button>Show</button></noscript></form>')
 
 
 def _trend_html(trend: list[dict], weeks: list[dict], shown: dict | None) -> str:
     if not trend:
         return ""
     on = [bool(shown) and w["sha256"] == shown["sha256"] for w in weeks]
-    head = "".join(f'<th{" class=on" if o else ""} title="{esc(w["report_date"])}">{w["report_date"]:%d %b}</th>'
+    head = "".join(f'<th scope="col"{" class=on aria-current=true" if o else ""} title="{esc(w["report_date"])}">{w["report_date"]:%d %b}</th>'
                    for w, o in zip(weeks, on))
 
     def cell(c: dict | None, o: bool) -> str:
         mark = " class=on" if o else ""
         if c is None:
             return f'<td{mark}>—</td>'
+        if c.get("status", extract.OK) != extract.OK:
+            return f'<td{mark} title="a cell of this row failed its check"><span class="cr-bad">not shown</span></td>'
         shown_as = numbers.show(c["value"], c["unit"], c["printed"]).removesuffix(" bp").removesuffix("%")
         shown_as = shown_as.removeprefix("+")   # a level: some layouts print its plus, some do not
-        return f'<td{mark} title="as printed: {esc(c["printed"])}">{esc(shown_as)}</td>'
+        asof = f', as of {esc(c["asof_date"])}' if c.get("asof_date") else ""
+        return f'<td{mark} title="as printed: {esc(c["printed"])}{asof}">{esc(shown_as)}</td>'
 
-    rows = "".join(f'<tr><td>{esc(t["name"])} <span class="k">{"%" if t["unit"] == "pct" else "bp"}</span></td>'
+    rows = "".join(f'<tr><th scope="row">{esc(t["name"])} <span class="k">{"%" if t["unit"] == "pct" else "bp"}</span></th>'
                    f'{"".join(cell(c, o) for c, o in zip(t["cells"], on))}</tr>' for t in trend)
-    return (f'<section><h2>Week by week</h2><div class="cr-scroll"><table class="cr-w"><thead><tr><th>By report date</th>'
+    return (f'<section><h2>Week by week</h2><div class="cr-scroll"><table class="cr-w"><thead><tr><th scope="col">By report date</th>'
             f'{head}</tr></thead><tbody>{rows}</tbody></table></div></section>')
 
 
@@ -198,8 +213,8 @@ report's own page.</span>{_age_line(data["latest"], today)}</header>
 _HELP = help_html(
     "A weekly US credit market report arrives as a PDF. A reading of it is stored cell by cell, and every value is "
     "checked against the text of the page it came from; a value that is not on its page is not shown, and the reason "
-    "is. The weeks table shows each report's newest level, a dash where the report prints none, and the picker opens another "
-    "week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences. "
+    "is. The weeks table shows each report's newest level, a dash where it finds none, \"not shown\" where "
+    "a cell of that row failed its check, and the picker opens another week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences. "
     "<b>Fetch</b> has EVREN read up to four waiting reports (#2346), then stores the reports and readings "
     "that arrived since the last pass; <b>Refresh</b> re-reads the "
     "stored rows. Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
@@ -218,7 +233,8 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-sans);
 .cr-t th,.cr-t td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
 .cr-w{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12.5px;font-variant-numeric:tabular-nums}
 .cr-w th,.cr-w td{padding:6px 2px;text-align:center;white-space:nowrap;border-bottom:1px solid var(--border)}
-.cr-w th{color:var(--muted);font-weight:600}
+.cr-w th{color:var(--muted);font-weight:600}.cr-w tbody th{color:var(--fg);font-weight:400}
+.cr-w .cr-bad{white-space:normal;font-size:12px}
 .cr-w tr>:first-child{width:216px;text-align:left}.cr-w tr>:last-child{text-align:right;padding-right:6px}
 .cr-w .on{background:var(--accent-soft);color:var(--bright)}
 .cr-scroll{overflow-x:auto}.cr-scroll .cr-w{min-width:860px}

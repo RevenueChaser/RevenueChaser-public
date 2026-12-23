@@ -136,7 +136,7 @@ def test_the_weeks_table_runs_oldest_to_newest_and_leaves_a_dash_where_a_report_
     rows = {t["name"]: [c and c["value"] for c in t["cells"]] for t in data["trend"]}
     assert rows["High yield spread"] == [301.0, 288.0] and rows["BBB spread"] == [None, None]
     page = board.render_html(data, today=date(2026, 1, 12))
-    assert 'title="as printed: 301">301</td>' in page and ">—</td>" in page
+    assert 'title="as printed: 301, as of 2026-01-02">301</td>' in page and ">—</td>" in page
 
 
 def test_the_weeks_table_takes_the_newest_day_when_a_layout_prints_the_older_one_first(rawstore_tmp_db):
@@ -151,6 +151,32 @@ def test_the_weeks_table_takes_the_newest_day_when_a_layout_prints_the_older_one
                                  "date_printed": "3 Ocak 2026"}, "cells": [old, new]}), encoding="utf-8")
     ingest.ingest(read_pages=lambda _pdf: [*PAGES["2026-01-03"], PAGES["2026-01-10"][1]])
     assert board.payload()["trend"][0]["cells"][0]["value"] == 288.0
+
+
+PAGES["2026-01-24"] = ["Kapak\nRapor tarihi 24 Ocak 2026\n", "Yüksek getirili risk primi   295 bp   +7 bp\n"]
+
+
+def _level_and_change(level, change):
+    snippet = "Yüksek getirili risk primi 295 bp +7 bp"
+    return [dict(_cell(level), column="kesit", snippet=snippet), dict(_cell(change), column="fark", snippet=snippet)]
+
+
+def test_a_change_never_stands_in_for_a_level_that_failed_its_check(rawstore_tmp_db):
+    _store_one(_level_and_change("999", "+7"), day="2026-01-24")
+    data = board.payload()
+    assert data["trend"][0]["cells"][0]["status"] == "rejected"
+    table = board.render_html(data, today=date(2026, 1, 25)).split("</table>")[0]
+    assert "not shown" in table and ">7</td>" not in table and "999" not in table
+
+
+def test_a_signed_change_without_its_level_leaves_a_dash(rawstore_tmp_db):
+    _store_one(_level_and_change("295", "+7")[1:], day="2026-01-24")
+    assert board.payload()["trend"][0]["cells"] == [None]
+
+
+def test_a_level_is_shown_when_its_change_failed_its_check(rawstore_tmp_db):
+    _store_one(_level_and_change("295", "+999"), day="2026-01-24")
+    assert board.payload()["trend"][0]["cells"][0]["value"] == 295.0
 
 
 def test_a_row_label_is_matched_by_what_it_is_about_and_not_by_its_wording():

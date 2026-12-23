@@ -33,7 +33,7 @@ REPORTS, FIELDS = "credit_report_reports", "credit_report_fields"
 INBOX_PARTS = ("inbox", "credit_report", "01_kredi_haftalik")
 WAITING, OK, ISSUES, UNREADABLE = "waiting", "ok", "issues", "unreadable"
 SETTLE_SECONDS = 60   # a file changed this recently may still be copying in; the next pass takes it
-OTHER_LAYOUT = "other_layout"   # read, but not the numbered layout Slice 1 reads: listed, never shown as values
+OTHER_LAYOUT = "other_layout"   # read, but in a layout outside ``extract.LAYOUTS``: listed, never shown as values
 
 
 def inbox() -> Path:
