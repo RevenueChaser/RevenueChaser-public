@@ -375,6 +375,7 @@ function options(){
 function focalRelation(l){ return l.focal_relation || l.relation; }
 function sentence(l){
   var s = l.src, d = l.dst;
+  if(l.source === "compustat") return d + " is a customer of " + s;
   if(l.relation === "supplier") return s + "'s filing names " + d + " as a possible supplier";
   if(l.relation === "customer") return s + "'s filing names " + d + " as a possible customer";
   return s + " mentions " + d;
@@ -566,9 +567,10 @@ function edgeRows(links){
       '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share + fund +
       (l.hop === 2 ? ' <span class="chip">2-hop</span>' : '') + flag + '</div>' +
       '<div class="snip">“'+rcEsc(l.snippet)+'”</div>' +
-      '<div class="meta">'+(l.source === "profile" ? "from the company profile (LLM reading)"
+      '<div class="meta">'+(l.source === "compustat" ? "from Compustat customer data, not the filing"
+        : (l.source === "profile" ? "from the company profile (LLM reading)"
         : l.source === "xbrl" ? "from the filing's XBRL" : "auto-extracted, unverified") +
-      ' · source: '+rcEsc((FILINGS[l.src] || {}).form || "annual report")+', '+rcEsc((FILINGS[l.src] || {}).filed || "")+'</div></div>';
+      ' · source: '+rcEsc((FILINGS[l.src] || {}).form || "annual report")+', '+rcEsc((FILINGS[l.src] || {}).filed || ""))+'</div></div>';
   }).join("");
 }
 function loadGraph(ticker){
@@ -616,6 +618,7 @@ function init(){
         "those edges are listed first, largest share first. A supplier link carries no share. "
         "A customer is linked only when its name resolves to a listed company; an unnamed one "
         "(\"Customer A\") gives no link, and the company's row says how many it has. "
+        "The US government is one customer; when its share is Compustat's and not the filing's, the row says so. "
         + fetch_help + "; <b>Refresh</b> redraws the board from the stored links with no network call.")
     return f"""<!DOCTYPE html>
 <html lang="en">
