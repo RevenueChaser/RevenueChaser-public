@@ -1799,7 +1799,7 @@ applied on read.
 | Table | Rows |
 |---|---|
 | `price_bar_daily` | one nominal bar per security and session (key `security_id`, `session_date`): Compustat's (only USD rows), never CRSP's and never Alpaca's, and the S&P 500 level from the market store's Cboe Parquet (`index:SPX`); `shares_outstanding` is a WRDS bar's own (`cshoc`); `vwap` and `trade_count` stay empty, as Compustat has neither (avo 21 Dec 2026, #1413 P-G: the columns are kept), and `cik` is filled on Yahoo rows only |
-| `corporate_action` | Alpaca's actions of the store's securities (resolved to the security that traded under the action's symbol nearest its date, else the spine's ticker) and Compustat's splits (`comp.sec_split`, else an `ajexdi` change) and dividends (the `comp.secd` row's, else `comp.sec_divid`'s) where Alpaca has none of that kind that day; CRSP's `dlycumfacpr` splits are a cross-check and are applied, as source `wrds/crsp`, only where neither source has the split and the served close jumps 1.9 times or more across it (#661); `ratio` new over old shares, `amount` per share, `applied` and `not_applied_why` |
+| `corporate_action` | Alpaca's actions of the store's securities (resolved to the security that traded under the action's symbol nearest its date, else the spine's ticker) and Compustat's splits (`comp.sec_split`, else an `ajexdi` change) and dividends (the `comp.secd` row's, else `comp.sec_divid`'s) where Alpaca has none of that kind that day; CRSP's `dlycumfacpr` splits are a cross-check and are applied, as source `wrds/crsp`, only where neither source has the split and the served close jumps 1.9 times or more across it (#661); an Alpaca split of 2.5 times or more stands on the session the closes show it (#2648); `ratio` new over old shares, `amount` per share, `applied` and `not_applied_why` |
 | `adj_factor` | per security, the periods between two ex-dates and their `split_factor` (the product of `1 / ratio` of every later split and stock dividend) and `tr_factor` (that, times `1 - amount / close before the ex-date` of every later cash dividend, the close at most 7 days before) |
 | `shares_class` | `outstanding` per class from the SEC covers (an unlisted class keyed `class:<CIK>:<member>`, and so is an ADR issuer's count of ordinary shares) and, for a single-class issuer, every past cover's count from its company facts (source `sec/companyfacts`), `float` from TradingView (the main one) and from Yahoo (its check) |
 | `security_symbol` | the symbols a security traded under and when |
@@ -1832,7 +1832,8 @@ A CRSP ticker link (rule 3) needs, for a spine `gvkey:iid` with a CUSIP, a Compu
 and for an ETF an inception day on or before it (review M1).
 
 **Build issues** (dataset `prices/serving`, synced after each swap): `source_never_run`, `crsp_ticker_link` (the CRSP
-PERMNO linked to a spine security, no ETF, by ticker alone: one issue per security, its PERMNO named), `tier_a_no_bar`
+PERMNO linked to a spine security, no ETF, by ticker alone: one issue per security, its PERMNO named), `stock_bars_stopped` (a universe stock, by security id, with
+no bar in the 30 days before the newest session, #2662), `tier_a_no_bar`
 and `tier_a_no_shares` (a Tier A name **of the stored universe** with no bar, or no market cap, on the newest served
 session: an untyped or excluded Tier A name is left out of the store on purpose; an ADR is `adr_no_ratio` instead: no
 market cap until an ADS ratio is read, #711), `universe_etf_no_bar` (a universe
@@ -1854,7 +1855,11 @@ served -- and stays named so the exception is visible; key security:session; #66
 within 1 %, up to 7 days away: one split the two sources date apart, applied once, on the day the served bars
 change basis -- CRSP's, where the other source's day is outside the gap the jump is measured across, and then that
 row is held back unapplied; the other source's, where both days fall in the same gap; key security:session; #661,
-NVDA's 2-for-1 of Sep 2001, avo 22 Nov 2026), `split_ratio_unexplained` (an **applied** split, reverse split or stock dividend whose ratio the served raw closes across its ex-date do not show: the move and 1/ratio 1.5 times or more apart, between two served bars at most 7 days apart with no second split between them. Named only -- nothing is dropped and no factor changes -- because which side is wrong, the source's ratio or the bars, is avo's call and costs a whole prices build; key security:session; #1333 drafts P-D and P-E), `adjustment_differs` (the store's total-return day return more than 1 bp from Alpaca's own, or
+NVDA's 2-for-1 of Sep 2001, avo 22 Nov 2026), `split_ratio_unexplained` (an **applied** split, reverse split or stock dividend whose ratio the served raw closes across its ex-date do not show: the move and 1/ratio 1.5 times or more apart, between two served bars at most 7 days apart with no second split between them. Named only: nothing is dropped and no factor changes; key security:session; #1333 drafts P-D and P-E),
+`split_traded_other_day` (a split of 2.5 times or more with an ex-date since 22 Dec 2025 that the raw closes show on
+another session within 30 days: an Alpaca row is applied from that session, its `ex_date` the traded day, another
+source's is left as recorded; one no close shows is held back unapplied, named `action_not_applied`,
+as is Alpaca's second row of one split on one day; key security:recorded ex-date; `prices/split_days.py`, #2648, avo 23 Dec 2026), `adjustment_differs` (the store's total-return day return more than 1 bp from Alpaca's own, or
 more than half a cent on each of Alpaca's cent-rounded adjusted closes, the exact bound, where that is larger: about
 1.5 bp at $70, 5 bp at $20, 50 bp at $2, so below a few dollars of adjusted close a dividend-sized gap hides in it;
 checked on every served bar Alpaca, the tester, has a bar for), `alpaca_close_differs` (the tester: a Compustat or CRSP
