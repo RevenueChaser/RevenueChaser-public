@@ -201,6 +201,14 @@ def test_a_report_date_the_pdf_does_not_print_is_refused(change, match):
         extract.check({"schema": 1, "report": dict(REPORT, **change), "cells": []}, PAGES)
 
 
+def test_a_hand_reading_of_another_layouts_tables_is_checked_like_any_other():
+    """avo, 23 Dec 2026: the two reports in another shape are read too; the firewall still checks every cell."""
+    report, rows = extract.check({"schema": 1, "report": dict(REPORT, layout="tables"),
+                                  "cells": [{"section": "credit_spreads", "item": "x", "printed": "1", "unit": "bp",
+                                             "page": 1, "snippet": "not on the page"}]}, PAGES)
+    assert str(report["report_date"]) == "2026-01-03" and rows[0]["status"] == extract.REJECTED
+
+
 def test_a_report_in_another_layout_is_refused_as_such():
     with pytest.raises(extract.OtherLayout, match="old_shape"):
         extract.check({"schema": 1, "report": dict(REPORT, layout="old_shape"), "cells": []}, PAGES)

@@ -113,3 +113,55 @@ def test_the_report_age_counts_from_new_york_today(rawstore_tmp_db, monkeypatch)
     monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 1, 11, 3, 0, tzinfo=timezone.utc))
     _store_one([_cell("301")])
     assert "Last report: 2026-01-03 (X1), 7 days ago" in board.render_html(board.payload())
+
+
+def _two_weeks():
+    _store_one([_cell("301")], name="A.pdf", day="2026-01-03", run="X1")
+    _store_one([_cell("288")], name="B.pdf", day="2026-01-10", run="X2")
+
+
+def test_the_week_picker_shows_the_asked_week_and_an_unknown_one_shows_the_newest(rawstore_tmp_db):
+    _two_weeks()
+    page = board.render_html(board.payload("2026-01-03"), today=date(2026, 1, 12))
+    assert ">301 bp</td>" in page and ">288 bp</td>" not in page
+    assert '<option value="2026-01-03" selected>' in page and '<option value="2026-01-10">' in page
+    assert "Last report: 2026-01-10 (X2), 2 days ago" in page          # the age line stays the newest report's
+    assert board.payload("not-a-date")["shown"]["report_date"] == date(2026, 1, 10)
+
+
+def test_the_weeks_table_runs_oldest_to_newest_and_leaves_a_dash_where_a_report_prints_nothing(rawstore_tmp_db):
+    _two_weeks()
+    data = board.payload()
+    assert [str(w["report_date"]) for w in data["trend_weeks"]] == ["2026-01-03", "2026-01-10"]
+    rows = {t["name"]: [c and c["value"] for c in t["cells"]] for t in data["trend"]}
+    assert rows["High yield spread"] == [301.0, 288.0] and rows["BBB spread"] == [None, None]
+    page = board.render_html(data, today=date(2026, 1, 12))
+    assert 'title="as printed: 301">301</td>' in page and ">—</td>" in page
+
+
+def test_the_weeks_table_takes_the_newest_day_when_a_layout_prints_the_older_one_first(rawstore_tmp_db):
+    old = dict(_cell("301"), column="1 Ocak", asof_date="2026-01-01")
+    new = dict(_cell("288"), column="2 Ocak", asof_date="2026-01-02", page=3)
+    folder = ingest.inbox()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "A.pdf").write_bytes(b"%PDF-1.4 invented tables")
+    sha = ingest._sha256(folder / "A.pdf")
+    (folder / f"{sha}.extract.json").write_text(json.dumps(
+        {"schema": 1, "report": {"report_date": "2026-01-03", "layout": "tables", "date_page": 1,
+                                 "date_printed": "3 Ocak 2026"}, "cells": [old, new]}), encoding="utf-8")
+    ingest.ingest(read_pages=lambda _pdf: [*PAGES["2026-01-03"], PAGES["2026-01-10"][1]])
+    assert board.payload()["trend"][0]["cells"][0]["value"] == 288.0
+
+
+def test_a_row_label_is_matched_by_what_it_is_about_and_not_by_its_wording():
+    assert board._about("HY spread") == board._about("yüksek getirili tahvil") == {"hy"}
+    assert board._about("on yıl / iki yıl") == {"10y", "2y"}
+    assert board._about("CCC, BB") == {"ccc", "bb"}      # not the CCC spread row
+    assert board._about("20 yıl") == frozenset()
+
+
+def test_the_view_route_passes_the_week_to_the_board(rawstore_tmp_db):
+    from revenuechaser.app import dashboard
+    _two_weeks()
+    page = dashboard.app.test_client().get("/view/module_credit_report?week=2026-01-03").get_data(as_text=True)
+    assert '<option value="2026-01-03" selected>' in page
