@@ -376,7 +376,7 @@ describe('the shared filters on this board (OF11)', () => {
   const MENUS = [
     ['Index', 'S&P 500', '3'],
     ['Market cap', 'Small $300M – 2B', '2'],
-    ['Sector', 'Technologysector', '4'],
+    ['Sector', 'Technologysector', '2'], // four of the sample's names; two have no shares and are hidden
     ['Theme (10-K)', 'Artificial intelligencecoarse', '2'],
   ];
   it.each(MENUS)('%s: a count on each choice, its (i) text, and the list follows the pick (OF11, SH13)', async (label, choice, count) => {

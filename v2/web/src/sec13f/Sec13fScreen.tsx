@@ -110,8 +110,9 @@ export default function Sec13fScreen() {
   const counts = useMemo(() => {
     if (editing === null || !complete || head === null) return undefined;
     const rest = without(filters, editing);
-    return facetCounts(editing, lines.filter((l) => passAll(l, rest, now)), head.filters, now);
-  }, [editing, complete, lines, filters, head, now]);
+    // A choice counts what the list would show, so the hidden rows with no shares are not in it.
+    return facetCounts(editing, lines.filter((l) => (showEmpty || !l.empty) && passAll(l, rest, now)), head.filters, now);
+  }, [editing, complete, lines, filters, head, now, showEmpty]);
 
   // A new list starts at its first page.
   const listKey = JSON.stringify([filters, sort, showEmpty]);
