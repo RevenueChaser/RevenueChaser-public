@@ -239,3 +239,25 @@ describe('the scan strip and the fold', () => {
     );
   });
 });
+
+/** The strings the phone's test reads too (`v2/android` `SwingTest.kt`), so the two ports cannot drift apart. */
+describe('the strings both clients print', () => {
+  const X = sample.expected;
+
+  it.each(Object.keys(X.cells) as Array<keyof typeof X.cells>)('%s: the cells, the line under the bar and the levels', (id) => {
+    const row = body.rows.find((r) => r.id === id)!;
+    const payload = ROWS.find((r) => r.ticker === id)!;
+    const shown = texts(id);
+    expect(Object.fromEntries(Object.keys(X.cells[id]).map((k) => [k, (METHODS as readonly string[]).includes(k) ? row.cells[`score.${k}`] : shown[k]]))).toEqual(X.cells[id]);
+    expect([caption(payload), levelsLine(levelsAt(payload, null))]).toEqual([X.caption[id], X.levels[id]]);
+  });
+
+  it('the slider, the rule lines, the tiles, the problems, the summary and the methodology', () => {
+    for (const at of X.slider) expect([levelsLine(levelsAt(NWND, at.r)), caption(NWND, at.r)]).toEqual([at.levels, at.caption]);
+    expect(Object.fromEntries(gateBlocks(NWND, RULES, HEAD).map((b) => [b.name, b.rules]))).toEqual(X.rules);
+    expect(scanTiles(HEAD).map((t) => `${t.label} ${t.value} | ${t.comparison}`)).toEqual(X.tiles);
+    expect(problems({ summary: { stale_ohlc: 1234, spy_stale: true, spy_missing: true } })).toEqual(X.problems);
+    expect(summaryProse(HEAD)).toBe(X.summary);
+    expect(methodology(HEAD).map((m) => `${m.screener}: ${m.criteria} · ${m.scoring}`)).toEqual(X.methodology);
+  });
+});

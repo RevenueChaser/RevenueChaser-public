@@ -2,6 +2,7 @@ package com.revenuechaser.v2
 
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.runRefresh
+import com.revenuechaser.v2.ui.SCREEN_KITS
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -35,6 +36,15 @@ class RefreshTest {
         assertEquals("GET", poll.method)
         assertEquals("/api/v1/proxy/api/job/j1", poll.path)
         assertEquals(3, server.requestCount)
+    }
+
+    @Test fun swingPostsToItsOwnJobRoute() = runTest {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"ok":true,"job_id":"j3"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"done"}}"""))
+        assertNull(runRefresh(door(), SCREEN_KITS.getValue("module_swing_potential").job))
+        val press = server.takeRequest()
+        assertEquals("/api/v1/proxy/run/swing", press.path)
+        assertEquals("no_fetch=1", press.body.readUtf8())
     }
 
     @Test fun aRefusedPressSaysTheDashboardsAnswer() = runTest {

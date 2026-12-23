@@ -74,6 +74,8 @@ import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.Dest
+import com.revenuechaser.v2.ui.DetailPart
+import com.revenuechaser.v2.ui.FUND_KIT
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
@@ -86,6 +88,8 @@ import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
 import com.revenuechaser.v2.ui.ALL_WIDGETS
 import com.revenuechaser.v2.ui.PanelState
+import com.revenuechaser.v2.ui.SCREEN_KITS
+import com.revenuechaser.v2.ui.ScreenRow
 import com.revenuechaser.v2.ui.ScreenTab
 import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
@@ -108,6 +112,7 @@ import com.revenuechaser.v2.ui.settings.SettingsScreen
 import com.revenuechaser.v2.ui.age
 import com.revenuechaser.v2.ui.asofText
 import com.revenuechaser.v2.ui.liveListId
+import com.revenuechaser.v2.ui.parseDetail
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
@@ -128,11 +133,14 @@ import java.util.concurrent.TimeUnit
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
 private const val RECHECK_MS = 15_000L
 
-/** One screener board's lanes: its envelope, head part, countries part and REFRESH state. */
+/** One screener board's lanes: its envelope, head part, detail parts and REFRESH state. */
 class ScreenerState {
     val board = Lane { parseScreener(it, System.currentTimeMillis()) }
     val head = Lane(::parsePart)
-    val countries = Lane(::parsePart)
+    /** The detail part of the row opened last: one for the board (`fund-countries`) or one of many (`swing-gates-<nnn>`). */
+    val openPart = MutableStateFlow<String?>(null)
+    private val details = mutableMapOf<String, Lane<DetailPart>>()
+    fun detail(part: String): Lane<DetailPart> = details.getOrPut(part) { Lane(::parseDetail) }
     val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
 }
 
@@ -309,22 +317,25 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         QuoteHub.poll(door, list = listId, board = null, metered = { cm.isActiveNetworkMetered })
     }
 
-    /** The envelope, then its head part (`fund-head`: the footer's statements source). Countries already read are
-     * read again too, so a new run's rail never shows the last run's countries (a 304 while they are unchanged). */
+    /** The envelope, then its head part (`fund-head`: the footer's statements source). The open row's detail part is
+     * read again too, so a new run's sheet gets the new run's figures (a 304 while they are unchanged). */
     fun refreshBoard(key: String) = viewModelScope.launch {
         val s = screener(key)
         s.board.run(repo, key, "api/v1/boards/$key")
         s.board.parsed.value?.head?.let { s.head.run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
-        val part = s.board.parsed.value?.tabs?.firstNotNullOfOrNull { it.detailPart }
-        if (part != null && s.countries.parsed.value != null) s.countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part")
+        s.openPart.value?.let { s.detail(it).run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
     }
 
-    /** The detail part (`fund-countries`), read on the first row tap (plan step 2b), then kept on disk. */
-    fun openRow(key: String, tab: ScreenTab) {
+    /** The open row's detail part, read when it is not here yet or belongs to another run (plan step 2b), then kept on
+     * disk. The layout names one part for every row, or the row names its own (Swing). */
+    fun openRow(key: String, tab: ScreenTab, row: ScreenRow) {
         val s = screener(key)
-        val part = tab.detailPart ?: return
-        if (s.countries.parsed.value == null && !s.countries.refreshing.value) {
-            viewModelScope.launch { s.countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part") }
+        val own = SCREEN_KITS[key]?.detailPart
+        val part = if (own != null) own(row.payload) else tab.detailPart
+        s.openPart.value = part
+        val lane = s.detail(part ?: return)
+        if (!lane.refreshing.value && lane.parsed.value?.of(s.board.parsed.value?.runId) == null) {
+            viewModelScope.launch { lane.run(repo, "$key.$part", "api/v1/boards/$key/part/$part") }
         }
     }
 
@@ -334,7 +345,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         if (s.refresh.value == RefreshState.Running) return
         s.refresh.value = RefreshState.Running
         viewModelScope.launch {
-            val note = withContext(Dispatchers.IO) { runRefresh(door, key) }
+            val note = withContext(Dispatchers.IO) { runRefresh(door, SCREEN_KITS[key]?.job ?: key) }
             if (note == null) refreshBoard(key).join()
             s.refresh.value = note?.let { RefreshState.Failed(it) } ?: RefreshState.Idle
         }
@@ -453,10 +464,11 @@ fun App(vm: RcViewModel) {
     val moreKey = groupBoard["More"] ?: (DESTS[3] as Dest.Group).boards.first().key
     val screener = remember(screenersKey) { vm.screener(screenersKey) }
     val screenerParsed by screener.board.parsed.collectAsState()
-    val screenerUi = remember(screenersKey) { ScreenerUiState() }
-    val isFundamentals = screenersKey == "module_fundamentals"
-    val viewsUi: ViewsUi? = if (isFundamentals) rememberViewsUi(
-        screen = "module_fundamentals",
+    val kit = SCREEN_KITS[screenersKey]
+    val chips = (kit ?: FUND_KIT).rules
+    val screenerUi = remember(screenersKey) { ScreenerUiState(chips.start()) }
+    val viewsUi: ViewsUi? = if (kit != null) rememberViewsUi(
+        screen = screenersKey,
         capture = {
             val tabs = screenerParsed?.tabs.orEmpty()
             val tab = tabs.firstOrNull { it.id == screenerUi.tabId } ?: tabs.firstOrNull()
@@ -466,10 +478,11 @@ fun App(vm: RcViewModel) {
                 filters = screenerUi.filters,
                 query = screenerUi.query,
                 thresholds = screenerUi.thresholds,
+                chips = chips,
             )
         },
         apply = { state ->
-            val v = applyScreenerView(state)
+            val v = applyScreenerView(state, chips)
             val tabs = screenerParsed?.tabs.orEmpty()
             val t = tabs.firstOrNull { it.title == v.tabTitle } ?: tabs.firstOrNull()
             screenerUi.tabId = t?.id
@@ -703,7 +716,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2 && isFundamentals) viewsUi else null,
+                    views = if (page == 2) viewsUi else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
@@ -736,11 +749,14 @@ fun App(vm: RcViewModel) {
                             val parsed by s.board.parsed.collectAsState()
                             val busy by s.board.refreshing.collectAsState()
                             val head by s.head.parsed.collectAsState()
-                            val countries by s.countries.parsed.collectAsState()
+                            val openPart by s.openPart.collectAsState()
+                            val detail by remember(s, openPart) {
+                                openPart?.let { s.detail(it).parsed } ?: MutableStateFlow<DetailPart?>(null)
+                            }.collectAsState()
                             BoardScreen(
-                                screenersKey, snap, parsed, head, countries, now, busy,
+                                screenersKey, snap, parsed, head, detail?.of(parsed?.runId), now, busy,
                                 { vm.refreshBoard(screenersKey) },
-                                onOpenRow = { vm.openRow(screenersKey, it) },
+                                onOpenRow = { tab, row -> vm.openRow(screenersKey, tab, row) },
                                 ui = screenerUi,
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
@@ -748,9 +764,7 @@ fun App(vm: RcViewModel) {
                                     { done -> vm.doorGet(SCAN_SETTINGS_URL, done) }
                                 } else null,
                                 onScanPress = { path, body, done -> vm.doorPost(path, body, done) },
-                                viewsNote = if (screenersKey == "module_fundamentals") {
-                                    viewsUi?.down?.let { "Saved views are not reachable: $it" }
-                                } else null,
+                                viewsNote = viewsUi?.down?.let { "Saved views are not reachable: $it" },
                             )
                         }
                         else -> when (moreBoard.key) {

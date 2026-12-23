@@ -26,6 +26,7 @@ import com.revenuechaser.v2.ui.RcDetailSheet
 import com.revenuechaser.v2.ui.FilterSheet
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.Mc
+import com.revenuechaser.v2.ui.SWING_KIT
 import com.revenuechaser.v2.ui.ScanPanel
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.SortSheet
@@ -52,7 +53,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * The Fundamentals screener at avo's phone width (411 x 806 dp, contract §5.2), light theme only, on the invented
+ * The Fundamentals and Swing screeners at avo's phone width (411 x 806 dp, contract §5.2), light theme only, on the invented
  * fixtures in `fixtures/` (plan step 7, F11). CI verifies them against the baselines in `src/test/screenshots/`
  * (#2246 xs3-32-I1; the label `screenshots-changed` records them again): the list, the
  * detail sheet, the Turnaround tab with its pool, the states, the filter sheet with filters on, the sort sheet, the
@@ -169,6 +170,32 @@ class ScreenShotsTest {
 
     @Test fun fundamentalsStaleCopy() {
         shot { BoardScreen("module_fundamentals", Snapshot(body, null, Problem.ServerDown, "HTTP 502"), board, head, countries, now, false, {}) }
+        capture()
+    }
+
+    // Swing Potential (Swing plan P3 to P5), on the web's invented rows.
+    private val swingBody = SWING_SAMPLE.obj("envelope").toString().encodeToByteArray()
+    private val swing = parseScreener(swingBody, now)!!
+    private val swingHead = SWING_SAMPLE.obj("head")!!
+
+    @Test fun swingList() {
+        shot { BoardScreen("module_swing_potential", Snapshot(swingBody, null), swing, swingHead, null, now, false, {}) }
+        capture()
+    }
+
+    @Test fun swingDetailSheet() {
+        val row = swing.tabs[0].rows[1]
+        val rules = SWING_SAMPLE.obj("parts")!!.obj("swing-gates-000")!!.obj("tickers")!!.obj(row.id)
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                RcDetailSheet(row, rules, now, kit = SWING_KIT, head = swingHead)
+            }
+        }
+        capture()
+    }
+
+    @Test fun swingScanPanel() {
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(swingHead, SWING_KIT) } }
         capture()
     }
 

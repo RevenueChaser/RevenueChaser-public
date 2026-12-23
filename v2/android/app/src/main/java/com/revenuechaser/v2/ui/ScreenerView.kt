@@ -14,15 +14,15 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 
 /*
- * The Fundamentals screener's working state and its saved-view mapping (contract: v2 web `ScreenerScreen.tsx`
+ * A screener's working state and its saved-view mapping (contract: v2 web `ScreenerScreen.tsx`
  * capture/apply, `filters.ts` `filtersFrom`, `profiles.ts` `clean`). The state holder lives in MainActivity so the
  * toolbar's LAYOUTS/SAVE/RESET and the board read the same working copy.
  */
 
-/** Hoisted working copy of the Fundamentals screen: tab, sort, filters, search and thresholds. */
-class ScreenerUiState {
+/** Hoisted working copy of a screener's screen: tab, sort, filters, search and thresholds. */
+class ScreenerUiState(start: FilterState = FilterState()) {
     var tabId by mutableStateOf<String?>(null)
-    var filters by mutableStateOf(FilterState())
+    var filters by mutableStateOf(start)
     var query by mutableStateOf("")
     var sort by mutableStateOf<Sort?>(null)
     /** The scan thresholds picked for this screen; null means the scan's defaults. */
@@ -52,13 +52,14 @@ fun captureScreenerView(
     filters: FilterState,
     query: String,
     thresholds: Map<String, Double>?,
+    chips: RuleChips = FUND_RULES,
 ): JsonObject = JsonObject(
     mapOf(
         "tab" to JsonPrimitive(tabTitle),
         "sort" to (sort?.let {
             JsonObject(mapOf("key" to JsonPrimitive(it.key), "direction" to JsonPrimitive(if (it.desc) "desc" else "asc")))
         } ?: JsonNull),
-        "filters" to filtersToJson(filters),
+        "filters" to filtersToJson(filters, chips),
         "query" to JsonPrimitive(query),
         "thresholds" to (thresholds?.let { t ->
             JsonObject(t.entries.associate { (k, v) -> k to num(v) })
@@ -67,9 +68,9 @@ fun captureScreenerView(
 )
 
 /** `filters.ts` `FilterState` as JSON: rules a map of booleans, the rest the same fields the web saves. */
-fun filtersToJson(f: FilterState): JsonObject = JsonObject(
+fun filtersToJson(f: FilterState, chips: RuleChips = FUND_RULES): JsonObject = JsonObject(
     mapOf(
-        "rules" to JsonObject(GATE_KEYS.associate { it to JsonPrimitive(it in f.rules) }),
+        "rules" to JsonObject(chips.chips.keys.associate { it to JsonPrimitive(it in f.rules) }),
         "index" to JsonPrimitive(f.index),
         "mc" to JsonObject(
             mapOf(
@@ -87,16 +88,9 @@ fun filtersToJson(f: FilterState): JsonObject = JsonObject(
 )
 
 /** `filters.ts` `filtersFrom`: a missing or wrong-shaped field takes its default, never throws. */
-fun filtersFromJson(raw: JsonElement?): FilterState {
-    val out = FilterState()
-    val r = raw as? JsonObject ?: return out
-    val rules = r["rules"] as? JsonObject
-    if (rules != null) {
-        val on = GATE_KEYS.filter { (rules[it] as? JsonPrimitive)?.takeIf { p -> !p.isString }?.booleanOrNull == true }.toSet()
-        val base = out.copy(rules = on)
-        return finishFilters(base, r)
-    }
-    return finishFilters(out, r)
+fun filtersFromJson(raw: JsonElement?, chips: RuleChips = FUND_RULES): FilterState {
+    val r = raw as? JsonObject ?: return chips.start()
+    return finishFilters(FilterState(rules = chips.read(r["rules"])), r)
 }
 
 private fun finishFilters(default: FilterState, r: JsonObject): FilterState {
@@ -137,14 +131,14 @@ private fun finishFilters(default: FilterState, r: JsonObject): FilterState {
 }
 
 /** The web's `apply(state)`: reads any field it does not like as that field's default. */
-fun applyScreenerView(state: JsonObject?): ScreenerViewState {
+fun applyScreenerView(state: JsonObject?, chips: RuleChips = FUND_RULES): ScreenerViewState {
     val s = state ?: JsonObject(emptyMap())
     val tab = (s["tab"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
     val sortEl = s["sort"] as? JsonObject
     val key = (sortEl?.get("key") as? JsonPrimitive)?.takeIf { it.isString }?.content
     val dir = (sortEl?.get("direction") as? JsonPrimitive)?.takeIf { it.isString }?.content
     val sort = if (key != null && (dir == "asc" || dir == "desc")) Sort(key, dir == "desc") else null
-    val filters = filtersFromJson(s["filters"])
+    val filters = filtersFromJson(s["filters"], chips)
     val query = (s["query"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
     val th = s["thresholds"]
     val thresholds = if (th is JsonObject) cleanThresholds(th) else null

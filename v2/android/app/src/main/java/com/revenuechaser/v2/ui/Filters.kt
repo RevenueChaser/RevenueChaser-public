@@ -116,7 +116,7 @@ fun toDay(e: Any?, zone: ZoneId = ZoneId.systemDefault()): LocalDate? {
 private fun strings(e: Any?) = (e as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
 /** One payload row's filter fields (`select.ts` `factOf`). */
-fun factOf(c: JsonObject) = FilterRow(
+fun factOf(c: JsonObject, kit: ScreenKit = FUND_KIT) = FilterRow(
     ticker = c.str("ticker") ?: "",
     name = c.str("name") ?: "",
     index = strings(c["index"]),
@@ -126,7 +126,7 @@ fun factOf(c: JsonObject) = FilterRow(
     industry = c.str("industry"),
     themeIds = strings(c["theme_ids"]),
     earnings = toDay(c["earnings_date"]),
-    rules = GATE_KEYS.associateWith { ruleState(c, it) },
+    rules = kit.rules.chips.keys.associateWith { kit.ruleState(c, it) },
 )
 
 /** The head part's `filters` block; an absent head gives the empty meta and the filters still work on the rows. */
@@ -287,16 +287,16 @@ data class BarFilter(val id: String, val label: String, val value: String, val o
 
 /** The bar's filters, in v1's order, each saying in words what it does. [rules] false leaves Rules out: v1 draws no
  * rule toggles on a payload scored before v6, only its notice (`report.py` `rules_row`). */
-fun barFilters(f: FilterState, meta: FilterMeta, now: LocalDate, rules: Boolean = true): List<BarFilter> =
-    barAll(f, meta, now).filter { rules || it.id != "rules" }
+fun barFilters(f: FilterState, meta: FilterMeta, now: LocalDate, rules: Boolean = true, chips: RuleChips = FUND_RULES): List<BarFilter> =
+    barAll(f, meta, now, chips).filter { rules || it.id != "rules" }
 
-private fun barAll(f: FilterState, meta: FilterMeta, now: LocalDate): List<BarFilter> {
-    val rules = GATE_KEYS.filter { it in f.rules }.map { RULE_LABEL.getValue(it) }
+private fun barAll(f: FilterState, meta: FilterMeta, now: LocalDate, chips: RuleChips): List<BarFilter> {
+    val rules = chips.chips.filterKeys { it in f.rules }.values
     val mc = mcText(f)
     val marked = if (meta.earningsMode == "mark" && !f.earnFilter) " (marked)" else ""
     val theme = f.theme
     return listOf(
-        BarFilter("rules", "Rules", rules.joinToString(" + ").ifEmpty { "None" }, rules.isNotEmpty()),
+        BarFilter("rules", chips.label, rules.joinToString(" + ").ifEmpty { "None" }, rules.isNotEmpty()),
         BarFilter("index", "Index", if (f.index == "all") "All" else meta.indexLabels[f.index] ?: f.index, f.index != "all"),
         BarFilter("mc", "Market cap", mc.ifEmpty { "All sizes" }, mc.isNotEmpty()),
         BarFilter("gics", "Sector", f.gics?.let { "${it.label} · ${GICS_LEVELS.getOrElse(it.level - 1) { "" }}" } ?: "All sectors", f.gics != null),
@@ -331,8 +331,9 @@ data class Sort(val key: String, val desc: Boolean)
 fun nextSort(current: Sort?, key: String): Sort = if (current == null || current.key != key) Sort(key, true) else Sort(key, !current.desc)
 
 /** A payload value as the web's table cell holds it: a number, a string, a yes/no mark, or null for missing. */
-fun sortValue(c: JsonObject, key: String): Any? {
-    val p = c[key] as? JsonPrimitive ?: return null
+fun sortValue(c: JsonObject, key: String, kit: ScreenKit = FUND_KIT): Any? {
+    kit.sortValue(c, key)?.let { return it }
+    val p = c[when (key) { "d1" -> kit.moves.first; "w1" -> kit.moves.second; else -> key }] as? JsonPrimitive ?: return null
     if (p is JsonNull) return null
     if (p.isString) return p.content.ifEmpty { null }
     p.booleanOrNull?.let { return if (it) "✓" else DASH }
@@ -362,5 +363,5 @@ fun sortFor(sort: Sort?, columns: List<ScreenColumn>): Sort? = sort?.takeIf { s 
 fun filtersApply(board: ScreenerBoard?, tab: ScreenTab?): Boolean = tab != null && tab.id == board?.tabs?.firstOrNull()?.id
 
 /** The rows in [sort]'s order (stable); no sort keeps v1's order. */
-fun sortRows(rows: List<ScreenRow>, sort: Sort?): List<ScreenRow> =
-    if (sort == null) rows else rows.sortedWith { x, y -> compareValues(sortValue(x.payload, sort.key), sortValue(y.payload, sort.key), sort.desc) }
+fun sortRows(rows: List<ScreenRow>, sort: Sort?, kit: ScreenKit = FUND_KIT): List<ScreenRow> =
+    if (sort == null) rows else rows.sortedWith { x, y -> compareValues(sortValue(x.payload, sort.key, kit), sortValue(y.payload, sort.key, kit), sort.desc) }
