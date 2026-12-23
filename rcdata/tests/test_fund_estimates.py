@@ -185,6 +185,21 @@ def test_a_days_few_leftovers_that_all_fail_do_not_fail_the_run(yf):
     assert check["source_as_of"] == "2026-10-28"                  # no answer: the card's age does not start again
 
 
+def test_a_run_of_empty_answers_fails_and_none_counts_as_read_2642(yf, monkeypatch):
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "EMPTY_RUN", 4)
+    nothing = {"earnings_estimate": {"avg": dict.fromkeys(estimates.PERIODS, float("nan"))}}
+    answers.update(HEI={}, MSFT=nothing, ORCL={}, TM={})
+    check = fx.run(estimates.NAME, "2026-10-28")
+    assert check["result"] == "failed" and "all 4 answers were empty" in check["note"]
+    answers["MSFT"] = _blocks()
+    check = fx.run(estimates.NAME, "2026-10-29")
+    assert asked[4:] == ["HEI", "MSFT", "ORCL", "TM"]             # the empty ones were due again
+    assert check["result"] == "changed", check["note"]            # one answer with values: the rest have no estimate
+    fx.run(estimates.NAME, "2026-10-30")
+    assert len(asked) == 8
+
+
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):
     """avo, 23 Nov 2026 (#1473): no rate limit of ours on Yahoo."""
     asked = []

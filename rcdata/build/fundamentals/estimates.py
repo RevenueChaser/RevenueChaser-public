@@ -7,7 +7,8 @@ none; the companies longest without an answer first. Mapped to columns by ``tren
 here from Earnings Radar's old sweep when the old store went, #860); a field Yahoo does not give, or gives as NaN, stays NULL. Counted under ``yfinance``, with no
 window of ours (avo 23 Nov 2026, #1473);
 ``FAIL_STREAK`` failures in a row stop the run (Yahoo throttling or down), and such a run with no answer at all is a
-failed run. The cadence is daily and the week is each company's own, so the next session's run asks what a stopped
+failed run. yfinance can swallow an HTTP error and give four empty blocks, so a run of ``EMPTY_RUN`` answers or more
+without one value is a failed run too, and none of them counts as read (#2642). The cadence is daily and the week is each company's own, so the next session's run asks what a stopped
 run left and what failed (#2636: under a weekly cadence 1,296 companies waited a whole week); with nothing due it
 makes no request.
 
@@ -37,6 +38,8 @@ NAME = "yfinance/estimates"
 PROVIDER = "yfinance"
 WEEK_DAYS = 7
 FAIL_STREAK = 5
+#: 4 to 9 companies a round have no estimate at Yahoo (5 Nov to 20 Dec 2026): a small run of only those is no fault.
+EMPTY_RUN = 20
 #: The kinds a later run that asks the same ticker again closes (#1423 G-13): a failed ticker is due again at once.
 RETRIED_KINDS = ("fetch_failed",)
 STAGING = "stg_yf_estimates"
@@ -151,7 +154,7 @@ class Estimates:
             if newest is None or (as_of - newest).days >= WEEK_DAYS:
                 due.append((newest or date.min, ticker, cik))
         due.sort()
-        out, failed, streak, not_asked = [], [], 0, 0
+        out, empty, failed, streak, not_asked = [], [], [], 0, 0
         for n, (_, ticker, cik) in enumerate(due):
             raw = day_dir(as_of) / f"{ticker}.json.gz"
             if streak >= FAIL_STREAK:
@@ -171,9 +174,16 @@ class Estimates:
                                      f"yfinance earningsTrend: {(res.error or {}).get('error')}")
                 continue
             streak = 0
-            out.append(base.write_raw_json(raw, {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(),
-                                                 "fetched_at": time.time(), "run_id": ctx.run_id,
-                                                 "blocks": json_safe(res.data)}))
+            doc = {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(), "fetched_at": time.time(),
+                   "run_id": ctx.run_id, "blocks": json_safe(res.data)}
+            if trend_rows(ticker, doc["blocks"], as_of, {}):
+                out.append(base.write_raw_json(raw, doc))
+            else:
+                empty.append((raw, doc))
+        if len(empty) >= EMPTY_RUN and not out:
+            raise base.SourceError(f"yfinance estimates: all {len(empty)} answers were empty (first "
+                                   f"{empty[0][1]['ticker']}); none counts as read")
+        out += [base.write_raw_json(raw, doc) for raw, doc in empty]
         # The day's earlier answers too (a resumed day): its Parquet is rewritten from all of them.
         out = sorted(set(out) | set(day_dir(as_of).glob("*.json.gz")))
         # A day's few leftovers may all fail: that is their issue rows, not a dead source, and a failed run is due again
