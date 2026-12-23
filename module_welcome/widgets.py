@@ -6,9 +6,9 @@ as-of date and source; no long history goes into a part (at most the ``SPARK_DAY
 The part key is the web widget's id, as for the six board widgets (#1788).
 
 Store-only: every part is read from the board's own file through ``store_reads``, except the stress block
-(``stress.py``, #64), which reads its CFTC rows from the market serving file through its need, the calendar, which
-reads the News board through that board's reader, and the boards block (#1834 N7), which reads four other boards'
-stored numbers through their owners' readers only (``boards_part``); nothing here fetches.
+(``stress.py``, #64) and the risk score (``risk.py``), which read the market serving file through their needs, the
+calendar, which reads the News board through that board's reader, and the boards block (#1834 N7), which reads four
+other boards' stored numbers through their owners' readers only (``boards_part``); nothing here fetches.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import json
 import logging
 import time
 
-from revenuechaser.module_welcome import build, store_reads, stress
+from revenuechaser.module_welcome import build, risk, store_reads, stress
 
 BREADTH = "macro-breadth"
 CURVE = "macro-curve"
@@ -25,6 +25,8 @@ SERIES = "macro-series"
 CALENDAR = "macro-calendar"
 #: The cross-asset derivatives stress block (#64 slice 2): CFTC positioning, rates and energy legs, one regime.
 STRESS = "macro-stress"
+#: The risk-on / risk-off score and its five inputs (#1820 step 6).
+RISK = "macro-risk"
 #: Four other boards' stored numbers, each with its own data day (#1834 N7, NorthStar page 01).
 BOARDS = "macro-boards"
 #: The calendar part: the next releases from now, at most this many, over this many days.
@@ -231,6 +233,9 @@ def parts(now: float | None = None) -> dict[str, dict]:
     stressed = stress.part(build.ny_day(now))
     if stressed is not None:
         out[STRESS] = stressed
+    scored = risk.part(build.ny_day(now))
+    if scored is not None:
+        out[RISK] = scored
     return out
 
 

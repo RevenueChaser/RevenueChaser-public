@@ -131,6 +131,46 @@ def test_a_window_may_slide_past_a_short_new_day_but_never_lose_rows_inside_it()
         _build(["option_eod"])
 
 
+def test_a_long_history_loads_a_few_sessions_per_statement_with_the_same_rows(monkeypatch):
+    """#2561: the SPX chain's ten years in one INSERT took the build to 12.9 GB. The batches keep both picks: a
+    session's owner and a key's newest row."""
+    t = tables.SPX_CHAIN_EXPIRY_STRIKE
+    days = _sessions(5)
+
+    def write(source_dir, source, d, spots):
+        base.upsert_partition([{"session_date": d, "expiry": date(2026, 11, 20), "strike": strike, "spot": spot,
+                                "source": source, "source_as_of": d, "fetched_at": 1.0, "run_id": "r",
+                                "observed": True} for strike, spot in spots.items()],
+                              t.schema, list(t.key), tables.partition_path(source_dir, t.name, d))
+
+    for d in days:
+        write(tables.SPX_CHAIN_SOURCE, "ibkr", d, {100.0: 1.0, 105.0: 1.0})
+    for d in days[1:4]:  # the owner's sessions, across two batches: its one row replaces both of ibkr's
+        write(tables.THETADATA_SPX_CHAIN_SOURCE, "thetadata", d, {100.0: 2.0})
+    # One key twice in one partition: the newest answer wins.
+    twice = tables.partition_path(tables.SPX_CHAIN_SOURCE, t.name, days[4])
+    with duckdb.connect() as con:
+        con.execute(f"CREATE TABLE p AS SELECT * EXCLUDE (date) FROM read_parquet({base.sql_path(twice)})")
+        con.execute("INSERT INTO p SELECT * REPLACE (3.0 AS spot, 2.0 AS fetched_at) FROM p WHERE strike = 105")
+        con.execute(f"COPY p TO {base.sql_path(twice)} (FORMAT parquet)")
+
+    files_read, with_all = [], base.with_all
+
+    def spy(con, schema, src):
+        files_read.append(src.count("part-0.parquet"))
+        return with_all(con, schema, src)
+
+    monkeypatch.setattr(base, "with_all", spy)
+    monkeypatch.setattr(tables, "LOAD_SESSIONS", 2, raising=False)
+    assert _build([t.name]) == {t.name: 7}
+    assert files_read == [3, 4, 1]  # two sessions a statement, every source of a session in the same one
+    with serving.open_read("options") as con:
+        got = con.execute(f"SELECT session_date, strike, source, spot FROM {t.name} ORDER BY ALL").fetchall()
+    assert got == [(days[0], 100.0, "ibkr", 1.0), (days[0], 105.0, "ibkr", 1.0),
+                   *[(d, 100.0, "thetadata", 2.0) for d in days[1:4]],
+                   (days[4], 100.0, "ibkr", 1.0), (days[4], 105.0, "ibkr", 3.0)]
+
+
 def test_a_market_build_without_a_window_still_refuses_any_shrink():
     with serving.build("market") as b:
         b.con.execute("CREATE TABLE t AS SELECT range AS i FROM range(10)")

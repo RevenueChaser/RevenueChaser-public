@@ -1,0 +1,20 @@
+{
+  "version": "v2",
+  "issue": "RevenueChaser-public #64: v1 with the missing futures added (5-year T-note, both Ultras, natural gas, RBOB gasoline)",
+  "note": "Written on 23 Dec 2026, before any value of this wider set was computed. Only the contracts differ from rules_v1.yaml: the window, weights, thresholds and formula are the same. Every contract named here is required: one that is missing or short of the window makes its leg DEGRADED. No result changes this file; a change is a new version. JSON form of YAML, read with the standard library.",
+  "window_weeks": 104,
+  "legs": [
+    {"leg": "rates", "label": "Rates", "report": "tff", "weight": 0.5,
+     "contracts": ["042601", "044601", "043602", "043607", "020601", "020604"],
+     "what": "CFTC TFF leveraged money, futures only: 2-year, 5-year, 10-year, Ultra 10-year, T-bond, Ultra bond"},
+    {"leg": "energy", "label": "Energy", "report": "disagg", "weight": 0.5,
+     "contracts": ["067651", "023651", "111659"],
+     "what": "CFTC Disaggregated managed money: WTI crude, natural gas, RBOB gasoline"}
+  ],
+  "regimes": [
+    {"regime": "Low", "below": 0.5},
+    {"regime": "Medium", "below": 1.0},
+    {"regime": "High", "below": 1.5},
+    {"regime": "Extreme", "below": null}
+  ]
+}

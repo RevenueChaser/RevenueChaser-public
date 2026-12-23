@@ -28,6 +28,9 @@ its old rows leave the live file with ``scripts/purge_welcome_legacy.py``, on av
   within ``NEAR_HIGH`` of their 252-session high. Read from the prices store (``rcdata.read.ticker_bars``, split
   basis) in chunks; the newest ``SPARK_DAYS`` sessions are upserted on each pass, so a corrected bar converges.
 
+- **Risk score** (#1820 step 6, ``risk.py``): the day's score and its five inputs, logged in the snapshot table under
+  ``RISK_V1`` and ``RISK_V1:<input>`` as first computed; a later correction of an input never rewrites a logged day.
+
 No network, no provider call. The calendar card reads ``boards/news.duckdb`` at render time and copies nothing.
 """
 from __future__ import annotations
@@ -44,6 +47,7 @@ from revenuechaser.core import rawstore
 from revenuechaser.core import reaction_anchor
 from revenuechaser.rcdata import needs, ops
 
+from . import risk
 from . import store_reads as sr
 
 logger = logging.getLogger(__name__)
@@ -384,12 +388,30 @@ def _breadth(now: float, run_id: str) -> int:
     return len(rows)
 
 
+def _risk(now: float, run_id: str) -> int:
+    """Log the risk score of a day not logged yet (#1820): what the board said then, never recomputed. A withheld score
+    logs nothing."""
+    part = risk.part(ny_day(now))
+    if part is None or part["composite"] is None:
+        return 0
+    name, day = f"RISK_{part['rules_version'].upper()}", date.fromisoformat(part["as_of"])
+    stored = sr.stored_snapshot_closes().get(name)
+    if stored is not None and _as_day(stored[0]) >= day:
+        return 0
+    row = {"session_date": day, "prev_close": None, "change": None, "change_pct": None, "run_id": run_id, "run_at": now}
+    rows = [{**row, "series": name, "close": float(part["composite"]), "spark": json.dumps(part["line"])},
+            *({**row, "series": f"{name}:{i['input']}", "close": i["value"], "spark": None} for i in part["inputs"])]
+    rawstore.write_rows(SNAPSHOT, rows)
+    return len(rows)
+
+
 def build(now: float | None = None, run_id: str | None = None) -> dict:
-    """One incremental pass. Returns counts: ``snapshot``, ``earnings``, ``freshness``, ``breadth``."""
+    """One incremental pass. Returns counts: ``snapshot``, ``earnings``, ``freshness``, ``breadth``, ``risk``."""
     now = time.time() if now is None else now
     run_id = run_id or f"welcome-{int(now)}"
     snap = _snapshot(now, run_id)
     earn = _earnings(now, run_id)
     fresh = _freshness(now, run_id)
     breadth = _breadth(now, run_id)
-    return {"snapshot": snap, "earnings": earn, "freshness": fresh, "breadth": breadth}
+    scored = _risk(now, run_id)
+    return {"snapshot": snap, "earnings": earn, "freshness": fresh, "breadth": breadth, "risk": scored}

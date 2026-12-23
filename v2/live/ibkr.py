@@ -13,7 +13,8 @@
 
 Framing read off ``ib_async`` 2.1.0: ``HISTORICAL_DATA`` (17) rows are ``date, open, high, low, close, volume, average,
 count``; the live update of the newest bar (90, ``decoder.py`` ``historicalDataUpdate``) is ``[90, req id, count, date,
-open, close, high, low, average, volume]``. ``formatDate`` 2 makes ``date`` epoch seconds. Requests are not booked on the
+open, close, high, low, average, volume]``. ``formatDate`` 2 makes ``date`` epoch seconds. An option's trades come as a string tick
+(46, ``wrapper.py`` ``_processRtVolumeTick``): ``[46, version, req id, 48, "price;size;ms;total;vwap;single"]``. Requests are not booked on the
 spend ledger: that is a store write, and nothing here writes to a store (plan rule 9).
 """
 from __future__ import annotations
@@ -29,6 +30,8 @@ RATE, BURST = 30, 10         # at most 40 messages in any second, of IBKR's 50
 POLL_WINDOW_S = 0.25
 OPEN_TIMEOUT_S = 10.0
 CANCEL_HISTORICAL_DATA, HISTORICAL_DATA_UPDATE = 25, "90"
+TICK_STRING, TICK_RT_VOLUME, RT_VOLUME_GENERIC = "46", 48, "233"
+ERRORS = {"quote": "error", "bars": "bar_error", "option": "option_error"}
 PRICES = {tws.TICK_BID: "bid", tws.TICK_ASK: "ask", tws.TICK_LAST: "last"}
 
 
@@ -40,8 +43,8 @@ class IbkrSource:
         self._forget()
 
     def _forget(self) -> None:
-        self.held: dict[int, tuple[str, str]] = {}      # request id -> (kind, symbol)
-        self.ids: dict[tuple[str, str], int] = {}
+        self.held: dict[int, tuple[str, str | int]] = {}      # request id -> (kind, symbol or contract id)
+        self.ids: dict[tuple[str, str | int], int] = {}
         self.queue: deque[bytes] = deque()
         self.tokens, self.refilled = float(BURST), self.clock()
 
@@ -59,17 +62,25 @@ class IbkrSource:
         self._forget()
 
     def subscribe(self, sym: str) -> None:
-        self._ask("quote", sym, lambda rid, c: (tws.REQ_MKT_DATA, 11, rid, *c.fields(), False, "", False, False, ""))
+        self._ask("quote", sym, tws.contract_for(sym), lambda rid, c: (tws.REQ_MKT_DATA, 11, rid, *c.fields(), False, "", False, False, ""))
 
     def unsubscribe(self, sym: str) -> None:
         self._cancel("quote", sym)
 
     def subscribe_bars(self, sym: str) -> None:
-        self._ask("bars", sym, lambda rid, c: (tws.REQ_HISTORICAL_DATA, rid, *c.fields(), False, "", "1 min", "2 D",
-                                               True, "TRADES", 2, True, ""))
+        self._ask("bars", sym, tws.contract_for(sym), lambda rid, c: (
+            tws.REQ_HISTORICAL_DATA, rid, *c.fields(), False, "", "1 min", "2 D", True, "TRADES", 2, True, ""))
 
     def unsubscribe_bars(self, sym: str) -> None:
         self._cancel("bars", sym)
+
+    def subscribe_option(self, contract: tws.OptionContract) -> None:
+        """Bid, ask and RTVolume of one contract on one line; its contract id is known, so nothing is looked up."""
+        self._ask("option", contract.con_id, contract, lambda rid, c: (
+            tws.REQ_MKT_DATA, 11, rid, *c.fields(), False, RT_VOLUME_GENERIC, False, False, ""))
+
+    def unsubscribe_option(self, con_id: int) -> None:
+        self._cancel("option", con_id)
 
     def poll(self) -> list[tuple]:
         opening, self.client.opening = self.client.opening, []     # a farm may be reported broken during connect
@@ -94,20 +105,20 @@ class IbkrSource:
         return out
 
     # ── requests ──
-    def _ask(self, kind: str, sym: str, message: Callable[[int, tws.Contract], tuple]) -> None:
+    def _ask(self, kind: str, sym: str | int, contract, message: Callable[[int, object], tuple]) -> None:
         self._cancel(kind, sym)                          # asked again: the old request must not keep a second line
         rid, self.next_id = self.next_id, self.next_id + 1
         self.held[rid] = (kind, sym)
         self.ids[(kind, sym)] = rid
-        self.queue.append(tws.encode(*message(rid, tws.contract_for(sym))))
+        self.queue.append(tws.encode(*message(rid, contract)))
 
-    def _cancel(self, kind: str, sym: str) -> None:
+    def _cancel(self, kind: str, sym: str | int) -> None:
         rid = self.ids.pop((kind, sym), None)
         if rid is None:
             return
         del self.held[rid]
-        self.queue.append(tws.encode(tws.CANCEL_MKT_DATA, 2, rid) if kind == "quote"
-                          else tws.encode(CANCEL_HISTORICAL_DATA, 1, rid))
+        self.queue.append(tws.encode(CANCEL_HISTORICAL_DATA, 1, rid) if kind == "bars"
+                          else tws.encode(tws.CANCEL_MKT_DATA, 2, rid))
 
     def _send_due(self) -> None:
         now = self.clock()
@@ -128,16 +139,25 @@ class IbkrSource:
                 if f[2] in ("", "-1"):
                     return ("error", None, code, text)
                 what, sym = self.held.get(int(f[2]), (None, ""))
-                return what and ("error" if what == "quote" else "bar_error", sym, code, text)
+                return what and (ERRORS[what], sym, code, text)
             if kind in (tws.TICK_PRICE, tws.TICK_SIZE):
-                sym = self.held.get(int(f[2]), (None, ""))[1]
+                what, sym = self.held.get(int(f[2]), (None, ""))
                 tick, value = int(f[3]), tws._number(f[4])
+                if what == "option" and kind == tws.TICK_PRICE and tick in (tws.TICK_BID, tws.TICK_ASK) and not value:
+                    return (what, sym, {PRICES[tick]: None})     # nobody bids: the old bid must not set a midpoint
                 if not sym or value is None:
                     return None
                 if kind == tws.TICK_PRICE and tick in PRICES and value > 0:
-                    return ("quote", sym, {PRICES[tick]: value})
+                    return (what, sym, {PRICES[tick]: value})
                 if kind == tws.TICK_SIZE and tick == tws.TICK_VOLUME:
-                    return ("quote", sym, {"vol": value})
+                    return (what, sym, {"vol": value})
+            elif kind == TICK_STRING and int(f[2]) in self.held and int(f[3]) == TICK_RT_VOLUME:
+                # price;size;time ms;day's volume;VWAP;one trade only. The price is empty after an off-market trade.
+                price, size, at_ms, total, vwap, _single = f[4].split(";")
+                if not total or not at_ms:
+                    return None
+                return ("option", self.held[int(f[2])][1], {"trade": (
+                    tws._number(price), tws._number(size), int(at_ms), float(total), tws._number(vwap))})
             elif kind == tws.HISTORICAL_DATA and int(f[1]) in self.held:
                 rows = [_row(*f[i:i + 6]) for i in range(5, 5 + 8 * int(f[4]), 8)]
                 return ("bars", self.held[int(f[1])][1], rows)

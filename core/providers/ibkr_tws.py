@@ -58,13 +58,15 @@ inside ``spend.owned_by_caller``.
 """
 from __future__ import annotations
 
+import os
 import socket
 import struct
 import time
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import Path
 
-from .. import ibkr_login
+from .. import config, ibkr_login
 from . import spend
 
 # The socket seam: the tests replace it with a fake gateway, so the suite opens no socket.
@@ -97,6 +99,7 @@ TICK_VOLUME, TICK_CLOSE, TICK_CALL_OI, TICK_PUT_OI = 8, 9, 27, 28
 TICK_BID, TICK_ASK, TICK_LAST = 1, 2, 4
 # Error codes the gateway sends as notices (farm connection status and the like), never a request's failure.
 NOTICE_CODES = range(2100, 2200)
+CONTRACTS_ENV = "RC_IBKR_CONTRACTS"
 # "Connectivity restored, data lost": the gateway forgot every market data subscription; the caller resubscribes.
 DATA_LOST = 1101
 # The historical data farm's notices: 2105 "HMDS data farm connection is broken", 2106 "... is OK". While it is broken
@@ -144,6 +147,13 @@ class OptionContract:
     def fields(self) -> list:
         return [self.con_id, self.symbol, "OPT", self.expiry, self.strike, self.right, self.multiplier, "SMART", "",
                 "USD", "", self.trading_class]
+
+
+def contracts_file() -> Path:
+    """The IBKR contract list: ``RC_IBKR_CONTRACTS``, else ``options_contracts/contracts_all.csv`` beside the market
+    raw root (on homesrv ``/mnt/data/apps/revenuechaser/data/``)."""
+    env = (os.getenv(CONTRACTS_ENV) or "").strip()
+    return Path(env) if env else Path(config.MARKET_RAW_DIR).parent / "options_contracts" / "contracts_all.csv"
 
 
 # Index names the gateway knows as an index on its own exchange; everything else is a stock or ETF routed SMART.
