@@ -101,6 +101,18 @@ describe('what of a kept filter fits this board', () => {
     expect([theme?.key, index]).toEqual(['t1', 'S&P 500']);
   });
 
+  it('a sector the board cannot show yet stays kept too when another filter is set', () => {
+    window.localStorage.setItem(SHARED_KEY, JSON.stringify({ gics: TECH }));
+    const one = renderHook(() => useBoardFilters('module_a', null, undefined, THEMES)).result;
+    expect([one.current.filters.gics, one.current.waiting]).toEqual([null, true]);
+    act(() => one.current.change({ ...one.current.filters, index: 'S&P 500' }));
+    visit();
+    const { gics, index } = use('module_b').current.filters;
+    expect([gics?.key, index]).toEqual(['Technology', 'S&P 500']);
+    act(() => one.current.change(defaults(), true));
+    expect(one.current.waiting).toBe(false);
+  });
+
   it('"Reset all" clears a kept theme too while the theme list is still on its way', () => {
     window.localStorage.setItem(SHARED_KEY, JSON.stringify({ theme: { key: 't1', label: 'Chips', level: 1 } }));
     const hook = renderHook(({ themes }: { themes?: typeof THEMES }) => useBoardFilters('module_a', null, SECTORS, themes), { initialProps: {} });

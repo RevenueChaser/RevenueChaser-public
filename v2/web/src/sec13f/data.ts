@@ -118,15 +118,20 @@ export const sameSort = (a: Sort, b: Sort) => a.key === b.key && a.direction ===
 export function ordered(lines: readonly Line[], sort: Sort, head: Head): Line[] {
   if (sameSort(sort, boardOrder(head))) return [...lines];
   const newest = newestSettled(head.quarters);
-  return [...lines].sort((a, b) => compareValues(valueOf(a, sort.key, newest), valueOf(b, sort.key, newest), sort.direction));
+  // Each value once: 25,000 rows ask for it some 30 times each while they are ordered.
+  const values = new Map(lines.map((l) => [l, valueOf(l, sort.key, newest)]));
+  return [...lines].sort((a, b) => compareValues(values.get(a) ?? null, values.get(b) ?? null, sort.direction));
 }
+
+/** Seven quarters fit beside the sector; with two still arriving there are eight, and the sector stands under the name. */
+const sectorUnderName = (head: Head) => head.quarters.length > 7;
 
 /** The columns; beside an open detail the sector and the snapshot give way, because the detail shows both. */
 export function columnsOf(head: Head, beside: boolean): ColumnSpec[] {
   const mark = (q: Quarter) => q.label + (q.arriving ? head.arriving_mark : '');
   return [
-    { key: 'ticker', label: 'Ticker', kind: 'text', detailKey: 'name' },
-    ...(beside ? [] : [{ key: 'sector', label: 'Sector', kind: 'text' } as const]),
+    { key: 'ticker', label: 'Ticker', kind: 'text', detailKey: 'name', ...(!beside && sectorUnderName(head) ? { subSort: { key: 'sector', label: 'Sector', about: 'Sector' } } : {}) },
+    ...(beside || sectorUnderName(head) ? [] : [{ key: 'sector', label: 'Sector', kind: 'text' } as const]),
     ...head.quarters.map((q, i): ColumnSpec => ({
       key: `sh_${q.key}`,
       label: mark(q),
@@ -142,7 +147,8 @@ export const canSort = (head: Head, key: string) => columnsOf(head, false).some(
 
 export function tableRow(line: Line, head: Head): TableRow {
   const newest = newestSettled(head.quarters);
-  const cells: Record<string, Value> = { ticker: line.ticker, name: line.shown, sector: line.sectorName || null };
+  const under = sectorUnderName(head) && line.sectorName !== '' ? `${line.shown} · ${line.sectorName}` : line.shown;
+  const cells: Record<string, Value> = { ticker: line.ticker, name: under, sector: line.sectorName || null };
   for (const key of Object.keys(line.pack.cells)) cells[key] = valueOf(line, key, newest);
   return { id: line.ticker, symbol: line.ticker, cells };
 }
@@ -209,6 +215,8 @@ function panel(series: Series, mark: string, title: string, name: string, values
   const filed = how.filed ?? true;
   const late = filed && names.length > 0 ? ` ${mark} ${names.join(', ')} still arriving: filed so far, not a drop.` : '';
   const split = filed && !how.bars && from > 0;
+  // The legend shows the last bar's number, and that bar is not the whole of its quarter yet.
+  const soFar = filed && how.bars && arriving[arriving.length - 1] ? `${name} (filed so far)` : name;
   return {
     title,
     body: {
@@ -223,7 +231,7 @@ function panel(series: Series, mark: string, title: string, name: string, values
             { name, c: values.map((v, i) => (i < from ? v : null)) },
             { name: `${name} (filed so far)`, partialFrom: from, c: values.map((v, i) => (i >= from - 1 ? v : null)) },
           ]
-        : [{ name, c: values }],
+        : [{ name: soFar, c: values }],
       method: how.method + late,
       compactTicks: true,
       legend: 'last',

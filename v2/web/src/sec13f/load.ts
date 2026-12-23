@@ -1,7 +1,8 @@
 /** What the SEC 13F screen reads from the door: the envelope, the `ix-` parts as the view needs them, one row's detail.
  *
  * Every part is of one run. A part of another run means that the board was drawn again since this page read it: the
- * envelope is read again, once for each such run. */
+ * envelope is read again, once for each such run. An envelope that is still the old one after that (a draw is writing
+ * its files) is a failure in words, with its press to try again. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { detailIn, detailKey, isBoard, type BoardData, type Detail, type Envelope, type Live, type Pack } from './data';
@@ -28,7 +29,8 @@ class OtherRun extends Error {}
 export function useBoard() {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [turn, setTurn] = useState(0);
-  const followed = useRef(new Set<string>());
+  /** Each other run met, with the envelope that was on screen then. */
+  const followed = useRef(new Map<string, Envelope | null>());
   const reload = useCallback(() => setTurn((n) => n + 1), []);
   useEffect(() => {
     let live = true;
@@ -53,17 +55,21 @@ export function useBoard() {
       if (body === null) throw new Error('HTTP 404');
       if (body.run_id !== run) {
         const other = body.run_id ?? '';
-        if (!followed.current.has(other)) {
-          followed.current.add(other);
+        const met = followed.current.get(other);
+        if (met !== undefined && met !== env) throw new Error('the board is being drawn again');
+        if (met === undefined) {
+          followed.current.set(other, env);
           reload();
         }
         throw new OtherRun('the board was drawn again meanwhile');
       }
       return body;
     },
-    [run, reload],
+    [env, run, reload],
   );
-  return { loaded, env, part, reload };
+  /** Before a reader's own retry: the envelope may be read again for a run already met. */
+  const again = useCallback(() => followed.current.clear(), []);
+  return { loaded, env, part, reload, again };
 }
 
 type Part = ReturnType<typeof useBoard>['part'];
@@ -94,7 +100,7 @@ export function useRows(env: Envelope | null, part: Part, want: number) {
       }
       return pack.then((p) => {
         done += 1;
-        if (live) setState((s) => ({ env, packs: s.env === env ? s.packs : [], done, failed: null }));
+        if (live) setState((s) => ({ env, packs: s.env === env ? s.packs : [], done, failed: s.env === env ? s.failed : null }));
         return p;
       });
     };
@@ -144,16 +150,22 @@ export function useLive(env: Envelope | null, reload: () => void): Live | null {
     if (env === null) return;
     let on = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = (was: boolean) =>
+    const ask = (was: boolean) => {
+      // No answer says nothing about the rows; while a draw is known to run the question stands.
+      const again = () => {
+        if (on && was) timer = setTimeout(() => ask(true), DRAWING_MS);
+      };
       void lookup('v2/state')
         .then((body) => {
           const now = body as (Live & { ok?: boolean }) | null;
-          if (!on || now === null || now.ok !== true) return;
+          if (now === null || now.ok !== true) return again();
+          if (!on) return;
           setLive({ env, live: { stamp: now.stamp, drawing: now.drawing } });
           if (now.drawing) timer = setTimeout(() => ask(true), DRAWING_MS);
           else if (was) reload();
         })
-        .catch(() => undefined); // no answer says nothing about the rows
+        .catch(again);
+    };
     ask(false);
     return () => {
       on = false;

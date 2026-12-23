@@ -64,6 +64,16 @@ describe('the columns (OF2)', () => {
     expect(columns[8].subSort).toEqual({ key: 'ch_2026-12-31', label: 'Δ%', about: '2026 Q4* Δ%' });
   });
 
+  it('with an eighth quarter the sector moves under the name and keeps its sort', () => {
+    const two = { ...head, quarters: [...head.quarters, { key: '2027-03-31', label: '2027 Q1', arriving: true }] };
+    const columns = columnsOf(two, false);
+    expect(columns.map((c) => c.key)).not.toContain('sector');
+    expect(columns[0].subSort?.key).toBe('sector');
+    expect(canSort(two, 'sector')).toBe(true);
+    expect(tableRow(line('CASK'), two).cells.name).toBe('Cask Therapeutics · Healthcare');
+    expect(tableRow(line('CASK'), head).cells.name).toBe('Cask Therapeutics');
+  });
+
   it('beside an open row the sector and the snapshot give way', () => {
     expect(columnsOf(head, true).map((c) => c.key)).toEqual(['ticker', ...head.quarters.map((q) => `sh_${q.key}`)]);
   });
@@ -114,6 +124,8 @@ describe('the charts (OF6)', () => {
     const [bars, price, , holders] = panelsOf('ALDR', full('ALDR').series, '*');
     expect(bars.body.method).toBe("Shares held by every 13F filer, each quarter on today's share basis. * 2026 Q4 still arriving: filed so far, not a drop.");
     expect(bars.body.categories?.slice(-2)).toEqual(['26 Q3', '26 Q4*']);
+    expect(bars.body.series[0].name).toBe('Shares (filed so far)'); // the legend's number is that of the last bar
+    expect(panelsOf('CASK', full('CASK').series, '*')[0].body.series[0].name).toBe('Shares');
     expect(holders.body.series.map((s) => [s.name, s.partialFrom, 'c' in s ? s.c : null])).toEqual([
       ['Holders', undefined, [3400, 3400, 3400, 3400, 3400, 3400, null]],
       ['Holders (filed so far)', 6, [null, null, null, null, null, 3400, 3400]],

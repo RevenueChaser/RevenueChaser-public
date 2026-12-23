@@ -122,10 +122,12 @@ export function useBoardFilters(board: string, rules: RuleChips | null, sectors:
     return () => window.removeEventListener('hashchange', follow);
   }, [board, linked, rules]);
 
-  /** A press: shown at once and kept. A theme the board cannot show yet stays kept for the other boards, unless the
-   * press sets every filter (`all`: Reset all, a saved view). */
+  /** A press: shown at once and kept. A sector or a theme the board cannot show yet stays kept for the other boards,
+   * unless the press sets every filter (`all`: Reset all, a saved view). */
   function change(next: FilterState, all = false) {
-    const whole = !all && themes === undefined && next.theme === null ? { ...next, theme: kept.theme } : next;
+    const gics = !all && sectors === undefined && next.gics === null ? kept.gics : next.gics;
+    const theme = !all && themes === undefined && next.theme === null ? kept.theme : next.theme;
+    const whole = { ...next, gics, theme };
     setKept(whole);
     save(board, linked, whole);
   }

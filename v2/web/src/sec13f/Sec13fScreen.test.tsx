@@ -6,6 +6,7 @@ import { forgetTickerNames } from '../components/tickers';
 import { defaults } from '../screener/filters';
 import { SHARED_KEY } from '../screener/filterState';
 import type { BoardData, Pack } from './data';
+import { DRAWING_MS } from './load';
 import Sec13fScreen from './Sec13fScreen';
 import sample from './sec13f.sample.json';
 
@@ -138,6 +139,19 @@ describe('the list (OF3)', () => {
     const { container } = open({ '/part/ix-001': () => (bad ? answer({}, 502)() : partRoutes['/part/ix-001']()) });
     await waitFor(() => expect(notices(container)).toContain('The rows could not be loaded (HTTP 502). Press REFRESH to rebuild the board.'));
     expect(tickers(container)).toHaveLength(11); // those that are in stay
+    bad = false;
+    press('Try again');
+    await drawn(container);
+  });
+
+  it('one part of several that did not load is said too, while the others come in after it', async () => {
+    let bad = true;
+    const other = (): Promise<Response> => new Promise((ok) => setTimeout(() => void partRoutes['/part/ix-001']().then(ok), 50));
+    window.history.replaceState(null, '', `${window.location.search}&sort=pct_out&dir=desc`); // asks for both at once
+    const { container } = open({ '/part/ix-000': () => (bad ? answer({}, 502)() : partRoutes['/part/ix-000']()), '/part/ix-001': other });
+    await waitFor(() => expect(notices(container)).toContain('The rows could not be loaded (HTTP 502).'));
+    await act(() => new Promise((done) => setTimeout(done, 100)));
+    expect(notices(container)).toContain('The rows could not be loaded (HTTP 502).');
     bad = false;
     press('Try again');
     await drawn(container);
@@ -296,6 +310,37 @@ describe('the states of the board', () => {
     expect(container.querySelector('[data-rc="panel-footer"]')?.textContent).toContain('build newrun00');
   });
 
+  it('a part of another run under an envelope that stays the old one is a failure in words, not an endless wait', async () => {
+    let run = 'newrun000000';
+    const { container, calls } = open({ '/part/rows-007': () => answer({ run_id: run, data: sample.parts['rows-007'] })() });
+    await drawn(container);
+    press('CASK');
+    await waitFor(() => expect(notices(container)).toContain('CASK did not load (the board is being drawn again).'));
+    expect(calls.filter((u) => u.endsWith(BOARD))).toHaveLength(2);
+    run = RUN;
+    press('Try again');
+    await rail(container);
+  });
+
+  it('asks again while a draw runs, also after an answer that failed, and reads the new rows when it ends (OF18)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const says = [answer({ ok: true, stamp: 'n', drawing: true }), answer({}, 502), answer({ ok: true, stamp: data.head.stamp, drawing: false })];
+      let asked = 0;
+      const { container, calls } = open({ [STATE]: () => says[Math.min(asked++, 2)]() });
+      const boards = () => calls.filter((u) => u.endsWith(BOARD)).length;
+      await waitFor(() => expect(notices(container)).toContain('The board is being drawn'));
+      await act(() => vi.advanceTimersByTimeAsync(DRAWING_MS + 100));
+      expect([asked, boards()]).toEqual([2, 1]);
+      expect(notices(container)).toContain('The board is being drawn');
+      await act(() => vi.advanceTimersByTimeAsync(DRAWING_MS + 100));
+      await waitFor(() => expect(boards()).toBe(2));
+      await waitFor(() => expect(notices(container)).not.toContain('The board is being drawn'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a newer build in the store and a draw that is running are said; the board is not drawn again by itself (OF13)', async () => {
     const stale = open({ [STATE]: answer({ ok: true, stamp: 'newer', drawing: false }) });
     await waitFor(() => expect(notices(stale.container)).toContain('A newer ownership build (or a new day) is in the store. REFRESH redraws this page (about 5 minutes).'));
@@ -363,9 +408,12 @@ describe('the shared filters on this board (OF11)', () => {
   });
 
   it('are kept from the other boards and in the address, and can be this board alone (SH14, SH15)', async () => {
-    keep({ gics: { key: 'Utilities', label: 'Utilities', level: 1 } });
+    keep({ gics: { key: 'Utilities', label: 'Utilities', level: 1 }, theme: { key: 'gone', label: 'Gone', level: 1 } });
     const { container } = open();
     await waitFor(() => expect(tickers(container)).toEqual(['GALE']));
+    expect(container.querySelector('.rc-filter-notes')?.textContent).toBe('Saved theme “Gone” no longer exists, so it was cleared.');
+    press('Remove Sector Utilities · sector');
+    await drawn(container);
     act(() => void window.dispatchEvent(new StorageEvent('storage', { key: SHARED_KEY, newValue: JSON.stringify({ index: 'S&P 500' }) })));
     await waitFor(() => expect(tickers(container)).toEqual(['ALDR', 'BRIO', 'GALE']));
     press('Reset all');

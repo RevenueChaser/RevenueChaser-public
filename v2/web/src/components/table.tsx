@@ -298,7 +298,7 @@ export function DataTable({
           {withGrip && <div className="rc-td-grip" role="columnheader" aria-label="Move" />}
           {withSymbol && <div className="rc-th" role="columnheader" aria-label="Watch lists" />}
           {columns.map((column, index) => {
-            const at = active.findIndex((s) => s.key === column.key);
+            const at = active.findIndex((s) => s.key === column.key || s.key === column.subSort?.key);
             return (
               <div
                 className="rc-th-cell"
@@ -323,7 +323,7 @@ export function DataTable({
                     label={column.label}
                     sortKey={column.sortable === false ? null : column.key}
                     current={active[at] ?? null}
-                    rank={at >= 0 && active.length > 1 ? at + 1 : undefined}
+                    rank={at >= 0 && active.length > 1 && active[at].key === column.key ? at + 1 : undefined}
                     onSort={onSort}
                     align={align(index, last)}
                     extraTargets={column.subSort === undefined ? undefined : [column.subSort]}

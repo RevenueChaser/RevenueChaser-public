@@ -38,7 +38,7 @@ export default function Sec13fScreen() {
   const address = useSearch();
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
-  const { loaded, env, part, reload } = useBoard();
+  const { loaded, env, part, reload, again } = useBoard();
   const data = env?.data ?? null;
   const head = data?.head ?? null;
   const live = useLive(env, reload);
@@ -231,7 +231,7 @@ export default function Sec13fScreen() {
   const Retry = (
     <Notice tone="neg">
       {`The rows could not be loaded (${failed}). Press REFRESH to rebuild the board. `}
-      <button type="button" className="rc-button" onClick={retry}>
+      <button type="button" className="rc-button" onClick={() => (again(), retry())}>
         Try again
       </button>
     </Notice>
@@ -305,12 +305,13 @@ export default function Sec13fScreen() {
                 detail={detail.got.detail}
                 cols={cols}
                 head={head}
+                asof={env?.data_asof ?? null}
                 lists={watch.count(open)}
                 onWatch={() => setWatchOpen(watchOpen === open ? null : open)}
               />
             ) : (
               <div className="rc-13f-rail">
-                <NotReady ticker={open} got={detail.got} onRetry={detail.retry} />
+                <NotReady ticker={open} got={detail.got} onRetry={() => (again(), detail.retry())} />
               </div>
             )}
           </DetailRail>
@@ -362,7 +363,8 @@ export default function Sec13fScreen() {
                 </span>
               }
             >
-              {editing !== null && (
+              {editing === 'gics' && sectors === undefined && <p className="rc-13f-quiet" role="status">{failed === null ? 'Loading the sectors…' : 'The sectors did not load. Try again below.'}</p>}
+              {editing !== null && !(editing === 'gics' && sectors === undefined) && (
                 <FilterEditor id={editing} state={filters} onChange={change} meta={head.filters} now={now} sectors={sectors ?? {}} themes={themes ?? {}} counts={counts} onDone={() => setEditing(null)} />
               )}
             </FilterBar>
@@ -395,7 +397,7 @@ export default function Sec13fScreen() {
             }
           >
             <p className="rc-dialog-text">{BREAKS_NOTE}</p>
-            {breaks.got.status === 'ready' ? <Breaks breaks={breaks.got.detail.row[4]} /> : <NotReady ticker={breaksOf} got={breaks.got} onRetry={breaks.retry} />}
+            {breaks.got.status === 'ready' ? <Breaks breaks={breaks.got.detail.row[4]} /> : <NotReady ticker={breaksOf} got={breaks.got} onRetry={() => (again(), breaks.retry())} />}
           </Dialog>
         )}
         {head !== null && (

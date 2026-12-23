@@ -43,7 +43,7 @@ export function NotReady({ ticker, got, onRetry }: { ticker: string; got: Exclud
   );
 }
 
-export function TickerRail({ ticker, detail, cols, head, lists, onWatch }: { ticker: string; detail: Detail; cols: readonly string[]; head: Head; lists: number; onWatch: () => void }) {
+export function TickerRail({ ticker, detail, cols, head, asof, lists, onWatch }: { ticker: string; asof: string | null; detail: Detail; cols: readonly string[]; head: Head; lists: number; onWatch: () => void }) {
   const [window, setWindow] = useState(false);
   const [, name, sector, , breaks] = detail.row;
   const { period, stats } = useMemo(() => statsOf(detail, cols, head), [detail, cols, head]);
@@ -76,7 +76,7 @@ export function TickerRail({ ticker, detail, cols, head, lists, onWatch }: { tic
         <>
           {small.map((p, i) => (
             <Section key={p.title} title={i === 0 ? 'Shares, today’s basis' : p.title}>
-              <ChartBlock body={p.body} dataAsof={null} height={150} label={`${ticker}: ${p.title}`} />
+              <ChartBlock body={p.body} dataAsof={asof} height={150} label={`${ticker}: ${p.title}`} />
             </Section>
           ))}
           <button type="button" className="rc-button" onClick={() => setWindow(true)}>
@@ -114,7 +114,7 @@ export function TickerRail({ ticker, detail, cols, head, lists, onWatch }: { tic
           <div className="rc-13f-charts" data-rc="13f-charts">
             {panels.map((p) => (
               <Section key={p.title} title={p.title}>
-                <ChartBlock body={p.body} dataAsof={null} height={170} label={`${ticker}: ${p.title}, large`} />
+                <ChartBlock body={p.body} dataAsof={asof} height={170} label={`${ticker}: ${p.title}, large`} />
               </Section>
             ))}
           </div>
