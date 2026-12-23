@@ -47,8 +47,30 @@ type Obj = Record<string, unknown>;
 
 type Loaded =
   | { status: 'loading' }
+  /** The door has no envelope yet (404); `why` is the sentence, null until the job list answered. */
+  | { status: 'no data'; why: string | null }
   | { status: 'down'; detail: string }
   | { status: 'ready'; view: ScreenerView | null; runId: string; asof: string | null; cost: Cost };
+
+/** v1 `core/scan_quality.py` `no_data_message("universe_loading")`, and the jobs that load it (`app/dashboard.py` `_UNIVERSE_JOBS`). */
+const UNIVERSE_LOADING_TEXT = 'Loading universe… the board fills in when the universe job finishes.';
+const JOB_POLL_MS = 5000;
+const UNIVERSE_JOBS = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];
+
+const ask = (path: string) => fetch(`/api/v1/proxy/api/${path}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+
+/** Whether a job that loads the universe is queued or running, and whether there is no universe yet (v1 `_universe_loading`). */
+async function universeState(): Promise<{ running: boolean; none: boolean }> {
+  try {
+    const { jobs = [] } = (await ask('jobs')) as { jobs?: Array<{ module?: string; status?: string }> };
+    if (!jobs.some((job) => UNIVERSE_JOBS.includes(job.module ?? '') && ['queued', 'running'].includes(job.status ?? ''))) return { running: false, none: false };
+    // A store that cannot be read has no universe either, as in v1.
+    const { tickers = [] } = (await ask('settings/tickers').catch(() => ({}))) as { tickers?: unknown[] };
+    return { running: true, none: tickers.length === 0 };
+  } catch {
+    return { running: false, none: false };
+  }
+}
 
 type Cost = { doorMs: number; workerMs: number; wireBytes: number };
 
@@ -156,10 +178,25 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   }
 
   useEffect(() => {
+    let live = true;
+    // The board fills in by itself: while a job that can write it runs, look again, and load once it has ended.
+    async function waitForRun() {
+      for (let waited = false; ; waited = true) {
+        const { running, none } = await universeState();
+        if (!live) return;
+        if (waited && !running) return setReload((n) => n + 1);
+        setLoaded({ status: 'no data', why: running && none ? UNIVERSE_LOADING_TEXT : kit.noRun });
+        if (!running) return;
+        await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
+      }
+    }
     const worker = new Worker(new URL('../hub/worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
-      if (message.kind === 'down') setLoaded({ status: 'down', detail: message.detail });
+      if (message.kind === 'down' && message.code === 404) {
+        setLoaded({ status: 'no data', why: null });
+        void waitForRun();
+      } else if (message.kind === 'down') setLoaded({ status: 'down', detail: message.detail });
       else
         setLoaded({
           status: 'ready',
@@ -170,8 +207,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         });
     };
     worker.postMessage({ board, url: new URL(`/api/v1/boards/${board}`, window.location.href).href, screener: true });
-    return () => worker.terminate();
-  }, [board, reload]);
+    return () => {
+      live = false;
+      worker.terminate();
+    };
+  }, [board, reload, kit]);
 
   const view = loaded.status === 'ready' ? loaded.view : null;
   const headKey = view?.head;
@@ -435,6 +475,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
+        {loaded.status === 'no data' && loaded.why !== null && <Notice>{loaded.why}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
         {view !== null && kit.scan(headData)}
         {outdated !== null && <Notice tone="amber">{outdated}</Notice>}

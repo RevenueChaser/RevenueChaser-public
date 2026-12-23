@@ -50,6 +50,16 @@ def test_the_head_is_the_run_payload_without_its_row_lists_plus_the_filter_meta(
     assert head["scorer_version"] == config.SELECTION_VERSION
 
 
+def test_the_head_carries_what_v1_writes_its_provenance_line_from(monkeypatch):
+    monkeypatch.setattr(report, "_theme_catalog", lambda: {})
+    spine = {"built_at": "2026-12-23 04:10 UTC", "source_as_of": "2026-12-22"}
+    monkeypatch.setattr(report._universe, "spine_provenance", lambda: spine)
+    monkeypatch.setattr(report._universe, "has_market_caps", lambda: True)
+    assert report.v2_head_part(PAYLOAD)["fund-head"]["universe_spine"] == {**spine, "market_caps": True}
+    monkeypatch.setattr(report._universe, "spine_provenance", lambda: None)
+    assert "universe_spine" not in report.v2_head_part(PAYLOAD)["fund-head"]      # the old store
+
+
 def test_fundamentals_is_a_default_view_board():
     assert "module_fundamentals" in v2_envelope.DEFAULT_VIEW_BOARDS
 
