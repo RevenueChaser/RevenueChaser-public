@@ -40,6 +40,11 @@ def test_a_trade_on_two_reports_is_shown_once_from_the_first_and_two_equal_lines
     assert [r["filed"] for r in view["rows"]] == ["2026-12-05", "2026-12-05"] and view["repeats"] == 1
 
 
+def test_equal_trades_in_two_accounts_are_two_trades():
+    view = report.congress_view([_t(report_id="a", account="IRA"), _t(report_id="b", account="Trust")])
+    assert (len(view["rows"]), view["repeats"]) == (2, 0)
+
+
 def test_a_trade_date_after_the_filing_is_not_shown():
     [row] = report.congress_view([_t(traded="3031-04-30")])["rows"]
     assert (row["traded"], row["date_bad"], row["lag"]) == (None, True, None)

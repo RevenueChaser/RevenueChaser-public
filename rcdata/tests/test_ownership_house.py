@@ -122,6 +122,11 @@ def test_the_reader_gives_the_trades_and_the_paper_reports_filed_since_a_day(src
     assert {(r["chamber"], r["report_id"], r["office"], r["report_status"]) for r in got} == {
         ("House", "20035757", "IL01", "ok"), ("House", "9115001", "CA01", "paper")}
     assert {r["report_id"] for r in read.congress_reports(date(2026, 11, 13))} == {"20035757"}
+    con = duckdb.connect(str(serving.live_path("ownership")))
+    con.execute("UPDATE house_ptr SET status = 'no_text' WHERE doc_id = '9115001'")
+    con.close()
+    assert [r["report_status"] for r in read.congress_reports(date(2026, 1, 1)) if r["report_id"] == "9115001"] == [
+        "paper"]
 
 
 def test_a_report_published_later_is_asked_again_and_a_stored_one_is_not(src):

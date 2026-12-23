@@ -1308,7 +1308,7 @@ def congress_view(rows: list[dict]) -> dict:
         if not r.get("ticker"):
             no_ticker += 1
             continue
-        key = tuple(r.get(k) for k in ("chamber", "filer_name", "owner", "ticker", "asset_name", "txn_type",
+        key = tuple(r.get(k) for k in ("chamber", "filer_name", "owner", "account", "ticker", "asset_name", "txn_type",
                                        "transaction_date", "amount_range"))
         if first.setdefault(key, r["report_id"]) != r["report_id"]:
             repeats += 1
@@ -2096,7 +2096,7 @@ CONGRESS_HTML = ('<div id="pane-congress" hidden><section class="inv-card"><h2>T
                  '<p class="inv-cap" style="margin-top:var(--sp-3)">From the Periodic Transaction Reports of the House '
                  'Clerk and the Senate eFD. A report is due within 45 days of the trade, and many are late. Amounts are '
                  'the bands on the report, not exact figures. Sometimes the owner is a spouse or a child, or an adviser '
-                 'made the trade. A corrected trade is listed under both reports. The Senate site may refuse a link '
+                 'made the trade. A trade that a later report changes is listed under both. The Senate site may refuse a link '
                  'opened outside the US. The law forbids commercial use of these reports (5 U.S.C. § 13107(c)).</p></section></div>')
 CONGRESS_JS = r"""<script>
 (function(){
@@ -2149,7 +2149,7 @@ CONGRESS_JS = r"""<script>
         + (d.repeats ? ' ' + n(d.repeats) + ' repeated on a later report, shown once.' : '');
       var box = $('cg-paper'), ul = box.querySelector('ul'); ul.innerHTML = '';
       box.hidden = !d.paper.length;
-      box.querySelector('summary').textContent = 'Paper reports, not read (' + d.paper.length + ')';
+      box.querySelector('summary').textContent = 'Paper or scanned reports, not read (' + d.paper.length + ')';
       d.paper.forEach(function(p){ var li = node('li', '', (p.member || 'Unnamed') + ' (' + p.office + '), '); li.appendChild(link(p.url, 'filed ' + day(p.filed))); ul.appendChild(li); });
       find($('cg-q').value);
     }).catch(function(){ LOADED = false; $('cg-cap').textContent = 'The Congress trades could not be read. Open the tab again to retry.'; });
