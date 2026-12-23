@@ -59,6 +59,7 @@ _SHOW = "setTier('all');\nconsole.log(JSON.stringify(Object.fromEntries(DATA.map
 
 def _cards(tmp_path, hiring_counts):
     result = _result([_card("BIG", market_cap=200e9), _card("DOWN", market_cap=4e11), _card("NONE", market_cap=4e11),
+                      _card("SAME", market_cap=4e11),
                       _card("SMALL", market_cap=199.9e9), _card("BLANK", market_cap=None)])
     payload = report.board_payload(result)
     if hiring_counts:
@@ -69,10 +70,12 @@ def _cards(tmp_path, hiring_counts):
 def test_the_tile_is_drawn_from_200_billion_up(tmp_path, rawstore_tmp_db):
     counts = {"BIG": {"count": 26043, "before": 23382, "to": "2026-09-30"},
               "DOWN": {"count": 50, "before": 100, "to": "2026-09-30"},
+              "SAME": {"count": 9999, "before": 10000, "to": "2026-09-30"},
               "SMALL": {"count": 9, "before": None, "to": "2026-09-30"}}
     cards = _cards(tmp_path, counts)
     assert '<div class="val">26,043</div><div class="chg up">+11.4%</div>' in cards["BIG"]
     assert '<div class="chg down">-50.0%</div>' in cards["DOWN"]
+    assert '<div class="chg up">+0.0%</div>' in cards["SAME"]                                  # not "-0.0%" in red
     assert 'Hiring</div><div class="val">—</div>' in cards["NONE"]
     assert "Hiring" not in cards["SMALL"] and "Hiring" not in cards["BLANK"]
 

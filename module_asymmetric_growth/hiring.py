@@ -18,10 +18,11 @@ def by_ticker(today: date | None = None) -> dict[str, dict]:
     """``{ticker: {count, before, to}}``; ``before`` is None without a comparable year. A company with no
     application in the four quarters is left out, and so is everyone when a quarter is missing or the newest is older
     than the need allows. ``{}`` and a warning when the store cannot be read, never a failed board."""
-    from revenuechaser.rcdata import read
-    from revenuechaser.rcdata.build.sources.dol import PREFIX
-    from revenuechaser.rcdata.needs.catalog import NEEDS
     try:
+        from revenuechaser.rcdata import read
+        from revenuechaser.rcdata.build.sources.dol import PREFIX
+        from revenuechaser.rcdata.needs.catalog import NEEDS
+        max_lag = next(n.max_lag for n in NEEDS.values() if n.filter_prefix == PREFIX)
         rows = read.market_series(prefix=PREFIX)
     except Exception as exc:  # noqa: BLE001 - the tile is an extra: the board is drawn without it
         logger.warning("AG hiring counts unread: %s: %s", type(exc).__name__, exc)
@@ -29,7 +30,7 @@ def by_ticker(today: date | None = None) -> dict[str, dict]:
     if not rows:
         return {}
     newest = max(r["obs_date"] for r in rows)
-    if (today or date.today()) - newest > timedelta(days=NEEDS["market.hiring"].max_lag):
+    if (today or date.today()) - newest > timedelta(days=max_lag):
         return {}
     quarters = _quarters_back(newest, 8)
     held: dict[str, dict[date, float]] = {}

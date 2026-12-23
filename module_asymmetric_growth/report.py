@@ -788,7 +788,7 @@ function hiringTile(c) {{
   var h = HIRING[c.ticker], tip = "Certified H-1B applications (US Department of Labor): applications, not hires";
   if (!h) return '<div class="m hire" title="' + tip + '. None found for this company"><div class="k">Hiring</div>'
     + '<div class="val">—</div></div>';
-  var chg = h.before ? (h.count / h.before - 1) * 100 : null;
+  var chg = h.before ? Math.round((h.count / h.before - 1) * 1000) / 10 : null;
   return '<div class="m hire" title="' + tip + '. Four quarters to ' + rcEsc(h.to)
     + ', change against the same four quarters a year earlier. Not part of the score"><div class="k">Hiring</div>'
     + '<div class="val">' + h.count.toLocaleString("en-US") + '</div>'
