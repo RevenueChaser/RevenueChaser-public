@@ -1,10 +1,15 @@
 """``financials.rule_records``: the quarters R3 and R7 score, from SEC statements (#2350, #1934). Offline.
 
 The invented company files as a real one does: a 10-Q per quarter with the quarter and the year to date, a 10-K with the
-fiscal year only (tagged ``FY``), balances tagged with the filing's own period, and in every filing the balance of the
-last fiscal year end again.
+fiscal year only (tagged ``FY``), balances tagged with the filing's own period, and in every filing the year-ago figures and
+the balance of the last fiscal year end again.
+
+``fixtures/sec_year_end_facts.json``: the facts five real companies had filed on a day between their 10-K and the next 10-Q,
+cut to the concepts read here and to periods from August 2025 (SEC companyfacts, read 23 Dec 2026).
 """
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -35,9 +40,11 @@ def _company(first=2024, last=(2026, 4)) -> dict:
             filing = {"end": f"{year}-{ENDS[q]}", "form": form, "fp": fp, "accn": f"{year}-{q}",
                       "filed": f"{year + 1}-02-15" if q == 4 else f"{year}-{FILED[q]}"}
             for name, value in FLOWS.items():
-                out[name].append({**filing, "start": f"{year}-01-01", "val": value * q})
-                if q in (2, 3):
-                    out[name].append({**filing, "start": f"{year}-{STARTS[q]}", "val": value})
+                for y in (year, year - 1) if year > first else (year,):
+                    period = {**filing, "end": f"{y}-{ENDS[q]}"}
+                    out[name].append({**period, "start": f"{y}-01-01", "val": value * q})
+                    if q in (2, 3):
+                        out[name].append({**period, "start": f"{y}-{STARTS[q]}", "val": value})
             for name, value in BALANCES.items():
                 out[name].append({**filing, "val": value + 10 * (year - first) + q})
                 if year > first:
@@ -94,11 +101,53 @@ def test_only_facts_filed_before_the_report_day_are_known(report_day, newest):
     assert _records(report_day)[0]["fiscal_date"] == newest
 
 
-def test_the_served_records_and_the_facts_of_that_day_give_the_same_rows():
-    # live: the layer holds every filing, also the one of the report day; a test: only the facts filed before it
-    facts, day = _company(last=(2026, 3)), date(2026, 11, 1)
+def test_served_records_and_the_facts_of_the_day_give_the_same_rows_for_a_report_to_come():
+    # live: the layer holds every filing there is; a test: the facts filed before the report day
+    facts, day = _company(last=(2026, 3)), date(2026, 11, 20)
     live = _rows(sec_edgar.extract_quarterly(facts), sec_edgar.extract_annual(facts), day)
-    assert live == _records(day, facts) and live[0]["fiscal_date"] == "2026-06-30"
+    assert len(live) == 8 and live == _records(day, facts)
+
+
+@pytest.mark.parametrize("filed,start,end,fp", [
+    ("2026-11-01", "2025-07-01", "2025-09-30", "Q3"),       # the 10-Q of the report day restates the year-ago quarter
+    ("2026-11-10", "2026-04-01", "2026-06-30", "Q2"),       # a 10-Q/A after the report
+])
+def test_served_records_with_a_later_filing_give_no_rows_and_the_facts_of_the_day_do(filed, start, end, fp):
+    facts, day = _company(last=(2026, 2)), date(2026, 11, 1)
+    facts["facts"]["us-gaap"]["Revenues"]["units"]["USD"].append(
+        {"start": start, "end": end, "val": 700.0, "form": "10-Q", "fp": fp, "accn": "later", "filed": filed})
+    quarterly = sec_edgar.extract_quarterly(facts)
+    assert {r["period"]: r["revenue"] for r in quarterly}[end] == 700.0, "the later figure has replaced the known one"
+    assert _rows(quarterly, sec_edgar.extract_annual(facts), day) == []
+    rows = _records(day, facts)
+    assert rows[0]["fiscal_date"] == "2026-06-30" and {r["revenue"] for r in rows} == {1000.0}
+
+
+def test_a_year_end_balance_filed_on_the_report_day_gives_no_rows():
+    quarterly = [{"period": "2025-12-31", "net_income": 80.0, "filed": {"net_income": "2026-02-15"}}]
+    annual = [{"fiscal_year": "2025", "total_assets": 9999.0, "period_ends": {"total_assets": "2025-12-31"},
+               "filed": {"total_assets": "2026-05-01"}}]
+    assert _rows(quarterly, annual, date(2026, 5, 1)) == []
+    assert _rows(quarterly, annual, date(2026, 5, 2))[0]["total_assets"] == 9999.0
+
+
+# newest quarter, total assets, receivables, inventory in USD, as tagged in each company's 10-K. Costco has a 52/53-week year.
+@pytest.mark.parametrize("ticker,end,assets,receivables,inventory", [
+    ("TOL", "2026-10-31", 14_430_813_000.0, None, None),
+    ("MSFT", "2026-06-30", 758_376_000_000.0, 80_876_000_000.0, 1_397_000_000.0),
+    ("ORCL", "2026-05-31", 261_759_000_000.0, 10_385_000_000.0, None),
+    ("NKE", "2026-05-31", 38_410_000_000.0, 5_931_000_000.0, None),
+    ("COST", "2026-08-30", 89_045_000_000.0, None, 19_324_000_000.0),
+])
+def test_real_companies_have_their_balance_between_the_10k_and_the_next_10q(ticker, end, assets, receivables, inventory):
+    company = json.loads((Path(__file__).parent / "fixtures" / "sec_year_end_facts.json").read_text())[ticker]
+    facts = {"facts": {"us-gaap": {name: {"units": {"USD": rows}} for name, rows in company["facts"].items()}}}
+    newest = sec_edgar.extract_quarterly(facts)[-1]
+    assert newest["period"] == end and newest.get("total_assets") is None, "the hole the builder fills"
+    row = _records(date.fromisoformat(company["report_day"]), facts)[0]
+    assert (row["fiscal_date"], row["total_assets"], row["receivables"], row["inventory"]) == (
+        end, assets, receivables, inventory)
+    assert rule7_accounting.score([row]).available
 
 
 def test_the_layers_own_answer_goes_in_by_name(monkeypatch, http_mock):  # noqa: F811
@@ -122,7 +171,7 @@ def test_a_preliminary_quarter_is_no_quarter_and_a_preliminary_value_is_missing(
     quarterly = [
         {"period": "2026-09-30", "revenue": 1000.0, "gross_profit": 400.0, "preliminary": ["gross_profit"], **filed},
         {"period": "2026-12-31", "revenue": 1100.0, "net_income": 90.0, "preliminary": ["net_income", "revenue"],
-         "filed": {"revenue": "2027-01-20"}},
+         "filed": {"revenue": "2027-02-10"}},      # not the SEC's, so its date counts for nothing
     ]
     rows = _rows(quarterly, [], date(2027, 2, 1))
     assert [(r["fiscal_date"], r["revenue"], r["gross_margin"]) for r in rows] == [("2026-09-30", 1000.0, None)]

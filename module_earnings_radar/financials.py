@@ -2,8 +2,11 @@
 
 ``rule_records`` turns one company's quarterly and annual records into the rows the two rules read, newest first. The
 records are those of ``core.fundamentals_layer.records_many``, which gives ``(annual, quarterly, meta)``, or of
-``sec_edgar.extract_quarterly`` / ``extract_annual``; the two lists are passed by name, so they cannot be swapped. A test on past
-reports calls the same function on the facts of ``facts_filed_before``, so it scores what the card would have scored.
+``sec_edgar.extract_quarterly`` / ``extract_annual``; the two lists are passed by name, so they cannot be swapped.
+
+A test on past reports calls the same function on the facts of ``facts_filed_before``. For a company that files US GAAP
+in dollars that is what the card would have scored. The layer also converts IFRS and other currencies, which this path
+does not: such a company has no rows here, and a test has to count it as left out.
 
 Not wired into the board yet: R3 and R7 have a weight, so the wiring waits for avo's answer on both (#2350).
 Design: claude-coordinator ``repos/revenuechaser/board_earnings_radar/backtesting/r3_financial/``.
@@ -15,7 +18,9 @@ What it does that a plain copy would not:
   no score. The annual record holds the value; it is taken when it ends on the same day.
 - **SEC values only** (avo, 10 Nov 2026). A preliminary press-release figure in the layer is read as missing, so a
   quarter the company has not filed yet is no quarter here.
-- **Known before the report.** A newest quarter filed on or after ``report_day`` is left out.
+- **Known before the report.** Records that hold a value filed on or after ``report_day`` give no rows: the later filing has
+  replaced what was known, in older quarters too (a 10-Q repeats the year-ago quarter). Served records therefore
+  work for a report that is still to come; for a past one, take the records of ``facts_filed_before``.
 - **Age.** R7 has no age check of its own: a company whose newest quarter is older than ``MAX_AGE_DAYS`` gets no rows.
 
 SG&A, deferred revenue and RPO are not extracted from the SEC facts yet (#2282), and the cash-flow statement's own net
@@ -30,6 +35,8 @@ QUARTERS = 8            # what the two rules read
 # it is then up to six months old. An estimate, to be set again from the count on the live store (#2350).
 MAX_AGE_DAYS = 200
 _BALANCE = ("total_assets", "receivables", "inventory")
+# ``cost_of_revenue``: a derived gross profit carries no filing date of its own, its two parts do.
+_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow")
 
 
 def facts_filed_before(facts: dict, report_day: date) -> dict:
@@ -48,17 +55,16 @@ def _sec_value(rec: dict, field: str) -> float | None:
     return None if field in (rec.get("preliminary") or ()) else rec.get(field)
 
 
+def _all_filed_before(records: list[dict], fields: tuple[str, ...], day: str) -> bool:
+    """Whether every SEC value of ``fields`` in ``records`` was filed before ``day``."""
+    return all(filed < day for rec in records for f, filed in (rec.get("filed") or {}).items()
+               if f in fields and _sec_value(rec, f) is not None)
+
+
 def _year_end_balances(annual: list[dict]) -> dict[tuple[str, str], float]:
     """``{(field, period end): value}`` of the balance fields of the annual records."""
     return {(f, rec["period_ends"][f]): rec[f] for rec in annual for f in _BALANCE
             if rec.get(f) is not None and f in (rec.get("period_ends") or {})}
-
-
-def _filed_before(rec: dict, day: str) -> bool:
-    """Whether the quarter's income statement was filed before ``day``; a quarter with no filing date does not count."""
-    filed = [d for f, d in (rec.get("filed") or {}).items()
-             if f in ("revenue", "net_income") and _sec_value(rec, f) is not None]
-    return bool(filed) and min(filed) < day
 
 
 def _margin(part: float | None, revenue: float | None) -> float | None:
@@ -66,16 +72,15 @@ def _margin(part: float | None, revenue: float | None) -> float | None:
 
 
 def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date) -> list[dict]:
-    """The last ``QUARTERS`` quarters R3 and R7 may read for a report on ``report_day``, newest first; ``[]`` when the
-    newest one is older than ``MAX_AGE_DAYS`` (the rules then say "unavailable")."""
+    """The last ``QUARTERS`` quarters R3 and R7 may read for a report on ``report_day``, newest first. ``[]`` (the rules then
+    say "unavailable") when the newest one is older than ``MAX_AGE_DAYS`` or a value was filed on or after the day."""
+    day = report_day.isoformat()
+    if not (_all_filed_before(quarterly, _FLOWS + _BALANCE, day) and _all_filed_before(annual, _BALANCE, day)):
+        return []
     # A quarter without an income statement (a balance alone) is no quarter to score.
     quarters = sorted((r for r in quarterly
                        if _sec_value(r, "revenue") is not None or _sec_value(r, "net_income") is not None),
                       key=lambda r: r["period"], reverse=True)
-    # Only from the newest side: an older quarter carries the date of its last restatement, not of its first filing.
-    day = report_day.isoformat()
-    while quarters and not _filed_before(quarters[0], day):
-        quarters.pop(0)
     if not quarters or (report_day - date.fromisoformat(quarters[0]["period"])).days > MAX_AGE_DAYS:
         return []
 
