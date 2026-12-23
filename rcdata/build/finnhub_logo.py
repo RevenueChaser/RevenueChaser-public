@@ -5,13 +5,14 @@ image its ``logo`` names, from Finnhub's own file host and without the key. **No
 answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list names go first, a run stops asking after
 ``RUN_BUDGET_S`` and the next one goes on.
 
-A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at
-26 px). For such a name, and for one Finnhub has no logo of, Logo.dev's square logo is asked instead (avo, 23 Dec 2026), by ticker, and stored in its place;
-its ratio is not limited.
-The free plan holds 250 logos a month and answers 402 after them, never a bill: the names left over are asked again
-after ``LATER_DAYS``. A name with neither keeps its monogram, and a Logo.dev fault never fails the run.
+A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at 26
+px). For such a name, and for one Finnhub has no logo of, Logo.dev's square logo is asked instead (avo, 23 Dec 2026),
+by ticker, and stored in its place; its ratio is not limited. The free plan holds 250 logos a month and answers 402
+after them, never a bill: the names left over are asked again after ``LATER_DAYS``. A name with neither keeps its
+monogram, and a Logo.dev fault never fails the run.
 
-Raw: ``raw/finnhub/logo/<cik>.json.gz`` (when and what was asked, and ``square``, Logo.dev's part) and ``<cik>.img`` (the image as received).
+Raw: ``raw/finnhub/logo/<cik>.json.gz`` (when and what was asked, and ``square``, Logo.dev's part) and ``<cik>.img``
+(the image as received).
 Marks: ``config.V2_MARKS_DIR/<TICKER>.png``, one per ticker of the company, and ``index.json``,
 ``{ticker: {of, v}}``: ``of`` is the raw answer it was cut from, ``v`` the mark's version, empty where there is none.
 Written from the raw files alone, so a cleared ``.cache`` is refilled by the next run. No table: the v2 door serves
