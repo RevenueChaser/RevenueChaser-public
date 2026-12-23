@@ -603,8 +603,8 @@ def _yields(edge: dict) -> bool:
 
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
     """One filer's edges, one row per (counterparty, relation) (#725): for a pair both sources state, the filing's
-    XBRL row, which the filer tagged, or Compustat's company row; for any other pair, the edge of whichever source states it (plan v31 step 1(b)).
-    No share is copied from one row to another: a row's share is the one its own source stated, so a served share
+    XBRL row, which the filer tagged, or Compustat's company row; for any other pair, the edge
+    of whichever source states it (plan v31 step 1(b)). No share is copied from one row to another: a row's share is the one its own source stated, so a served share
     always has the quote or the tagged line it came from.
 
     A display-only ``other`` edge (written by the keyword scan until #748; stored rows may still hold some) is the
@@ -685,7 +685,8 @@ def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
     or Compustat's company row first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own
-    before Compustat's government row (#1863) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen. A
+    before Compustat's government row (#1863) and the bigger first (what the board ranks by), then a quote (the
+    evidence), then the first one seen. A
     resolved and an unresolved name never share a pair (``aliases.counterparty``)."""
     best: dict[tuple, dict] = {}
     for e in edges:
