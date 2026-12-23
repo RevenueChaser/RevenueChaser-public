@@ -1,7 +1,7 @@
 # R4 — Options Volatility Edge (Direction-Free)
 
 **Weight:** 0% of composite direction score (edge/gate only)
-**Source:** the stored evening option set (term structure, GEX), the stored IV, Yang-Zhang RV30 from the stored OHLC, and the expected move from the earnings calendar and screener row (`pipeline.py` `_expected_move_pct`); no Unusual Whales call in a run (#1860). The UW endpoints in the table below are where the stored copies once came from.
+**Source:** the stored evening option set (term structure, GEX), the stored IV, Yang-Zhang RV30 from the stored OHLC, and the expected move from the nightly option chain (`pipeline.py` `_expected_move_pct`; a stored calendar or tape value comes first when there is one); no Unusual Whales call in a run (#1860). The UW endpoints in the table below are where the stored copies once came from.
 **File:** `module_earnings_radar/rules/rule4_volatility.py` (+ `core/vol_metrics.py`)
 
 ## What It Measures
@@ -18,7 +18,7 @@ It is **not** the "Edge" column — that display value is median realized 1D mov
 
 | Input | Source | Role |
 |---|---|---|
-| Expected move (%) | earnings calendar / history | EM buckets |
+| Expected move (%) | the nightly chain: **0.85 × (at-the-money call mid + put mid) ÷ spot**, first expiry that holds the report (`stored_inputs.liquidity_rows`). 0.85 is UW's written formula; the buckets, the 1.5 to 25 % filter and the stored past values are on that scale | EM buckets |
 | Implied vol | screener row `iv30d` | IV/RV numerator |
 | Realized vol | **Yang-Zhang RV30** offline from the fetched OHLC bars (fallback: screener `realized_volatility`) | IV/RV denominator |
 | Term-structure curve | `/stock/{ticker}/volatility/term-structure` | IV/RV context + slope term |
