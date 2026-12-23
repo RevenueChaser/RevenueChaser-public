@@ -764,7 +764,8 @@ class SpineSecurity:
                                          sec_names, r.get("name") or "")
             if problem:
                 found.append((problem, r["cik"], f"CIK {r['cik']}: {len(gvkeys_of_cik[r['cik']])} companies"))
-            if sec_row is None and renamed.get(r["ticker"], ("",))[0] == r["cik"]:
+            is_old = sec_row is None and renamed.get(r["ticker"], ("",))[0] == r["cik"]
+            if is_old:
                 _, gk, ii, new = renamed[r["ticker"]]
                 found.append(("compustat_renamed", r["ticker"], f"Compustat gvkey {gk} iid {ii} trades as {new} "
                               f"now, which the SEC file lists under CIK {r['cik']} too: linked to {new}"))
@@ -783,7 +784,9 @@ class SpineSecurity:
             figi_src = FIGI_BY_CUSIP if f_ok else None
             if not f_ok:
                 by_ticker = figi_by_ticker.get(r["ticker"])
-                if by_ticker and by_ticker.get("status") == PRESENT:
+                # The old ticker's answer is the renamed security's: OMEX and TGL stayed common stocks of the universe
+                # beside AOMC and TSGB on it (#2747). An answer by CUSIP needs a linked row, so it is none of these.
+                if by_ticker and by_ticker.get("status") == PRESENT and not (is_old and sec_row is None):
                     f_ok, figi_src = by_ticker, FIGI_BY_TICKER
             # The current GICS row is read before the type, because the SIC 6770 rule uses its sector as the
             # de-SPAC guard (``tier.shell_sector``).

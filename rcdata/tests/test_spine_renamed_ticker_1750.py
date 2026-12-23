@@ -7,6 +7,9 @@ from datetime import date
 
 import pytest
 
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.spine import openfigi_map, security
+
 from . import spine_fixture as fx
 from .test_spine_etf_adv import put_secd, series
 from .test_spine_identity_1334 import (ARMED_DAY, _co, _issues, _sec, _security, _with, _wrds_snapshot,  # noqa: F401
@@ -74,3 +77,13 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
     assert _sec("CNTR")["gvkey"] == "050046" and _sec("CNTRD")["gvkey"] is None
+
+    # OMEX and TGL: OpenFIGI answers the old ticker too, which kept it a common stock of the universe beside the new one
+    monkeypatch.setitem(fx.TICKER_FIGI, "DAYO", {"figi": "BBG0000DAYO1", "ticker": "DAYO", "exchCode": "US",
+                                                 "securityType": "Common Stock", "compositeFIGI": "BBG0000DAYO1"})
+    for name in (openfigi_map.NAME, security.NAME):
+        base.run_request({"dataset": name, "requested_by": "cli", "params": {"as_of": ARMED_DAY}})
+    assert openfigi_map._query(f"SELECT status FROM read_parquet({base.sql_path(openfigi_map.ticker_partition())}) "
+                               "WHERE asked_ticker = 'DAYO'") == [("present",)]
+    assert (_sec("DAYO")["figi"], _sec("DAYO")["security_type"]) == (None, "unknown")
+    assert _sec("DAYN")["gvkey"] == "050041"
