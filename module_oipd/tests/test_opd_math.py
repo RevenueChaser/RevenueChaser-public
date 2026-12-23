@@ -36,8 +36,36 @@ class TestSviFit:
     def test_too_few_points_returns_none(self):
         assert opd_math.fit_svi([0.0, 0.1], [0.04, 0.05]) is None
 
+    @pytest.mark.parametrize("days", [1, 2, 7, 14, 30, 90, 180])
+    @pytest.mark.parametrize("vol", [0.08, 0.12, 0.20, 0.45])
+    def test_a_clean_skewed_smile_fits_at_every_expiry(self, days, vol):
+        # #2752: at 7 days the solver ran out of steps on smiles without any noise and the board showed no result
+        sd = vol * math.sqrt(days / 365.0)
+        x = np.linspace(-4.0, 2.5, 21)
+        w = sd * sd * opd_math.svi_w(x, 0.74, 0.35, -0.55, 0.1, 0.8)
+        fit = opd_math.fit_svi(x * sd, w)
+        assert fit is not None
+        assert fit["rmse"] / (sd * sd) < 1e-4
+        assert fit["g_min"] >= 0.0
+
+    def test_the_guard_still_holds_a_smile_with_arbitrage(self):
+        steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598)
+        k = np.linspace(-1.5, 0.8, 41)
+        assert float(np.min(opd_math.gatheral_g(k, **steep))) < -0.1
+        assert opd_math.fit_svi(k, opd_math.svi_w(k, **steep))["g_min"] > -0.01
+
 
 class TestDensity:
+    @pytest.mark.parametrize("days", [1, 7, 30, 365])
+    @pytest.mark.parametrize("vol", [0.06, 0.10, 0.25, 0.80])
+    def test_the_90_percent_band_of_a_flat_smile_holds_90_percent(self, days, vol):
+        # #2752: 93.2 % at 7 days and 6 % volatility on an evenly spaced grid
+        T = days / 365.0
+        sd = vol * math.sqrt(T)
+        curve = opd_math.ProbCurve("x", T, 100.0, dict(a=sd * sd, b=1e-9, rho=0.0, m=0.0, sigma=0.1))
+        lo, hi = ((math.log(curve.quantile(q) / 100.0) + sd * sd / 2.0) / sd for q in (0.05, 0.95))
+        assert 100.0 * (norm.cdf(hi) - norm.cdf(lo)) == pytest.approx(90.0, abs=0.1)
+
     def test_flat_smile_matches_black_scholes_quantiles(self):
         F, T, r, vol = 100.0, 0.25, 0.04, 0.25
         k, w = _flat_smile(vol=vol, T=T)

@@ -5,6 +5,7 @@ import math
 from datetime import date, timedelta
 
 import numpy as np
+from scipy.stats import norm
 
 from revenuechaser.module_oipd import config, engine, opd_math, uw_chain
 
@@ -13,8 +14,8 @@ _EXPIRY = (date.fromisoformat(_ASOF) + timedelta(days=45)).isoformat()
 _SPOT, _R, _IV = 100.0, 0.04, 0.25
 
 
-def _c(cp, K, bid, ask, root="TST"):
-    return {"root": root, "expiry": _EXPIRY, "option_type": cp, "strike": K, "bid": bid, "ask": ask,
+def _c(cp, K, bid, ask, root="TST", expiry=_EXPIRY):
+    return {"root": root, "expiry": expiry, "option_type": cp, "strike": K, "bid": bid, "ask": ask,
             "mid": (bid + ask) / 2 if bid and ask else None, "iv": 0.9}
 
 
@@ -46,6 +47,22 @@ class TestFitInputs:
         assert err is None and entry["n"] == 21
         assert abs(entry["atm_iv"] - _IV) < 0.01
 
+    def test_a_calm_one_week_chain_gets_a_result_with_a_true_90_percent_band(self):
+        # #2752, both faults through the board's own path: a chain like SPY's at 10 % volatility, one week out
+        vol, T = 0.10, 7 / 365.0
+        F, sd = _SPOT * math.exp(_R * T), vol * math.sqrt(T)
+        expiry = (date.fromisoformat(_ASOF) + timedelta(days=7)).isoformat()
+        chain = []
+        for K in np.arange(94.0, 106.5, 0.5):
+            for cp in ("C", "P"):
+                p = opd_math.black76_price(F, K, T, _R, vol, cp)
+                chain.append(_c(cp, float(K), round(p * 0.98, 4), round(p * 1.02, 4), expiry=expiry))
+        entry, err = engine._fit_expiry(expiry, chain, _SPOT, _R, _ASOF)
+        assert err is None
+        lo, hi = ((math.log(entry["quantiles"][q] / F) + sd * sd / 2.0) / sd for q in ("p05", "p95"))
+        assert abs(100.0 * (norm.cdf(hi) - norm.cdf(lo)) - 90.0) < 0.3
+        assert len(entry["curve"]["S"]) > 100
+
 
 class TestOneRoot:
     def test_spx_and_spxw_on_one_date_keep_the_larger_chain_and_warn(self):
@@ -62,7 +79,7 @@ class TestOneRoot:
 class TestModelVersion:
     def test_golden(self):
         # A changed fit knob changes the hash: bump SELECTION_VERSION in the same change, then this value.
-        assert config.model_version() == "oipd-4+7bf047ec"
+        assert config.model_version() == "oipd-5+eef17b5b"
 
     def test_the_density_grid_is_in_the_version(self, monkeypatch):
         before = config.model_version()

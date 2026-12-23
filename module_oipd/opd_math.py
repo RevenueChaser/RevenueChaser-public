@@ -119,6 +119,15 @@ def rnd_log_density(k, a: float, b: float, rho: float, m: float, sigma: float):
     return g / np.sqrt(2.0 * math.pi * w) * np.exp(-d2 * d2 / 2.0)
 
 
+def stretched_grid(lo: float, hi: float, width: float, n: int) -> np.ndarray:
+    """``n`` points from ``lo`` to ``hi``: evenly spaced within about ``width`` of zero, wider and wider beyond it.
+
+    ``k = width * sinh(u)`` with ``u`` evenly spaced. An evenly spaced ``k`` puts most of its points where a one-week
+    smile has no mass: 0.00625 apart, 7 of 801 points stood inside the 0.5-99.5 % range at 6 % volatility (#2752).
+    """
+    return width * np.sinh(np.linspace(math.asinh(lo / width), math.asinh(hi / width), n))
+
+
 def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
             min_points: int = 5) -> dict | None:
     """Least-squares fit of raw SVI to ``(k, w)`` total variance.
@@ -126,6 +135,12 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
     Returns ``{a, b, rho, m, sigma, g_min, rmse}`` or ``None`` when there is not
     enough data or the optimiser fails. A penalty term pushes ``g(k)`` above
     ``g_floor`` on a dense grid so the fitted smile stays butterfly-arbitrage-free.
+
+    The optimiser works in the smile's own units (``k`` over the at-the-money standard deviation, ``w`` over the
+    at-the-money variance), where every expiry looks alike; in raw units a one-week variance of 0.0002 sat far below
+    the start values and the solver's tolerances, and clean smiles did not converge (#2752). Residual and penalty are
+    divided by the same number, so the best fit is the one the raw units define. The penalty is a stiff wall: the
+    smile is fitted without it first, and only a fit that breaks the floor goes on with it, in two steps.
     """
     k = np.asarray(k, dtype=float)
     w = np.asarray(w, dtype=float)
@@ -135,29 +150,34 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
         return None
 
     k_min, k_max = float(k.min()), float(k.max())
-    lo = np.array([-1.0, 1e-6, -0.999, k_min - 1.0, 1e-4])
-    hi = np.array([2.0, 5.0, 0.999, k_max + 1.0, 2.0])
-    x0 = np.array([max(1e-4, float(w.min()) * 0.5), 0.1, -0.3, 0.0, 0.1])
-    x0 = np.clip(x0, lo + 1e-9, hi - 1e-9)
+    order = np.argsort(k)
+    w_atm = float(np.interp(0.0, k[order], w[order]))
+    sd = math.sqrt(w_atm)
+    x, y = k / sd, w / w_atm
+    unit = np.array([w_atm, sd, 1.0, sd, sd])          # (a, b, rho, m, sigma) = unit * the scaled parameters
+    lo = np.array([-1.0, 1e-6, -0.999, k_min - 1.0, 1e-4]) / unit
+    hi = np.array([2.0, 5.0, 0.999, k_max + 1.0, 2.0]) / unit
 
     k_grid = np.linspace(min(k_min, -0.5), max(k_max, 0.5), 61)
 
-    def resid(x):
-        a, b, rho, m, sigma = x
-        r = svi_w(k, a, b, rho, m, sigma) - w
-        g = gatheral_g(k_grid, a, b, rho, m, sigma)
-        pen = math.sqrt(penalty_weight) * np.clip(g_floor - g, 0.0, None)
-        return np.concatenate([r, pen])
+    def shortfall(p):
+        return np.clip(g_floor - gatheral_g(k_grid, *(p * unit)), 0.0, None)
 
+    p = np.array([0.5 * float(y.min()), 0.35, -0.3, 0.0, 1.0])
+    guard = math.sqrt(penalty_weight)
     try:
-        res = least_squares(resid, x0, bounds=(lo, hi), max_nfev=4000,
-                            method="trf")
+        for weight in (0.0, guard / sd, guard / w_atm):
+            res = least_squares(lambda q: np.concatenate([svi_w(x, *q) - y, weight * shortfall(q)]),
+                                np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=1000, method="trf")
+            p = res.x
+            if res.success and not shortfall(p).any():
+                break
     except (ValueError, np.linalg.LinAlgError):
         return None
-    if not res.success or not np.all(np.isfinite(res.x)):
+    if not res.success or not np.all(np.isfinite(p)):
         return None
 
-    a, b, rho, m, sigma = (float(v) for v in res.x)
+    a, b, rho, m, sigma = (float(v) for v in p * unit)
     w_fit = svi_w(k, a, b, rho, m, sigma)
     rmse = float(np.sqrt(np.mean((w_fit - w) ** 2)))
     g_min = float(np.min(gatheral_g(k_grid, a, b, rho, m, sigma)))
@@ -231,7 +251,7 @@ class ProbCurve:
     def __init__(self, expiry: str, T: float, forward: float, params: dict,
                  r: float = 0.0, min_half_width: float = 2.5,
                  sd_mult: float = 8.0, half_cap: float = 6.0,
-                 grid_n: int = 801):
+                 grid_n: int = 801, core_sd: float = 1.0):
         self.expiry = expiry
         self.T = float(T)
         self.forward = float(forward)
@@ -246,7 +266,9 @@ class ProbCurve:
         w0 = float(svi_w(0.0, **self.params))
         sd = math.sqrt(max(w0, 1e-9))
         half = min(max(min_half_width, sd_mult * sd), half_cap)
-        k = np.linspace(-half, half, grid_n)
+        # Dense around the forward, on the smile's own scale: the quantiles interpolate the CDF between grid points,
+        # and points wider apart than the smile itself pushed the 5-95 % band outward (#2752).
+        k = stretched_grid(-half, half, core_sd * sd, grid_n)
         p = rnd_log_density(k, **self.params)
         # Honest checks over the *density window* (the fit only checks g on
         # +-0.5): the negative mass the clip below throws away, g over the
