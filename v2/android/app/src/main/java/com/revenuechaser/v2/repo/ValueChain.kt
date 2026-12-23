@@ -552,13 +552,13 @@ fun pack(
     )
 }
 
-/** The part that holds a ticker's graph: 32-bit FNV-1a of its UTF-8 bytes mod `shards`, two lowercase hex digits. */
-fun graphPartKey(ticker: String, prefix: String, shards: Int): String {
+/** The part that holds a ticker's graph: 32-bit FNV-1a of its UTF-8 bytes mod `shards`, [digits] lowercase hex digits. */
+fun graphPartKey(ticker: String, prefix: String, shards: Int, digits: Int = 2): String {
     var h = 0x811c9dc5u
     for (byte in ticker.uppercase().toByteArray(Charsets.UTF_8)) {
         h = (h xor byte.toUByte().toUInt()) * 0x01000193u
     }
-    val hex = (h.toLong() % shards).toString(16).padStart(2, '0')
+    val hex = (h.toLong() % shards).toString(16).padStart(digits, '0')
     return "$prefix$hex"
 }
 

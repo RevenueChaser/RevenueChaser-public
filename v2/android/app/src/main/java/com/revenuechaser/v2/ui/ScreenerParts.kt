@@ -129,6 +129,8 @@ fun FilterSheet(
     chips: RuleChips = FUND_RULES,
     /** false where the screen has a search of its own over the list (Co-movement's Find). */
     search: Boolean = true,
+    /** false on a board that has no themes (Relatedness). */
+    theme: Boolean = true,
 ) {
     val c = LocalRc.current
     val bar = barFilters(state, meta, now, chips = chips).associateBy { it.id }
@@ -157,8 +159,10 @@ fun FilterSheet(
         McRange(state, onChange)
         SheetTitle(title("gics"))
         Cascade("Sector", GICS_LEVELS, sectors, state.gics, unthemed = false) { onChange(state.copy(gics = it)) }
-        SheetTitle(title("theme"))
-        Cascade("Theme", THEME_LEVELS, themes, state.theme, unthemed = true) { onChange(state.copy(theme = it)) }
+        if (theme) {
+            SheetTitle(title("theme"))
+            Cascade("Theme", THEME_LEVELS, themes, state.theme, unthemed = true) { onChange(state.copy(theme = it)) }
+        }
         SheetTitle(title("earnings"))
         EARN_KEYS.forEach { k -> RadioRow(weekLabel(k, now), state.earn == k) { onChange(state.copy(earn = k)) } }
         if (meta.earningsMode == "mark") RadioRow("Filter (remove names outside the week)", state.earnFilter) { onChange(state.copy(earnFilter = !state.earnFilter)) }

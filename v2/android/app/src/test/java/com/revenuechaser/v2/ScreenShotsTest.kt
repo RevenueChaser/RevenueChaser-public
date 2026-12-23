@@ -6,14 +6,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
@@ -32,6 +36,12 @@ import com.revenuechaser.v2.ui.CoSetting
 import com.revenuechaser.v2.ui.CoUiState
 import com.revenuechaser.v2.ui.ComovementScreen
 import com.revenuechaser.v2.ui.LiveScreen
+import com.revenuechaser.v2.ui.REL_RULES
+import com.revenuechaser.v2.ui.RelHeadPart
+import com.revenuechaser.v2.ui.RelUiState
+import com.revenuechaser.v2.ui.RelatednessScreen
+import com.revenuechaser.v2.ui.WatchList
+import com.revenuechaser.v2.ui.relHeadNote
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.RcDetailSheet
 import com.revenuechaser.v2.ui.FilterSheet
@@ -314,6 +324,64 @@ class ScreenShotsTest {
                 FilterSheet(coSemis, {}, "", {}, meta, LocalDate.parse("2026-12-23"), gicsNodes(co.view.names), themeNodes(meta.themes), 3, chips = CO_RULES, search = false)
             }
         }
+        capture()
+    }
+
+    private val rel = relRun()
+    private val relHeadPart = relHead()
+
+    @Composable
+    private fun Relatedness(ticker: String = "ALDR", all: Boolean = false, head: RelHeadPart? = relHeadPart, note: String? = null) {
+        val ui = remember { RelUiState().apply { picked = ticker; allFor = ticker.takeIf { all } } }
+        RelatednessScreen(
+            Snapshot("{}".toByteArray(), null), rel, head, note, relPeers(rel, ticker), RefreshState.Idle, coNow, ui,
+            lists = listOf(WatchList("c", "Core", listOf("ALDR", "DUNE"))),
+        )
+    }
+
+    @Test fun relatednessList() {
+        shot { Relatedness() }
+        capture()
+    }
+
+    @Test fun relatednessPeers() {
+        shot { Relatedness() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("CSTL"))
+        capture()
+    }
+
+    @Test fun relatednessAllPeers() {
+        shot { Relatedness(all = true) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("SEC annual reports", substring = true))
+        compose.onNodeWithText("What am I looking at?", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun relatednessPicker() {
+        shot { Relatedness(ticker = "CSTL") }
+        compose.onNode(hasSetTextAction()).performClick()
+        capture()
+    }
+
+    @Test fun relatednessFilterSheet() {
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                FilterSheet(
+                    coSemis.copy(gics = Choice("Technology", "Technology", 1)), {}, "grid", {}, relHeadPart.head!!.meta, LocalDate.parse("2026-12-23"),
+                    gicsNodes(rel.rows), emptyMap(), 7, chips = REL_RULES, theme = false,
+                )
+            }
+        }
+        capture()
+    }
+
+    @Test fun relatednessNoPeers() {
+        shot { Relatedness(ticker = "MOSS") }
+        capture()
+    }
+
+    @Test fun relatednessNoHead() {
+        shot { Relatedness(head = null, note = relHeadNote(rel, null, "run-1", Problem.NoEnvelope)) }
         capture()
     }
 
