@@ -94,6 +94,14 @@ import com.revenuechaser.v2.ui.ScreenTab
 import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.ValueChainScreen
+import com.revenuechaser.v2.ui.CO_BOARD
+import com.revenuechaser.v2.ui.CO_RULES
+import com.revenuechaser.v2.ui.CoSetting
+import com.revenuechaser.v2.ui.CoState
+import com.revenuechaser.v2.ui.CoUiState
+import com.revenuechaser.v2.ui.ComovementScreen
+import com.revenuechaser.v2.ui.coSettingFrom
+import com.revenuechaser.v2.ui.coViewState
 import com.revenuechaser.v2.ui.ViewsUi
 import com.revenuechaser.v2.ui.applyScreenerView
 import com.revenuechaser.v2.ui.captureScreenerView
@@ -126,6 +134,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -192,6 +201,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val watchTabsVersion = MutableStateFlow(0)
     val lists = Lane(::parseWatchLists)
     val valueChain = ValueChainState()
+    val comovement = CoState(door, repo)
     val settings = SettingsLanes()
 
     private suspend fun readValueChain() {
@@ -216,6 +226,17 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
             s.refresh.value = note?.let { RefreshState.Failed(it) } ?: RefreshState.Idle
         }
     }
+
+    fun refreshComovement() = viewModelScope.launch { comovement.read() }
+
+    fun pressComovementRefresh() {
+        viewModelScope.launch { comovement.press() }
+    }
+
+    /** A saved view's setting; null is the board's own. A press ([computeComovement]) also starts the job. */
+    fun wantComovement(setting: CoSetting?) = viewModelScope.launch { comovement.want(setting) }
+
+    fun computeComovement(setting: CoSetting) = viewModelScope.launch { comovement.compute(setting) }
 
     fun screener(key: String): ScreenerState = screeners.getOrPut(key) { ScreenerState() }
 
@@ -509,6 +530,24 @@ fun App(vm: RcViewModel) {
     val vcHead by vm.valueChain.head.parsed.collectAsState()
     val vcRefresh by vm.valueChain.refresh.collectAsState()
     val vcReload by vm.valueChain.reload.collectAsState()
+    val coSnap by vm.comovement.board.snapshot.collectAsState()
+    val coRun by vm.comovement.board.parsed.collectAsState()
+    val coPick by vm.comovement.pick.collectAsState()
+    val coRefresh by vm.comovement.refresh.collectAsState()
+    val coUi = remember { CoUiState() }
+    val onCo = page == 3 && moreKey == CO_BOARD
+    val coViews: ViewsUi? = if (moreKey == CO_BOARD) rememberViewsUi(
+        screen = CO_BOARD,
+        capture = { coViewState(coUi.filters, coPick.wanted, coUi.level, coUi.only) },
+        apply = { state ->
+            coUi.filters = applyScreenerView(state, CO_RULES).filters
+            coUi.level = (state?.get("level") as? JsonPrimitive)?.intOrNull ?: 0
+            coUi.only = (state?.get("only") as? JsonPrimitive)?.booleanOrNull ?: false
+            vm.wantComovement(coSettingFrom(state?.get("setting")))
+        },
+        get = { path, done -> vm.doorGet(path, done) },
+        post = { path, body, done -> vm.doorPost(path, body, done) },
+    ) else null
     val watchLane = remember(watchList) { vm.watchBoard(watchList) }
     val watchSnap by watchLane.snapshot.collectAsState()
     val watchParsed by watchLane.parsed.collectAsState()
@@ -598,6 +637,19 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // Co-movement re-checks its envelope while its page is open; stopped on ON_STOP.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != CO_BOARD) return@LaunchedEffect
+        vm.refreshLists()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshComovement().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     // The Live page's watch lists and its 1 s clock; stopped on ON_STOP.
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != "live") return@LaunchedEffect
@@ -641,7 +693,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -661,6 +713,7 @@ fun App(vm: RcViewModel) {
             else -> when {
                 moreKey == "module_settings" -> settingsFlowSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "module_value_chain" -> vcNote ?: (vcSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—")
+                onCo -> coSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 else -> "—"
             }
@@ -682,6 +735,7 @@ fun App(vm: RcViewModel) {
                 "module_settings" -> settingsSection
                 "module_value_chain" -> if (vcRefresh == RefreshState.Running) "Refreshing…"
                     else vcData?.asOf?.let { "as of ${asofText(it, now)}" }
+                CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 else -> null
             }
             else -> null
@@ -689,18 +743,19 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onCo) coPick.shown(coRun)?.names?.size else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain")
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running)
+        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
-            } else if (vcRunning) "Refreshing…" else "Refresh"
+            } else if (moreRunning) "Refreshing…" else "Refresh"
         } else null
-        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !vcRunning) ({
-            if (page == 2) vm.pressRefresh(screenersKey) else vm.pressValueChainRefresh()
+        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null)) ({
+            if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -717,7 +772,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2) viewsUi else null,
+                    views = if (page == 2) viewsUi else if (page == 3) coViews else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
@@ -783,6 +838,18 @@ fun App(vm: RcViewModel) {
                                 nowMs = now,
                                 reload = vcReload,
                                 onPart = { path, parse, done -> vm.doorGet(path, parse, done) },
+                            )
+                            CO_BOARD -> ComovementScreen(
+                                snapshot = coSnap,
+                                run = coRun,
+                                pick = coPick,
+                                refresh = coRefresh,
+                                nowMs = now,
+                                ui = coUi,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                onSetting = { if (it == null) vm.wantComovement(null) else vm.computeComovement(it) },
+                                viewsNote = coViews?.down?.let { "Saved views are not reachable: $it" },
                             )
                             "live" -> LiveScreen(
                                 lists = listsParsed,

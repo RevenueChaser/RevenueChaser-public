@@ -7,21 +7,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.VcData
 import com.revenuechaser.v2.ui.AG_KIT
 import com.revenuechaser.v2.ui.AboutFold
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.Choice
+import com.revenuechaser.v2.ui.CO_RULES
+import com.revenuechaser.v2.ui.CoGroupSheet
+import com.revenuechaser.v2.ui.CoPick
+import com.revenuechaser.v2.ui.CoSetting
+import com.revenuechaser.v2.ui.CoUiState
+import com.revenuechaser.v2.ui.ComovementScreen
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.RcDetailSheet
@@ -255,6 +264,55 @@ class ScreenShotsTest {
     @Test fun agScanPanel() {
         val tiles = agCount(ag.tabs[0].rows, agHead, null).tiles
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(agHead, AG_KIT, tiles) } }
+        capture()
+    }
+
+    private val co = coRunOf("residual")
+    private val coNow = Instant.parse("2026-12-23T12:00:00Z").toEpochMilli()
+    private val coSemis = FilterState(gics = Choice("Technology›Semiconductors", "Semiconductors", 2))
+
+    @Composable
+    private fun Comovement(pick: CoPick = CoPick(), ui: CoUiState = CoUiState()) =
+        ComovementScreen(Snapshot("{}".toByteArray(), null), co, pick, RefreshState.Idle, coNow, ui)
+
+    @Test fun coList() {
+        shot { Comovement() }
+        capture()
+    }
+
+    @Test fun coFilteredWithAFind() {
+        shot { Comovement(ui = CoUiState().apply { filters = coSemis; level = 1 }) }
+        compose.onNode(hasSetTextAction()).performTextInput("nwnd")
+        compose.onNodeWithText("Northwind Semiconductor", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun coSettings() {
+        shot { Comovement() }
+        compose.onNodeWithText("Change").performClick()
+        capture()
+    }
+
+    @Test fun coComputeNotice() {
+        shot { Comovement(CoPick(wanted = CoSetting("stock", "off", 5, 252), missing = CoSetting("stock", "off", 5, 252) to "run-1")) }
+        capture()
+    }
+
+    @Test fun coDetailSheet() {
+        val view = co.view!!
+        val group = view.groups.first { it.cut == view.head.cuts[0] && it.label.startsWith("Semiconductors") }
+        shot { Box(Modifier.fillMaxSize().background(LocalRc.current.card)) { CoGroupSheet(group, view, FilterState(earn = "0"), coNow) } }
+        compose.onNodeWithText("3 Semiconductors").performClick()
+        capture()
+    }
+
+    @Test fun coFilterSheet() {
+        val meta = filterMeta(co.view!!.head.filters)
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                FilterSheet(coSemis, {}, "", {}, meta, meta.now!!, gicsNodes(co.view!!.names), themeNodes(meta.themes), 3, chips = CO_RULES, search = false)
+            }
+        }
         capture()
     }
 
