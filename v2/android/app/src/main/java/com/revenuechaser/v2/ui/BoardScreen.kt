@@ -148,7 +148,7 @@ fun BoardScreen(
             }
         }
         val onListSet = remember(lists) { lists.flatMap { it.tickers }.toSet() }
-        val turn = tab?.rowsFrom == "turnaround"
+        val side = kit.sideLists[tab?.rowsFrom]
         val meta = remember(head) { filterMeta(head) }
         val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
         val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload, kit) } }
@@ -162,8 +162,8 @@ fun BoardScreen(
             val on = if (outdated == null) filters else filters.copy(rules = emptySet())
             tab?.rows?.filter { r -> !filtered || facts[r.id]?.let { passAll(it, on, now, mode) } ?: true }
         }
-        val rows = remember(tab, shown, turn, showPool, sort) {
-            if (tab == null || shown == null) null else sortRows(if (turn && showPool) shown + tab.pool else shown, sort, kit)
+        val rows = remember(tab, shown, showPool, sort) {
+            if (tab == null || shown == null) null else sortRows(if (showPool) shown + tab.pool else shown, sort, kit)
         }
         val sectors = remember(facts) { gicsNodes(facts.values.toList()) }
         val themes = remember(meta) { themeNodes(meta.themes) }
@@ -173,7 +173,7 @@ fun BoardScreen(
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (outdated != null) item { RcBanner(outdated, c.amber, c.amberSoft) }
-                if (turn) item { Text(TURN_NOTE, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
+                if (side != null) item { Text(side.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
                 if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
                     FilterBarCard(
                         context = if (filtered) filterContext(scopeSentence(tab.rows.size, head?.num("universe_total")?.toInt()), bar) else null,
@@ -195,11 +195,11 @@ fun BoardScreen(
                     item { Column(Modifier.background(c.card)) { RcSkeletonRows(listOf(1.6f, 1f, 1f)) } }
                 } else if (noData != null) {
                     item { CardText(noData) }
-                } else if (turn && tab.rows.isEmpty() && tab.pool.isEmpty()) {
-                    item { CardText(NO_TURN_TEXT) }
-                } else if (!turn && tab.rows.isEmpty()) {
+                } else if (side != null && tab.rows.isEmpty() && tab.pool.isEmpty()) {
+                    item { CardText(side.empty) }
+                } else if (side == null && tab.rows.isEmpty()) {
                     item { CardText(kit.noMatch) }
-                } else if (!turn && shown.isEmpty()) {
+                } else if (side == null && shown.isEmpty()) {
                     item { CardText(kit.noFilterMatch) }
                 } else {
                     items(rows, key = { it.id + it.muted }) { r ->
@@ -212,7 +212,7 @@ fun BoardScreen(
                 }
                 item {
                     Column(Modifier.clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(c.card)) {
-                        if (turn && tab!!.pool.isNotEmpty()) {
+                        if (tab != null && tab.pool.isNotEmpty()) {
                             RcButton(poolButton(showPool, tab.pool.size), { showPool = !showPool }, Modifier.padding(12.dp, 8.dp, 12.dp, 0.dp))
                         }
                         RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs))
@@ -276,7 +276,7 @@ fun BoardScreen(
 private fun footer(kit: ScreenKit, parsed: ScreenerBoard?, tab: ScreenTab?, shown: Int?, head: JsonObject?, s: Snapshot?, nowMs: Long): String {
     if (parsed == null || tab == null) return "${kit.name} · loading"
     val checked = s?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""
-    return kit.footer(shown ?: tab.rows.size, tab.rows.size, head, parsed.asof, nowMs, parsed.runId) + checked
+    return kit.footer(tab.rowsFrom, shown ?: tab.rows.size, tab.rows.size, head, parsed.asof, nowMs, parsed.runId) + checked
 }
 
 @Composable

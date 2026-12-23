@@ -2,6 +2,7 @@ package com.revenuechaser.v2
 
 import com.revenuechaser.v2.ui.DASH
 import com.revenuechaser.v2.ui.FilterState
+import com.revenuechaser.v2.ui.RECLAIM_NOTE
 import com.revenuechaser.v2.ui.SWING_KIT
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.applyScreenerView
@@ -12,6 +13,7 @@ import com.revenuechaser.v2.ui.caption
 import com.revenuechaser.v2.ui.captureScreenerView
 import com.revenuechaser.v2.ui.factOf
 import com.revenuechaser.v2.ui.filterMeta
+import com.revenuechaser.v2.ui.filtersApply
 import com.revenuechaser.v2.ui.hasSlider
 import com.revenuechaser.v2.ui.levelsAt
 import com.revenuechaser.v2.ui.levelsLine
@@ -30,11 +32,13 @@ import com.revenuechaser.v2.ui.swingProblems
 import com.revenuechaser.v2.ui.swingRail
 import com.revenuechaser.v2.ui.swingTiles
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,6 +51,17 @@ import java.time.ZoneOffset
 /** The web's invented Swing rows with the strings both clients print; one file, so the two ports cannot drift apart. */
 val SWING_SAMPLE: JsonObject by lazy {
     Json.parseToJsonElement(File("../../web/src/screener/swing.sample.json").readText()).jsonObject
+}
+
+/** The same envelope with the Reclaim list the job writes beside the rows (#1834 N2). */
+val SWING_RECLAIM_BODY: ByteArray by lazy {
+    val e = SWING_SAMPLE.obj("envelope")!!
+    val r = SWING_SAMPLE.obj("reclaim")!!
+    val layout = e.obj("layout")!!
+    JsonObject(
+        e + ("layout" to JsonObject(layout + ("panels" to JsonArray(layout.arr("panels") + r["panel"]!!)))) +
+            ("data" to JsonObject(e.obj("data")!! + ("reclaims" to r["rows"]!!))),
+    ).toString().encodeToByteArray()
 }
 
 /** Swing Potential on the phone (Swing plan step 8): the kit's figures and sentences against v1's forms. */
@@ -70,6 +85,23 @@ class SwingTest {
             assertEquals(said.obj("caption")!!.str(r.id), caption(r.payload))
             assertEquals(said.obj("levels")!!.str(r.id), levelsLine(levelsAt(r.payload)))
         }
+    }
+
+    @Test fun theReclaimListPrintsWhatTheWebPrintsAndCountsNames() {
+        val both = parseScreener(SWING_RECLAIM_BODY, now)!!
+        val list = both.tabs[1]
+        val cells = SWING_SAMPLE.obj("reclaim")!!.obj("cells")!!
+        assertEquals(cells.keys.toList(), list.rows.map { it.id })
+        for (r in list.rows) {
+            val want = cells.obj(r.id)!!
+            val shown = r.lines.associate { it.key to it.value.ifEmpty { DASH } }
+            assertEquals(r.id, want.keys.associateWith { want.str(it) }, want.keys.associateWith { shown[it] })
+            assertEquals(listOf("above_sma50", "price", "market_cap"), r.face.map { it.key })
+        }
+        assertFalse(filtersApply(both, list))
+        assertEquals(RECLAIM_NOTE, SWING_KIT.sideLists[list.rowsFrom]!!.note)
+        assertNull(SWING_KIT.sideLists[both.tabs[0].rowsFrom])
+        assertTrue(swingFooter(2, 2, "2026-12-08", now, "sample0000ab", ZoneOffset.UTC, list.rowsFrom).startsWith("2 of 2 names · "))
     }
 
     @Test fun theCardHasQualityPriceAndCapWithItsThreeGates() {

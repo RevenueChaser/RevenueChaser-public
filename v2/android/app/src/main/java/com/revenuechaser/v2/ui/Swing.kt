@@ -74,9 +74,19 @@ fun passes(score: JsonElement?): Double? = jsString(score)?.trim()?.takeWhile { 
 fun swingText(col: ScreenColumn, c: JsonObject): String? = when (col.key) {
     "change_1m" -> c.num("change_1m")?.let(::signedPct) ?: ""
     "rs_rating" -> c.num("rs_rating")?.let(::rsText) ?: ""
+    "sma50" -> c.num("sma50")?.let(::dollars) ?: ""
+    "above_sma50" -> c.num("above_sma50")?.let(::signedPct) ?: ""
     "levels" -> levelsAt(c).let { at -> if (at.stop == null && at.target == null) "" else listOf(at.stop, at.entry, at.target).joinToString(" · ", transform = ::dollars) }
     else -> null
 }
+
+// ── The Reclaim tab (RC-public #1834 N2), in the web's words (`swing.ts`) ──
+
+const val RECLAIMS = "reclaims"   // the payload's list, and the layout's `rowsFrom`
+const val RECLAIM_NOTE =
+    "Closed back above the 50-day average on the last session, after at least 10 sessions in a row below it. A name is listed " +
+        "on that day only. It need not pass a method or the direction rule: the chips show where it stands. Filters do not apply here."
+const val NO_RECLAIM_TEXT = "No stock closed back above its 50-day average on the last session after 10 or more sessions below it."
 
 // ── The detail sheet ──
 
@@ -214,6 +224,6 @@ const val SWING_NO_MATCH_TEXT =
     "No name met the screeners' thresholds in this scan. That means no setup passed the rules, not that the market had no activity."
 const val SWING_NO_FILTER_MATCH_TEXT = "No setups match the current filters."
 
-fun swingFooter(shown: Int, total: Int, asof: String?, nowMs: Long, runId: String, zone: ZoneId = ZoneId.systemDefault()): String =
-    "$shown of $total setups · identity spine (names) · daily bars and market caps (prices store) · 1D: previous close to last close · " +
+fun swingFooter(shown: Int, total: Int, asof: String?, nowMs: Long, runId: String, zone: ZoneId = ZoneId.systemDefault(), from: String? = null): String =
+    "$shown of $total ${if (from == RECLAIMS) "names" else "setups"} · identity spine (names) · daily bars and market caps (prices store) · 1D: previous close to last close · " +
         "1W: five trading days · 1M: 21 trading days · ${whenText(asof, nowMs, zone)} · build ${runId.take(8)}"

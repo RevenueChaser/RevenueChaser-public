@@ -19,6 +19,9 @@ class RuleChips(val label: String, val chips: Map<String, String>, val ticked: S
     fun start() = FilterState(rules = ticked)
 }
 
+/** A second list beside the board's main one, shown whole (the filters are the main list's): its rule and its empty text. */
+class SideList(val note: String, val empty: String)
+
 class ScreenKit(
     val name: String,
     /** v1's job route behind REFRESH; pressed with `no_fetch=1` only. */
@@ -50,7 +53,10 @@ class ScreenKit(
     val tiles: (JsonObject?) -> List<Tile>,
     val problems: (JsonObject?) -> List<String>,
     val about: (JsonObject?) -> List<String>,
-    val footer: (shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String) -> String,
+    /** The board's other lists, by the layout's `rowsFrom`. */
+    val sideLists: Map<String, SideList> = emptyMap(),
+    /** `from` is the open tab's `rowsFrom`. */
+    val footer: (from: String?, shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String) -> String,
     /** The part a row's own detail stands in (Swing); null where the layout names one part for every row. */
     val detailPart: ((JsonObject) -> String?)? = null,
     /** The sheet's sections under the row's figures: the row, its entry in the detail part, the head, the clock. */
@@ -76,7 +82,8 @@ val FUND_KIT = ScreenKit(
     tiles = ::scanTiles,
     problems = ::problems,
     about = ::aboutLines,
-    footer = { shown, total, head, asof, nowMs, runId -> fundFooter(shown, total, head, asof, nowMs, runId) },
+    sideLists = mapOf("turnaround" to SideList(TURN_NOTE, NO_TURN_TEXT)),
+    footer = { _, shown, total, head, asof, nowMs, runId -> fundFooter(shown, total, head, asof, nowMs, runId) },
     sections = { row, detail, _, nowMs -> FundSections(row, detail, nowMs) },
 )
 
@@ -90,7 +97,7 @@ val SWING_KIT = ScreenKit(
     marks = listOf("ohlc_stale" to "price", "price_flag" to "price"),
     gateColumns = METHOD_NAMES.keys.associateWith { it },
     gateState = { c, k -> c.obj("gates")?.obj(k)?.let { if (it.truthy("passed")) "pass" else "fail" } ?: "unknown" },
-    face = listOf("quality", "price", "market_cap"),
+    face = listOf("quality", "above_sma50", "price", "market_cap"),   // a list without one of them leaves it out
     text = ::swingText,
     sortValue = { c, key -> if (key in METHOD_NAMES) passes(c.obj("gates")?.obj(key)?.get("score")) else null },
     noMatch = SWING_NO_MATCH_TEXT,
@@ -99,7 +106,8 @@ val SWING_KIT = ScreenKit(
     tiles = ::swingTiles,
     problems = ::swingProblems,
     about = ::swingAbout,
-    footer = { shown, total, _, asof, nowMs, runId -> swingFooter(shown, total, asof, nowMs, runId) },
+    sideLists = mapOf(RECLAIMS to SideList(RECLAIM_NOTE, NO_RECLAIM_TEXT)),
+    footer = { from, shown, total, _, asof, nowMs, runId -> swingFooter(shown, total, asof, nowMs, runId, from = from) },
     detailPart = { it.str("gates_part") },
     sections = { row, detail, head, _ -> SwingSections(row, detail, head) },
 )

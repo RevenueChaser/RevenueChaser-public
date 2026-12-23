@@ -27,6 +27,7 @@ import com.revenuechaser.v2.ui.FilterSheet
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.Mc
 import com.revenuechaser.v2.ui.SWING_KIT
+import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ScanPanel
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.SortSheet
@@ -180,6 +181,13 @@ class ScreenShotsTest {
 
     @Test fun swingList() {
         shot { BoardScreen("module_swing_potential", Snapshot(swingBody, null), swing, swingHead, null, now, false, {}) }
+        capture()
+    }
+
+    @Test fun swingReclaimList() {
+        val both = parseScreener(SWING_RECLAIM_BODY, now)!!
+        val ui = ScreenerUiState(SWING_KIT.rules.start()).apply { tabId = both.tabs[1].id }
+        shot { BoardScreen("module_swing_potential", Snapshot(SWING_RECLAIM_BODY, null), both, swingHead, null, now, false, {}, ui = ui) }
         capture()
     }
 
