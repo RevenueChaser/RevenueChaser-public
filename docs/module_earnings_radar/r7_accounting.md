@@ -1,6 +1,6 @@
 # R7 — Accounting Quality
 
-**Weight:** 15% of composite direction score
+**Weight:** 0% of the composite direction score: scored and shown, no vote since 23 Dec 2026 (avo) until a forward test shows an edge; NRC skips its quality slot too
 **Source:** provider financials (the same `fin_records` as R3); no store serves them to this board yet (#1860), so R7 is unavailable in a live run
 **File:** `module_earnings_radar/rules/rule7_accounting.py`
 

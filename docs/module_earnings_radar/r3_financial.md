@@ -1,6 +1,6 @@
 # R3 — Financial Quality (Sector-Adaptive)
 
-**Weight:** 20% of composite direction score  
+**Weight:** 0% of the composite direction score: scored and shown, no vote since 23 Dec 2026 (avo) until a forward test shows an edge  
 **Source:** provider financials (income statements, balance sheets, cash flows); no store serves them to this board yet (#1860), so R3 is unavailable in a live run  
 **File:** `module_earnings_radar/rules/rule3_financial.py`
 

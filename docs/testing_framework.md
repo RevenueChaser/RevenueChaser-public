@@ -273,7 +273,7 @@ including keyword priority order and the sectors that deliberately fall through 
 Every one of them has an explicit unavailable-not-zero case. That repetition is the point.
 
 **`pipeline.py`** is covered from several angles: `test_nrc.py` pins the NRC tiers (A ≥70 / B 55–69 /
-C 40–54 / Ignore <40) and the quality<12 cap at 49; `test_earnings_detail.py` covers the drawer's
+C 40–54 / Ignore <40) and that R7 at weight 0 does not move the score; `test_earnings_detail.py` covers the drawer's
 quarter history, including that a missing implied move stays `None` rather than being reused from a
 prior quarter; `test_trade_summary.py` covers liquidity labels, edge ratio, trade read, and
 attention.

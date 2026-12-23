@@ -115,13 +115,19 @@ RULE_WEIGHTS = {
     # R2 is scored and recorded but does not vote until the forward record (#1964) shows a bull - bear reaction gap
     # at t >= 2 (avo, 8 Dec 2026, #1980): measured on 2024-2025 it was -2 bp, 95 % interval about -65 .. +61 bp.
     "rule2_guidance": 0.0,
-    "rule3_financial": 0.20,
+    # R3 and R7 are scored and shown but do not vote (avo, 23 Dec 2026, #2350, #1250; they were 0.20 and
+    # 0.15). R3's one test came out against its claim on a flawed comparison group; R7 answers +20 for about 94 % of
+    # quarters, so its vote was a constant push up. A vote returns only after a forward test.
+    "rule3_financial": 0.0,
     # R5 is a TAG (lean/squeeze/package), never a direction vote (design doc).
     # Weight 0 keeps it out of the composite; the drawer surfaces its read.
     "rule5_positioning": 0.0,
-    "rule7_accounting": 0.15,
+    "rule7_accounting": 0.0,
     "rule8_sentiment": 0.10,
 }
+# What Coverage % divides by: the direction weights as they stood while R3 (0.20), R7 (0.15) and R8 (0.10) voted. Fixed on
+# purpose: over the live weights alone, R8 by itself would read 100 % coverage and one untested rule could call shares.
+COVERAGE_WEIGHT_TOTAL = 0.45
 
 NRC_WEIGHTS = {
     "growth": 0.25,

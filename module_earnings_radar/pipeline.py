@@ -152,7 +152,9 @@ def nrc_acceleration(card) -> float | None:
 
 
 def nrc_quality(card) -> float | None:
-    """Map R7 Sloan score (−100..+100) to 0–100. Unavailable → None."""
+    """Map R7 Sloan score (−100..+100) to 0–100. Unavailable, or R7 at weight 0 (no vote anywhere) → None."""
+    if RULE_WEIGHTS.get("rule7_accounting", 0) <= 0:
+        return None
     r7 = (getattr(card, "rule_audit", None) or {}).get("rule7_accounting") or {}
     if not r7.get("available") or r7.get("score") is None:
         return None
@@ -1727,9 +1729,6 @@ def compute_nrc_score(growth: float = None, quality: float = None, beat: float =
         return 0.0, "Ignore"
     nrc = sum(w[k] * live[k] for k in live) / tw + rotation_bonus
     nrc = round(max(0, min(100, nrc)), 1)
-
-    if quality is not None and quality < 12:
-        nrc = min(nrc, 49)
 
     if nrc >= 70:
         tier = "Tier A — Revenue Catalyst"

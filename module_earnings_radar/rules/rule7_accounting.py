@@ -4,8 +4,8 @@ Is reported earnings cash-backed, or booked ahead of cash? One live input:
 
     accruals = (net_income − cash_from_operations) / total_assets
 
-Positive accruals (NI ≫ CFO) are the Sloan red flag and lean the direction
-score down. Negative accruals (CFO ≫ NI) are cash-rich, not manipulation —
+Positive accruals (NI ≫ CFO) are the Sloan red flag and score below 0. The rule
+has no vote (weight 0) since 23 Dec 2026. Negative accruals (CFO ≫ NI) are cash-rich, not manipulation —
 they get the same +20 as low positive accruals, never a penalty.
 
 Honest inputs:
