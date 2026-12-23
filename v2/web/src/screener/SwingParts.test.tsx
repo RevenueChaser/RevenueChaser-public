@@ -198,12 +198,14 @@ describe('the screen', () => {
     expect(asked('swing-gates-000')).toBe(2);
   });
 
-  it("a part of another run is never shown under this run's scores, and is asked again", async () => {
+  it("a part of another run is never shown under this run's scores, and is asked again with the table", async () => {
     partRun = 'run2';
     const { press, rules } = await open();
+    const first = FakeWorker.last;
     await press('NWND');
     await waitFor(() => expect(asked('swing-gates-000')).toBe(1));
     expect(rules()).toBe(0);
+    await waitFor(() => expect(FakeWorker.last).not.toBe(first)); // the board is read again: its run is the older one
     partRun = 'run1';
     await press('ADVT');
     await waitFor(() => expect(rules()).toBeGreaterThan(0));

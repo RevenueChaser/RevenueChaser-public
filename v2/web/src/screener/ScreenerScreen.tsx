@@ -302,7 +302,11 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
       .then((p: { run_id?: string; data?: { tickers?: Record<string, Obj> } }) => {
         // A Fetch that landed since the table was read: its rules never stand under this run's scores.
-        if (p.run_id !== undefined && p.run_id !== runId) throw new Error('a part of another run');
+        // The table is read again, so that both come from the newer run.
+        if (p.run_id !== undefined && p.run_id !== runId) {
+          setReload((n) => n + 1);
+          throw new Error('a part of another run');
+        }
         setDetails((now) => ({ ...now, [detailKey]: p.data?.tickers ?? {} }));
       })
       .catch(() => asked.delete(detailKey));

@@ -259,8 +259,8 @@ export function summaryProse(head: Payload | null): string {
   return (
     `Regime ${r.label}${spy} — ${r.momentum}. ${fmtInt(s.filtered_universe)} stocks in the filtered universe; ` +
     `${fmtInt(obj(s.passing).minervini)} pass the Minervini gate. Layer 1: three momentum traders (Minervini Trend / ` +
-    `Weinstein Stage 2 / Qullamaggie breakout) filter. Layer 2: survivors ranked by the 40/30/30 quality. ` +
-    `${s.top_n === undefined ? '' : `Strongest ${fmtInt(s.top_n)} LONG.`}${months === null ? '' : ` SPY 3mo ${signed(months)}.`}`
+    `Weinstein Stage 2 / Qullamaggie breakout) filter. Layer 2: survivors ranked by the 40/30/30 quality.` +
+    `${s.top_n === undefined ? '' : ` Strongest ${fmtInt(s.top_n)} LONG.`}${months === null ? '' : ` SPY 3mo ${signed(months)}.`}`
   );
 }
 
