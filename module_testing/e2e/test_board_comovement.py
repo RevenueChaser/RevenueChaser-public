@@ -117,7 +117,7 @@ def _fetched_once(tmp_path_factory, mock_provider):
     with shared_dashboard(tmp_path_factory, mock_provider, "comovement-shared") as dash:
         with store_of(dash):
             _seed()
-        yield Fetched(dashboard=dash, result=dash.run_job("/run/module_comovement"))
+        yield Fetched(dashboard=dash, result=dash.run_job("/run/module_comovement", mode="fetch"))
 
 
 @pytest.fixture

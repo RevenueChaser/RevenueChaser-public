@@ -318,6 +318,6 @@ def test_the_fetch_route_is_unchanged_and_still_submits_a_fetch(client, monkeypa
     from revenuechaser.app import dashboard
     sent = []
     monkeypatch.setattr(dashboard, "_submit", lambda module, params: sent.append((module, params)) or ("", 202))
-    client.post("/run/module_value_chain")
+    client.post("/run/module_value_chain", data={"mode": "fetch"})
     client.post("/run/module_value_chain/refresh")
     assert sent == [("module_value_chain", {}), ("module_value_chain", {"no_fetch": True})]

@@ -344,7 +344,7 @@ class TestDashboardRoutes:
         monkeypatch.setattr(d.jobs, "submit",
                             lambda module, params: captured.update(params=params) or "stubjob")
         c = self._client()
-        c.post("/run/module_asymmetric_growth")
+        c.post("/run/module_asymmetric_growth", data={"mode": "fetch"})
         assert "refresh_universe" not in captured["params"]
 
     def test_run_swing_refresh_universe_flag(self, monkeypatch):
@@ -379,7 +379,7 @@ class TestDashboardRoutes:
         monkeypatch.setattr(d.jobs, "submit",
                             lambda module, params: captured.update(params=params) or "stubjob")
         c = self._client()
-        c.post("/run/module_asymmetric_growth")
+        c.post("/run/module_asymmetric_growth", data={"mode": "fetch"})
         assert "no_fetch" not in captured["params"]
         assert "refresh_universe" not in captured["params"]
 

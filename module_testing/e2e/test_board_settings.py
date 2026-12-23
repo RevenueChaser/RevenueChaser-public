@@ -155,7 +155,7 @@ class TestBoardInputs:
                                  "volume": 1.0, "cached_at": now})
         from revenuechaser.module_comovement.tests.prices_bars import write_bars
         write_bars(rows)
-        result = dashboard.run_job("/run/module_comovement")
+        result = dashboard.run_job("/run/module_comovement", mode="fetch")
         assert result.ok, f"comovement fetch failed: {result}\n{dashboard.logs()}"
 
 

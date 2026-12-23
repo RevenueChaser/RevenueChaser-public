@@ -1300,24 +1300,41 @@ def _universe_params() -> dict:
     return p
 
 
+def _unnamed_press(refresh: str, *flags: str):
+    """A 400 when the body names neither press, ``None`` when it does: ``mode=fetch``, or one of ``flags``.
+
+    Six addresses read an empty press as a Fetch, so a caller that forgot its Refresh flag started provider calls
+    (#2770; avo, 23 Dec 2026: refuse it). ``refresh`` words that board's Refresh for the answer.
+    """
+    if request.form.get("mode") == "fetch" or any(request.form.get(f) for f in flags):
+        return None
+    return jsonify({"ok": False, "error": "nothing was started: say which press this is, mode=fetch in the body for a "
+                                          f"Fetch or {refresh} for a Refresh"}), 400
+
+
+def _universe_press(module: str):
+    return (_unnamed_press("no_fetch=1", "no_fetch", "refresh_universe")
+            or _submit(module, _universe_params()))
+
+
 @app.route("/run/module_asymmetric_growth", methods=["POST"])
 def run_module_asymmetric_growth():
-    return _submit("module_asymmetric_growth", _universe_params())
+    return _universe_press("module_asymmetric_growth")
 
 
 @app.route("/run/swing", methods=["POST"])
 def run_swing():
-    return _submit("swing", _universe_params())
+    return _universe_press("swing")
 
 
 @app.route("/run/module_fundamentals", methods=["POST"])
 def run_module_fundamentals():
-    return _submit("module_fundamentals", _universe_params())
+    return _universe_press("module_fundamentals")
 
 
 @app.route("/run/module_comovement", methods=["POST"])
 def run_module_comovement():
-    return _submit("module_comovement", {})
+    return _unnamed_press("the address /run/module_comovement/refresh") or _submit("module_comovement", {})
 
 
 # One writer family: the board's Fetch and Refresh, the settings recompute and a control press.
@@ -1363,7 +1380,7 @@ def _busy(modules: tuple[str, ...], label: str):
 
 @app.route("/run/module_value_chain", methods=["POST"])
 def run_module_value_chain():
-    return _submit("module_value_chain", {})
+    return _unnamed_press("the address /run/module_value_chain/refresh") or _submit("module_value_chain", {})
 
 
 @app.route("/run/module_value_chain/refresh", methods=["POST"])
@@ -1394,7 +1411,8 @@ def run_module_relatedness():
     # _local_only wants any panel header on every write; this route wants the scheduled caller's own value.
     if request.headers.get(_PANEL_HEADER) != "cli":
         return jsonify({"ok": False, "error": "this run is the scheduled task's; the board has no Fetch"}), 403
-    refused = _busy(("module_relatedness",), "A Relatedness job is already queued or running.")
+    refused = (_unnamed_press("the address /run/module_relatedness/refresh")
+               or _busy(("module_relatedness",), "A Relatedness job is already queued or running."))
     if refused:
         return refused
     params = {}
