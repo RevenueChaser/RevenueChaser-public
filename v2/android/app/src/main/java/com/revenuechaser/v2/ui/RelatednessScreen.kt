@@ -205,7 +205,7 @@ fun RelatednessScreen(
         if (head != null) item { RelAbout(head.help, aboutOpen) { aboutOpen = !aboutOpen } }
         item {
             RcFooter(
-                "SEC annual reports · Relatedness job · as of ${asofText(run.asof, nowMs)} · build ${run.runId.take(8)}" +
+                "SEC annual reports · Relatedness job · as of ${asofText(run.asof, nowMs)}${parseAsofMs(run.asof)?.let { ", ${age(nowMs - it)}" } ?: ""} · build ${run.runId.take(8)}" +
                     (snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""),
             )
         }
@@ -280,26 +280,22 @@ private fun RelFocal(n: RelName, marks: List<String>, onList: Boolean, onWatch: 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RelFigures(figures: List<Pair<String, String>>) = FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun RelFigures(figures: List<Pair<String, String>>) = FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     val c = LocalRc.current
     figures.forEach { (label, value) ->
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, color = c.muted, fontSize = 12.sp)
+            Text(label, color = c.muted, fontSize = 12.sp, style = Tabular)
             Text(value, color = c.fg, fontSize = 12.sp, style = Tabular)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RelPeerCard(p: RelPeer, beyondH: Int, marks: List<String>, onList: Boolean, onWatch: () -> Unit) = CoPanel {
-    val c = LocalRc.current
     RelTitle(p.ticker, p.name, marks, onList, 13, onWatch)
     RelFigures(relFigures(p))
     relMoves(p, beyondH).takeIf { it.isNotEmpty() }?.let { RelFigures(it) }
-    if (p.shared.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        p.shared.forEach { Chip(it, c.fg, c.card2) }
-    }
+    if (p.shared.isNotEmpty()) CoQuiet(p.shared.joinToString(" · "))
 }
 
 /** v1's help: closed until asked for. */
