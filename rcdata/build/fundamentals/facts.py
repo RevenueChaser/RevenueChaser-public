@@ -669,11 +669,19 @@ def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
     ``DebtLongtermAndShorttermCombinedAmount``: the sum was right on 46 of 575 sheets (35 of them one company's), the
     combined amount on 361, so it is the total. Beside a larger line of ``PROOF_LINES``: the sum was right on 22 of 532
     and no replacement on more than half, so the total stays unknown. Only a sheet's own lines count: a total that equals
-    the part of a contradicted sheet within 400 days was right on 170 of 310."""
+    the part of a contradicted sheet within 400 days was right on 170 of 310.
+
+    A line filed before the total must also be above the total as first reported: a debt line restated since then is
+    not contradicted by the old report's figure. No total below 0 is compared as such, so the combined amount that
+    stands in is positive and is itself checked once."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
 
     def above(field: str) -> bool:
-        return field in out and out[field]["period_end"] == end and out[field]["value"] > total * PART_OF_DEBT
+        line = out.get(field)
+        if line is None or line["period_end"] != end:
+            return False
+        return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
     if above(COMBINED_DEBT):
         return _not_a_part([out[COMBINED_DEBT]], out)
     return [] if any(above(f) for f in PROOF_LINES) else terms

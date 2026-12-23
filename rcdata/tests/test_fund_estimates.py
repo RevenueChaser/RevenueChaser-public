@@ -234,6 +234,16 @@ def test_empty_answers_that_start_midway_stop_the_run_2642(yf, monkeypatch):
     assert asked[3:] == ["MSFT", "ORCL", "TM"]
 
 
+def test_an_empty_answer_before_a_dead_source_does_not_count_as_read_2642(yf, monkeypatch):
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 2)
+    answers.update(MSFT={}, ORCL=RuntimeError("429 Too Many Requests"), TM=RuntimeError("429 Too Many Requests"))
+    fx.run(estimates.NAME, "2026-10-28")
+    answers.clear()
+    fx.run(estimates.NAME, "2026-10-29")
+    assert asked[4:] == ["MSFT", "ORCL", "TM"]
+
+
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):
     """avo, 23 Nov 2026 (#1473): no rate limit of ours on Yahoo."""
     asked = []
@@ -284,3 +294,15 @@ def test_a_failed_ticker_answered_by_the_next_run_closes_its_row(yf):
     assert check["result"] == "changed", check["note"]
     assert sorted(asked[4:]) == ["MSFT", "ORCL"]                   # only the two failed tickers were due
     assert _failed_open() == ["ORCL", "ORCL"]
+
+
+def test_an_empty_answer_that_does_not_count_leaves_the_failure_open_2642(yf, monkeypatch):
+    _, answers = yf
+    answers["HEI"] = answers["MSFT"] = RuntimeError("429 Too Many Requests")
+    fx.run(estimates.NAME, "2026-10-28")
+    assert _failed_open() == ["HEI", "MSFT"]
+    monkeypatch.setattr(estimates, "EMPTY_RUN", 1)
+    answers.clear()
+    answers["MSFT"] = {}
+    fx.run(estimates.NAME, "2026-10-29")
+    assert _failed_open() == ["MSFT"]

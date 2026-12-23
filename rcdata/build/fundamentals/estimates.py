@@ -163,6 +163,11 @@ class Estimates:
                 due.append((newest or date.min, ticker, cik))
         due.sort()
         out, empty, failed, streak, not_asked, no_end = [], [], [], 0, 0, 0
+
+        def keep(raw: Path, doc: dict) -> Path:
+            retried_issues.tried(ctx, doc["ticker"])        # only an answer that counts closes the ticker's open failure
+            return base.write_raw_json(raw, doc)
+
         for n, (_, ticker, cik) in enumerate(due):
             raw = day_dir(as_of) / f"{ticker}.json.gz"
             if streak >= FAIL_STREAK:
@@ -176,11 +181,11 @@ class Estimates:
             # As in ``fx_rates``: counted once, here, not again inside the provider module (#1277).
             with yf_provider.spend_owned_by_caller():
                 res = yf_provider.get_earnings_trend(ticker)
-            retried_issues.tried(ctx, ticker)
             if res.status != "ok":
                 ctx.count(PROVIDER, failures=1)
                 failed.append(ticker)
                 streak += 1
+                retried_issues.tried(ctx, ticker)
                 retried_issues.issue(ctx, "fetch_failed", ticker,
                                      f"yfinance earningsTrend: {(res.error or {}).get('error')}")
                 continue
@@ -190,12 +195,13 @@ class Estimates:
                    "run_id": ctx.run_id, "blocks": json_safe(res.data)}
             if trend_rows(ticker, doc["blocks"], as_of, {}):
                 # Yahoo does answer: the empty ones before it are companies without an estimate.
-                out += [base.write_raw_json(*e) for e in empty] + [base.write_raw_json(raw, doc)]
+                out += [keep(*e) for e in empty] + [keep(raw, doc)]
                 empty = []
             else:
                 empty.append((raw, doc))
         if len(empty) < EMPTY_RUN:
-            out += [base.write_raw_json(*e) for e in empty]
+            if streak < FAIL_STREAK:                        # before a dead source an empty answer says nothing either
+                out += [keep(*e) for e in empty]
         elif not out:
             raise base.SourceError(f"yfinance estimates: {len(empty)} empty answers in a row (first "
                                    f"{empty[0][1]['ticker']}), none counts as read; {not_asked} not asked")

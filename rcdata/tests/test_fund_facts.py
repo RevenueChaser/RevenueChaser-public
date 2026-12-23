@@ -235,6 +235,34 @@ def test_a_total_its_own_sheet_contradicts_is_replaced_or_unknown_2658(tags, tot
     assert (row and row["value"]) == total, why
 
 
+@pytest.mark.parametrize("first, restated, total, why", [
+    ({"LongTermDebt": 1_000, "DebtLongtermAndShorttermCombinedAmount": 1_000}, {"LongTermDebt": 600}, 600,
+     "restated since: the old report's amount agreed with its own total"),
+    ({"LongTermDebt": 1_000, "NotesAndLoansPayable": 1_050}, {"LongTermDebt": 600}, 600, "the same for a proof line"),
+    ({"LongTermDebt": 100, "DebtLongtermAndShorttermCombinedAmount": 1_000}, {"LongTermDebt": 90}, 1_000,
+     "a part in the old report as well"),
+    ({"LongTermDebt": 100, "UnsecuredDebt": 1_000}, {"LongTermDebt": 90}, None, "the same for a proof line"),
+    ({"LongTermDebt": 100}, {"LongTermDebt": 100, "DebtLongtermAndShorttermCombinedAmount": 1_000}, 1_000,
+     "the newer report has the larger line"),
+    ({"LongTermDebt": 1_000}, {"LongTermDebt": 600, "DebtLongtermAndShorttermCombinedAmount": 1_000}, 1_000,
+     "one report with both: its own line contradicts its own total"),
+])
+def test_a_line_of_an_older_report_does_not_contradict_a_debt_restated_since_2658(first, restated, total, why):
+    sheet = _balance_sheet(**first)
+    for tag, value in restated.items():
+        sheet["facts"]["us-gaap"].setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(
+            fx._fact(value, "2025-12-31", "0000000001-27-000001", "2027-02-01", "10-K", "FY", 2026))
+    row = _by_key(facts.fact_rows(sheet, "1")[0]).get(("total_debt", "annual", date(2025, 12, 31)))
+    assert (row and row["value"]) == total, why
+
+
+@pytest.mark.parametrize("combined, total", [(-10, -100), (0, -100), (50, 50)])
+def test_a_debt_filed_below_zero_is_only_replaced_by_a_positive_amount_2658(combined, total):
+    sheet = _balance_sheet(LongTermDebt=-100, DebtLongtermAndShorttermCombinedAmount=combined)
+    row = _by_key(facts.fact_rows(sheet, "1")[0])[("total_debt", "annual", date(2025, 12, 31))]
+    assert row["value"] == total
+
+
 def test_the_fallback_tags_are_balances_and_never_a_schedule_or_a_contra_item():
     """The mapping edgartools files under its debt lines is not taken as it stands: its most frequent hits are a
     lease schedule's imputed interest and a repayment schedule, which would be added to 101 and 36 companies'
