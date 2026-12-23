@@ -270,6 +270,7 @@ fun parseScreener(body: ByteArray, nowMs: Long): ScreenerBoard? = runCatching {
     if (e.schemaVersion != ENVELOPE_SCHEMA_VERSION) return null
     val layout = e.layout
     val kit = SCREEN_KITS[e.board] ?: FUND_KIT
+    val data = kit.unpack?.invoke(e.data) ?: e.data
     val tabs = layout?.arr("panels").orEmpty().mapNotNull { p ->
         val panel = p as? JsonObject ?: return@mapNotNull null
         val tbl = panel.obj("body")?.takeIf { it.str("kind") == "table" } ?: return@mapNotNull null
@@ -278,8 +279,8 @@ fun parseScreener(body: ByteArray, nowMs: Long): ScreenerBoard? = runCatching {
         ScreenTab(
             id = panel.str("id") ?: "",
             title = panel.str("title") ?: "",
-            rows = if (from == null) emptyList() else rowsFor(columns, e.data, from, nowMs, kit),
-            pool = if (from == "turnaround") rowsFor(columns, e.data, "turnaround_pool", nowMs, kit) else emptyList(),
+            rows = if (from == null) emptyList() else rowsFor(columns, data, from, nowMs, kit),
+            pool = if (from == "turnaround") rowsFor(columns, data, "turnaround_pool", nowMs, kit) else emptyList(),
             rowsFrom = from,
             detailPart = tbl.obj("detail")?.str("part"),
             columns = columns,

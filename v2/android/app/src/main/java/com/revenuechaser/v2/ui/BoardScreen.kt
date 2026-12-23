@@ -151,16 +151,19 @@ fun BoardScreen(
         val side = kit.sideLists[tab?.rowsFrom]
         val meta = remember(head) { filterMeta(head) }
         val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
+        val tuned = remember(tab, head, state.thresholds) { kit.tuning?.count?.invoke(tab?.rows.orEmpty(), head, state.thresholds) }
+        val all = tuned?.rows ?: tab?.rows.orEmpty()
         val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload, kit) } }
         // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
         val filtered = filtersApply(parsed, tab)
         val mode = if (meta.earningsMode == "mark") "mark" else "filter"
         // Remembered: a keystroke in the search box recomposes before its 150 ms pause, and must not filter and sort again.
         val outdated = kit.outdated(head)
-        val shown = remember(tab, filtered, facts, filters, now, mode, outdated) {
+        val shown = remember(tab, tuned, filtered, facts, filters, now, mode, outdated) {
             // An old payload draws no rule filter, so none may hide a row (v1).
             val on = if (outdated == null) filters else filters.copy(rules = emptySet())
-            tab?.rows?.filter { r -> !filtered || facts[r.id]?.let { passAll(it, on, now, mode) } ?: true }
+            if (tab == null) null
+            else all.filter { r -> tuned?.shows?.invoke(r) != false && (!filtered || facts[r.id]?.let { passAll(it, on, now, mode) } ?: true) }
         }
         val rows = remember(tab, shown, showPool, sort) {
             if (tab == null || shown == null) null else sortRows(if (showPool) shown + tab.pool else shown, sort, kit)
@@ -168,12 +171,15 @@ fun BoardScreen(
         val sectors = remember(facts) { gicsNodes(facts.values.toList()) }
         val themes = remember(meta) { themeNodes(meta.themes) }
         val bar = barFilters(filters, meta, now, rules = outdated == null, chips = kit.rules)
-        val noData = noDataText(head)
+        val noData = kit.noData(head)
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (outdated != null) item { RcBanner(outdated, c.amber, c.amberSoft) }
                 if (side != null) item { Text(side.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
+                if (kit.tuning != null && shown != null && all.isNotEmpty() && noData == null) item {
+                    kit.tuning.controls(head, state.thresholds, shown.size, all.size) { state.thresholds = it }
+                }
                 if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
                     FilterBarCard(
                         context = if (filtered) filterContext(scopeSentence(tab.rows.size, head?.num("universe_total")?.toInt()), bar) else null,
@@ -207,6 +213,7 @@ fun BoardScreen(
                             r,
                             onList = r.ticker != null && r.ticker in onListSet,
                             onWatch = r.ticker?.let { t -> { watchFor = t } },
+                            shares = kit.faceShares,
                         ) { open = r.id }
                     }
                 }
@@ -223,7 +230,7 @@ fun BoardScreen(
                 if (parsed != null) {
                     item {
                         val scanStart = remember(head) { slidersFrom(head?.obj("thresholds")) }
-                        ScanPanel(head, kit, settings = if (onLoadScanSettings != null) {{
+                        ScanPanel(head, kit, tuned?.tiles ?: kit.tiles(head), settings = if (onLoadScanSettings != null) {{
                             ScanSettingsPanel(
                                 at = state.thresholds ?: scanStart,
                                 scan = scanStart,
@@ -246,7 +253,7 @@ fun BoardScreen(
                 )
             }
         }
-        val row = tab?.let { t -> (t.rows + t.pool).firstOrNull { it.id == open } }
+        val row = tab?.let { t -> (all + t.pool).firstOrNull { it.id == open } }
         if (tab != null && row != null) {
             // Per run too: after a REFRESH the open row may stand in another part.
             LaunchedEffect(row.id, parsed?.runId) { onOpenRow(tab, row) }
@@ -292,6 +299,8 @@ fun RcRowCard(
     r: ScreenRow,
     onList: Boolean = false,
     onWatch: (() -> Unit)? = null,
+    /** Each face figure's share of line 2; null for equal ones. */
+    shares: List<Float>? = null,
     onClick: () -> Unit,
 ) {
     val c = LocalRc.current
@@ -310,7 +319,7 @@ fun RcRowCard(
         }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             r.face.forEachIndexed { i, l ->
-                Cell(1f, if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
+                Cell(shares?.getOrNull(i) ?: 1f, if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
                         Spacer(Modifier.width(4.dp))
@@ -424,13 +433,14 @@ internal fun Chip(label: String, fg: Color, bg: Color) {
     }
 }
 
-/** A chip in the tone of a `pass`, `fail` or unknown. */
+/** A chip in the tone of a `pass`, `fail`, `off` (neutral) or unknown. */
 @Composable
 internal fun StateChip(label: String, state: String) {
     val c = LocalRc.current
     when (state) {
         "pass" -> Chip(label, c.pos, c.posSoft)
         "fail" -> Chip(label, c.neg, c.negSoft)
+        "off" -> Chip(label, c.fg, c.card2)
         else -> Chip(label, c.amber, c.amberSoft)
     }
 }

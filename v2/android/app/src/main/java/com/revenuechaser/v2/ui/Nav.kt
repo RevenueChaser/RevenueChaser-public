@@ -74,7 +74,7 @@ val DESTS: List<Dest> = listOf(
         boards = listOf(
             BoardRef("module_fundamentals", "Fundamentals", ICON_FUNDAMENTALS, native = true),
             BoardRef("module_swing_potential", "Swing Potential", ICON_SWING, native = true),
-            BoardRef("module_asymmetric_growth", "Asymmetric Growth", ICON_ASYMMETRIC, native = false),
+            BoardRef("module_asymmetric_growth", "Asymmetric Growth", ICON_ASYMMETRIC, native = true),
         ),
     ),
     Dest.Group(
