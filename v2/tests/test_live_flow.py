@@ -175,6 +175,21 @@ def test_a_refused_contract_is_not_asked_again_and_all_refused_says_why(lane):
 
 
 @needs_redis
+def test_the_document_counts_the_refused_and_the_delayed_contracts(lane):
+    lane.open()
+    assert (lane.doc()["refused"], lane.doc()["delayed"]) == (0, 0)
+    a, b, c, *_ = sorted(lane.src.options)
+    late = "Requested market data is not subscribed. Displaying delayed market data."
+    lane.src.push(*(("option_error", i, 10167, late) for i in (a, b, c)), ("option_error", a, 200, "no definition"))
+    lane.ing.step(T0 + 3)
+    assert (lane.doc()["refused"], lane.doc()["delayed"]) == (1, 2)
+    assert len(lane.doc()["contracts"]) == flow.MAX_FLOW - 1 and {b, c} <= lane.src.options
+    lane.src.push(("option", b, {"bid": 2.0}))                             # a live tick after all
+    lane.ing.step(T0 + 4)
+    assert lane.doc()["delayed"] == 1
+
+
+@needs_redis
 def test_a_competing_session_pauses_the_feed_and_a_new_session_brings_the_contracts_back(lane):
     lane.open()
     held = set(lane.src.options)

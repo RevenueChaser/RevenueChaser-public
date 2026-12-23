@@ -579,3 +579,62 @@ def test_a_drawn_chart_asked_for_again_after_lost_data_is_repeated_when_it_stays
     for t in range(1, ingest.CHART_RETRY_S + 2):
         ing.step(T0 + t)
     assert got == ["A"] * 3 and bars(c, p, "A")["t"] == [60]
+
+
+ROW = (60, 1.0, 2.0, 0.5, 1.5, 10.0)
+BROKEN = ("error", None, 2105, "HMDS data farm connection is broken:ushmds")
+BACK = ("error", None, 2106, "HMDS data farm connection is OK:ushmds")
+
+
+@pytest.mark.parametrize("trouble", [
+    ("error", None, ingest.DATA_LOST, "data lost"), ("bar_error", "A", 162, "Historical Market Data Service error")])
+def test_a_drawn_chart_that_gets_no_new_bars_keeps_the_time_of_its_last_ones(r, trouble):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 1)
+    src.push(trouble)
+    for t in range(2, 3 * ingest.CHART_RETRY_S):
+        ing.step(T0 + t)
+    got = bars(c, p, "A")
+    assert got["ts"] == T0 + 1 and got["t"] == [60] and got["error"]
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 500)
+    assert bars(c, p, "A")["ts"] == T0 + 500 and "error" not in bars(c, p, "A")
+
+
+def test_an_answer_ends_a_history_fault_whose_all_clear_never_came(r, monkeypatch):
+    src, ing, c, p, opened = chart(r, "A", "B")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("bars", "B", [ROW]), BROKEN)
+    ing.step(T0 + 1)
+    src.push(("bars", "A", [ROW]))                                        # already on its way: proves nothing
+    ing.step(T0 + 2)
+    opened.append("C")
+    ing.step(T0 + 4)
+    assert "2105" in bars(c, p, "C")["error"]
+    src.push(("bars", "B", [ROW]))                                        # an open stream is not an answer either
+    ing.step(T0 + 10)
+    assert got == ["A", "B", "C"]
+    src.push(("bars", "C", [ROW]))
+    ing.step(T0 + 11)
+    assert got[3:] == ["A", "B"]                                          # the others may be silent since the fault
+    opened.append("D")
+    ing.step(T0 + 14)
+    assert bars(c, p, "D") is None                                        # no old fault on a chart opened now
+
+
+@pytest.mark.parametrize("back", [BACK, ("error", None, ingest.DATA_LOST, "data lost")])
+def test_the_late_error_of_a_replaced_request_does_not_stop_the_new_one(r, back):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(BROKEN)
+    ing.step(T0 + 1)
+    src.push(back, ("bar_error", "A", 162, "Historical Market Data Service error"))
+    ing.step(T0 + 2)
+    ing.step(T0 + 3)
+    assert src.charts == {"A"}
