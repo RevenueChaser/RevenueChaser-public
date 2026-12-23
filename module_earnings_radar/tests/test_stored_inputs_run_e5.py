@@ -96,17 +96,19 @@ def test_the_insider_buys_reach_the_card(monkeypatch, read, on_card, source):
     assert card.insider_buys == on_card and p.input_sources["insider_buys"] == source
 
 
-@pytest.mark.parametrize("calendar_name, stored, on_card", [
-    (None, "Apple Inc.", "Apple Inc."), ("Aple", "Apple Inc.", "Aple"), (None, None, "AAPL")])
-def test_a_calendar_row_without_a_name_gets_the_stored_company_name(monkeypatch, calendar_name, stored, on_card):
-    """#2666: the stored calendar carries no name, so every row of the board read "—"."""
+def test_a_calendar_row_without_a_name_gets_the_stored_company_name(monkeypatch):
+    """#2666: the stored calendar carries no name, so every row of the board read "—". A name the calendar does
+    carry stays first, and a company without a stored name keeps its ticker."""
     from revenuechaser.rcdata import read
-    monkeypatch.setattr(read, "identity", lambda tickers=None: [{"ticker": "AAPL", "name": stored, "tier": "A"}])
     _seed_everything()
-    p = _pipeline()
-    p.cal_meta["AAPL"]["full_name"] = calendar_name or ""
-    (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
-    assert card.name == on_card
+    names = []
+    for calendar_name, stored in (("", "Apple Inc."), ("Aple", "Apple Inc."), ("", None)):
+        monkeypatch.setattr(read, "identity", lambda tickers=None, n=stored: [{"ticker": "AAPL", "name": n, "tier": "A"}])
+        p = _pipeline()
+        p.cal_meta["AAPL"]["full_name"] = calendar_name
+        (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
+        names.append(card.name)
+    assert names == ["Apple Inc.", "Aple", "AAPL"]
 
 
 def test_an_unreadable_spine_leaves_the_names_out(monkeypatch):
