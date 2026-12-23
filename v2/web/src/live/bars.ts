@@ -20,6 +20,8 @@ export interface Bars {
 export const BARS_MS = 5_000;
 /** Until the first answer: a chart just opened should not wait a whole turn for it. */
 export const FIRST_BARS_MS = 1_000;
+/** A ticker without bars after this many answers (a fifth chart, or past the line cap) is asked for at the slow pace. */
+const FIRST_TRIES = 10;
 
 /** True while the last bar's minute was still running when the ingest wrote it: its numbers will still move. */
 export function lastIsForming(bars: Bars): boolean {
@@ -32,7 +34,9 @@ export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: ty
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let since = 0;
+  let tries = 0;
   const tick = async () => {
+    tries += 1;
     try {
       const resp = await fetchFn(`/api/v1/bars/${encodeURIComponent(sym)}?since=${since}`, { cache: 'no-store' });
       if (resp.status === 200) {
@@ -44,7 +48,7 @@ export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: ty
     } catch {
       // The feed line above the table already says the door is away.
     }
-    if (!stopped) timer = setTimeout(tick, since === 0 ? FIRST_BARS_MS : BARS_MS);
+    if (!stopped) timer = setTimeout(tick, since === 0 && tries < FIRST_TRIES ? FIRST_BARS_MS : BARS_MS);
   };
   void tick();
   return () => {

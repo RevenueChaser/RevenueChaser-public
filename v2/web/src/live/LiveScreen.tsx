@@ -182,6 +182,7 @@ export default function LiveScreen() {
     return ts === undefined ? m : Math.max(m ?? 0, ts);
   }, null);
   const open = marketOpen(nowMs);
+  const live = open && feed.state === 'live'; // a price is marked live only while the feed is
   const line = feedLine(feed, reached, open, lastTs === null ? null : lastTs * 1000);
 
   return (
@@ -202,7 +203,11 @@ export default function LiveScreen() {
       </div>
       <div className="rc-live-panes" data-size={size}>
         <div>
-          {tickers.length === 0 ? (
+          {tickers.length === 0 && watch.status === 'failed' ? (
+            <Notice tone="amber">The watch lists could not be read. Load the page again to try once more.</Notice>
+          ) : tickers.length === 0 && watch.status === 'ready' ? (
+            <Notice>No watch list has a ticker yet. Any ticker opens from the box above.</Notice>
+          ) : tickers.length === 0 ? (
             <SkeletonRows widths={['24%', '14%', '14%', '14%', '18%', '16%']} rows={12} running="Reading the watch lists" />
           ) : (
             <table className="rc-live-table">
@@ -224,7 +229,7 @@ export default function LiveScreen() {
                     sym={s}
                     why={feed.not_live[s]}
                     nowMs={nowMs}
-                    open={open}
+                    open={live}
                     chosen={s === sym}
                     onLists={watch.count(s)}
                     onChoose={choose}
@@ -238,7 +243,7 @@ export default function LiveScreen() {
         </div>
         {sym !== null && (
           <div className="rc-live-chart">
-            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={open} size={size} onSize={setSize} />
+            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={live} size={size} onSize={setSize} />
           </div>
         )}
       </div>

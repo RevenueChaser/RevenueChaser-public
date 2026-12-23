@@ -32,6 +32,8 @@ export interface Frame {
 }
 
 export const POLL_MS = 1_000;
+/** A hidden tab gets no animation frame; past this many waiting frames they are applied at once. */
+const MAX_WAITING = 64;
 const NO_FEED: Feed = { state: 'down', since: '', lines_used: '', last_error: '', not_live: {} };
 
 type Listener = () => void;
@@ -56,7 +58,8 @@ export class QuoteStore {
   /** A frame from the door; applied on the next animation frame together with any others that arrived. */
   push(frame: Frame): void {
     this.pending.push(frame);
-    if (!this.scheduled) {
+    if (this.pending.length >= MAX_WAITING) this.flush();
+    else if (!this.scheduled) {
       this.scheduled = true;
       this.schedule(() => this.flush());
     }
@@ -69,8 +72,9 @@ export class QuoteStore {
     if (frames.length === 0) return;
     const moved = new Set<string>();
     for (const frame of frames) {
-      if (frame.seq < this.seq && Object.keys(frame.quotes).length === 0) continue; // an old, empty answer
-      this.seq = Math.max(this.seq, frame.seq);
+      // An old, empty answer. A feed that is not live is news at any number: Redis was emptied and counts again.
+      if (frame.seq < this.seq && frame.feed.state === 'live' && Object.keys(frame.quotes).length === 0) continue;
+      this.seq = frame.seq;
       this.feed = frame.feed;
       for (const [sym, q] of Object.entries(frame.quotes)) {
         const old = this.quotes.get(sym);
