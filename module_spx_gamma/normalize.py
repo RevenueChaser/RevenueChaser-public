@@ -316,8 +316,9 @@ def chain_skew(raw: dict, settled_expiry: str | None = None) -> dict | None:
             out["detail"][key] = s
     if not out["expiries"]:
         return None
-    out["note"] = ("25-delta put IV minus 25-delta call IV, per expiry, from UW /option-contracts "
-                   "(contracts nearest 0.25 |delta|).")
+    from_chain = (raw.get("spot") or {}).get("source") == CHAIN_SPOT_SOURCE
+    out["note"] = ("25-delta put IV minus 25-delta call IV, per expiry, from "
+                   f"{'the ThetaData chain' if from_chain else 'UW /option-contracts'} (contracts nearest 0.25 |delta|).")
     return out
 
 
