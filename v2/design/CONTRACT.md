@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 10
+    contract_version: 11
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -65,7 +65,9 @@ that takes it off, `Reset all`, and the switch `Same filters on every board`. Th
 missing value shows "—" in its place (§11; v1 printed "N/A"), where the screener left the cell empty; the phone's
 screener still leaves it empty. A long column header takes two lines instead of ending in "…". Fundamentals' footer
 line ends with v1's disclaimer. No token or state changed.
-`contract_version 10` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
+`contract_version 10` (23 Dec 2026, v1's Watch lists carried over whole): §11 names the one table whose first press can
+run A to Z and whose third press unsorts, a list avo orders by hand. No token, state or component row changed.
+`contract_version 11` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
 live candle chart reads the live lane, and a candle's colour is its direction. No token or state changed.
 
 ## 1. Where every value in this file comes from
@@ -281,7 +283,7 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
 | App bar | our mark · the command box · the data-freshness dot · the clock (Amsterdam) · the account | 48 dp top bar: mark · search icon opening the command sheet · freshness dot · overflow |
 | Board tab row | the same shape as the reference: one filled block per board, 12 visible and the rest behind an overflow | the bottom navigation bar's destinations, one board at a time, the rest in a sheet |
 | Document tab row | **kept, for sub-screens only.** Clicking a board replaces the view; opening a ticker page from a board **splits** the view and gives the second pane its own tab, toolbar and status line (60/40 at 1187 px, side by side at 1884 px) | **no split on a phone.** The navigation back stack carries it, and an "Open pages" sheet lists what the split would have shown |
-| Screen toolbar | every board carries it, same button order: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET | one row of the same actions in the same order, the tail behind an overflow menu |
+| Screen toolbar | every board carries it, same button order: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET. ADD is a menu of the Dashboard's panels or Fundamentals' columns (one list for its tabs), each ticked while it is on (#2198); on Watch lists it goes to the add box, elsewhere it is greyed | one row of the same actions in the same order, the tail behind an overflow menu |
 | Ticker tape | **off.** Our data is hourly; a moving tape would lie | not present |
 | Work area | a draggable panel grid with saved layouts, plus one fixed rail per board (freshness, running jobs, today's alerts, next earnings, market hours) | the panels stacked in one column; the rail's five items become the first card |
 | Status bar | rows, the build or job that produced them, and the as-of; then, where a screen measures it, its cost (requests, door latency, worker time, JS heap), amber over budget | the same line under the content, 36 dp |
@@ -481,6 +483,10 @@ These are the rules a dense board breaks first. They hold on both surfaces.
   cell keeps its column, width and alignment. Where a cell stacks two figures — the price with `1D` and `1W`
   under it — **each figure is its own sort target in the header**, because the cell is one column but three
   questions. Those secondary targets are the one place a web control is under 44 px, for the reason §5.1 gives.
+- **A list avo orders by hand keeps his order** (Watch lists on the web, as v1 did it). A row or a section moves by its
+  own grip. The first press on Symbol runs A to Z, on a figure from the largest; the third press gives the hand order
+  back; Shift with a press sorts by a second column, each of the two wearing its rank. A sorted view is not his order,
+  so the grips leave it, and it is not kept in the address.
 - **One table, one period.** A table that sorts rows from different report periods together answers "who bought
   most" wrongly by construction. Pin the period, or do not show the row.
 - **Problems first.** A status strip answers "do I need to act now?". Only problem cards show; everything fine

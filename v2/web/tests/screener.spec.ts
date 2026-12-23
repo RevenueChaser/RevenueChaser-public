@@ -193,7 +193,8 @@ test('the symbol tile opens the watch lists and wears the mark for a listed name
 
 test('the toolbar buttons stand on one line and no column header is cut (VD1, VD7)', async ({ page }) => {
   await openScreener(page, 1187, 900);
-  const middles = await page.locator('.rc-toolbar button, .rc-toolbar summary').evaluateAll((all) =>
+  // A closed menu's own rows (ADD, LAYOUTS) still have a box in Chromium; they are not toolbar buttons.
+  const middles = await page.locator('.rc-toolbar button:not(.rc-views-list button), .rc-toolbar summary').evaluateAll((all) =>
     all.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top + r.height / 2));
   expect(middles.length).toBeGreaterThan(3);
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
@@ -231,4 +232,17 @@ test('beside the open detail rail some columns step aside and no figure of the o
   for (const gone of ['Sector', 'FCF turns +', 'Margin +3 pts', 'Ro40 +10']) await expect(head).not.toContainText(gone);
   await expect(head).toContainText('Ro40 change');
   expect(await cutFigures(page)).toEqual([]);
+});
+
+test('a sort by a column that steps aside for the rail stays: the rows do not move under the click', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  const names = () => page.locator('.rc-tr[data-clickable="true"]').evaluateAll((rows) => rows.slice(0, 8).map((row) => row.querySelectorAll('.rc-td')[1].textContent));
+  const before = await names();
+  await page.getByRole('button', { name: 'Sort by FCF margin' }).click();
+  await expect(page).toHaveURL(/sort=fcf_margin&dir=desc/);
+  const sorted = await names();
+  expect(sorted).not.toEqual(before);
+  await page.locator('.rc-tr[data-clickable="true"]').first().click();
+  await expect(page.locator('.rc-tr-head')).not.toContainText('FCF margin');
+  expect(await names()).toEqual(sorted);
 });

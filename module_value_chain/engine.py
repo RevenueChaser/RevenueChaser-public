@@ -391,8 +391,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
     (``source = 'sec/filings'``), which names a company by construction (#1145).
 
     ``filed`` is the corpus filing's date, the same date a profile edge of that filing carries (#2410, #2261 F1):
-    a Compustat row has no document date, and its period end (2021 for TNK's Shell) is no filing date. The period
-    stays in the snippet.
+    a Compustat row has no document date, and its period end, which can be years old, is no filing date. The
+    period stays in the snippet.
     """
     me, out = aliases.issuer(ticker), {}
     for c in customers:
@@ -411,6 +411,50 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
             "share_pct": pct, "source": "xbrl",
             "accession": c.get("accession") or None}
     return list(out.values())
+
+
+#: A Compustat customer row this many days older than the filing is a prior year's share, not the current one.
+_COMPUSTAT_MAX_AGE = timedelta(days=400)
+
+
+def _government_edge(customers: list[dict], filed: str = "", form: str = "") -> dict | None:
+    """The filer's one "US government" customer edge from its ``customer_share`` rows, or None (#1863).
+
+    The filing's own tagged row first, the biggest share when it tags two spellings of the same total (GE). An XBRL
+    label can lose the country its member keeps (``kbr:U.S.GovernmentMember`` is labelled "Government").
+
+    Otherwise Compustat's ``GOVDOM`` rows: one label repeats per business segment, so the rows of one label are
+    added; two labels can count the same sales twice and are never added, the bigger one stands. A sum over the
+    whole revenue, and a period too old for the filing, give no edge."""
+    def edge(share: float, source: str, label: str, basis: str, accession=None) -> dict:
+        pct = round(share * 100, 2)
+        return {"dst_name": aliases.US_GOVERNMENT, "dst_ticker": "", "relation": "customer",
+                "snippet": f"{label} {pct:g}% of revenue ({basis})", "filed": filed, "share_pct": pct, "source": source,
+                "accession": accession}
+
+    tagged = [c for c in customers if c.get("source") == "sec/filings"
+              and aliases.us_government(c.get("customer"), form, c.get("member"))]
+    if tagged:
+        c = max(tagged, key=lambda r: float(r["share"]))
+        return edge(float(c["share"]), "xbrl", f"Annual report XBRL: {c['customer']}",
+                    f"period ending {c.get('period_end')}, {c.get('form')} {c.get('accession')}",
+                    c.get("accession") or None)
+    sums: dict[tuple[str, str], float] = {}
+    for c in customers:
+        if c.get("customer_type") == "GOVDOM" and aliases.us_government(c.get("customer"), form):
+            k = (str(c["customer"]), str(c.get("period_end") or "")[:10])
+            sums[k] = sums.get(k, 0.0) + float(c["share"])
+    if not sums:
+        return None
+    (label, period), share = max(sums.items(), key=lambda kv: kv[1])
+    try:
+        old = date.fromisoformat(str(filed)[:10]) - date.fromisoformat(period) > _COMPUSTAT_MAX_AGE
+    except ValueError:
+        return None             # an undated share cannot be called the current one
+    if old or round(share, 4) > 1:
+        return None
+    return edge(share, "compustat", f"Compustat customer data: {label}",
+                f"fiscal year ending {period}; customer sales over the SEC annual revenue")
 
 
 def _stored_customers(rows: list[dict]) -> dict[str, list[dict]]:
@@ -433,22 +477,25 @@ def _spine_names() -> dict:
 
 
 def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] | None = None,
-                 names: dict | None = None) -> list[dict]:
+                 names: dict | None = None, form: str = "") -> list[dict]:
     """Edges one filing states on its own, without a model: its XBRL major customers.
 
     ``customers`` (the filer's ``customer_share`` rows, G6) each give a ``customer`` edge with the share of revenue
-    the filer tagged. A company naming itself (or its other share class) is not an edge.
+    the filer tagged, and the US government one edge of its own (``_government_edge``, #1863). A company naming
+    itself (or its other share class) is not an edge.
 
     The two text scans that used to feed this -- the keyword window (``mentions``) and the share sentences
     (``concentration``) -- are gone (#748): the first scored 31 of 80 on its own labelled fixture, and of the 27
     shares the second put on the board 9 were right. ``text`` is kept in the signature for the callers; nothing
     reads it here.
     """
+    government = _government_edge(customers or [], filed, form)
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
              "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
              "accession": c.get("accession")}
-            for c in _xbrl_customer_edges(ticker, customers or [], names, filed)]
+            for c in _xbrl_customer_edges(ticker, customers or [], names, filed)
+            + ([government] if government else [])]
 
 
 # A profile field and the relation its companies have to the filer (rcdata/sec_profile.py).
@@ -535,10 +582,12 @@ def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]
     A display-only ``other`` edge (written by the keyword scan until #748; stored rows may still hold some) is the
     one exception to the per-relation key: it states no relation at all, so a profile that names that company in
     *any* relation already says more, and the ``other`` row would only double the company on the board.
+
+    A Compustat edge (#1863) is not the filing's own line, so it removes no profile edge; ``_one_per_pair`` chooses.
     """
     if not prof_edges:
         return regex_edges
-    filed = {_party_relation(e) for e in regex_edges if e["relation"] != "other"}
+    filed = {_party_relation(e) for e in regex_edges if e["relation"] != "other" and e.get("source") != "compustat"}
     parties = {aliases.counterparty(e) for e in prof_edges}
     return ([e for e in prof_edges if _party_relation(e) not in filed]
             + [e for e in regex_edges if not (e["relation"] == "other" and aliases.counterparty(e) in parties)])
@@ -600,15 +649,16 @@ def _pair_rank(e: dict) -> tuple:
     # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
     has_share = (e.get("relation") == "customer" and isinstance(share, (int, float)) and not isinstance(share, bool)
                  and math.isfinite(share))
-    return (e.get("source") == "xbrl", has_share, share if has_share else 0.0, bool(e.get("snippet")))
+    return (e.get("source") == "xbrl", has_share, e.get("source") != "compustat",
+            share if has_share else 0.0, bool(e.get("snippet")))
 
 
 def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
-    first (``merge_profile``'s rule, #725), then a stated customer share, the bigger first (what the board ranks by),
-    then a quote (the evidence), then the first one seen. A resolved and an unresolved name never share a pair
-    (``aliases.counterparty``)."""
+    first (``merge_profile``'s rule, #725), then a stated customer share, the filing's own before Compustat's
+    (#1863) and the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen. A
+    resolved and an unresolved name never share a pair (``aliases.counterparty``)."""
     best: dict[tuple, dict] = {}
     for e in edges:
         k = (e.get("src"), aliases.counterparty(e), e.get("relation"))
@@ -655,12 +705,18 @@ def build_edges(info: dict | None = None) -> list[dict]:
             anon = [str(c["customer"]) for c in customers.get(t) or [] if aliases.unnamed(c.get("customer"))]
             if anon:
                 unnamed[t] = anon
-            found = filing_edges(t, text, filed, customers.get(t), names)
+            found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
             edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
                                                                           accessions.get(t), refused,
                                                                           f.get("period_end") or ""))
                                        if t in profiles else found))
     rawstore.ensure_table("chain_mentions")
+    if no_profile:
+        # The stored profile share a failed read keeps still wins over Compustat's (``_pair_rank``), so the edge that
+        # would replace it on the same key is left out (#1863).
+        stored = {(r["src"], *_party_relation(r)) for r in rawstore.get_all("chain_mentions")
+                  if r["src"] in no_profile and r.get("source") == "profile" and r.get("share_pct") is not None}
+        edges = [e for e in edges if e.get("source") != "compustat" or (e["src"], *_party_relation(e)) not in stored]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:
@@ -789,8 +845,13 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     if profile_hidden:
         edges = [e for e in edges if e.get("source") != "profile"]
     # Rows stored before #2371 can hold two spellings of one counterparty until a sync covers their filer; the board
-    # serves one.
-    edges = _one_per_pair(edges)
+    # serves one. The US government is one party under one name, however a filer spells it (#1863); the store keeps
+    # the filer's own words.
+    forms = {f["ticker"]: f.get("form") for f in filings}
+    edges = _one_per_pair([{**e, "dst_name": aliases.US_GOVERNMENT}
+                           if not e.get("dst_ticker")
+                           and aliases.us_government(e.get("dst_name"), forms.get(e.get("src"))) else e
+                           for e in edges])
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
     # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there
     # (#2261 F3). Only served, the stored rows stay.

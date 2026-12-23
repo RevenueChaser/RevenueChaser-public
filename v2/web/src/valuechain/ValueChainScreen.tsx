@@ -64,7 +64,8 @@ const HELP =
   "percentage on an edge is the share of the filer's sales its filing states for that customer; those edges are " +
   'listed first, largest share first. A supplier link carries no share. A customer is linked only when its name ' +
   'resolves to a listed company; an unnamed one ("Customer A") gives no link, and the company\'s row says how many ' +
-  'it has. A link is what the filing states, not a confirmed relationship.';
+  "it has. The US government is one customer; when its share is Compustat's and not the filing's, the row says so. " +
+  'A link is what the filing states, not a confirmed relationship.';
 
 /** v1's help with the run's two sentences (`vc-head.help`): how profile links are served and what Fetch does. */
 function helpText(head: VcHead | null): string {
@@ -314,7 +315,7 @@ export default function ValueChainScreen() {
 
   const env = loaded.status === 'ready' ? loaded.env : null;
   const footer = {
-    source: 'SEC filings · Value Chain job',
+    source: 'SEC filings, Compustat · Value Chain job',
     asof: env?.data_asof ?? null,
     nowMs,
     build: env ? `build ${env.run_id.slice(0, 8)}` : 'build —',

@@ -17,15 +17,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppBar, CommandBox, DataTable, Dialog, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { SuggestBox, type Suggestion } from '../components/suggest';
 import { useScreenViews, type ScreenState } from '../components/views';
-import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
+import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
+import { MISSING } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, withNote, type Board, type ListRef } from './data';
+import { cellText, columnsOf, countsLine, headings, listFrom, PROXY, rowsOf, toneOf, withNote, type Board, type ListRef } from './data';
+import { WatchHelp } from './WatchHelp';
 import './watchlists.css';
 
 export const BOARD = 'module_watchlists';
 /** The id asked for when the address names no list: the dashboard then opens its first one. */
 const FIRST = 'first';
+/** The read-only "Option watch + earnings" view (`board.py` SET_VIEW_ID): it is an error while the option list cannot be
+ * read, and the other lists still open. */
+const OPTION_VIEW = 'jobs.option-earnings';
+const NO_LIST = 'no watch list yet';
 
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; board: Board };
 type Values = Record<string, Record<string, unknown>>;
@@ -36,7 +42,9 @@ type TabState = { status: 'loading' } | { status: 'down'; detail: string } | { s
 function get(path: string): Promise<Record<string, unknown>> {
   return fetch(new URL(`${PROXY}/${path}`, window.location.href).href, { cache: 'no-store' }).then(async (r) => {
     const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!r.ok || body.ok !== true) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${r.status}`);
+    // A locked store answers its reason in `message` and what to do in `remedy` (`app/dashboard.py` `_store_locked`).
+    const why = [body.message ?? body.error, body.remedy].filter((part) => typeof part === 'string').join(' ').replace(/\.$/, '');
+    if (!r.ok || body.ok !== true) throw new Error(why || `HTTP ${r.status}`);
     return body;
   });
 }
@@ -96,8 +104,9 @@ function AskText({ ask, onClose }: { ask: Ask; onClose: () => void }) {
   );
 }
 
+/** Opens a list by its id; '' opens the dashboard's first one, with no `list=` in the address to look up. */
 function openList(id: string) {
-  window.history.pushState(null, '', `${window.location.pathname}?view=watchlists&list=${encodeURIComponent(id)}`);
+  window.history.pushState(null, '', `${window.location.pathname}?view=watchlists${id && `&list=${encodeURIComponent(id)}`}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
@@ -142,8 +151,9 @@ function ListPicker({ lists, current, name }: { lists: readonly ListRef[]; curre
 }
 
 export default function WatchlistsScreen() {
-  const nowMs = useMemo(() => Date.now(), []);
-  const asked = listFrom(useSearch());
+  const address = useSearch();
+  const nowMs = useMemo(() => nowFromSearch(address), [address]);
+  const asked = listFrom(address);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tab, setTab] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Record<string, TabState>>({});
@@ -172,6 +182,7 @@ export default function WatchlistsScreen() {
     pendingTab.current = null;
     setRefusal(null);
     setInto(null);
+    setAsk(null); // an open question is about the list left behind
     get(`${encodeURIComponent(asked || FIRST)}/board`)
       .then((body) => live && setLoaded({ status: 'ready', board: body as unknown as Board }))
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
@@ -212,7 +223,7 @@ export default function WatchlistsScreen() {
     column.key === 't' ? String(value ?? '') : cellText(kinds.get(column.key) ?? 'text', value as Value);
   const renderCell = (column: ColumnSpec, row: Row, text: string) => {
     if (column.key === 'x') {
-      const sym = String(row.cells.t);
+      const sym = String(row.cells.sym);
       return (
         <button
           type="button"
@@ -226,7 +237,7 @@ export default function WatchlistsScreen() {
       );
     }
     if (column.key === 'hand') {
-      const sym = String(row.cells.t);
+      const sym = String(row.cells.sym);
       const note = row.cells.hand == null ? '' : String(row.cells.hand);
       return (
         <button
@@ -235,10 +246,18 @@ export default function WatchlistsScreen() {
           title={`Short name of ${sym}, written by hand. Click to change it.`}
           onClick={() => setAsk({ title: `Short name of ${sym}`, value: note, empty: true, done: (text) => press('symbol/note', { symbol: sym, note: text }) })}
         >
-          ✎ {note ? text : 'no short name'}
+          ✎ {note || 'no short name'}
         </button>
       );
     }
+    // The row's own unit, only where it has one: a yield's %, the reverse repo's B (v1, on the Price tab).
+    if (column.key === 'last' && row.cells.unit && text !== MISSING)
+      return (
+        <>
+          {text}
+          <span className="rc-wl-unit">{String(row.cells.unit)}</span>
+        </>
+      );
     const tone = toneOf(kinds.get(column.key) ?? '', row.cells[column.key] as Value);
     return tone === null ? undefined : <span className="rc-td-tone" data-tone={tone}>{text}</span>;
   };
@@ -247,7 +266,7 @@ export default function WatchlistsScreen() {
   const count = data?.counts.symbols ?? 0;
   const tabLabels = data?.tabs ?? [];
   const view = data?.list.job === 'view';
-  const scope = data === null ? '' : `${count} symbols in ${data.counts.sections} sections`;
+  const counts = data === null ? '' : countsLine(data);
   const jobList = data !== null && data.list.job !== '';
 
   // Saved views (#2187, avo "4B"): which list and which column set.
@@ -255,7 +274,8 @@ export default function WatchlistsScreen() {
     'module_watchlists',
     () => ({ list: listId, tab: shownTab }),
     (state: ScreenState | null) => {
-      const next = state === null ? FIRST : typeof state.list === 'string' ? state.list : listId;
+      if (state === null && asked !== '') return openList('');
+      const next = state !== null && typeof state.list === 'string' ? state.list : listId;
       const want = state !== null && typeof state.tab === 'string' ? state.tab : null;
       if (next !== listId && next !== '') {
         pendingTab.current = want;
@@ -264,7 +284,7 @@ export default function WatchlistsScreen() {
     },
   );
   const sectionOf = (id: string) => data?.sections.find((sec) => sec.id === id);
-  const groups = useMemo(() => (data?.sections ?? []).map((sec) => ({ key: sec.id, label: sec.name })), [data]);
+  const groups = useMemo(() => headings(data?.sections ?? []), [data]);
   // The default is the first named section; the unnamed one (section "_") is labelled Unsorted (#2269 UXV2B-F3).
   const intoId =
     into !== null && data?.sections.some((sec) => sec.id === into)
@@ -291,8 +311,9 @@ export default function WatchlistsScreen() {
 
   function search(text: string) {
     setQuery(text);
+    setFound([]); // Enter adds the first suggestion: never one found for the letters before these
     const seq = ++searchSeq.current;
-    if (!text.trim()) return setFound([]);
+    if (!text.trim()) return;
     fetch(new URL(`${PROXY}/search?q=${encodeURIComponent(text.trim())}`, window.location.href).href, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { rows: [] }))
       .then((d: { rows?: { symbol: string; ticker: string; name: string; exchange: string }[] }) => {
@@ -303,8 +324,8 @@ export default function WatchlistsScreen() {
   }
 
   function add(symbol: string) {
-    setQuery('');
-    setFound([]);
+    if (busy) return; // the press would be dropped: what was typed stays in the box
+    search('');
     press('symbol/add', { symbol, ...(intoId !== null && !jobList ? { section_id: intoId } : {}) });
   }
 
@@ -313,20 +334,18 @@ export default function WatchlistsScreen() {
     const target = sectionOf(group);
     const moved = rows.find((r) => r.id === rowId);
     if (target === undefined || moved === undefined) return;
-    const symbol = String(moved.cells.t);
+    const symbol = String(moved.cells.sym);
     const order = target.rows.map((r) => r.sym).filter((sym) => sym !== symbol);
-    const at = before === null ? -1 : order.indexOf(String(rows.find((r) => r.id === before)?.cells.t));
+    const at = before === null ? -1 : order.indexOf(String(rows.find((r) => r.id === before)?.cells.sym));
     order.splice(at < 0 ? order.length : at, 0, symbol);
     press('symbol/move', { symbol, section_id: target.id, order });
   }
 
-  function moveSection(group: string, before: string) {
+  function moveSection(group: string, before: string | null) {
     if (data === null) return;
-    const ids = data.sections.map((sec) => sec.id);
-    const [from, to] = [group, before];
-    if (!ids.includes(from) || !ids.includes(to)) return;
-    const order = ids.filter((id) => id !== from);
-    order.splice(order.indexOf(to), 0, from);
+    const order = data.sections.map((sec) => sec.id).filter((id) => id !== group);
+    const at = before === null ? -1 : order.indexOf(before);
+    order.splice(at < 0 ? order.length : at, 0, group);
     press('sections/order', { order });
   }
 
@@ -345,6 +364,7 @@ export default function WatchlistsScreen() {
             .then(() => {
               void watch.reload();
               openList('');
+              setReload((n) => n + 1); // the first list's address may already be the open one
             })
             .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
       });
@@ -381,7 +401,7 @@ export default function WatchlistsScreen() {
             name="Watch lists"
             state={loaded.status}
             count={count}
-            scope={scope}
+            scope={counts}
             off={{
               ...(view ? { ADD: "This list is the jobs' view; add symbols on the list it shows" } : {}),
               ...(loaded.status === 'loading' ? { REFRESH: 'The list is loading' } : {}),
@@ -409,14 +429,28 @@ export default function WatchlistsScreen() {
     >
       <div className="rc-wl" data-rc="watchlists">
         {loaded.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%', '30%']} rows={8} running="Loading the watch list…" />}
-        {loaded.status === 'down' && (
-          <Notice tone="neg">
-            {`The watch list could not be read: ${loaded.detail}`}
-          </Notice>
+        {loaded.status === 'down' &&
+          (loaded.detail === NO_LIST ? (
+            <Notice detail="A watch list is yours, not downloaded: nothing fetches one. Import your TradingView exports with `python -m revenuechaser.module_watchlists import <folder> --apply`, or make an empty list here, and this board shows it with its sections and Price columns.">
+              No watch list yet.
+            </Notice>
+          ) : asked === OPTION_VIEW ? (
+            <Notice tone="neg" detail={`${loaded.detail}. Press REFRESH to try again; the other lists open as usual.`}>
+              The option list could not be read right now.
+            </Notice>
+          ) : (
+            <Notice tone="neg" detail="Your lists are kept. Press REFRESH to try again.">
+              {`The watch list could not be read: ${loaded.detail}`}
+            </Notice>
+          ))}
+        {loaded.status === 'down' && loaded.detail !== NO_LIST && asked !== '' && (
+          <button type="button" className="rc-button rc-wl-first" onClick={() => openList('')}>
+            Open the first list
+          </button>
         )}
         {data === null && refusal !== null && <Notice tone="neg">{`Not saved: ${refusal}`}</Notice>}
-        {loaded.status === 'down' && loaded.detail === 'no watch list yet' && (
-          <button type="button" className="rc-button" onClick={() => listMenu('new')}>
+        {loaded.status === 'down' && loaded.detail === NO_LIST && (
+          <button type="button" className="rc-button rc-wl-first" onClick={() => listMenu('new')}>
             New list
           </button>
         )}
@@ -425,8 +459,7 @@ export default function WatchlistsScreen() {
             <div className="rc-wl-head" data-rc="wl-head">
               <ListPicker lists={data.lists} current={listId} name={data.list.name} />
               <p className="rc-wl-desc">
-                {data.list.description}
-                {data.list.served !== null && ` · ${data.list.served} with quotes on the newest session`}
+                {[data.list.description, counts].filter(Boolean).join(' · ')}
               </p>
               <span className="rc-wl-stamp">{data.session ? `Prices as of ${data.session}` : 'No stored prices yet'}</span>
               {!view && !jobList && (
@@ -460,7 +493,12 @@ export default function WatchlistsScreen() {
               <SegmentedControl
                 options={tabLabels.map((t) => t.label)}
                 selected={tabLabels.find((t) => t.key === shownTab)?.label ?? ''}
-                onSelect={(label) => setTab(tabLabels.find((t) => t.label === label)?.key ?? 'price')}
+                onSelect={(label) => {
+                  const key = tabLabels.find((t) => t.label === label)?.key ?? 'price';
+                  // A tab whose numbers could not be read is asked for again when it is pressed again.
+                  if (tabs[key]?.status === 'down') setTabs(({ [key]: _, ...rest }) => rest);
+                  setTab(key);
+                }}
                 label="Column set"
               />
             </div>
@@ -508,10 +546,10 @@ export default function WatchlistsScreen() {
               )}
               {refusal !== null && <Notice tone="neg">{`Not saved: ${refusal}`}</Notice>}
               {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
-              {tabState?.status === 'down' && <Notice tone="neg">{`This tab's numbers could not be read: ${tabState.detail}`}</Notice>}
+              {tabState?.status === 'down' && <Notice tone="neg">{`${tabState.detail}. The numbers could not be read. Press the tab to try again.`}</Notice>}
               {tabState?.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%']} rows={4} running="Reading the numbers for this tab…" />}
-              {count === 0 ? (
-                <Notice>This list has no symbols yet.</Notice>
+              {count === 0 && groups.every((g) => g.label === '') ? (
+                <Notice>{view ? 'This list is empty.' : 'This list is empty. Type a ticker above to add one.'}</Notice>
               ) : (
                 <DataTable
                   key={listId}
@@ -519,6 +557,7 @@ export default function WatchlistsScreen() {
                   columns={columns}
                   rows={rows}
                   groups={groups}
+                  fill
                   formatCell={formatCell}
                   renderCell={renderCell}
                   listCount={watch.count}
@@ -542,7 +581,7 @@ export default function WatchlistsScreen() {
                             <button
                               type="button"
                               className="rc-icon-button rc-wl-sec-edit"
-                              aria-label={`Rename ${sectionOf(group)?.name ?? ''}`}
+                              aria-label={`Rename ${sectionOf(group)?.name || 'Unsorted'}`}
                               title="Rename section"
                               onClick={() => {
                                 const sec = sectionOf(group);
@@ -555,7 +594,7 @@ export default function WatchlistsScreen() {
                             <button
                               type="button"
                               className="rc-icon-button rc-wl-sec-edit"
-                              aria-label={`Delete ${sectionOf(group)?.name ?? ''}`}
+                              aria-label={`Delete ${sectionOf(group)?.name || 'Unsorted'}`}
                               title="Delete section"
                               onClick={() =>
                                 setAsk({
@@ -574,6 +613,7 @@ export default function WatchlistsScreen() {
                 />
               )}
             </Panel>
+            <WatchHelp />
           </>
         )}
         {ask !== null && <AskText ask={ask} onClose={() => setAsk(null)} />}
