@@ -247,6 +247,42 @@ def _gate_spec(e) -> dict:
     return {"gates": names, "rules": rules}
 
 
+def methodology(run) -> list[tuple[str, str, str]]:
+    """The six rule sets as ``(screener, criteria, scoring)``, each HTML-escaped: the page's table and v2's
+    ``swing-head`` part both read them. The thresholds are the run's own settings (``_run_settings``)."""
+    return [
+        ("Minervini Trend",
+         "Price above 150 &amp; 200-day MA · 150&gt;200-day MA · 200-day MA rising · 50&gt;150-day MA · "
+         f"price above 50-day MA · ≥{_pct(config.ABOVE_52W_LOW - 1)} above 52-week low · within "
+         f"{_pct(1 - config.WITHIN_52W_HIGH)} of 52-week high · RS rating ≥ {run.rs_min:g} (a percentile, "
+         "among the names scanned, of the 12-month return vs SPY)",
+         f"7/7 price rules required; RS rating ≥ {run.rs_min:g} ranks, does not decide"),
+        ("Weinstein Stage",
+         f"Price above 30-week MA · 30-week MA rising · overhead breakout (≥{_pct(run.breakout_high_pct)} "
+         f"of 52w high) · volume ≥{run.vol_confirm:g}× average on an up day among the last "
+         f"{config.VOL_WINDOW} sessions · 3-month RS &gt; SPY",
+         "5/5 required"),
+        ("Qullamaggie",
+         f"Preceding move ≥{_pct(run.move_min)} (1–3 mo) · price above 10 &amp; 20-day EMA · 10&gt;20-day "
+         f"EMA · EMAs rising · ADR ≥{_pct(run.adr_min)} · last {config.TIGHT_RECENT} days tighter than the "
+         f"{config.TIGHT_BEFORE} before",
+         "6 of 7; the prior move and the tightening required"),
+        ("Quality",
+         "Quality = 40 × Minervini rules passed/8 + 30 × Weinstein/5 + 30 × Qullamaggie/7; momentum "
+         f"({_weights(run)}) breaks ties",
+         "0–100; ranks the board"),
+        ("Direction",
+         "Direction (required): 50-day MA ≥ 200-day MA and 3-month return ≥ 0; for a Minervini pass the "
+         "first half is already implied (50 &gt; 150 &gt; 200-day MA), so there only the 3-month return "
+         "adds a test",
+         "Every card must pass"),
+        ("Levels",
+         f"Entry = current price · Stop = entry − {run.stop_atr:g}×ATR({config.ATR_PERIOD}) · Target = "
+         f"entry + {run.target_r:g}×risk (R:R {run.target_r:.1f})",
+         "Stop/Entry/Target on bar"),
+    ]
+
+
 MODULE = "module_swing_potential"
 
 
@@ -562,6 +598,8 @@ function start(){
         scanned_universe, scanned_note = universe_total or 0, "US-listed · all caps"
     else:
         scanned_note = f"of {int(universe_total):,} stored · US-listed"
+    rules_html = "".join(f"        <tr><td><b>{name}</b></td>\n          <td>{criteria}</td>\n"
+                         f"          <td>{scoring}</td></tr>\n" for name, criteria, scoring in methodology(run))
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -603,25 +641,7 @@ function start(){
     <div class="rules-body">
       <table>
         <tr><th>Screener</th><th>Criteria</th><th>Scoring</th></tr>
-        <tr><td><b>Minervini Trend</b></td>
-          <td>Price above 150 &amp; 200-day MA · 150&gt;200-day MA · 200-day MA rising · 50&gt;150-day MA · price above 50-day MA · ≥{_pct(config.ABOVE_52W_LOW - 1)} above 52-week low · within {_pct(1 - config.WITHIN_52W_HIGH)} of 52-week high · RS rating ≥ {run.rs_min:g} (a percentile, among the names scanned, of the 12-month return vs SPY)</td>
-          <td>7/7 price rules required; RS rating ≥ {run.rs_min:g} ranks, does not decide</td></tr>
-        <tr><td><b>Weinstein Stage</b></td>
-          <td>Price above 30-week MA · 30-week MA rising · overhead breakout (≥{_pct(run.breakout_high_pct)} of 52w high) · volume ≥{run.vol_confirm:g}× average on an up day among the last {config.VOL_WINDOW} sessions · 3-month RS &gt; SPY</td>
-          <td>5/5 required</td></tr>
-        <tr><td><b>Qullamaggie</b></td>
-          <td>Preceding move ≥{_pct(run.move_min)} (1–3 mo) · price above 10 &amp; 20-day EMA · 10&gt;20-day EMA · EMAs rising · ADR ≥{_pct(run.adr_min)} · last {config.TIGHT_RECENT} days tighter than the {config.TIGHT_BEFORE} before</td>
-          <td>6 of 7; the prior move and the tightening required</td></tr>
-        <tr><td><b>Quality</b></td>
-          <td>Quality = 40 × Minervini rules passed/8 + 30 × Weinstein/5 + 30 × Qullamaggie/7; momentum ({_weights(run)}) breaks ties</td>
-          <td>0–100; ranks the board</td></tr>
-        <tr><td><b>Direction</b></td>
-          <td>Direction (required): 50-day MA ≥ 200-day MA and 3-month return ≥ 0; for a Minervini pass the first half is already implied (50 &gt; 150 &gt; 200-day MA), so there only the 3-month return adds a test</td>
-          <td>Every card must pass</td></tr>
-        <tr><td><b>Levels</b></td>
-          <td>Entry = current price · Stop = entry − {run.stop_atr:g}×ATR({config.ATR_PERIOD}) · Target = entry + {run.target_r:g}×risk (R:R {run.target_r:.1f})</td>
-          <td>Stop/Entry/Target on bar</td></tr>
-      </table>
+{rules_html}      </table>
     </div>
   </details>
 

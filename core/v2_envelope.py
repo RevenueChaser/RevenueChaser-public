@@ -80,7 +80,9 @@ WARN_ONLY_UNTIL_SPLIT: frozenset = frozenset()
 # ``write_board(..., envelope_data=...)``): for these the "data hash equals payload hash" proof does not hold.
 # Fundamentals joined on 10 Dec 2026: its default view leaves each row's ``countries`` to the ``fund-countries`` part
 # (claude-coordinator plan 2026-12-09_2351 step 2b; 1.64 MB text on 8 Dec, over the 1.5 MB line).
-DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f", "module_fundamentals"})
+# Swing joined on 23 Dec 2026: its view leaves the gate rules to the ``swing-gates-<nnn>`` parts (1.40 MB text on
+# 10 Dec).
+DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f", "module_fundamentals", "module_swing_potential"})
 OK, WARN, FAIL = "ok", "warn", "fail"
 BUDGET_LEVELS = (OK, WARN, FAIL)
 
