@@ -2371,7 +2371,7 @@ EXTRAS_JS = r"""<script>
       s.appendChild(node('span', 'dx-sub', 'Q' + x.quarter.slice(5) + ' ’' + x.quarter.slice(2, 4))); bars.appendChild(s);
     });
     sec.appendChild(bars);
-    if(l.quarters.some(function(x){ return x.partial && x.amount !== null; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: reports are still arriving, or the company’s own report is missing.')); }
+    if(l.quarters.some(function(x){ return x.partial && x.amount !== null; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: not every report is filed yet, or the company’s own report is missing.')); }
     if(l.filers.length){
       sec.appendChild(row('prn head', [node('span', '', 'Filer'), node('span', '', 'For'), node('span', 'n', 'Amount')]));
       l.filers.forEach(function(f){
