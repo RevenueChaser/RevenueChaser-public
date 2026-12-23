@@ -54,6 +54,8 @@ export type ScreenKit = {
   added?: Readonly<Record<string, readonly ColumnSpec[]>>;
   /** By `rowsFrom`, the layout's columns that step aside beside the open detail rail; the rail says each in full. */
   besideRail?: Readonly<Record<string, readonly string[]>>;
+  /** The same beside the saved screens (#2388), which take less room than the detail rail. */
+  besideScreens?: Readonly<Record<string, readonly string[]>>;
   loading: string;
   noMatch: string;
   noFilterMatch: string;

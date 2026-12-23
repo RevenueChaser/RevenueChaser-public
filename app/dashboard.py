@@ -547,7 +547,8 @@ def view(mod: str):
         return _empty_view(mod)
     if _universe_loading(mod):
         return _universe_loading_view(mod)
-    if is_refresh and mod in _STORE_REFRESHABLE:
+    # A 13F draw under way counts as the refresh: its page is not dropped and no second draw starts.
+    if is_refresh and mod in _STORE_REFRESHABLE and not (mod == "module_sec_13f" and _SEC13F_RERENDER.locked()):
         # Drop the cache, then fall through to the same self-heal path the board
         # already uses when its artifact is missing (recompute from raw.duckdb).
         # The payload file (K10) and the v2 envelope go with it: the rebuild writes new ones or none.
@@ -555,16 +556,22 @@ def view(mod: str):
         drop_board_data(f)
     if mod == "module_sec_13f" and f.exists() and _sec13f_stale():
         # A build or a new day the board file has not taken (#732): the older page is served now and the new one is
-        # rendered beside it, because rendering it inside this request took ~70 s on each day's first open.
+        # rendered beside it, because one draw takes over 5 minutes (311 and 344 s, 23 Dec 2026).
         _sec13f_rerender_in_background()
     if not f.exists():
         if mod == "module_sec_13f":
             # Write the re-rendered board back to its artifact (it used to be
             # returned as a string only, so every later load recomputed it).
+            # One draw at a time: on 23 Dec 2026 each load of the missing page started its own until 8000 ran out
+            # of memory.
+            if not _SEC13F_RERENDER.acquire(blocking=False):
+                return _sec13f_drawing_view()
             try:
-                path = runners.run_sec_13f_latest(None)
+                path = f if f.exists() else runners.run_sec_13f_latest(None)     # the draw may have ended just now
             except jobs.JobMessage:
                 path = runners.SEC_13F_LATEST  # the empty board was written
+            finally:
+                _SEC13F_RERENDER.release()
             return send_from_directory(path.parent, path.name)
         if mod == "module_sector_rotation":
             html_path = _render_rotation_dashboard()
@@ -636,7 +643,20 @@ _UNIVERSE_BOARDS = ("module_asymmetric_growth", "module_swing_potential", "modul
 _UNIVERSE_JOBS = ("module_asymmetric_growth", "swing", "module_fundamentals")
 
 
+# One 13F draw at a time for page loads, in the request or beside it. The Fetch draws without it.
 _SEC13F_RERENDER = threading.Lock()
+
+
+def _sec13f_drawing_view() -> Response:
+    """The page of a load that finds no 13F page while one is being drawn: it says so and loads itself again. Its
+    address carries no ``refresh``, or the reload after the draw would drop the new page and draw once more. 503, so
+    the warm-up and a health check do not take it for the board."""
+    from datetime import datetime, timezone
+    page = templating.render(
+        "empty_board.html.j2", title=_TAB_LABELS["module_sec_13f"], message="The board is being drawn.",
+        hint="This takes several minutes after a restart. The page opens by itself when it is ready.",
+        stamp=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    return Response(page, status=503, headers={"Refresh": "20; url=/view/module_sec_13f"})
 
 
 def _sec13f_rerender_in_background() -> bool:

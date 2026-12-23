@@ -181,6 +181,8 @@ class EarningsPipeline:
         self._ohlc_bars = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
+        # The company names of the names that will be scored (#2666), read once.
+        self._names: dict[str, str] = {}
         # The insider buys of the names that will be scored (#1867), read once; None = not read.
         self._insider_buys = None
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
@@ -472,6 +474,7 @@ class EarningsPipeline:
         # One D01 read for the names that will be scored, before the scoring workers start (E5e, #372).
         self._ohlc_bars = stored_inputs.ohlc_bars(scoring)
         self._iv_store = iv_from_store(scoring)
+        self._names = store_reads.company_names(scoring)
         self._insider_buys = store_reads.insider_buys(scoring)
         self.input_sources["insider_buys"] = (
             "none" if self._insider_buys is None else {"with_buys": len(self._insider_buys)})
@@ -655,7 +658,7 @@ class EarningsPipeline:
         sector = gics.sector
         industry = gics.industry
         cluster = classify_ticker(ticker, sector, industry)
-        name = cal_raw.get("full_name") or earn.get("company_name") or ticker
+        name = cal_raw.get("full_name") or earn.get("company_name") or self._names.get(ticker.upper()) or ticker
         report_time_raw = cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or ""
         before_open = report_inputs.is_before_open(report_time_raw)
         report_time_label = "—" if before_open is None else "AM" if before_open else "PM"

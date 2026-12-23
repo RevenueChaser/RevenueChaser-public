@@ -7,14 +7,13 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PriceCell, SortDirection, Tone, Value } from '../board/envelope';
 import { caretFor, isMissing, MISSING, pct, price as priceText, signTone } from '../format/format';
 import { openBoard } from './boards';
+import { useMarkUrl } from './marks';
 import { monogramLetters, monogramTint, TILE_PX } from './monogram';
 
 export type SymbolTileProps = {
   ticker: string;
   /** An ETF is a pill, a share a square, so the two read apart at a glance (contract §9.1). */
   etf?: boolean;
-  /** The company's own mark, served by us — never hot-linked (contract §9.1). Absent means the monogram. */
-  markUrl?: string;
   /** On how many watch lists the name is: the number stands beside its tile (contract §9.1), none at 0. */
   lists?: number;
   /** Tapping the tile opens the watch-list sheet; the hit area is at least the row's height. */
@@ -22,9 +21,11 @@ export type SymbolTileProps = {
 };
 
 /** `symbol-tile`: 26 px at every row height, and it **is** the watch-list control (contract §9.1). */
-export function SymbolTile({ ticker, etf = false, markUrl, lists = 0, onOpen }: SymbolTileProps) {
-  const [markFailed, setMarkFailed] = useState(false);
-  const showMark = markUrl !== undefined && !markFailed;
+export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTileProps) {
+  // The company's own mark, served by us, never hot-linked; undefined means the monogram (contract §9.1).
+  const markUrl = useMarkUrl(ticker);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const showMark = markUrl !== undefined && markUrl !== failedUrl;
   return (
     <button
       type="button"
@@ -46,7 +47,7 @@ export function SymbolTile({ ticker, etf = false, markUrl, lists = 0, onOpen }: 
         style={{ width: TILE_PX, height: TILE_PX, color: `var(${monogramTint(ticker)})` }}
       >
         {showMark ? (
-          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setMarkFailed(true)} />
+          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
         ) : (
           <span className="rc-symbol-letters">{monogramLetters(ticker)}</span>
         )}
@@ -223,7 +224,10 @@ export type SortableHeaderProps = {
   secondLine?: string;
   sortKey: string | null;
   current: { key: string; direction: SortDirection } | null;
-  onSort: (key: string) => void;
+  /** `add`: pressed with Shift, which a table sorted by two columns reads as "then by this one". */
+  onSort: (key: string, add: boolean) => void;
+  /** 1 or 2 where a table is sorted by two columns, drawn beside the caret. */
+  rank?: number;
   align?: 'left' | 'center' | 'right';
   /** Each figure of a stacked cell is its own sort target (contract §11). */
   extraTargets?: ReadonlyArray<{ key: string; label: string }>;
@@ -236,6 +240,7 @@ export function SortableHeader({
   sortKey,
   current,
   onSort,
+  rank,
   align = 'left',
   extraTargets = [],
 }: SortableHeaderProps) {
@@ -249,10 +254,11 @@ export function SortableHeader({
   }
   return (
     <div className="rc-th" data-align={align} data-rc="column-sort">
-      <button type="button" className="rc-th-button" onClick={() => onSort(sortKey)} aria-label={`Sort by ${label}`}>
+      <button type="button" className="rc-th-button" onClick={(event) => onSort(sortKey, event.shiftKey)} aria-label={`Sort by ${label}`}>
         <span className="rc-th-label">{label}</span>
         <span className="rc-th-caret" aria-hidden="true">
           {caretFor(current, sortKey)}
+          {rank}
         </span>
       </button>
       {extraTargets.length > 0 && (
@@ -263,7 +269,7 @@ export function SortableHeader({
               <button
                 type="button"
                 className="rc-th-sub"
-                onClick={() => onSort(target.key)}
+                onClick={(event) => onSort(target.key, event.shiftKey)}
                 aria-label={`Sort by ${target.label}`}
               >
                 {target.label}

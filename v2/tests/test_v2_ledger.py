@@ -38,7 +38,8 @@ DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
 FILE_LINE = re.compile(r"[\w/.-]+\.[a-z]\w*:\d+")
 AVO_DATE = re.compile(r"\bavo,? \d{1,2} [A-Z][a-z]{2} 20\d\d\b")
-OFF = r"\b(?:mark|unittest)\.(?:skip|xfail|live|skipif\(True)\b"
+OFF = (r"\b(?:mark|unittest)\.(?:(?:skip|xfail|live)\b"
+       r"|skip[iI]f\((?:.*\bcondition=)?(?:True|1)[,)]|skipUnless\((?:.*\bcondition=)?(?:False|0)[,)])")
 TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?)")
 
 
@@ -63,13 +64,20 @@ def _python_case(text: str, name: str) -> bool:
         return any(re.search(mark, ast.unparse(node)) for node in nodes for mark in off)
 
     def names(node) -> list[str]:
+        if isinstance(node, (ast.AugAssign, ast.AnnAssign)):    # ``a += x``, ``a: T = x``
+            return names(ast.Assign([node.target], node.value))
         targets = node.targets if isinstance(node, ast.Assign) else []
         return [target.id for target in targets if isinstance(target, ast.Name)]
 
+    def not_collected(body) -> bool:
+        return any("__test__" in names(node) and ast.unparse(node.value) in ("False", "0") for node in body)
+
     tree = ast.parse(text)
+    if not_collected(tree.body) or any(re.match(r"pytest\.skip\(", ast.unparse(node)) for node in tree.body):
+        return False
     scopes = [(tree.body, [])]
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test") and not not_collected(node.body):
             marks = [line for line in node.body if "pytestmark" in names(line)]
             scopes.append((node.body, node.decorator_list + marks))
         elif names(node) and is_off(node):
@@ -85,9 +93,17 @@ def _python_case(text: str, name: str) -> bool:
 
 
 def _web_case(text: str, name: str) -> bool:
-    """The title of a ``test(`` or ``it(`` call, plain or with ``.each``; not one in a comment or a skipped describe."""
+    """The title of a ``test(`` or ``it(`` call, plain or with ``.each``; not one in a comment or a skipped describe.
+
+    shortcut: a bare ``test.skip()`` refuses every case of its file, also when it stands in one test's body; no file
+    has one. Look for the block around it when one does.
+    """
     text = re.sub(r"^\s*/\*.*?\*/", "", text, flags=re.M | re.S)
-    text = re.sub(r"^([ \t]*)(?:test\.)?describe\.(?:skip|fixme)\b.*?^\1\}\)", "", text, flags=re.M | re.S)
+    if re.search(r"^(?!\s*\*)(?:(?!//).)*\b(?:test|it)\.(?:skip|fixme|fail)\(\s*(?:\)|true\b)", text, re.M):
+        return False
+    text = re.sub(r"^([ \t]*)(?:test\.)?describe\.(?:(?:serial|parallel)\.)?(?:skip|fixme)\b"
+                  r"(?:[^\n]*\}[ \t]*(?:,[^\n]*)?\)[ \t]*;?[ \t]*(?://[^\n]*)?$"
+                  r"|.*?^\1(?:\}(?:,[^\n]*)?)?\))", "", text, flags=re.M | re.S)
     call = rf"^[^\n]*?(?<![\w.$])(?:test|it)(?:\.each\([^)]*\))?\(\s*(['\"`]){re.escape(name)}\1\s*,"
     return any(not re.search(r"(?<!:)//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
 
@@ -226,6 +242,8 @@ USES = {
 }
 # The items that name a tooltip, so a case has to show it.
 TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
+# The items whose text the v1 to v2 comparison can read in a table cell, so ``diff`` may prove them.
+CELLS = "SH18a WL3 WL7 ER6abcdefghijklmnopqrstuvwx ER13 FI5 CR2 CR9 RE5 SR5 AG8 FU12 OF2abcdefg OF5 SE2"
 # The last letter of every id that is split.
 SPLIT = {
     "SH3": "d",
@@ -281,6 +299,11 @@ def test_no_board_lost_a_shared_piece():
 def test_no_item_lost_its_tooltip():
     assert sorted(id_ for part in _read()["boards"].values() for id_, entry in part["ids"].items()
                   if "tooltip" in entry["item"].lower()) == _wanted(TOOLTIPS)
+
+
+def test_only_the_listed_items_are_a_table_cell():
+    assert sorted(id_ for part in _read()["boards"].values() for id_, entry in part["ids"].items()
+                  if entry.get("cell")) == _wanted(CELLS)
 
 
 CASE = "v2/tests/test_v2_ledger.py::test_the_ledger_has_no_problem"
@@ -360,6 +383,19 @@ def test_a_complete_board_needs_its_commit_and_its_shared_pieces(change, said):
     ("class TestA:\n    pytestmark = pytest.mark.skip\n    def test_x(self):\n        pass\n", False),
     ("class Helper:\n    def test_x(self):\n        pass\n", False),
     ("@pytest.mark.live\ndef test_x():\n    pass\n", False),
+    ("pytestmark = []\npytestmark += [pytest.mark.skip]\ndef test_x():\n    pass\n", False),
+    ("pytestmark: list = [pytest.mark.skip]\ndef test_x():\n    pass\n", False),
+    ("pytestmark = []\npytestmark += [pytest.mark.e2e]\ndef test_x():\n    pass\n", True),
+    ("@pytest.mark.skipif(1, reason='')\ndef test_x():\n    pass\n", False),
+    ("@pytest.mark.skipif(condition=True, reason='')\ndef test_x():\n    pass\n", False),
+    ("class TestA:\n    @unittest.skipIf(True, '')\n    def test_x(self):\n        pass\n", False),
+    ("class TestA:\n    @unittest.skipUnless(False, '')\n    def test_x(self):\n        pass\n", False),
+    ("class TestA:\n    @unittest.skipIf(os.name == 'nt', '')\n    def test_x(self):\n        pass\n", True),
+    ("__test__ = False\ndef test_x():\n    pass\n", False),
+    ("class TestA:\n    __test__ = False\n    def test_x(self):\n        pass\n", False),
+    ("class TestA:\n    __test__ = True\n    def test_x(self):\n        pass\n", True),
+    ("pytest.skip('later', allow_module_level=True)\ndef test_x():\n    pass\n", False),
+    ("if os.name == 'nt':\n    pytest.skip('', allow_module_level=True)\ndef test_x():\n    pass\n", True),
 ])
 def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
     assert _python_case(source, "test_x") is there
@@ -382,6 +418,19 @@ def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
     ("it.each(['http://x'])('a b', () => {", True),
     ("describe.skip('c', () => {\n  test('a b', () => {\n  })\n})", False),
     ("describe.skip('c', () => {\n  test('d', () => {\n  })\n})\ntest('a b', () => {", True),
+    ("describe.skip('c', () => { test('a b', () => {}) })", False),
+    ("describe.skip('c', () => { // off (#1)\n  test('a b', () => {\n  })\n})", False),
+    ("test.describe.serial.skip('c', () => {\n  test('a b', () => {\n  })\n})", False),
+    ("describe.skip('c', () => { test('d', () => {}) })\ntest('a b', () => {\n})", True),
+    ("describe.skip('c', () => {\n  test('a b', () => {\n  })\n}, 100)", False),
+    ("describe.skip('c', () => {\n  test('d', () => {\n  })\n}, 100)\ntest('a b', () => {\n})", True),
+    ("describe.skip(\n  'c',\n  () => {\n    test('a b', () => {\n    })\n  },\n)", False),
+    ("test.skip()\ntest('a b', async () => {\n})", False),
+    ("test('a b', async () => {\n  test.skip()\n})", False),
+    ("test('a b', async () => {\n  test.skip(true, 'later')\n})", False),
+    ("test('a b', async ({ isMobile }) => {\n  test.skip(isMobile, 'desktop only')\n})", True),
+    ("test.skip('d', async () => {\n})\ntest('a b', async () => {\n})", True),
+    ("// test.skip()\ntest('a b', async () => {\n})", True),
 ])
 def test_a_skipped_or_commented_web_case_proves_nothing(source, there):
     assert _web_case(source, "a b") is there

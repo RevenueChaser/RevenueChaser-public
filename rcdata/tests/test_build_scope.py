@@ -125,6 +125,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "finnhub/ipo_calendar": "one call for the whole calendar window, no names",
         "finnhub/market_news": "one call a category, no names",
         "finnhub/company_news": "the watch-list names due by their own newest answer, a day each",
+        "finnhub/logo": "the companies due by their own newest answer, 90 days each",
         "tickerinside/archive": "every fund file that changed, by the night's file list",
         "openfigi/map": "the spine rows with no FIGI yet",
         "ownership/serve": "no fetch",

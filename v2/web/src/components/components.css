@@ -531,9 +531,14 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-td-group { display: flex; align-items: center; gap: var(--sp-1); padding-left: var(--sp-1); }
 .rc-td-group .rc-group-cap { width: auto; flex: 1 1 auto; }
 /* A hand-ordered row or header: where a dragged one would land is a line along its top. */
-.rc-tr[draggable='true'], .rc-grip { cursor: grab; }
+.rc-grip { cursor: grab; }
+.rc-grip[aria-hidden='true'] { visibility: hidden; }
+.rc-td-grip { display: flex; align-items: center; justify-content: center; min-width: var(--sp-5); }
+.rc-td-grip .rc-grip { padding: var(--sp-1); }
+.rc-tr[data-dragging='true'], .rc-tr[data-dragging='true']:hover:not(.rc-tr-head) { background: var(--accent-soft); }
 .rc-grip { color: var(--muted); font-size: var(--fs-xs); letter-spacing: -2px; user-select: none; }
-.rc-tr[data-drop='true'] { box-shadow: inset 0 2px 0 var(--accent); }
+.rc-tr[data-drop='above'] { box-shadow: inset 0 2px 0 var(--accent); }
+.rc-tr[data-drop='below'], .rc-table-grid[data-drop-end='true'] { box-shadow: inset 0 -2px 0 var(--accent); }
 /* The windowed grid's hidden row of the widest cells (table.tsx): it sizes the tracks, so they hold while scrolling. */
 .rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
 /* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a
@@ -654,6 +659,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 
 .rc-chart { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .rc-chart-canvas { width: 100%; min-width: 0; overflow: hidden; }
+.rc-candle-last { margin: 0; color: var(--fg); font-size: var(--fs-sm); }
+.rc-chart-method a { color: var(--accent); }
 .rc-chart-asof, .rc-chart-method { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 .rc-chart-blocked { margin: 0; padding: var(--sp-3); background: var(--amber-soft); border: 1px solid var(--amber); border-radius: var(--r-md); color: var(--fg); font-size: var(--fs-sm); }
 /* uPlot's own stylesheet positions the canvas; its colours come from our tokens. */
@@ -783,6 +790,21 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 [data-rc="screener"] .rc-table-caption { display: none; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
 [data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }
+/* The saved screens beside the table (#2388): the names stay in sight while the rows scroll. */
+.rc-screens-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
+.rc-screens-grid[data-rail='true'] { grid-template-columns: 140px minmax(0, 1fr); }
+.rc-screens { align-self: start; position: sticky; top: var(--sp-2); min-width: 0; max-height: calc(100dvh - 160px); overflow-y: auto; }
+.rc-screens-title { margin: 0; padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.rc-screens ul { margin: 0; padding: 0; list-style: none; }
+.rc-screens-pick { display: grid; width: 100%; min-height: 28px; padding: var(--sp-1) var(--sp-2); background: none; color: var(--fg); border: 0; border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.rc-screens-pick:focus-visible { outline-offset: -2px; }
+.rc-screens-pick:hover { background: var(--hover); }
+.rc-screens-pick[aria-pressed='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-screens-name { display: flex; justify-content: space-between; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.rc-screens-count { white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+.rc-screens-line { margin: 0; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.rc-screens-changed { color: var(--amber); font-size: var(--fs-xs); }
+@media (max-width: 640px) { .rc-screens-grid[data-rail='true'] { grid-template-columns: minmax(0, 1fr); } .rc-screens { position: static; max-height: none; } }
 /* Thresholds (avo 11 Dec 2026: "daha compact", then "3 column"): one column per rule from 900 px. The profile bar is
    a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
 .rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }

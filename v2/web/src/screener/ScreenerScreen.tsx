@@ -37,7 +37,9 @@ import { useBoardFilters } from './filterState';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
-import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { AddMenu, hiddenFrom, useHidden } from '../components/add';
+import { useScreenViews, type ScreenState } from '../components/views';
+import { ScreensRail, criteriaOf } from './ScreensRail';
 import { columnsAt, type ScreenerView } from './select';
 import { panelName, useWatchLists, WatchSheet } from './watch';
 
@@ -270,28 +272,19 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // whole (avo 23 Dec 2026), and the rail says them in full.
   // The phone's cards have a line for each column, so they keep them all.
   const railOpen = row !== undefined && !wide && !narrow;
-  const columns = useMemo(
-    () => {
-      if (body === undefined) return [];
-      const from = body.rowsFrom ?? '';
-      const all = columnsAt(body.columns, wide, kit.wide);
-      return railOpen ? all.filter((c) => !kit.besideRail?.[from]?.includes(c.key)) : [...all, ...(kit.added?.[from] ?? [])];
-    },
-    [body, wide, kit, railOpen],
-  );
-  // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
-  const withPool = showPool && pool.length > 0;
-  const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
-
-  function applySort(next: { key: string; direction: SortDirection } | null) {
-    setSort(next);
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
-  }
+  // One list for the board's tabs: a column taken off is off on every tab that has it.
+  const [hidden, setHidden] = useHidden(board);
+  // The stepped-aside columns ADD brought back; for this visit only.
+  const [kept, setKept] = useState<readonly string[]>([]);
+  // A column the board no longer has is not saved: the server would refuse a bad id, and with it the whole view.
+  // Before the board is here nothing is known yet, so the list is saved as it is.
+  const known = (key: string) => tables.length === 0 || [...kit.wide, ...Object.values(kit.added ?? {}).flat(), ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
 
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
+  const captured = (): ScreenState => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null, hidden: hidden.filter(known) });
   const views = useScreenViews(
     board,
-    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null }),
+    captured,
     (state: ScreenState | null) => {
       const s = state ?? {};
       const at = tables.findIndex((panel) => panel.title === s.tab);
@@ -307,8 +300,39 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       change({ ...filtersFrom(s.filters, kit.rules), q }, true);
       setQuery(q);
       tuning?.restore(s.thresholds);
+      setHidden(hiddenFrom(s.hidden));
+      setKept([]);
     },
   );
+
+  // The saved screens stand beside the table once there is one (#2388); the open detail rail takes their place at 1187 px.
+  const hasScreens = body !== undefined && views.names.length > 0 && noData === null;
+  const railBeside = hasScreens && !railOpen;
+  // At 1187 px some columns make room for the saved screens. ADD lists them unticked, and a tick brings one back.
+  const aside = useMemo(
+    () => (hasScreens && !wide && !narrow ? kit.besideScreens?.[body?.rowsFrom ?? ''] ?? [] : []).filter((key) => !kept.includes(key)),
+    [hasScreens, wide, narrow, kit, body, kept],
+  );
+  const off = useMemo(() => (railBeside ? [...hidden, ...aside] : hidden), [hidden, railBeside, aside]);
+  const allColumns = useMemo(
+    () => {
+      if (body === undefined) return [];
+      const from = body.rowsFrom ?? '';
+      const all = columnsAt(body.columns, wide, kit.wide);
+      return railOpen ? all.filter((c) => !kit.besideRail?.[from]?.includes(c.key)) : [...all, ...(kit.added?.[from] ?? [])];
+    },
+    [body, wide, kit, railOpen],
+  );
+  // The first column names the row: it is not in ADD's list and always shows (#2198).
+  const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !off.includes(c.key)), [allColumns, off]);
+  // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
+  const withPool = showPool && pool.length > 0;
+  const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
+
+  function applySort(next: { key: string; direction: SortDirection } | null) {
+    setSort(next);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
+  }
 
   // The tabs sit on the filter bar's row when the bar is drawn (avo 10 Dec 2026: compact upper panels), else alone.
   const tabs = (
@@ -359,11 +383,22 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
           count={shown.length}
           scope={view?.scope ?? ''}
           off={{
-            ADD: ADD_LATER,
+            ...(noData !== null || rows.length + pool.length === 0 || section === 'rules' ? { ADD: 'No table is on screen to add a column to' } : {}),
             ...views.off,
             ...(refreshing ? { REFRESH: 'A refresh is running' } : {}),
           }}
           layouts={views.layouts}
+          add={
+            <AddMenu
+              label="Columns"
+              items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
+              hidden={off}
+              onToggle={(id, show) => {
+                setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
+                setKept(show ? [...kept, id] : kept.filter((key) => key !== id));
+              }}
+            />
+          }
           onRefused={setRefreshNote}
           onAction={(action) => {
             if (action === 'REFRESH') refresh();
@@ -459,6 +494,15 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         )}
         {view !== null && side === undefined && filtered && cardRails && tuning?.sliders(cardRails, listed)}
         {filtered && tuning !== undefined && tuning.note !== null && <Notice tone="amber">{tuning.note}</Notice>}
+        <div className="rc-screens-grid" data-rail={railBeside}>
+        {railBeside && (
+          <ScreensRail
+            views={views}
+            criteria={(state) => criteriaOf(state, kit, head.meta, now, tables[0]?.title ?? '')}
+            now={captured()}
+            count={shown.length}
+          />
+        )}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>
@@ -473,7 +517,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               columns={columns}
               rows={tableRows}
               groups={withPool ? POOL_GROUPS : undefined}
-              sort={sort}
+              // A sort by a column that is off would order the rows with nothing to show why. Opening the detail rail
+              // never changes the sort, on or off: the rows must not move under the click that opened it.
+              sort={sort !== null && [...hidden, ...aside].includes(sort.key.split('.')[0]) ? null : sort}
               onSortChange={applySort}
               onRowClick={openRow}
               listCount={watch.count}
@@ -483,6 +529,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               renderCell={kit.renderCell}
             />
           ))}
+        </div>
         {side !== undefined && pool.length > 0 && (
           <button type="button" className="rc-button" onClick={() => setShowPool(!showPool)}>
             {kit.poolButton(showPool, pool.length)}

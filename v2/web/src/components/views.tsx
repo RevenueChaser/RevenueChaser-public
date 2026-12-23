@@ -18,8 +18,8 @@ export type View = { v: 1; screen: ScreenState };
 const BASE = '/api/v1/proxy/api/settings/views/';
 const HEADERS = { 'Content-Type': 'application/json', 'X-RC-Panel': 'v2' };
 export const DEFAULT_VIEW = 'Default';
-/** ADD's reason until panels and columns can be added (plan section 7, M7). */
-export const ADD_LATER = 'Adding panels or columns is not built yet';
+/** The reason of a press a screen does not have yet (Value Chain's ADD: its screen has no panel or column to add). */
+export const ADD_LATER = 'Not built on this screen yet';
 
 type Answer = { ok?: boolean; views?: Record<string, View>; errors?: string[]; error?: string };
 
@@ -46,6 +46,11 @@ export type ScreenViews = {
   /** A refusal or a failure in words, for the screen's notice line (contract §8: never a silent no-op). */
   note: string | null;
   setNote: (note: string | null) => void;
+  /** For a list of the saved views on the screen itself (#2388): the names A-Z, what each keeps, the picked one. */
+  names: readonly string[];
+  saved: Readonly<Record<string, View>>;
+  active: string;
+  pick: (name: string) => void;
 };
 
 export function useScreenViews(screen: string, capture: () => ScreenState, apply: (state: ScreenState | null) => void): ScreenViews {
@@ -117,7 +122,7 @@ export function useScreenViews(screen: string, capture: () => ScreenState, apply
   }
 
   const layouts = (
-    <details className="rc-views" data-rc="views-menu">
+    <details className="rc-views" name="rc-toolbar-menu" data-rc="views-menu">
       <summary className="rc-button">LAYOUTS</summary>
       <ul className="rc-views-list" role="menu" aria-label="Saved views">
         {[DEFAULT_VIEW, ...names].map((name) => (
@@ -185,6 +190,10 @@ export function useScreenViews(screen: string, capture: () => ScreenState, apply
     off: unreachable === undefined ? {} : { LAYOUTS: unreachable, SAVE: unreachable },
     note,
     setNote,
+    names,
+    saved: views,
+    active,
+    pick,
     onPress: (action) => {
       if (action === 'SAVE') {
         setSaving({ name: active === DEFAULT_VIEW ? '' : active, errors: [] });

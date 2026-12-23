@@ -272,6 +272,8 @@ body {
   box-shadow: var(--elev-2);
   list-style: none;
 }
+/* ADD's list (#2198) can hold every panel of the Dashboard: it scrolls inside, never past the window. */
+.rc-add-list { max-height: 70vh; overflow-y: auto; }
 .rc-views-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .rc-views-pick {
   display: flex;

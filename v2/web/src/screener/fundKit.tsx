@@ -100,7 +100,8 @@ const useFundTuning: NonNullable<ScreenKit['useTuning']> = ({ board, headKey, he
     rules: (rails, shown) => (
       <RulesSection rails={rails} head={head} at={thresholds} start={start} sliders={Object.keys(rails).length > 0 ? slidersFor(rails, shown, true) : undefined} />
     ),
-    saved: picked,
+    // Values put back to the start are no own thresholds, so a view is not "changed" by them.
+    saved: moved ? picked : null,
     restore: (saved) => setThresholds(saved !== null && typeof saved === 'object' ? clean(saved) : null),
   };
 };
@@ -111,6 +112,7 @@ export const FUND_SCREEN: ScreenKit = {
   wide: [SECTOR_COLUMN],
   added: { rows: [FLAGS_COLUMN] },
   besideRail: { rows: ['period', 'fcf_margin', 'roic'], turnaround: ['sector', 'fcf_turn', 'margin_up3', 'ro40_up10'] },
+  besideScreens: { rows: ['period', 'fcf_margin'], turnaround: ['sector', 'fcf_turn'] },
   loading: LOADING_TEXT,
   noMatch: NO_MATCH_TEXT,
   noFilterMatch: NO_FILTER_MATCH_TEXT,
