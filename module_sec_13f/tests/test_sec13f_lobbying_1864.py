@@ -85,6 +85,12 @@ def test_an_own_report_without_an_amount_is_not_a_missing_one():
     assert not report.lobbying_view(rows, TODAY)["quarters"][-1]["partial"]
 
 
+def test_a_registrant_that_spent_before_is_known_without_the_self_filed_mark():
+    rows = [_r("2026q1", expenses=9.0), _r("2026q2", filing_type="2T"), _r("2026q2", "FIRM A", income=2.0),
+            _r("2026q3", "FIRM A", income=1.0)]
+    assert [q["partial"] for q in report.lobbying_view(rows, TODAY)["quarters"]][-3:] == [False] * 3
+
+
 def test_a_company_with_no_amount_has_no_section():
     assert report.lobbying_view([], TODAY)["quarters"] == []
     assert report.lobbying_view([_r()], TODAY)["quarters"] == []

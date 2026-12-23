@@ -1283,7 +1283,8 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
                             or (whole is not None and f"{year}q{q}" not in whole)})
     spending: set = set()                                # the company's own registrants, until they terminate
     for x in quarters:
-        own = [r for r in by.get(x["quarter"], []) if r.get("self_filed") or r.get("expenses")]
+        own = [r for r in by.get(x["quarter"], [])
+               if r.get("self_filed") or r.get("expenses") or r["registrant_id"] in spending]
         ended = {r["registrant_id"] for r in own if r["filing_type"][1] in "T@"}
         spending = (spending | {r["registrant_id"] for r in own if r.get("expenses")}) - ended
         if spending and x["amount"] is not None and not {r["registrant_id"] for r in own} - ended \
