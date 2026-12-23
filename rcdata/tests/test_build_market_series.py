@@ -346,6 +346,34 @@ def test_a_contract_added_to_the_cftc_list_makes_a_backfill_ask_the_past_years_a
     assert asked_2025() == 0
 
 
+def test_a_cftc_year_is_done_only_when_it_was_asked_whole_and_the_run_did_not_fail(sources, http_mock):
+    ctx = base.RunContext(run_id="r", dataset=ms.NAME)
+    folder, end = base.raw_root() / "cftc" / "cot", date(2026, 10, 27)
+    cftc.backfill(ctx, date(2025, 11, 1), end)
+    assert not (folder / "2025.done").exists(), "January to October were never asked"
+    http_mock.routes.insert(0, ("2026-01-01", b"down", 503, {}))
+    with pytest.raises(base.SourceError):
+        cftc.backfill(base.RunContext(run_id="r", dataset=ms.NAME, sleep=lambda s: None), date(2025, 1, 1), end)
+    assert not (folder / "2025.done").exists(), "a failed run types no file, so the next one must ask again"
+    http_mock.routes.pop(0)
+    cftc.backfill(ctx, date(2025, 1, 1), end)
+    assert (folder / "2025.done").exists()
+
+
+def test_a_request_that_names_a_source_asks_only_that_source(sources):
+    def run(*names):
+        return base.run_request({"dataset": ms.NAME, "params": {
+            "mode": "backfill", "from": "2025-01-01", "to": "2026-10-27", "names": list(names)}}, sleep=lambda s: None)
+
+    row = run("cftc")
+    assert row["result"] == "changed" and "ignored" not in (row["note"] or ""), row
+    assert sources.requests and all("cftc.test" in str(c.url) for c in sources.requests) and not sources.yahoo
+    assert read.market_series(["cftc:tff:13874A:open_interest_all"]) and not read.market_series(["VIX"])
+    calls = len(sources.requests)
+    refused = run("nobody")
+    assert refused["result"] == "failed" and "NOBODY" in refused["note"] and len(sources.requests) == calls
+
+
 def test_a_cboe_file_without_its_as_of_close_is_fetched_again_and_the_session_stays_due(sources):
     """The evening pass comes before Cboe adds the close it is for: the next pass fetches Cboe again for the same
     session, so SPX Gamma's 06:30 run finds the close (exit 3 every morning, 11-16 Nov 2026)."""

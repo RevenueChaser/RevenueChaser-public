@@ -8,9 +8,10 @@ open-interest field of the row (``*positions*`` and ``open_interest*``, not the 
 
 One raw file per report date, ``raw/cftc/cot/<report-date>.json.gz``, holding both reports' rows. The daily run asks
 only for report dates after the newest file there; the backfill (from 13 Jun 2006) asks one year per report and
-writes ``<year>.done`` once a past year's files are all written, which is its resume marker. The marker names the
-contracts the year was asked for, so a contract added to ``CONTRACTS`` makes the next backfill ask that year again
-(#64); an empty marker, written before that, names none.
+writes ``<year>.done`` for every past year it asked whole, once all its years are fetched: a run that fails leaves
+none, so the next one asks again and types the files. The marker names the contracts the year was asked for, so a
+contract added to ``CONTRACTS`` makes the next backfill ask that year again (#64); an empty marker, written before
+that, names none.
 """
 from __future__ import annotations
 
@@ -108,16 +109,19 @@ def fetch(ctx, as_of: date) -> list[Path]:
 
 
 def backfill(ctx, start: date, end: date) -> list[Path]:
-    out = []
+    out, whole = [], []
     asked = {f"{report}:{code}" for report, codes in CONTRACTS.items() for code in codes}
     for year in range(max(start, FIRST_REPORT).year, end.year + 1):
         done = _folder() / f"{year}.done"
         if done.exists() and asked <= set(base.read_raw(done).decode().split()):
             continue
-        lo, hi = max(date(year, 1, 1), start, FIRST_REPORT), min(date(year, 12, 31), end)
+        first = max(date(year, 1, 1), FIRST_REPORT)
+        lo, hi = max(first, start), min(date(year, 12, 31), end)
         out += _write_by_report_date(ctx, {r: _query(ctx, r, lo, hi) for r in CONTRACTS}, end)
-        if year < end.year:
-            base.write_raw(done, "\n".join(sorted(asked)).encode())
+        if year < end.year and lo == first:
+            whole.append(done)
+    for done in whole:
+        base.write_raw(done, "\n".join(sorted(asked)).encode())
     return out + fetch(ctx, end)
 
 

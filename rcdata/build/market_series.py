@@ -89,6 +89,9 @@ class MarketSeries:
     tables = (TABLE,)
     # The sources' folders: this dataset has none of its own, so ``dirty.scan`` reads these (#446).
     parquet_reads = tuple(f"{s.SOURCE}/{s.DATASET_DIR}" for s in SOURCES)
+    # A request's ``names`` are this dataset's sources (``CFTC``), so one source's backfill asks only that provider.
+    # Not ``honours_scope``: that also offers the page's fill by tier, and a series has no tier.
+    names_are_sources = True
 
     def default_as_of(self) -> date:
         # #643 F4: the evening of the close, as the UW datasets; "today" took Friday's close only on Monday.
@@ -96,7 +99,11 @@ class MarketSeries:
 
     def _each_source(self, ctx: base.RunContext, step) -> list[Path]:
         out, failed = [], []
-        for src in SOURCES:
+        asked = [s for s in SOURCES if not ctx.scope.names or s.SOURCE.upper() in ctx.scope.names]
+        unknown = set(ctx.scope.names) - {s.SOURCE.upper() for s in SOURCES}
+        if unknown:
+            raise ValueError(f"not a market_series source: {', '.join(sorted(unknown))}")
+        for src in asked:
             try:
                 out += step(src)
             except Exception as e:  # noqa: BLE001 - one source down must not stop the others
@@ -104,7 +111,7 @@ class MarketSeries:
                 ctx.issue("source_failed", src.SOURCE, f"{type(e).__name__}: {e}"[:300])
         if failed:
             ctx.notes.append("failed sources: " + ", ".join(failed))
-            if len(failed) == len(SOURCES):
+            if len(failed) == len(asked):
                 raise base.SourceError("every market_series source failed")
         return out
 
