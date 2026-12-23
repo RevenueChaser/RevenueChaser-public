@@ -352,4 +352,27 @@ describe('the Watch lists screen', () => {
     expect(document.querySelectorAll('[data-rc="sparkline"]')).toHaveLength(1);
     expect(screen.queryByText(/could not be read/)).toBeNull();
   });
+
+  it('Enter adds what is typed, never a suggestion found for earlier letters', async () => {
+    const found = (ticker: string) => answer({ rows: [{ symbol: `NASDAQ:${ticker}`, ticker, name: '', exchange: 'NASDAQ' }] });
+    let late: (r: Response) => void = () => undefined;
+    const calls = open('/?view=watchlists', {
+      '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
+      '/search?q=MSF': () => found('MSFC'),
+      '/search?q=MSFT': () => new Promise<Response>((done) => (late = done)),
+      '/core/symbol/add': () => answer({ ok: true, payload: payload(['NASDAQ:NVDA', 'NASDAQ:MSFT']) }),
+    });
+    const box = await screen.findByRole('combobox', { name: 'Add a symbol' });
+    fireEvent.change(box, { target: { value: 'MSF' } });
+    await waitFor(() => expect(screen.getByText('MSFC')).toBeTruthy());
+    fireEvent.change(box, { target: { value: 'MSFT' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText('MSFT')).toBeTruthy());
+    expect(calls.filter((c) => c.url.endsWith('/symbol/add')).map((c) => c.body)).toEqual([{ symbol: 'MSFT', section_id: 's1' }]);
+    // The answer that comes after the press is dropped too: the emptied box offers nothing.
+    late(await found('MSFX'));
+    await new Promise((done) => setTimeout(done, 0));
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(screen.queryByText('MSFX')).toBeNull();
+  });
 });

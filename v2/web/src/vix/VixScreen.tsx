@@ -34,6 +34,7 @@ import {
   signedCount,
   strikeLabel,
   sumDefined,
+  termSentences,
   vixTab,
   type VixData,
   type VixPositioningExpiry,
@@ -241,9 +242,13 @@ export default function VixScreen() {
             honestScope="Calls above the line, puts below; VIX and VIXW summed at each strike."
             footer={footer}
           >
-            <div className="rc-vix-chart">
-              <ChartBlock body={positioning.oi} dataAsof={data.session} label="Open interest by strike" />
-            </div>
+            {selected.strikes.length === 0 ? (
+              <Notice>No open interest at any strike of this expiry.</Notice>
+            ) : (
+              <div className="rc-vix-chart">
+                <ChartBlock body={positioning.oi} dataAsof={data.session} label="Open interest by strike" />
+              </div>
+            )}
             <p className="rc-vix-sentence" data-rc="vix-oi-sentence">
               {`Calls ${num(selected.call_oi_total)} · Puts ${num(selected.put_oi_total)} contracts.`}
             </p>
@@ -256,6 +261,8 @@ export default function VixScreen() {
           >
             {positioning.change === null ? (
               <Notice>New expiry: no prior session to compare.</Notice>
+            ) : selected.strikes.length === 0 ? (
+              <Notice>No open interest on either session: nothing to compare.</Notice>
             ) : (
               <>
                 <div className="rc-vix-chart">
@@ -280,6 +287,7 @@ export default function VixScreen() {
     if (term === null) return null;
     const emptyTerm = data.term.expiries.length === 0 && data.history.sessions.length === 0;
     if (emptyTerm) return <Notice>No term structure is served for this session.</Notice>;
+    const sentences = termSentences(data);
     return (
       <div className="rc-vix-panels" data-rc="vix-term">
         {data.term.expiries.length > 0 && (
@@ -293,6 +301,9 @@ export default function VixScreen() {
               <div className="rc-vix-chart">
                 <ChartBlock body={term.atm} dataAsof={data.session} label="ATM implied volatility by expiry" />
               </div>
+              <p className="rc-vix-sentence" data-rc="vix-term-atm-sentence">
+                {sentences.atm}
+              </p>
             </Panel>
             <Panel
               title="Open interest by expiry"
@@ -303,6 +314,9 @@ export default function VixScreen() {
               <div className="rc-vix-chart">
                 <ChartBlock body={term.oi} dataAsof={data.session} label="Open interest by expiry" />
               </div>
+              <p className="rc-vix-sentence" data-rc="vix-term-oi-sentence">
+                {sentences.oi}
+              </p>
             </Panel>
           </>
         )}
@@ -317,6 +331,9 @@ export default function VixScreen() {
               <div className="rc-vix-chart">
                 <ChartBlock body={term.front} dataAsof={data.session} label="Front-month call open interest, 1 year" />
               </div>
+              <p className="rc-vix-sentence" data-rc="vix-term-front-sentence">
+                {sentences.front}
+              </p>
             </Panel>
             <Panel
               title="VIX close, 1 year"
@@ -327,6 +344,9 @@ export default function VixScreen() {
               <div className="rc-vix-chart">
                 <ChartBlock body={term.close} dataAsof={data.session} label="VIX close, 1 year" />
               </div>
+              <p className="rc-vix-sentence" data-rc="vix-term-close-sentence">
+                {sentences.close}
+              </p>
             </Panel>
           </>
         )}

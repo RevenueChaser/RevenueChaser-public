@@ -48,6 +48,8 @@ def test_positioning_keeps_the_three_nearest_expiries_and_positive_strikes_only(
     assert [e["expiry"] for e in out] == [e.isoformat() for e in expiries[:3]]
     assert [e["dte_days"] for e in out] == [5, 12, 19]
 
+    assert [e["new_expiry"] for e in out] == [False, True, True]
+
     first = out[0]
     assert first["strikes"] == [15.0, 20.0, 22.0]
     assert first["call_oi"] == [10, 4, 0] and first["put_oi"] == [1, 5, 0]
@@ -74,6 +76,13 @@ def test_positioning_change_is_null_for_every_strike_of_a_new_expiry():
     assert [e["expiry"] for e in out] == [new_expiry.isoformat()]
     assert out[0]["call_oi_change"] == [None, None] and out[0]["put_oi_change"] == [None, None]
     assert out[0]["call_oi_total"] == 10 and out[0]["put_oi_total"] == 6
+
+
+def test_an_expiry_with_no_open_interest_on_either_session_is_not_new():
+    """#2568: it keeps no strike, so its change lists are empty; only ``new_expiry`` tells it from a new one."""
+    held, listed_today = SESSION + timedelta(days=5), SESSION + timedelta(days=12)
+    out = report.positioning_expiries([_row(held, 15), _row(listed_today, 15)], [_row(held, 15, session=PRIOR)], SESSION)
+    assert [(e["strikes"], e["call_oi_change"], e["new_expiry"]) for e in out] == [([], [], False), ([], [], True)]
 
 
 def test_positioning_returns_fewer_than_three_expiries_when_the_chain_has_fewer():

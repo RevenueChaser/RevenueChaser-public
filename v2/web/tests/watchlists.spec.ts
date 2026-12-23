@@ -88,8 +88,12 @@ test('a row dragged by its grip to the lower half of another goes after it (WL13
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
   await page.mouse.move(target.x + 300, target.y + target.height * 0.7, { steps: 5 });
-  await page.mouse.move(target.x + 302, target.y + target.height * 0.8);
-  await expect(page.locator('.rc-tr[data-drop="below"]')).toContainText('GAMX');
+  // A held hand keeps sending dragover; here the pointer has to move again once Chromium has taken up the drag.
+  let nudge = 0;
+  await expect(async () => {
+    await page.mouse.move(target.x + 301 + (nudge++ % 2), target.y + target.height * 0.8);
+    await expect(page.locator('.rc-tr[data-drop="below"]')).toContainText('GAMX', { timeout: 250 });
+  }).toPass({ timeout: 5000 });
   await page.mouse.up();
   await expect.poll(() => presses.map((p) => p.body)).toEqual([{ symbol: 'NASDAQ:ALFA', section_id: 's1', order: ['NASDAQ:BETX', 'NASDAQ:GAMX', 'NASDAQ:ALFA'] }]);
 });
