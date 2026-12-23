@@ -56,6 +56,8 @@ const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
 const ValueChainScreen = lazy(() => import('./valuechain/ValueChainScreen'));
 // The Co-movement board lists groups, not tickers; its screen arrives with its view.
 const ComovementScreen = lazy(() => import('./comovement/ComovementScreen'));
+// The Relatedness board shows one company and its 25 closest; its screen arrives with its view.
+const RelatednessScreen = lazy(() => import('./relatedness/RelatednessScreen'));
 // The VIX board (v2, part 2 of 2) arrives with its own view.
 const VixScreen = lazy(() => import('./vix/VixScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
@@ -113,6 +115,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Value Chain board…</p>}>
         <ValueChainScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'relatedness') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Relatedness board…</p>}>
+        <RelatednessScreen />
       </Suspense>
     );
   }

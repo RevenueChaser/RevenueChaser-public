@@ -22,6 +22,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_swing_potential": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_asymmetric_growth": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
+    "module_relatedness": frozenset({"filters", "query", "focal", "allPeers", "sort"}),
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
@@ -213,6 +214,7 @@ def validate(screen: str, view) -> dict:
         "filters": lambda v: _filters(v, errors),
         "thresholds": lambda v: _thresholds(v, errors),
         "allEvidence": lambda v: None if isinstance(v, bool) else errors.append("allEvidence must be true or false"),
+        "allPeers": lambda v: None if isinstance(v, bool) else errors.append("allPeers must be true or false"),
         "only": lambda v: None if isinstance(v, bool) else errors.append("only must be true or false"),
         "level": lambda v: None if _int_in(v, 0, 9) else errors.append("level must be 0-9"),
         "setting": lambda v: _setting(v, errors),

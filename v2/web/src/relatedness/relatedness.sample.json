@@ -1,0 +1,506 @@
+{
+ "note": "Invented companies in the real shape. `data`, `head` and `parts` are what module_relatedness writes for them; `v1` is what its page printed for the same payload on 23 Dec 2026; `keys` are report.peers_part_key's.",
+ "now": "2026-12-23T12:00:00Z",
+ "data": {
+  "companies": [
+   {
+    "ticker": "ALDR",
+    "name": "Alder Grid Systems",
+    "sector": "Technology",
+    "industry": "Software",
+    "market_cap": 42500000000.0,
+    "index_set": 0,
+    "gics_codes": ["451030", "45103010"]
+   },
+   {
+    "ticker": "BRIO",
+    "name": "Brio Payments Holdings",
+    "sector": "Financial Services",
+    "industry": "Credit Services",
+    "market_cap": 18000000000.0,
+    "index_set": 0,
+    "gics_codes": ["402020", "40202010"],
+    "stale": true
+   },
+   {
+    "ticker": "CSTL",
+    "name": "Castell Industrial Software and Automation Group",
+    "sector": "Technology",
+    "industry": "Software",
+    "market_cap": 9100000000.0,
+    "index_set": 1,
+    "gics_codes": ["451030", "45103010"],
+    "stale": true,
+    "writer": "desk/writer-1"
+   },
+   {
+    "ticker": "DUNE",
+    "name": "Dune Analytics",
+    "sector": "Technology",
+    "industry": "Software",
+    "market_cap": 3400000000.0,
+    "index_set": 1,
+    "gics_codes": ["451030", "45103020"],
+    "writer": "desk/writer-1"
+   },
+   {
+    "ticker": "EVRA",
+    "name": "Evra Freight",
+    "sector": "Industrials",
+    "industry": "Trucking",
+    "market_cap": 1200000000.0,
+    "earnings_date": "2026-12-28",
+    "index_set": 1,
+    "gics_codes": ["203040", "20304020"]
+   },
+   {
+    "ticker": "FENN",
+    "name": "Fenn & Lowe",
+    "sector": "Technology",
+    "industry": "IT Services",
+    "market_cap": 7700000000.0,
+    "index_set": 1,
+    "gics_codes": ["451020", "45102010"]
+   },
+   {
+    "ticker": "GLYN",
+    "name": "Glynde Cloud",
+    "sector": "Technology",
+    "industry": "Software",
+    "market_cap": 88000000000.0,
+    "index_set": 0,
+    "gics_codes": ["451030", "45103020"]
+   },
+   {
+    "ticker": "HOLT-B",
+    "name": "Holt Media",
+    "sector": "Communication Services",
+    "industry": "Broadcasting",
+    "market_cap": 900000000.0,
+    "index_set": 1,
+    "gics_codes": ["502010", "50201020"],
+    "also": ["HOLT-A"]
+   },
+   {
+    "ticker": "IRIS",
+    "name": "Iris Robotics",
+    "sector": "Industrials",
+    "industry": "Machinery",
+    "market_cap": 5000000000.0,
+    "index_set": 1,
+    "gics_codes": ["201060", "20106020"]
+   },
+   {
+    "ticker": "JUNO",
+    "name": "Juno Data Centers",
+    "sector": "Real Estate",
+    "industry": "REIT",
+    "market_cap": 31000000000.0,
+    "index_set": 0,
+    "gics_codes": ["601080", "60108050"]
+   },
+   {
+    "ticker": "KITE",
+    "name": "Kite Signals",
+    "sector": "Technology",
+    "industry": "Semis",
+    "market_cap": 240000000000.0,
+    "index_set": 0,
+    "gics_codes": ["453010", "45301020"]
+   },
+   {
+    "ticker": "LARK",
+    "name": "Lark Devices",
+    "sector": "Technology",
+    "industry": "Hardware",
+    "market_cap": 2200000000.0,
+    "index_set": 1,
+    "gics_codes": ["452020", "45202030"]
+   },
+   {
+    "ticker": "MOSS",
+    "name": "Moss Biologics",
+    "sector": "Healthcare",
+    "industry": "Biotech",
+    "index_set": 1,
+    "gics_codes": ["352010", "35201010"]
+   }
+  ],
+  "index_sets": [
+   ["S&P 500", "Russell 1000"],
+   ["Russell 2000"]
+  ],
+  "writer": "studio/reader-2",
+  "peers_shards": 512
+ },
+ "head": {
+  "head_version": 1,
+  "tiles": [
+   {
+    "key": "profiled",
+    "value": "13",
+    "label": "Profiled",
+    "lines": ["business profiles", "1 name no customer, supplier or competitor"]
+   },
+   {
+    "key": "pending",
+    "value": "4",
+    "label": "Pending",
+    "lines": ["no SEC service read yet", "2 without filing text", "1 without a company record"]
+   },
+   {
+    "key": "universe",
+    "value": "17",
+    "label": "Universe",
+    "lines": ["operating companies, no market-cap floor"]
+   },
+   {
+    "key": "pairs",
+    "value": "15",
+    "label": "Peer pairs",
+    "lines": ["top 25 per company of 78 compared · description embeddings + customers/suppliers"]
+   }
+  ],
+  "sync_text": "Sunday, December 20, 2026 21:20 UTC",
+  "sub": "Business similarity from 10-K Item 1 / 20-F Item 4 — not price, not supply chain",
+  "help": "Each company's profile is the SEC reading service's answer for its latest 10-K, 20-F or 40-F: what it sells, to whom, its customers and suppliers, its value-chain role. Relatedness measures similar business, not co-movement (see Co-movement) or trading links (see Value Chain). 13 companies · model reader-2. This board calls no model itself. Its Fetch has no button: it is the weekly Sunday run, and a Saturday scoring step rescores every pair when the service read something new; Refresh rebuilds the board from the stored profiles and scores with no network call. A pair's score is 0.6 × how alike the two business descriptions read (local embeddings) + 0.25 × the customer and supplier types and names they share + 0.15 × matching structure (business model, channel, stage, sector). Each company shows its top 25 peers — the first 10 open with the board and the rest on the button under them; the percentile ranks a peer among every pair compared.",
+  "method": "blend",
+  "writer": "studio/reader-2",
+  "visible_peers": 10,
+  "top_peers": 25,
+  "beyond_h": 1,
+  "filters": {
+   "board": "relatedness",
+   "earnings_mode": "filter",
+   "facets": ["index", "mc", "gics", "earnings"],
+   "indexes": ["S&P 500", "Russell 1000", "Russell 2000"],
+   "index_labels": {}
+  }
+ },
+ "parts": {
+  "peers-07a": {
+   "tickers": {
+    "ALDR": {
+     "peers": [
+      {
+       "peer": "BRIO",
+       "name": "Brio Payments Holdings",
+       "score": 0.83,
+       "percentile": 99.9,
+       "n_shared": 8,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting", "compliance reporting"],
+       "move": {"1": 0.61, "3": 0.5, "5": 0.2, "10": 0.4},
+       "beyond_spy": 0.31
+      },
+      {
+       "peer": "CSTL",
+       "name": "Castell Industrial Software and Automation Group",
+       "score": 0.793,
+       "percentile": 99.2,
+       "n_shared": 7,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting"],
+       "move": {"1": 0.56, "3": 0.46, "5": 0.23, "10": 0.34},
+       "beyond_spy": 0.265
+      },
+      {
+       "peer": "DUNE",
+       "name": "Dune Analytics",
+       "score": 0.756,
+       "percentile": 98.5,
+       "n_shared": 6,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration"],
+       "move": {"1": 0.44, "3": null},
+       "beyond_spy": 0.22
+      },
+      {
+       "peer": "EVRA",
+       "name": "Evra Freight",
+       "score": 0.719,
+       "percentile": 97.8,
+       "n_shared": 5,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers"],
+       "move": {"1": 0.46, "3": 0.38, "5": 0.29, "10": 0.22},
+       "beyond_spy": 0.175
+      },
+      {
+       "peer": "FENN",
+       "name": "Fenn & Lowe",
+       "score": 0.682,
+       "percentile": 97.1,
+       "n_shared": 4,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams"],
+       "move": null,
+       "beyond_spy": 0.13
+      },
+      {
+       "peer": "GLYN",
+       "name": "Glynde Cloud",
+       "score": 0.645,
+       "percentile": 96.4,
+       "n_shared": 3,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions"],
+       "move": {"1": 0.36, "3": 0.3, "5": 0.35, "10": 0.1},
+       "beyond_spy": null
+      },
+      {
+       "peer": "HOLT-B",
+       "name": "Holt Media",
+       "score": 0.608,
+       "percentile": 95.7,
+       "n_shared": 2,
+       "shared": ["workflow automation", "grid operators"],
+       "move": {"1": 0.31, "3": 0.26, "5": 0.38, "10": 0.04},
+       "beyond_spy": 0.04
+      },
+      {
+       "peer": "IRIS",
+       "name": "Iris Robotics",
+       "score": 0.571,
+       "percentile": 95.0,
+       "n_shared": 1,
+       "shared": ["workflow automation"],
+       "move": {"1": 0.26, "3": 0.22, "5": 0.41, "10": -0.02},
+       "beyond_spy": -0.005
+      },
+      {
+       "peer": "JUNO",
+       "name": "Juno Data Centers",
+       "score": 0.534,
+       "percentile": 94.3,
+       "n_shared": 0,
+       "shared": [],
+       "move": {"1": 0.21, "3": 0.18, "5": 0.44, "10": -0.08},
+       "beyond_spy": -0.05
+      },
+      {
+       "peer": "KITE",
+       "name": "Kite Signals",
+       "score": 0.497,
+       "percentile": 93.6,
+       "n_shared": 0,
+       "shared": [],
+       "move": {"1": 0.16, "3": 0.14, "5": 0.47, "10": -0.14},
+       "beyond_spy": -0.095
+      },
+      {
+       "peer": "LARK",
+       "name": "Lark Devices",
+       "score": 0.46,
+       "percentile": 92.9,
+       "n_shared": 0,
+       "shared": [],
+       "move": {"1": 0.11, "3": 0.1, "5": 0.5, "10": -0.2},
+       "beyond_spy": -0.14
+      },
+      {
+       "peer": "MOSS",
+       "name": "Moss Biologics",
+       "score": 0.423,
+       "percentile": 92.2,
+       "n_shared": 0,
+       "shared": [],
+       "move": {"1": 0.06, "3": 0.06, "5": 0.53, "10": -0.26},
+       "beyond_spy": -0.185
+      }
+     ]
+    }
+   }
+  },
+  "peers-1e1": {
+   "tickers": {
+    "BRIO": {
+     "peers": [
+      {
+       "peer": "ALDR",
+       "name": "Alder Grid Systems",
+       "score": 0.83,
+       "percentile": 99.9,
+       "n_shared": 8,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting", "compliance reporting"],
+       "move": {"1": 0.61, "3": 0.5, "5": 0.2, "10": 0.4},
+       "beyond_spy": 0.31
+      },
+      {
+       "peer": "JUNO",
+       "name": "Juno Data Centers",
+       "score": 0.719,
+       "percentile": 97.8,
+       "n_shared": null,
+       "shared": [],
+       "move": {"1": 0.46, "3": 0.38, "5": 0.29, "10": 0.22},
+       "beyond_spy": 0.175
+      }
+     ]
+    }
+   }
+  },
+  "peers-18b": {
+   "tickers": {
+    "CSTL": {
+     "peers": []
+    }
+   }
+  },
+  "peers-0e3": {
+   "tickers": {
+    "DUNE": {
+     "peers": []
+    }
+   }
+  },
+  "peers-083": {
+   "tickers": {
+    "EVRA": {
+     "peers": []
+    }
+   }
+  },
+  "peers-0c0": {
+   "tickers": {
+    "FENN": {
+     "peers": []
+    }
+   }
+  },
+  "peers-011": {
+   "tickers": {
+    "GLYN": {
+     "peers": []
+    }
+   }
+  },
+  "peers-0a7": {
+   "tickers": {
+    "HOLT-B": {
+     "peers": [
+      {
+       "peer": "KITE",
+       "name": "Kite Signals",
+       "score": 0.793,
+       "percentile": 99.2,
+       "n_shared": 7,
+       "shared": ["workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting"],
+       "move": {"1": 0.56, "3": 0.46, "5": 0.23, "10": 0.34},
+       "beyond_spy": 0.265
+      }
+     ]
+    }
+   }
+  },
+  "peers-1e6": {
+   "tickers": {
+    "IRIS": {
+     "peers": []
+    }
+   }
+  },
+  "peers-017": {
+   "tickers": {
+    "JUNO": {
+     "peers": []
+    }
+   }
+  },
+  "peers-056": {
+   "tickers": {
+    "KITE": {
+     "peers": []
+    }
+   }
+  },
+  "peers-17d": {
+   "tickers": {
+    "LARK": {
+     "peers": []
+    }
+   }
+  },
+  "peers-193": {
+   "tickers": {
+    "MOSS": {
+     "peers": []
+    }
+   }
+  }
+ },
+ "keys": {"ALDR": "peers-07a", "HOLT-B": "peers-0a7", "MOSS": "peers-193", "A": "peers-0cc", "BRK-A": "peers-03c"},
+ "v1": {
+  "first": {
+   "title": ["Most related to ALDR", "— Alder Grid Systems"],
+   "line": "Technology · Software",
+   "body": [
+    ["BRIO", "— Brio Payments Holdings", "stale", "0.83 · p99.9 · 8 shared", "move  1d 0.61   3d 0.50   5d 0.20   10d 0.40     beyond SPY 0.31 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting", "compliance reporting"],
+    ["CSTL", "— Castell Industrial Software and Automation Group", "stale", "writer-1", "0.79 · p99.2 · 7 shared", "move  1d 0.56   3d 0.46   5d 0.23   10d 0.34     beyond SPY 0.27 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting"],
+    ["DUNE", "— Dune Analytics", "writer-1", "0.76 · p98.5 · 6 shared", "move  1d 0.44     beyond SPY 0.22 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration"],
+    ["EVRA", "— Evra Freight", "0.72 · p97.8 · 5 shared", "move  1d 0.46   3d 0.38   5d 0.29   10d 0.22     beyond SPY 0.17 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers"],
+    ["FENN", "— Fenn & Lowe", "0.68 · p97.1 · 4 shared", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams"],
+    ["GLYN", "— Glynde Cloud", "0.65 · p96.4 · 3 shared", "move  1d 0.36   3d 0.30   5d 0.35   10d 0.10", "workflow automation", "grid operators", "usage-based subscriptions"],
+    ["HOLT-B", "— Holt Media", "0.61 · p95.7 · 2 shared", "move  1d 0.31   3d 0.26   5d 0.38   10d 0.04     beyond SPY 0.04 (1d)", "workflow automation", "grid operators"],
+    ["IRIS", "— Iris Robotics", "0.57 · p95 · 1 shared", "move  1d 0.26   3d 0.22   5d 0.41   10d -0.02     beyond SPY -0.01 (1d)", "workflow automation"],
+    ["JUNO", "— Juno Data Centers", "0.53 · p94.3 · 0 shared", "move  1d 0.21   3d 0.18   5d 0.44   10d -0.08     beyond SPY -0.05 (1d)"],
+    ["KITE", "— Kite Signals", "0.50 · p93.6 · 0 shared", "move  1d 0.16   3d 0.14   5d 0.47   10d -0.14     beyond SPY -0.10 (1d)", "Show all 12 related companies (2 more)"]
+   ],
+   "box": "ALDR — Alder Grid Systems",
+   "count": "13 names"
+  },
+  "all": {
+   "title": ["Most related to ALDR", "— Alder Grid Systems"],
+   "line": "Technology · Software",
+   "body": [
+    ["BRIO", "— Brio Payments Holdings", "stale", "0.83 · p99.9 · 8 shared", "move  1d 0.61   3d 0.50   5d 0.20   10d 0.40     beyond SPY 0.31 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting", "compliance reporting"],
+    ["CSTL", "— Castell Industrial Software and Automation Group", "stale", "writer-1", "0.79 · p99.2 · 7 shared", "move  1d 0.56   3d 0.46   5d 0.23   10d 0.34     beyond SPY 0.27 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting"],
+    ["DUNE", "— Dune Analytics", "writer-1", "0.76 · p98.5 · 6 shared", "move  1d 0.44     beyond SPY 0.22 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration"],
+    ["EVRA", "— Evra Freight", "0.72 · p97.8 · 5 shared", "move  1d 0.46   3d 0.38   5d 0.29   10d 0.22     beyond SPY 0.17 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers"],
+    ["FENN", "— Fenn & Lowe", "0.68 · p97.1 · 4 shared", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams"],
+    ["GLYN", "— Glynde Cloud", "0.65 · p96.4 · 3 shared", "move  1d 0.36   3d 0.30   5d 0.35   10d 0.10", "workflow automation", "grid operators", "usage-based subscriptions"],
+    ["HOLT-B", "— Holt Media", "0.61 · p95.7 · 2 shared", "move  1d 0.31   3d 0.26   5d 0.38   10d 0.04     beyond SPY 0.04 (1d)", "workflow automation", "grid operators"],
+    ["IRIS", "— Iris Robotics", "0.57 · p95 · 1 shared", "move  1d 0.26   3d 0.22   5d 0.41   10d -0.02     beyond SPY -0.01 (1d)", "workflow automation"],
+    ["JUNO", "— Juno Data Centers", "0.53 · p94.3 · 0 shared", "move  1d 0.21   3d 0.18   5d 0.44   10d -0.08     beyond SPY -0.05 (1d)"],
+    ["KITE", "— Kite Signals", "0.50 · p93.6 · 0 shared", "move  1d 0.16   3d 0.14   5d 0.47   10d -0.14     beyond SPY -0.10 (1d)"],
+    ["LARK", "— Lark Devices", "0.46 · p92.9 · 0 shared", "move  1d 0.11   3d 0.10   5d 0.50   10d -0.20     beyond SPY -0.14 (1d)"],
+    ["MOSS", "— Moss Biologics", "0.42 · p92.2 · 0 shared", "move  1d 0.06   3d 0.06   5d 0.53   10d -0.26     beyond SPY -0.18 (1d)"]
+   ],
+   "box": "ALDR — Alder Grid Systems",
+   "count": "13 names"
+  },
+  "focals": {
+   "BRIO": {
+    "title": ["Most related to BRIO", "— Brio Payments Holdings", "stale"],
+    "line": "Financial Services · Credit Services",
+    "body": [
+     ["ALDR", "— Alder Grid Systems", "0.83 · p99.9 · 8 shared", "move  1d 0.61   3d 0.50   5d 0.20   10d 0.40     beyond SPY 0.31 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting", "compliance reporting"],
+     ["JUNO", "— Juno Data Centers", "0.72 · p97.8", "move  1d 0.46   3d 0.38   5d 0.29   10d 0.22     beyond SPY 0.17 (1d)"]
+    ],
+    "box": "BRIO — Brio Payments Holdings",
+    "count": "13 names"
+   },
+   "HOLT-B": {
+    "title": ["Most related to HOLT-B", "— Holt Media"],
+    "line": "Communication Services · Broadcasting · also HOLT-A",
+    "body": [
+     ["KITE", "— Kite Signals", "0.79 · p99.2 · 7 shared", "move  1d 0.56   3d 0.46   5d 0.23   10d 0.34     beyond SPY 0.27 (1d)", "workflow automation", "grid operators", "usage-based subscriptions", "field service teams", "industrial customers", "data integration", "cloud hosting"]
+    ],
+    "box": "HOLT-B — Holt Media",
+    "count": "13 names"
+   },
+   "MOSS": {
+    "title": ["Most related to MOSS", "— Moss Biologics"],
+    "line": "Healthcare · Biotech",
+    "body": [
+     ["No peers."]
+    ],
+    "box": "MOSS — Moss Biologics",
+    "count": "13 names"
+   },
+   "CSTL": {
+    "title": ["Most related to CSTL", "— Castell Industrial Software and Automation Group", "stale", "writer-1"],
+    "line": "Technology · Software",
+    "body": [
+     ["No peers."]
+    ],
+    "box": "CSTL — Castell Industrial Software and Automation Group",
+    "count": "13 names"
+   }
+  }
+ }
+}
