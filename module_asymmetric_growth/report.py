@@ -13,7 +13,7 @@ from revenuechaser.core.reporting_common import (
     FILTERS_CSS, FILTERS_JS, PAYLOAD_JS, filters_bar_html, filters_meta,
     help_html, notice_html, provider_health_html, universe_provenance_html, watchlist_html,
 )
-from revenuechaser.module_asymmetric_growth import engine
+from revenuechaser.module_asymmetric_growth import engine, hiring
 
 
 def _card_rows(cards: list[dict]) -> list[dict]:
@@ -193,9 +193,16 @@ def board_payload(result: dict) -> dict:
     ``GET /view/module_asymmetric_growth/payload.json`` and restores the cards (``rcAgCards``); the HTML carries the
     chrome and the scripts only. An empty scan has no rows, so the page shows its no-data message rather than a
     failed load. Packed, the live 3,530 cards went from 10.4 MB to 1.6 MB of JSON text (#1815).
+
+    ``hiring`` (#1866) stands beside the cards, for the few dozen largest companies only, and is absent when the store
+    holds no counts: the page then draws no Hiring tile at all.
     """
-    return {"schema": PAYLOAD_SCHEMA, "asof": result.get("asof") or "",
-            **pack_cards(_card_rows(result.get("cards") or []))}
+    payload = {"schema": PAYLOAD_SCHEMA, "asof": result.get("asof") or "",
+               **pack_cards(_card_rows(result.get("cards") or []))}
+    counts = hiring.by_ticker()
+    if counts:
+        payload["hiring"] = counts
+    return payload
 
 
 def _theme_catalog() -> dict:
@@ -372,6 +379,10 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
   .m {{ background:var(--panel2); border-radius:8px; padding:6px 4px; text-align:center; min-width:0; }}
   .m .k {{ font-size:9px; color:var(--muted); letter-spacing:.3px; text-transform:uppercase; }}
   .m .val {{ font-weight:700; font-size:11px; overflow-wrap:break-word; line-height:1.15; }}
+  .m.hire {{ grid-column:1 / -1; }}
+  .m .chg {{ font-size:10px; line-height:1.15; }}
+  .m .chg.up {{ color:var(--green); }}
+  .m .chg.down {{ color:var(--red); }}
   .signals {{ display:flex; flex-direction:column; gap:5px; }}
   .sig {{ display:flex; align-items:center; gap:8px; font-size:12.5px; }}
   .sig .ck {{ width:16px; font-weight:700; }}
@@ -519,6 +530,7 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
         <tr><td>Sector</td><td>—</td><td>Financial Services and Real Estate (the universe sector) are not comparable on revenue, margin and free cash flow: their cards keep their points, carry a "Not comparable" badge and get no tier.</td></tr>
         <tr><td>Data checks</td><td>—</td><td>A prior year with revenue of zero or less, gross profit above revenue, or share counts on different bases (diluted against basic) make that figure unknown, not a fail. Growth above +{int(engine.RULES["suspicious_growth"] * 100)}% is flagged, scores as unknown and sorts with the unknowns. A name whose latest annual report ended more than {engine.RULES["stale_days"]} days ago is excluded and listed in the funnel. When only its revenue figure is that old (the newer reports carry none), the card reads the latest report with revenue unknown, is flagged and gets no tier.</td></tr>
         <tr><td>Overlays</td><td>—</td><td>Themed (any pinned theme of the rotation map; no theme is graded as disruptive) · Technological Breakthrough (research and development (R&amp;D) spending divided by revenue of at least 15%)</td></tr>
+        <tr><td>Hiring</td><td>—</td><td>Only on companies above $200B, not part of the score: certified H-1B applications of the last four quarters (US Department of Labor, the employer numbers of the company and its subsidiaries), and the change against the same four quarters a year earlier. An application is neither a visa nor a hire.</td></tr>
         <tr><td>Warnings</td><td>—</td><td>High dilution (year-over-year (YoY) share count growth above +20%, on diluted shares when both years report them, else basic)</td></tr>
       </table>
       <div class="note">
@@ -769,6 +781,21 @@ function provHtml(c) {{
     + ' · price ' + d(pe.price_bar) + '</div>';
 }}
 
+// #1866: only on a Mega card (the market cap filter's own band), and only when the store holds the counts.
+var HIRING = null, MEGA = RCFilters.core.MC_BUCKETS.filter(function(b){{ return b.key === "mega"; }})[0];
+function hiringTile(c) {{
+  if (!HIRING || !(c.market_cap >= MEGA.min)) return "";
+  var h = HIRING[c.ticker], tip = "Certified H-1B applications (US Department of Labor): applications, not hires";
+  if (!h) return '<div class="m hire" title="' + tip + '. None found for this company"><div class="k">Hiring</div>'
+    + '<div class="val">—</div></div>';
+  var chg = h.before ? Math.round((h.count / h.before - 1) * 1000) / 10 : null;
+  return '<div class="m hire" title="' + tip + '. Four quarters to ' + rcEsc(h.to)
+    + ', change against the same four quarters a year earlier. Not part of the score"><div class="k">Hiring</div>'
+    + '<div class="val">' + h.count.toLocaleString("en-US") + '</div>'
+    + (chg === null ? "" : '<div class="chg ' + (chg < 0 ? "down" : "up") + '">' + (chg < 0 ? "" : "+")
+        + chg.toFixed(1) + '%</div>') + '</div>';
+}}
+
 function cardHtml(c) {{
   var focus = focusLabel(c);
   var warn = c.dilution_warning ? '<div class="warn">WARNING: High dilution ('+pct(c.dilution_yoy)+' shares)</div>' : "";
@@ -797,6 +824,7 @@ function cardHtml(c) {{
     + '<div class="m"><div class="k">FCF</div><div class="val">'+usd(c.fcf)+'</div></div>'
     + '<div class="m"><div class="k">Runway</div><div class="val">'+runway(c.runway_years)+'</div></div>'
     + '<div class="m"><div class="k">R&D / Rev</div><div class="val">'+pct(c.rd_intensity)+'</div></div>'
+    + hiringTile(c)
     + '</div>'
     + provHtml(c)
     + '<div class="signals">'+c.signals.map(sigHtml).join("")+'</div>'
@@ -921,6 +949,7 @@ function init() {{
   document.getElementById("grid").innerHTML = '<div class="empty">Loading cards…</div>';
   rcPayload("module_asymmetric_growth").then(function(p) {{
     DATA = rcAgCards(p);
+    HIRING = p.hiring || null;
     RCF = RCFilters.mount({{root: "#rc-filters", rows: DATA, meta: META, onChange: function(){{ render(); }}}});
     render();
   }}).catch(function(e) {{

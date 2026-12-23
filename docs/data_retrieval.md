@@ -197,6 +197,7 @@ routes only enqueue and read `ops.sqlite`. Each call opens its own SQLite connec
   the hourly builder leaves it there. A press is never turned into a backfill: each WRDS dataset's `fetch` is not
   its backfill (for `wrds/prices` the monthly refresh of the last two years, where the backfill only fills
   missing partitions).
+  For `market_series`, `names` are its sources, not tickers: `names=CFTC` with `backfill_from` asks CFTC alone (#64).
 - **`GET /api/build/queue`**: `{ok, active, finished}`. `active` holds the queued and running requests, oldest
   first; `finished` the last 20 others, newest first.
 **Stage only (`--no-duckdb`) and raw only (`--no-parquet`).** The builder's three steps are *fetch* (the

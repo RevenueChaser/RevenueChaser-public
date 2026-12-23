@@ -186,7 +186,7 @@ IDS = {
     "module_welcome": "WE1-10 VD2-4 KWE1-8",
     "module_watchlists": "WL1-20 VD6 KWL1-2",
     "module_news": "NE1-10",
-    "module_earnings_radar": "ER1-12",
+    "module_earnings_radar": "ER1-13",
     "module_spx_gamma": "SP1-12",
     "module_oipd": "IP1-10",
     "module_financials": "FI1-9",
@@ -225,7 +225,7 @@ USES = {
     "module_vix": "VD1",
 }
 # The items that name a tooltip, so a case has to show it.
-TOOLTIPS = "CO8 ER6abcdefghijklmnopqrstuvwx FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
+TOOLTIPS = "CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
 # The last letter of every id that is split.
 SPLIT = {
     "SH3": "d",

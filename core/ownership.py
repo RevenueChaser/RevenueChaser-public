@@ -653,6 +653,28 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     return out
 
 
+def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
+    """``insider_buys`` with each line checked against the newest quarter-end close (``closes``,
+    ``prices.quarter_end_closes``), a line's price first put on today's basis by the splits of the window (#2251 M2).
+    The 13F board and the Earnings Radar both read this, so they show one number (#1867). Unread splits check every
+    line as filed; an unreadable Form 4 table is raised, as ``insider_buys`` does."""
+    from datetime import timedelta
+
+    from revenuechaser.core import prices
+    ref = {t: px[max(px)] for t, px in closes.items() if px}
+    names = sorted({str(t).strip().upper() for t in tickers if t})
+    splits: dict[str, list] = {}
+    try:
+        start = date.today() - timedelta(days=INSIDER_BUY_DAYS)
+        for r in (prices._read(f"SELECT * FROM price_actions WHERE action = 'split' AND ticker IN "
+                               f"({', '.join('?' * len(names))}) AND ex_date > ?", [*names, start], layer=True)
+                  if names else []):
+            splits.setdefault(r["ticker"], []).append((r["ex_date"], r["value"]))
+    except Exception as exc:  # noqa: BLE001 - no split rows is "prices as filed", never a lost cell
+        logger.warning("insider splits unread, prices checked as filed: %s: %s", type(exc).__name__, exc)
+    return insider_buys(tickers, ref_price=ref, splits=splits)
+
+
 def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
     """``{ticker: shares short as a percent of a share count}`` for ``{ticker: (short, settlement, count, as_of)}``,
     both counts put on one split basis first (a split counts from the day the closes show it): FINRA's count is of
