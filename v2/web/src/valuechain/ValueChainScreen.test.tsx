@@ -78,8 +78,12 @@ beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState(null, '', '/?view=board&board=module_value_chain&now=2026-12-15T10:00:00Z');
   forgetTickerNames();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); // jsdom has no canvas: labels are measured by length
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('the board', () => {
   it('says what the links are and when they were last read (VC1)', async () => {
@@ -211,7 +215,7 @@ describe('the shared filters on this board', () => {
     expect(container.querySelector('.rc-filter-about')?.textContent).toContain(about);
     fireEvent.click(container.querySelector(`.rc-filter[aria-label^="${label}:"]`) as Element);
     const menu = () => container.querySelector('[data-rc="filter-menu"]') as HTMLElement;
-    if (label === 'Index') fireEvent.click(within(menu()).getByRole('button', { name: 'Open Other', hidden: true }));
+    if (label === 'Index') fireEvent.click(menu().querySelector('[data-key="family:Other"]') as Element); // a family opens in place
     const row = [...menu().querySelectorAll('button, label')].find((el) => el.textContent?.trim() === `${choice}${count}`) as HTMLElement;
     fireEvent.click(row.querySelector('input') ?? row);
     if (label === 'Market cap') fireEvent.click(within(menu()).getByRole('button', { name: 'Apply' }));
