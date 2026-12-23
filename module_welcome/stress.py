@@ -13,8 +13,9 @@ slice 1 against the K6 report of 2026-08-15 (composite 0.40, Low): the positions
   never a normal-looking number (issue 64, "No silent fallback").
 
 The contracts, the thresholds, the weights and the window are ``rules_v2.yaml``: v1 plus the futures it lacked, fixed
-before any value of the wider set was computed. The need names the same contracts (a test holds the two together). Store-only: the rows come from the market serving file through the need, nothing
-here fetches and nothing is written to the board's file.
+before any value of the wider set was computed. The need names the same contracts (a test holds the two together).
+Store-only: the rows come from the market serving file through the need, nothing here fetches and nothing is written to
+the board's file.
 """
 from __future__ import annotations
 
