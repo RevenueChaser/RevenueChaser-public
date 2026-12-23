@@ -74,12 +74,8 @@ def filer_path() -> Path:
 
 def links(html: str, page: str) -> dict[str, tuple[str, str]]:
     """``{"registered": (file, url), "exempt": (file, url)}``: the first (newest) link of each kind on the page."""
-    from urllib.parse import urljoin
-    out: dict[str, tuple[str, str]] = {}
-    for href, stem, suffix in LINK.findall(html):
-        kind = "exempt" if suffix.lower() == "-exempt" else "registered"
-        out.setdefault(kind, (stem + ".zip", urljoin(page, href)))
-    return out
+    found = sec.links(html, page, LINK, lambda m: "exempt" if (m[3] or "").lower() == "-exempt" else "registered")
+    return {kind: (url.rsplit("/", 1)[1], url) for kind, url in found.items()}
 
 
 def _id(value: str | None) -> str | None:
