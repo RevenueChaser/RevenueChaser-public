@@ -236,6 +236,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'fundamental_company': 'facts_as_of',
     'fundamental_fact': 'filed',
     'fundamental_revision': 'new_as_of',
+    'source_difference': 'period_end',
     'gics_history': 'valid_from',
     'ibkr_shortable': 'session_date',
     'index_membership': 'valid_from',

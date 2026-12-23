@@ -94,8 +94,8 @@ def _lines(con: duckdb.DuckDBPyConnection, files, table: str, where: str) -> Non
 
 
 def build(con: duckdb.DuckDBPyConnection, pad, files=None) -> dict[str, int]:
-    """The seven tables, from ``_active``, ``_px``, ``_deadline``, ``_sp_security``, ``sec13f_filer_period`` and
-    ``sec13f_cusip_map`` that ``ownership/serve`` has built; ``pad(con, table)`` gives an eight-digit CUSIP its lost
+    """The seven tables, from ``_active``, ``_px``, ``_deadline``, ``_sp_security``, ``sec13f_filer_period``,
+    ``_moved`` and ``sec13f_cusip_map`` that ``ownership/serve`` has built; ``pad(con, table)`` gives an eight-digit CUSIP its lost
     leading zero as the long book does (#937). ``files``: the holdings partitions to read, every one by default.
     Their row counts."""
     files = sec13f.DATASET.holding_files() if files is None else files
@@ -109,12 +109,13 @@ def build(con: duckdb.DuckDBPyConnection, pad, files=None) -> dict[str, int]:
                o.value,
                o.shares * CASE WHEN o.shares > 0 AND px.px > 0
                                     AND o.value / o.shares BETWEEN {lo!r} * px.px AND {hi!r} * px.px
-                               THEN {SHARES_PER_CONTRACT} ELSE 1 END AS shares,
+                               THEN {SHARES_PER_CONTRACT} ELSE 1 END / coalesce(v.units, 1) AS shares,
                coalesce(o.shares > 0 AND px.px > 0
                         AND o.value / o.shares BETWEEN {lo!r} * px.px AND {hi!r} * px.px, false) AS contracts
         FROM _opt o
         JOIN sec13f_cusip_map m ON m.cusip = o.cusip AND m.period = o.period AND m.ticker IS NOT NULL
-        LEFT JOIN _px px ON px.cusip = o.cusip AND px.period = o.period""")
+        LEFT JOIN _px px ON px.cusip = o.cusip AND px.period = o.period
+        LEFT JOIN _moved v ON v.cusip = o.cusip AND o.period BETWEEN v.first AND v.last""")
     counts = {"sec13f_option_exposure": common.create_table(con, "sec13f_option_exposure", OPTIONS, """
         SELECT ticker, period, put_call, market_maker, count(DISTINCT cik) AS filers, sum(shares) AS shares,
                sum(value) AS value, count(*) FILTER (WHERE contracts) AS contracts_read

@@ -103,7 +103,7 @@ SERVING_SCHEMA_VERSION = {"market": 9, "spine": 13, "ownership": 13}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 9
+SERVING_SCHEMA_VERSION["fundamentals"] = 11
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -132,6 +132,13 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 9
 # fundamentals 9: ``fundamental_fact`` takes ``period_type`` ``ytd``, the filer's own year to date where a quarter of it
 #                 is missing (avo 11 Dec 2026, CRMD, rule C13); the CHECK of a live table cannot be altered, so the
 #                 file is built whole once. Its own PR, with a fundamentals backup.
+# fundamentals 10: ``segment_revenue`` gains ``revenue_split``: which rows of an annual report's product axis add up to
+#                 the company's revenue, which are the same money again, and where nothing adds up
+#                 (``build/fundamentals/segment_split.py``, #2208, avo 22 Dec 2026). No row is dropped and every other
+#                 column is built as before. Its own PR, with a fundamentals backup.
+# fundamentals 11: ``source_difference``: every value of Compustat, and every reported EPS of a feed, that is not the
+#                 SEC's, with the reason the stored numbers prove or none (``build/fundamentals/differences.py``,
+#                 #2207, avo 22 Dec 2026). Every other table is built as before. Its own PR, with a fundamentals backup.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,
@@ -201,11 +208,12 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     borrower it moves out of the list is gone from every set it was in, by the source's choice (#1753).
 #   ``market_news``, ``company_news``: the stories published in the last 7 days (``build/finnhub_news.py``,
 #     #1857); a quiet week holds fewer than a busy one.
+#   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
-                     "company_news", "etf_class")
+                     "company_news", "etf_class", "source_difference")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every
