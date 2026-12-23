@@ -123,5 +123,7 @@ describe('compact axis ticks', () => {
     expect(compactTick(17.39)).toBe('17.4');
     expect(compactTick(Number.NaN)).toBe('');
     expect(compactTick(999_950)).toBe('1M');
+    expect(compactTick(5_000_000_000)).toBe('5B');
+    expect(compactTick(-999_960_000)).toBe('-1B');
   });
 });

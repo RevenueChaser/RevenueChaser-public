@@ -134,6 +134,10 @@ ROUTES: tuple[Route, ...] = (
         # avo, 13 Dec 2026 ("4B", RC-public #2187): a v2 screen's saved views. The dashboard keeps the screen
         # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
         "/api/settings/views/{screen}",
+        # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, and what an opened
+        # row shows beside its own numbers. Both read the store; v1's chart routes of the board stay out of the table.
+        "/api/sec_13f/v2/state",
+        "/api/sec_13f/{ticker}/extras",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
@@ -197,6 +201,9 @@ ROUTES: tuple[Route, ...] = (
         # Relatedness' REFRESH (same plan, step 6): the dashboard route can only queue the store-only run.
         # `/run/module_relatedness` is the weekly Fetch, which may be paid: Guarded below.
         "/run/module_relatedness/refresh",
+        # SEC 13F's REFRESH (same plan, step 7): v1's own job route. The job reads the store and asks no provider, so the
+        # board has no Fetch to keep apart (`app/runners.build_sec13f`).
+        "/run/module_sec_13f",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

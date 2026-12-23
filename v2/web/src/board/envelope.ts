@@ -31,6 +31,8 @@ export type ColumnSpec = {
   detailKey?: string;
   /** A mixed-currency column prints its code on every cell (contract §3). */
   codeKey?: string;
+  /** A second figure of the same cell with its own sort target under the label (contract §11): the key it sorts by. */
+  subSort?: { key: string; label: string; about: string };
   /** Marks this column's cells as partial or stale wherever the row says so. */
   partialKey?: string;
 };
@@ -118,6 +120,8 @@ export type ChartBody = {
   categories?: string[];
   /** Decimals of the legend's last value on a line chart; 2 when absent (a count wants 0). */
   decimals?: number;
+  /** 'last': the legend of a bar chart shows the newest bar, where a sum over the bars says nothing (a count per quarter). */
+  legend?: 'last';
   /** Compact y ticks with their sign (`2.5M`, `-2k`) for counts too long for the axis gutter. */
   compactTicks?: boolean;
 };

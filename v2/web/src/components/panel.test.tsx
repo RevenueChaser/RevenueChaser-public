@@ -199,6 +199,14 @@ describe('the chart block (contract §10)', () => {
     expect(values).toEqual(['107.00', '99.00']);
   });
 
+  it('a bar chart of a count per quarter shows its newest bar in the legend, not a sum of the quarters', () => {
+    const bars = { ...twoSeries, mark: 'bars' as const, categories: ['Q1', 'Q2'], t: [0, 1], series: [{ name: 'Shares', c: [100, 104] }], decimals: 0 };
+    const value = (body: typeof bars & { legend?: 'last' }) =>
+      render(<ChartBlock body={body} dataAsof={null} label="Bars" />).container.querySelector('.rc-legend-value')?.textContent;
+    expect(value(bars)).toBe('204');
+    expect(value({ ...bars, legend: 'last' })).toBe('104');
+  });
+
   it('refuses in words a column chart that does not line up', () => {
     const body = { ...twoSeries, t: [0, 1, 2], series: [{ name: 'First series', c: [100, 104] }] };
     const { container } = render(<ChartBlock body={body} dataAsof={null} label="Short column" />);

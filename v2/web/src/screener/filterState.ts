@@ -135,5 +135,8 @@ export function useBoardFilters(board: string, rules: RuleChips | null, sectors:
   }
   const search = useCallback((q: string) => setKept((now) => (now.q === q ? now : { ...now, q })), []);
 
-  return { filters, change, search, linked, setLinked, notes };
+  /** A kept sector waits for the rows that make its tree: a board that reads its rows in parts then reads them all. */
+  const waiting = kept.gics !== null && sectors === undefined;
+
+  return { filters, change, search, linked, setLinked, notes, waiting };
 }

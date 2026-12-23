@@ -11,6 +11,7 @@ describe('opening a board from the rail', () => {
     expect(shownBoard('?view=board&board=module_vix')).toBe('module_vix');
     expect(shownBoard('?view=board&board=module_comovement&level=1')).toBe('module_comovement');
     expect(shownBoard('?view=board&board=module_relatedness&focal=AAA')).toBe('module_relatedness');
+    expect(shownBoard('?view=board&board=module_sec_13f&empty=1')).toBe('module_sec_13f');
     expect(shownBoard('?view=settings')).toBe('');
     expect(shownBoard('?view=watchlists&list=core')).toBe('module_watchlists');
     // What App draws, not what the address names: no view is the screener, and it draws only screener boards.

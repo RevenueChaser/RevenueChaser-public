@@ -326,6 +326,7 @@ export function DataTable({
                     rank={at >= 0 && active.length > 1 ? at + 1 : undefined}
                     onSort={onSort}
                     align={align(index, last)}
+                    extraTargets={column.subSort === undefined ? undefined : [column.subSort]}
                   />
                 )}
               </div>

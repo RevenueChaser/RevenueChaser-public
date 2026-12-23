@@ -230,7 +230,7 @@ export type SortableHeaderProps = {
   rank?: number;
   align?: 'left' | 'center' | 'right';
   /** Each figure of a stacked cell is its own sort target (contract §11). */
-  extraTargets?: ReadonlyArray<{ key: string; label: string }>;
+  extraTargets?: ReadonlyArray<{ key: string; label: string; about?: string }>;
 };
 
 /** `column-sort`: the header cell is the control, and its hit area is 44 px tall (contract §11). */
@@ -270,7 +270,7 @@ export function SortableHeader({
                 type="button"
                 className="rc-th-sub"
                 onClick={(event) => onSort(target.key, event.shiftKey)}
-                aria-label={`Sort by ${target.label}`}
+                aria-label={`Sort by ${target.about ?? target.label}`}
               >
                 {target.label}
                 <span className="rc-th-caret" aria-hidden="true">

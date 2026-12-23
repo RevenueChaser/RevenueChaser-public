@@ -118,6 +118,7 @@ export function compactTick(value: number): string {
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   };
   // Rounded first, so 999,950 reads 1M and not 1000k.
+  if (Math.round(abs / 100_000) * 100_000 >= 1_000_000_000) return `${sign}${trim(abs / 1_000_000_000)}B`;
   if (Math.round(abs / 100) * 100 >= 1_000_000) return `${sign}${trim(abs / 1_000_000)}M`;
   if (Math.round(abs) >= 1_000) return `${sign}${trim(abs / 1_000)}k`;
   return `${sign}${trim(abs)}`;
