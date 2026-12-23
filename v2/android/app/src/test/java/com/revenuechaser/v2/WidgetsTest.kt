@@ -1,6 +1,8 @@
 package com.revenuechaser.v2
 
 import com.revenuechaser.v2.ui.BREADTH_WIDGET
+import com.revenuechaser.v2.ui.MACRO_WIDGETS
+import com.revenuechaser.v2.ui.RISK_WIDGET
 import com.revenuechaser.v2.ui.SERIES_WIDGET
 import com.revenuechaser.v2.ui.widgetsNow
 import kotlinx.serialization.json.Json
@@ -113,5 +115,51 @@ class WidgetsTest {
         val tiles = SERIES_WIDGET.select(JsonNull).tiles
         assertEquals(List(11) { "—" }, tiles.map { it.value })
         assertEquals("Fed balance sheet", tiles[7].label)
+    }
+
+    /** Invented figures in the shape `module_welcome/risk.py` writes. */
+    private fun risk(composite: String, regime: String, reasons: String, inputs: String) = part(
+        """
+        {"as_of":"2026-12-10","composite":$composite,"regime":"$regime","degraded_reasons":[$reasons],
+         "regimes":[{"regime":"Risk-off","below":40},{"regime":"Mixed","below":60},{"regime":"Risk-on","below":null}],
+         "inputs":[$inputs]}
+        """.trimIndent(),
+    )
+
+    private fun input(id: String, value: Double) = """{"input":"$id","value":$value,"as_of":"2026-12-10","stale":false}"""
+
+    @Test fun riskDrawsTheScoreFirstThenItsFiveRowsAndTheWordFollowsThePrintedFigure() {
+        val inputs = listOf(
+            input("trend", 60.0), input("vix", 39.4), input("credit", 39.6), input("audjpy", 59.4), input("copper_gold", 1.6),
+        ).joinToString(",")
+        val body = RISK_WIDGET.select(risk("40", "Mixed", "", inputs))
+        assertEquals(listOf("score", "trend", "vix", "credit", "audjpy", "copper_gold"), body.rows.map { it.id })
+        assertEquals(listOf("40", "60", "39", "40", "59", "2"), body.rows.map { it.cells["value"] })
+        assertEquals(
+            listOf("Mixed", "Risk-on", "Risk-off", "Mixed", "Mixed", "Risk-off"), body.rows.map { it.cells["reads"] },
+        )
+        assertEquals("10 Dec", body.rows[0].cells["asof"])
+        assertEquals(null, body.note)
+    }
+
+    @Test fun riskWithholdsTheNumberWithItsReasonAndKeepsAMissingRowInItsPlace() {
+        val body = RISK_WIDGET.select(
+            risk("null", "DEGRADED", "\"VIX: newest value 2026-12-01\",\"AUD/JPY: no rows\"", input("trend", 60.0)),
+        )
+        assertEquals("—", body.rows[0].cells["value"])
+        assertEquals("DEGRADED", body.rows[0].cells["reads"])
+        assertEquals("VIX: newest value 2026-12-01; AUD/JPY: no rows", body.note)
+        assertEquals("audjpy", body.rows[4].id)
+        assertEquals(listOf("AUD/JPY", "—", "—", "—"), body.rows[4].cells.values.toList())
+    }
+
+    @Test fun riskGivesItsColumnsAndNoRowBeforeThePartIsInAndStandsAfterTheVix() {
+        val body = RISK_WIDGET.select(JsonNull)
+        assertEquals(listOf("Input", "0-100", "Reads", "Day"), body.cols.map { it.label })
+        assertEquals(0, body.rows.size)
+        assertEquals(
+            listOf("macro-breadth", "macro-boards", "macro-vix", "macro-risk", "macro-curve", "macro-series", "macro-calendar"),
+            MACRO_WIDGETS.map { it.id },
+        )
     }
 }

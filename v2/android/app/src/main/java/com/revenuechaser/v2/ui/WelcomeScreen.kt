@@ -296,8 +296,10 @@ private fun BodyView(def: WidgetDef, body: WBody) {
     when {
         body.tiles.isNotEmpty() -> TileGrid(body.tiles)
         def.id == "macro-curve" -> CurveChart(body)
-        body.rows.isNotEmpty() -> TableView(body, withSparkline = true)
-        body.note != null -> Text(body.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
+        body.rows.isNotEmpty() || body.note != null -> Column {
+            if (body.rows.isNotEmpty()) TableView(body, withSparkline = true)
+            body.note?.let { Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(12.dp)) }
+        }
         else -> Text(DASH, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.padding(12.dp))
     }
 }

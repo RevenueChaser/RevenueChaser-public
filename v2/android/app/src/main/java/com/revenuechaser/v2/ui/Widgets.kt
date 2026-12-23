@@ -533,7 +533,7 @@ val STRESS_WIDGET = WidgetDef(
     },
 )
 
-// ── The six macro widgets (the Welcome job's parts) ──
+// ── The seven macro widgets (the Welcome job's parts) ──
 
 val BREADTH_WIDGET = WidgetDef(
     id = "macro-breadth",
@@ -698,6 +698,63 @@ val VIX_WIDGET = WidgetDef(
     },
 )
 
+/** The score's rows in their fixed order: a row the part does not hold is "—" in its place. */
+private val RISK_INPUTS = listOf(
+    "trend" to "S&P 500 trend",
+    "vix" to "VIX",
+    "credit" to "Credit spread",
+    "audjpy" to "AUD/JPY",
+    "copper_gold" to "Copper / gold",
+)
+
+/** The risk-on / risk-off score and the five rows it is the mean of (#1820 step 6). The words follow the part's own
+ * cut-offs, so the app holds no threshold. A withheld score is `DEGRADED` with its reason in the note, never a number. */
+val RISK_WIDGET = WidgetDef(
+    id = "macro-risk",
+    board = "module_welcome",
+    part = "macro-risk",
+    title = "Risk-on / risk-off",
+    scope = "0-100 · FIVE INPUTS",
+    description = "How the last year ranks today: 100 is the most risk-on day of the last 252 sessions, 0 the most risk-off, over five equal inputs.",
+    honestScope = "A description, not a signal: three of the five inputs are equity risk. Not the Swing regime, which has its own rule. All five are read on one day; copper and gold are front-month futures, not roll-adjusted.",
+    select = { data ->
+        val cols = listOf(
+            Col("input", "Input", "text"),
+            Col("value", "0-100", "number"),
+            Col("reads", "Reads", "text"),
+            Col("asof", "Day", "text"),
+        )
+        if (data is JsonNull) {
+            WBody(cols)
+        } else {
+            val part = asObj(data)
+            val cuts = part.arrOr("regimes").map { asObj(it) }
+            // The word follows the figure as printed: 39.6 prints 40, so it reads as 40.
+            fun word(value: Double?): String? = value?.let { v ->
+                cuts.firstOrNull { cut -> cut.num("below")?.let { Math.round(v) < it } ?: true }?.str("regime")
+            }
+            fun row(id: String, label: String, value: Double?, reads: String?, asof: String?) = WRow(
+                id = id,
+                cells = linkedMapOf(
+                    "input" to label,
+                    "value" to fmtCell("number", value, 0),
+                    "reads" to fmtCell("text", reads),
+                    "asof" to day(asof),
+                ),
+            )
+            val inputs = part.arrOr("inputs").map { asObj(it) }.associateBy { it.str("input") }
+            val rows = RISK_INPUTS.map { (id, label) ->
+                val input = inputs[id] ?: EMPTY
+                val value = input.num("value")
+                row(id, label, value, word(value), input.str("as_of"))
+            }
+            val score = row("score", "Score", part.num("composite"), part.str("regime"), part.str("as_of"))
+            val reasons = part.arrOr("degraded_reasons").map { jsStr(it) }
+            WBody(cols, listOf(score) + rows, note = reasons.joinToString("; ").ifEmpty { null })
+        }
+    },
+)
+
 val CURVE_WIDGET = WidgetDef(
     id = "macro-curve",
     board = "module_welcome",
@@ -819,7 +876,7 @@ val CALENDAR_WIDGET = WidgetDef(
 )
 
 val MACRO_WIDGETS: List<WidgetDef> = listOf(
-    BREADTH_WIDGET, BOARDS_WIDGET, VIX_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET,
+    BREADTH_WIDGET, BOARDS_WIDGET, VIX_WIDGET, RISK_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET,
 )
 
 /** Every Welcome panel in DashboardScreen's default order (top-to-bottom, left-to-right), without PRICE_WIDGET. */
