@@ -500,3 +500,57 @@ def test_lost_data_and_a_new_session_bring_the_charts_back(r):
     for t in range(2, 10):
         ing.step(T0 + t)
     assert src.connects == 2 and src.charts == {"A"}
+
+
+def asks(src, monkeypatch):
+    """Every bars request the source got, in order."""
+    got, ask = [], src.subscribe_bars
+    monkeypatch.setattr(src, "subscribe_bars", lambda sym: (got.append(sym), ask(sym)))
+    return got
+
+
+def test_a_broken_history_farm_is_named_on_the_empty_chart_and_its_return_asks_again(r, monkeypatch):
+    src, ing, c, p, opened = chart(r, "A", "B")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("bars", "B", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]),
+             ("error", None, 2105, "HMDS data farm connection is broken:ushmds"))
+    ing.step(T0 + 1)
+    assert "2105" in bars(c, p, "A")["error"] and "error" not in bars(c, p, "B")
+    assert feed(c, p)["state"] == "up"                                    # the prices come from another farm
+    opened.append("C")                                                    # opened during the fault: told at once
+    ing.step(T0 + 3)
+    assert "2105" in bars(c, p, "C")["error"]
+    assert got == ["A", "B", "C"]
+    src.push(("error", None, 2106, "HMDS data farm connection is OK:ushmds"))
+    ing.step(T0 + 4)
+    assert got[3:] == ["A", "B", "C"]
+    src.push(("error", None, 2106, "HMDS data farm connection is OK:ushmds"),
+             ("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
+    ing.step(T0 + 5)
+    assert len(got) == 6 and "error" not in bars(c, p, "A")               # nothing was broken: no second round
+
+
+def test_the_fault_of_a_history_farm_for_another_market_says_nothing(r):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("error", None, 2105, "HMDS data farm connection is broken:euhmds"))
+    ing.step(T0 + 1)
+    assert bars(c, p, "A") is None
+
+
+def test_a_chart_ibkr_never_answers_says_so_and_is_asked_for_again_each_minute(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A")
+    for t in range(ingest.CHART_RETRY_S):
+        ing.step(T0 + t)
+    assert got == ["A"] and bars(c, p, "A") is None
+    ing.step(T0 + ingest.CHART_RETRY_S)
+    assert got == ["A", "A"] and "no answer" in bars(c, p, "A")["error"]
+    src.push(("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
+    for t in range(ingest.CHART_RETRY_S + 1, 3 * ingest.CHART_RETRY_S):
+        ing.step(T0 + t)
+    assert got == ["A", "A"] and "error" not in bars(c, p, "A")
