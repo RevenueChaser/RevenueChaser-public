@@ -163,21 +163,22 @@ export function versionProblem(envelope: { schema_version?: unknown }, board: st
 export function selectScreener(envelope: { layout?: Layout | null; data?: unknown }, nowMs: number, kit: DataKit): ScreenerView | null {
   const layout = envelope.layout;
   if (!layout) return null;
+  const data = kit.unpack === undefined ? envelope.data : kit.unpack(envelope.data);
   const facts: ScreenerView['facts'] = {};
   const rails: ScreenerView['rails'] = {};
   const pools: ScreenerView['pools'] = {};
   const panels = layout.panels.map((panel) => {
     if (panel.body.kind !== 'table') return panel;
     const body = { ...panel.body, columns: columnsFor(panel.body, kit.detail) };
-    const rows = rowsFor(body, envelope.data, nowMs, kit);
-    facts[panel.id] = factsFor(panel.body, envelope.data, kit.factOf);
+    const rows = rowsFor(body, data, nowMs, kit);
+    facts[panel.id] = factsFor(panel.body, data, kit.factOf);
     const poolKey = kit.pools[body.rowsFrom ?? ''];
-    if (poolKey !== undefined) pools[panel.id] = rowsFor(body, envelope.data, nowMs, kit, poolKey);
+    if (poolKey !== undefined) pools[panel.id] = rowsFor(body, data, nowMs, kit, poolKey);
     rails[panel.id] = {};
     // A pool row opens the rail too (W16), so its payload row is read as the list's are.
     const lists: Array<[string | undefined, Row[]]> = [[body.rowsFrom, rows], ...(poolKey !== undefined ? [[poolKey, pools[panel.id]] as [string, Row[]]] : [])];
     for (const [from, drawn] of lists) {
-      const list = (envelope.data as Payload | null)?.[from ?? ''];
+      const list = (data as Payload | null)?.[from ?? ''];
       if (Array.isArray(list))
         (list as Payload[]).forEach((c, index) => {
           rails[panel.id][drawn[index]?.id ?? `row-${index}`] = Object.fromEntries(kit.railKeys.filter((k) => k in c).map((k) => [k, c[k]]));

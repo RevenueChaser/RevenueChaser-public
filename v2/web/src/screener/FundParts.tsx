@@ -36,7 +36,7 @@ import {
   summaryProse,
 } from './fund';
 import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, fyReasonLine, latestQuarterLine, MATRIX_RULES, periodAge, rulesCoverage, SLIDERS, type Slider } from './fundSelect';
-import { FunnelList, GateBlock, RailList, ScanStrip } from './ScanParts';
+import { FunnelList, GateBlock, RailList, ScanStrip, SliderLine } from './ScanParts';
 import { move } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 import {
@@ -269,25 +269,18 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
                   ? ` of ${live!.n.toLocaleString('en-US')} scanned names; ${row.none} have no input and ${row.aside} were set aside by the scan`
                   : 'fixed' in c && c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
                 return (
-                  // avo 11 Dec 2026 ("click to expand"): one line per slider; a click opens its track.
-                  <details className="rc-slider" key={s.id} data-rc="slider">
-                    <summary className="rc-slider-head">
-                      <span className="rc-slider-label">{s.label}</span>
-                      <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
-                      <span className="rc-slider-count" data-rc="slider-count" title={`${c.pass} of ${c.data} judged ${row ? 'names' : 'cards'} clear it${fixed}`}>
-                        {c.pass}/{c.data}
-                      </span>
-                    </summary>
-                    <input
-                      type="range"
-                      min={s.min}
-                      max={s.max}
-                      step={s.step}
-                      value={t}
-                      aria-label={`${s.rule}: ${s.label}`}
-                      onChange={(e) => onChange({ ...at, [s.id]: Number(e.target.value) })}
-                    />
-                  </details>
+                  <SliderLine
+                    key={s.id}
+                    label={s.label}
+                    text={sliderText(s, t)}
+                    count={{ text: `${c.pass}/${c.data}`, title: `${c.pass} of ${c.data} judged ${row ? 'names' : 'cards'} clear it${fixed}` }}
+                    name={`${s.rule}: ${s.label}`}
+                    min={s.min}
+                    max={s.max}
+                    step={s.step}
+                    value={t}
+                    onChange={(v) => onChange({ ...at, [s.id]: v })}
+                  />
                 );
               })}
             </section>

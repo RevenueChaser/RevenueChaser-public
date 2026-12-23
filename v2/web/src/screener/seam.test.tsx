@@ -126,6 +126,18 @@ describe('a second board through its own kit', () => {
     expect(view.rails.main).toEqual({ AAA: { ticker: 'AAA', stop: 7 } });
   });
 
+  it('reads its rows out of a packed payload through its own unpack', () => {
+    const packed = { ...ENVELOPE, data: 'AAA,10,7' } as unknown as Envelope;
+    const unpack = (data: unknown) => {
+      const [ticker, price, stop] = String(data).split(',');
+      return { rows: [{ ticker, price: Number(price), stop: Number(stop) }] };
+    };
+    const view = selectScreener(packed, 0, { ...DATA, unpack })!;
+    expect((view.panels[0].body as { rows: Array<{ cells: Record<string, unknown> }> }).rows[0].cells.risk).toBe(3);
+    expect(view.rails.main).toEqual({ AAA: { ticker: 'AAA', stop: 7 } });
+    expect(Object.keys(view.facts.main)).toEqual(['AAA']);
+  });
+
   it('draws its own sentences, no Rules tab or filter, and no Fundamentals sentence', async () => {
     let worker: { onmessage: ((event: MessageEvent<FromWorker>) => void) | null } | null = null;
     vi.stubGlobal('Worker', class {

@@ -16,6 +16,8 @@ export type WideColumn = ColumnSpec & { after?: string };
 
 /** The worker's half: how a payload row becomes a table row, its filter facts and its detail-rail fields. */
 export type DataKit = {
+  /** The envelope's `data` with its lists as rows, where a board packs them; absent, `data` is read as it is. */
+  unpack?: (data: unknown) => Payload;
   /** The payload keys of the price cell's 1D and 1W moves, as fractions. */
   moves: readonly [string, string];
   /** A column's muted second line, by column key. */
@@ -31,16 +33,25 @@ export type DataKit = {
   factOf: (row: Payload) => FilterRow;
 };
 
-/** A board's threshold sliders and its Rules tab: their state lives in the board's own hook. */
+/** A board's threshold sliders and its Rules tab: their state lives in the board's own hook.
+ *
+ * A board that recounts its rows as a slider moves (Asymmetric Growth) also gives `rows`, `scan` and `rail`: the last
+ * two stand in for the kit's own. */
 export type Tuning = {
+  /** The main list's rows with the cells that follow the sliders; the function changes only when those do. */
+  rows?: (rows: Row[]) => Row[];
+  /** What stands between the SCAN strip and the filter bar. */
+  lead?: ReactNode;
+  scan?: ScreenKit['scan'];
+  rail?: ScreenKit['rail'];
   /** The ids the scan would keep at the moved thresholds; null keeps every row. */
   cards: ReadonlySet<string> | null;
   /** Why the list does not follow a moved slider, or null. */
   note: string | null;
   /** The sliders over the list. `shown` is the list's row count, null where the list on screen is not the filtered one. */
   sliders: (rails: Record<string, Payload>, shown: number | null) => ReactNode;
-  /** The Rules tab, over the main list's rows. */
-  rules: (rails: Record<string, Payload>, shown: number | null) => ReactNode;
+  /** The Rules tab, over the main list's rows; absent, the board has no such tab. */
+  rules?: (rails: Record<string, Payload>, shown: number | null) => ReactNode;
   /** What a saved view keeps of the thresholds, and how a picked view (or RESET, `null`) sets them. */
   saved: unknown;
   restore: (saved: unknown) => void;
@@ -84,8 +95,18 @@ export type ScreenKit = {
   detailPart?: (row: Payload) => string | null;
   /** The detail rail's sections; `detail` is the row's entry in its detail part, null until that is in. */
   rail: (row: Payload | null, detail: Payload | null, nowMs: number, head: Payload | null) => ReactNode;
+  /** A saved screen's thresholds in words; absent, "Own thresholds". */
+  tuned?: (saved: unknown) => string[];
   /** `from` is the open table's `rowsFrom`. */
   footer: (a: { from?: string; shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
   /** A hook: absent on a board without threshold sliders. A board's kit never changes while its screen is mounted. */
-  useTuning?: (a: { board: string; headKey: string | undefined; head: Payload | null; reload: number; onRequest: () => void }) => Tuning;
+  useTuning?: (a: {
+    board: string;
+    headKey: string | undefined;
+    head: Payload | null;
+    /** The main list's rows as the detail rail reads them, by id; one object for one envelope. */
+    rails: Record<string, Payload>;
+    reload: number;
+    onRequest: () => void;
+  }) => Tuning;
 };
