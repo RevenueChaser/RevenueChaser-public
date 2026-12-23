@@ -26,7 +26,9 @@ export function FlowPanel({ sym, feed, nowMs }: { sym: string; feed: Feed; nowMs
   // It opens under the chart, below the fold: bring it into view, and again when its rows replace the skeleton.
   const box = useRef<HTMLDivElement>(null);
   const drawn = flow !== null;
-  useEffect(() => box.current?.scrollIntoView?.({ block: 'nearest' }), [drawn]);
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: 'nearest' }); // braces: Chrome returns a promise here, and React would call it
+  }, [drawn]);
 
   const days = flow === null ? [] : expiries(flow);
   const exp = picked !== null && days.includes(picked) ? picked : days[0];
