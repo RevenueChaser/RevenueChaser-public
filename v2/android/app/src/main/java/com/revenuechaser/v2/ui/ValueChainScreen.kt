@@ -220,7 +220,7 @@ fun ValueChainScreen(
     }
     val filing = filingLine(focalCompany)
     val unnamed = unnamedNote(focalCompany)
-    val footer = "SEC filings · Value Chain job · as of ${asofText(data.asOf, nowMs)}"
+    val footer = "SEC filings, Compustat · Value Chain job · as of ${asofText(data.asOf, nowMs)}"
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
