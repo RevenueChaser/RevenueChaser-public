@@ -8,7 +8,7 @@ Run plan row 3 (claude-coordinator ``plans/2026-11-21_0230_revenuechaser_v2-run-
 ``data`` is the payload, unchanged and serialised exactly as the payload file serialises it, so the two files
 always agree: ``sha256(data_bytes(envelope)) == sha256(gzip.decompress(payload_file))`` is the step's proof of
 done and a test in ``core/tests/test_v2_envelope.py``.
-The exception is a board in ``DEFAULT_VIEW_BOARDS`` (SEC 13F, #1814): its envelope carries a smaller default view
+The exception is a board in ``DEFAULT_VIEW_BOARDS`` (SEC 13F first, #1814): its envelope carries a smaller default view
 and its detail parts, while the payload file keeps every row for the v1 page.
 
 Why each key:

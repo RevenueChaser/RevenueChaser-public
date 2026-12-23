@@ -6,6 +6,7 @@ import copy
 import gzip
 import html as _html
 import json
+from random import Random
 
 from revenuechaser.app import runners
 from revenuechaser.core import price_hygiene, reporting_common, v2_envelope
@@ -46,9 +47,11 @@ def test_no_rows_give_no_view_and_no_part():
 
 
 def test_a_thousand_real_shaped_rows_stay_under_the_part_line():
-    """Four gates with 8, 5, 7 and 2 rules and figures that do not repeat, as the scan writes them."""
+    """Four gates with 8, 5, 7 and 2 rules; random figures at full precision, so gzip finds as little as in a scan."""
+    random = Random(1)
+
     def rules(i, n):
-        return [{"id": f"rule_{k}", "passed": (i + k) % 3 != 0, "actual": (i * 7919 + k * 104729) % 99991 / 317.0}
+        return [{"id": f"rule_{k}", "passed": (i + k) % 3 != 0, "actual": random.random() * 300}
                 for k in range(n)]
     data = {"rows": [{"ticker": f"T{i}", "gates": {
         g: {"passed": True, "score": f"{n}/{n}", "rules": rules(i, n)}
@@ -83,10 +86,13 @@ def test_the_methodology_is_the_pages_own_table():
     rows = v2_split.head_part(payload)["swing-head"]["methodology"]
     assert [r["screener"] for r in rows] == ["Minervini Trend", "Weinstein Stage", "Qullamaggie", "Quality",
                                              "Direction", "Levels"]
-    for r in rows:
-        assert "&amp;" not in r["criteria"] and "&gt;" not in r["criteria"]
-        assert f"<td>{_html.escape(r['criteria'], quote=False)}</td>\n" in page
-        assert f"<td>{_html.escape(r['scoring'], quote=False)}</td></tr>" in page
+    assert not any("&amp;" in r["criteria"] or "&gt;" in r["criteria"] for r in rows)
+    # the whole table, spaces included: v1's page keeps every byte
+    table = "        <tr><th>Screener</th><th>Criteria</th><th>Scoring</th></tr>\n" + "".join(
+        f"        <tr><td><b>{r['screener']}</b></td>\n"
+        f"          <td>{_html.escape(r['criteria'], quote=False)}</td>\n"
+        f"          <td>{_html.escape(r['scoring'], quote=False)}</td></tr>\n" for r in rows) + "      </table>\n"
+    assert table in page
 
 
 def test_the_layout_is_one_table_over_the_rows():

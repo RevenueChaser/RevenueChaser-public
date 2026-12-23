@@ -2,8 +2,8 @@
 
 Step 2 of the v2 Swing plan (see :mod:`v2_split`), row W8. The rows are not copied into the layout: the table names the
 ``data`` list it reads (``rowsFrom``). ``levels`` is no row key: each client builds that cell from the row's ``stop``,
-``entry`` and ``target``, and the three gate cells from ``gates``. ``detail`` names the stem of the rule parts; a row's
-own part is in its ``gates_part``.
+``entry`` and ``target``, and the three gate cells from ``gates``. ``detail`` names the stem of the rule parts, no part
+itself: a row's own part is in its ``gates_part``.
 """
 from __future__ import annotations
 

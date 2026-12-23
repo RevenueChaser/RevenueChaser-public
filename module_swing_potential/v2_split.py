@@ -50,7 +50,7 @@ def split(data: dict | None) -> tuple[dict | None, dict]:
         key = f"{GATES_PART}-{i // ROWS_A_PART:03d}"
         gates = row.get("gates") or {}
         rules = {k: g.get("rules", []) for k, g in gates.items()}
-        parts.setdefault(key, {"tickers": {}})["tickers"][row["ticker"]] = rules
+        parts.setdefault(key, {"tickers": {}})["tickers"][row.get("ticker")] = rules
         rows.append({**row, "gates_part": key,
                      "gates": {k: {n: v for n, v in g.items() if n != "rules"} for k, g in gates.items()}})
     return {**data, "rows": rows}, parts
