@@ -189,18 +189,23 @@ V2_HEAD_PART = "vc-head"
 
 
 def v2_head_part(payload: dict) -> dict:
-    """``{"vc-head": ...}`` (#2094): the tiles, notes, help sentences and filter meta of v2's Value Chain screen.
+    """``{"vc-head": ...}`` (#2094): the tiles, notes, help sentences, filter meta and call health of v2's Value Chain.
 
     An allowlist, never "the payload minus its lists": the payload holds ``private_review`` (names waiting for avo's
     mark), which must never reach a page.
     """
     payload = payload or {}
-    return {V2_HEAD_PART: {
+    head = {
         "tiles": head_tiles(payload),
         "notes": status_notes(payload),
         "help": help_sentences(payload),
         "filters": filters_meta("value_chain", earnings_mode="filter", themes=payload.get("theme_catalog") or {}),
-    }}
+    }
+    # The "Data incomplete." banner. A Refresh records no calls and leaves the field out, as on the v1 page.
+    if health := payload.get("provider_health"):
+        head["provider_health"] = {k: health.get(k) for k in ("provider", "calls", "failed", "auth_error")}
+        head["provider_health"]["failures"] = (health.get("failures") or [])[:1]    # the banner names one
+    return {V2_HEAD_PART: head}
 
 
 def _picker_rows(filings: list[dict], extra: set[str]) -> list[dict]:

@@ -65,6 +65,15 @@ def test_the_part_is_an_allowlist():
     assert "SECRET CO" not in text and "private_review" not in text and "tp" not in head["tiles"][4]
 
 
+def test_the_part_carries_the_health_v1_draws_its_banner_from():
+    health = {"provider": "SEC EDGAR", "calls": 10, "failed": 2, "auth_error": None,
+              "failures": [{"endpoint": "AAA.1", "error": "timeout"}, {"endpoint": "BBB.1", "error": "timeout"}]}
+    part = report.v2_head_part({**P1, "provider_health": health})["vc-head"]["provider_health"]
+    assert part == {**health, "failures": health["failures"][:1]}
+    assert report.provider_health_html(part) == report.provider_health_html(health) != ""
+    assert "provider_health" not in report.v2_head_part(P1)["vc-head"]      # a Refresh
+
+
 def test_the_part_stays_under_the_widget_line():
     catalog = {f"emb-2026-11-17T15:21:26+00:00:f{i}": {"label": f"Theme number {i}", "level": "fine",
                                                      "parent": f"emb-2026-11-17T15:21:26+00:00:m{i // 5}"}

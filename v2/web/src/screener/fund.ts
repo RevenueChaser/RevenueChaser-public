@@ -4,6 +4,7 @@
  * ported from the HTML builders with the markup taken out. The inputs are the `fund-head` part (the run payload
  * without its row lists), one payload row, or its `fund-countries` entry. Nothing is recomputed.
  */
+import { providerHealth } from '../board/health';
 import { dayText } from '../format/format';
 import { usd } from './select';
 
@@ -81,31 +82,9 @@ const HEALTH_DROPS: Array<[string, string]> = [
   ['annual_not_in_sec_data', 'annual report filed, figures not in SEC data'],
   ['ro40_barrier', 'Rule of 40 above 150'],
 ];
-const PROVIDER_NAMES: Record<string, string> = { unusual_whales: 'Unusual Whales', yfinance: 'Yahoo Finance', ibkr: 'Interactive Brokers' };
 // shortcut: mirrors config.CORPORATE_EVENT_CHECK_MAX_AGE_DAYS and pipeline.NON_USD_DROP.
 const EVENT_CHECK_DAYS = 7;
 const NON_USD_DROP = 'non_usd_currency';
-
-/** v1 `provider_health_html` as text; null on a clean run. */
-function providerHealth(health: unknown): string | null {
-  const h = obj(health);
-  const failed = int(h.failed);
-  const auth = h.auth_error ? obj(h.auth_error) : null;
-  if (failed <= 0 && !auth) return null;
-  const provider = String(h.provider || 'unusual_whales');
-  const name = PROVIDER_NAMES[provider] ?? provider;
-  const parts: string[] = [];
-  if (auth && provider === 'unusual_whales')
-    parts.push(`Unusual Whales rejected the API key (HTTP ${String(auth.status ?? '?')}) — check UNUSUAL_WHALES_API_KEY in .env.`);
-  else if (auth) parts.push(`${name} rejected the request (HTTP ${String(auth.status ?? '?')}).`);
-  if (failed > 0) {
-    let line = `${failed} of ${int(h.calls) || failed} ${name} calls failed`;
-    const first = Array.isArray(h.failures) ? obj(h.failures[0]) : {};
-    if (Object.keys(first).length) line += ` (e.g. ${String(first.endpoint ?? '')}: ${String(first.status || first.error || 'error')})`;
-    parts.push(`${line}.`);
-  }
-  return `Data incomplete. ${parts.join(' ')} This board may be missing rows — run Fetch again later.`;
-}
 
 /** The amber lines, in v1's order: provider health, prices behind, SPY behind, IFRS, SPY missing, event blind
  * spots, non-USD. An empty list means the "all good" line. */
