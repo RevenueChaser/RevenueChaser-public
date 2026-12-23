@@ -53,8 +53,10 @@ def test_a_reason_without_a_name_is_left_out_and_each_other_one_is_a_line():
 def test_the_head_carries_the_numbers_and_the_filters_the_page_script_has():
     head = _head(**RUNS[1])
     assert (head["visible_peers"], head["top_peers"], head["beyond_h"]) == (10, 25, 1)
-    assert head["writer"] == "w/main" and _head()["writer"] == "/"
-    assert head["filters"]["earnings_mode"] == "filter" and not head["filters"].get("themes")     # no Theme here
+    assert head["writer"] == "w/main" and _head()["writer"] is None
+    assert head["method"] == "blend" and _head(similarity="tags")["method"] == "tags"
+    assert head["filters"]["earnings_mode"] == "filter"
+    assert head["filters"]["facets"] == ["index", "mc", "gics", "earnings"]     # no Theme here
     assert "provider_health" not in head
 
 

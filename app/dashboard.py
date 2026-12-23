@@ -553,7 +553,8 @@ def view(mod: str):
     if is_refresh and mod in _STORE_REFRESHABLE and not (mod == "module_sec_13f" and _SEC13F_RERENDER.locked()):
         # Drop the cache, then fall through to the same self-heal path the board
         # already uses when its artifact is missing (recompute from raw.duckdb).
-        # The payload file (K10) and the v2 envelope go with it: the rebuild writes new ones or none.
+        # The payload file (K10) goes with it, and so does the v2 envelope on a board whose rebuild writes it: the
+        # rebuild writes new ones or none.
         f.unlink(missing_ok=True)
         if mod == "module_relatedness":
             payload_path(f).unlink(missing_ok=True)  # K10 only: a job writes v2's files, as on Co-movement

@@ -21,7 +21,9 @@ def head_part(payload: dict) -> dict[str, dict]:
         "sync_text": report.sync_text(payload),
         "sub": report.SUB,
         "help": plain(report.help_body(payload)),
-        "writer": report.run_writer(payload),
+        # "blend" on the embeddings, else "tags": how the scores of this run were made.
+        "method": "blend" if payload.get("similarity") == "embedding" else "tags",
+        "writer": writer if (writer := report.run_writer(payload)) != "/" else None,     # "/" is a run without one
         "visible_peers": int(config.VISIBLE_PEERS),
         "top_peers": int(config.TOP_PEERS),
         # The horizon ``beyond_spy`` of a peer is measured at.

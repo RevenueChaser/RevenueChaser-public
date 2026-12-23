@@ -1238,7 +1238,7 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
                                               **v2_split.head_part(payload)}, keep_v2=keep_v2)
     # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
     # or left work pending is not a silent success: say what is done and what waits.
-    # A Refresh is a GET that writes nothing and must never raise (C-F6), so the
+    # A Refresh (v1's GET, v2's job) stores nothing in the board's database and must never raise (C-F6), so the
     # job message is Fetch-only.
     pending = payload.get("pending") or 0
     if not no_fetch and (payload.get("stopped_reason") or pending > 0):
