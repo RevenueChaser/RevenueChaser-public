@@ -700,16 +700,23 @@ class SpineSecurity:
         # when the SEC file lists it under the company's CIK too, so the link follows the rename. Compustat had
         # opened AVZO and VESI on 23 Nov 2026 while ``tic`` still said RLYB and BKHA, and the SEC file listed both:
         # AVZO and VESI were Tier A rows with no gvkey beside the old tickers that held it.
+        # #2747: the daily price file comes first. It had OMSW and TSGB while three weekly name files still said OMH
+        # and TGL (23 Dec 2026).
+        newest = [(gk, ii, t) for t, (gk, ii, _) in etf.etf_series([r["ticker"] for r in sec], ctx.as_of).items()]
+        newest += con.execute(
+            "SELECT gvkey, iid, arg_max(itemvalue, efffrom) FROM stg_wrds_idhist WHERE upper(item) = 'TIC' "
+            f"AND itemvalue IS NOT NULL AND (effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}') "
+            "GROUP BY gvkey, iid").fetchall()
         renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
-        for gk, ii, tic in con.execute(
-                "SELECT gvkey, iid, arg_max(itemvalue, efffrom) FROM stg_wrds_idhist WHERE upper(item) = 'TIC' "
-                f"AND itemvalue IS NOT NULL AND (effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}') "
-                "GROUP BY gvkey, iid").fetchall():
+        moved: set[tuple[str, str]] = set()
+        for gk, ii, tic in newest:
             new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
             for s in securities.get(gk, []):
                 old = compustat_ticker(s.get("tic"))
-                if s["iid"] == ii and new != old and new in sec_tickers_of_cik.get(cik, ()):
+                if (s["iid"] == ii and new != old and new in sec_tickers_of_cik.get(cik, ())
+                        and (gk, ii) not in moved):
                     s["tic"] = tic
+                    moved.add((gk, ii))
                     if old in sec_tickers_of_cik[cik]:
                         renamed[old] = (cik, gk, ii, new)
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}

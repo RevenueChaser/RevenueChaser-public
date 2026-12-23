@@ -3,9 +3,12 @@ linked to the new ticker (RLYB -> AVZO, BKHA -> VESI: Compustat opened the new `
 ``comp.security.tic`` still said the old one, and the spine kept the gvkey on the old row)."""
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from . import spine_fixture as fx
+from .test_spine_etf_adv import put_secd, series
 from .test_spine_identity_1334 import (ARMED_DAY, _co, _issues, _sec, _security, _with, _wrds_snapshot,  # noqa: F401
                                        built)
 
@@ -37,3 +40,28 @@ def test_the_link_follows_the_newest_compustat_ticker_only_when_the_sec_file_lis
     assert (late["gvkey"], late["link_source"]) == ("050032", "tic")
     assert ("compustat_renamed", "SLTO") not in _issues()
     assert _sec("MSFT")["gvkey"] == "012141" and ("compustat_renamed", "MSFT") not in _issues()
+
+
+def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file(built, monkeypatch):
+    """#2747, 23 Dec 2026: ``comp.secd`` carried OMSW while ``security.tic`` and the open ``TIC`` period still said OMH.
+    RITR: the name file's open ticker is one the SEC file does not list. A ticker the SEC file gives another company
+    is not taken."""
+    _with(monkeypatch,
+          [[4000041, "DAILY BIO INC", "DAYO", "Nasdaq"], [4000041, "DAILY BIO INC", "DAYN", "Nasdaq"],
+           [4000042, "REITER CORP", "REIT", "Nasdaq"],
+           [4000043, "KEPT CORP", "KEPT", "Nasdaq"], [4000044, "OTHER INC", "OTHR", "Nasdaq"]],
+          [_co("050041", "DAILY BIO", "0004000041"), _co("050042", "REITER", "0004000042"),
+           _co("050043", "KEPT", "0004000043")],
+          [_security("050041", "DAYO", "75500X201"), _security("050042", "REITD", "75500X202"),
+           _security("050043", "KEPT", "75500X203")])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        _tic("050041", "DAYO", "2021-07-29", None), _tic("050042", "REITD", "2026-11-12", None),
+        _tic("050043", "KEPT", "2020-01-01", None)])
+    put_secd([r for g, t in (("050041", "DAYN"), ("050042", "REIT"), ("050043", "OTHR"))
+              for r in series(g, "01", t, 3, 1e6, last=date(2026, 11, 20))])
+    _wrds_snapshot(ARMED_DAY)
+
+    assert (_sec("DAYN")["gvkey"], _sec("DAYN")["link_source"]) == ("050041", "tic")
+    assert _sec("DAYO")["gvkey"] is None and ("compustat_renamed", "DAYO") in _issues()
+    assert (_sec("REIT")["gvkey"], _sec("REIT")["link_source"]) == ("050042", "tic")
+    assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
