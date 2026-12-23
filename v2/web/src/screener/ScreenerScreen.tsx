@@ -32,6 +32,7 @@ import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
+import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
@@ -135,6 +136,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // Every request this screen sends the door: the envelope, the watch lists, then the head and detail parts.
   const requests = useRef(2);
   const wide = useWide();
+  const narrow = useNarrow();
   // REFRESH (D7 = B): while the job runs the toolbar reads `running`; when it is done the envelope and head reload.
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
@@ -266,7 +268,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
   // Beside the open detail rail a 1187 px table has no room for every column: some step aside so that the others stand
   // whole (avo 23 Dec 2026), and the rail says them in full.
-  const railOpen = row !== undefined && !wide;
+  // The phone's cards have a line for each column, so they keep them all.
+  const railOpen = row !== undefined && !wide && !narrow;
   const columns = useMemo(
     () => {
       if (body === undefined) return [];

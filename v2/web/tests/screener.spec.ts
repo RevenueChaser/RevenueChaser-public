@@ -224,4 +224,11 @@ test('beside the open detail rail some columns step aside and no figure of the o
   expect(await cutFigures(page)).toEqual([]);
   await page.locator('[data-rc="detail-rail"] button').first().click();
   await expect(head).toContainText('Period');
+
+  await page.getByText(/^Turnaround \d/).first().click();
+  await expect(head).toContainText('FCF turns +');
+  await page.locator('.rc-tr[data-clickable="true"]').first().click();
+  for (const gone of ['Sector', 'FCF turns +', 'Margin +3 pts', 'Ro40 +10']) await expect(head).not.toContainText(gone);
+  await expect(head).toContainText('Ro40 change');
+  expect(await cutFigures(page)).toEqual([]);
 });
