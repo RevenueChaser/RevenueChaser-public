@@ -464,9 +464,10 @@ def _funnel_rows(payload: dict, f: dict, floor_txt: str, eff: dict, scanned,
     return rows
 
 
-def _about(payload: dict, horizon: int, benchmark: str, applied: bool,
-           eff: dict) -> tuple[str, str]:
-    """(header funnel line, "About this data" panel)."""
+def _about(payload: dict, horizon: int, benchmark: str, applied: bool, eff: dict) -> dict:
+    """The header's funnel ``steps`` ``(label, count, what follows it)``, ``clustered``, and the "About this data"
+    panel: its funnel ``rows`` (:func:`_funnel_rows`) and its ``texts`` ``{key: (title, HTML)}`` in page order, the
+    funnel's place marked by ``None``."""
     f = dict(payload.get("funnel") or {})
     # A payload cached before the funnel existed still carries the drop lists.
     for key, lst in (("no_prices", "no_prices"), ("short_history", "dropped"),
@@ -494,58 +495,66 @@ def _about(payload: dict, horizon: int, benchmark: str, applied: bool,
     floor_txt = ("" if not floor else f"${floor / 1e9:.1f}B" if floor >= 1e9 else f"${floor / 1e6:.0f}M")
     steps = []
     if scanned is not None:
-        steps.append(f'<span class="step">Scanned universe <b class="num">{_n(scanned)}</b> · all market caps</span>')
+        steps.append(("Scanned universe", scanned, " · all market caps"))
     if floor_n is not None and floor_txt:
-        steps.append(f'<span class="step">≥ {floor_txt} <b class="num">{_n(floor_n)}</b></span>')
+        steps.append((f"≥ {floor_txt}", floor_n, ""))
     elif floor_n is not None and op_n is None:
         # No floor and no separate operating step (an old payload): the number is the operating count, so say
         # that rather than drop it. With both steps present the floor step would only repeat "Scanned".
-        steps.append(f'<span class="step">{op_label} <b class="num">{_n(floor_n)}</b></span>')
+        steps.append((op_label, floor_n, ""))
     if op_n is not None:
-        steps.append(f'<span class="step">{op_label} <b class="num">{_n(op_n)}</b></span>')
-    steps.append(f'<span class="step">clustered <b class="num">{_n(clustered)}</b></span>')
-    funnel_line = ('<div class="universe" aria-label="Universe">'
-                   + '<span class="arrow" aria-hidden="true">→</span>'.join(steps)
-                   + '<span class="step" id="showing-step" style="display:none">showing '
-                     '<b class="num" id="showing-n"></b></span>'
-                   + '<button class="linkbtn" type="button" onclick="openAbout()">'
-                     f'why {_n(clustered)}?</button></div>')
-
+        steps.append((op_label, op_n, ""))
+    steps.append(("clustered", clustered, ""))
     rows = _funnel_rows(payload, f, floor_txt, eff, scanned, clustered)
-    funnel = "".join(f'<div class="row {c}"><span>{lab}</span><span class="num">'
-                     f'{("−" + _n(-v)) if isinstance(v, int) and v < 0 else _n(v)}</span></div>'
-                     for c, lab, v in rows)
 
     ws = _html.escape(str(payload.get("window_start") or "?"))
     we = _html.escape(str(payload.get("window_end") or payload.get("prices_through") or "?"))
     oos = payload.get("oos_start")
     etf = _benchmark_used(payload, benchmark)
     period = _html.escape(str(src.get("period", config.OHLC_PERIOD)))
-    about = (
-        '<details class="about" id="about"><summary>About this data — source, dates, '
-        'horizon, universe</summary><div class="about-body">'
-        '<div><h3>Where the prices come from</h3>Daily closes from the prices store '
-        '(<code>prices.duckdb → price_bar_daily</code>), which the <b>prices build</b> fills after each '
-        'close from Alpaca (the older history arrives with the history run). Splits and dividends are '
-        f'applied on read (adjusted closes); the board reads the last <b>{period}</b>. Neither '
-        '<b>Fetch</b> nor <b>Refresh</b> downloads anything: Fetch stores a dated run, Refresh re-clusters '
-        'the stored prices. A name the store does not hold yet shows under no prices.</div>'
-        f'<div><h3>Date range used</h3>Window <b class="num">{ws} → {we}</b> '
-        f'({eff["window"]} trading sessions).'
-        + (f' Benchmark <b>{etf}</b> is removed over the same window.' if applied and etf else '')
-        + (f' Out-of-sample check: groups formed on the window ending <b class="num">'
-           f'{_html.escape(str(oos))}</b>, tested on the <b>{eff["oos_holdout"]} sessions</b> '
-           f'after it.' if oos else '')
-        + '</div>'
-        f'<div><h3>Horizon</h3>Each name\'s return over <b>n trading days</b>, measured every '
-        f'day (overlapping). <b>1d</b> = daily moves (default; most observations, most stable '
-        f'groups). Longer horizons catch slower joint drifts but hold only about '
-        f'{eff["window"]} ÷ n independent observations, so groups are noisier. Now: '
-        f'<b>{horizon}d</b>.</div>'
-        f'<div id="about-funnel"><h3>Universe → clustered names</h3><div class="funnel">{funnel}</div></div>'
-        f'<div><h3>What a group is — and is not</h3>{HELP_BODY}</div>'
-        '</div></details>')
-    return funnel_line, about
+    texts = {
+        "source": ("Where the prices come from",
+                   'Daily closes from the prices store '
+                   '(<code>prices.duckdb → price_bar_daily</code>), which the <b>prices build</b> fills after each '
+                   'close from Alpaca (the older history arrives with the history run). Splits and dividends are '
+                   f'applied on read (adjusted closes); the board reads the last <b>{period}</b>. Neither '
+                   '<b>Fetch</b> nor <b>Refresh</b> downloads anything: Fetch stores a dated run, Refresh re-clusters '
+                   'the stored prices. A name the store does not hold yet shows under no prices.'),
+        "dates": ("Date range used",
+                  f'Window <b class="num">{ws} → {we}</b> ({eff["window"]} trading sessions).'
+                  + (f' Benchmark <b>{etf}</b> is removed over the same window.' if applied and etf else '')
+                  + (f' Out-of-sample check: groups formed on the window ending <b class="num">'
+                     f'{_html.escape(str(oos))}</b>, tested on the <b>{eff["oos_holdout"]} sessions</b> '
+                     f'after it.' if oos else '')),
+        "horizon": ("Horizon",
+                    f'Each name\'s return over <b>n trading days</b>, measured every '
+                    f'day (overlapping). <b>1d</b> = daily moves (default; most observations, most stable '
+                    f'groups). Longer horizons catch slower joint drifts but hold only about '
+                    f'{eff["window"]} ÷ n independent observations, so groups are noisier. Now: '
+                    f'<b>{horizon}d</b>.'),
+        "funnel": ("Universe → clustered names", None),
+        "group": ("What a group is — and is not", HELP_BODY),
+    }
+    return {"steps": steps, "clustered": clustered, "rows": rows, "texts": texts}
+
+
+def _about_html(about: dict) -> tuple[str, str]:
+    """(header funnel line, "About this data" panel) of :func:`_about`."""
+    steps = [f'<span class="step">{label} <b class="num">{_n(n)}</b>{after}</span>' for label, n, after in about["steps"]]
+    funnel_line = ('<div class="universe" aria-label="Universe">'
+                   + '<span class="arrow" aria-hidden="true">→</span>'.join(steps)
+                   + '<span class="step" id="showing-step" style="display:none">showing '
+                     '<b class="num" id="showing-n"></b></span>'
+                   + '<button class="linkbtn" type="button" onclick="openAbout()">'
+                     f'why {_n(about["clustered"])}?</button></div>')
+    funnel = "".join(f'<div class="row {c}"><span>{lab}</span><span class="num">'
+                     f'{("−" + _n(-v)) if isinstance(v, int) and v < 0 else _n(v)}</span></div>'
+                     for c, lab, v in about["rows"])
+    blocks = "".join(f'<div><h3>{title}</h3>{text}</div>' if text is not None else
+                     f'<div id="about-funnel"><h3>{title}</h3><div class="funnel">{funnel}</div></div>'
+                     for title, text in about["texts"].values())
+    return funnel_line, ('<details class="about" id="about"><summary>About this data — source, dates, '
+                         f'horizon, universe</summary><div class="about-body">{blocks}</div></details>')
 
 
 # The K10 payload's version (#584): bump it when the packed shape changes, so a reader (the page, the phone app) can
@@ -567,8 +576,9 @@ def render_comovement_board(payload: dict) -> tuple[str, dict | None]:
     return _render(payload, inline=False)
 
 
-def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
-    payload = payload or {}
+def _facts(payload: dict) -> dict:
+    """Everything the page shows outside the group rows, its texts as the page's HTML. ``_render`` draws it, and
+    ``v2_split.head`` writes it as plain text for v2, so the two screens say the same."""
     cuts = [str(c) for c in (payload.get("cuts") or [])]
     cut_words = [_CUT_WORDS[i] if i < len(_CUT_WORDS) else f"Level {i + 1}"
                  for i in range(len(cuts))]
@@ -581,12 +591,6 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     through = payload.get("prices_through") or (payload.get("as_of") if members else None)    # an old run's
     sync_html = (f'Prices through <b>{_html.escape(_friendly(through))}</b>' if through
                  else "Prices: <b>no data yet</b>")
-
-    if not members:
-        grid = ('<div class="empty">No clusters yet. The <b>prices build</b> fills the daily prices after '
-                'each close; run <b>Fetch</b> to cluster them.</div>')
-    else:
-        grid = "" if inline else '<div class="empty">Loading the groups…</div>'
 
     # S11: the one-line statement of what this board does and does not claim.
     # ``n_factors`` (eigenvalues above the Marchenko–Pastur edge) is missing on
@@ -654,9 +658,7 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         alerts.append(f"Significance and out-of-sample verdicts are from the Fetch on prices "
                       f"through <b>{_html.escape(str(vf))}</b>; groups were re-clustered on "
                       f"newer prices. Run <b>Fetch</b> to recompute them.")
-    alerts_html = "".join(f'<div class="alert" role="status">{a}</div>' for a in alerts)
-    funnel_line, about = _about(payload, horizon, benchmark, applied, eff)
-    help_block = help_html(
+    help_body = (
         "Each group is a set of stocks whose daily returns moved together over the window. "
         "<b>Remove market</b> takes out the move of SPY, DIA or QQQ first, so a group is a shared "
         "story rather than the whole market going up or down. The <b>About this data</b> box below "
@@ -667,77 +669,54 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     market_now = (f"Now: residual vs <b>{used}</b>. Nasdaq-100 here is QQQ, not the "
                   f"<b>Nasdaq-listed</b> index filter below." if applied
                   else "Now: <b>off</b> — raw returns, market still inside the groups.")
-    board_row = (
-        '<section class="rcf-boardrow" aria-labelledby="board-title">'
-        '<h2 class="rcf-title" id="board-title">Co-movement settings <span class="rcf-rule"></span></h2>'
-        '<div class="rcf-ctrls">'
-        + control_html(
-            "view", "Universe",
-            _radios("rcb-l-view", "view",
-                    [(k, VIEW_LABELS[k], "") for k in config.VIEWS], view),
-            "Universe",
+    controls = [
+        _control(
+            "view", "Universe", [(k, VIEW_LABELS[k], "") for k in config.VIEWS], view,
             "Which security types are clustered: <b>Stocks</b> = operating companies only, "
             "<b>Stocks + ETFs</b> = both, <b>ETFs</b> = funds and trusts only. Each view is its own "
             "stored run; switching recomputes the board from stored prices (no download).",
-            f"Now: <b>{VIEW_LABELS[view]}</b>.")
-        + control_html(
+            f"Now: <b>{VIEW_LABELS[view]}</b>."),
+        _control(
             "market", "Remove market",
-            _radios("rcb-l-market", "market",
-                    [(k, BENCHMARK_LABELS[k], BENCHMARK_ETFS[k]) for k in ("off", "spy", "dia", "qqq")],
-                    benchmark),
-            "Remove market",
+            [(k, BENCHMARK_LABELS[k], BENCHMARK_ETFS[k]) for k in ("off", "spy", "dia", "qqq")], benchmark,
             "Each stock's return is regressed on one index ETF (one factor, OLS) and only the "
             "<b>leftover</b> is clustered. Without it most stocks correlate simply because the "
             "whole market moves, and the biggest group is just “the market”. Groups "
             "can rally or sell off together; tightness is not “up is good”, and a "
             "card's colour is only the direction versus the ETF.",
-            market_now)
-        + control_html(
-            "horizon", "Horizon",
-            _radios("rcb-l-horizon", "horizon",
-                    [(str(n), f"{n}d", "") for n in config.HORIZONS], str(horizon),
-                    {str(n): {"title": _LOCK_REASON, "disabled": True}
-                     for n in config.HORIZONS if n != 1} if eff["locked"] else None)
-            + (f'<div class="lockmsg" id="horizon-lock">ⓘ {_html.escape(_LOCK_REASON)}</div>'
-               if eff["locked"] else ""),
-            "Horizon",
+            market_now),
+        _control(
+            "horizon", "Horizon", [(str(n), f"{n}d", "") for n in config.HORIZONS], str(horizon),
             "The length of the return that is compared: <b>1d</b> compares daily moves, "
             "<b>5d</b> compares overlapping 5-day moves. Prices are always daily closes. "
             f"Longer horizons have fewer independent data points (≈{eff['window']} ÷ n), so "
             "groups are less stable. Also sets the “last n days” move on each card.",
-            f"Now: <b>{horizon}-day</b> returns over {eff['window']} sessions.")
-        + control_html(
-            "window", "Window",
-            _radios("rcb-l-window", "window",
-                    [(str(w), _WINDOW_LABELS.get(w, f"{w}d"), "") for w in eff["options"]],
-                    str(eff["window"]),
-                    {str(w): {"title": f"{w} trading sessions"} for w in eff["options"]}),
-            "Window",
+            f"Now: <b>{horizon}-day</b> returns over {eff['window']} sessions.",
+            extra={str(n): {"title": _LOCK_REASON, "disabled": True}
+                   for n in config.HORIZONS if n != 1} if eff["locked"] else None),
+        _control(
+            "window", "Window", [(str(w), _WINDOW_LABELS.get(w, f"{w}d"), "") for w in eff["options"]],
+            str(eff["window"]),
             "How many trading days of returns the groups are built from: <b>1m</b> = 21, "
             "<b>2m</b> = 42, <b>6m</b> = 126, <b>9m</b> = 189, <b>1y</b> = 252, "
             "<b>1.5y</b> = 378. A short window follows what is moving now but is noisy; a "
             "long one is steadier but slower to notice a change. Under 6 months the "
             "Horizon is fixed at 1 day and the out-of-sample test is not run. Changing it "
             "recomputes the board from stored prices (no download).",
-            f"Now: <b>{eff['window']} sessions</b>.")
-        + control_html(
-            "cut", "Detail",
-            '<div class="rcf-seg" role="radiogroup" aria-labelledby="rcb-l-cut" data-group="cut" id="cut-seg"></div>',
-            "Detail",
+            f"Now: <b>{eff['window']} sessions</b>.",
+            extra={str(w): {"title": f"{w} trading sessions"} for w in eff["options"]}),
+        _control(
+            "cut", "Detail", None, None,
             "How many groups the same correlation tree is cut into. <b>Coarse</b> = broad "
             "blocks; <b>Fine</b> = small, tight groups. The names are the same at every "
             "level; only the grouping changes. This is price behaviour, not the Sector or "
-            "Theme level below.")
-        + control_html(
-            "find", "Find ticker or company",
-            combobox_html("find", "rcb-l-find", "Type a ticker or name — e.g. AEM or Agnico"),
-            "Find",
+            "Theme level below."),
+        _control(
+            "find", "Find ticker or company", None, None,
             "Lists every clustered name that passes the filters below. Type to narrow — "
             "ticker matches rank above name matches. <b>↑ ↓</b> move, <b>Enter</b> jumps to "
-            "that name's group, <b>Esc</b> closes.")
-        + '<label class="onlym"><input type="checkbox" id="only-m"> Only matching names</label>'
-        + '<span class="count" id="count" aria-live="polite"></span>'
-        '</div></section>')
+            "that name's group, <b>Esc</b> closes."),
+    ]
 
     meta = filters_meta(
         "comovement",
@@ -745,6 +724,67 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         earnings_mode="mark",
         themes=payload.get("theme_catalog") or {},
     )
+
+    return {
+        "cuts": cuts, "cut_words": cut_words, "horizon": horizon, "benchmark": benchmark, "view": view, "eff": eff,
+        "applied": applied, "members": members, "through": through, "sync": sync_html, "limits": limits, "used": used,
+        "co_none": co_none, "sub": sub, "alerts": alerts, "help": help_body, "controls": controls, "meta": meta,
+        "about": _about(payload, horizon, benchmark, applied, eff),
+        "oos_info": (f"Groups are re-formed on data ending a quarter ago, then tested on the "
+                     f"{eff['oos_holdout']} sessions they never saw. “Held” means the names "
+                     f"kept moving together more than random names would."),
+    }
+
+
+def _control(key: str, label: str, options: list | None, selected: str | None, info: str, now: str = "",
+             extra: dict | None = None) -> dict:
+    """One control of the board's row: its options ``(value, text, hint)`` (none for Detail and Find), its ⓘ text and
+    its "Now:" line."""
+    return {"key": key, "label": label, "options": options, "selected": selected, "info": info, "now": now,
+            "extra": extra or {}}
+
+
+def _controls_html(controls: list[dict], locked: bool) -> str:
+    out = []
+    for c in controls:
+        key = c["key"]
+        if key == "cut":
+            box = ('<div class="rcf-seg" role="radiogroup" aria-labelledby="rcb-l-cut" data-group="cut" '
+                   'id="cut-seg"></div>')
+        elif key == "find":
+            box = combobox_html("find", "rcb-l-find", "Type a ticker or name — e.g. AEM or Agnico")
+        else:
+            box = _radios(f"rcb-l-{key}", key, c["options"], c["selected"], c["extra"])
+        if key == "horizon" and locked:
+            box += f'<div class="lockmsg" id="horizon-lock">ⓘ {_html.escape(_LOCK_REASON)}</div>'
+        out.append(control_html(key, c["label"], box, "Find" if key == "find" else c["label"], c["info"], c["now"]))
+    return ('<section class="rcf-boardrow" aria-labelledby="board-title">'
+            '<h2 class="rcf-title" id="board-title">Co-movement settings <span class="rcf-rule"></span></h2>'
+            f'<div class="rcf-ctrls">{"".join(out)}'
+            '<label class="onlym"><input type="checkbox" id="only-m"> Only matching names</label>'
+            '<span class="count" id="count" aria-live="polite"></span>'
+            '</div></section>')
+
+
+# An empty board's one sentence, in place of the groups.
+EMPTY_HTML = ("No clusters yet. The <b>prices build</b> fills the daily prices after each close; run <b>Fetch</b> to "
+              "cluster them.")
+
+
+def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
+    payload = payload or {}
+    fx = _facts(payload)
+    cuts, cut_words, horizon, benchmark = fx["cuts"], fx["cut_words"], fx["horizon"], fx["benchmark"]
+    view, eff, applied, members = fx["view"], fx["eff"], fx["applied"], fx["members"]
+    sync_html, limits, used, sub, meta, co_none = (fx[k] for k in ("sync", "limits", "used", "sub", "meta", "co_none"))
+    if not members:
+        grid = f'<div class="empty">{EMPTY_HTML}</div>'
+    else:
+        grid = "" if inline else '<div class="empty">Loading the groups…</div>'
+    alerts_html = "".join(f'<div class="alert" role="status">{a}</div>' for a in fx["alerts"])
+    funnel_line, about = _about_html(fx["about"])
+    help_block = help_html(fx["help"])
+    board_row = _controls_html(fx["controls"], eff["locked"])
 
     JS = PAYLOAD_JS + r"""
 var VOCAB_KEYS = __VOCAB_KEYS__;
@@ -1152,11 +1192,7 @@ function rcBoot(){
                    "__CO_MIN_N__": str(config.NEIGHBOUR_MIN_N),
                    "__CO_TOP__": str(config.NEIGHBOUR_TOP)})
 
-    oos_info = control_html(
-        "oos", "", "", "Out-of-sample",
-        f"Groups are re-formed on data ending a quarter ago, then tested on the "
-        f"{eff['oos_holdout']} sessions they never saw. “Held” means the names "
-        f"kept moving together more than random names would.")
+    oos_info = control_html("oos", "", "", "Out-of-sample", fx["oos_info"])
     oos_note = payload.get("oos_note")
     oos_note_html = (f'<div class="oos" id="oos-note" role="status">'
                      f'<span>{_html.escape(str(oos_note))}</span></div>' if oos_note else "")

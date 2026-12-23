@@ -89,7 +89,7 @@ no downloaded state worth re-deriving, so they keep a "click Fetch" empty state.
 | Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
-| Co-movement | `/run/module_comovement` | `no_fetch` | model-only; writes .cache only (runs persist on Fetch) |
+| Co-movement | `/run/module_comovement` | `no_fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
 | Value Chain | `/run/module_value_chain` | `no_fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
 | Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `no_fetch` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`) |
 | Sector Rotation | `/run/rotation` | `start`, `end` (optional) | store |

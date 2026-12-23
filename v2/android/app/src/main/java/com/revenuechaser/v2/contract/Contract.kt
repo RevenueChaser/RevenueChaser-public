@@ -63,9 +63,10 @@ data class ComovementData(
     @SerialName("names") val names: List<JsonArray>,
     @SerialName("members") val members: List<JsonArray>,
     @SerialName("view") val view: String? = null,
+    @SerialName("head") val head: JsonObject? = null,
 )
 
-/** The packed group rows the page unpacks in the browser (module_comovement/report._pack_rows plus schema). */
+/** The packed group rows the page unpacks in the browser (module_comovement/report._pack_rows plus schema), and head. */
 @Serializable
 data class ComovementEnvelope(
     @SerialName("schema_version") val schemaVersion: Int,

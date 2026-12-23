@@ -742,7 +742,7 @@ def payload_path(html_path) -> Path:
 def write_board(html_path, html_text: str, payload=None, *, board: str | None = None,
                 run_id: str | None = None, renderer: str = v2_envelope.GENERIC, private: bool = False,
                 layout=None, asof: str | None = None, extras: dict | None = None,
-                envelope_data=None) -> Path:
+                envelope_data=None, keep_v2: bool = False) -> Path:
     """Write a board's HTML and, with ``payload``, its payload file (K10) and its v2 envelope; without one, drop both.
 
     The payload goes first, so a page loaded from the new HTML never fetches the old rows. ``mtime=0`` keeps the
@@ -761,8 +761,18 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
     ``envelope_data`` (#1814) puts a different ``data`` in the envelope than in the payload file: a board too big for
     the envelope's size line (SEC 13F) hands its default view here and its full rows as ``extras``, while the v1 page
     keeps reading every row from the payload file. Left out, the envelope's ``data`` is the payload, byte for byte.
+
+    ``keep_v2`` writes the page and its payload file only, and leaves the envelope and the parts as they are: a v1 GET
+    that draws a board at another setting must not change what v2 shows (Co-movement, #1238).
     """
     pp, ep = payload_path(html_path), v2_envelope.envelope_path(html_path)
+    if keep_v2:
+        if payload is None:
+            pp.unlink(missing_ok=True)
+        else:
+            _write_atomic(pp, gzip.compress(json.dumps(payload, **v2_envelope.JSON_ARGS).encode("utf-8"),
+                                            compresslevel=6, mtime=0))
+        return write_artifact(html_path, html_text)
     if payload is not None:
         # Both files are built in memory before either is written (#1757, A16): a job that fails while building the
         # envelope leaves the previous payload, envelope and run_id in place instead of a new payload beside an
@@ -785,6 +795,19 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
     path = write_artifact(html_path, html_text)
     if payload is None:
         drop_board_data(html_path)
+    return path
+
+
+def write_part(html_path, key: str, payload) -> Path:
+    """Write one more part beside the board's envelope on disk, with that envelope's run metadata.
+
+    For a slice computed after the board was written (a Co-movement setting, on a press). The board's next
+    :func:`write_board` removes it with every other part it does not write itself. Without an envelope there is no
+    run to belong to: ``FileNotFoundError``.
+    """
+    envelope = json.loads(gzip.decompress(v2_envelope.envelope_path(html_path).read_bytes()))
+    [(path, part_gz)] = v2_parts.build_all(html_path, envelope, {key: payload}).items()
+    _write_atomic(path, part_gz)
     return path
 
 

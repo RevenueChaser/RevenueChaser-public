@@ -9,12 +9,11 @@ figure with the fewest digits that show and compare the same (:func:`short`), an
 """
 from __future__ import annotations
 
-import html as _html
 import math
-import re
 
 from revenuechaser.core import funnel as funnel_mod
 from revenuechaser.core import universe as _universe
+from revenuechaser.core.html_safe import plain as _plain
 from revenuechaser.core.reporting_common import filters_meta
 from revenuechaser.module_asymmetric_growth import engine, report
 
@@ -34,12 +33,6 @@ RAIL_FIELDS = frozenset({
 
 #: The card's dollar figures, shown as $131.91B: past a million their digits below it never show.
 DOLLARS = frozenset({"market_cap", "fcf"})
-
-_TAGS = re.compile(r"<[^>]+>")
-
-
-def _plain(text: str) -> str:
-    return " ".join(_html.unescape(_TAGS.sub("", text)).split())
 
 
 def head_part(result: dict | None) -> dict:

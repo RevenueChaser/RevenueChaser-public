@@ -20,12 +20,21 @@ import html
 import json
 import re
 
-__all__ = ["esc", "script_json", "fill", "ESC_JS"]
+__all__ = ["esc", "plain", "script_json", "fill", "ESC_JS"]
 
 
 def esc(v) -> str:
     """Text safe in markup and in a ``"``- or ``'``-quoted attribute."""
     return html.escape(str(v if v is not None else ""), quote=True)
+
+
+_TAGS = re.compile(r"</?[a-zA-Z][^>]*>")          # a bare "q < 0.01" in a text is no tag
+
+
+def plain(markup: str) -> str:
+    """The text of a board's own ``markup``, for a client that draws no HTML (v2's web and phone). It is text, not
+    escaped markup: whoever puts it into a page escapes it again."""
+    return " ".join(html.unescape(_TAGS.sub("", markup)).split())
 
 
 _SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026",

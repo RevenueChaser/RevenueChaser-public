@@ -56,19 +56,20 @@ def _run_asof(payload) -> str | None:
 
 
 def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None, envelope_data=None,
-                 layout=None) -> Path:
+                 layout=None, keep_v2=False) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
     payload holds the rows only, so the date lives in the run payload the caller still has in hand. ``extras`` are
     the board's v2 parts (``core/v2_parts``, #1788); ``parts`` is the board's ``core/v2_widget_parts`` function, the
     Dashboard widget's slice of ``data``, added to them. ``envelope_data`` is a default view for a board in
-    ``v2_envelope.DEFAULT_VIEW_BOARDS`` (``write_board``, #1814).
+    ``v2_envelope.DEFAULT_VIEW_BOARDS`` (``write_board``, #1814). ``keep_v2`` leaves the envelope and the parts alone.
     """
     from revenuechaser.core.reporting_common import write_board
     if parts is not None and data is not None:
         extras = {**(extras or {}), **parts(data)}
-    return write_board(path, html, data, asof=asof, extras=extras, envelope_data=envelope_data, layout=layout)
+    return write_board(path, html, data, asof=asof, extras=extras, envelope_data=envelope_data, layout=layout,
+                       keep_v2=keep_v2)
 
 
 def _price_parts() -> dict:
@@ -1022,7 +1023,8 @@ def run_comovement(uw=None, no_fetch: bool = False,
                    horizon: int | None = None,
                    benchmark: str | None = None,
                    window: int | None = None,
-                   view: str | None = None) -> Path:
+                   view: str | None = None,
+                   keep_v2: bool = False) -> Path:
     """Run the Co-movement board (return-correlation clusters).
 
     Fetch fills daily OHLC for the liquid universe then clusters; the
@@ -1040,16 +1042,22 @@ def run_comovement(uw=None, no_fetch: bool = False,
     the Fetch or touches the board just written.
 
     A Fetch's runs share its ``run_id``.
+
+    ``keep_v2`` (a v1 page load, at whatever setting its controls ask for) writes the page and its payload file only:
+    v2's envelope is always the default setting of a dashboard job, and another setting is a part of its own
+    (:func:`run_comovement_variant`).
     """
-    from revenuechaser.module_comovement import engine, report
+    from revenuechaser.module_comovement import engine, report, v2_split
 
     run = None if no_fetch else _freeze_run_id()       # a store-only run stores nothing, so it has no id
     payload = engine.run(no_fetch=no_fetch, horizon=horizon, benchmark=benchmark,
                          window=window, view=view,
                          **({} if no_fetch else {"run_id": run}))
     _write_to(COMOVEMENT_JSON, json.dumps(payload, ensure_ascii=False, default=str))
-    _write_board(COMOVEMENT_LATEST, *report.render_comovement_board(payload), asof=_run_asof(payload),
-                 parts=v2_widget_parts.comovement)
+    page, data = report.render_comovement_board(payload)
+    _write_board(COMOVEMENT_LATEST, page, data, asof=_run_asof(payload), parts=v2_widget_parts.comovement,
+                 envelope_data=v2_split.view(payload, data) if data is not None and not keep_v2 else None,
+                 keep_v2=keep_v2)
     if no_fetch:
         return COMOVEMENT_LATEST
     if not payload.get("clusters"):
@@ -1071,6 +1079,22 @@ def run_comovement(uw=None, no_fetch: bool = False,
     if warnings:
         ledger.add_note(" ".join(warnings))
     return COMOVEMENT_LATEST
+
+
+def run_comovement_variant(uw=None, *, view: str, benchmark: str, horizon: int, window: int) -> dict:
+    """v2's press on a Co-movement control: cluster the stored prices at that setting and write it as one part beside
+    the envelope. The page, its payload file, the envelope and the store are not touched."""
+    from revenuechaser.core import v2_envelope
+    from revenuechaser.core.reporting_common import write_part
+    from revenuechaser.module_comovement import engine, report, v2_split
+
+    if not v2_envelope.envelope_path(COMOVEMENT_LATEST).exists():
+        raise RuntimeError("The board has no run yet: press REFRESH first.")
+    payload = engine.run(no_fetch=True, horizon=horizon, benchmark=benchmark, window=window, view=view)
+    data = report.render_comovement_board(payload)[1]
+    key = v2_split.part_key(view, benchmark, horizon, window)
+    write_part(COMOVEMENT_LATEST, key, v2_split.view(payload, data, filters=False))
+    return {"names": int(payload.get("eligible") or 0)}
 
 
 def run_comovement_recompute(uw=None) -> None:

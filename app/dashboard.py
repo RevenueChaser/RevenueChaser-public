@@ -291,6 +291,8 @@ jobs.register("module_fundamentals", runners.run_fundamentals,
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
+# v2's press on a Co-movement control (#1238): one part file beside the envelope, so no v1 tab reloads.
+jobs.register("comovement_variant", runners.run_comovement_variant, [], requires_uw=False)
 # The Swing board scores only on a Fetch (a Refresh serves the stored payload, K4), so a saved threshold
 # re-derives the Settings card alone (#384 SW-S4).
 jobs.register("settings_refresh", runners.run_settings, ["module_settings"], requires_uw=False)
@@ -539,9 +541,9 @@ def view(mod: str):
         if request.args.get("window") not in (None, "") and window not in _comovement_windows():
             return "bad window", 400, {"Content-Type": "text/plain; charset=utf-8"}
         comov_view = _comovement_view(request.args.get("view"))
-        drop_board_data(f)                           # K10 + v2 envelope: the rebuild writes new ones or none
+        payload_path(f).unlink(missing_ok=True)      # K10 only: a job writes v2's files, never this page's setting
         path = runners.run_comovement(None, no_fetch=True, horizon=horizon,
-                                      benchmark=benchmark, window=window, view=comov_view)
+                                      benchmark=benchmark, window=window, view=comov_view, keep_v2=True)
         if path is not None and path.exists():
             return send_from_directory(path.parent, path.name)
         return _empty_view(mod)
@@ -615,7 +617,7 @@ _MODEL_ONLY_RENDERERS = {
     "module_fundamentals": lambda: _import_runners().run_fundamentals(None, no_fetch=True),
     "module_asymmetric_growth": lambda: _import_runners().run_asymmetric_growth(None, no_fetch=True),
     "module_financials": lambda: _import_runners().run_quick_cached(),
-    "module_comovement": lambda: _import_runners().run_comovement(None, no_fetch=True),
+    "module_comovement": lambda: _import_runners().run_comovement(None, no_fetch=True, keep_v2=True),
     "module_value_chain": lambda: _import_runners().run_value_chain(None, no_fetch=True),
     "module_relatedness": lambda: _import_runners().run_relatedness(None, no_fetch=True),
     "module_oipd": lambda: _import_runners().run_oipd_cached(),
@@ -1310,6 +1312,33 @@ def run_module_fundamentals():
 @app.route("/run/module_comovement", methods=["POST"])
 def run_module_comovement():
     return _submit("module_comovement", {})
+
+
+# One writer family: the board's Fetch and Refresh, the settings recompute and a control press.
+_COMOVEMENT_JOBS = ("module_comovement", "comovement_recompute", "comovement_variant")
+
+
+@app.route("/run/module_comovement/refresh", methods=["POST"])
+def run_module_comovement_refresh():
+    """v2's Co-movement REFRESH: the stored prices clustered again at the default setting, never a Fetch. The body is
+    ignored on purpose, as on Value Chain's."""
+    busy = _busy(_COMOVEMENT_JOBS, "a Co-movement run is already queued or running")
+    if busy:
+        return busy
+    return _submit("module_comovement", {"no_fetch": True})
+
+
+@app.route("/run/module_comovement/variant/<view>/<benchmark>/<int:horizon>/<int:window>", methods=["POST"])
+def run_module_comovement_variant(view: str, benchmark: str, horizon: int, window: int):
+    """v2's press on a Co-movement control: that setting as a part of the board (``runners.run_comovement_variant``)."""
+    from revenuechaser.module_comovement import v2_split
+    problem = v2_split.setting_problem(view, benchmark, horizon, window)
+    if problem:
+        return jsonify({"ok": False, "error": problem}), 400
+    busy = _busy(_COMOVEMENT_JOBS, "a Co-movement run is already queued or running")
+    if busy:
+        return busy
+    return _submit("comovement_variant", {"view": view, "benchmark": benchmark, "horizon": horizon, "window": window})
 
 
 def _busy(modules: tuple[str, ...], label: str):

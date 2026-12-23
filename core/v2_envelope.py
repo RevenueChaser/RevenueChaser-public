@@ -84,8 +84,9 @@ WARN_ONLY_UNTIL_SPLIT: frozenset = frozenset()
 # 10 Dec).
 # Asymmetric Growth joined on 23 Dec 2026: its view is packed by column with shorter figures and leaves the rail's
 # fields to the ``ag-detail-<nnn>`` parts (1.88 MB text and 627 kB gzip that day).
-DEFAULT_VIEW_BOARDS = frozenset({"module_asymmetric_growth", "module_sec_13f", "module_fundamentals",
-                                 "module_swing_potential"})
+# Co-movement joined on 23 Dec 2026: its envelope adds ``head``, what v1's page shows outside the group rows.
+DEFAULT_VIEW_BOARDS = frozenset({"module_asymmetric_growth", "module_comovement", "module_sec_13f",
+                                 "module_fundamentals", "module_swing_potential"})
 OK, WARN, FAIL = "ok", "warn", "fail"
 BUDGET_LEVELS = (OK, WARN, FAIL)
 
@@ -107,11 +108,16 @@ WARN_PART_GZIP_BYTES = 50_000
 WARN_SERIES_PART_GZIP_BYTES = 100_000
 FAIL_SERIES_PART_GZIP_BYTES = 300_000
 SERIES_PART_PREFIXES = ("close-",)
+# A part that is a whole view of its board at another setting (Co-movement's ``co-v-…``) has the envelope's own lines.
+VIEW_PART_PREFIXES = ("co-v-",)
 
 
 def part_verdict(key: str, gzip_bytes: int) -> str:
-    """``ok``, ``warn`` or ``fail`` for one board part, by its key: a series part has its own two lines."""
-    if key.startswith(SERIES_PART_PREFIXES):
+    """``ok``, ``warn`` or ``fail`` for one board part, by its key: a series part has its own two lines, a part that
+    is a whole view the envelope's."""
+    if key.startswith(VIEW_PART_PREFIXES):
+        warn, fail = WARN_GZIP_BYTES, FAIL_GZIP_BYTES
+    elif key.startswith(SERIES_PART_PREFIXES):
         warn, fail = WARN_SERIES_PART_GZIP_BYTES, FAIL_SERIES_PART_GZIP_BYTES
     else:
         warn, fail = WARN_PART_GZIP_BYTES, FAIL_GZIP_BYTES
