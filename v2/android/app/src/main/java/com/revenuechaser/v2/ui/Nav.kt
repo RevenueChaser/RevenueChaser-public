@@ -23,6 +23,7 @@ private const val ICON_WATCHLISTS = "M6 4h12v16l-6-4-6 4zM9 9h6"
 private const val ICON_FUNDAMENTALS = "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"
 private const val ICON_SWING = "M3 14l4-6 4 8 4-10 4 6 2-2"
 private const val ICON_ASYMMETRIC = "M3 17l6-6 4 4 8-8M15 7h6v6"
+private const val ICON_COMOVEMENT = "M3 16l5-5 4 3 9-8M3 20l5-4 4 2 9-6"
 private const val ICON_VALUE_CHAIN = "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0"
 private const val ICON_SETTINGS = "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
 private const val ICON_LIVE = "M3 12h4l3-8 4 16 3-8h4"
@@ -82,6 +83,7 @@ val DESTS: List<Dest> = listOf(
         icon = ICON_MORE,
         boards = listOf(
             BoardRef("module_value_chain", "Value Chain", ICON_VALUE_CHAIN, native = true),
+            BoardRef(CO_BOARD, "Co-movement", ICON_COMOVEMENT, native = true),
             BoardRef("live", "Live", ICON_LIVE, native = true),
             BoardRef("module_settings", "Settings", ICON_SETTINGS, native = true),
         ),

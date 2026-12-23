@@ -12,6 +12,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
@@ -46,5 +47,25 @@ class LaneTest {
         } catch (_: CancellationException) {
         }
         assertFalse(lane.refreshing.value)
+    }
+
+    @Test fun theSameBytesKeepTheSameObject() = runTest {
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        val repo = repo()
+        val lane = Lane { bytes -> listOf(bytes.size) }
+        lane.run(repo, "k", "api/v1/boards/k")
+        val first = lane.parsed.value
+        lane.run(repo, "k", "api/v1/boards/k")
+        assertSame(first, lane.parsed.value)
+    }
+
+    @Test fun aLaneEmptiedByItsScreenIsFilledAgainFromTheSameBytes() = runTest {
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        val repo = repo()
+        val lane = Lane { bytes -> listOf(bytes.size) }
+        lane.run(repo, "k", "api/v1/boards/k")
+        lane.parsed.value = null
+        lane.run(repo, "k", "api/v1/boards/k")
+        assertEquals(listOf(2), lane.parsed.value)
     }
 }

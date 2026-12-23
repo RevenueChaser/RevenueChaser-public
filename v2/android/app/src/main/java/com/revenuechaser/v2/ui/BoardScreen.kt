@@ -492,15 +492,20 @@ private fun Countries(v: CountriesView) {
 
 /** Exclusive choices, never a dropdown at five or fewer (contract §7). */
 @Composable
-fun RcSegmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+fun RcSegmented(
+    options: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier.padding(8.dp),
+    /** Choices that cannot be taken now: greyed; the screen says why beside them. */
+    off: Set<String> = emptySet(), onSelect: (String) -> Unit,
+) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().padding(8.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2),
+    Row(modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEach { (key, label) ->
             val on = key == selected
             Box(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
-                    .background(if (on) c.accentSoft else c.card2).clickable { onSelect(key) },
+                    .background(if (on) c.accentSoft else c.card2).clickable(enabled = key !in off) { onSelect(key) }
+                    .alpha(if (key in off) 0.45f else 1f),
                 contentAlignment = Alignment.Center,
             ) {
                 // Five labels share 411 dp: the type steps down a size rather than cutting a word.
