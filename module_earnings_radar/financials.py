@@ -1,7 +1,8 @@
 """The quarters rules R3 (financial quality) and R7 (accounting quality) score, from a company's SEC statements.
 
-``rule_records`` turns the ``(quarterly, annual)`` records of ``core.fundamentals_layer.records_many`` (the shape of
-``sec_edgar.extract_quarterly`` / ``extract_annual``) into the rows the two rules read, newest first. A test on past
+``rule_records`` turns one company's quarterly and annual records into the rows the two rules read, newest first. The
+records are those of ``core.fundamentals_layer.records_many``, which gives ``(annual, quarterly, meta)``, or of
+``sec_edgar.extract_quarterly`` / ``extract_annual``; the two lists are passed by name, so they cannot be swapped. A test on past
 reports calls the same function on the facts of ``facts_filed_before``, so it scores what the card would have scored.
 
 Not wired into the board yet: R3 and R7 have a weight, so the wiring waits for avo's answer on both (#2350).
@@ -64,7 +65,7 @@ def _margin(part: float | None, revenue: float | None) -> float | None:
     return round(part / revenue, 3) if part is not None and revenue is not None and revenue > 0 else None
 
 
-def rule_records(quarterly: list[dict], annual: list[dict], report_day: date) -> list[dict]:
+def rule_records(*, quarterly: list[dict], annual: list[dict], report_day: date) -> list[dict]:
     """The last ``QUARTERS`` quarters R3 and R7 may read for a report on ``report_day``, newest first; ``[]`` when the
     newest one is older than ``MAX_AGE_DAYS`` (the rules then say "unavailable")."""
     # A quarter without an income statement (a balance alone) is no quarter to score.
