@@ -237,6 +237,7 @@ export function App() {
         <FilterBar
           filters={filters}
           onClear={() => setFilters((current) => current.map((filter) => ({ ...filter, on: false })))}
+          onRemove={(id) => setFilters((current) => current.map((filter) => (filter.id === id ? { ...filter, on: false } : filter)))}
           onOpen={(id) => setFilters((current) => current.map((filter) => (filter.id === id ? { ...filter, on: !filter.on } : filter)))}
         />
       </div>

@@ -34,7 +34,6 @@ from __future__ import annotations
 import csv
 import gzip
 import json
-import os
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
@@ -42,9 +41,10 @@ from pathlib import Path
 
 import duckdb
 
-from ....core import calendar, config, ibkr_login
+from ....core import calendar, ibkr_login
 from ....core.identity.sources import norm_ticker
 from ....core.providers import ibkr_tws, spend
+from ....core.providers.ibkr_tws import CONTRACTS_ENV, contracts_file  # noqa: F401  (the other readers import it here)
 from .. import base
 from . import KIND, ibkr_spx_chain, tables, uw
 from .uw_far_contracts import _rolls
@@ -59,7 +59,6 @@ BATCH, WAIT_S = 90, 12.0        # the trial's: ~27,000 contracts an hour, no pac
 CLIENT_ID = 93
 SNAP_FROM = dtime(16, 15)       # New York, D's close plus a margin
 SNAP_UNTIL = dtime(23, 45)      # New York, same evening
-CONTRACTS_ENV = "RC_IBKR_CONTRACTS"
 RETYPE_SESSIONS = 2             # the newest sessions typed again every run (a pending row can turn stale)
 STATUSES = ("pending", "matched", "stale", "missing")
 #: Refusals that are about one contract: the record is written (the contract was read, the gateway does not know it),
@@ -73,13 +72,6 @@ def refused(quote: dict) -> bool:
     """A quote that is only a gateway-side refusal: an error that is not about the contract, and no value."""
     return (quote.get("error") is not None and quote["error"] not in CONTRACT_ERRORS
             and all(quote.get(k) is None for k in ("volume", "oi", "close")))
-
-
-def contracts_file() -> Path:
-    """The IBKR contract list: ``RC_IBKR_CONTRACTS``, else ``options_contracts/contracts_all.csv`` beside the market
-    raw root (on homesrv ``/mnt/data/apps/revenuechaser/data/``)."""
-    env = (os.getenv(CONTRACTS_ENV) or "").strip()
-    return Path(env) if env else Path(config.MARKET_RAW_DIR).parent / "options_contracts" / "contracts_all.csv"
 
 
 def session_root(session: date) -> Path:

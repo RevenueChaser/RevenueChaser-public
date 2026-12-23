@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { exitAt, funnelAt, type FundMatrix, matrixChecked, rulesAt, SLIDER_START } from './select';
+import { exitAt, funnelAt, type FundMatrix, matrixChecked, rulesAt, SLIDER_START } from './fundSelect';
 
 // Five invented names, one per path through `pipeline.build_payload` (the scan's thresholds: Ro40 40, growth 20%,
 // ROIC 15%, gross margin 30%, ND/EBITDA 3, 75% of the high, RS > 0).

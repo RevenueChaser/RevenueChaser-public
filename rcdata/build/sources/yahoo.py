@@ -1,6 +1,7 @@
-"""Yahoo's daily history for the two market-wide series no other source serves: the ICE BofA MOVE index (``^MOVE``)
-and CBOT wheat futures (``ZW=F``, the front month), series ids ``MOVE`` and ``WHEATF`` (the names the Sector Rotation
-map uses, ``core/rotation_reference.MACRO_SERIES``; PR 9).
+"""Yahoo's daily history for the market-wide series no other source serves: the ICE BofA MOVE index (``^MOVE``) and
+CBOT wheat futures (``ZW=F``, the front month), series ids ``MOVE`` and ``WHEATF`` (the names the Sector Rotation map
+uses, ``core/rotation_reference.MACRO_SERIES``; PR 9), and the risk score's three (#1820 step 6): the AUD/JPY rate
+(``AUDJPY``) and the front-month COMEX copper and gold futures (``COPPERF``, ``GOLDF``; not roll-adjusted).
 
 Read through the ``yfinance`` library (``Ticker.history(period="max", interval="1d")``), as the app's other Yahoo
 reads are (the float, ``rcdata/build/prices/floats.py``): Yahoo's chart endpoint refuses the builder's own
@@ -10,7 +11,8 @@ the library (1.7.0, 29 Oct 2026) ``^MOVE`` gave 5,925 daily bars from 12 Nov 200
 backfill; counted under the ``yfinance`` provider, not paced (avo 23 Nov 2026, #1473).
 Raw: ``raw/yahoo/history/<as-of>/<SERIES>.json``,
 the bars as ``[day, open, high, low, close]``. A bar is dated by the exchange's own day; a bar of a day whose session
-is not over when it was fetched is skipped (16:00 New York), and the next fetch brings it complete.
+is not over when it was fetched is skipped (16:00 New York; the risk score's three trade on into the evening, so theirs
+is kept from the next New York day on), and the next fetch brings it complete.
 
 ``RC_YAHOO_BASE`` is a test seam, because yfinance has no base URL of its own: when it is set (read at each call, so
 a test that sets it late is not sent to the real Yahoo), ``_history`` reads
@@ -31,11 +33,13 @@ from .. import base
 
 SOURCE, DATASET_DIR = "yahoo", "history"
 PROVIDER = "yfinance"
-SYMBOLS = {"MOVE": "^MOVE", "WHEATF": "ZW=F"}
+SYMBOLS = {"MOVE": "^MOVE", "WHEATF": "ZW=F", "AUDJPY": "AUDJPY=X", "COPPERF": "HG=F", "GOLDF": "GC=F"}
 NY = ZoneInfo("America/New_York")
-# shortcut: one New York cut-off for both; wheat settles at 13:20 Chicago, so its bar waits up to two hours longer
-# than it must. Upgrade to a per-symbol close if a same-afternoon wheat bar ever matters.
+# shortcut: one New York cut-off for MOVE and wheat; wheat settles at 13:20 Chicago, so its bar waits up to two hours
+# longer than it must. Upgrade to a per-symbol close if a same-afternoon wheat bar ever matters.
 CLOSED_HOUR = 16
+# These trade past CLOSED_HOUR, and a raw file is fetched once per as-of day, so an unfinished close would stay a day.
+NEXT_DAY = frozenset({"AUDJPY", "COPPERF", "GOLDF"})
 
 
 def _history(symbol: str) -> list[list]:
@@ -102,7 +106,8 @@ def parse(text: str, meta: dict) -> list[dict]:
         day = date.fromisoformat(str(bar[0])[:10])
         o, h, lo, close = (_num(v) for v in bar[1:5])
         # A bar of the fetch's own day is complete only once that day's session is over.
-        if close is None or day in seen or (day == fetched.date() and fetched.hour < CLOSED_HOUR):
+        open_today = day == fetched.date() and (series in NEXT_DAY or fetched.hour < CLOSED_HOUR)
+        if close is None or day in seen or open_today or day > fetched.date():
             continue
         seen.add(day)
         rows.append({"series_id": series, "obs_date": day, "value": close, "open": o, "high": h, "low": lo,

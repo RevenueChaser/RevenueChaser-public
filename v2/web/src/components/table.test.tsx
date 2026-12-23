@@ -187,6 +187,10 @@ describe('the price cell keeps a missing value empty (contract §11)', () => {
     expect(c.querySelector('.rc-price-changes')).toBeNull();
   });
 
+  it('shows — for a missing price beside a known move (FU12)', () => {
+    expect(cell({ price: null, d1: 1, w1: null }).querySelector('.rc-price')?.textContent).toBe('—+1.00%|—');
+  });
+
   it("uses the column's precision under $1, as the APK does", () => {
     expect(cell({ price: 0.8765, d1: -0.4, w1: 2.1 }).querySelector('.rc-price-value')?.textContent).toBe('$0.88');
   });

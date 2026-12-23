@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { changesFor, fmtStop, nearestStop, press, type Saved, saveState, SETTINGS_URL, stopsFor } from './scanSettings';
-import { keysFrom, movedSliders, SLIDER_START, slidersFrom } from './select';
+import { keysFrom, movedSliders, SLIDER_START, slidersFrom } from './fundSelect';
 
 const row = (key: string, value: number, overridden = false) => ({ key, label: key, kind: 'float', value, default: value, overridden, lo: 0, hi: 1e9, choices: null });
 const SCAN = { RO40_MIN: 40, GROWTH_MIN: 0.2, ROIC_MIN: 0.15, GM_MIN: 0.3, ND_EBITDA_MAX: 3, DIST_52W_MAX: 0.25, RS_6M_MIN: 0 };

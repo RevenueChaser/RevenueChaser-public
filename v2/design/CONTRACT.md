@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 9
+    contract_version: 10
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -58,7 +58,14 @@ are the screen's saved views, kept on the server. No colour, state or component 
 draws bars on one axis, a mirrored chart sends its second series negative and labels the axis in absolute values,
 and reference markers are vertical rules with a label. The chart-block row in §9 keeps its statuses; its note
 gains that the bar mode is shared. No token, state or component row changed.
-`contract_version 9` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
+`contract_version 9` (22 Dec 2026, v1's Fundamentals carried over whole): on the web the symbol tile wears the
+**number** of lists the name is on, as v1's button did, in place of the corner mark (§9.1); `watchlist-sheet` has v1's
+two captions, a count per list and the reason of a refused press; `filter-bar` shows each filter that is on as a chip
+that takes it off, `Reset all`, and the switch `Same filters on every board`. The phone keeps its corner mark. On the web a
+missing value shows "—" in its place (§11; v1 printed "N/A"), where the screener left the cell empty; the phone's
+screener still leaves it empty. A long column header takes two lines instead of ending in "…". Fundamentals' footer
+line ends with v1's disclaimer. No token or state changed.
+`contract_version 10` (22 Dec 2026, the live lane / #1684, #1765): §9 gained `candle-chart`, and §10 its two rules: the
 live candle chart reads the live lane, and a candle's colour is its direction. No token or state changed.
 
 ## 1. Where every value in this file comes from
@@ -354,12 +361,12 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, markers) shared |
 | `candle-chart` | `CandleChart` | `RcCandleChart` | one-minute candles over their volume, two panes on one time axis (§10); lightweight-charts on the web, native on the phone |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
-| `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on |
+| `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on, and each one that is has its own × |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |
 | `badge` | `Badge` | `RcBadge` | count badge, state badge |
 | `judgement-card` | `JudgementCard` | `RcJudgementCard` | coloured top rule · caps title · **one big verdict word** · three metric lines · a rationale naming the yardstick. No score without its rule |
 | `symbol-tile` | `SymbolTile` | `RcSymbolTile` | the company's own mark or a generated monogram, square for a share and a pill for an ETF; **it is the watch-list control** and carries the on-a-list mark (§9.1) |
-| `watchlist-sheet` | `WatchListMenu` | `RcWatchListSheet` | the lists the tile opens, with ticks and a `+ New list` row |
+| `watchlist-sheet` | `WatchListMenu` | `RcWatchListSheet` | the lists the tile opens, with ticks, counts and a `+ New list` row |
 | `skeleton` | `SkeletonRows` | `RcSkeletonRows` | §8 |
 | `next-step-card` | `NextStepCard` | `RcNextStepCard` | §8 |
 | `notice` | `Notice` | `RcNotice` | §8: no data, upstream down, refused |
@@ -405,8 +412,8 @@ one component with one fallback, never two layouts.
 - **The tile is also the watch-list control** (avo, 21 Nov 2026 16:38: *"ticker simgesine basinca watchlist e
   ekleme secenegi olacak sekilde yap, diger watchlist ekleme kutusunu kaldir"*). **The separate watch-list box is
   removed**, which supersedes the 18 Nov 2026 rule of a 36 px bookmark button split in two halves — for v2 only;
-  the old dashboard is not touched. A name already on a list wears a small mark on the corner of its tile, so the
-  state is readable without opening anything. Tapping the tile opens `watchlist-sheet`: the lists avo owns, each
+  the old dashboard is not touched. A name already on a list wears, on the web, the number of lists beside its
+  tile and, on the phone, a small mark on its corner, so the state is readable without opening anything. Tapping the tile opens `watchlist-sheet`: the lists avo owns, each
   with a tick where the name is already on it, the options watch list among them, and a `+ New list` row. Its hit
   area is at least the row's height even though the tile is drawn smaller.
 
@@ -454,8 +461,8 @@ These are the rules a dense board breaks first. They hold on both surfaces.
 - **A box is a grid of cells.** Every cell of one column has the width of the widest element in that column; a row
   never sizes its own cells (one grid on the parent with `subgrid` rows, or fixed tracks — never a flex row per
   item). Alignment follows the cell's place: leftmost left, middle centred, rightmost right — and this holds for
-  **every box that has text in it**, not only a grid's cells. A missing value leaves its cell **empty**; the
-  others do not move.
+  **every box that has text in it**, not only a grid's cells. A missing value's cell shows "—" in its
+  place; the others do not move (contract_version 9; before it, the cell was empty).
 - **Same order, same place.** Sibling boxes and lists show the same items in the same order at the same
   coordinates: the same rows in the same sequence and height in every box of a row of boxes, the same columns in
   every table of one kind, a box's action pinned to its bottom. A row with no value **stays in its place and
