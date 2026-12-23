@@ -204,8 +204,20 @@ def test_every_repository_module_the_door_imports_is_copied_into_the_image():
         assert _missing_from_the_image(DOCKERFILE_STEPS.replace(f" {path}", "")) == [path]
 
 
-def test_the_web_page_names_its_icon_so_no_favicon_request_reaches_the_door():
-    """#2188: without an icon link every first load asked the door for /favicon.ico and logged its 404."""
+def test_the_web_page_and_its_install_manifest_name_icons_that_are_served():
+    """#2188: without an icon link every first load asked the door for /favicon.ico and logged its 404. The link then
+    named an empty picture (``data:,``), so v2 showed no icon in the tab or once installed (avo, 23 Dec 2026)."""
+    import json
+    import re
     from pathlib import Path
-    page = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
-    assert '<link rel="icon"' in page
+    web = Path(__file__).resolve().parents[1] / "web"
+    page = (web / "index.html").read_text(encoding="utf-8")
+    links = dict(re.findall(r'<link rel="(icon|apple-touch-icon|manifest)"[^>]*? href="([^"]+)"', page))
+    assert sorted(links) == ["apple-touch-icon", "icon", "manifest"]
+    manifest = json.loads((web / "public" / links["manifest"].lstrip("/")).read_text(encoding="utf-8"))
+    assert {i["sizes"] for i in manifest["icons"]} == {"192x192", "512x512"}
+    # Vite copies public/ to the root of the build, which the door serves.
+    for src in (links["icon"], links["apple-touch-icon"], *(i["src"] for i in manifest["icons"])):
+        assert (web / "public" / src.lstrip("/")).read_bytes().startswith(b"\x89PNG"), src
+    # The v1 dashboard knows its own kind by this name (app/dashboard.py _is_revenuechaser); the door is not one.
+    assert manifest["short_name"].upper() != "REVENUE CHASER"
