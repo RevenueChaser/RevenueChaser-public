@@ -7,14 +7,13 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PriceCell, SortDirection, Tone, Value } from '../board/envelope';
 import { caretFor, isMissing, MISSING, pct, price as priceText, signTone } from '../format/format';
 import { openBoard } from './boards';
+import { useMarkUrl } from './marks';
 import { monogramLetters, monogramTint, TILE_PX } from './monogram';
 
 export type SymbolTileProps = {
   ticker: string;
   /** An ETF is a pill, a share a square, so the two read apart at a glance (contract §9.1). */
   etf?: boolean;
-  /** The company's own mark, served by us — never hot-linked (contract §9.1). Absent means the monogram. */
-  markUrl?: string;
   /** On how many watch lists the name is: the number stands beside its tile (contract §9.1), none at 0. */
   lists?: number;
   /** Tapping the tile opens the watch-list sheet; the hit area is at least the row's height. */
@@ -22,9 +21,11 @@ export type SymbolTileProps = {
 };
 
 /** `symbol-tile`: 26 px at every row height, and it **is** the watch-list control (contract §9.1). */
-export function SymbolTile({ ticker, etf = false, markUrl, lists = 0, onOpen }: SymbolTileProps) {
-  const [markFailed, setMarkFailed] = useState(false);
-  const showMark = markUrl !== undefined && !markFailed;
+export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTileProps) {
+  // The company's own mark, served by us, never hot-linked; undefined means the monogram (contract §9.1).
+  const markUrl = useMarkUrl(ticker);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const showMark = markUrl !== undefined && markUrl !== failedUrl;
   return (
     <button
       type="button"
@@ -46,7 +47,7 @@ export function SymbolTile({ ticker, etf = false, markUrl, lists = 0, onOpen }: 
         style={{ width: TILE_PX, height: TILE_PX, color: `var(${monogramTint(ticker)})` }}
       >
         {showMark ? (
-          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setMarkFailed(true)} />
+          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
         ) : (
           <span className="rc-symbol-letters">{monogramLetters(ticker)}</span>
         )}
