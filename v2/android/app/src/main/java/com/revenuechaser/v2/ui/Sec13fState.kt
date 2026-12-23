@@ -61,8 +61,7 @@ class Sec13fState(private val door: Door, private val repo: Repository, private 
         // The regular check also asks again for the rows that did not load.
         rows.value?.let { if (it.failed != null) rows.value = F13Rows(it.run, it.lines, it.have) }
         readNow()
-        settleRows()
-        settleOpened()
+        settle()
     }
 
     /** The view needs the first [parts] index parts. */
@@ -86,8 +85,13 @@ class Sec13fState(private val door: Door, private val repo: Repository, private 
         followed = null
         opened.value = null
         rows.value?.let { rows.value = F13Rows(it.run, it.lines, it.have) }
-        settleRows()
-        settleOpened()
+        settle()
+    }
+
+    /** The opened row does not wait for the parts of the list. */
+    private suspend fun settle() = coroutineScope {
+        launch { settleRows() }
+        launch { settleOpened() }
     }
 
     /** Refresh: v1's own draw of the page from the store, then the board again. */

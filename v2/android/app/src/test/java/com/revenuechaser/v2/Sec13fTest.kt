@@ -34,6 +34,7 @@ import com.revenuechaser.v2.ui.f13Stale
 import com.revenuechaser.v2.ui.f13Stats
 import com.revenuechaser.v2.ui.f13View
 import com.revenuechaser.v2.ui.f13Want
+import com.revenuechaser.v2.ui.nextSort
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parseF13
 import com.revenuechaser.v2.ui.parseF13Detail
@@ -233,6 +234,16 @@ class Sec13fTest {
         assertEquals(listOf(f, "iris", Sort("value", false), true), listOf(back.filters, back.query, back.sort, back.showEmpty))
         back.show(null)
         assertEquals(F13UiState().capture(), back.capture())
+    }
+
+    @Test fun clearKeepsTheEarningsOfASavedView() {
+        val ui = F13UiState().apply { filters = FilterState(index = "S&P 500", earn = "1", earnFilter = true); query = "x"; clear() }
+        assertEquals(FilterState(earn = "1", earnFilter = true) to "", ui.filters to ui.query)
+    }
+
+    /** The sheet starts at the order on screen, so the first press on the newest quarter turns it round. */
+    @Test fun theBoardsOwnOrderCanBeTurnedRound() {
+        assertEquals(Sort("sh_2026-09-30", false), f13Sort(nextSort(head.order, head.order.key), head))
     }
 
     @Test fun anotherListStartsAtItsFirstPage() {

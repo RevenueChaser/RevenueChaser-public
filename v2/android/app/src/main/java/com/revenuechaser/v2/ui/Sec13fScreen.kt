@@ -74,6 +74,12 @@ class F13UiState {
         other = JsonObject(state.orEmpty() - F13_VIEW_KEYS)
     }
 
+    /** An Earnings choice of a saved view does not filter here, so Clear leaves it in the view. */
+    fun clear() {
+        filters = FilterState(earn = filters.earn, earnFilter = filters.earnFilter)
+        query = ""
+    }
+
     fun listed(list: Any) {
         if (paged != list) pages = 1
         paged = list
@@ -128,9 +134,12 @@ fun Sec13fScreen(
     val want = remember(at, whole, filtersOpen, ui.pages) { at?.let { f13Want(it.run, it.have, it.lines, whole || filtersOpen, ui.pages) } }
     LaunchedEffect(run, want) { want?.let(onWant) }
     // A sort ranks up to 25,000 rows: not on the thread that draws.
-    val view by produceState<F13View?>(null, at, filters, sort, ui.showEmpty, now) {
-        value = at?.let { withContext(Dispatchers.Default) { f13View(it.run, it.lines, it.complete, filters, sort, ui.showEmpty, now) } }
+    val ranked by produceState<Triple<F13Run, FilterState, F13View>?>(null, at, filters, sort, ui.showEmpty, now) {
+        value = at?.let { withContext(Dispatchers.Default) { Triple(it.run, filters, f13View(it.run, it.lines, it.complete, filters, sort, ui.showEmpty, now)) } }
     }
+    val view = ranked?.takeIf { it.first === run }?.third
+    /** The list before stays for the moment the next one is made; its count is not said of the new filters. */
+    val counted = ranked?.takeIf { it.first === run && it.second == filters }?.third?.takeIf { it.ready }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
@@ -169,10 +178,9 @@ fun Sec13fScreen(
         item {
             val bar = remember(filters, head, now) { barFilters(filters, head.meta, now, chips = F13_RULES).filter { it.id != "earnings" } }
             val names = "${coWhole(run.names)} names"
-            val scope = if (bar.any { it.on } && shown != null) "${coWhole(shown.total)} of $names" else names
-            F13Bar(filterContext(scope, bar), bar.count { it.on && it.id != "search" }, sortLabel(head.columns, sort), ui.query, { ui.query = it }, { filtersOpen = true }, { sortOpen = true }) {
-                ui.filters = FilterState()
-                ui.query = ""
+            val scope = if (bar.any { it.on } && counted != null) "${coWhole(counted.total)} of $names" else names
+            F13Bar(filterContext(scope, bar), bar.count { it.on && it.id != "search" }, sortLabel(head.columns, sort ?: head.order), ui.query, { ui.query = it }, { filtersOpen = true }, { sortOpen = true }) {
+                ui.clear()
             }
         }
         val drawn = shown?.lines.orEmpty().take(ui.pages * F13_PAGE)
@@ -186,10 +194,7 @@ fun Sec13fScreen(
             }
             shown.lines.isEmpty() -> item { RcNotice("No names match the filters.") }
             else -> items(drawn, key = { it.ticker }) { l ->
-                F13Card(l, head, onList(l.ticker), { watchFor = l.ticker }) {
-                    openFor = l.ticker
-                    onOpen(l.ticker)
-                }
+                F13Card(l, head, onList(l.ticker), { watchFor = l.ticker }) { openFor = l.ticker }
             }
         }
         at.failed?.let { item { RcNotice("The rows could not be loaded ($it). Press Refresh to rebuild the board.", "Try again", onAgain) } }
@@ -211,24 +216,26 @@ fun Sec13fScreen(
     }
 
     if (filtersOpen && head != null && at != null) {
-        val sectors = remember(at) { if (at.complete) gicsNodes(at.lines.map { it.row }) else emptyMap() }
+        val sectors by produceState(emptyMap<String, TreeNode>(), at) {
+            value = if (at.complete) withContext(Dispatchers.Default) { gicsNodes(at.lines.map { it.row }) } else emptyMap()
+        }
         val themes = remember(head) { themeNodes(head.meta.themes) }
         ModalBottomSheet(onDismissRequest = { filtersOpen = false }, containerColor = c.card) {
             if (!at.complete) Column(Modifier.padding(horizontal = 12.dp)) {
                 CoQuiet(if (at.failed == null) "Loading the sectors (${at.have} of ${at.run.indexParts})…" else "The sectors did not load. Close this and try again.")
             }
             FilterSheet(
-                ui.filters, { ui.filters = it }, ui.query, { ui.query = it }, head.meta, now, sectors, themes, view?.takeIf { it.ready }?.total,
+                ui.filters, { ui.filters = it }, ui.query, { ui.query = it }, head.meta, now, sectors, themes, counted?.total,
                 chips = F13_RULES, search = false, earnings = false,
             )
         }
     }
     if (sortOpen && head != null) ModalBottomSheet(onDismissRequest = { sortOpen = false }, containerColor = c.card) {
-        SortSheet(head.columns, sort) { ui.sort = it }
+        SortSheet(head.columns, sort ?: head.order) { ui.sort = it }
     }
     openFor?.let { ticker ->
-        // A sheet that the system brings back after the app was closed asks for its row again.
-        LaunchedEffect(ticker, run != null) { if (run != null && opened?.ticker != ticker) onOpen(ticker) }
+        // Here and not in the press: a sheet that the system brings back after the app was closed asks for its row too.
+        LaunchedEffect(ticker, run != null) { if (run != null) onOpen(ticker) }
         ModalBottomSheet(onDismissRequest = { openFor = null; onOpen(null) }, containerColor = c.card) {
             if (head != null) F13DetailSheet(ticker, opened?.takeIf { it.run === run && it.ticker == ticker }, beside?.takeIf { it.ticker == ticker }, head, onList(ticker), onAgain) { watchFor = ticker }
         }

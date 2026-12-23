@@ -1,6 +1,6 @@
 package com.revenuechaser.v2.ui
 
-import com.revenuechaser.v2.repo.graphPartKey
+import com.revenuechaser.v2.repo.fnv1a32
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -126,10 +126,11 @@ fun f13Lines(pack: JsonObject): List<F13Line> {
 /** The envelope: the head and the first rows of the board's order; [indexParts] more parts hold the rest. */
 class F13Run(
     val runId: String, val asof: String?, val head: F13Head, val names: Int, val empties: Int, val first: List<F13Line>,
-    val indexParts: Int, private val indexPrefix: String, private val rowsPrefix: String, private val buckets: Int, val cols: List<String>,
+    val indexParts: Int, private val indexPrefix: String, private val rowsPrefix: String, private val buckets: Long, val cols: List<String>,
 ) {
     fun indexKey(i: Int) = "$indexPrefix${"%03d".format(Locale.US, i)}"
-    fun detailKey(ticker: String) = graphPartKey(ticker, rowsPrefix, buckets, digits = 3)
+    /** The server hashes a ticker as it is written (`v2_split.fnv1a32`). */
+    fun detailKey(ticker: String) = "$rowsPrefix${"%03x".format(Locale.US, fnv1a32(ticker) % buckets)}"
 }
 
 /** Null for a run from before this screen, which held other rows and no head. */
@@ -142,7 +143,7 @@ fun parseF13(body: ByteArray): F13Run? {
     val detail = data.obj("parts")?.obj("detail") ?: return null
     return F13Run(
         o.str("run_id") ?: return null, o.str("data_asof"), F13Head(head), data.num("row_count")?.toInt() ?: 0, data.num("empty_count")?.toInt() ?: 0,
-        f13Lines(first), index.num("count")?.toInt() ?: 0, index.str("prefix") ?: "ix-", detail.str("prefix") ?: "rows-", detail.num("buckets")?.toInt() ?: 1, detail.texts("cols"),
+        f13Lines(first), index.num("count")?.toInt() ?: 0, index.str("prefix") ?: "ix-", detail.str("prefix") ?: "rows-", detail.num("buckets")?.toLong()?.coerceAtLeast(1) ?: 1, detail.texts("cols"),
     )
 }
 

@@ -855,7 +855,7 @@ fun App(vm: RcViewModel) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
             } else if (moreRunning) "Refreshing…" else "Refresh"
         } else null
-        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null)) ({
+        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
             else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else vm.pressValueChainRefresh()
         }) else null
