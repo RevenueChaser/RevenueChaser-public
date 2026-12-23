@@ -40,6 +40,13 @@ import {
 
 const GATE_TONE: Record<string, Tone> = { pass: 'pos', fail: 'neg' };
 
+/** A method's chip words, `M 7/8`; undefined on every other column. */
+export function methodLabel(column: ColumnSpec, row: Row): string | undefined {
+  if (!METHODS.some((k) => k === column.key)) return undefined;
+  const score = row.cells[`score.${column.key}`] as Value;
+  return `${column.label} ${isMissing(score) ? MISSING : String(score)}`;
+}
+
 /** The table's own cells: the price stack, the bar from stop to target, the 1M change by its sign, the gate chips. */
 export function swingCell(column: ColumnSpec, row: Row, text: string): ReactNode | undefined {
   const raw = row.cells[column.key];
@@ -53,10 +60,8 @@ export function swingCell(column: ColumnSpec, row: Row, text: string): ReactNode
     const bar = barOf({ stop: at('stop'), entry: at('entry'), target: at('target') });
     return bar === null ? undefined : <RangeBar {...bar} />;
   }
-  if (METHODS.some((k) => k === column.key)) {
-    const score = row.cells[`score.${column.key}`] as Value;
-    return <Chip label={`${column.label} ${isMissing(score) ? MISSING : String(score)}`} tone={GATE_TONE[String(row.cells[`gate.${column.key}`])] ?? 'amber'} />;
-  }
+  const method = methodLabel(column, row);
+  if (method !== undefined) return <Chip label={method} tone={GATE_TONE[String(row.cells[`gate.${column.key}`])] ?? 'amber'} />;
   // The name whole, as v1; the table's own text stops at 15 characters.
   if (column.key === 'sector' && !isMissing(raw as Value)) return String(raw);
   const tone = column.key === 'change_1m' ? signTone(raw as Value) : 'neutral';
@@ -173,6 +178,7 @@ export const SWING_SCREEN: ScreenKit = {
   poolButton: () => '',
   cellText: swingText,
   renderCell: swingCell,
+  drawnText: methodLabel,
   scan: (head) => <ScanStrip tiles={scanTiles(head)} regime={regimeOf(head)} lines={problems(head)} ready={head !== null} />,
   about: (head) => <SwingAbout head={head} />,
   detailPart: (row) => (typeof row.gates_part === 'string' ? row.gates_part : null),

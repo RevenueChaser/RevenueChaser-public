@@ -76,6 +76,8 @@ export type ScreenKit = {
   poolButton: (shown: boolean, n: number) => string;
   cellText: (column: ColumnSpec, value: Value | PriceCell) => string;
   renderCell: (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
+  /** A gate chip's words, which are not the cell's own text: the table sizes the column by them. */
+  drawnText?: (column: ColumnSpec, row: Row) => string | undefined;
   scan: (head: Payload | null) => ReactNode;
   about: (head: Payload | null) => ReactNode;
   /** The part that holds a row's detail, where a board splits it over several; absent, the layout's one part. */

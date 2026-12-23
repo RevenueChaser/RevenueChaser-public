@@ -570,6 +570,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               caption={open.title}
               formatCell={kit.cellText}
               renderCell={kit.renderCell}
+              drawnText={kit.drawnText}
             />
           ))}
         </div>
