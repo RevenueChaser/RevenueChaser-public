@@ -28,6 +28,8 @@ class ScreenKit(
     val ruleState: (JsonObject, String) -> String,
     /** The payload keys of the price's 1D and 1W moves, as fractions. */
     val moves: Pair<String, String> = "d1" to "w1",
+    /** The sheet colours those two by their sign. */
+    val tonedMoves: Boolean = false,
     /** A column's muted second line, by column key. */
     val detail: Map<String, String> = emptyMap(),
     /** `flag to column`: a row with the flag marks that column's figure (W17). */
@@ -84,6 +86,7 @@ val SWING_KIT = ScreenKit(
     rules = RuleChips("Methods", METHOD_NAMES, ticked = setOf("minervini")),
     ruleState = ::methodState,
     moves = "change_pct" to "change_1w",
+    tonedMoves = true,
     marks = listOf("ohlc_stale" to "price", "price_flag" to "price"),
     gateColumns = METHOD_NAMES.keys.associateWith { it },
     gateState = { c, k -> c.obj("gates")?.obj(k)?.let { if (it.truthy("passed")) "pass" else "fail" } ?: "unknown" },

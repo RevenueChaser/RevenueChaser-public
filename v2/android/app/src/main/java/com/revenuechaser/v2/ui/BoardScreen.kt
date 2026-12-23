@@ -41,8 +41,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.BuildConfig
@@ -319,6 +323,23 @@ fun RcRowCard(
     }
 }
 
+/** A printed change's colour by its sign; null for none and for a zero (web `signTone`). */
+@Composable
+private fun moveTone(text: String): Color? = when {
+    text.startsWith("-") -> LocalRc.current.neg
+    text.startsWith("+") && text.any { it in '1'..'9' } -> LocalRc.current.pos
+    else -> null
+}
+
+/** `+3.1% | -4.6%`, each change in its own colour (Swing plan S5). */
+@Composable
+private fun toned(moves: String): AnnotatedString = buildAnnotatedString {
+    moves.split(" | ").forEachIndexed { i, text ->
+        if (i > 0) append(" | ")
+        withStyle(SpanStyle(color = moveTone(text) ?: LocalRc.current.muted)) { append(text) }
+    }
+}
+
 /** W16's red FY0 EBIT margin when negative; W17's amber where a figure is partial. */
 @Composable
 private fun tone(l: Line): Color {
@@ -326,7 +347,7 @@ private fun tone(l: Line): Color {
     return when {
         l.partial -> c.amber
         l.key == "ebit_margin_fy0" && l.value.startsWith("-") -> c.neg
-        l.key == "change_1m" && l.value.isNotEmpty() -> if (l.value.startsWith("-")) c.neg else c.pos
+        l.key == "change_1m" -> moveTone(l.value) ?: c.fg
         else -> c.fg
     }
 }
@@ -358,7 +379,7 @@ fun RcDetailSheet(
                 Column(horizontalAlignment = Alignment.End) {
                     Text(l.value, color = tone(l), fontSize = 13.sp, style = Tabular)
                     if (l.key == "sector" && r.commodity) Chip(COMMODITY, c.amber, c.amberSoft)
-                    l.detail?.let { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
+                    l.detail?.let { Text(if (kit.tonedMoves && l.key == "price") toned(it) else AnnotatedString(it), color = c.muted, fontSize = 11.sp, style = Tabular) }
                 }
             }
             HorizontalDivider(color = c.border)

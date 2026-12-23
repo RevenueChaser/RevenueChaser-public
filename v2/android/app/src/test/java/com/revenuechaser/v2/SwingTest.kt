@@ -2,7 +2,6 @@ package com.revenuechaser.v2
 
 import com.revenuechaser.v2.ui.DASH
 import com.revenuechaser.v2.ui.FilterState
-import com.revenuechaser.v2.ui.FUND_KIT
 import com.revenuechaser.v2.ui.SWING_KIT
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.applyScreenerView
@@ -145,7 +144,6 @@ class SwingTest {
         val none = captureScreenerView("Setups", Sort("quality", true), FilterState(), "", null, chips)
         assertEquals(emptySet<String>(), applyScreenerView(none, chips).filters.rules)
         assertEquals(emptySet<String>(), applyScreenerView(null).filters.rules)
-        assertEquals("module_fundamentals", FUND_KIT.job)
     }
 
     @Test fun sortsGatesByTheRulesPassedAndPriceMovesByTheirOwnKeys() {

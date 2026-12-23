@@ -331,9 +331,10 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun openRow(key: String, tab: ScreenTab, row: ScreenRow) {
         val s = screener(key)
         val own = SCREEN_KITS[key]?.detailPart
-        val part = if (own != null) own(row.payload) else tab.detailPart
+        // A tab without a part (Turnaround) shows what the board's part already holds.
+        val part = (if (own != null) own(row.payload) else tab.detailPart) ?: return
         s.openPart.value = part
-        val lane = s.detail(part ?: return)
+        val lane = s.detail(part)
         if (!lane.refreshing.value && lane.parsed.value?.of(s.board.parsed.value?.runId) == null) {
             viewModelScope.launch { lane.run(repo, "$key.$part", "api/v1/boards/$key/part/$part") }
         }
