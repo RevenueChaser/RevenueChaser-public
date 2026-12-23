@@ -311,8 +311,9 @@ export default function WatchlistsScreen() {
 
   function search(text: string) {
     setQuery(text);
+    setFound([]); // Enter adds the first suggestion: never one found for the letters before these
     const seq = ++searchSeq.current;
-    if (!text.trim()) return setFound([]);
+    if (!text.trim()) return;
     fetch(new URL(`${PROXY}/search?q=${encodeURIComponent(text.trim())}`, window.location.href).href, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { rows: [] }))
       .then((d: { rows?: { symbol: string; ticker: string; name: string; exchange: string }[] }) => {
@@ -324,8 +325,7 @@ export default function WatchlistsScreen() {
 
   function add(symbol: string) {
     if (busy) return; // the press would be dropped: what was typed stays in the box
-    setQuery('');
-    setFound([]);
+    search('');
     press('symbol/add', { symbol, ...(intoId !== null && !jobList ? { section_id: intoId } : {}) });
   }
 
