@@ -90,18 +90,22 @@ error. See *Credentials* below.
 Boards that are **store-backed** support both. Boards that are **live-only** hold
 no downloaded state worth re-deriving, so they keep a "click Fetch" empty state.
 
+A route below with `mode=fetch` refuses a press that names neither a Fetch nor a Refresh: 400, both choices in the
+answer, no job (#2770, avo 23 Dec 2026). Its Refresh is `no_fetch=1`, or for Co-movement, Value Chain and Relatedness the
+route's own `/refresh` address.
+
 | Board | Fetch route | Params | Refresh |
 |---|---|---|---|
 | Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
-| Co-movement | `/run/module_comovement` | `no_fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
-| Value Chain | `/run/module_value_chain` | `no_fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
-| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `no_fetch` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
+| Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
+| Value Chain | `/run/module_value_chain` | `mode=fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
+| Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `mode=fetch`, `usd_cap` | model-only (reads the annual report text in `fundamentals.duckdb` and the SEC service's profiles where they are, copied nowhere; `edgar.duckdb` and `raw.duckdb` went with #860). Fetch calls no model (#1520); on the fundamentals layer it downloads nothing, off it the filings corpus is read through `vc_engine.fetch_corpus`; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`). v1's page load writes its own page and rows, never v2's files; v2 posts `/run/module_relatedness/refresh` |
 | Sector Rotation | `/run/rotation` | `start`, `end` (optional) | store |
-| Asymmetric Growth | `/run/module_asymmetric_growth` | `refresh_universe`, `no_fetch` | model-only |
-| Swing Potential | `/run/swing` | `refresh_universe`, `no_fetch` | model-only |
-| Fundamentals | `/run/module_fundamentals` | `refresh_universe`, `no_fetch` | model-only |
+| Asymmetric Growth | `/run/module_asymmetric_growth` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
+| Swing Potential | `/run/swing` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
+| Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab serves a "no data yet" page)* | — | model-only |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |

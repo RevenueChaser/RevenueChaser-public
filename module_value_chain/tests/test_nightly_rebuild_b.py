@@ -32,6 +32,7 @@ def seams(monkeypatch):
 
     def fake_post(url, data=None, headers=None, timeout=None):
         seen["posts"].append((url, headers))
+        seen["form"] = data
         if seen["post_status"] != 202:
             return _Resp(seen["post_status"], {"ok": False, "error": "busy"})
         return _Resp(202, {"ok": True, "job_id": "j1"})
@@ -52,6 +53,7 @@ def _line(capsys) -> dict:
 def test_the_night_task_queues_the_rebuild_on_the_dashboard(seams, capsys):
     assert cli.main(["--nightly"]) == 0
     assert seams["posts"] == [("http://127.0.0.1:8000/run/module_value_chain", {"X-RC-Panel": "cli"})]
+    assert seams["form"] == {"mode": "fetch"}        # an unnamed press is refused (#2770)
     assert _line(capsys) == {"status": "done", "job_id": "j1", "message": "Read 3 filings"}
 
 

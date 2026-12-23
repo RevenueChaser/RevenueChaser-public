@@ -1356,17 +1356,17 @@ document.getElementById('btn-refresh-universe').addEventListener('click', refres
 document.getElementById('btn-fetch').addEventListener('click', function(){
   var url = RUN_URLS[ACTIVE];
   if(!url) return;
-  var body = null;
+  var body = new URLSearchParams({mode: 'fetch'});   // six routes refuse a press that names no mode (#2770)
   if(ACTIVE==='module_financials'){
     var qt = comboTickerFromFrame('module_financials')
              || document.getElementById('quick-ticker').value.trim().toUpperCase() || 'AAPL';
-    body = new URLSearchParams({ticker: qt});
+    body.set('ticker', qt);
   }
   if(ACTIVE==='module_oipd'){
     // Ticker comes from the iframe's in-board combobox, not a header box.
     // Missing -> omit it; the server already allows a null ticker.
     var ot = oipdTickerFromFrame();
-    if(ot) body = new URLSearchParams({ticker: ot});
+    if(ot) body.set('ticker', ot);
   }
   fetchTab(url, body);
 });

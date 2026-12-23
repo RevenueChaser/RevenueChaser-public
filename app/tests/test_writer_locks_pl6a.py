@@ -92,4 +92,4 @@ def test_a_second_13f_click_is_a_409_naming_the_job_already_queued(client):
 
 def test_an_unrelated_route_still_submits(client):
     assert client.post("/run/module_sec_13f").status_code == 202
-    assert client.post("/run/module_value_chain").status_code == 202
+    assert client.post("/run/module_value_chain", data={"mode": "fetch"}).status_code == 202
