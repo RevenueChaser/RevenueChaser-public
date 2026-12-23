@@ -63,12 +63,14 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 23 Dec 2026 (#1867): the insider-buys column reads Form 4 through core.ownership, ownership.insider, and takes
     # the 13F board's newest quarter, ownership.periods_13f.
     # 23 Dec 2026 (#2666): the company names come from the spine, identity.security; the stored calendar has none.
+    # 23 Dec 2026 (#2350): R3 and R7 read the SEC statements through core.fundamentals_layer: fundamentals.companies,
+    # fundamentals.statements, and sec.read, which the layer asks for the debt notes.
     assert boards.all_reads()["module_earnings_radar"] == (
-        "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.earnings_event",
-        "fundamentals.earnings_reported", "fundamentals.estimates",
+        "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.companies",
+        "fundamentals.earnings_event", "fundamentals.earnings_reported", "fundamentals.estimates", "fundamentals.statements",
         "identity.security", "macro.dgs10",
         "market.economic_calendar", "options.liquidity", "options.screener", "ownership.insider",
-        "ownership.periods_13f", "ownership.short_interest", "ownership.shortable", "sec.release")
+        "ownership.periods_13f", "ownership.short_interest", "ownership.shortable", "sec.read", "sec.release")
 
 
 def test_spx_gamma_is_the_second_migrated_board_and_leaves_the_plan():
