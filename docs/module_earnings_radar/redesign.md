@@ -497,6 +497,9 @@ vote; invented utilization; whole-chain lean.
 
 ## R6 — Macro (DONE)
 
+> Superseded on 23 Dec 2026 (#2291): R6 warns and never sets `NO_TRADE`. The rule as it runs is in
+> [`r6_macro.md`](r6_macro.md); every veto in this file is the old spec.
+
 Date: 2026-09 · Status: spec agreed (Phase 1), code pending. No COO beta or
 veto is invented.
 

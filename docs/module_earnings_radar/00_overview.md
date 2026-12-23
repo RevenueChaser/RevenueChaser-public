@@ -38,7 +38,7 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 |------|------|-----|
 | R1 Drivers | Revenue growth drivers | Requires 3rd-party supplier data |
 | R4 Volatility | Direction-free options edge | Separate volatility_edge_score |
-| R6 Macro | Veto-only layer | Blocks trades, never creates them |
+| R6 Macro | Warning-only layer | Warns on the card, never blocks or creates a trade |
 | R0 NRC | Pre-filter | Categorizes into Tier A/B/C/Ignore |
 
 ## Composite Formula
@@ -56,7 +56,6 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / Σ(all direction weights)
 
 | Condition | Action |
 |-----------|--------|
-| R6 macro veto | NO_TRADE |
 | \|direction\| < 20 | WATCH_ONLY |
 | direction ≥ 45 AND vol_edge ≥ 60 | BULLISH_OPTIONS_SETUP |
 | direction ≤ -45 AND vol_edge ≥ 60 | BEARISH_OPTIONS_SETUP |
