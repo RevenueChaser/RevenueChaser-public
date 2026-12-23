@@ -521,18 +521,18 @@ def _list_13f(quarters: dict[str, list[str]]) -> None:
 
 def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
     """#2664: AZN's ordinary share entered the 13(f) list in 2026 Q1 and 455m shares read as bought. Here AAPL enters it
-    in Q3, held by two filers before; the third writes its 1,000 for the first time. MSFT, listed all along, trades."""
+    in Q3, held by two filers before; four more write their 250 for the first time. MSFT, listed all along, trades."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     msft, aapl = "594918104", "037833100"
     e = ox.Edgar()
-    for n, (day, period, third) in enumerate([("2026-05-14", "03-31-2026", 0), ("2026-08-14", "06-30-2026", 0),
-                                              ("2026-10-27", "09-30-2026", 1000)]):
+    for n, (day, period, late) in enumerate([("2026-05-14", "03-31-2026", 0), ("2026-08-14", "06-30-2026", 0),
+                                              ("2026-10-27", "09-30-2026", 250)]):
         e.add_day(day, [_f(f"000500000{i}-26-0000{n}{i}", 5000000 + i, day, [
             _h("MICROSOFT CORP", msft, 40_000 * (n + 1), 100 * (n + 1)),
-            *([_h("APPLE INC", aapl, 200.0 * shares, shares)] if (shares := third if i == 3 else 10) else [])],
-            period=period) for i in range(1, 4)])
+            *([_h("APPLE INC", aapl, 200.0 * shares, shares)] if (shares := late if i > 2 else 10) else [])],
+            period=period) for i in range(1, 7)])
     e.install(http_mock)
     for day in ("2026-05-14", "2026-08-14", "2026-10-27"):
         _thirteen_f(mode="backfill", **{"from": day, "to": day})
@@ -540,11 +540,11 @@ def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
     _serve(day="2026-11-20")
     flow = ("SELECT shares, holders, new_holders, exited_holders, buy_flow, sell_flow, breadth_chg "
             "FROM sec13f_ticker_period WHERE ticker = ? AND period = ?")
-    assert _served(flow, "AAPL", Q3) == [(1020.0, 3, None, None, None, None, None)]
+    assert _served(flow, "AAPL", Q3) == [(1020.0, 6, None, None, None, None, None)]
     assert _served(flow, "AAPL", Q2) == [(20.0, 2, 0, 0, 0.0, 0.0, 0.0)]
-    assert _served(flow, "MSFT", Q3) == [(900.0, 3, 0, 0, 300.0, 0.0, 0.0)]
+    assert _served(flow, "MSFT", Q3) == [(1800.0, 6, 0, 0, 600.0, 0.0, 0.0)]
     assert _served("SELECT bought, sold, filers FROM sec13f_type_flow WHERE tag = 'all' AND period = ?",
-                   Q3) == [(120_000.0, 0.0, 3)]
+                   Q3) == [(240_000.0, 0.0, 6)]
     assert read.filer_breaks_13f(["AAPL", "MSFT"]) == [
         {"ticker": "AAPL", "period": Q3, "cik": "", "filer_name": None, "kind": "reportable", "shares": 1020.0}]
 
@@ -552,14 +552,14 @@ def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
 def test_only_a_share_held_before_its_first_list_became_reportable():
     """#2664: which first listings count. OLDLINE held its ADS under ``LINE_MOVES`` (AZN); RENUMBERED held another
     listed CUSIP the quarter before (a CUSIP change, its flow is right); IPO was held by nobody two quarters before;
-    ONE had one filer; CARRIED's holders carried over, so its flow is right (XOM's new CUSIP); LONG has
+    ONE had one filer; CARRIED bought little (XOM's new CUSIP); LATE kept its holders (SEAT, listed late); LONG has
     been on the list since the first one, which itself marks nothing."""
     _list_13f({"2026q1": ["111111111", "222222222", "555555555"], "2026q2": ["111111111", "222222222", "555555555"],
-               "2026q3": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE", "555555555"]})
+               "2026q3": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE", "FFFFFFFFF", "555555555"]})
     q1 = date(2026, 3, 31)
     rows = [(c, p, t, "spine/security", h) for c, t, held in [
         ("AAAAAAAAA", "OLDLINE", (2, 2, 9)), ("BBBBBBBBB", "RENUMBERED", (2, 2, 9)), ("CCCCCCCCC", "IPO", (0, 3, 9)),
-        ("DDDDDDDDD", "ONE", (1, 1, 9)), ("EEEEEEEEE", "CARRIED", (7, 8, 9)),
+        ("DDDDDDDDD", "ONE", (1, 1, 9)), ("EEEEEEEEE", "CARRIED", (2, 2, 9)), ("FFFFFFFFF", "LATE", (2, 8, 9)),
         ("555555555", "LONG", (5, 5, 5)), ("222222222", "RENUMBERED", (9, 9, 0))]
         for p, h in zip((q1, Q2, Q3), held) if h]
     rows.append(("111111111", Q2, "OLDLINE", serve.MOVED, 50))

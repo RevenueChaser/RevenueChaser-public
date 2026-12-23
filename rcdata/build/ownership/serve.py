@@ -77,14 +77,15 @@
   ticker and settled quarter, is a row of ``sec13f_filer_breaks`` (kind ``started`` or ``stopped``, its shares), so
   the board can list where the series broke.
 - *A share that becomes reportable is not a buy* (#2664): a share first enters the SEC's 13(f) list in a quarter
-  (AstraZeneca's ordinary share, 2026 Q1, once it was listed in New York), and holders of years report it for the first
-  time. ``_reportable`` names such a ticker and quarter: one of its CUSIPs is on the quarter's list and on no earlier
-  one, ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed, unlike a
-  listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
-  ``LINE_MOVES`` line does not count), and the buy that reads out of it is ``REPORTABLE_BUY`` or more of the ticker's
-  shares. An old CUSIP no source names then counts as none, so its new CUSIP is marked: that flow is as false. Its flow is unknown: new and exited holders, buy, sell and ``breadth_chg`` are
-  NULL, the type flows leave the ticker out, and once the quarter is settled ``sec13f_filer_breaks`` has one row of
-  kind ``reportable`` for it (no filer, the ticker's shares).
+  (AstraZeneca's ordinary share, 2026 Q1, once it was listed in New York), and holders of years report it for the
+  first time. ``_reportable`` names such a ticker and quarter: one of its CUSIPs is on the quarter's list and on no
+  earlier one, ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
+  unlike a listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
+  ``LINE_MOVES`` line does not count), the CUSIP's filers grew ``REPORTABLE_GROWTH`` times or more, and the buy that
+  reads out of it is ``REPORTABLE_BUY`` or more of the ticker's shares. An old CUSIP no source names then counts as
+  none, so its new CUSIP is marked: that flow is as false. Its flow is unknown: new and exited holders, buy, sell and
+  ``breadth_chg`` are NULL, the type flows leave the ticker out, and once the quarter is settled
+  ``sec13f_filer_breaks`` has one row of kind ``reportable`` for it (no filer, the ticker's shares).
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
   quarter's own share basis before the buy or sell is taken, with the prices store's ``split_factor`` at each quarter
   end (``adj_factor`` read as ``rcdata.read.bars`` reads it, the ticker's security as ``read.security_ids`` finds it).
@@ -295,6 +296,10 @@ REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters 
 # carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie
 # at 0.41-1.0 (AZN 0.60).
 REPORTABLE_BUY = 0.4
+# ... and the CUSIP's holders at least tripled. A CUSIP listed a quarter late keeps its holders, and what they bought is
+# real (SEAT 2025 Q4: 69 to 78). Measured on the live file, 23 Dec 2026: four such names at 1.05-1.5, the other 58 at 3.7
+# or more.
+REPORTABLE_GROWTH = 3
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
@@ -633,6 +638,7 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
         SELECT DISTINCT m.ticker, m.period
         FROM n JOIN sec13f_cusip_map m ON m.cusip = n.cusip AND m.period = n.period
         JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}
+                               AND m.holders >= {REPORTABLE_GROWTH} * a.holders
         JOIN sec13f_cusip_map b ON b.cusip = n.cusip AND b.period = {before.format('n.prev')}
                                AND b.holders >= {REPORTABLE_HOLDERS}
         JOIN _tot t ON t.ticker = m.ticker AND t.period = m.period
