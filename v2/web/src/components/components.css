@@ -793,7 +793,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-screens-pick:hover { background: var(--hover); }
 .rc-screens-pick[aria-pressed='true'] { background: var(--accent-soft); color: var(--bright); }
 .rc-screens-name { display: flex; justify-content: space-between; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
-.rc-screens-count { font-variant-numeric: tabular-nums; }
+.rc-screens-count { white-space: nowrap; overflow-wrap: normal; font-variant-numeric: tabular-nums; }
 .rc-screens-line { margin: 0; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .rc-screens-changed { color: var(--amber); font-size: var(--fs-xs); }
 @media (max-width: 640px) { .rc-screens-grid[data-rail='true'] { grid-template-columns: minmax(0, 1fr); } .rc-screens { position: static; } }
