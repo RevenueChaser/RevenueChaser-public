@@ -133,13 +133,28 @@ describe('LiveScreen', () => {
       expect(asked.some((u) => u.includes('/flow/'))).toBe(true);
     });
 
-    it('keeps them after the close, and lets them go when the next session opens in a hidden tab', async () => {
-      await openAt(new Date('2026-12-23T14:29:20Z')); // 09:29:20 in New York
+    it('keeps them while the market is closed, and lets them go when it opens in a hidden tab', async () => {
+      await openAt(new Date('2026-12-23T14:28:30Z')); // 09:28:30 in New York
       turn('hidden');
-      await pass(20_000);
+      asked.length = 0;
+      await pass(HOLD_MS + 15_000);
       expect(holds()).toBe(true);
-      await pass(75_000);
+      expect(asked.some((u) => u.includes('/flow/'))).toBe(false); // nothing moves in a closed market
+      await pass(35_000); // 09:30:07
+      expect(holds()).toBe(true);
+      await pass(HOLD_MS);
       expect(holds()).toBe(false);
+    });
+
+    it('has the right time at once on return: the clock of a hidden tab runs slow', async () => {
+      await openAt(OPEN_HOURS);
+      const mark = () => document.querySelector('tr[data-sym="AAA"] .rc-live-mark')?.textContent;
+      expect(mark()).toBe('live · 7s');
+      turn('hidden');
+      vi.setSystemTime(new Date(OPEN_HOURS.getTime() + 42_000)); // no tick ran meanwhile
+      expect(mark()).toBe('live · 7s');
+      turn('visible');
+      expect(mark()).toBe('live · 47s');
     });
 
     it('says the feed is off, and the day of the last figures', async () => {
