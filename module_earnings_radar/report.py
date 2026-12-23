@@ -408,7 +408,7 @@ tr:not(.sel) td.sticky-name{border-right:1px solid var(--border-subtle)}
   table.data-table td.sticky-tick,table.data-table td.sticky-name,table.data-table td.sticky-price{position:static}
   table.data-table tr:not(.sel) td.sticky-name{border-right:0}
   /* Identity is the card's head: ticker, then name and sector above a rule. */
-  table.data-table td.insider-cell{text-align:left}
+  table.data-table td.insider-cell{grid-column:1/-1;text-align:left}
   table.data-table td[data-col="ticker"]{grid-column:1/-1;padding:0}
   table.data-table td[data-col="ticker"] .ticker{font-size:20px}
   table.data-table td[data-col="name"]{grid-column:1/-1;padding:0;color:var(--text-2);font-size:13px;max-width:none}

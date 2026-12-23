@@ -18,7 +18,7 @@ rather than the board:
   interest (``finra_short_interest``, the owner's B on #287): shares short over the float the prices store holds, FINRA's
   days to cover, and IBKR's borrow fee of the newest snapshot. The nightly D10 table of UW's daily figure and the live
   ``/short_screener`` call it fell back to are no longer read: the two series measure different things.
-- ``insider_buys`` (``ownership.insider``): the 13F board's open-market insider buys of the last 90 days, a display
+- ``insider_buys`` (``ownership.insider``, ``ownership.periods_13f``): the 13F board's open-market insider buys of the last 90 days, a display
   column (#1867).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
   the options store's earnings set, which ``uw/option_screener`` fetches the evening before a report (avo's O1 = A).
@@ -374,15 +374,20 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
 
 def insider_buys(tickers) -> dict[str, dict] | None:
     """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the SEC 13F board's "Insider buys 90d" for these
-    names, from the same reader and the same quarters' closes (#1867). A name with no buy has no key; None when the
-    store cannot be read, so the board does not call that "no buy". Display only, no score reads it."""
+    names, from the same reader and the same quarters' closes (#1867). The quarters are the 13F store's, not only
+    these names', so the newest close is the one that board uses. A name with no buy has no key; None when the store
+    is missing or cannot be read, so the board does not call that "no buy". Display only, no score reads it."""
     from revenuechaser.core import prices
     names = sorted({str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()})
     if not names:
         return {}
     try:
-        quarters = {q for periods in ownership.sec13f_totals(names).values() for q in periods}
-        return ownership.insider_buys_checked(names, prices.quarter_end_closes(names, sorted(quarters)[-4:]))
+        why = read.missing("ownership", "sec/form4")          # a missing file reads as no rows, it does not raise
+        if why:
+            logger.warning("earnings insider buys not read: %s", why)
+            return None
+        quarters = [p["period"].isoformat() for p in read.periods_13f()][-4:]
+        return ownership.insider_buys_checked(names, prices.quarter_end_closes(names, quarters))
     except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
         logger.warning("earnings insider buys read failed: %s: %s", type(exc).__name__, exc)
         return None

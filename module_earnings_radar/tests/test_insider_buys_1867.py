@@ -23,9 +23,13 @@ def _tx(ticker, owner, days_ago, price):
 
 
 def test_the_radar_and_the_13f_board_give_one_number(monkeypatch):
+    """The newest quarter counts although no Radar name has a 13F row in it: the 13F board already uses its close."""
     closes = {"AAA": {"2026-06-30": 900.0, "2026-09-30": 10.0}}
-    monkeypatch.setattr(ownership, "sec13f_totals", lambda tickers=None: {"AAA": {"2026-06-30": {}, "2026-09-30": {}}})
-    monkeypatch.setattr(prices, "quarter_end_closes", lambda tickers, quarters: closes)
+    monkeypatch.setattr(read, "missing", lambda kind, dataset=None: None)
+    monkeypatch.setattr(read, "periods_13f", lambda: [{"period": date(2026, 6, 30)}, {"period": date(2026, 9, 30)}])
+    monkeypatch.setattr(ownership, "sec13f_totals", lambda tickers=None: {"AAA": {"2026-06-30": {}}})
+    monkeypatch.setattr(prices, "quarter_end_closes", lambda tickers, quarters: {
+        t: {q: c for q, c in px.items() if q in quarters} for t, px in closes.items()})
     monkeypatch.setattr(prices, "_read", lambda sql, params, layer=False: [])
     monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
         _tx("AAA", "1", 20, 10.0), _tx("AAA", "2", 10, 12.0), _tx("AAA", "3", 5, 2_272_653.0)])   # the last: a typo
@@ -38,8 +42,16 @@ def test_the_radar_and_the_13f_board_give_one_number(monkeypatch):
 def test_an_unreadable_store_is_none_not_no_buy(monkeypatch):
     def broken(*a, **k):
         raise RuntimeError("no store")
-    monkeypatch.setattr(ownership, "sec13f_totals", lambda tickers=None: {})
+    monkeypatch.setattr(read, "periods_13f", lambda: [])
     monkeypatch.setattr(read, "insider_transactions", broken)
+    monkeypatch.setattr(read, "missing", lambda kind, dataset=None: None)
+    assert store_reads.insider_buys(["AAA"]) is None
+
+
+def test_a_missing_ownership_file_is_none_not_no_buy(monkeypatch):
+    """A read of a missing file returns no rows, so it must not look like "nobody bought"."""
+    monkeypatch.setattr(read, "missing", lambda kind, dataset=None: f"no {kind}.duckdb yet")
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [])
     assert store_reads.insider_buys(["AAA"]) is None
 
 
