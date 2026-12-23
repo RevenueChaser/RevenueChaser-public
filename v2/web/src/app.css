@@ -23,7 +23,8 @@ body {
 .rc-shell-main { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .rc-shell-screen { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 
-/* Below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip (contract §5.1). */
+/* The rail: 64 px below 1440 px, 84 px from there (contract §5.1; avo 23 Dec 2026: "35% kadar olsun, yazilari sigdir",
+   of the 240 px sidebar it was). Each board is its icon with its name under it; a long name takes a second line. */
 .rc-sidebar {
   display: flex;
   flex-direction: column;
@@ -33,51 +34,63 @@ body {
   background: var(--sidebar);
   border-right: 1px solid var(--border);
   overflow-y: auto;
+  scrollbar-width: none; /* a bar would take a quarter of the rail; the wheel and the keyboard still scroll it */
 }
-/* v1's brand block at v1's sizes: 40 px in the icon rail, 170 px with the name under it in the sidebar. */
-.rc-brand { display: flex; flex: none; flex-direction: column; align-items: center; padding: 0 0 var(--sp-2); }
+.rc-brand { display: flex; flex: none; justify-content: center; padding: 0 0 var(--sp-2); }
 .rc-brand-icon { display: block; width: 40px; height: 40px; border-radius: 10px; }
-.rc-brand-name { display: none; margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 3px; }
+.rc-sidebar-group { flex: none; border-top: 1px solid var(--border); }
+/* 9 px in the 64 px rail, under the 11 px floor of the type scale: "Classification" and "Fundamentals" at 10 px do not
+   fit there (avo 10 Dec 2026: "altına küçük fundamentals"). */
+.rc-sidebar-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-height: 28px;
+  padding: var(--sp-1) 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.rc-sidebar-header:hover { color: var(--bright); }
+.rc-sidebar-caret {
+  border-left: 4px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transform: rotate(90deg);
+}
+.rc-sidebar-group[data-open='false'] .rc-sidebar-caret { transform: none; }
+.rc-sidebar-group[data-open='false'] .rc-sidebar-items { display: none; }
 .rc-sidebar-item {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--sp-2);
+  justify-content: center;
+  width: 100%;
   min-height: var(--touch);
-  padding: 0 var(--sp-2);
+  padding: var(--sp-1) 2px;
   background: none;
   color: var(--nav-fg);
   border: 0;
   font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
   cursor: pointer;
 }
 .rc-sidebar-item:hover { background: var(--hover-soft); color: var(--bright); }
 .rc-sidebar-item[aria-current='page'] { background: var(--nav-on); color: var(--bright); }
-.rc-sidebar-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 var(--touch);
-  width: var(--touch);
-  height: var(--touch);
-  font-size: var(--fs-md);
-}
-/* In the 64 px rail the name stands small under the icon (avo 10 Dec 2026: "altına küçük fundamentals"); 9 px, under
-   the 11 px floor of the type scale, because "Fundamentals" at 10 px still cut to "Fundame…" (Dell measure, 10 Dec 2026). */
-.rc-sidebar-item { flex-direction: column; justify-content: center; gap: 0; padding: var(--sp-1) 0; }
-.rc-sidebar-item .rc-sidebar-icon { height: var(--sp-6); }
-.rc-sidebar-name { display: block; max-width: 100%; overflow: hidden; font-size: 9px; line-height: 1.15; text-align: center; text-overflow: ellipsis; }
+.rc-sidebar-icon { display: inline-flex; align-items: center; justify-content: center; height: var(--sp-5); font-size: var(--fs-md); }
+.rc-sidebar-name { max-width: 100%; font-size: 9px; line-height: 1.15; text-align: center; }
 
-/* From 1440 px a 240 px sidebar, names shown (contract §5.1). */
 @media (min-width: 1440px) {
-  .rc-sidebar { flex-basis: 240px; width: 240px; }
-  .rc-brand { padding: var(--sp-2) 0 var(--sp-4); }
-  .rc-brand-icon { width: 170px; height: 170px; border-radius: 12px; }
-  .rc-brand-name { display: block; }
-  .rc-sidebar-item { flex-direction: row; justify-content: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2); }
-  .rc-sidebar-item .rc-sidebar-icon { height: var(--touch); }
-  .rc-sidebar-name { display: inline; font-size: var(--fs-sm); text-align: left; }
+  .rc-sidebar { flex-basis: 84px; width: 84px; }
+  .rc-sidebar-header { flex-direction: row; gap: var(--sp-1); font-size: 10px; }
+  .rc-sidebar-name { font-size: var(--fs-xs); }
 }
 
 /* ---- app bar ----------------------------------------------------------------------------------------- */
@@ -394,6 +407,10 @@ body {
 @media (max-width: 640px) {
   .rc-shell-main { flex-direction: column; }
   .rc-sidebar { flex: 0 0 auto; width: 100%; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  /* One row of boards: no groups to open, so a closed one shows its boards too. */
+  .rc-brand, .rc-sidebar-header { display: none; }
+  .rc-sidebar-group, .rc-sidebar-group[data-open='false'] .rc-sidebar-items, .rc-sidebar-items { display: flex; border-top: 0; }
+  .rc-sidebar-item { width: 64px; }
   .rc-work { flex-direction: column; padding: var(--sp-3); }
   .rc-work-panels { grid-template-columns: minmax(0, 1fr); }
   .rc-work-rail { flex: 0 0 auto; width: 100%; }

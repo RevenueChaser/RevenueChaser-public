@@ -49,9 +49,9 @@ for (const width of WIDTHS) {
       // The ticker tape is off: our data is hourly and a moving tape would lie (contract §6).
       await expect(page.locator('[data-rc="ticker-tape"]')).toHaveCount(0);
 
-      // The shell: a 64 px icon rail below 1440 px, a 240 px sidebar from 1440 px (contract §5.1).
+      // The shell: a 64 px rail below 1440 px, an 84 px one from 1440 px (contract §5.1).
       const rail = await page.locator('[data-rc="sidebar"]').boundingBox();
-      expect(Math.round(rail?.width ?? 0)).toBe(width < 1440 ? 64 : 240);
+      expect(Math.round(rail?.width ?? 0)).toBe(width < 1440 ? 64 : 84);
 
       expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 
