@@ -47,6 +47,8 @@ export type VcHead = {
   notes: string[];
   help: { profile: string; fetch: string };
   filters: FilterMeta;
+  /** The calls of the last sync, when it recorded them; a Refresh makes none and leaves it out. */
+  provider_health?: unknown;
 };
 
 /** The part body (`{data: ...}`, as `fund-head`), or null for anything else: the screen then draws no head. */

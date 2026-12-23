@@ -281,10 +281,15 @@ def test_inputs_carry_the_call_and_its_release_and_name_why_a_company_has_none(m
     assert whys == {"77": earnings_call.NO_CALL}
 
 
-def test_the_previous_promises_are_only_another_calls():
+def test_the_previous_promises_are_only_those_of_a_call_of_the_year_before():
     stored = {"accession": "ACME:2026Q2+0001-26-9", "answer": {"promises": [{"promise": "x", "due": "y"}]}}
-    assert earnings_call.previous_promises("ACME", "2026Q2", stored) == []
-    assert earnings_call.previous_promises("ACME", "2026Q3", stored) == [{"promise": "x", "due": "y"}]
+    assert earnings_call.previous_promises("2026Q2", stored) == []
+    assert earnings_call.previous_promises("2026Q3", stored) == [{"promise": "x", "due": "y"}]
+    assert earnings_call.previous_promises("2027Q2", stored) == [{"promise": "x", "due": "y"}]
+    # #2618: an old call read by mistake is no "last call", and neither is a later one.
+    assert earnings_call.previous_promises("2027Q3", stored) == []
+    assert earnings_call.previous_promises("2026Q1", stored) == []
+    assert earnings_call.previous_promises("2026Q3", None) == []
 
 
 def test_a_call_too_long_for_one_message_is_not_sent(monkeypatch):

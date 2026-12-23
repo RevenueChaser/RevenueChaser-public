@@ -26,6 +26,7 @@ import {
 } from '../components';
 import { SuggestBox } from '../components/suggest';
 import { useTickerNames } from '../components/tickers';
+import { providerHealth } from '../board/health';
 import { FilterEditor } from '../screener/editors';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
@@ -109,6 +110,7 @@ export default function ValueChainScreen() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [head, setHead] = useState<VcHead | null>(null);
+  const health = providerHealth(head?.provider_health);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -435,6 +437,7 @@ export default function ValueChainScreen() {
         </p>
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
+        {health !== null && <Notice tone="amber">{health}</Notice>}
         {head !== null && (
           <>
             <div className="rc-tile-strip" data-rc="vc-tiles">
