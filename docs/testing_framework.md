@@ -249,7 +249,7 @@ per-rule scorers, a composite, and a renderer.
 **`composite.py`** turns rule scores into a decision. Its tests are the ones to read first, because
 they encode the scoring philosophy: all-unavailable is 0; missing rules do *not* drag the average
 toward zero; coverage is weighted; disagreement between rules is penalized; and every `select_action`
-branch is pinned — veto forces no-trade, small direction or low coverage becomes watch, and the
+branch is pinned — small direction or low coverage becomes watch, and the
 options-candidate gate sits at volatility edge 50. `test_tuning.py` covers the v1.0.1 changes
 specifically.
 

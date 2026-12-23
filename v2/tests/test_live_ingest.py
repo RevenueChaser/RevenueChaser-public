@@ -527,11 +527,11 @@ def test_a_broken_history_farm_is_named_on_the_empty_chart_and_its_return_asks_a
     assert "2105" in bars(c, p, "C")["error"]
     assert got == ["A", "B", "C"]
     src.push(("error", None, *back))
-    ing.step(T0 + 4)
+    ing.step(T0 + 20)
     assert got[3:] == ["A", "B", "C"]
     src.push(("error", None, *back),
              ("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
-    ing.step(T0 + 5)
+    ing.step(T0 + 21)
     assert len(got) == 6 and "error" not in bars(c, p, "A")               # nothing was broken: no second round
 
 
@@ -579,3 +579,136 @@ def test_a_drawn_chart_asked_for_again_after_lost_data_is_repeated_when_it_stays
     for t in range(1, ingest.CHART_RETRY_S + 2):
         ing.step(T0 + t)
     assert got == ["A"] * 3 and bars(c, p, "A")["t"] == [60]
+
+
+ROW = (60, 1.0, 2.0, 0.5, 1.5, 10.0)
+HISTORY_BROKEN = ("error", None, 2105, "HMDS data farm connection is broken:ushmds")
+HISTORY_BACK = ("error", None, 2106, "HMDS data farm connection is OK:ushmds")
+
+
+@pytest.mark.parametrize("trouble", [
+    ("error", None, ingest.DATA_LOST, "data lost"), ("bar_error", "A", 162, "Historical Market Data Service error")])
+def test_a_drawn_chart_that_gets_no_new_bars_keeps_the_time_of_its_last_ones(r, trouble):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 1)
+    src.push(trouble)
+    for t in range(2, 3 * ingest.CHART_RETRY_S):
+        ing.step(T0 + t)
+    got = bars(c, p, "A")
+    assert got["ts"] == T0 + 1 and got["t"] == [60] and got["error"]
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 500)
+    assert bars(c, p, "A")["ts"] == T0 + 500 and "error" not in bars(c, p, "A")
+
+
+def test_an_answer_ends_a_history_fault_whose_all_clear_never_came(r, monkeypatch):
+    src, ing, c, p, opened = chart(r, "A", "B")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("bars", "B", [ROW]), HISTORY_BROKEN)
+    ing.step(T0 + 1)
+    src.push(("bars", "A", [ROW]))                                        # already on its way: proves nothing
+    ing.step(T0 + 2)
+    opened.append("C")
+    ing.step(T0 + 4)
+    assert "2105" in bars(c, p, "C")["error"]
+    src.push(("bars", "B", [ROW]))                                        # an open stream is not an answer either
+    ing.step(T0 + 20)
+    assert got == ["A", "B", "C"]
+    src.push(("bars", "C", [ROW]))
+    ing.step(T0 + 21)
+    assert got[3:] == ["A", "B"]                                          # the others may be silent since the fault
+    opened.append("D")
+    ing.step(T0 + 24)
+    assert bars(c, p, "D") is None                                        # no old fault on a chart opened now
+
+
+@pytest.mark.parametrize("back", [HISTORY_BACK, ("error", None, ingest.DATA_LOST, "data lost")])
+def test_the_late_error_of_a_replaced_request_does_not_stop_the_new_one(r, back):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(HISTORY_BROKEN)
+    ing.step(T0 + 1)
+    src.push(back, ("bar_error", "A", 162, "Historical Market Data Service error"))
+    ing.step(T0 + 20)
+    ing.step(T0 + 21)
+    assert src.charts == {"A"}
+
+
+def test_a_drawn_chart_gone_silent_in_a_history_fault_is_asked_for_and_its_answer_ends_the_fault(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A", "B")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("bars", "A", [ROW]), ("bars", "B", [ROW]), HISTORY_BROKEN)
+    ing.step(T0 + 1)
+    src.push(("bars", "B", [ROW]))                                        # B's stream goes on for a while
+    ing.step(T0 + 40)
+    ing.step(T0 + 1 + ingest.CHART_RETRY_S)
+    assert got == ["A", "B", "A"]
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 65)
+    assert got[3:] == ["B"] and ing.history_fault == ""
+
+
+def test_a_competing_session_told_right_after_lost_data_keeps_its_pause(r):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    calls = src.subscribe_calls
+    src.push(("error", None, ingest.DATA_LOST, "data lost"), ("error", "A", 10197, COMPETING))
+    ing.step(T0 + 1)
+    src.push(("quote", "A", {"last": 1.0}))                               # was on its way
+    ing.step(T0 + 10)
+    assert feed(c, p)["state"] == "down" and src.subscribe_calls == calls
+    ing.step(T0 + 1 + ingest.COMPETING_RETRY_S)
+    src.push(("quote", "A", {"last": 2.0}))
+    ing.step(T0 + 2 + ingest.COMPETING_RETRY_S)
+    assert feed(c, p)["state"] == "up" and src.subscribe_calls == calls + 1
+
+
+def test_a_history_farm_that_breaks_again_at_once_or_a_chart_just_asked_for_is_not_asked(r, monkeypatch):
+    src, ing, c, p, opened = chart(r, "A")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(HISTORY_BROKEN)
+    ing.step(T0 + 1)
+    src.push(HISTORY_BACK, HISTORY_BROKEN)
+    ing.step(T0 + 30)
+    assert got == ["A"] and ing.history_fault
+    opened.append("B")
+    ing.step(T0 + 32)
+    src.push(HISTORY_BACK)
+    ing.step(T0 + 33)
+    assert got == ["A", "B", "A"]                                         # B was asked for a second ago
+
+
+def test_bars_in_the_step_of_an_error_get_a_later_time_than_the_error(r):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(HISTORY_BROKEN, ("bars", "A", [ROW]))
+    ing.step(T0 + 1)                                                      # a client may have read the error in between
+    assert T0 + 1 < bars(c, p, "A")["ts"] < T0 + 1.01
+
+
+def test_a_chart_answered_just_before_a_short_fault_is_asked_for_again_later(r, monkeypatch):
+    src, ing, c, p, _ = chart(r, "A")
+    got = asks(src, monkeypatch)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bars", "A", [ROW]))
+    ing.step(T0 + 1)
+    src.push(HISTORY_BROKEN)
+    ing.step(T0 + 3)
+    src.push(HISTORY_BACK)
+    ing.step(T0 + 10)
+    assert got == ["A"]
+    ing.step(T0 + ingest.CHART_RETRY_S)
+    assert got == ["A", "A"]                                              # silent since the fault

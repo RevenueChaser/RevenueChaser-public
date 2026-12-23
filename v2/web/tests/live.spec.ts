@@ -103,7 +103,8 @@ test('the options flow opens under the chart, asks for its ticker, and closes', 
   await expect(panel.locator('tbody tr').first().locator('td').first()).toHaveText('—');
   await expect(panel).toContainText('67% ask');
   await expect(panel).toContainText('is an estimate');
-  await expect(panel).toContainText('prices pause while this is open');
+  await expect(panel).toContainText("fills at that contract's next trade");
+  await expect(panel).toContainText('prices pause while this is on screen');
   await panel.getByRole('button', { name: '19 Feb' }).click();
   await expect(panel.getByRole('button', { name: '19 Feb' })).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
