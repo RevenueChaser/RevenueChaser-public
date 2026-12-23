@@ -51,7 +51,7 @@ OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
 OFFICER_ITEM = "5.02"
 #: How far back the previous read may be: a promise of an older call (a backfilled one, #2618) is not followed up.
 PROMISE_QUARTERS = 4
-#: Companies whose rows are read together: few store opens, and never every company's transcript in memory at once.
+#: Companies whose rows are read together: few store opens, and the raw rows of 200 calls in memory, not of every call.
 BATCH = 200
 #: Why a company has no input.
 NO_CALL = "no stored call"
