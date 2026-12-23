@@ -59,7 +59,11 @@ export function SuggestBox({
         spellCheck={false}
         placeholder={placeholder}
         value={value}
-        onFocus={() => onFirstUse?.()}
+        onFocus={(event) => {
+          onFirstUse?.();
+          // What is typed replaces the name that stands in the box; it is not added to it (#2677).
+          event.target.select();
+        }}
         onBlur={() => setOpen(false)}
         onChange={(event) => {
           onFirstUse?.();
