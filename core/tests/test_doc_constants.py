@@ -17,7 +17,7 @@ _REPO = Path(__file__).resolve().parents[2]
 def test_earnings_radar_overview_weights_are_the_code_weights():
     """The overview's weight column is a value the code owns: ``config.RULE_WEIGHTS`` (Muse re-read 06.1-F1).
 
-    It said R5 20 % after R5 became a 0-weight tag, while the code's positive weights sum to 0.45.
+    It said R5 20 % after R5 became a 0-weight tag, while the code gave it no vote.
     """
     text = (_REPO / "docs" / "module_earnings_radar" / "00_overview.md").read_text(encoding="utf-8")
     rows = {int(n): int(w) for n, w in re.findall(r"^\| R(\d) [^|]+\| (\d+)% \|", text, re.M)}

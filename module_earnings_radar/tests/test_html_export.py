@@ -824,12 +824,12 @@ class TestDecisionAttribution:
     def test_phase1_roles_present_in_methodology(self):
         """Methodology names the Phase 1 role of each rule (no R5 vote)."""
         content = export_html([], [], {}).read_text(encoding="utf-8")
-        assert "direction 20%" in content
+        assert "direction 20%" not in content and "direction 15%" not in content   # R3, R7: logged, no vote
         assert "tag 0% (no vote)" in content
         assert "veto 0%" in content
         assert "momentum 10%" in content
         # Direction vote list excludes R5 but includes R8 momentum.
-        assert "Direction comes from R3/R7 and the R8 retail-call momentum; R2 is logged (0%)" in content
+        assert "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 are logged (0%)" in content
         assert "R2 · EPS surprise history" in content and "Guidance" not in content
 
     def test_drawer_chart_svg_uses_scaling_viewbox(self):

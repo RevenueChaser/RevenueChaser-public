@@ -16,7 +16,7 @@
 
 ## Architecture
 
-RevenueChaser scores every earnings event across **8 independent rules**, then combines them into a weighted composite direction score and confidence level. Rules that can't access data (unavailable endpoints, missing fundamentals) are excluded from the composite — only available rules contribute to the direction score. The confidence score still divides by the weight of ALL direction rules, so a missing rule lowers it.
+RevenueChaser scores every earnings event across **8 independent rules**, then combines them into a weighted composite direction score and confidence level. Rules that can't access data (unavailable endpoints, missing fundamentals) are excluded from the composite — only available rules contribute to the direction score. The confidence score divides by a fixed 0.45 (the weights of R3, R7 and R8 while all three voted), so a missing rule lowers it.
 
 ```
 Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidence + Action
@@ -27,9 +27,9 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 | Rule | Weight | Role | Status |
 |------|:------:|------|--------|
 | R2 EPS surprise history | 0% | EPS surprise history; scored and recorded, no vote until the forward record (#1964) shows an edge (#1980) | Logged |
-| R3 Financial Quality | 20% | Sector-adaptive fundamental quality | ✅ Active |
+| R3 Financial Quality | 0% | Sector-adaptive fundamental quality; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | Logged |
 | R5 Positioning | 0% | A tag (flow lean, squeeze fuel), never a direction vote; its read shows in the drawer | Tag |
-| R7 Accounting | 15% | Sloan accruals, cash conversion, deferred revenue | ✅ Active |
+| R7 Accounting | 0% | Sloan accruals; scored and shown, no vote since 23 Dec 2026 until a forward test shows an edge | Logged |
 | R8 Sentiment | 10% | Retail call share (momentum; `R8_SIGN` tunable) | ✅ Active |
 
 ## Inactive / Special
@@ -45,11 +45,11 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 
 ```
 direction_score = Σ(weight_i × score_i) / Σ(weight_i)    [available rules only]
-confidence_score = 100 × Σ(weight_i × coverage_i) / Σ(all direction weights) × (1 − disagreement_penalty)
-                   [numerator: available rules only; denominator: every rule with weight > 0 (0.45), available or not]
+confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreement_penalty)
+                   [numerator: available rules only; denominator: fixed, `COVERAGE_WEIGHT_TOTAL`; R8 alone reads at most 22.2]
 ```
 
-- **disagreement penalty**: 0.20 when R3 and R7 land on opposite signs (no other pair counts)
+- **disagreement penalty**: 0.20 when R3 and R7 land on opposite signs while both have a weight above 0 (no other pair counts); off since 23 Dec 2026
 - **Capped**: direction ∈ [-100, 100], confidence ∈ [0, 100]
 
 ## Action Ladder

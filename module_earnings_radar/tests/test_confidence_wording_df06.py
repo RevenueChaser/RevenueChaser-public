@@ -1,4 +1,4 @@
-"""DF06 (#35): the composite Confidence divides by ALL direction weights, not by the live ones.
+"""DF06 (#35): the composite Confidence divides by a fixed 0.45, not by the rules that returned data.
 
 Avo chose to reword, not to change the math. ``GOLDEN`` pins what ``compute_composite_scores`` returns today, so
 a change of the denominator (or of any score) is red; the wording tests pin what the board and the rules doc now
@@ -18,15 +18,15 @@ def _r(score, coverage=1.0, available=True):
     return RuleResult(score=score, available=available, coverage=coverage)
 
 
-# name -> (rules, direction, confidence) as returned on main 33a5d49, with R2 at weight 0 since #1980 (R2 is in
-# every case on purpose: it must move neither number).
+# name -> (rules, direction, confidence). Only R8 votes: R2 since #1980, R3 and R7 since 23 Dec 2026 have weight 0, and
+# they are in the cases on purpose, because they must move neither number.
 GOLDEN = {
-    "all_live":         (dict(r2=_r(40), r3=_r(30), r7=_r(20), r8=_r(10)), 22.2, 100.0),
-    "r8_missing":       (dict(r2=_r(40), r3=_r(30), r7=_r(20)), 25.7, 77.8),
+    "all_live":         (dict(r2=_r(40), r3=_r(30), r7=_r(20), r8=_r(10)), 10.0, 22.2),
+    "r8_missing":       (dict(r2=_r(40), r3=_r(30), r7=_r(20)), 0.0, 0.0),
     "only_r2":          (dict(r2=_r(40)), 0.0, 0.0),
-    "r3_r7_oppose":     (dict(r2=_r(40), r3=_r(30), r7=_r(-20), r8=_r(10)), 8.9, 80.0),
-    "half_coverage":    (dict(r2=_r(40, .5), r3=_r(30, .5), r7=_r(20, .5), r8=_r(10, .5)), 22.2, 50.0),
-    "unavailable_flag": (dict(r2=_r(40), r3=_r(None, 0.0, False), r7=_r(20), r8=_r(10)), 16.0, 55.6),
+    "r3_r7_oppose":     (dict(r2=_r(40), r3=_r(30), r7=_r(-20), r8=_r(10)), 10.0, 22.2),
+    "half_coverage":    (dict(r2=_r(40, .5), r3=_r(30, .5), r7=_r(20, .5), r8=_r(10, .5)), 10.0, 11.1),
+    "unavailable_flag": (dict(r2=_r(40), r3=_r(None, 0.0, False), r7=_r(20), r8=_r(10)), 10.0, 22.2),
     "nothing":          ({}, 0.0, 0.0),
 }
 
@@ -47,20 +47,20 @@ def _html():
 
 def test_the_methodology_says_a_missing_rule_still_counts_against_coverage():
     html = _html()
-    assert "the denominator is always all four direction rules" in html
+    assert "The denominator is fixed" in html
     assert "still count against Coverage" in html
     assert "no 0 fill." not in html
-    assert "R8 missing" in html and "84.6%" in html
+    assert "0.10 / 0.45 = 22.2%, never 100%" in html
 
 
-def test_the_tooltip_says_the_denominator_is_every_direction_rule():
-    tip = _conf_cell(84.6)
-    assert "ALL four direction rules" in tip
-    assert "A missing rule counts as 0" in tip
+def test_the_tooltip_says_the_denominator_is_fixed():
+    tip = _conf_cell(22.2)
+    assert "÷ a fixed 0.45" in tip
+    assert "cannot pass 22%" in tip
 
 
 def test_the_rules_doc_states_what_the_code_divides_by():
     doc = (Path(__file__).resolve().parents[2] / "docs" / "module_earnings_radar" / "00_overview.md").read_text(encoding="utf-8")
-    assert "Σ(all direction weights)" in doc
-    assert "when R3 and R7 land on opposite signs" in doc
+    assert "Σ(weight_i × coverage_i) / 0.45" in doc
+    assert "while both have a weight above 0" in doc
     assert "when available rules disagree on direction sign" not in doc
