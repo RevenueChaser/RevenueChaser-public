@@ -135,8 +135,8 @@ ROUTES: tuple[Route, ...] = (
         # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
         "/api/settings/views/{screen}",
         # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, what an opened
-        # row shows beside its own numbers, and the lists of its Investors, ETFs and Congress tabs. All read the store; v1's
-        # chart routes of the board stay out of the table.
+        # row shows beside its own numbers, and the lists of its Investors, ETFs and Congress tabs. All read the store;
+        # v1's chart routes of the board stay out of the table.
         "/api/sec_13f/v2/state",
         "/api/sec_13f/{ticker}/extras",
         "/api/sec_13f/filers",

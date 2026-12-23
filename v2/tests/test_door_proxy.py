@@ -139,8 +139,8 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405
     # v1's own chart routes, and a depth the table never read.
-    for path in ("/api/sec_13f/AAPL", "/api/sec_13f/types/value_investor", "/api/sec_13f/filers/1067983", "/api/sec_13f",
-                 "/api/sec_13f/a/b/extras", "/api/sec_13f/v2/filers", "/api/sec_13f/v2/filers/1/2",
+    for path in ("/api/sec_13f/AAPL", "/api/sec_13f/types/value_investor", "/api/sec_13f/filers/1067983",
+                 "/api/sec_13f", "/api/sec_13f/a/b/extras", "/api/sec_13f/v2/filers", "/api/sec_13f/v2/filers/1/2",
                  "/api/sec_13f/etfs/VTI/x", "/run/module_sec_13f/refresh"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
