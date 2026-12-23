@@ -11,6 +11,9 @@ import type { FilterRow, RuleChips } from './filters';
 
 export type Payload = Record<string, unknown>;
 
+/** A column for 1884 px only; it stands right of the column `after`, or of the first one. */
+export type WideColumn = ColumnSpec & { after?: string };
+
 /** The worker's half: how a payload row becomes a table row, its filter facts and its detail-rail fields. */
 export type DataKit = {
   /** The payload keys of the price cell's 1D and 1W moves, as fractions. */
@@ -51,7 +54,7 @@ export type ScreenKit = {
   refresh: string;
   rules: RuleChips | null;
   /** The columns that follow the first one at 1884 px (W8), each only where the layout lacks it. */
-  wide: readonly ColumnSpec[];
+  wide: readonly WideColumn[];
   /** By `rowsFrom`, columns the web's table adds after the layout's; the detail rail does not repeat them. */
   added?: Readonly<Record<string, readonly ColumnSpec[]>>;
   /** By `rowsFrom`, the layout's columns that step aside beside the open detail rail; the rail says each in full. */
@@ -73,11 +76,16 @@ export type ScreenKit = {
   poolButton: (shown: boolean, n: number) => string;
   cellText: (column: ColumnSpec, value: Value | PriceCell) => string;
   renderCell: (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
+  /** A gate chip's words, which are not the cell's own text: the table sizes the column by them. */
+  drawnText?: (column: ColumnSpec, row: Row) => string | undefined;
   scan: (head: Payload | null) => ReactNode;
   about: (head: Payload | null) => ReactNode;
-  /** The detail rail's sections; `detail` is the row's entry in the layout's detail part. */
+  /** The part that holds a row's detail, where a board splits it over several; absent, the layout's one part. */
+  detailPart?: (row: Payload) => string | null;
+  /** The detail rail's sections; `detail` is the row's entry in its detail part, null until that is in. */
   rail: (row: Payload | null, detail: Payload | null, nowMs: number, head: Payload | null) => ReactNode;
-  footer: (a: { shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
+  /** `from` is the open table's `rowsFrom`. */
+  footer: (a: { from?: string; shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
   /** A hook: absent on a board without threshold sliders. A board's kit never changes while its screen is mounted. */
   useTuning?: (a: { board: string; headKey: string | undefined; head: Payload | null; reload: number; onRequest: () => void }) => Tuning;
 };

@@ -259,6 +259,20 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     expect(container.querySelector('[data-rc="table-sizer"] .rc-price-w1')?.textContent).toBe('+119.60%');
   });
 
+  it('sizes a chip column by the words on the chip, not by the number it sorts by', () => {
+    const chip = (row: Row) => (row.id === many(500)[400].id ? 'Q 6/7 of 7 known' : 'Q 7/7');
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        rows={many(500)}
+        caption="Quotes"
+        renderCell={(column, row) => (column.key === 'volume' ? <b>{chip(row)}</b> : undefined)}
+        drawnText={(column, row) => (column.key === 'volume' ? chip(row) : undefined)}
+      />,
+    );
+    expect(container.querySelector('[data-rc="table-sizer"] b')?.textContent).toBe('Q 6/7 of 7 known');
+  });
+
   it('keeps the head and its sort on a windowed list', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
     expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);

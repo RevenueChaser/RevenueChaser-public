@@ -144,9 +144,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [headData, setHeadData] = useState<Obj | null>(null);
-  // The rows' entries in the layout's detail part, by ticker.
-  const [details, setDetails] = useState<Record<string, Obj> | null>(null);
-  const detailsAsked = useRef(false);
+  // The rows' entries by ticker, per detail part of a run: a refreshed run reads its parts again.
+  const [details, setDetails] = useState<Record<string, Record<string, Obj>>>({});
+  const detailsAsked = useRef(new Set<string>());
   const [showPool, setShowPool] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
   const watch = useWatchLists(panelName(board));
@@ -260,15 +260,17 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
   const cards = tuning?.cards ?? null;
+  const outdated = kit.outdated(headData);
   // One rule for the list and for the menus' counts: a menu counts with its own filter left out (v1 `base`).
   const keeps = useCallback(
     (item: (typeof rows)[number], F: FilterState) => {
       if (!filtered) return true;
       const fact = facts[item.id];
       if (cards !== null && cardRails?.[item.id] !== undefined && !cards.has(item.id)) return false;
-      return fact === undefined || passAll(fact, F, now, mode);
+      // An old payload draws no rule filter, so none may hide a row (v1 `METHODS_ON`).
+      return fact === undefined || passAll(fact, outdated === null ? F : without(F, 'rules'), now, mode);
     },
-    [filtered, facts, now, mode, cardRails, cards],
+    [filtered, facts, now, mode, cardRails, cards, outdated],
   );
   const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
   // avo 12 Dec 2026 ("ekle"): each choice in an open menu with its count, as v1 shows it.
@@ -282,29 +284,34 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
   const noData = kit.noData(headData);
-  const outdated = kit.outdated(headData);
   const side = kit.sideLists[body?.rowsFrom ?? ''];
   const barOn = body !== undefined && rows.length > 0 && filtered;
 
-  // The layout's detail part, fetched once, on the first row click (plan step 2b).
-  function openRow(id: string) {
-    setSelected(id);
-    const part = body?.detail?.part;
-    if (part === undefined || detailsAsked.current) return;
-    detailsAsked.current = true;
+  // The selected row's detail part: the row's own where the board splits it (Swing), else the layout's one.
+  const part = rail === null || !body?.detail ? null : kit.detailPart === undefined ? body.detail.part : kit.detailPart(rail);
+  const runId = loaded.status === 'ready' ? loaded.runId : null;
+  const detailKey = part === null || runId === null ? null : `${runId}/${part}`;
+  // Fetched once a run, on the first click of a row in it (plan step 2b), and again for the open row after a Refresh.
+  useEffect(() => {
+    const asked = detailsAsked.current;
+    if (detailKey === null || asked.has(detailKey)) return;
+    asked.add(detailKey);
     requests.current += 1;
     // A refused or failed answer is asked again on the next row click, never kept as "no detail".
     fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
-      .then((response) => {
-        if (response.ok) return response.json();
-        detailsAsked.current = false;
-        return null;
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+      .then((p: { run_id?: string; data?: { tickers?: Record<string, Obj> } }) => {
+        // A Fetch that landed since the table was read: its rules never stand under this run's scores.
+        // The table is read again, so that both come from the newer run.
+        if (p.run_id !== undefined && p.run_id !== runId) {
+          setReload((n) => n + 1);
+          throw new Error('a part of another run');
+        }
+        setDetails((now) => ({ ...now, [detailKey]: p.data?.tickers ?? {} }));
       })
-      .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => {
-        if (p !== null) setDetails(p?.data?.tickers ?? {});
-      })
-      .catch(() => (detailsAsked.current = false));
-  }
+      .catch(() => asked.delete(detailKey));
+    // `selected` is here for the retry: another row of the same part asks again after a failure.
+  }, [board, part, runId, detailKey, selected]);
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
   // Beside the open detail rail a 1187 px table has no room for every column: some step aside so that the others stand
   // whole (avo 23 Dec 2026), and the rail says them in full.
@@ -460,7 +467,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
             <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} listCount={watch.count} onOpenWatchLists={toggleWatch} />
-            {kit.rail(rail, details?.[row.id] ?? null, nowMs, headData)}
+            {kit.rail(rail, (detailKey !== null && details[detailKey]?.[row.id]) || null, nowMs, headData)}
           </DetailRail>
         )
       }
@@ -561,12 +568,13 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               // never changes the sort, on or off: the rows must not move under the click that opened it.
               sort={sort !== null && [...hidden, ...aside].includes(sort.key.split('.')[0]) ? null : sort}
               onSortChange={applySort}
-              onRowClick={openRow}
+              onRowClick={setSelected}
               listCount={watch.count}
               onOpenWatchLists={toggleWatch}
               caption={open.title}
               formatCell={kit.cellText}
               renderCell={kit.renderCell}
+              drawnText={kit.drawnText}
             />
           ))}
         </div>
@@ -581,7 +589,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {view !== null && kit.about(headData)}
         {loaded.status === 'ready' && body !== undefined && (
           <p className="rc-panel-footer" data-rc="panel-footer">
-            {kit.footer({ shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
+            {kit.footer({ from: body.rowsFrom, shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
           </p>
         )}
       </div>

@@ -143,6 +143,9 @@ export type DataTableProps = {
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
   /** A board's own drawing of a cell (the screener's gate chips, W10); undefined keeps the text. */
   renderCell?: RenderCell;
+  /** The words `renderCell` draws where they are not the cell's own text (a chip's score for a sorted number): a
+   * windowed table sizes the column by them. */
+  drawnText?: (column: ColumnSpec, row: Row) => string | undefined;
   /** The groups, in order, each with its header's words: rows carry a group's `key` in `group`, each group is drawn
    * under its own header row (an empty one too, so a row can be dropped into it), keeps its order and sorts within
    * itself (a watch list's sections, as v1 draws them). A group with no words draws no header. A grouped table is
@@ -183,6 +186,7 @@ export function DataTable({
   caption,
   formatCell = cellText,
   renderCell,
+  drawnText,
   groups,
   onMove,
   onMoveGroup,
@@ -244,10 +248,10 @@ export function DataTable({
     const size = (row: Row, column: ColumnSpec) => {
       const raw = row.cells[column.key];
       const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
-      return Math.max(isPriceCell(raw) ? priceSize(raw) : formatCell(column, raw).length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
+      return Math.max(isPriceCell(raw) ? priceSize(raw) : (drawnText?.(column, row) ?? formatCell(column, raw)).length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
     };
     return columns.map((column) => sorted.reduce((best, row) => (size(row, column) > size(best, column) ? row : best), sorted[0]));
-  }, [windowed, columns, sorted, formatCell]);
+  }, [windowed, columns, sorted, formatCell, drawnText]);
 
   if (narrow) {
     return (

@@ -1,5 +1,6 @@
 /** A search box that suggests as you type: the list opens under the box with the first row picked, the arrows move,
- * Enter takes the picked row, Escape closes the list (v1's combobox, `core/static/rc_filters.js`, as a component).
+ * Enter takes the picked row, Escape closes the list and Enter then opens it again (v1's combobox,
+ * `core/static/rc_filters.js`, as a component).
  *
  * avo, 8 Dec 2026: every search bar in v2 searches as you type, no button.
  */
@@ -88,7 +89,8 @@ export function SuggestBox({
             setMoved(suggestions[(next + suggestions.length) % suggestions.length].id);
           } else if (event.key === 'Enter') {
             event.preventDefault();
-            if (at >= 0 && (shown || value.trim() !== '')) pick(suggestions[at]);
+            // A row the user cannot see is not taken: on a list closed with Escape, Enter opens it again.
+            if (shown && at >= 0) pick(suggestions[at]);
             else if (suggestions.length > 0) setOpen(true);
             else if (value.trim() !== '') onEnterFree?.(value.trim());
           } else if (event.key === 'Escape' && listed) {

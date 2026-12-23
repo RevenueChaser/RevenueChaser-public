@@ -30,6 +30,7 @@ export function WatchIcon() {
 
 const WELCOME = 'M3 11l9-8 9 8M5 10v10h14V10';
 const FUNDAMENTALS = 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3';
+const SWING = 'M3 14l4-6 4 8 4-10 4 6 2-2';
 const SETTINGS =
   'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2';
 const VALUE_CHAIN = 'M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0';
@@ -42,14 +43,15 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
   { key: 'module_vix', name: 'VIX', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
+  { key: 'module_swing_potential', name: 'Swing Potential', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
 /** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to
- * Fundamentals instead of reaching a door path unchecked. Swing and Asymmetric Growth come back here in the change that
- * gives their envelopes a layout; until then their numbers stay in the Dashboard widgets (#2387). */
-export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals'];
+ * Fundamentals instead of reaching a door path unchecked. Asymmetric Growth comes back here in the change that gives its
+ * envelope a layout; until then its numbers stay in the Dashboard widgets (#2387). */
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential'];
 
 /** The jobs that load the shared universe, for every board that reads it (v1 `app/dashboard.py` `_UNIVERSE_JOBS`). */
 export const UNIVERSE_JOBS: readonly string[] = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];

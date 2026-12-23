@@ -18,7 +18,7 @@ import {
   preV6,
 } from './fund';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { FLAGS_COLUMN, FUND_RULES, funnelAt, type FundMatrix, fundText, matrixChecked, movedSliders, slidersFrom } from './fundSelect';
+import { FLAGS_COLUMN, FUND_RULES, funnelAt, type FundMatrix, fundText, gateChip, matrixChecked, movedSliders, slidersFrom } from './fundSelect';
 import type { Payload, ScreenKit, Tuning } from './kit';
 import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { SECTOR_COLUMN } from './select';
@@ -130,6 +130,7 @@ export const FUND_SCREEN: ScreenKit = {
   poolButton,
   cellText: fundText,
   renderCell: screenerCell,
+  drawnText: (column, row) => gateChip(column, row)?.label,
   scan: (head) => <ScanPanel head={head} />,
   about: (head) => <AboutFold head={head} />,
   rail: (row, detail, nowMs) => <RailSections row={row} countries={detail} nowMs={nowMs} />,

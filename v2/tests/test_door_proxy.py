@@ -406,9 +406,13 @@ PRESS = {"Tailscale-User-Login": "tester@tailnet.invalid", "X-RC-Panel": "v2"}
 FORM = "application/x-www-form-urlencoded"
 
 
-@pytest.mark.parametrize("body, media", [
+#: Presses the dashboard would read as a Fetch, or could.
+FETCHES = [
     (b"", FORM), (b"refresh_universe=1", FORM), (b"no_fetch=", FORM), (b"no_fetch=1&refresh_universe=1", FORM),
-    (b"no_fetch=1", "text/plain"), (b"no_fetch=1", None)])
+    (b"no_fetch=1", "text/plain"), (b"no_fetch=1", None)]
+
+
+@pytest.mark.parametrize("body, media", FETCHES)
 def test_a_fundamentals_press_that_would_fetch_is_400_and_is_never_forwarded(client, body, media):
     """#2176 L5: the dashboard starts a full Fetch when the form has no ``no_fetch``; v2 only refreshes."""
     headers = {**PRESS, "Content-Type": media} if media else PRESS
@@ -420,6 +424,23 @@ def test_a_fundamentals_press_that_would_fetch_is_400_and_is_never_forwarded(cli
 @pytest.mark.parametrize("media", [FORM, FORM + ";charset=UTF-8"])
 def test_the_fundamentals_refresh_press_is_forwarded_as_sent(client, media):
     r = client.post(_url("/run/module_fundamentals"), headers={**PRESS, "Content-Type": media}, content=b"no_fetch=1")
+    assert r.status_code == 200
+    assert client.sent[0]["body"] == b"no_fetch=1"
+
+
+@pytest.mark.parametrize("body, media", FETCHES)
+def test_a_swing_press_that_would_fetch_is_400_and_is_never_forwarded(client, body, media):
+    headers = {**PRESS, "Content-Type": media} if media else PRESS
+    assert client.post(_url("/run/swing"), headers=headers, content=body).status_code == 400
+    assert client.sent == [], "a Fetch reached the dashboard"
+
+
+def test_the_swing_refresh_press_is_a_write_and_is_forwarded_as_sent(client):
+    route = proxy.classify("/run/swing")
+    assert route is not None and route.klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", "/run/swing", {}).allowed, "no login, no press"
+    assert not proxy.decide("GET", "/run/swing", LOGIN).allowed
+    r = client.post(_url("/run/swing"), headers={**PRESS, "Content-Type": FORM}, content=b"no_fetch=1")
     assert r.status_code == 200
     assert client.sent[0]["body"] == b"no_fetch=1"
 

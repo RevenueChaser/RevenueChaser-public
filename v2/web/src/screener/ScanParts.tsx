@@ -1,0 +1,109 @@
+/** The parts every screener board's kit draws the same way: the SCAN strip (W2, W3), the funnel's list in the fold
+ * (W4), one gate of the detail rail and the rail's fixed sections (W14, W15). The words come from the board's kit. */
+import { useState, type ReactNode } from 'react';
+
+import type { Tone } from '../board/envelope';
+import { Banner, Chip } from '../components';
+import { ALL_GOOD_TEXT, funnelRows, RULE_LINES, type ScanTile } from './scan';
+
+/** The SCAN strip (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"): one thin line, title,
+ * the board's counts in v1's order, the regime chip, then the problems as one note at the line's end (opens to every
+ * banner) or the one "all good" line (W2, W3). A count's v1 comparison text is its title. */
+export function ScanStrip({ tiles, regime, lines, ready }: {
+  tiles: readonly ScanTile[];
+  regime: { label: string; tone: Tone };
+  lines: readonly string[];
+  /** Whether the head part is in: without it nothing is known, so neither a problem nor "all good" is said. */
+  ready: boolean;
+}) {
+  const more = lines.length > 1 ? ` +${lines.length - 1} more` : '';
+  return (
+    <section className="rc-scan-strip" data-rc="scan" aria-label="Scan">
+      <span className="rc-panel-tick" data-tone={lines.length ? 'amber' : 'neutral'} aria-hidden="true" />
+      <h2 className="rc-panel-title">SCAN</h2>
+      {tiles.map((t) => (
+        <span key={t.label} className="rc-scan-item" data-rc="scan-item" title={t.comparison}>
+          <span className="rc-scan-label">{t.label}</span> <span className="rc-scan-value">{t.value}</span>
+        </span>
+      ))}
+      <Chip label="Regime" value={regime.label} tone={regime.tone} />
+      {ready &&
+        (lines.length ? (
+          <details className="rc-scan-note" data-rc="scan-notes">
+            <summary title={lines[0]}>
+              {lines[0]}
+              {more}
+            </summary>
+            {lines.map((line) => (
+              <Banner key={line}>{line}</Banner>
+            ))}
+          </details>
+        ) : (
+          <span className="rc-scan-note" data-rc="all-good">
+            {ALL_GOOD_TEXT}
+          </span>
+        ))}
+    </section>
+  );
+}
+
+/** v1's funnel panel as a list: each step, its count, and the names it dropped; nothing for a run without one. */
+export function FunnelList({ steps }: { steps: unknown }) {
+  const funnel = funnelRows(steps);
+  if (funnel.length === 0) return null;
+  return (
+    <ul data-rc="funnel">
+      {funnel.map((f, i) => (
+        <li key={i}>
+          {f.label} {f.count}
+          {f.note && ` · ${f.note}`}
+          {f.names && ` — ${f.names}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One gate: the window's verdict word and score, then three rule lines and "Show all rules" (avo D5 = B). */
+export function GateBlock({ name, verdict, tone, score, rules }: {
+  name: string;
+  verdict: string;
+  tone: Tone;
+  /** What stands after the verdict: the score, and the period where the board has one. */
+  score: string;
+  rules: readonly string[];
+}) {
+  const [all, setAll] = useState(false);
+  return (
+    <div className="rc-rail-item" data-rc="gate">
+      <span className="rc-rail-label">{name}</span>
+      <span>
+        <Chip label={verdict} tone={tone} /> {score}
+      </span>
+      {(all ? rules : rules.slice(0, RULE_LINES)).map((text, i) => (
+        <span className="rc-rule" data-rc="rule" key={i}>
+          {text}
+        </span>
+      ))}
+      {!all && rules.length > RULE_LINES && (
+        <button type="button" className="rc-button" onClick={() => setAll(true)}>
+          Show all rules
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The rail's sections, always in one order; an empty one keeps its place and shows "—" (W14). */
+export function RailList<T extends string>({ titles, body }: { titles: readonly T[]; body: Record<T, ReactNode> }) {
+  return (
+    <>
+      {titles.map((title) => (
+        <section className="rc-rail-section" data-rc="rail-section" key={title} aria-label={title}>
+          <h3 className="rc-rail-label">{title}</h3>
+          {body[title] ?? <p>—</p>}
+        </section>
+      ))}
+    </>
+  );
+}

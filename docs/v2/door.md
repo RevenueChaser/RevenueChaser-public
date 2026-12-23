@@ -88,7 +88,7 @@ Class **Write**, the presses Settings makes:
 
 And the Fundamentals board's REFRESH press (avo D7, 10 Dec 2026), v1's own job route: `/run/module_fundamentals`.
 The door forwards it only with the form body `no_fetch=1` (Refresh); any other body would start a full Fetch and is 400
-(#2176 L5).
+(#2176 L5). The Swing Potential board's REFRESH is the same press under the same rule: `/run/swing` (#1834).
 And the Value Chain board's REFRESH press (avo, 13 Dec 2026, "5A", #2187): `/run/module_value_chain/refresh`, a
 dashboard route that can only submit the model-only re-render; `/run/module_value_chain`, which Fetches, stays Guarded.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·

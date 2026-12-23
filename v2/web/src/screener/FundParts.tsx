@@ -3,10 +3,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row } from '../board/envelope';
-import { Banner, Chip, PriceStack } from '../components';
+import { Chip, PriceStack } from '../components';
 import { isMissing, MISSING } from '../format/format';
 import {
-  ALL_GOOD_TEXT,
   AUDIT_TITLE,
   COUNTRIES_NOTE,
   DISCLAIMER,
@@ -14,7 +13,6 @@ import {
   FILING_NOTES_TEXT,
   PRICE_LINE,
   RAIL_SECTIONS,
-  RULE_LINES,
   SUB_LINE,
   WEAK_TITLE,
   auditLines,
@@ -38,6 +36,7 @@ import {
   summaryProse,
 } from './fund';
 import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, fyReasonLine, latestQuarterLine, MATRIX_RULES, periodAge, rulesCoverage, SLIDERS, type Slider } from './fundSelect';
+import { FunnelList, GateBlock, RailList, ScanStrip } from './ScanParts';
 import { move } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 import {
@@ -62,41 +61,10 @@ type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
 type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Rule[] };
 
-/** The SCAN strip (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"): one thin line, title,
- * v1's two counts, the regime chip, then the problems as one note at the line's end (opens to every banner) or the
- * one "all good" line (W2, W3). A count's v1 comparison text is its title. */
+/** The SCAN strip (W2, W3) with v1's two counts. */
 export function ScanPanel({ head }: { head: Obj | null }) {
-  const r = regime(head?.regime ?? (head?.summary as Obj | undefined)?.regime);
-  const lines = problems(head);
-  const more = lines.length > 1 ? ` +${lines.length - 1} more` : '';
-  return (
-    <section className="rc-scan-strip" data-rc="scan" aria-label="Scan">
-      <span className="rc-panel-tick" data-tone={lines.length ? 'amber' : 'neutral'} aria-hidden="true" />
-      <h2 className="rc-panel-title">SCAN</h2>
-      {scanTiles(head).map((t) => (
-        <span key={t.label} className="rc-scan-item" data-rc="scan-item" title={t.comparison}>
-          <span className="rc-scan-label">{t.label}</span> <span className="rc-scan-value">{t.value}</span>
-        </span>
-      ))}
-      <Chip label="Regime" value={r.label} tone={r.tone} />
-      {head !== null &&
-        (lines.length ? (
-          <details className="rc-scan-note" data-rc="scan-notes">
-            <summary title={lines[0]}>
-              {lines[0]}
-              {more}
-            </summary>
-            {lines.map((line) => (
-              <Banner key={line}>{line}</Banner>
-            ))}
-          </details>
-        ) : (
-          <span className="rc-scan-note" data-rc="all-good">
-            {ALL_GOOD_TEXT}
-          </span>
-        ))}
-    </section>
-  );
+  const at = regime(head?.regime ?? (head?.summary as Obj | undefined)?.regime);
+  return <ScanStrip tiles={scanTiles(head)} regime={at} lines={problems(head)} ready={head !== null} />;
 }
 
 /** The Rules section, the board's second tab (avo 10 Dec 2026): each sub-rule's pass / fail / unknown count over the
@@ -495,7 +463,6 @@ function LiveFunnelRows({ live }: { live: LiveFunnel }) {
 export function AboutFold({ head }: { head: Obj | null }) {
   const prov = provenance(head);
   const geo = countrySummary(head);
-  const funnel = funnelRows(head?.funnel_steps);
   return (
     <details className="rc-about" data-rc="about">
       <summary>About these figures</summary>
@@ -503,17 +470,7 @@ export function AboutFold({ head }: { head: Obj | null }) {
       {prov && <p>{prov}</p>}
       <p>{summaryProse(head)}</p>
       {geo && <p>{geo}</p>}
-      {funnel.length > 0 && (
-        <ul data-rc="funnel">
-          {funnel.map((f, i) => (
-            <li key={i}>
-              {f.label} {f.count}
-              {f.note && ` · ${f.note}`}
-              {f.names && ` — ${f.names}`}
-            </li>
-          ))}
-        </ul>
-      )}
+      <FunnelList steps={head?.funnel_steps} />
       <p>{helpText(head)}</p>
       <p>{FILING_NOTES_TEXT}</p>
       <p>{PRICE_LINE}</p>
@@ -524,31 +481,8 @@ export function AboutFold({ head }: { head: Obj | null }) {
 
 const TONE = { PASS: 'pos', FAIL: 'neg', UNKNOWN: 'amber' } as const;
 
-/** One gate: the window's verdict word, score and period, then three rules and "Show all rules" (avo D5 = B). */
-function GateBlock({ gate, period }: { gate: Gate; period: string }) {
-  const [all, setAll] = useState(false);
-  const rules = gate.rules ?? [];
-  const verdict = gateVerdict(gate);
-  return (
-    <div className="rc-rail-item" data-rc="gate">
-      <span className="rc-rail-label">{String(gate.name ?? '')}</span>
-      <span>
-        <Chip label={verdict} tone={TONE[verdict]} /> {String(gate.score ?? '')}
-        {period && ` · ${period}`}
-      </span>
-      {(all ? rules : rules.slice(0, RULE_LINES)).map((r, i) => (
-        <span className="rc-rule" data-rc="rule" key={i}>
-          {ruleMark(r.passed)} {String(r.label ?? '')} · {String(r.threshold ?? '')} · {fmtVal(r.unit, r.actual)}
-        </span>
-      ))}
-      {!all && rules.length > RULE_LINES && (
-        <button type="button" className="rc-button" onClick={() => setAll(true)}>
-          Show all rules
-        </button>
-      )}
-    </div>
-  );
-}
+/** One rule as the gate window prints it: mark, label, threshold, the actual figure. */
+const ruleText = (r: Rule) => `${ruleMark(r.passed)} ${String(r.label ?? '')} · ${String(r.threshold ?? '')} · ${fmtVal(r.unit, r.actual)}`;
 
 function Countries({ g }: { g: Obj }) {
   const unit = typeof g.unit === 'string' ? g.unit : 'USD';
@@ -606,7 +540,11 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
   ];
   const body: Record<(typeof RAIL_SECTIONS)[number], ReactNode> = {
     // Keyed by the row's ticker: another row's gates start with three rules again, never with this one's "all" (D5).
-    Gates: gateList.length ? <>{gateList.map((g, i) => <GateBlock key={`${String(c.ticker ?? '')}:${i}`} gate={g} period={period} />)}</> : null,
+    Gates: gateList.length ? <>{gateList.map((g, i) => {
+      const verdict = gateVerdict(g);
+      const score = `${String(g.score ?? '')}${period ? ` · ${period}` : ''}`;
+      return <GateBlock key={`${String(c.ticker ?? '')}:${i}`} name={String(g.name ?? '')} verdict={verdict} tone={TONE[verdict]} score={score} rules={(g.rules ?? []).map(ruleText)} />;
+    })}</> : null,
     'Period and statements': periodLines.length ? <>{periodLines.map((l) => <p key={l}>{l}</p>)}</> : null,
     Countries: countries && Array.isArray(countries.rows) && countries.rows.length ? <Countries g={countries} /> : null,
     'Events and audit':
@@ -623,16 +561,7 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
       ) : null,
     Badges: badges.length ? <>{badges.map((b) => <Chip key={b} label={b} tone={b === 'DISTORTED' || b === 'OLD YEAR' ? 'amber' : 'neutral'} />)}</> : null,
   };
-  return (
-    <>
-      {RAIL_SECTIONS.map((title) => (
-        <section className="rc-rail-section" data-rc="rail-section" key={title} aria-label={title}>
-          <h3 className="rc-rail-label">{title}</h3>
-          {body[title] ?? <p>—</p>}
-        </section>
-      ))}
-    </>
-  );
+  return <RailList titles={RAIL_SECTIONS} body={body} />;
 }
 
 /** The screener's own cells (`DataTable`'s `renderCell`): W10's gate chips, W16's commodity badge on the Sector cell

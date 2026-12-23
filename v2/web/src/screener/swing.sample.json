@@ -1,0 +1,1128 @@
+{
+ "_note": "Invented companies in the shape module_swing_potential writes (envelope, swing-head, swing-gates-<nnn>); no market data. The figures of the first row are the plan's example.",
+ "envelope": {
+  "schema_version": 1,
+  "board": "module_swing_potential",
+  "run_id": "sample0000ab",
+  "data_asof": "2026-12-08",
+  "built_at": "2026-12-10T04:32:35Z",
+  "private": false,
+  "renderer": "generic",
+  "layout": {
+   "layout_version": 1,
+   "title": "Swing Potential",
+   "scope": "US-listed · all caps",
+   "source": "identity spine (names) · daily bars and market caps (prices store)",
+   "head": "swing-head",
+   "panels": [
+    {
+     "id": "setups",
+     "title": "Setups",
+     "description": "Long setups that pass at least one of Minervini, Weinstein and Qullamaggie, and the direction rule.",
+     "honestScope": "Every candidate of the last scan; filters narrow it in the browser.",
+     "body": {
+      "kind": "table",
+      "columns": [
+       {
+        "key": "ticker",
+        "label": "Ticker",
+        "kind": "text",
+        "detailKey": "name"
+       },
+       {
+        "key": "quality",
+        "label": "Quality",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "price",
+        "label": "Price",
+        "kind": "price",
+        "symbol": "$",
+        "precision": 2
+       },
+       {
+        "key": "change_1m",
+        "label": "1M",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "market_cap",
+        "label": "Mkt cap",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "rs_rating",
+        "label": "RS",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "levels",
+        "label": "Stop · Entry · Target",
+        "kind": "text",
+        "sortable": false
+       },
+       {
+        "key": "rr",
+        "label": "R:R",
+        "kind": "number",
+        "precision": 1
+       },
+       {
+        "key": "minervini",
+        "label": "M",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "weinstein",
+        "label": "W",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "qullamaggie",
+        "label": "Q",
+        "kind": "number",
+        "precision": 0
+       }
+      ],
+      "rows": [],
+      "rowsFrom": "rows",
+      "detail": {
+       "part": "swing-gates"
+      },
+      "sort": null
+     }
+    }
+   ]
+  },
+  "data": {
+   "rows": [
+    {
+     "ticker": "NWND",
+     "name": "Northwind Machinery Inc",
+     "price": 40.42,
+     "change_pct": -0.000247,
+     "change_1w": 0.001487,
+     "change_1m": 0.189523,
+     "market_cap": 2650000000.0,
+     "sector": "Industrials",
+     "industry": "Machinery",
+     "themes": [
+      "Robotics",
+      "Defence",
+      "Space",
+      "Rail"
+     ],
+     "earnings_date": null,
+     "quality": 100.0,
+     "momentum": 90.0,
+     "direction_ok": true,
+     "methods": [
+      "minervini",
+      "weinstein",
+      "qullamaggie"
+     ],
+     "bucket": "minervini+weinstein+qullamaggie",
+     "rs_rating": 99.28,
+     "ma_alignment": true,
+     "entry": 40.42,
+     "target": 46.94,
+     "stop": 37.16,
+     "rr": 2.0,
+     "atr": 1.63,
+     "gates": {
+      "minervini": {
+       "passed": true,
+       "score": "8/8"
+      },
+      "weinstein": {
+       "passed": true,
+       "score": "5/5"
+      },
+      "qullamaggie": {
+       "passed": true,
+       "score": "7/7"
+      },
+      "direction": {
+       "passed": true,
+       "score": "2/2"
+      }
+     },
+     "flow": {
+      "status": "not_scanned"
+     },
+     "index": [
+      "S&P 500"
+     ],
+     "gics": [
+      "Industrials",
+      "Capital Goods",
+      "Machinery",
+      "Industrial Machinery"
+     ],
+     "theme_ids": [
+      "robotics"
+     ],
+     "gates_part": "swing-gates-000"
+    },
+    {
+     "ticker": "ADVT",
+     "name": "Adventure Rail Corp",
+     "price": 12.5,
+     "change_pct": 0.0312,
+     "change_1w": -0.0456,
+     "change_1m": -0.0123,
+     "market_cap": 412300000.0,
+     "sector": "Industrials",
+     "industry": "Machinery",
+     "themes": [
+      "Robotics",
+      "Defence",
+      "Space",
+      "Rail"
+     ],
+     "earnings_date": null,
+     "quality": 88.75,
+     "momentum": 90.0,
+     "direction_ok": true,
+     "methods": [
+      "minervini",
+      "qullamaggie"
+     ],
+     "bucket": "minervini+qullamaggie",
+     "rs_rating": 61.4,
+     "ma_alignment": true,
+     "entry": 12.5,
+     "target": 15.5,
+     "stop": 11.0,
+     "rr": 2.0,
+     "atr": 0.75,
+     "gates": {
+      "minervini": {
+       "passed": true,
+       "score": "7/8"
+      },
+      "weinstein": {
+       "passed": false,
+       "score": "2/5"
+      },
+      "qullamaggie": {
+       "passed": true,
+       "score": "6/7"
+      },
+      "direction": {
+       "passed": true,
+       "score": "2/2"
+      }
+     },
+     "flow": {
+      "status": "not_scanned"
+     },
+     "index": [
+      "S&P 500"
+     ],
+     "gics": [
+      "Industrials",
+      "Capital Goods",
+      "Machinery",
+      "Industrial Machinery"
+     ],
+     "theme_ids": [
+      "robotics"
+     ],
+     "gates_part": "swing-gates-000",
+     "price_flag": "locked"
+    },
+    {
+     "ticker": "CNTS",
+     "name": "Contoso Systems Ltd",
+     "price": 40.42,
+     "change_pct": -0.000247,
+     "change_1w": 0.001487,
+     "change_1m": 0.189523,
+     "market_cap": null,
+     "sector": "Technology",
+     "industry": "Software",
+     "themes": [],
+     "earnings_date": null,
+     "quality": 72.1,
+     "momentum": 90.0,
+     "direction_ok": true,
+     "methods": [
+      "weinstein"
+     ],
+     "bucket": "weinstein",
+     "rs_rating": 99.28,
+     "ma_alignment": true,
+     "entry": 40.42,
+     "target": 46.94,
+     "stop": 37.16,
+     "rr": 2.0,
+     "atr": 1.63,
+     "gates": {
+      "minervini": {
+       "passed": false,
+       "score": "5/8"
+      },
+      "weinstein": {
+       "passed": true,
+       "score": "5/5"
+      },
+      "qullamaggie": {
+       "passed": false,
+       "score": "4/7"
+      },
+      "direction": {
+       "passed": true,
+       "score": "2/2"
+      }
+     },
+     "flow": {
+      "status": "not_scanned"
+     },
+     "index": [],
+     "gics": [
+      "Technology"
+     ],
+     "theme_ids": [],
+     "gates_part": "swing-gates-001",
+     "ohlc_stale": true
+    },
+    {
+     "ticker": "FBRK",
+     "name": "Fabrikam Holdings",
+     "price": 40.42,
+     "change_pct": -0.000247,
+     "change_1w": 0.001487,
+     "change_1m": 0.189523,
+     "market_cap": 2650000000.0,
+     "sector": "Industrials",
+     "industry": "Machinery",
+     "themes": [
+      "Robotics",
+      "Defence",
+      "Space",
+      "Rail"
+     ],
+     "earnings_date": null,
+     "quality": 80.0,
+     "momentum": 90.0,
+     "direction_ok": true,
+     "methods": [
+      "qullamaggie"
+     ],
+     "bucket": "qullamaggie",
+     "rs_rating": null,
+     "ma_alignment": true,
+     "entry": 40.42,
+     "target": null,
+     "stop": 37.16,
+     "rr": null,
+     "atr": null,
+     "gates": {
+      "minervini": {
+       "passed": false,
+       "score": "6/7 of 7 known"
+      },
+      "weinstein": {
+       "passed": false,
+       "score": "1/5"
+      },
+      "qullamaggie": {
+       "passed": true,
+       "score": "7/7"
+      },
+      "direction": {
+       "passed": true,
+       "score": "2/2"
+      }
+     },
+     "flow": {
+      "status": "not_scanned"
+     },
+     "index": [
+      "S&P 500"
+     ],
+     "gics": [
+      "Industrials",
+      "Capital Goods",
+      "Machinery",
+      "Industrial Machinery"
+     ],
+     "theme_ids": [
+      "robotics"
+     ],
+     "gates_part": "swing-gates-001",
+     "own13f": {
+      "holders": "1,204",
+      "value": "$3.21B (+$120.0M)",
+      "period": "2026-09-30"
+     }
+    }
+   ]
+  }
+ },
+ "head": {
+  "regime": "RISK-OFF",
+  "data_as_of": "2026-12-08",
+  "selection_version": "8",
+  "universe_total": 5423,
+  "passing": {
+   "minervini": 525,
+   "weinstein": 23,
+   "qullamaggie": 337,
+   "direction": 909
+  },
+  "avg_quality": 81.51,
+  "summary": {
+   "regime": "RISK-OFF",
+   "spy_price": 724.36,
+   "spy_sma200": 732.84,
+   "spy_3m_return": 0.0123,
+   "spy_stale": false,
+   "spy_missing": false,
+   "filtered_universe": 3520,
+   "passing": {
+    "minervini": 525
+   },
+   "top_n": 4,
+   "stale_ohlc": 0
+  },
+  "funnel_steps": [
+   {
+    "label": "Scanned universe",
+    "count": 3520,
+    "kind": "keep"
+   },
+   {
+    "label": "No bars",
+    "count": 12,
+    "kind": "drop",
+    "by_design": false,
+    "tickers": [
+     "AAAA",
+     "BBBB"
+    ]
+   }
+  ],
+  "scan_line": "Data: close of 8 Dec · 4 shown of 3,520 scanned · 12 left out for a data gap",
+  "filters": {
+   "board": "swing",
+   "earnings_mode": "filter",
+   "themes": {
+    "robotics": {
+     "label": "Robotics",
+     "level": "coarse",
+     "parent": null
+    }
+   },
+   "indexes": [
+    "S&P 500"
+   ],
+   "index_labels": {
+    "S&P 500": "SPX"
+   }
+  },
+  "gate_spec": {
+   "gates": {
+    "minervini": "Minervini Trend",
+    "weinstein": "Weinstein Stage",
+    "qullamaggie": "Qullamaggie",
+    "direction": "Direction"
+   },
+   "rules": {
+    "price_above_150_200": {
+     "label": "Price above 150 & 200-day MA",
+     "threshold": "above both MAs",
+     "unit": "price"
+    },
+    "ma150_above_ma200": {
+     "label": "150-day MA above 200-day MA",
+     "threshold": "above 200-day MA",
+     "unit": "price"
+    },
+    "ma200_rising": {
+     "label": "200-day MA rising (1 month)",
+     "threshold": "rising vs 1mo ago",
+     "unit": "diff_price"
+    },
+    "ma50_leading": {
+     "label": "50-day MA above 150-day MA",
+     "threshold": "above 150-day MA",
+     "unit": "price"
+    },
+    "price_above_50": {
+     "label": "Price above 50-day MA",
+     "threshold": "above 50-day MA",
+     "unit": "price"
+    },
+    "above_52w_low": {
+     "label": "At least 30% above 52-week low",
+     "threshold": "≥ 1.3× the low",
+     "unit": "ratio"
+    },
+    "within_52w_high": {
+     "label": "Within 25% of 52-week high",
+     "threshold": "≥ 75% of the high",
+     "unit": "pct_high"
+    },
+    "rs_ge_70": {
+     "label": "RS Rating at least 70",
+     "threshold": "≥ 70",
+     "unit": "rating"
+    },
+    "price_above_30w": {
+     "label": "Price above 30-week MA",
+     "threshold": "above 30-week MA",
+     "unit": "price"
+    },
+    "ma30w_rising": {
+     "label": "30-week MA rising",
+     "threshold": "rising vs 1mo ago",
+     "unit": "diff_price"
+    },
+    "overhead_breakout": {
+     "label": "Above overhead resistance (near 52w high)",
+     "threshold": "≥ 95% of the high",
+     "unit": "pct_high"
+    },
+    "volume_confirmation": {
+     "label": "Volume at least 1.5× average on an up day",
+     "threshold": "≥ 1.5× 20-day avg, best up day of 10",
+     "unit": "ratio"
+    },
+    "rs_3m_gt_spy": {
+     "label": "3-month relative strength above SPY",
+     "threshold": "beats SPY",
+     "unit": "diff_pct"
+    },
+    "large_move": {
+     "label": "Preceding move at least 30% (1–3 months)",
+     "threshold": "≥ 30%",
+     "unit": "pct"
+    },
+    "adr_ge_3": {
+     "label": "Average daily range at least 3%",
+     "threshold": "≥ 3%",
+     "unit": "pct"
+    }
+   }
+  },
+  "price_flags": {
+   "locked": "Price not moving (5+ identical closes in the last 60 sessions)"
+  },
+  "methodology": [
+   {
+    "screener": "Minervini Trend",
+    "criteria": "Price above 150 & 200-day MA",
+    "scoring": "7/7 price rules required"
+   },
+   {
+    "screener": "Quality",
+    "criteria": "40 × Minervini rules passed/8",
+    "scoring": "0–100; ranks the board"
+   }
+  ],
+  "universe_spine": {
+   "built_at": "2026-12-09 04:10 UTC",
+   "source_as_of": "2026-12-08",
+   "market_caps": true
+  }
+ },
+ "parts": {
+  "swing-gates-000": {
+   "tickers": {
+    "NWND": {
+     "minervini": [
+      {
+       "id": "price_above_150_200",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma150_above_ma200",
+       "passed": true,
+       "actual": 31.2
+      },
+      {
+       "id": "ma200_rising",
+       "passed": true,
+       "actual": 1.234
+      },
+      {
+       "id": "ma50_leading",
+       "passed": true,
+       "actual": 36.4
+      },
+      {
+       "id": "price_above_50",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "above_52w_low",
+       "passed": true,
+       "actual": 2.314
+      },
+      {
+       "id": "within_52w_high",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "rs_ge_70",
+       "passed": true,
+       "actual": 99.28
+      }
+     ],
+     "weinstein": [
+      {
+       "id": "price_above_30w",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma30w_rising",
+       "passed": false,
+       "actual": -0.51
+      },
+      {
+       "id": "overhead_breakout",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "volume_confirmation",
+       "passed": null,
+       "actual": null
+      },
+      {
+       "id": "rs_3m_gt_spy",
+       "passed": true,
+       "actual": 0.211
+      }
+     ],
+     "qullamaggie": [
+      {
+       "id": "large_move",
+       "passed": true,
+       "actual": 0.457
+      },
+      {
+       "id": "adr_ge_3",
+       "passed": true,
+       "actual": 0.041
+      }
+     ],
+     "direction": [
+      {
+       "id": "sma50_ge_sma200",
+       "passed": true,
+       "actual": 36.4
+      }
+     ]
+    },
+    "ADVT": {
+     "minervini": [
+      {
+       "id": "price_above_150_200",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma150_above_ma200",
+       "passed": true,
+       "actual": 31.2
+      },
+      {
+       "id": "ma200_rising",
+       "passed": true,
+       "actual": 1.234
+      },
+      {
+       "id": "ma50_leading",
+       "passed": true,
+       "actual": 36.4
+      },
+      {
+       "id": "price_above_50",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "above_52w_low",
+       "passed": true,
+       "actual": 2.314
+      },
+      {
+       "id": "within_52w_high",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "rs_ge_70",
+       "passed": true,
+       "actual": 99.28
+      }
+     ],
+     "weinstein": [
+      {
+       "id": "price_above_30w",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma30w_rising",
+       "passed": false,
+       "actual": -0.51
+      },
+      {
+       "id": "overhead_breakout",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "volume_confirmation",
+       "passed": null,
+       "actual": null
+      },
+      {
+       "id": "rs_3m_gt_spy",
+       "passed": true,
+       "actual": 0.211
+      }
+     ],
+     "qullamaggie": [
+      {
+       "id": "large_move",
+       "passed": true,
+       "actual": 0.457
+      },
+      {
+       "id": "adr_ge_3",
+       "passed": true,
+       "actual": 0.041
+      }
+     ],
+     "direction": [
+      {
+       "id": "sma50_ge_sma200",
+       "passed": true,
+       "actual": 36.4
+      }
+     ]
+    }
+   }
+  },
+  "swing-gates-001": {
+   "tickers": {
+    "CNTS": {
+     "minervini": [
+      {
+       "id": "price_above_150_200",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma150_above_ma200",
+       "passed": true,
+       "actual": 31.2
+      },
+      {
+       "id": "ma200_rising",
+       "passed": true,
+       "actual": 1.234
+      },
+      {
+       "id": "ma50_leading",
+       "passed": true,
+       "actual": 36.4
+      },
+      {
+       "id": "price_above_50",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "above_52w_low",
+       "passed": true,
+       "actual": 2.314
+      },
+      {
+       "id": "within_52w_high",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "rs_ge_70",
+       "passed": true,
+       "actual": 99.28
+      }
+     ],
+     "weinstein": [
+      {
+       "id": "price_above_30w",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma30w_rising",
+       "passed": false,
+       "actual": -0.51
+      },
+      {
+       "id": "overhead_breakout",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "volume_confirmation",
+       "passed": null,
+       "actual": null
+      },
+      {
+       "id": "rs_3m_gt_spy",
+       "passed": true,
+       "actual": 0.211
+      }
+     ],
+     "qullamaggie": [
+      {
+       "id": "large_move",
+       "passed": true,
+       "actual": 0.457
+      },
+      {
+       "id": "adr_ge_3",
+       "passed": true,
+       "actual": 0.041
+      }
+     ],
+     "direction": [
+      {
+       "id": "sma50_ge_sma200",
+       "passed": true,
+       "actual": 36.4
+      }
+     ]
+    },
+    "FBRK": {
+     "minervini": [
+      {
+       "id": "price_above_150_200",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma150_above_ma200",
+       "passed": true,
+       "actual": 31.2
+      },
+      {
+       "id": "ma200_rising",
+       "passed": true,
+       "actual": 1.234
+      },
+      {
+       "id": "ma50_leading",
+       "passed": true,
+       "actual": 36.4
+      },
+      {
+       "id": "price_above_50",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "above_52w_low",
+       "passed": true,
+       "actual": 2.314
+      },
+      {
+       "id": "within_52w_high",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "rs_ge_70",
+       "passed": true,
+       "actual": 99.28
+      }
+     ],
+     "weinstein": [
+      {
+       "id": "price_above_30w",
+       "passed": true,
+       "actual": 40.42
+      },
+      {
+       "id": "ma30w_rising",
+       "passed": false,
+       "actual": -0.51
+      },
+      {
+       "id": "overhead_breakout",
+       "passed": true,
+       "actual": 0.982
+      },
+      {
+       "id": "volume_confirmation",
+       "passed": null,
+       "actual": null
+      },
+      {
+       "id": "rs_3m_gt_spy",
+       "passed": true,
+       "actual": 0.211
+      }
+     ],
+     "qullamaggie": [
+      {
+       "id": "large_move",
+       "passed": true,
+       "actual": 0.457
+      },
+      {
+       "id": "adr_ge_3",
+       "passed": true,
+       "actual": 0.041
+      }
+     ],
+     "direction": [
+      {
+       "id": "sma50_ge_sma200",
+       "passed": true,
+       "actual": 36.4
+      }
+     ]
+    }
+   }
+  }
+ },
+ "reclaim": {
+  "_note": "The second list, as the job writes it beside `rows`: a test puts the panel and the rows into the envelope.",
+  "panel": {
+   "id": "reclaim",
+   "title": "Reclaim",
+   "description": "Names back above their 50-day average on the last session, after at least 10 sessions below it.",
+   "honestScope": "Every name of the last scan that crossed on that session, whatever else it passes.",
+   "body": {
+    "kind": "table",
+    "columns": [
+     {
+      "key": "ticker",
+      "label": "Ticker",
+      "kind": "text",
+      "detailKey": "name"
+     },
+     {
+      "key": "price",
+      "label": "Price",
+      "kind": "price",
+      "symbol": "$",
+      "precision": 2
+     },
+     {
+      "key": "sma50",
+      "label": "50-day avg",
+      "kind": "number",
+      "precision": 2
+     },
+     {
+      "key": "above_sma50",
+      "label": "Above",
+      "kind": "percent",
+      "precision": 1
+     },
+     {
+      "key": "below_sessions",
+      "label": "Days below",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "change_1m",
+      "label": "1M",
+      "kind": "percent",
+      "precision": 1
+     },
+     {
+      "key": "market_cap",
+      "label": "Mkt cap",
+      "kind": "currency",
+      "symbol": "$"
+     },
+     {
+      "key": "rs_rating",
+      "label": "RS",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "minervini",
+      "label": "M",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "weinstein",
+      "label": "W",
+      "kind": "number",
+      "precision": 0
+     },
+     {
+      "key": "qullamaggie",
+      "label": "Q",
+      "kind": "number",
+      "precision": 0
+     }
+    ],
+    "rows": [],
+    "rowsFrom": "reclaims",
+    "detail": {
+     "part": "swing-gates"
+    },
+    "sort": null
+   }
+  },
+  "rows": [
+   {
+    "ticker": "TRCK",
+    "name": "Trackline Foods Inc",
+    "price": 21.3,
+    "change_pct": 0.0312,
+    "change_1w": -0.0456,
+    "change_1m": -0.034,
+    "market_cap": 1840000000.0,
+    "sector": "Consumer Defensive",
+    "industry": "Packaged Foods",
+    "themes": [],
+    "earnings_date": null,
+    "quality": 21.3,
+    "momentum": 90.0,
+    "direction_ok": false,
+    "methods": [],
+    "bucket": "",
+    "rs_rating": 34.0,
+    "ma_alignment": true,
+    "entry": 21.3,
+    "target": 23.9,
+    "stop": 20.0,
+    "rr": 2.0,
+    "atr": 0.65,
+    "gates": {
+     "minervini": {
+      "passed": false,
+      "score": "3/8"
+     },
+     "weinstein": {
+      "passed": false,
+      "score": "1/5"
+     },
+     "qullamaggie": {
+      "passed": false,
+      "score": "2/7"
+     },
+     "direction": {
+      "passed": false,
+      "score": "0/2"
+     }
+    },
+    "flow": {
+     "status": "not_scanned"
+    },
+    "index": [],
+    "gics": [
+     "Industrials",
+     "Capital Goods",
+     "Machinery",
+     "Industrial Machinery"
+    ],
+    "theme_ids": [
+     "robotics"
+    ],
+    "gates_part": "swing-gates-001",
+    "sma50": 21.05,
+    "above_sma50": 0.011876,
+    "below_sessions": 23
+   },
+   {
+    "ticker": "ZENP",
+    "name": "Zenith Papers Ltd",
+    "price": 7.02,
+    "change_pct": 0.0312,
+    "change_1w": -0.0456,
+    "change_1m": 0.0,
+    "market_cap": null,
+    "sector": null,
+    "industry": null,
+    "themes": [],
+    "earnings_date": null,
+    "quality": 12.5,
+    "momentum": 90.0,
+    "direction_ok": false,
+    "methods": [],
+    "bucket": "",
+    "rs_rating": null,
+    "ma_alignment": true,
+    "entry": 7.02,
+    "target": null,
+    "stop": null,
+    "rr": null,
+    "atr": null,
+    "gates": {
+     "minervini": {
+      "passed": false,
+      "score": "2/8"
+     },
+     "weinstein": {
+      "passed": false,
+      "score": "1/5"
+     },
+     "qullamaggie": {
+      "passed": false,
+      "score": "1/7"
+     },
+     "direction": {
+      "passed": false,
+      "score": "0/2"
+     }
+    },
+    "flow": {
+     "status": "not_scanned"
+    },
+    "index": [],
+    "gics": [],
+    "theme_ids": [],
+    "gates_part": "swing-gates-001",
+    "sma50": 6.98,
+    "above_sma50": 0.005731,
+    "below_sessions": 10
+   }
+  ],
+  "cells": {
+   "TRCK": {
+    "sma50": "$21.05",
+    "above_sma50": "+1.2%",
+    "below_sessions": "23",
+    "change_1m": "-3.4%",
+    "market_cap": "$1.84B",
+    "rs_rating": "+34"
+   },
+   "ZENP": {
+    "sma50": "$6.98",
+    "above_sma50": "+0.6%",
+    "below_sessions": "10",
+    "change_1m": "+0.0%",
+    "market_cap": "—",
+    "rs_rating": "—"
+   }
+  }
+ }
+}
