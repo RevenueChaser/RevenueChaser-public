@@ -481,6 +481,7 @@ fun agAbout(head: JsonObject?): List<String> {
 const val AG_NO_MATCH_TEXT = "No companies could be scored from the stored data. Press Fetch to load the per-ticker inputs."
 const val AG_NO_FILTER_MATCH_TEXT = "No companies match the current filters."
 
+/** Shorter than the web's: the footer line holds two lines, and the help panel says the disclaimer. */
 fun agFooter(shown: Int, total: Int, asof: String?, nowMs: Long, runId: String, zone: ZoneId = ZoneId.systemDefault()): String =
-    "$shown of $total candidates · SEC EDGAR filings · daily bars and market caps (prices store) · SEC Form 13F · " +
-        "${whenText(asof, nowMs, zone)} · build ${runId.take(8)} · $DISCLAIMER"
+    "$shown of $total candidates · SEC EDGAR filings · prices store · SEC Form 13F · " +
+        "${whenText(asof, nowMs, zone)} · build ${runId.take(8)}"

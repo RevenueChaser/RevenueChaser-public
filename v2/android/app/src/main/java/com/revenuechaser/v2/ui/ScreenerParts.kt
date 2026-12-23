@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -271,12 +273,12 @@ fun ScanPanel(head: JsonObject?, kit: ScreenKit = FUND_KIT, tiles: List<Tile> = 
         HorizontalDivider(color = c.border)
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             tiles.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { t ->
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(c.card2).padding(10.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(c.card2).padding(10.dp)) {
                             Text(t.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
                             Text(t.value, color = c.bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
-                            Text(t.comparison, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                            Text(t.comparison, color = c.muted, fontSize = 11.sp, maxLines = 2)
                         }
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))

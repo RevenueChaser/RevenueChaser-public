@@ -217,12 +217,11 @@ class AgTest {
         val about = agAbout(head)
         assertTrue(about.any { it.startsWith("Asymmetric Growth Hunter.") })
         assertTrue(about.contains("Last sync: Wednesday, December 23, 2026 EOD · Prices: session 2026-12-22"))
-        assertTrue(about.containsAll(listOf(head.str("methodology_note"), head.str("help"))))
+        assertTrue(about.containsAll(listOf(head.str("methodology_note"), head.str("help"), "For information only, not financial advice.")))
         assertEquals(11, head.arr("methodology").count { m -> about.any { it.endsWith("${m.jsonObject.str("signal")}: ${m.jsonObject.str("criteria")}") } })
         assertFalse(AG_KIT.regime)
         assertEquals(
-            "5 of 9 candidates · SEC EDGAR filings · daily bars and market caps (prices store) · SEC Form 13F · " +
-                "as of 22 Dec · 1 day ago · build sample00 · For information only, not financial advice.",
+            "5 of 9 candidates · SEC EDGAR filings · prices store · SEC Form 13F · as of 22 Dec · 1 day ago · build sample00",
             agFooter(5, 9, "2026-12-22", now, "sample0000ag", ZoneOffset.UTC),
         )
     }
