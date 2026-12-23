@@ -101,8 +101,9 @@ def _web_case(text: str, name: str) -> bool:
     text = re.sub(r"^\s*/\*.*?\*/", "", text, flags=re.M | re.S)
     if re.search(r"^(?!\s*\*)(?:(?!//).)*\b(?:test|it)\.(?:skip|fixme|fail)\(\s*(?:\)|true\b)", text, re.M):
         return False
-    text = re.sub(r"^([ \t]*)(?:test\.)?describe\.(?:skip|fixme)\b"
-                  r"(?:[^\n]*\)[ \t]*;?[ \t]*(?://[^\n]*)?$|.*?^\1(?:\}(?:,[^\n]*)?)?\))", "", text, flags=re.M | re.S)
+    text = re.sub(r"^([ \t]*)(?:test\.)?describe\.(?:(?:serial|parallel)\.)?(?:skip|fixme)\b"
+                  r"(?:[^\n]*\}[ \t]*(?:,[^\n]*)?\)[ \t]*;?[ \t]*(?://[^\n]*)?$"
+                  r"|.*?^\1(?:\}(?:,[^\n]*)?)?\))", "", text, flags=re.M | re.S)
     call = rf"^[^\n]*?(?<![\w.$])(?:test|it)(?:\.each\([^)]*\))?\(\s*(['\"`]){re.escape(name)}\1\s*,"
     return any(not re.search(r"(?<!:)//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
 
@@ -418,6 +419,8 @@ def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
     ("describe.skip('c', () => {\n  test('a b', () => {\n  })\n})", False),
     ("describe.skip('c', () => {\n  test('d', () => {\n  })\n})\ntest('a b', () => {", True),
     ("describe.skip('c', () => { test('a b', () => {}) })", False),
+    ("describe.skip('c', () => { // off (#1)\n  test('a b', () => {\n  })\n})", False),
+    ("test.describe.serial.skip('c', () => {\n  test('a b', () => {\n  })\n})", False),
     ("describe.skip('c', () => { test('d', () => {}) })\ntest('a b', () => {\n})", True),
     ("describe.skip('c', () => {\n  test('a b', () => {\n  })\n}, 100)", False),
     ("describe.skip('c', () => {\n  test('d', () => {\n  })\n}, 100)\ntest('a b', () => {\n})", True),
