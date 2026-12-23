@@ -18,6 +18,8 @@ rather than the board:
   interest (``finra_short_interest``, the owner's B on #287): shares short over the float the prices store holds, FINRA's
   days to cover, and IBKR's borrow fee of the newest snapshot. The nightly D10 table of UW's daily figure and the live
   ``/short_screener`` call it fell back to are no longer read: the two series measure different things.
+- ``insider_buys`` (``ownership.insider``): the 13F board's open-market insider buys of the last 90 days, a display
+  column (#1867).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
   the options store's earnings set, which ``uw/option_screener`` fetches the evening before a report (avo's O1 = A).
   This one reader has a live fallback, in the pipeline and not here: a name the store has no evening for is asked live.
@@ -368,6 +370,22 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
     return out, {"stored": True,
                  "label": f"{len(out)} of {len(names)} names have FINRA short interest, settlement {newest}",
                  "source": SHORT_SOURCE, "source_as_of": newest, "status": _short_status()}
+
+
+def insider_buys(tickers) -> dict[str, dict] | None:
+    """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the SEC 13F board's "Insider buys 90d" for these
+    names, from the same reader and the same quarters' closes (#1867). A name with no buy has no key; None when the
+    store cannot be read, so the board does not call that "no buy". Display only, no score reads it."""
+    from revenuechaser.core import prices
+    names = sorted({str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()})
+    if not names:
+        return {}
+    try:
+        quarters = {q for periods in ownership.sec13f_totals(names).values() for q in periods}
+        return ownership.insider_buys_checked(names, prices.quarter_end_closes(names, sorted(quarters)[-4:]))
+    except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
+        logger.warning("earnings insider buys read failed: %s: %s", type(exc).__name__, exc)
+        return None
 
 
 OPTIONS_SOURCE = "rcdata:er_options"

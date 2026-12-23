@@ -255,6 +255,7 @@ tr.sel{background:var(--bg-selected)}
 tr.sel td{background:var(--bg-selected)}
 .ticker{color:var(--text);font-weight:650;font-size:14px;letter-spacing:.02em}
 .name-cell{color:var(--text-3);font-size:11px;max-width:150px}
+table.data-table th.insider-cell,table.data-table td.insider-cell{text-align:center}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .em,.vol{color:var(--text-2)}
 table.data-table td,table.data-table th{font-variant-numeric:tabular-nums}
@@ -407,6 +408,7 @@ tr:not(.sel) td.sticky-name{border-right:1px solid var(--border-subtle)}
   table.data-table td.sticky-tick,table.data-table td.sticky-name,table.data-table td.sticky-price{position:static}
   table.data-table tr:not(.sel) td.sticky-name{border-right:0}
   /* Identity is the card's head: ticker, then name and sector above a rule. */
+  table.data-table td.insider-cell{text-align:left}
   table.data-table td[data-col="ticker"]{grid-column:1/-1;padding:0}
   table.data-table td[data-col="ticker"] .ticker{font-size:20px}
   table.data-table td[data-col="name"]{grid-column:1/-1;padding:0;color:var(--text-2);font-size:13px;max-width:none}
@@ -464,6 +466,7 @@ _COLUMNS = [
     ("tradeBy", "Trade By", "identity", "left", 46, "td-g1", "text", 5.6, lambda c, cal: "MM/DD"),
     ("ticker", "Ticker", "identity", "left", 50, "td-g1 sticky-tick", "text", 6.2, lambda c, cal: (c.ticker or "") + "⚠⛔"),
     ("name", "Name", "identity", "left", 114, "td-g1 sticky-name name-cell", "text", 5.6, lambda c, cal: _clip(c.name if c.name and c.name != c.ticker else "—", 18)),
+    ("insiderBuys", "Insider buys 90d", "identity", "center", 88, "td-g1 insider-cell", "fixed", 0, None),
     ("sector", "Sector", "identity", "left", 84, "td-g1", "text", 5.6, lambda c, cal: _clip(c.sector or "—", 20)),
     ("rotation", "Rotation", "identity", "left", 62, "td-g1", "text", 5.6, lambda c, cal: _clip(c.rotation_quadrant or "N/A", 9) + " ↑"),
     ("cov", "Cov", "decision", "right", 40, "td-g6", "text", 5.6, lambda c, cal: "100%"),
@@ -503,8 +506,8 @@ _GROUP_LABELS = {
 
 # Per-view visible columns (gui-redesign/config/views.json).
 _VIEWS = {
-    "scan": ["ticker", "name", "price", "bias", "action", "score", "acceleration", "liquidity", "rotation", "gex"],
-    "earnings": ["ticker", "name", "price", "bias", "action", "expMove", "edge", "surprises", "sinceEr", "score", "cov"],
+    "scan": ["ticker", "name", "insiderBuys", "price", "bias", "action", "score", "acceleration", "liquidity", "rotation", "gex"],
+    "earnings": ["ticker", "name", "insiderBuys", "price", "bias", "action", "expMove", "edge", "surprises", "sinceEr", "score", "cov"],
     "gex": ["ticker", "name", "price", "gex", "liquidity", "optVol", "oi", "stkVol", "mcap", "acceleration"],
     "full": list(_COL_IDS),
 }
@@ -1305,6 +1308,30 @@ def _beat_miss_cell(card) -> str:
             f'</span>{tail}<span class="bm-tag">non-GAAP</span>')
 
 
+def _insider_cell(card) -> str:
+    """The 13F board's "Insider buys 90d" (#1867): the $ of open-market buys, under it how many insiders bought and
+    ``✱`` for a cluster. A store that could not be read says so; it is not "no buy"."""
+    b = card.insider_buys
+    if b is None:
+        return '<span class="tw-na" title="Insider buys could not be read from the store in this Fetch">N/A</span>'
+    if not b:
+        return '<span class="tw-na" title="No open-market insider buy (Form 4 code P) in the last 90 days">—</span>'
+    tip = (f"{b['buys']} open-market buy(s) by {b['buyers']} insider(s) in the last 90 days, newest {b['newest']}"
+           + ("; cluster: two or more insiders within 30 days" if b["cluster"] else "")
+           + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
+              if b["dropped"] else ""))
+    return (f'<span title="{esc(tip)}">{_usd(b["usd"])}<span class="tw-pct">{b["buyers"]} '
+            f'insider{"" if b["buyers"] == 1 else "s"}{" ✱" if b["cluster"] else ""}</span></span>')
+
+
+def _usd(v: float) -> str:
+    """Dollars as the 13F board writes them (``module_sec_13f.report._fmt_money``; a test compares the two)."""
+    for size, unit, digits in ((1e12, "T", 2), (1e9, "B", 2), (1e6, "M", 2), (1e3, "K", 1)):
+        if v >= size:
+            return f"${v / size:.{digits}f}{unit}"
+    return f"${v:,.0f}"
+
+
 def _agh_owners_cell(owners: str, dilution: bool) -> str:
     color = {"Accumulating": "#3fb950", "Distributing": "#f85149", "Mixed": "#d2991d"}.get(owners or "", "#8b949e")
     label = owners or "—"
@@ -1817,7 +1844,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         sort_key = {"datetime": "date", "tradeBy": "tradeby", "cov": "conf",
                     "expMove": "em", "edge": "edge", "surprises": "m1", "gex": "gex",
                     "mcap": "mcap", "stkVol": "stkvol", "optVol": "optvol", "oi": "oi",
-                    "score": "agh", "acceleration": "accel", "owners": "own"}
+                    "score": "agh", "acceleration": "accel", "owners": "own", "insiderBuys": "insider"}
 
         body += (f'<div class="section"><div class="section-title {section_cls}">'
                  f'{section_title} <span class="n" data-total="{len(items)}" '
@@ -1839,7 +1866,9 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         for cid, label, grp, align, _w, cls, _mode, _cp, _m in _COLUMNS:
             # X-4 (#372): the Owners values come from AG's store, not this board's 13F period.
             title = (' title="13F buy vs sell flow as stored by the Asymmetric Growth board, '
-                     'not this board\'s 13F period"') if cid == "owners" else ""
+                     'not this board\'s 13F period"') if cid == "owners" else (
+                     ' title="Open-market buys (Form 4 code P) by officers, directors and 10 % owners in the last '
+                     '90 days, as on SEC 13F; sales are not counted and no score uses it"' if cid == "insiderBuys" else "")
             a = ' class="r"' if align == "right" else (' class="c"' if align == "center" else "")
             sk = sort_key.get(cid)
             if sk:
@@ -1874,6 +1903,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                 "own": card.agh_owners or "",
                 "date": card.earnings_date.isoformat() if card.earnings_date else "",
                 "tradeby": _trade_by_iso(card) or "",
+                "insider": (card.insider_buys or {}).get("usd"),
             }
             sort_attrs = "".join(f' data-sort-{k}="{esc(v)}"' for k, v in sort_vals.items() if v not in (None, ""))
             row_cls = "watchlist-row" if t in wl else ""
@@ -1898,6 +1928,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                 "tradeBy": _trade_by_cell(card),
                 "ticker": f'<span class="ticker">{th}</span>{_hard_block_icon(card)}{excl_tag}',
                 "name": name,
+                "insiderBuys": _insider_cell(card),
                 "sector": sect,
                 "rotation": _quadrant_badge(card.rotation_quadrant, getattr(card, "rotation_basis", "")),
                 "cov": _conf_cell(card.confidence_score),

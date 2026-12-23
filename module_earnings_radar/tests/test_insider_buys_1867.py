@@ -1,0 +1,62 @@
+"""#1867 (avo, 23 Dec 2026, option A): the Radar shows the SEC 13F board's "Insider buys 90d" next to the company, from
+the same reader, and no score uses it. Offline, at the ``rcdata.read`` boundary."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from revenuechaser.core import ownership, prices
+from revenuechaser.module_earnings_radar import report, store_reads
+from revenuechaser.module_earnings_radar.models import TradeCard
+from revenuechaser.module_sec_13f import enrich
+from revenuechaser.module_sec_13f import report as sec13f_report
+from revenuechaser.rcdata import read
+
+ROW = {"usd": 2_500_000.0, "buys": 3, "buyers": 2, "cluster": True, "newest": "2026-11-20", "dropped": 0}
+
+
+def _tx(ticker, owner, days_ago, price):
+    return {"ticker": ticker, "owner_cik": owner, "transaction_date": date.today() - timedelta(days=days_ago),
+            "code": "P", "shares": 100.0, "price": price, "tx_table": "non_derivative", "is_officer": True,
+            "is_director": False, "is_ten_pct": False}
+
+
+def test_the_radar_and_the_13f_board_give_one_number(monkeypatch):
+    closes = {"AAA": {"2026-06-30": 900.0, "2026-09-30": 10.0}}
+    monkeypatch.setattr(ownership, "sec13f_totals", lambda tickers=None: {"AAA": {"2026-06-30": {}, "2026-09-30": {}}})
+    monkeypatch.setattr(prices, "quarter_end_closes", lambda tickers, quarters: closes)
+    monkeypatch.setattr(prices, "_read", lambda sql, params, layer=False: [])
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("AAA", "1", 20, 10.0), _tx("AAA", "2", 10, 12.0), _tx("AAA", "3", 5, 2_272_653.0)])   # the last: a typo
+    got = store_reads.insider_buys(["aaa", "BBB"])
+    assert got == enrich._insider_buys(["AAA", "BBB"], closes)
+    assert set(got) == {"AAA"}                                      # no buy: no key
+    assert got["AAA"]["usd"] == 2200.0 and got["AAA"]["buyers"] == 2 and got["AAA"]["dropped"] == 1
+
+
+def test_an_unreadable_store_is_none_not_no_buy(monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("no store")
+    monkeypatch.setattr(ownership, "sec13f_totals", lambda tickers=None: {})
+    monkeypatch.setattr(read, "insider_transactions", broken)
+    assert store_reads.insider_buys(["AAA"]) is None
+
+
+def test_the_cell_tells_a_buy_from_no_buy_and_from_not_read():
+    cell = report._insider_cell(TradeCard(ticker="AAA", insider_buys=ROW))
+    assert "$2.50M" in cell and "2 insiders ✱" in cell and "newest 2026-11-20" in cell
+    none, unread = (report._insider_cell(TradeCard(ticker="AAA", insider_buys=v)) for v in ({}, None))
+    assert ">—<" in none and "No open-market insider buy" in none
+    assert ">N/A<" in unread and "could not be read" in unread
+
+
+@pytest.mark.parametrize("usd", [950.0, 1_000.0, 84_300.0, 2_500_000.0, 3_100_000_000.0, 1.2e12])
+def test_the_dollars_are_written_as_on_the_13f_board(usd):
+    assert report._usd(usd) == sec13f_report._fmt_money(usd)
+
+
+def test_the_column_stands_right_of_the_company():
+    for view in ("scan", "earnings", "full"):
+        cols = report._VIEWS[view]
+        assert cols[cols.index("name") + 1] == "insiderBuys"

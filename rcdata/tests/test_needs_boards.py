@@ -60,11 +60,12 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 8 Dec 2026 (#1964): the wide forward record reads earnings_reported (R2's input) and earnings_event (the label
     # of the coming report); store_reads' beat/miss column read earnings_reported already.
     # 8 Dec 2026: the liquidity gate without UW reads the nightly Alpaca chain's sums, options.liquidity.
+    # 23 Dec 2026 (#1867): the insider-buys column reads Form 4 through core.ownership, ownership.insider.
     assert boards.all_reads()["module_earnings_radar"] == (
         "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.earnings_event",
         "fundamentals.earnings_reported", "fundamentals.estimates",
         "macro.dgs10",
-        "market.economic_calendar", "options.liquidity", "options.screener", "ownership.short_interest",
+        "market.economic_calendar", "options.liquidity", "options.screener", "ownership.insider", "ownership.short_interest",
         "ownership.shortable", "sec.release")
 
 
