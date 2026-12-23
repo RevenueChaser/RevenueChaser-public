@@ -346,12 +346,13 @@ def test_a_contract_added_to_the_cftc_list_makes_a_backfill_ask_the_past_years_a
     assert asked_2025() == 0
 
 
-def test_a_cftc_year_is_done_only_when_it_was_asked_whole_and_the_run_did_not_fail(sources, http_mock):
+@pytest.mark.parametrize("failing", ["2026-01-01", "2026-10-21"])     # the last year; the newest weeks after it
+def test_a_cftc_year_is_done_only_when_it_was_asked_whole_and_the_run_did_not_fail(sources, http_mock, failing):
     ctx = base.RunContext(run_id="r", dataset=ms.NAME)
-    folder, end = base.raw_root() / "cftc" / "cot", date(2026, 10, 27)
+    folder, end = base.raw_root() / "cftc" / "cot", date(2026, 11, 6)
     cftc.backfill(ctx, date(2025, 11, 1), end)
     assert not (folder / "2025.done").exists(), "January to October were never asked"
-    http_mock.routes.insert(0, ("2026-01-01", b"down", 503, {}))
+    http_mock.routes.insert(0, (failing, b"down", 503, {}))
     with pytest.raises(base.SourceError):
         cftc.backfill(base.RunContext(run_id="r", dataset=ms.NAME, sleep=lambda s: None), date(2025, 1, 1), end)
     assert not (folder / "2025.done").exists(), "a failed run types no file, so the next one must ask again"

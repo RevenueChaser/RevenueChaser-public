@@ -112,7 +112,7 @@ class MarketSeries:
         if failed:
             ctx.notes.append("failed sources: " + ", ".join(failed))
             if len(failed) == len(asked):
-                raise base.SourceError("every market_series source failed")
+                raise base.SourceError("every market_series source asked failed")
         return out
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:

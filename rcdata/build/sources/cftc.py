@@ -120,9 +120,10 @@ def backfill(ctx, start: date, end: date) -> list[Path]:
         out += _write_by_report_date(ctx, {r: _query(ctx, r, lo, hi) for r in CONTRACTS}, end)
         if year < end.year and lo == first:
             whole.append(done)
-    for done in whole:
+    out += fetch(ctx, end)
+    for done in whole:                                  # last: a request that fails above must leave no year done
         base.write_raw(done, "\n".join(sorted(asked)).encode())
-    return out + fetch(ctx, end)
+    return out
 
 
 def _kept_field(name: str) -> bool:
