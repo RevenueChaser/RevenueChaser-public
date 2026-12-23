@@ -2,6 +2,7 @@
   "why": "Every item a v1 board shows, and every v2-only feature that must stay, with its state in v2. A board enters complete only when none of its ids is pending. The rules are the docstring of v2/tests/test_v2_ledger.py, which checks them.",
   "inventory": "claude-coordinator repos/revenuechaser/_V2plan/reviews/2026-12-22_2151_claude-b_v1-to-v2-inventory.md",
   "complete": [
+    "module_asymmetric_growth",
     "module_fundamentals",
     "module_value_chain",
     "module_watchlists"
@@ -22,8 +23,8 @@
         "SH6b": {"item": "Fetch button: Sector Rotation", "state": "pending", "note": "", "proof": ""},
         "SH6c": {"item": "Fetch button: SPX Gamma", "state": "pending", "note": "", "proof": ""},
         "SH6d": {"item": "Fetch button: Financials", "state": "pending", "note": "", "proof": ""},
-        "SH6e": {"item": "Fetch button: Asymmetric Growth", "state": "pending", "note": "", "proof": ""},
-        "SH6f": {"item": "Fetch button: Swing Potential", "state": "pending", "note": "", "proof": ""},
+        "SH6e": {"item": "Fetch button: Asymmetric Growth", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 keeps REFRESH alone (avo 23 Dec 2026, \"Hayır, yalnız Refresh kalsın\").", "proof": "v2/web/src/screener/AgParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (AG10)"},
+        "SH6f": {"item": "Fetch button: Swing Potential", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 keeps REFRESH alone (avo 23 Dec 2026, \"Hayır, yalnız Refresh kalsın\").", "proof": "v2/web/src/screener/SwingParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (SW10)"},
         "SH6g": {"item": "Fetch button: Fundamentals", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 has REFRESH in its place (avo 10 Dec 2026, D7).", "proof": "v2/web/src/screener/ScreenerScreen.test.tsx::REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)"},
         "SH6h": {"item": "Fetch button: Co-movement", "state": "pending", "note": "", "proof": ""},
         "SH6i": {"item": "Fetch button: Value Chain (no button in v1)", "state": "same", "note": "No press, as in v1.", "proof": "v2/web/src/valuechain/ValueChainScreen.test.tsx::has no Fetch press, as in v1; REFRESH asks only for the redraw (VC7, SH6i)"},
@@ -453,9 +454,9 @@
       }
     },
     "module_asymmetric_growth": {
-      "compared_at": "",
+      "compared_at": "3fe6ab5b85a81295172240a4a0898b557cc88ef4",
       "shell": {
-        "SH6e": "",
+        "SH6e": "v2/web/src/screener/AgParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (AG10)",
         "SH9a": "v2/web/src/screener/ScreenerScreen.test.tsx::a job that met a locked store: REFRESH shows who holds it and what to do, and the table stays (SH9a)",
         "SH9b": "v2/web/src/screener/AgParts.test.tsx::no run yet, no stored scan, and a door that is down, each in its own words (AG9, SH9b)",
         "SH9d": "v2/web/src/screener/ScreenerScreen.test.tsx::no run yet says so, or that the universe is loading; a door that is down is another text (SH9b, SH9d)",
@@ -488,7 +489,7 @@
         "AG7": {"item": "Card: points, tier, \"Not comparable\", identity, six metrics, provenance line, signals, flags", "state": "changed", "note": "avo 12 Dec 2026 approved the table with a detail rail (PR 2100) in place of v1's cards. The points, tier, price, cap, four metrics and the three signals are on the row; the rest is in the rail.", "proof": "v2/web/src/screener/ag.test.ts::%s: the six metrics, a missing one as \"—\" + v2/web/src/screener/ag.test.ts::print the points out of the rules counted, the tier, the price and the runway as v1 + v2/web/src/screener/ag.test.ts::%s: industry line, filings, flags, hiring and the 13F table + v2/web/src/screener/AgParts.test.tsx::carries every flag of the card (AG7, AG11)"},
         "AG8": {"item": "Institutional table per card", "state": "changed", "note": "avo 12 Dec 2026 approved the table with a detail rail (PR 2100) in place of v1's cards. The 13F table is in the rail.", "proof": "v2/web/src/screener/ag.test.ts::%s: industry line, filings, flags, hiring and the 13F table + v2/web/src/screener/AgParts.test.tsx::has the 13F table with its verdict (AG8)", "cell": true},
         "AG9": {"item": "States", "state": "same", "note": "v1's sentences.", "proof": "v2/web/src/screener/AgParts.test.tsx::no run yet, no stored scan, and a door that is down, each in its own words (AG9, SH9b) + v2/web/src/screener/AgParts.test.tsx::no card left says so in v1's words (AG9)"},
-        "AG10": {"item": "Fetch: the button posts to a route that does not exist", "state": "pending", "note": "REFRESH is in. Whether a Fetch press is wanted waits on avo (card of 23 December, Swing Potential).", "proof": ""},
+        "AG10": {"item": "Fetch: the button posts to a route that does not exist", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 keeps REFRESH alone (avo 23 Dec 2026, \"Hayır, yalnız Refresh kalsın\").", "proof": "v2/web/src/screener/AgParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (AG10)"},
         "AG11": {"item": "Last sync; industry path; earnings date; \"Data checks\" line; high-dilution warning; Technological Breakthrough badge", "state": "changed", "note": "avo 12 Dec 2026 approved the table with a detail rail (PR 2100) in place of v1's cards. The last sync is in the About fold, the rest in the rail; the texts are v1's.", "proof": "v2/web/src/screener/AgParts.test.tsx::names the company, its indexes, industry with its first theme, and the earnings day (AG11) + v2/web/src/screener/AgParts.test.tsx::carries every flag of the card (AG7, AG11) + v2/web/src/screener/AgParts.test.tsx::follows the thresholds: the signals, the breakthrough and the dilution warning + v2/web/src/screener/ag.test.ts::dates the sync and the prices, and the footer by the data"},
         "AG12": {"item": "Hiring tile (#1866): only at or above $200B, — for a company without an entry, no tile at all when the store holds no counts; change on a year earlier; tooltip; its row in the methodology table", "state": "changed", "note": "avo 12 Dec 2026 approved the table with a detail rail (PR 2100) in place of v1's cards. The tile is a line of the rail's metrics, under v1's rule.", "proof": "v2/web/src/screener/ag.test.ts::only a mega cap has a Hiring tile, and only when the store holds the counts + v2/web/src/screener/ag.test.ts::%s: industry line, filings, flags, hiring and the 13F table + v2/web/src/screener/AgParts.test.tsx::shows the Hiring line of a mega cap with its change and tooltip, \"—\" without an entry, none below (AG12)"}
       }
@@ -496,7 +497,7 @@
     "module_swing_potential": {
       "compared_at": "",
       "shell": {
-        "SH6f": "",
+        "SH6f": "v2/web/src/screener/SwingParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (SW10)",
         "SH9a": "v2/web/src/screener/ScreenerScreen.test.tsx::a job that met a locked store: REFRESH shows who holds it and what to do, and the table stays (SH9a)",
         "SH9b": "v2/web/src/screener/SwingParts.test.tsx::no run yet says so under the name of the board (SH9b)",
         "SH9d": "v2/web/src/screener/ScreenerScreen.test.tsx::no run yet says so, or that the universe is loading; a door that is down is another text (SH9b, SH9d)",
@@ -529,8 +530,8 @@
         "SW7": {"item": "M / W / Q buttons and rule window", "state": "changed", "note": "avo 12 Dec 2026 approved the table with a detail rail (PR 2100) in place of v1's cards. Each gate shows three rules, then all.", "proof": "v2/web/src/screener/swing.test.ts::lists a gate's rules with the label, threshold and unit of the run + v2/web/src/screener/SwingParts.test.tsx::a gate shows its verdict and score, three rules, then all of them (SW7) + v2/web/src/screener/SwingParts.test.tsx::a part that did not load leaves titles and scores, and the next click asks again (W15)"},
         "SW8": {"item": "Loading, no data, none passed, none match, load failed, old version notice", "state": "same", "note": "v1's sentences.", "proof": "v2/web/src/screener/swing.test.ts::the empty states in v1's words (SW8) + v2/web/src/screener/swing.test.ts::says when the scan is from before version 4 + v2/web/src/screener/SwingParts.test.tsx::no run yet says so under the name of the board (SH9b)"},
         "SW9": {"item": "12 scan thresholds, shown on v1 Settings", "state": "pending", "note": "The scan thresholds move with v1 Settings (SE).", "proof": ""},
-        "SW10": {"item": "Fetch: /run/swing exists; the button posts to a route that does not exist", "state": "pending", "note": "REFRESH is in. Whether a Fetch press is wanted waits on avo (card of 23 December).", "proof": ""},
-        "SW11": {"item": "Footer: sources, \"options flow is not read\", \"Flow not scanned\"", "state": "pending", "note": "Footer and sources are in. The two sentences about options flow wait on avo (card of 23 December).", "proof": ""},
+        "SW10": {"item": "Fetch: /run/swing exists; the button posts to a route that does not exist", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 keeps REFRESH alone (avo 23 Dec 2026, \"Hayır, yalnız Refresh kalsın\").", "proof": "v2/web/src/screener/SwingParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (SW10)"},
+        "SW11": {"item": "Footer: sources, \"options flow is not read\", \"Flow not scanned\"", "state": "changed", "note": "Footer and sources are in. The two sentences about options flow, which the board never read, are not moved (avo 23 Dec 2026, \"Diğer v2 panoları gibi\").", "proof": "v2/web/src/screener/swing.test.ts::dates the footer by the data, with the three horizons + v2/web/src/screener/SwingParts.test.tsx::is closed and carries v1's scan line, funnel, methodology and help (SW2, SH11)"},
         "SW12": {"item": "Line under the bar: R:R, RS rank, ATR %, stop %", "state": "same", "note": "v1's line, under the bar in the rail.", "proof": "v2/web/src/screener/swing.test.ts::print v1's line under the bar + v2/web/src/screener/SwingParts.test.tsx::the slider moves the target, the bar and the line under it, and another row starts at its own (SW6, SW12)"}
       }
     },

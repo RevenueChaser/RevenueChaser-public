@@ -25,26 +25,30 @@ private fun answer(body: String): JsonObject =
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 /** v1's job route through the door: `POST run/<board>` with `no_fetch=1` (model only, no network), then
- * `GET api/job/<id>` until it ends. Returns null when the job is done, else the dashboard's words for the notice. */
-suspend fun runRefresh(door: Door, board: String = "module_fundamentals", pollMs: Long = POLL_MS): String? = try {
+ * `GET api/job/<id>` until it ends. Returns null when the job is done, else the dashboard's words for the notice, after
+ * [word], the press's own name. [onStatus] hears the job's state at every poll. */
+suspend fun runRefresh(
+    door: Door, board: String = "module_fundamentals", pollMs: Long = POLL_MS, word: String = "Refresh", onStatus: (String) -> Unit = {},
+): String? = try {
     val (code, body) = door.send(runPath(board), mapOf("no_fetch" to "1"))
     val started = answer(body)
     val id = started.text("job_id")
-    if (code !in 200..299 || id == null) "Refresh refused: ${started.text("error") ?: "HTTP $code"}"
+    if (code !in 200..299 || id == null) "$word refused: ${started.text("error") ?: "HTTP $code"}"
     else {
         var result: String? = null
         while (true) {
             delay(pollMs)
             val (pollCode, pollBody) = door.send(JOB_PATH + id)
             val poll = answer(pollBody)
-            if (pollCode !in 200..299) { result = "Refresh failed: ${poll.text("error") ?: "HTTP $pollCode"}"; break }
+            if (pollCode !in 200..299) { result = "$word failed: ${poll.text("error") ?: "HTTP $pollCode"}"; break }
             val job = poll["job"] as? JsonObject
             val status = job?.text("status")
             if (status == "done") break
-            if (status == "error" || status == "cancelled") { result = "Refresh failed: ${job?.text("error") ?: status}"; break }
+            status?.let(onStatus)
+            if (status == "error" || status == "cancelled") { result = "$word failed: ${job?.text("error") ?: status}"; break }
         }
         result
     }
 } catch (e: IOException) {
-    "Refresh failed: ${e.javaClass.simpleName}"
+    "$word failed: ${e.javaClass.simpleName}"
 }
