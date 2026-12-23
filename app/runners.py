@@ -909,6 +909,8 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
     from revenuechaser.module_asymmetric_growth.engine import run_asymmetric_growth_hunter
     from revenuechaser.module_asymmetric_growth.report import (board_payload, payload_cards,
                                                                  render_asymmetric_growth_hunter_html)
+    from revenuechaser.module_asymmetric_growth import v2_split
+    from revenuechaser.module_asymmetric_growth.v2_layout import layout as ag_layout
     from revenuechaser.core import ticker_store
     from revenuechaser.core.reporting_common import write_board
 
@@ -929,10 +931,13 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
     _write_output("asymmetric_growth", json.dumps(result, ensure_ascii=False, default=str), "latest", ext="json")
     # The page and its cards (S7, K10 #383 C6a): the cards go to the gzip payload file next to the page.
     ag_payload = board_payload(result)
-    # The payload is packed (#1815); the Dashboard widget's part (#1788) ranks the cards, so it gets them unpacked.
+    # The payload is packed (#1815); the Dashboard widget's part (#1788) and the v2 view read the cards unpacked.
+    cards = payload_cards(ag_payload)
+    view, detail = v2_split.split(ag_payload, cards)    # the v2 envelope's default view; the payload file stays whole
     write_board(ASYMMETRIC_GROWTH_LATEST, render_asymmetric_growth_hunter_html(result),
                 ag_payload, asof=_run_asof(result),
-                extras=v2_widget_parts.asymmetric_growth({"cards": payload_cards(ag_payload)}))
+                extras={**v2_widget_parts.asymmetric_growth({"cards": cards}), **v2_split.head_part(result), **detail},
+                envelope_data=view, layout=ag_layout())
     if not no_fetch:
         # Only a Fetch rewrites the durable per-ticker table; a Refresh renders and leaves it alone (#145 D5).
         ticker_store.write_from_cards(result["cards"], result.get("asof"))

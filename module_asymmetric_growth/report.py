@@ -39,7 +39,7 @@ PAYLOAD_SCHEMA = 2       # 2: the cards as rows plus vocabularies (#1815); 1 was
 
 # The card fields whose values repeat across cards: each distinct value is written once in ``vocab[field]`` and a
 # row holds its index (#1815: 973 distinct ``index`` lists, 164 ``gics`` paths, 61 ``theme_ids`` lists on 3,530 cards).
-_VOCAB_FIELDS = ("sector", "industry", "source", "model_version", "themes", "theme_ids", "gics", "index", "flags",
+VOCAB_FIELDS = ("sector", "industry", "source", "model_version", "themes", "theme_ids", "gics", "index", "flags",
                  "period_ends")
 # A rule row's value that is a copy of a card field is not written twice (#1815): rule param -> card field. For a
 # pair value (``accelerating``: this year's and last year's growth) only the first element is the copy.
@@ -101,7 +101,7 @@ def _pack_signals(card: dict, shapes: list, shape_at: dict):
     return [shape_at[key], "".join(codes), *values]
 
 
-def pack_cards(cards: list[dict]) -> dict:
+def pack_cards(cards: list[dict], vocab_fields: tuple = VOCAB_FIELDS) -> dict:
     """The cards as ``{keys, vocab, signal_shapes, signal_copies, rows, odd}`` (#1815), restored exactly by
     :func:`unpack_cards` and by the page's ``rcAgCards``.
 
@@ -109,7 +109,7 @@ def pack_cards(cards: list[dict]) -> dict:
     ``odd[str(i)]`` and its row is ``null``, so no card is ever changed by the packing.
     """
     keys = list(cards[0]) if cards else []
-    vocab: dict[str, list] = {k: [] for k in _VOCAB_FIELDS if k in keys}
+    vocab: dict[str, list] = {k: [] for k in vocab_fields if k in keys}
     vocab_at: dict[str, dict] = {k: {} for k in vocab}
     shapes: list = []
     shape_at: dict = {}
@@ -225,6 +225,129 @@ _NO_SCORES_MESSAGE = ("No companies could be scored from the stored data. "
                       "Press Fetch to load the per-ticker inputs.")
 
 
+def methodology() -> list[tuple]:
+    """The Methodology table's rows: (section, signal, criteria), as HTML text. ``None`` as the section: the row above's
+    section spans this one too. The page and the v2 head part (:mod:`v2_split`) both read it."""
+    return [
+        ("Universe", "—",
+         "<b>United States (US)-listed common stocks only</b> (American Depositary Receipts (ADRs) and "
+         "foreign companies excluded) · all market capitalizations · all sectors"),
+        ("Signal 1", "Accelerated Growth",
+         "Revenue growth of at least 20% · growth accelerating year-over-year (YoY) · gross profit "
+         "margin of at least 40%"),
+        (None, "Survival / Runway",
+         "Positive free cash flow (FCF) · net debt divided by total assets of at most 10% · cash "
+         "runway of at least 2 years, read only when FCF is not positive (positive FCF needs no "
+         "runway)"),
+        (None, "Momentum / Volume",
+         "Price within 10% of the 52-week high · 10-day average trading volume at least 1.4× the "
+         "3-month average volume · price above the 50-day moving average (MA), read from the stored "
+         "daily bars (the prices store) of the scored session"),
+        ("Scoring", "—",
+         "Total points = the number of passed sub-criteria (0 to 8 with the default rules: positive "
+         "FCF needs no runway). Point buckets: 8-7 · 6-5 · below 5."),
+        ("Tier", "—",
+         f"A signal is strong with at least {engine.TIER_MIN_PASSES} of its 3 sub-criteria passed. "
+         "Balanced = 3 strong signals, Strong = 2. Computed with the default thresholds (the sliders "
+         "move points only). Cards sort by tier, then points, then revenue growth capped at +100%."),
+        ("Sector", "—",
+         "Financial Services and Real Estate (the universe sector) are not comparable on revenue, "
+         'margin and free cash flow: their cards keep their points, carry a "Not comparable" badge and '
+         "get no tier."),
+        ("Data checks", "—",
+         "A prior year with revenue of zero or less, gross profit above revenue, or share counts on "
+         "different bases (diluted against basic) make that figure unknown, not a fail. Growth above "
+         f'+{int(engine.RULES["suspicious_growth"] * 100)}% is flagged, scores as unknown and sorts '
+         "with the unknowns. A name whose latest annual report ended more than "
+         f'{engine.RULES["stale_days"]} days ago is excluded and listed in the funnel. When only its '
+         "revenue figure is that old (the newer reports carry none), the card reads the latest report "
+         "with revenue unknown, is flagged and gets no tier."),
+        ("Overlays", "—",
+         "Themed (any pinned theme of the rotation map; no theme is graded as disruptive) · "
+         "Technological Breakthrough (research and development (R&amp;D) spending divided by revenue "
+         "of at least 15%)"),
+        ("Hiring", "—",
+         "Only on companies above $200B, not part of the score: certified H-1B applications of the "
+         "last four quarters (US Department of Labor, the employer numbers of the company and its "
+         "subsidiaries), and the change against the same four quarters a year earlier. An application "
+         "is neither a visa nor a hire."),
+        ("Warnings", "—",
+         "High dilution (year-over-year (YoY) share count growth above +20%, on diluted shares when "
+         "both years report them, else basic)"),
+    ]
+
+
+def _methodology_rows_html() -> str:
+    rows, out = methodology(), []
+    for i, (section, signal, criteria) in enumerate(rows):
+        span = 1
+        while i + span < len(rows) and rows[i + span][0] is None:
+            span += 1
+        attr = f' rowspan="{span}"' if span > 1 else ""
+        first = "" if section is None else f"<td{attr}>{section}</td>"
+        out.append(f"        <tr>{first}<td>{signal}</td><td>{criteria}</td></tr>\n")
+    return "".join(out)
+
+
+#: The note under the Methodology table, as the page prints it.
+METHODOLOGY_NOTE = """\
+        Data: fundamentals from the Securities and Exchange Commission (SEC) EDGAR filings (annual 10-K) ·
+        price, volume, 52-week high and 50-day mean from the stored daily price bars (the prices store, the session in the header) ·
+        institutional ownership from SEC Form 13F (reported quarterly, ~45-day filing lag; the newest quarter whose filing
+        deadline has passed), held % = 13F shares (put on today's share basis by the splits since the quarter, from the prices store) ÷ shares outstanding (market cap ÷ price where none is stored); above 100% is stored as unknown and flagged ·
+        next earnings date: the options screener's calendar, else Finnhub's, else Alpha Vantage's ·
+        Unusual Whales (UW) options flow is manual-only (rule K3) ·
+        no Seeking Alpha confirmation (rule 3).
+        The scanner produces candidate lists, not directional signals.
+"""
+
+#: The help fold's text, as HTML.
+HELP = (
+    "Each card is a US-listed company scored on three signals: <b>accelerated growth</b> "
+    "(revenue growth of 20%+ that is speeding up, gross margin 40%+), <b>survival</b> (positive free "
+    "cash flow, low net debt, two years of runway) and <b>momentum</b> (near the 52-week high, rising "
+    "volume, above the 50-day average). Up to 8 points with the default rules (positive free cash flow "
+    "already scores survival, so runway is not counted); the tiles above count the cards per band. "
+    "A signal is <b>strong</b> with 2 of its 3 checks passed: three strong signals make the <b>Balanced</b> "
+    "tier, two the <b>Strong</b> tier, and the board opens on those two (ALL shows every card). The tier "
+    "uses the default thresholds; the sliders move points only. "
+    "Figures come from <b>SEC EDGAR</b> filings; prices, volume and the 52-week high from the <b>stored daily "
+    "bars</b> (the prices store, the session named above). <b>Fetch</b> runs the scan: it reads filings and prices "
+    "for the universe and stores the scored cards. <b>Refresh</b> shows the last Fetch's stored cards with no "
+    "network call and no re-scoring.")
+
+#: What a data check on a card says (#380 S1 C18 and S6 C17).
+FLAG_TEXT = {
+    "prior_nonpositive": "Prior-year revenue of zero or less: growth unknown",
+    "suspicious_growth": "Growth above +500%: check the filing (scores and sorts as unknown)",
+    "revenue_nonpositive": "Revenue of zero or less: margin unknown",
+    "gross_profit_exceeds_revenue": "Gross profit above revenue: margin unknown",
+    "debt_inferred_none": "No debt line tagged and no interest paid: net debt read as zero debt (as on Fundamentals)",
+    "short_price_history":
+        "Listed less than a year: the 52-week high is the highest since listing (at least "
+        f"{engine.BARS_52W_MIN} sessions)",
+    "mixed_share_basis": "Share counts on different bases (diluted against basic): dilution unknown",
+    "price_bar_older":
+        "Price and momentum from an older session than the board's (a halt or a gap in the stored "
+        "bars)",
+    "no_recent_revenue":
+        f'No revenue figure in the last {engine.RULES["stale_days"]} days (the newer reports carry '
+        "none): revenue unknown, no tier",
+    "inst_pct_over_100": "13F shares above 100% of shares outstanding: the share bases do not match, held % unknown",
+}
+
+
+def _flag_text_js() -> str:
+    return ",\n".join(f'  {key}: "{text}"' for key, text in FLAG_TEXT.items())
+
+
+#: The notice over rows a Fetch stored before this version (#380 S2).
+OLD_ROWS_TEXT = (
+    f"These cards were scored before v{engine.SELECTION_VERSION} (tiers, the C18 data checks and momentum "
+    "from the stored daily bars of the scored session); the board shows every card. The next Fetch applies the new "
+    "rules.")
+
+
 def _universe_tile_and_funnel(result: dict, summary: dict) -> tuple[str, str]:
     """The header's first tile and the funnel panel (#150 / #232).
 
@@ -289,25 +412,10 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
                    if prices_date else "")
     # Rows a Fetch stored before this version (#380 S2): no tier yet, so the board opens on every card, said here.
     old_rows = engine.scored_before(result.get("cards") or [])
-    old_notice = notice_html(
-        f"These cards were scored before v{engine.SELECTION_VERSION} (tiers, the C18 data checks and momentum "
-        "from the stored daily bars of the scored session); the board shows every card. The next Fetch applies the new "
-        "rules.") if old_rows else ""
+    old_notice = notice_html(OLD_ROWS_TEXT) if old_rows else ""
     tier_default = "all" if old_rows else "top"
 
-    help_block = help_html(
-        "Each card is a US-listed company scored on three signals: <b>accelerated growth</b> "
-        "(revenue growth of 20%+ that is speeding up, gross margin 40%+), <b>survival</b> (positive free "
-        "cash flow, low net debt, two years of runway) and <b>momentum</b> (near the 52-week high, rising "
-        "volume, above the 50-day average). Up to 8 points with the default rules (positive free cash flow "
-        "already scores survival, so runway is not counted); the tiles above count the cards per band. "
-        "A signal is <b>strong</b> with 2 of its 3 checks passed: three strong signals make the <b>Balanced</b> "
-        "tier, two the <b>Strong</b> tier, and the board opens on those two (ALL shows every card). The tier "
-        "uses the default thresholds; the sliders move points only. "
-        "Figures come from <b>SEC EDGAR</b> filings; prices, volume and the 52-week high from the <b>stored daily "
-        "bars</b> (the prices store, the session named above). <b>Fetch</b> runs the scan: it reads filings and prices "
-        "for the universe and stores the scored cards. <b>Refresh</b> shows the last Fetch's stored cards with no "
-        "network call and no re-scoring.")
+    help_block = help_html(HELP)
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -521,28 +629,9 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
     <div class="rules-body">
       <table>
         <tr><th>Section</th><th>Signal</th><th>Criteria (each sub-criterion counts toward the signal's X/3)</th></tr>
-        <tr><td>Universe</td><td>—</td><td><b>United States (US)-listed common stocks only</b> (American Depositary Receipts (ADRs) and foreign companies excluded) · all market capitalizations · all sectors</td></tr>
-        <tr><td rowspan="3">Signal 1</td><td>Accelerated Growth</td><td>Revenue growth of at least 20% · growth accelerating year-over-year (YoY) · gross profit margin of at least 40%</td></tr>
-        <tr><td>Survival / Runway</td><td>Positive free cash flow (FCF) · net debt divided by total assets of at most 10% · cash runway of at least 2 years, read only when FCF is not positive (positive FCF needs no runway)</td></tr>
-        <tr><td>Momentum / Volume</td><td>Price within 10% of the 52-week high · 10-day average trading volume at least 1.4× the 3-month average volume · price above the 50-day moving average (MA), read from the stored daily bars (the prices store) of the scored session</td></tr>
-        <tr><td>Scoring</td><td>—</td><td>Total points = the number of passed sub-criteria (0 to 8 with the default rules: positive FCF needs no runway). Point buckets: 8-7 · 6-5 · below 5.</td></tr>
-        <tr><td>Tier</td><td>—</td><td>A signal is strong with at least {engine.TIER_MIN_PASSES} of its 3 sub-criteria passed. Balanced = 3 strong signals, Strong = 2. Computed with the default thresholds (the sliders move points only). Cards sort by tier, then points, then revenue growth capped at +100%.</td></tr>
-        <tr><td>Sector</td><td>—</td><td>Financial Services and Real Estate (the universe sector) are not comparable on revenue, margin and free cash flow: their cards keep their points, carry a "Not comparable" badge and get no tier.</td></tr>
-        <tr><td>Data checks</td><td>—</td><td>A prior year with revenue of zero or less, gross profit above revenue, or share counts on different bases (diluted against basic) make that figure unknown, not a fail. Growth above +{int(engine.RULES["suspicious_growth"] * 100)}% is flagged, scores as unknown and sorts with the unknowns. A name whose latest annual report ended more than {engine.RULES["stale_days"]} days ago is excluded and listed in the funnel. When only its revenue figure is that old (the newer reports carry none), the card reads the latest report with revenue unknown, is flagged and gets no tier.</td></tr>
-        <tr><td>Overlays</td><td>—</td><td>Themed (any pinned theme of the rotation map; no theme is graded as disruptive) · Technological Breakthrough (research and development (R&amp;D) spending divided by revenue of at least 15%)</td></tr>
-        <tr><td>Hiring</td><td>—</td><td>Only on companies above $200B, not part of the score: certified H-1B applications of the last four quarters (US Department of Labor, the employer numbers of the company and its subsidiaries), and the change against the same four quarters a year earlier. An application is neither a visa nor a hire.</td></tr>
-        <tr><td>Warnings</td><td>—</td><td>High dilution (year-over-year (YoY) share count growth above +20%, on diluted shares when both years report them, else basic)</td></tr>
-      </table>
+{_methodology_rows_html()}      </table>
       <div class="note">
-        Data: fundamentals from the Securities and Exchange Commission (SEC) EDGAR filings (annual 10-K) ·
-        price, volume, 52-week high and 50-day mean from the stored daily price bars (the prices store, the session in the header) ·
-        institutional ownership from SEC Form 13F (reported quarterly, ~45-day filing lag; the newest quarter whose filing
-        deadline has passed), held % = 13F shares (put on today's share basis by the splits since the quarter, from the prices store) ÷ shares outstanding (market cap ÷ price where none is stored); above 100% is stored as unknown and flagged ·
-        next earnings date: the options screener's calendar, else Finnhub's, else Alpha Vantage's ·
-        Unusual Whales (UW) options flow is manual-only (rule K3) ·
-        no Seeking Alpha confirmation (rule 3).
-        The scanner produces candidate lists, not directional signals.
-      </div>
+{METHODOLOGY_NOTE}      </div>
     </div>
   </details>
 
@@ -750,16 +839,7 @@ function instTable(c) {{
 
 // The data checks a card carries (#380 S1 C18 and S6 C17): what made a figure unknown, or what to read with care.
 var FLAG_TEXT = {{
-  prior_nonpositive: "Prior-year revenue of zero or less: growth unknown",
-  suspicious_growth: "Growth above +500%: check the filing (scores and sorts as unknown)",
-  revenue_nonpositive: "Revenue of zero or less: margin unknown",
-  gross_profit_exceeds_revenue: "Gross profit above revenue: margin unknown",
-  debt_inferred_none: "No debt line tagged and no interest paid: net debt read as zero debt (as on Fundamentals)",
-  short_price_history: "Listed less than a year: the 52-week high is the highest since listing (at least {engine.BARS_52W_MIN} sessions)",
-  mixed_share_basis: "Share counts on different bases (diluted against basic): dilution unknown",
-  price_bar_older: "Price and momentum from an older session than the board's (a halt or a gap in the stored bars)",
-  no_recent_revenue: "No revenue figure in the last {engine.RULES["stale_days"]} days (the newer reports carry none): revenue unknown, no tier",
-  inst_pct_over_100: "13F shares above 100% of shares outstanding: the share bases do not match, held % unknown"
+{_flag_text_js()}
 }};
 function flagsHtml(c) {{
   var lines = (c.flags || []).filter(function(f){{ return f !== "sector_not_comparable"; }})

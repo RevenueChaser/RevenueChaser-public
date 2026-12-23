@@ -56,7 +56,7 @@
     },
     "data": {
       "type": "object",
-      "description": "the board's payload, exactly as /view/<board>/payload.json serves it: the cards packed as rows plus vocabularies (#1815, report.pack_cards; restored by report.unpack_cards and the page's rcAgCards)",
+      "description": "the default view, not the payload file: every card without the rail's fields, its figures with the digits that show, packed by column plus vocabularies (v2_split.split); detail_part names the part that holds a card's other fields",
       "required": [
         "schema",
         "asof",
@@ -64,13 +64,13 @@
         "vocab",
         "signal_shapes",
         "signal_copies",
-        "rows",
+        "columns",
         "odd"
       ],
       "properties": {
         "schema": {
-          "const": 2,
-          "description": "the payload form: 2 = packed (#1815); 1 was {asof, cards}"
+          "const": 3,
+          "description": "the form of the view: 3 = packed by column; the payload file's 2 is packed by row (#1815)"
         },
         "asof": {
           "type": "string"
@@ -80,11 +80,11 @@
           "items": {
             "type": "string"
           },
-          "description": "the card fields, in row order"
+          "description": "the card fields, in column order"
         },
         "vocab": {
           "type": "object",
-          "description": "field -> its distinct values; a row holds the index"
+          "description": "field -> its distinct values; its column holds the indexes"
         },
         "signal_shapes": {
           "type": "array",
@@ -97,13 +97,16 @@
           "type": "object",
           "description": "rule param -> the card field its value copies"
         },
-        "rows": {
+        "columns": {
           "type": "array",
-          "description": "one per card, each an array in keys order, or null where the card is kept whole in odd"
+          "items": {
+            "type": "array"
+          },
+          "description": "one per key, each a value per card, in the scan's order; null in every column where the card is kept whole in odd"
         },
         "odd": {
           "type": "object",
-          "description": "row index -> a card not in the usual shape, kept whole"
+          "description": "card index -> a card not in the usual shape, kept whole"
         }
       }
     }
