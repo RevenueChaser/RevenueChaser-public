@@ -1342,7 +1342,7 @@ class PricesServing:
                 "true AS written FROM _act_close a")
         if rebuilt:
             rows += (f" WHERE {rebuilt} UNION ALL SELECT source, source_id, security_id, ex_date, action, ratio, "
-                     f"amount, not_applied_why, false FROM corporate_action WHERE false")
+                     f"amount, not_applied_why, false FROM corporate_action WHERE NOT {rebuilt}")
         con.execute(f"CREATE OR REPLACE TEMP TABLE _split_rows AS {rows}")
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _split_unit AS
             SELECT security_id, ex_date, 1 / product(ratio) AS move, bool_and(written) AS written,
