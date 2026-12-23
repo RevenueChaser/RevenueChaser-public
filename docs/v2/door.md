@@ -147,7 +147,7 @@ default, and what the container runs — nothing is written to disk. That is the
 
 `data` inside the envelope is the payload file, byte for byte: `write_board` serialises both with the same options
 (`core/v2_envelope.JSON_ARGS`). So for every board except those in `core/v2_envelope.DEFAULT_VIEW_BOARDS` (SEC 13F,
-Fundamentals and Swing Potential, whose envelopes carry a default view)
+Fundamentals, Swing Potential and Asymmetric Growth, whose envelopes carry a default view)
 
 ```
 sha256(core.v2_envelope.data_bytes(envelope)) == sha256(gunzip(<stem>.payload.json.gz))

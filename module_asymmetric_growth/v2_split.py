@@ -32,6 +32,9 @@ RAIL_FIELDS = frozenset({
     "inst_holders", "inst_new", "inst_ownership_pct", "inst_sell_flow", "inst_shares", "inst_shares_delta_pct",
     "model_version", "ownership", "period_ends", "prior_fy", "source", "tech_breakthrough", "us_listed"})
 
+#: The card's dollar figures, shown as $131.91B: past a million their digits below it never show.
+DOLLARS = frozenset({"market_cap", "fcf"})
+
 _TAGS = re.compile(r"<[^>]+>")
 
 
@@ -71,9 +74,9 @@ def head_part(result: dict | None) -> dict:
     return {HEAD_PART: head}
 
 
-def short(value):
+def short(value, dollars: bool = False):
     """``value`` with the fewest digits that show and compare the same: six at least, and as many as reach the fourth
-    decimal (a figure of a million or more: the million).
+    decimal (``dollars`` of a million or more: the million).
 
     A result that ends in 0 or 5 gets one more digit. A rounding never moves a figure past a point on its own grid, only
     onto it, and every threshold a slider step or a filter bucket sets, and every half-way point between two shown
@@ -82,7 +85,7 @@ def short(value):
     if not isinstance(value, float) or not math.isfinite(value) or value == 0:
         return value
     place = math.floor(math.log10(abs(value)))
-    for digits in range(max(6, place - 5 if abs(value) >= 1e6 else place + 5), 17):
+    for digits in range(max(6, place - 5 if dollars and abs(value) >= 1e6 else place + 5), 17):
         text = f"{value:.{digits - 1}e}"
         if float(text) == value or text.split("e")[0][-1] not in "05":
             return float(text)
@@ -90,10 +93,18 @@ def short(value):
 
 
 def _view_card(card: dict) -> dict:
-    """The card without the rail's fields, its figures short. Whole and exact when a short pair (this year's growth
-    against last year's) would compare the other way."""
+    """The card without the rail's fields, its figures short (``earnings_date`` is a moment, not a figure). Exact when a
+    short pair (this year's growth against last year's) would compare the other way, or when ``signals`` have a shape
+    ``report.pack_cards`` keeps whole."""
     view = {k: v for k, v in card.items() if k not in RAIL_FIELDS}
-    out = {k: short(v) for k, v in view.items() if k != "signals"}
+    try:
+        return _short_card(view)
+    except (AttributeError, KeyError, TypeError):
+        return view
+
+
+def _short_card(view: dict) -> dict:
+    out = {k: v if k in ("signals", "earnings_date") else short(v, k in DOLLARS) for k, v in view.items()}
     if "signals" not in view:
         return out
     groups = []
@@ -106,9 +117,9 @@ def _view_card(card: dict) -> dict:
                 if None not in pair and len(pair) == 2 and (pair[0] > pair[1]) != (value[0] > value[1]):
                     return view
                 value = pair
-            subs.append({**sub, "value": short(value)})
+            subs.append({**sub, "value": short(value, sub.get("param") in DOLLARS)})
         groups.append({**group, "subs": subs})
-    return {k: groups if k == "signals" else out[k] for k in view}
+    return {**out, "signals": groups}
 
 
 def split(payload: dict, cards: list[dict] | None = None) -> tuple[dict, dict]:

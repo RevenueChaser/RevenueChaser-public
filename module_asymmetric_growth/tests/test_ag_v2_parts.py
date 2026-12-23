@@ -36,10 +36,15 @@ def _cards_of(view: dict) -> list[dict]:
     return report.unpack_cards({**view, "rows": rows})
 
 
-def _short(value):
-    if isinstance(value, dict):
-        return {k: _short(v) for k, v in value.items()}
-    return [_short(v) for v in value] if isinstance(value, list) else SHORT(value)
+def _close(exact, seen) -> bool:
+    """The same value, or the same figure to six digits."""
+    if isinstance(exact, dict):
+        return list(exact) == list(seen) and all(_close(v, seen[k]) for k, v in exact.items())
+    if isinstance(exact, list):
+        return len(exact) == len(seen) and all(map(_close, exact, seen))
+    if isinstance(exact, float) and isinstance(seen, float):
+        return abs(exact - seen) <= abs(exact) * 5.1e-6
+    return exact == seen and type(exact) is type(seen)
 
 
 def test_view_and_parts_hold_every_card_exactly_once():
@@ -53,7 +58,7 @@ def test_view_and_parts_hold_every_card_exactly_once():
     for card, seen in zip(report.payload_cards(payload), _cards_of(view), strict=True):
         rail = parts[seen.pop("detail_part")]["tickers"][card["ticker"]]
         assert rail == {k: card[k] for k in card if k in v2_split.RAIL_FIELDS}          # exact, in the part
-        assert seen == {k: _short(v) for k, v in card.items() if k not in rail}         # short, in the view
+        assert _close({k: v for k, v in card.items() if k not in rail}, seen)           # short, in the view
 
 
 def test_the_view_names_no_rail_field_and_the_parts_hold_them():
@@ -71,6 +76,27 @@ def test_a_card_in_another_shape_stays_whole_and_keeps_its_place():
     assert [c["ticker"] for c in _cards_of(view)] == ["T000", "T001", "T002"]
 
 
+def test_a_card_with_signals_of_another_shape_stops_nothing():
+    """The page and the store write come after the split in the job, so a strange card is kept whole, as in the payload."""
+    def strange(cards):
+        cards[0]["signals"] = ["not a group"]
+        cards[1]["signals"][0]["subs"][0].pop("value")
+        cards[2]["signals"] = None
+    payload = _payload(4, strange)
+    view, _ = v2_split.split(payload)
+    assert sorted(view["odd"]) == sorted(payload["odd"]) == ["0", "1", "2"]
+    assert view["odd"]["0"]["signals"] == ["not a group"]
+    assert view["odd"]["0"]["fcf"] == report.payload_cards(payload)[0]["fcf"]
+
+
+def test_an_earnings_moment_keeps_its_day():
+    """Epoch seconds are no figure: 23:00 on 3 Apr 2027 in Amsterdam, cut to six digits, is the next day."""
+    def dated(cards):
+        cards[0]["earnings_date"] = 1806786000.0
+    view, _ = v2_split.split(_payload(2, dated))
+    assert _cards_of(view)[0]["earnings_date"] == 1806786000.0
+
+
 def test_no_cards_give_an_empty_view_and_no_part():
     payload = {"schema": report.PAYLOAD_SCHEMA, "asof": "", **report.pack_cards([])}
     view, parts = v2_split.split(payload)
@@ -82,7 +108,7 @@ def test_no_cards_give_an_empty_view_and_no_part():
     (True, True),
     (0.19999999996, 0.19999999996),        # 0.2 would pass a "≥ 20%" it does not reach
     (0.65449999973, 0.6544999997),         # 0.6545 would show 65.5% for 65.4%
-    (131_914_999_999.7, 131_914_999_999.7),
+    (2025931.9287, 2025931.9287),          # a ratio of two million still shows its two decimals
 ])
 def test_a_figure_keeps_the_digits_that_show_and_compare(value, expected):
     assert SHORT(value) == expected
@@ -99,7 +125,7 @@ def test_ten_thousand_figures_show_and_compare_as_the_exact_ones():
         assert [ratio >= t for t in steps] == [near >= t for t in steps], ratio
         assert f"{ratio * 100:.1f}" == f"{near * 100:.1f}" and f"{ratio:.2f}" == f"{near:.2f}", ratio
         usd = rnd.choice([-1, 1]) * 10 ** rnd.uniform(6, 13)
-        near = SHORT(usd)
+        near = SHORT(usd, dollars=True)
         assert [usd >= t for t in caps] == [near >= t for t in caps], usd
         shown = [f"{v / 1e9:.2f}" if abs(v) >= 1e9 else f"{v / 1e6:.1f}" for v in (usd, near)]
         assert shown[0] == shown[1], usd
@@ -178,6 +204,11 @@ def test_the_texts_are_the_pages_own(rawstore_tmp_db):
         assert old in page
 
 
+def test_a_dollar_figure_drops_what_never_shows():
+    assert SHORT(131_912_345_678.9, dollars=True) == 131_912_000_000.0
+    assert SHORT(131_914_999_999.7, dollars=True) == 131_914_999_999.7      # 131.915 would show $131.92B
+
+
 def test_the_layout_is_one_table_over_the_cards():
     lay = v2_layout.layout()
     [panel] = lay["panels"]
@@ -190,7 +221,7 @@ def test_the_layout_is_one_table_over_the_cards():
     assert [c["label"] for c in body["columns"]][-3:] == ["A", "S", "M"]
 
 
-def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(monkeypatch, tmp_path):
+def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(rawstore_tmp_db, monkeypatch, tmp_path):
     seen, payload = {}, _payload(3)
     monkeypatch.setattr(runners, "ASYMMETRIC_GROWTH_LATEST", tmp_path / "asymmetric_growth_latest.html")
     monkeypatch.setattr(runners, "_write_output", lambda *a, **k: None)
