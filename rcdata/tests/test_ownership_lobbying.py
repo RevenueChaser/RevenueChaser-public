@@ -1,0 +1,199 @@
+"""``lda/lobbying`` (#1864): the filing list read page by page and gone on with, the amendment that replaces its
+report, and the company names. The filings are invented; their shape is LDA.gov's answer of 22 Dec 2026."""
+from __future__ import annotations
+
+from datetime import date
+
+import duckdb
+import pytest
+
+from revenuechaser.rcdata import read, serving
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.ownership import common, lobbying
+
+from . import ownership_fixture as ox
+
+
+def _f(uuid, client="ACME INC.", kind="Q3", posted="2026-10-19T10:00:00-04:00", income=None, expenses=None,
+       registrant=1, client_id=11):
+    return {"filing_uuid": uuid, "filing_type": kind, "income": income, "expenses": expenses, "dt_posted": posted,
+            "filing_document_url": f"https://lda.gov/filings/{uuid}/", "lobbying_activities": [],
+            "registrant": {"id": registrant, "name": f"FIRM {registrant}"},
+            "client": {"id": client_id, "name": client, "client_self_select": expenses is not None}}
+
+
+class Lda:
+    """The filing list of 2026 Q3 (every other quarter is empty), two filings a page."""
+
+    def __init__(self, filings):
+        self.filings, self.asked = filings, []
+
+    def __call__(self, request):
+        q = request.url.params
+        assert (q["ordering"], q["page_size"]) == ("dt_posted", "2")
+        listed = self.filings if (q["filing_year"], q["filing_period"]) == ("2026", "third_quarter") else []
+        page = int(q["page"])
+        if listed:
+            self.asked.append(page)
+        rows = listed[2 * page - 2:2 * page]
+        if page > 1 and not rows:
+            return 404, b'{"detail": "Invalid page."}', {}
+        import json
+        return 200, json.dumps({"count": len(listed), "next": "more" if 2 * page < len(listed) else None,
+                                "previous": None, "results": rows}).encode(), {}
+
+
+@pytest.fixture
+def lda(monkeypatch, http_mock):
+    monkeypatch.setattr(lobbying, "PAGE_SIZE", 2)
+    ox.make_spine(tickers=("ACME", "GOOG", "GOOGL", "TWIN", "TWNB"),
+                  ciks={"ACME": "1", "GOOG": "2", "GOOGL": "2", "TWIN": "3", "TWNB": "4"})
+    con = duckdb.connect(str(serving.live_path("spine")))
+    con.execute("ALTER TABLE security ADD COLUMN name TEXT")
+    con.executemany("UPDATE security SET name = ? WHERE ticker = ?", [
+        ["Acme Inc", "ACME"], ["Alphabet Inc.", "GOOG"], ["Alphabet Inc.", "GOOGL"], ["Twin Corp", "TWIN"],
+        ["Twin Holdings", "TWNB"]])
+    con.close()
+    api = Lda([_f("a", income="50000.00"), _f("b", kind="RR"), _f("c", registrant=2, expenses="900000.00")])
+    http_mock.add("lda.gov/api/v1/filings/", api)
+    return api
+
+
+def _run(day="2026-11-20", **params) -> dict:
+    return base.run_request({"dataset": lobbying.NAME, "params": {"as_of": day, **params}}, sleep=lambda s: None)
+
+
+def _served(sql: str) -> list[tuple]:
+    with serving.open_read("ownership") as con:
+        return con.execute(sql).fetchall()
+
+
+def test_a_run_reads_every_page_and_serves_the_reports_without_the_registrations(lda):
+    row = _run()
+    assert row["result"] == "changed" and row["source_as_of"] == "2026-10-19" and lda.asked == [1, 2]
+    assert _served("SELECT filing_uuid, quarter, ticker, ticker_source, income, expenses, self_filed "
+                   "FROM lobbying_filing ORDER BY filing_uuid") == [
+        ("a", "2026q3", "ACME", "lda:name", 50000.0, None, False),
+        ("c", "2026q3", "ACME", "lda:name", None, 900000.0, True)]
+
+
+def test_the_next_run_asks_the_last_full_page_again_and_an_amendment_replaces_its_report(lda):
+    _run()
+    lda.filings.append(_f("d", kind="3A", posted="2026-11-21T09:00:00-05:00", registrant=2, expenses="950000.00"))
+    lda.asked.clear()
+    _run("2026-11-23")
+    assert lda.asked == [1, 2]
+    assert _served("SELECT filing_uuid, effective FROM lobbying_filing ORDER BY filing_uuid") == [
+        ("a", True), ("c", False), ("d", True)]
+    assert [r["filing_uuid"] for r in read.lobbying_filings(["ACME"])] == ["d", "a"]
+
+
+def test_a_run_stops_at_its_share_and_the_next_goes_on(lda, monkeypatch):
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 1)
+    row = _run()
+    assert lda.asked == [1] and row["next_check_due"] == "2026-11-20"
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 200)
+    _run()
+    assert len(_served("SELECT 1 FROM lobbying_filing")) == 2
+
+
+def test_a_withdrawn_filing_has_the_quarter_read_again_from_its_first_page(lda, monkeypatch):
+    lda.filings[:] = [_f(x, registrant=n) for n, x in enumerate("abcdef")]
+    _run()
+    del lda.filings[0]                                    # [b, c] [d, e] [f]: c moved to a page not asked again
+    lda.asked.clear()
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 2)
+    _run("2026-11-23", allow_shrink=True)
+    assert lda.asked == [2, 1]
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 200)
+    _run("2026-11-24", allow_shrink=True)
+    assert lda.asked == [2, 1, 1, 2, 3]
+    assert {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")} == set("bcdef")
+
+
+def test_a_list_that_moves_again_during_the_second_reading_starts_it_over(lda, monkeypatch):
+    lda.filings[:] = [_f(x, registrant=n) for n, x in enumerate("abcdefgh")]
+    _run()
+    del lda.filings[0]
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 3)
+    _run("2026-11-23", allow_shrink=True)                 # page 3 differs, then pages 1 and 2: [b, c] [d, e]
+    del lda.filings[0]                                    # [c, d] [e, f] [g, h]: f left page 3 for page 2
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 200)
+    lda.asked.clear()
+    _run("2026-11-24", allow_shrink=True)
+    assert lda.asked == [2, 1, 2, 3]
+    assert {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")} == set("cdefgh")
+
+
+def test_a_page_past_the_new_end_no_longer_counts(lda):
+    lda.filings[:] = [_f(x, registrant=n) for n, x in enumerate("abcde")]
+    _run()
+    del lda.filings[3:]                                   # [a, b] [c]: page 3 is gone
+    _run("2026-11-23", allow_shrink=True)
+    assert {r[0] for r in _served("SELECT filing_uuid FROM lobbying_filing")} == set("abc")
+
+
+def test_a_backfill_types_a_stored_quarter_again(lda, monkeypatch):
+    _run()
+    monkeypatch.setattr(lobbying, "client_key", lambda name: "twin")
+    base.run_request({"dataset": lobbying.NAME, "params": {"mode": "backfill", "from": "2026-07-01",
+                                                           "to": "2026-11-20"}}, sleep=lambda s: None)
+    assert {r[0] for r in _served("SELECT client_key FROM lobbying_filing")} == {"twin"}
+
+
+def test_pages_a_failed_run_left_are_typed_by_the_next(lda, http_mock):
+    answers = [lda, lambda r: (500, b"", {})]
+    http_mock.routes[:] = [("lda.gov/api/v1/filings/", lambda r: (answers.pop(0) if len(answers) > 1 else answers[0])(r),
+                            200, {})]
+    assert _run()["result"] in ("failed", "skipped")
+    assert not list(lobbying.parquet_dir().glob("quarter=*/part-0.parquet"))
+    answers[:] = [lda]
+    _run()
+    assert len(_served("SELECT 1 FROM lobbying_filing")) == 2
+
+
+@pytest.mark.parametrize("name, key", [
+    ("META PLATFORMS, INC. AND VARIOUS SUBSIDIARIES", "meta platforms"),
+    ("AT&T SERVICES INC AND ITS AFFILIATES", "at and t services"),
+    ("THE CIGNA GROUP AND SUBSIDIARIES (FORMERLY CIGNA CORPORATION AND SUBSIDIARIES)", "cigna"),
+    ("DOW CHEMICAL COMPANY DBA DOW", "dow chemical"), ("ORACLE AMERICA INC. FKA ORACLE CORPORATION", "oracle america"),
+    ("UPS (UNITED PARCEL SERVICE)", "ups"), ("CVS HEALTH (AND SUBSIDIARIES)", "cvs health"),
+    ("FIRM LLC ON BEHALF OF ACME INC.", "firm llc on behalf of acme"), (None, "")])
+def test_a_client_name_is_cleaned(name, key):
+    assert lobbying.client_key(name) == key
+
+
+@pytest.mark.parametrize("name, ticker", [
+    ("AMAZON.COM SERVICES LLC", "AMZN"), ("GOOGLE CLIENT SERVICES LLC", "GOOGL"), ("ALTRIA CLIENT SERVICES LLC", "MO"),
+    ("CHEVRON U.S.A. INC.", "CVX"), ("T-MOBILE USA, INC.", "TMUS"), ("JOHNSON & JOHNSON SERVICES INC", "JNJ"),
+    ("PMI US CORPORATE SERVICES INC. (FKA PMI GLOBAL SERVICES INC.)", "PM"), ("MASTERCARD WORLDWIDE", "MA")])
+def test_the_large_filers_have_an_alias(name, ticker):
+    assert lobbying.ALIASES[lobbying.client_key(name)] == ticker
+
+
+@pytest.mark.parametrize("filed, listed", [
+    ("META PLATFORMS, INC. AND VARIOUS SUBSIDIARIES", "Meta Platforms, Inc."),
+    ("RTX CORPORATION AND AFFILIATES", "RTX Corp"),
+    ("VERIZON COMMUNICATIONS INC AND VARIOUS SUBSIDIARIES", "VERIZON COMMUNICATIONS INC"),
+    ("EXXON MOBIL CORP", "EXXON MOBIL CORP"), ("JPMORGAN CHASE HOLDINGS LLC", "JPMORGAN CHASE & CO"),
+    ("THE CIGNA GROUP AND SUBSIDIARIES (FORMERLY CIGNA CORPORATION AND SUBSIDIARIES)", "Cigna Group")])
+def test_a_large_filer_meets_its_listed_name(filed, listed):
+    assert lobbying.client_key(filed) == lobbying.normalise_sponsor(listed)
+
+
+def test_a_name_two_companies_share_or_a_blocked_name_takes_no_ticker(lda, monkeypatch):
+    monkeypatch.setitem(lobbying.ALIASES, "acme", None)
+    got = lobbying.key_tickers({"twin", "acme", "alphabet", "google client services", "amazoncom services", "nobody"})
+    assert got == {"twin": (None, None), "acme": (None, None), "alphabet": ("GOOG", "lda:name"),
+                   "google client services": ("GOOGL", "lda:alias"), "amazoncom services": (None, None),
+                   "nobody": (None, None)}
+
+
+def test_the_quarters_asked_are_the_ones_that_ended():
+    assert lobbying.ended_quarters(date(2027, 1, 1), 3) == ["2026q4", "2026q3", "2026q2"]
+    assert lobbying.quarter_of(date(2026, 12, 31)) == "2026q4"
+
+
+def test_a_company_is_read_by_any_of_its_share_classes(lda):
+    assert read.company_tickers("goog") == ["GOOG", "GOOGL"] and read.company_tickers("ZZZ") == ["ZZZ"]
+    assert common.spine_names()["ACME"] == "Acme Inc"

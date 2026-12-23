@@ -1,0 +1,84 @@
+"""#1864: lobbying spend in the 13F row's detail, from LDA.gov's quarterly reports; the rows are invented here, the
+dataset's own tests are ``rcdata/tests/test_ownership_lobbying.py``."""
+from __future__ import annotations
+
+from datetime import date
+
+from revenuechaser.core import ownership
+from revenuechaser.module_sec_13f import report
+
+TODAY = date(2026, 12, 22)
+
+
+def _r(quarter="2026q3", filer="ACME INC", income=None, expenses=None, **kw):
+    return {"quarter": quarter, "registrant_name": filer, "client_name": "ACME INC", "income": income,
+            "expenses": expenses, "fetched_at": 1_797_940_800.0, **kw}
+
+
+def test_the_in_house_amount_stands_alone_and_the_outside_firms_are_listed_not_added():
+    v = report.lobbying_view([_r(filer="FIRM A", income=60_000.0), _r(expenses=2_000_000.0),
+                              _r(filer="ACME SUB", expenses=500_000.0)], TODAY)
+    assert v["newest"] == {"quarter": "2026q3", "amount": 2_500_000.0, "in_house": True, "partial": False}
+    assert [(f["filer"], f["counted"]) for f in v["filers"]] == [("ACME INC", True), ("ACME SUB", True),
+                                                                ("FIRM A", False)]
+
+
+def test_without_an_in_house_report_the_firms_income_is_summed():
+    v = report.lobbying_view([_r(filer="FIRM A", income=60_000.0), _r(filer="FIRM B", income=40_000.0),
+                              _r(filer="FIRM C")], TODAY)
+    assert (v["newest"]["amount"], v["newest"]["in_house"], v["total"]) == (100_000.0, False, 2)
+
+
+def test_there_are_eight_slots_of_ended_quarters_and_a_quarter_with_no_report_stays_empty():
+    v = report.lobbying_view([_r("2026q3", expenses=1.0), _r("2026q1", expenses=3.0), _r("2026q4", expenses=9.0)],
+                             TODAY)
+    assert [q["quarter"] for q in v["quarters"]] == ["2024q4", "2025q1", "2025q2", "2025q3", "2025q4", "2026q1",
+                                                     "2026q2", "2026q3"]
+    assert [q["amount"] for q in v["quarters"]][-3:] == [3.0, None, 1.0]
+
+
+def test_a_quarter_whose_reports_still_arrive_is_partial_and_not_the_newest():
+    rows = [_r("2026q4", expenses=5.0), _r("2026q3", expenses=7.0)]
+    v = report.lobbying_view(rows, date(2027, 1, 26))
+    assert v["quarters"][-1] == {"quarter": "2026q4", "amount": 5.0, "in_house": True, "partial": True}
+    assert v["newest"]["quarter"] == "2026q3"
+    assert report.lobbying_view(rows, date(2027, 1, 27))["newest"]["quarter"] == "2026q4"
+
+
+def test_a_quarter_that_lost_its_in_house_report_is_partial_not_a_fall():
+    rows = [_r("2026q1", expenses=9.0), _r("2026q2", expenses=8.0), _r("2026q3", filer="FIRM A", income=1.0)]
+    v = report.lobbying_view(rows, TODAY)
+    assert [(q["amount"], q["partial"]) for q in v["quarters"]][-3:] == [(9.0, False), (8.0, False), (1.0, True)]
+    assert v["newest"]["quarter"] == "2026q2"
+
+
+def test_a_company_with_no_amount_has_no_section():
+    assert report.lobbying_view([], TODAY)["quarters"] == []
+    assert report.lobbying_view([_r()], TODAY)["quarters"] == []
+
+
+def test_the_extras_route_carries_the_lobbying_of_the_whole_company(monkeypatch):
+    from revenuechaser.app import dashboard
+    from revenuechaser.rcdata import read as rcread
+    asked = []
+    monkeypatch.setattr(ownership, "sec13f_ticker_extras", lambda t: {"options": [], "prn": []})
+    monkeypatch.setattr(rcread, "company_tickers", lambda t: ["GOOG", "GOOGL"])
+    monkeypatch.setattr(rcread, "lobbying_filings", lambda tickers: asked.append(tickers) or [])
+    dashboard.app.config["TESTING"] = True
+    body = dashboard.app.test_client().get("/api/sec_13f/goog/extras").get_json()
+    assert body["ok"] and body["lobbying"]["quarters"] == [] and asked == [["GOOG", "GOOGL"]]
+
+
+def test_a_broken_store_gives_no_section(monkeypatch):
+    from revenuechaser.rcdata import read as rcread
+
+    def broken(*a):
+        raise OSError("no ownership store")
+    monkeypatch.setattr(rcread, "company_tickers", broken)
+    assert ownership.lobbying("AAPL") == []
+
+
+def test_the_detail_draws_the_section_with_the_sources_own_words():
+    assert "if(hasL){ lobbying(box, d.lobbying); }" in report.EXTRAS_JS
+    assert ("Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the "
+            "data have been retrieved from LDA.gov.") in report.EXTRAS_JS

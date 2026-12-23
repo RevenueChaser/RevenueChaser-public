@@ -149,6 +149,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "sec/ftd": "one fails-to-deliver file for the whole market",
         "house/ptr": "one index a year of every House member's reports",
         "senate/ptr": "one search a year of every senator's reports",
+        "lda/lobbying": "one list a quarter of every client's reports",
         "gleif/lei": "two bulk files for every ISIN there is",
         "sec/adv": "two SEC adviser files for every adviser at once",
         "tickerinside/ownership": "one ledger file a day for every stock at once",
