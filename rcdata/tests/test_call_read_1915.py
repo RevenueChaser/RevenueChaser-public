@@ -260,16 +260,16 @@ def test_inputs_carry_the_call_and_its_release_and_name_why_a_company_has_none(m
     monkeypatch.setattr(earnings_call, "_ready", lambda: None)
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": "ACME", "quarter": "2026Q2"}])
     monkeypatch.setattr(read, "fundamental_companies", lambda t: [{"cik": "0000000042", "ticker": "ACME"}])
-    monkeypatch.setattr(read, "earnings_transcript", lambda t: TURNS)
-    monkeypatch.setattr(read, "fiscal_calendar", lambda t: [CAL])
-    monkeypatch.setattr(read, "form_release", lambda c: [RELEASE])
-    previous = {"accession": "ACME:2026Q1+0001-26-5", "answer": {"promises": [
+    monkeypatch.setattr(read, "earnings_transcript", lambda t: [{**x, "ticker": "ACME"} for x in TURNS])
+    monkeypatch.setattr(read, "fiscal_calendar", lambda t: [{**CAL, "ticker": "ACME"}])
+    monkeypatch.setattr(read, "form_release", lambda c: [{**RELEASE, "cik": "42"}])
+    previous = {"cik": "42", "accession": "ACME:2026Q1+0001-26-5", "answer": {"promises": [
         {"promise": "Plant online", "due": "by year-end", "quote": "the plant will be online by year-end"}]}}
     monkeypatch.setattr(read, "sec_reads", lambda c, q: [previous])
-    monkeypatch.setattr(read, "filing_items", lambda c, form: [
+    monkeypatch.setattr(read, "filing_items", lambda c, form: [{**x, "cik": "42"} for x in (
         {"accession": "0001-26-7", "filing_date": date(2026, 8, 1), "item": "5.02"},
         {"accession": "0001-25-1", "filing_date": date(2025, 1, 1), "item": "5.02"},   # outside the window
-        {"accession": "0001-26-8", "filing_date": date(2026, 8, 2), "item": "8.01"}])
+        {"accession": "0001-26-8", "filing_date": date(2026, 8, 2), "item": "8.01"})])
     got, whys = earnings_call.inputs(["42", "77"])
     inp = got["42"]
     assert inp.accession == "ACME:2026Q2+0001-26-9" and inp.kind == "call+release"
@@ -279,6 +279,44 @@ def test_inputs_carry_the_call_and_its_release_and_name_why_a_company_has_none(m
     assert src["F1"] == ("filing", "filed 2026-08-01 accession 0001-26-7") and "F2" not in src
     assert inp.hash_text == message()                          # the context lists are outside the hash
     assert whys == {"77": earnings_call.NO_CALL}
+
+
+def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_2761(monkeypatch):
+    """The plan of 3,399 companies opened a store five times for each. Read together, every company still gets the
+    very input it gets when it is asked for alone."""
+    companies = {"1": ["AA"], "2": ["BB", "BB-B"], "3": ["CC"], "4": ["DD"], "5": ["EE"]}
+    cik_of = {t: c for c, ts in companies.items() for t in ts}
+    turns = {t: [{**x, "ticker": t, "content": f"{t} {x['content']}"} for x in TURNS] for t in cik_of if t != "BB"}
+    opens: list[str] = []
+
+    def rows(name, make):
+        def reader(keys, *args):
+            opens.append(name)
+            return [row for k in sorted(keys) for row in make(k)]
+        monkeypatch.setattr(read, name, reader)
+
+    monkeypatch.setattr(earnings_call, "_ready", lambda: None)
+    monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in cik_of])
+    monkeypatch.setattr(read, "fundamental_companies", lambda ts: [{"cik": cik_of[t], "ticker": t} for t in ts])
+    rows("earnings_transcript", lambda t: turns.get(t, []))
+    rows("fiscal_calendar", lambda t: [{**CAL, "ticker": t}] if t != "CC" else [])      # CC: no calendar, call alone
+    rows("form_release", lambda c: [{**RELEASE, "cik": c, "accession": f"rel-{c}"}] if c != "4" else [])
+    rows("sec_reads", lambda c: [{"cik": c, "accession": f"{companies[c][-1]}:2026Q1", "answer": {
+        "promises": [{"promise": f"Plant {c}", "due": "2026", "quote": "q"}]}}] if c != "5" else [])
+    rows("filing_items", lambda c: [{"cik": c, "accession": f"off-{c}", "filing_date": date(2026, 8, 1),
+                                     "item": "5.02"}])
+    got, whys = earnings_call.inputs([*companies, "77"])
+    assert sorted(opens) == ["earnings_transcript", "filing_items", "fiscal_calendar", "form_release", "sec_reads"]
+    assert whys == {"77": earnings_call.NO_CALL}
+    assert {c: i.accession for c, i in got.items()} == {
+        "1": "AA:2026Q2+rel-1", "2": "BB-B:2026Q2+rel-2", "3": "CC:2026Q2", "4": "DD:2026Q2", "5": "EE:2026Q2+rel-5"}
+    assert "Plant 2" in got["2"].messages[0] and "off-2" in got["2"].messages[0]
+    assert "off-3" not in got["3"].messages[0], "no report day, so no officer filings"
+    assert "Plant" not in got["5"].messages[0]
+    for cik in companies:
+        assert earnings_call.inputs([cik])[0] == {cik: got[cik]}
+    monkeypatch.setattr(earnings_call, "BATCH", 2)
+    assert earnings_call.inputs(list(companies))[0] == got
 
 
 def test_the_previous_promises_are_only_those_of_a_call_of_the_year_before():
