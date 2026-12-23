@@ -123,6 +123,17 @@ def test_served_records_with_a_later_filing_give_no_rows_and_the_facts_of_the_da
     assert rows[0]["fiscal_date"] == "2026-06-30" and {r["revenue"] for r in rows} == {1000.0}
 
 
+@pytest.mark.parametrize("late", ["revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow",
+                                  "total_assets", "receivables", "inventory"])
+def test_one_value_of_a_quarter_filed_on_the_report_day_gives_no_rows(late):
+    fields = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "net_income", "operating_cash_flow", "total_assets",
+              "receivables", "inventory")
+    rec = {"period": "2026-06-30", **{f: 100.0 for f in fields}, "filed": {f: "2026-08-01" for f in fields}}
+    day = date(2026, 11, 1)
+    assert len(_rows([rec], [], day)) == 1
+    assert _rows([{**rec, "filed": {**rec["filed"], late: "2026-11-01"}}], [], day) == []
+
+
 def test_a_year_end_balance_filed_on_the_report_day_gives_no_rows():
     quarterly = [{"period": "2025-12-31", "net_income": 80.0, "filed": {"net_income": "2026-02-15"}}]
     annual = [{"fiscal_year": "2025", "total_assets": 9999.0, "period_ends": {"total_assets": "2025-12-31"},
@@ -131,7 +142,7 @@ def test_a_year_end_balance_filed_on_the_report_day_gives_no_rows():
     assert _rows(quarterly, annual, date(2026, 5, 2))[0]["total_assets"] == 9999.0
 
 
-# newest quarter, total assets, receivables, inventory in USD, as tagged in each company's 10-K. Costco has a 52/53-week year.
+# newest quarter, total assets, receivables, inventory in USD, as tagged in the 10-K. Costco has a 52/53-week year.
 @pytest.mark.parametrize("ticker,end,assets,receivables,inventory", [
     ("TOL", "2026-10-31", 14_430_813_000.0, None, None),
     ("MSFT", "2026-06-30", 758_376_000_000.0, 80_876_000_000.0, 1_397_000_000.0),
