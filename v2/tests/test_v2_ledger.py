@@ -225,7 +225,7 @@ USES = {
     "module_vix": "VD1",
 }
 # The items that name a tooltip, so a case has to show it.
-TOOLTIPS = "CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
+TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
 # The last letter of every id that is split.
 SPLIT = {
     "SH3": "d",
