@@ -508,7 +508,7 @@ PROVIDERS: dict[str, ProviderWords] = {
                            "none published"),
     "senate": ProviderWords("Senate eFD", "Congress trades (Senate PTRs)", "30 a minute (politeness), through the VPN proxy",
                             "none published"),
-    "lda": ProviderWords("LDA.gov", "lobbying reports (LD-2)", "15 a minute, 25 filings a request",
+    "lda": ProviderWords("LDA.gov", "lobbying reports (LD-2)", "14 a minute, 25 filings a request",
                          "15 a minute without a key, 120 with one"),
     "gleif": ProviderWords("GLEIF", "legal entity names and LEIs of ISINs", "two bulk files a week",
                            "none published"),

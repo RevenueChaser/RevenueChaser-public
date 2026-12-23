@@ -1,11 +1,11 @@
 """``lda/lobbying``: what companies report spending on lobbying the US government, from the quarterly LD-2 reports the
 Senate Office of Public Records publishes at LDA.gov (#1864; avo 22 Dec 2026, option C).
 
-``GET /api/v1/filings/`` lists a quarter's filings, 25 a page, with no key (15 requests a minute; 120 with a
+``GET /api/v1/filings/`` lists a quarter's filings, 25 a page, with no key (15 requests a minute, we send 14; 120 with a
 registered key, https://lda.gov/api/tos/). The list is asked in posting order, so a new filing lands on the last page
 and full pages do not move: a run goes on from the stored pages. It asks the last full one again, because a withdrawn
 filing pulls the rest up; then the quarter is read again from its first page. A stopped run loses nothing. One quarter
-is about 1,100 pages, 75 minutes; a daily run asks at most :data:`MAX_PAGES` over the newest :data:`QUARTERS` quarters,
+is about 1,100 pages, 80 minutes; a daily run asks at most :data:`MAX_PAGES` over the newest :data:`QUARTERS` quarters,
 a backfill has no limit.
 
 Raw: ``raw/lda/lobbying/<quarter>/page-<nnnn>.json.gz``, each page as the API sent it, with its ``.meta.json``.
@@ -52,7 +52,7 @@ PROVIDER = "lda"
 URL = "https://lda.gov/api/v1/filings/"
 PAGE_SIZE = 25                        # the API's own maximum
 QUARTERS = 8
-MAX_PAGES = 200                       # 13 minutes at 15 a minute
+MAX_PAGES = 200                       # 14 minutes at 14 a minute
 PERIODS = ("first_quarter", "second_quarter", "third_quarter", "fourth_quarter")
 REPORT = re.compile(r"^(Q[1-4]|[1-4][TA@])Y?$")
 COUNT_ISSUE = "filings_missing"
