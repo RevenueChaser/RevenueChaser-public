@@ -5,6 +5,7 @@ Each runner returns the Path to the generated file (or None if nothing was produ
 """
 import json
 import logging
+import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -584,11 +585,13 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
     from revenuechaser.module_sec_13f.report import export_sec13f_dashboard
     from revenuechaser.module_sec_13f import store as board_store
 
+    stamp = None                                  # the build and day the totals below are of, when the file has them
     try:
         # The board's own file (#732): brought up to the live ownership build once a build or a day, then read.
         _t, _b, written = board_store.sync()
         if written:
             logger.info("13F board file updated from the ownership build")
+        stamp = board_store.stored_stamp()
     except Exception as exc:                      # noqa: BLE001 - the board still renders from the builder
         logger.exception("13F board file was not updated")
         notice = "; ".join(n for n in (notice, f"13F board file not updated: {type(exc).__name__}") if n)
@@ -614,8 +617,13 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
     export_sec13f_dashboard(totals, meta, enrichment,
                             filename="sec_13f_latest.html",
                             provider_health=provider_health or _uw_health(uw) or _sec13f_health(),
-                            notice=notice)
+                            notice=notice, stamp=stamp)
     return SEC_13F_LATEST
+
+
+#: One 13F draw at a time in this process, a job's or a page load's (``app/dashboard``): two at once ran the dashboard
+#: out of memory on 23 Dec 2026, and would mix the files of two runs.
+SEC13F_DRAW = threading.Lock()
 
 
 def _sec13f_busy_message() -> str:
@@ -637,7 +645,12 @@ def build_sec13f(uw: UWClient | None = None) -> Path:
     with job_lock.acquire("sec_13f", wait=0) as got:
         if not got:
             raise JobMessage(_sec13f_busy_message())
-        return _build_sec13f(uw)
+        if not SEC13F_DRAW.acquire(blocking=False):
+            raise JobMessage("A page load is drawing the 13F board already; this run wrote nothing.")
+        try:
+            return _build_sec13f(uw)
+        finally:
+            SEC13F_DRAW.release()
 
 
 def _build_sec13f(uw: UWClient | None = None) -> Path:

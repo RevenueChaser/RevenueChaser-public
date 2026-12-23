@@ -126,14 +126,14 @@ data class RelatednessEnvelope(
 /** SEC 13F (v2 envelope): `data` of module_sec_13f.schema.json. */
 @Serializable
 data class Sec13fData(
-    @SerialName("cols") val cols: List<String>,
-    @SerialName("rows") val rows: List<JsonArray>,
+    @SerialName("head") val head: JsonObject,
     @SerialName("row_count") val rowCount: Long,
-    @SerialName("order") val order: String,
+    @SerialName("empty_count") val emptyCount: Long,
+    @SerialName("first") val first: JsonObject,
     @SerialName("parts") val parts: JsonObject,
 )
 
-/** SEC 13F default view (module_sec_13f/v2_split.default_view, #1814): the top rows by value held; every row in full is in the rows-<xx> parts. */
+/** SEC 13F (module_sec_13f/v2_split.split): what stands around the rows and the first of them; the other rows are in the ix-<nnn> parts, a row's detail in the rows-<xxx> parts, an investor type's charts in type-<tag>. */
 @Serializable
 data class Sec13fEnvelope(
     @SerialName("schema_version") val schemaVersion: Int,

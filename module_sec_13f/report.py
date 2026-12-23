@@ -19,6 +19,7 @@ from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, PAYLOA
                                                  THEME_JS, THEME_SCALE, THEME_TOKENS, filters_bar_html,
                                                  filters_meta, help_html, notice_html, provider_health_html,
                                                  watchlist_html, write_board)
+import logging
 import math
 from collections import Counter
 from datetime import datetime
@@ -29,7 +30,8 @@ from revenuechaser.core.config import OUTPUT_DIR, PLOTLY_CDN_URL
 from revenuechaser.core.gics_map import UNCLASSIFIED, canonical_sector, sector_or_unclassified
 from revenuechaser.core.html_safe import esc, fill, script_json
 from revenuechaser.module_sec_13f import engine
-from revenuechaser.module_sec_13f import v2_split
+
+logger = logging.getLogger(__name__)
 
 
 def _row_sector(raw) -> str:
@@ -866,6 +868,21 @@ def _fmt_money(v):
     return f"${v:,.0f}"
 
 
+def chart_series(ticker: str, periods: dict, enrichment: dict = None) -> dict:
+    """What a ticker's chart draws, one value per stored quarter: ``shares`` and ``price`` on today's share basis,
+    ``value`` ($) and ``holders``. ``labels`` carry the mark of a quarter still arriving; ``arriving`` is their set."""
+    qs = sorted(periods.keys())
+    still_arriving = arriving({ticker: periods}, qs)
+    factors = (enrichment or {}).get("split_factor") or {}
+    px = (enrichment or {}).get("price") or {}
+    return {"quarters": qs, "arriving": still_arriving,
+            "labels": [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs],
+            "shares": [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs],
+            "price": [px.get(q) * factors.get(q, 1.0) if px.get(q) is not None else None for q in qs],
+            "value": [periods[q].get("value") or 0 for q in qs],
+            "holders": [periods[q].get("holders") or 0 for q in qs]}
+
+
 def build_chart_fig(ticker: str, periods: dict, enrichment: dict = None) -> dict:
     """Four stacked panels over the quarters, one y-axis each (#732 E, M7: the two dual-axis panels mixed scales a
     reader could not tell apart): shares (today's share basis), close, $ value, holders.
@@ -874,16 +891,10 @@ def build_chart_fig(ticker: str, periods: dict, enrichment: dict = None) -> dict
     label carries the board's mark, the holders line goes dashed into it, and a note names it."""
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
-    qs = sorted(periods.keys())
-    still_arriving = arriving({ticker: periods}, qs)
-    labels = [_qlabel(q) + (ARRIVING_MARK if q in still_arriving else "") for q in qs]
+    series = chart_series(ticker, periods, enrichment)
+    qs, still_arriving, labels = series["quarters"], series["arriving"], series["labels"]
+    shares, value, holders, price = (series[k] for k in ("shares", "value", "holders", "price"))
     pattern = dict(shape=["/" if q in still_arriving else "" for q in qs], fgopacity=0.6)
-    factors = (enrichment or {}).get("split_factor") or {}
-    shares = [_on_todays_basis(periods[q].get("shares") or 0, factors.get(q)) for q in qs]
-    value = [periods[q].get("value") or 0 for q in qs]
-    holders = [periods[q].get("holders") or 0 for q in qs]
-    px = (enrichment or {}).get("price") or {}
-    price = [px.get(q) * factors.get(q, 1.0) if px.get(q) is not None else None for q in qs]
     has_price = any(p is not None for p in price)
     titles = [f"{ticker} — 13F shares (today's share basis)"] + (["Close (same basis)"] if has_price else []) \
         + ["Market value held ($)", "Holders"]
@@ -2388,6 +2399,69 @@ def types_section_html(filers: dict[str, int] | None = None) -> str:
             '</div></details>')
 
 
+#: ``%s`` names the button: v1 has two that do the same, v2 one.
+HELP = (
+    "Every fund manager with more than $100M files a <b>Form 13F</b> each quarter listing its stock "
+    "holdings. This board adds them up per company: how many shares all 13F filers hold, the change "
+    "against the prior quarter, new and exited holders, concentration and the streak of quarters with "
+    "net buying. The legend under the table defines each column; click a row for its chart. "
+    "The SEC 13F data sets are fetched and built by the hourly builder; %s the board from that build, the identity spine's names and sectors, the SEC cover share counts "
+    "and FINRA's short interest, with no network call.")
+
+
+def sub_line(n: int) -> str:
+    return f"{n} tickers · all 13F filers (incl. BlackRock/Vanguard/State Street) · quarterly"
+
+
+def kit_meta() -> dict:
+    """The shared filter kit's meta (KF, #375 Card E): Index, Market cap, Sector, Theme. No Earnings facet."""
+    return filters_meta(
+        "sec_13f",
+        facets=["index", "mc", "gics", "theme"],
+        themes=_kit_themes(),
+        explain={"mc": "Latest market value from the prices store's daily market cap (a company's whole-issuer value, a fund's own). Pick one or more size buckets, "
+                       "or type a custom range in $ millions (min ≤ cap &lt; max). Names not on the equity "
+                       "spine show as <b>Unclassified</b> with no market cap, so any cap filter hides them."})
+
+
+def legend_html(still_arriving: set[str] | frozenset[str] = frozenset()) -> str:
+    """The definitions under the table; every term starts a line with its name in bold."""
+    arriving_legend = ""
+    if still_arriving:
+        names = [_qlabel(q) for q in sorted(still_arriving)]
+        arriving_legend = (
+            f"<b>{ARRIVING_MARK}</b> {', '.join(names)} {'is' if len(names) == 1 else 'are'} <b>still arriving</b>: "
+            "the filing deadline has not passed, so the shares are what has been filed so far. No change, streak "
+            "or acceleration is computed against it, and the snapshot columns are the last settled quarter's, named "
+            "on each cell (#514).")
+
+    return f"""<b>Total ownership</b> = shares held by every 13F filer, on <b>today's share basis</b>: a quarter's count is divided
+by the split factor of its quarter end, so a split is not read as buying (hover a cell for the count as filed).
+The board shows the last {WINDOW_QUARTERS} settled quarters; the chart shows every quarter from 2019.
+<b>Δ% vs prior</b> = QoQ change in the shares of the filers that reported in both quarters, shown small under each
+quarter's count (click Δ% in the header to sort by it); the counts above it are every filer's.
+<b>Value</b> = $ market value held. <b>% Out</b> = shares ÷ shares outstanding (newest SEC cover count; ≈ = market cap ÷ price for one-class common; † = over 100%, 13F can count a block twice; — over 150% or no usable count).
+<b>New/Exit</b> = holders entered / exited vs prior quarter.
+<b>Breadth</b> = share of that quarter's 13F filers holding the name (holders ÷ filers), with the change in
+percentage points vs the name's own previous stored quarter, which is not necessarily the calendar quarter
+before it; as of quarter-end, filed up to 45 days later.
+<b>Top10%/HHI</b> = concentration among the 13F filers' own holdings (the top 10 filers' share of the 13F
+total, and its Herfindahl index), not of all shares outstanding.
+<b>Net flow</b> = the change in shares of the filers that reported in both quarters, as % of shares outstanding
+(in shares where there is no count; those sort as missing). <b>Streak</b> = consecutive quarters with a positive Δ%.
+<b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
+÷ the same shares outstanding as % Out; the cell names its settlement day.
+<b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last
+90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster).
+{arriving_legend}
+<b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
+<b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or
+stopped filing is left out. The <b class="warn-mark">⚠</b> beside a ticker says those filers held at least 5% of its
+13F shares in its newest settled quarter; the row's detail lists every quarter's breaks.
+A quarter is <b>closed</b> once the SEC publishes the data set that covers its filing deadline; a closed quarter
+does not change."""
+
+
 def _render_page(quarters: list, entries: list, fields: list, kit_notice: str | None = None,
                  provider_health: dict | None = None, notice: str | None = None,
                  still_arriving: set[str] | frozenset[str] = frozenset(),
@@ -2435,39 +2509,13 @@ def _render_page(quarters: list, entries: list, fields: list, kit_notice: str | 
                    "__TABLE_SNAP__": script_json(list(_TABLE_SNAP))})
     payload_js = f"<script>{PAYLOAD_JS}</script>"
 
-    # Shared filter kit (KF, #375 Card E): Index, Market cap, Sector, Theme. No Earnings facet.
-    kit_themes = _kit_themes()
-    kit_meta = filters_meta(
-        "sec_13f",
-        facets=["index", "mc", "gics", "theme"],
-        themes=kit_themes,
-        explain={"mc": "Latest market value from the prices store's daily market cap (a company's whole-issuer value, a fund's own). Pick one or more size buckets, "
-                       "or type a custom range in $ millions (min ≤ cap &lt; max). Names not on the equity "
-                       "spine show as <b>Unclassified</b> with no market cap, so any cap filter hides them."})
-    meta_js = f"<script>var META = {script_json(kit_meta)};</script>"
+    meta_js = f"<script>var META = {script_json(kit_meta())};</script>"
 
     from revenuechaser.core.ownership import sec13f_type_filers
     types_html = types_section_html(sec13f_type_filers())
     status_html = ("<div class=\"status\">" + "".join(f'<span class="{esc(c)}">{esc(t)}</span>' for c, t in status)
                    + "</div>") if status else ""
 
-    arriving_legend = ""
-    if still_arriving:
-        names = [_qlabel(q) for q in sorted(still_arriving)]
-        arriving_legend = (
-            f"<b>{ARRIVING_MARK}</b> {', '.join(names)} {'is' if len(names) == 1 else 'are'} <b>still arriving</b>: "
-            "the filing deadline has not passed, so the shares are what has been filed so far. No change, streak "
-            "or acceleration is computed against it, and the snapshot columns are the last settled quarter's, named "
-            "on each cell (#514).")
-
-    help_block = help_html(
-        "Every fund manager with more than $100M files a <b>Form 13F</b> each quarter listing its stock "
-        "holdings. This board adds them up per company: how many shares all 13F filers hold, the change "
-        "against the prior quarter, new and exited holders, concentration and the streak of quarters with "
-        "net buying. The legend under the table defines each column; click a row for its chart. "
-        "The SEC 13F data sets are fetched and built by the hourly builder; <b>Fetch</b> and <b>Refresh</b> both "
-        "redraw the board from that build, the identity spine's names and sectors, the SEC cover share counts and "
-        "FINRA's short interest, with no network call.")
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>RevenueChaser — SEC 13F Ownership</title>
@@ -2475,10 +2523,10 @@ def _render_page(quarters: list, entries: list, fields: list, kit_notice: str | 
 <script>var PLOTLY_URL = {script_json(PLOTLY_CDN_URL)};</script>
 {CSS}{FILTERS_CSS}{INVESTORS_CSS}{ETFS_CSS}{CONGRESS_CSS}{EXTRAS_CSS}</head><body>
 <div class="header"><h1>SEC 13F — Total Institutional Ownership</h1>
-<div class="meta">{len(entries)} tickers · all 13F filers (incl. BlackRock/Vanguard/State Street) · quarterly · click a row for the chart</div>
+<div class="meta">{sub_line(len(entries))} · click a row for the chart</div>
 {status_html}</div>
 {provider_health_html(provider_health)}{notice_html(notice)}{notice_html(kit_notice)}{notice_html(INSIDER_OFF)}
-{help_block}
+{help_html(HELP % "<b>Fetch</b> and <b>Refresh</b> both redraw")}
 
 <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="tickers" aria-selected="true">Tickers</button><button type="button" role="tab" data-tab="investors" aria-selected="false">Investors</button><button type="button" role="tab" data-tab="etfs" aria-selected="false">ETFs</button><button type="button" role="tab" data-tab="congress" aria-selected="false">Congress</button></div>
 <div id="pane-tickers">
@@ -2488,31 +2536,7 @@ def _render_page(quarters: list, entries: list, fields: list, kit_notice: str | 
 <table><thead>{header}</thead><tbody id="rows">{rows_html}</tbody></table>
 <div class="more-bar"><button type="button" id="more" hidden></button><button type="button" id="empties" class="link" hidden></button></div>
 <div class="legend-note">
-<b>Total ownership</b> = shares held by every 13F filer, on <b>today's share basis</b>: a quarter's count is divided
-by the split factor of its quarter end, so a split is not read as buying (hover a cell for the count as filed).
-The board shows the last {WINDOW_QUARTERS} settled quarters; the chart shows every quarter from 2019.
-<b>Δ% vs prior</b> = QoQ change in the shares of the filers that reported in both quarters, shown small under each
-quarter's count (click Δ% in the header to sort by it); the counts above it are every filer's.
-<b>Value</b> = $ market value held. <b>% Out</b> = shares ÷ shares outstanding (newest SEC cover count; ≈ = market cap ÷ price for one-class common; † = over 100%, 13F can count a block twice; — over 150% or no usable count).
-<b>New/Exit</b> = holders entered / exited vs prior quarter.
-<b>Breadth</b> = share of that quarter's 13F filers holding the name (holders ÷ filers), with the change in
-percentage points vs the name's own previous stored quarter, which is not necessarily the calendar quarter
-before it; as of quarter-end, filed up to 45 days later.
-<b>Top10%/HHI</b> = concentration among the 13F filers' own holdings (the top 10 filers' share of the 13F
-total, and its Herfindahl index), not of all shares outstanding.
-<b>Net flow</b> = the change in shares of the filers that reported in both quarters, as % of shares outstanding
-(in shares where there is no count; those sort as missing). <b>Streak</b> = consecutive quarters with a positive Δ%.
-<b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
-÷ the same shares outstanding as % Out; the cell names its settlement day.
-<b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last
-90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster).
-{arriving_legend}
-<b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
-<b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or
-stopped filing is left out. The <b class="warn-mark">⚠</b> beside a ticker says those filers held at least 5% of its
-13F shares in its newest settled quarter; the row's detail lists every quarter's breaks.
-A quarter is <b>closed</b> once the SEC publishes the data set that covers its filing deadline; a closed quarter
-does not change.
+{legend_html(still_arriving)}
 </div>
 </div>
 {investors_html(types_html)}
@@ -2538,21 +2562,36 @@ def _pct(cur, prev):
 
 
 def export_sec13f_dashboard(totals: dict, meta: dict, enrichment: dict = None, filename: str = None,
-                            provider_health: dict | None = None, notice: str | None = None) -> Path:
+                            provider_health: dict | None = None, notice: str | None = None,
+                            stamp: str | None = None) -> Path:
+    """Write the board: v1's page and payload file, and v2's files. ``stamp`` names the ownership build and the day the
+    totals are of (``store.source_stamp``); None when they are not known to be of one."""
     # One ``board_entries`` pass feeds both the page and the payload (#429); filter rows ride the payload (KF).
     quarters, entries = board_entries(totals, meta, enrichment)
     fields, kit_notice = _kit_rows(entries)
     path = OUTPUT_DIR / (filename or f"sec_13f/sec_13f_latest.html")
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = _payload(quarters, entries, fields) if entries else None
-    return write_board(path, _render_page(quarters, entries, fields, kit_notice, provider_health, notice,
-                                         arriving(totals, quarters), quarter_status(totals, quarters)), payload,
+    late, status = arriving(totals, quarters), quarter_status(totals, quarters)
+    view, parts, failed = None, None, False
+    if payload:
+        # v2 (#1238): the envelope holds what stands around the rows and the first of them; the rest are parts. The
+        # payload file (the v1 page) keeps every row as before.
+        from revenuechaser.module_sec_13f import v2_split    # it reads this module
+        try:
+            head = v2_split.head(quarters, entries, late, status,
+                                 [n for n in (notice, kit_notice, INSIDER_OFF) if n], provider_health, stamp)
+            view, parts = v2_split.split(payload, entries, quarters, head)
+            parts.update(v2_split.detail_parts(payload, totals, enrichment or {}))
+            parts.update(v2_split.type_parts(head["types"]))
+            parts.update(v2_widget_parts.sec_13f(payload))   # #1788: the Dashboard widget's twelve rows
+        except Exception:  # noqa: BLE001 - v1's page took over 5 minutes to draw: it is not lost to v2's files
+            logger.exception("SEC 13F: v2's files were not built")
+            failed = True
+            notice = "; ".join(n for n in (notice, "v2 keeps its older 13F rows: the new ones could not be built") if n)
+    return write_board(path, _render_page(quarters, entries, fields, kit_notice, provider_health, notice, late, status),
+                       payload,
                        # The v2 envelope's as-of (#1241): the newest quarter on the board. The payload itself is
                        # ``{cols, rows, fields}`` and carries no date.
                        asof=(quarters[-1] if quarters else None),
-                       # #1814: the v2 envelope holds the top rows by value, every row in full goes to the
-                       # ``rows-<xx>`` parts; the payload file (the v1 page) keeps every row as before.
-                       envelope_data=v2_split.default_view(payload) if payload else None,
-                       # #1788: beside them, the Dashboard widget's twelve rows, ranked over every row.
-                       extras={**v2_split.detail_parts(payload), **v2_widget_parts.sec_13f(payload)}
-                       if payload else None)
+                       envelope_data=view, extras=parts, keep_v2=failed)

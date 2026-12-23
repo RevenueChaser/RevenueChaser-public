@@ -556,8 +556,10 @@ def view(mod: str):
         # The payload file (K10) goes with it, and so does the v2 envelope on a board whose rebuild writes it: the
         # rebuild writes new ones or none.
         f.unlink(missing_ok=True)
-        if mod == "module_relatedness":
-            payload_path(f).unlink(missing_ok=True)  # K10 only: a job writes v2's files, as on Co-movement
+        if mod in ("module_relatedness", "module_sec_13f"):
+            # K10 only. Relatedness: a job writes v2's files, as on Co-movement. 13F: the draw below writes them anew,
+            # and until it is done (over 5 minutes) v2 keeps the ones it has.
+            payload_path(f).unlink(missing_ok=True)
         else:
             drop_board_data(f)
     if mod == "module_sec_13f" and f.exists() and _sec13f_stale():
@@ -649,8 +651,8 @@ _UNIVERSE_BOARDS = ("module_asymmetric_growth", "module_swing_potential", "modul
 _UNIVERSE_JOBS = ("module_asymmetric_growth", "swing", "module_fundamentals")
 
 
-# One 13F draw at a time for page loads, in the request or beside it. The Fetch draws without it.
-_SEC13F_RERENDER = threading.Lock()
+# One 13F draw at a time: page loads, in the request or beside it, and the job take the same lock.
+_SEC13F_RERENDER = runners.SEC13F_DRAW
 
 
 def _sec13f_drawing_view() -> Response:
@@ -2837,6 +2839,27 @@ def api_sec13f_filer(cik: str):
     period, holdings = filer_holdings_view(data["holdings"], arriving)
     return jsonify({"ok": True, "cik": c, "name": name, "fig": fig, "note": note, "period": period,
                     "holdings": holdings, "style": data["style"], "tags": data["tags"]})
+
+
+@app.route("/api/sec_13f/v2/filers/<cik>")
+def api_sec13f_v2_filer(cik: str):
+    """``api_sec13f_filer`` for v2: the same answer, with the figure's numbers (``series``) in place of the figure."""
+    from revenuechaser.module_sec_13f.v2_split import lines_of
+    answer = api_sec13f_filer(cik)
+    if isinstance(answer, tuple):               # an error and its status
+        return answer
+    body = answer.get_json()
+    return jsonify({**{k: v for k, v in body.items() if k != "fig"}, "series": lines_of(body["fig"])})
+
+
+@app.route("/api/sec_13f/v2/state")
+def api_sec13f_v2_state():
+    """Whether v2's 13F rows are the live ones. ``stamp`` is the live ownership build and day (the rows carry theirs in
+    ``head.stamp``, None when they are of no known build; None here when there is no store to ask). ``drawing`` is True while a draw of the board runs."""
+    from revenuechaser.module_sec_13f import store as sec13f_store
+    from revenuechaser.module_sec_13f.v2_split import stamp_id
+    return jsonify({"ok": True, "stamp": stamp_id(sec13f_store.source_stamp()),
+                    "drawing": _SEC13F_RERENDER.locked() or jobs.has_active(("module_sec_13f",))})
 
 
 @app.route("/api/sec_13f/etfs")
