@@ -850,6 +850,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); fill-opacity: 1; }
 .rc-vc-graph g[data-dual='true'] rect { stroke: var(--fg); stroke-dasharray: 3 2; }
 .rc-vc-graph g[data-on='true'] rect { stroke: var(--fg); stroke-width: 2; }
-/* A halo in the panel's colour keeps a label readable where a ribbon to the next column runs under it, as in v1. */
-.rc-vc-graph text { fill: var(--fg); font-size: var(--fs-sm); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+/* A halo in the panel's colour, wide enough to close the gaps between letters: a ribbon to the next column passes
+   behind the name, not through it (VD9). */
+.rc-vc-graph text { fill: var(--fg); font-size: var(--fs-sm); paint-order: stroke; stroke: var(--card); stroke-width: 8px; stroke-linejoin: round; }
 .rc-vc-graph g[data-kind='focal'] text { font-weight: 600; }
