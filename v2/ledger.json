@@ -2,6 +2,7 @@
   "why": "Every item a v1 board shows, and every v2-only feature that must stay, with its state in v2. A board enters complete only when none of its ids is pending. The rules are the docstring of v2/tests/test_v2_ledger.py, which checks them.",
   "inventory": "claude-coordinator repos/revenuechaser/_V2plan/reviews/2026-12-22_2151_claude-b_v1-to-v2-inventory.md",
   "complete": [
+    "module_watchlists"
   ],
   "boards": {
     "shell": {
@@ -34,13 +35,13 @@
         "SH8c": {"item": "Status strip: Universe", "state": "pending", "note": "", "proof": ""},
         "SH8d": {"item": "Status strip: Data date with tooltip", "state": "pending", "note": "", "proof": ""},
         "SH8e": {"item": "Status strip: Last run", "state": "pending", "note": "", "proof": ""},
-        "SH9a": {"item": "Page state: store locked", "state": "pending", "note": "", "proof": ""},
+        "SH9a": {"item": "Page state: store locked", "state": "same", "note": "On the screen's own notice: v1's reason and remedy, and that nothing is lost.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::a locked store: says who holds it, what to do, and that the lists are kept"},
         "SH9b": {"item": "Page state: no data yet", "state": "pending", "note": "", "proof": ""},
-        "SH9c": {"item": "Page state: empty board with hint", "state": "pending", "note": "", "proof": ""},
+        "SH9c": {"item": "Page state: empty board with hint", "state": "same", "note": "v1's hint in the notice, with the control that starts one beside it.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::no list yet: says how to get one and offers a new list"},
         "SH9d": {"item": "Page state: loading universe", "state": "pending", "note": "", "proof": ""},
-        "SH9e": {"item": "Page state: option list unreadable", "state": "pending", "note": "", "proof": ""},
+        "SH9e": {"item": "Page state: option list unreadable", "state": "same", "note": "v1's sentence on that view, and the other lists still open.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::an unreadable option list: says so on its view and leads back to the other lists"},
         "SH10": {"item": "\"Data incomplete.\" provider banner; universe provenance line", "state": "pending", "note": "", "proof": ""},
-        "SH11": {"item": "\"What am I looking at?\" help on every board", "state": "pending", "note": "", "proof": ""},
+        "SH11": {"item": "\"What am I looking at?\" help on every board", "state": "same", "note": "v1's title and text, folded under the board. Each board proves its own under its shell line.", "proof": "v2/web/src/watchlists/WatchlistsScreen.test.tsx::carries the list's picker, stamp, export and menu, and v1's help"},
         "SH12a": {"item": "Watch-list button: count", "state": "same", "note": "The number stands beside the symbol tile.", "proof": "v2/web/src/components/panel.test.tsx::wears the number of lists the name is on, with v1\\'s words on hover, and nothing at none + v2/web/tests/screener.spec.ts::the symbol tile opens the watch lists and wears the mark for a listed name (W11)"},
         "SH12b": {"item": "Watch-list menu: two groups with sizes", "state": "same", "note": "v1's two groups, a count on each list.", "proof": "v2/web/src/screener/watch.test.tsx::opens the menu on a tap, ticked from the lists, and does not open the row"},
         "SH12c": {"item": "Watch-list menu: refusal reason", "state": "same", "note": "The dashboard's own sentence, in the menu.", "proof": "v2/web/src/screener/watch.test.tsx::leaves the ticks alone when the press is refused, and says so in the menu (contract §8)"},
