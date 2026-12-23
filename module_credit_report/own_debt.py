@@ -31,10 +31,11 @@ ROWS = 100   # rows on the page; those after TOP are behind a click
 FAR_DAYS = 100   # one quarter and some slack: a balance sheet further from the holdings than this is marked
 MAX_DAYS = 400   # and one further than this (over a year) is no figure for these holdings
 STATEMENTS = (3, 6)   # fiscal years and quarters read: enough to reach the holdings, not the boards' long history
-#: Debt lines the fundamentals layer keeps out of its total. One of them above the total proves the total is a part: GS
-#: files its secured long-term debt under the one tag the total reads, and all its borrowings under the first of these.
+#: Debt lines the fundamentals layer can leave out of its total. One of them above the total proves the total is a part:
+#: GS's total is its secured long-term debt, beside all its borrowings under the first of these; DE's is its secured
+#: debt, beside a larger ``debt_current`` (#2658).
 #: ``debt_instrument_carrying_amount`` is left out: it is often the principal, a little above the same debt's book value.
-LARGER_LINES = ("debt_combined_total", "notes_and_loans_payable", "unsecured_debt")
+LARGER_LINES = ("debt_combined_total", "notes_and_loans_payable", "unsecured_debt", "debt_current")
 PARTIAL = "partial"
 
 

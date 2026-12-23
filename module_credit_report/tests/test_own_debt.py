@@ -146,8 +146,9 @@ def test_a_preliminary_total_is_not_used(serve):
     assert "$5.00B" not in row
 
 
-def test_a_total_below_another_debt_line_of_its_sheet_is_not_shown(serve):
-    part = {"period": "2031-06-30", "total_debt": 0.5e9, "debt_combined_total": 9.0e9}
+@pytest.mark.parametrize("line", own_debt.LARGER_LINES)
+def test_a_total_below_another_debt_line_of_its_sheet_is_not_shown(serve, line):
+    part = {"period": "2031-06-30", "total_debt": 0.5e9, line: 9.0e9}
     row = _shown(serve, ([], [part], {}))
     assert "2031-06-30 · only a part" in row and "$500M" not in row and "$9.00B" not in row and "%</" not in row
     # a whole total of an older sheet is taken instead, with its own date
@@ -157,7 +158,7 @@ def test_a_total_below_another_debt_line_of_its_sheet_is_not_shown(serve):
     year = _year(total=2.0e9, unsecured_debt=5.0e9)
     year["period_ends"]["unsecured_debt"] = "2030-09-30"
     assert "$2.00B" in _shown(serve, ([year], [], {}))
-    assert "$500M" in _shown(serve, ([], [{**part, "debt_combined_total": 0.54e9}], {}))
+    assert "$500M" in _shown(serve, ([], [{**part, line: 0.54e9}], {}))
 
 
 def test_a_balance_sheet_over_a_year_away_is_no_figure(serve):
