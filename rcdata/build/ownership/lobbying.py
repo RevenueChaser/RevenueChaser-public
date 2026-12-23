@@ -194,7 +194,8 @@ def mark_effective(rows: list[dict]) -> list[dict]:
 
 def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
     """``{client_key: (ticker, ticker_source)}``: the alias, else the one spine company with that cleaned name (of its
-    share classes one on avo's own list first: Comcast is CMCSA, not its note CCZ), else none."""
+    share classes one on avo's own list first: Comcast is CMCSA, not its note CCZ; with none there, the first by the
+    alphabet), else none."""
     from ... import read
 
     names, ciks = common.spine_names(), common.spine_ciks() or {}
@@ -368,12 +369,12 @@ class Lobbying:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         added, removed = base.compare_with_live(con, KIND, TABLE, ["filing_uuid", "effective", "income", "expenses"])
         newest = con.execute(f"SELECT max(posted) FROM {TABLE}").fetchone()[0]
-        # A client's own expenses already hold its outside firms' income, so a client counts one of the two.
+        # A client's own expenses already hold its outside firms' income, so a company counts one of the two.
         n, named, usd, named_usd = con.execute(f"""
             SELECT sum(n), sum(named), sum(usd), sum(usd) FILTER (named > 0)
             FROM (SELECT count(*) AS n, count(ticker) AS named,
                          coalesce(sum(expenses) FILTER (expenses > 0), sum(income)) AS usd
-                  FROM {TABLE} WHERE effective GROUP BY quarter, client_key)""").fetchone()
+                  FROM {TABLE} WHERE effective GROUP BY quarter, coalesce(ticker, client_key))""").fetchone()
         if n:
             ctx.notes.append(f"lobbying: {named} of {n} reports name a listed company, "
                              f"${(named_usd or 0) / 1e6:.0f}M of ${(usd or 0) / 1e6:.0f}M")

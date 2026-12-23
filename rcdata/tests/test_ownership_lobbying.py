@@ -254,9 +254,10 @@ def test_a_company_takes_the_share_class_on_the_list(lda, monkeypatch):
     assert lobbying.key_tickers({"alphabet"}) == {"alphabet": ("GOOGL", "lda:name")}
 
 
-def test_the_notes_dollars_count_a_client_once(lda):
-    """The company's own 9 million already hold the 5 million its outside firm reports."""
-    lda.filings[:] = [_f("a", income="5000000.00"), _f("c", registrant=2, expenses="9000000.00")]
+def test_the_notes_dollars_count_a_company_once(lda, monkeypatch):
+    """The company's own 9 million already hold the 5 million its outside firm reports, under another name too."""
+    monkeypatch.setitem(lobbying.ALIASES, "acme services", "ACME")
+    lda.filings[:] = [_f("a", income="5000000.00"), _f("c", "ACME SERVICES LLC", registrant=2, expenses="9000000.00")]
     _run()
     assert "lobbying: 2 of 2 reports name a listed company, $9M of $9M" in ops.latest_check(lobbying.NAME)["note"]
 
