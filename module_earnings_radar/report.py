@@ -1741,7 +1741,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
     h += '</table>'
-    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4/R6 vehicle/veto. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
+    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
 
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">What Is Coverage %?</h3>'
     h += '<div style="font-size:11px;color:#8b949e;line-height:1.6">'

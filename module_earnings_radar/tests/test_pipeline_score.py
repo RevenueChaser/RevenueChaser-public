@@ -184,7 +184,7 @@ class TestR5ShortInterestWiring:
 
 
 # Above R6_RATE_VETO on the beta's own measured scale (#635: the cut is the measured p90, ~26). Written off the
-# constant so a later recalibration moves the fixture with it instead of turning these veto cases into badges.
+# constant so a later recalibration moves the fixture with it instead of turning these extreme cases into mild ones.
 EXTREME_DURATION = R6_RATE_VETO + 10.0
 
 
