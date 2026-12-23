@@ -235,7 +235,7 @@ export const SUB_LINE = 'Rule of 40 · Quality · Momentum — quality-growth sc
 export const PRICE_LINE = 'Price: the prices layer (daily bars) · No SA confirmation';
 export const DISCLAIMER = 'For information only, not financial advice.';
 
-/** v1's help text without its Fetch / Refresh sentences and without the Relatedness paragraph (W4). */
+/** v1's help text, whole (FU2; avo 22 Dec 2026: "eksiksiz taşıma"). */
 export function helpText(head: Obj | null): string {
   const from = head?.statements_source === 'layer'
     ? 'SEC company facts in the fundamentals layer, re-read on each filing day'
@@ -244,6 +244,8 @@ export function helpText(head: Obj | null): string {
     'A quality-growth scan of US-listed stocks through three methods: the Rule of 40 (revenue growth plus margin), ' +
     'Quality and Momentum. Tick the rules a card must pass; DISTORTED rows have figures that need a manual look. ' +
     `Statements come from ${from}, prices from the prices layer (daily bars). ` +
+    "Fetch runs the scan and stores the scores. Refresh shows the last Fetch's stored result with no network call and " +
+    'no re-scoring. ' +
     "Countries on a card: the newest annual report's revenue by country, beside Compustat's figure for the same " +
     'country and fiscal year (✓ within 2%); a region beside Compustat\'s one region code for it (Americas marked ' +
     'weaker evidence; Asia Pacific and EMEA not compared).'
@@ -256,7 +258,8 @@ export function statementsFoot(head: Obj | null): string {
   return head?.statements_source === 'layer' ? 'SEC company facts (10-K + 10-Q), the fundamentals layer' : 'SEC EDGAR (10-K + 10-Q)';
 }
 const DAY = 864e5;
-/** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8>`. The date is the
+/** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8> · <disclaimer>` (v1's
+ * footer keeps the disclaimer in view). The date is the
  * data's day (`data_asof`), never the envelope's `built_at` (`core/v2_envelope.py`). */
 export function fundFooter(a: { shown: number; total: number; head: Obj | null; asof: string | null; nowMs: number; runId: string }): string {
   const ms = a.asof ? Date.parse(a.asof) : NaN;
@@ -265,10 +268,16 @@ export function fundFooter(a: { shown: number; total: number; head: Obj | null; 
     const days = Math.max(0, Math.floor((a.nowMs - ms) / DAY));
     when = `as of ${dayText(ms, a.nowMs)} · ${days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`}`;
   }
-  return `${a.shown} of ${a.total} names · Fundamentals: ${statementsFoot(a.head)} · ${when} · build ${a.runId.slice(0, 8)}`;
+  return `${a.shown} of ${a.total} names · Fundamentals: ${statementsFoot(a.head)} · ${when} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
 }
 
 // ── Detail rail (W14, W15) ──
+/** v1's note on what the Relatedness profiles send (#867), the help's last paragraph. */
+export const FILING_NOTES_TEXT =
+  'Filing notes sent to the LLM (Relatedness profiles): the segment note (SegmentReportingDisclosureTextBlock) and the ' +
+  'concentration note (ConcentrationRiskDisclosureTextBlock) of the newest annual report, read from filing_note, parts ' +
+  'joined in document order, go whole, no cap; the largest measured segment note is 64,294 characters (15 Nov 2026).';
+
 export const RAIL_SECTIONS = ['Gates', 'Period and statements', 'Countries', 'Events and audit', 'Badges'] as const;
 export const RULE_LINES = 3; // avo D5 = B: three rule lines, then "Show all rules"
 
@@ -308,6 +317,7 @@ export function statementsLine(c: Obj): string | null {
   return `SEC statements${st.filed ? ` filed ${String(st.filed)}` : ''}${st.filed && st.read ? ',' : ''}${st.read ? ` read ${String(st.read)}` : ''}`;
 }
 const AUDIT_LABEL: Record<string, string> = { restatement: 'Restatement', late_filing: 'Late filing', officer_change: 'CEO/CFO change' };
+export const EVENT_TITLE = 'Corporate event: an 8-K item that breaks the comparability of the fundamentals';
 export const AUDIT_TITLE = 'Audit Analytics; the feed runs about two months behind';
 /** v1's audit badges (one per kind, its newest month) and at most six event lines. */
 export function auditLines(c: Obj): { badges: string[]; events: string[] } {
@@ -338,6 +348,11 @@ const GEO_TIP: Record<string, string> = {
   state: 'A US state: part of the United States',
   no_peer: "The filer's own label: no Compustat row can match it",
 };
+/** v1's tooltip on a region's Compustat cell: what the figure is made of; undefined where it is one row. */
+export function compustatTip(r: Obj): string | undefined {
+  const from = Array.isArray(r.compustat_countries) ? r.compustat_countries.map(String) : [];
+  return from.length ? `Its region code plus its own rows for ${from.join(', ')}` : undefined;
+}
 /** v1's tooltip on a not-compared Difference cell; undefined on a compared one. */
 export function geoTip(r: Obj): string | undefined {
   return r.kind === 'agree' || r.kind === 'differ' ? undefined : GEO_TIP[String(r.kind)];

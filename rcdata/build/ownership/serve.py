@@ -31,7 +31,9 @@
   off **both** quarters beside it is moved back by 1,000 first (2022 Q3, when most holders already wrote dollars
   that were read as thousands); and one holding 300 times or more (``ROW_BAND``) from its consensus price, after its
   filer's factor, is read at that price (``value_row_replaced`` on the issues board).
-- *Each CUSIP named*, per report period, by the first spine source that answers: (1) Compustat's dated identifier
+- *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
+  the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
+  units: ``line_moved``; (1) Compustat's dated identifier
   history (``security_history``, field ``cusip``, the period inside ``valid_from``..``valid_to``) with exactly one
   ticker: ``wrds/sec_idhist``; (2) the spine's current CUSIP of exactly one ticker: ``spine/security``; (2b) when
   (2) is refused or absent, Compustat's owner of the CUSIP in the period (``comp.sec_idhist`` ``efffrom``..``effthru``,
@@ -172,6 +174,14 @@ HIST, CURRENT, FIGI, REFUSED = "wrds/sec_idhist", "spine/security", openfigi_map
 OWNER = "compustat/owner"
 #: #1562: the owner of (2b) has no spine row (a delisted security), and its own dated ``tic`` names it.
 DATED = "compustat/owner_dated"
+#: #1749: the CUSIP of a line its company replaced by another (an ADS by the ordinary share).
+MOVED = "line_moved"
+# (old CUSIP, the new line's gvkey, iid, first and last period, old units per new share). The 13F twin of the prices
+# build's ``PREDECESSORS`` (#2335, avo 20 Dec 2026 "A"), with the same facts: AstraZeneca's Nasdaq ADS traded to
+# 2026-01-30 and the ordinary share is listed on the NYSE since; 1 ADS = 1 share before 2015-07-27, 2 ADS = 1 after.
+# A filer that still writes the ADS after the move is left unnamed: its share count can be of either line.
+LINE_MOVES = (("046353108", "028272", "01", date(1900, 1, 1), date(2015, 6, 30), 1.0),
+              ("046353108", "028272", "01", date(2015, 9, 30), date(2025, 12, 31), 2.0))
 CONSENSUS_FILERS = 3
 MIN_NAMES = 5
 SCALE_BAND = (1.0 / 3000.0, 1.0 / 300.0)
@@ -779,7 +789,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
 
 
 TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
-         "_pxfix", "_fac", "_rowfix", "_held", "_succ",
+         "_pxfix", "_fac", "_rowfix", "_moved", "_held", "_succ",
          "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_deadline", "_tot", "_pos", "_shape",
          "_family",
          "_pairs", "_flow", "_tag", *sec13f_extras.TEMPS)
@@ -1141,9 +1151,14 @@ class OwnershipServe:
             GROUP BY l.cik, l.period, x.factor, x.names, x.ratio, c.omitted ORDER BY l.period, l.cik""")
         if keep is not None:
             _merge(con, "sec13f_filer_period", keep)
+        common.temp_rows(con, "_moved", [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("first", "DATE"),
+                                         ("last", "DATE"), ("units", "DOUBLE")],
+                         [dict(zip(("cusip", "gvkey", "iid", "first", "last", "units"), m)) for m in LINE_MOVES])
         _by_period(con, periods, "_held", """
-            SELECT l.cik, l.period, l.cusip, sum(l.shares), sum(l.value_usd * p.value_factor), min(l.name_of_issuer)
+            SELECT l.cik, l.period, l.cusip, sum(l.shares / coalesce(v.units, 1)), sum(l.value_usd * p.value_factor),
+                   min(l.name_of_issuer)
             FROM _long l JOIN sec13f_filer_period p ON p.cik = l.cik AND p.period = l.period
+            LEFT JOIN _moved v ON v.cusip = l.cusip AND l.period BETWEEN v.first AND v.last
             WHERE l.period = ? GROUP BY ALL""",
                    [("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("shares", "DOUBLE"),
                     ("value", "DOUBLE"), ("issuer_name", "TEXT")])
@@ -1233,20 +1248,26 @@ class OwnershipServe:
         _by_period(con, periods, "sec13f_cusip_map", f"""
             SELECT c.cusip, c.period,
                    -- #2273 item 11: with no spine row, OpenFIGI's present-day name goes before the dated symbol
-                   coalesce(a.ticker, CASE WHEN NOT b.refused THEN b.ticker END, o.ticker,
+                   coalesce(v.ticker, a.ticker, CASE WHEN NOT b.refused THEN b.ticker END, o.ticker,
                             CASE WHEN b.refused THEN d.ticker END,
                             CASE WHEN b.ticker IS NULL AND NOT f.refused THEN f.ticker END,
                             CASE WHEN b.ticker IS NULL THEN d.ticker END) AS ticker,
-                   CASE WHEN a.ticker IS NOT NULL THEN '{HIST}' WHEN NOT b.refused THEN '{CURRENT}'
+                   CASE WHEN v.ticker IS NOT NULL THEN '{MOVED}'
+                        WHEN a.ticker IS NOT NULL THEN '{HIST}' WHEN NOT b.refused THEN '{CURRENT}'
                         WHEN o.ticker IS NOT NULL THEN '{OWNER}' WHEN b.refused AND d.ticker IS NOT NULL THEN '{DATED}'
                         WHEN b.refused THEN '{REFUSED}' WHEN NOT f.refused THEN '{FIGI}'
                         WHEN d.ticker IS NOT NULL THEN '{DATED}' WHEN f.refused THEN '{REFUSED}' END AS map_source,
-                   CASE WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.refused THEN b.ticker
+                   CASE WHEN v.ticker IS NOT NULL THEN NULL
+                        WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.refused THEN b.ticker
                         WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.ticker IS NULL
                              AND f.refused THEN f.ticker
                         END AS candidate_ticker,
                    c.issuer_name, c.value, c.holders
             FROM _cp c
+            LEFT JOIN (SELECT m.cusip, m.first, m.last, min(s.ticker) AS ticker FROM _moved m
+                       JOIN _sp_security s ON s.gvkey = m.gvkey AND s.iid = m.iid GROUP BY ALL
+                       HAVING count(DISTINCT s.ticker) = 1) v
+                   ON v.cusip = c.cusip AND c.period BETWEEN v.first AND v.last
             LEFT JOIN _m_hist a ON a.cusip = c.cusip AND a.period = c.period
             LEFT JOIN _m_cur b ON b.cusip = c.cusip AND b.period = c.period
             LEFT JOIN _m_owner o ON o.cusip = c.cusip AND o.period = c.period

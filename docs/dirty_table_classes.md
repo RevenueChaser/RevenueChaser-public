@@ -103,6 +103,7 @@ The four source tables are rebuilt from all their `date=` partitions on every bu
 | `earnings_report_history` | derivation (whole) | — | Compustat's newest monthly snapshot and UW's newest answer are each reloaded whole, so the table is rebuilt whole by every build |
 | `audit_flag` | derivation (whole) | — | the newest monthly `wrds/audit` snapshot is reloaded whole, so the table is rebuilt whole by every build |
 | `fundamental_revision` | cumulative | `new_as_of` range | a log of what changed between two monthly Compustat snapshots |
+| `source_difference` | derivation (whole) | — | Compustat's newest snapshot and the reported EPS beside the facts of the same build: a row goes when its difference does |
 | `segment_revenue`, `customer_share` | restated | key `cik` | built from the newest annual report's inline XBRL and Compustat's segments; a new report rewrites the company's rows |
 | `estimate_latest` | derivation (whole) | — | "the newest estimates per company and period", named by the company's one ticker; the snapshots stay in Parquet |
 | `recommendation_trend` | derivation (whole) | — | "the newest valid answer per company and month"; the snapshots stay in Parquet |

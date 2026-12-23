@@ -25,12 +25,14 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    TTL, ``seq`` from ``<p>:quote:seq``, and ``<p>:quote:changed`` (symbol -> seq) so the door can answer
    ``?since=<seq>`` with the changed quotes only. ``ts`` is the ingest's receipt time (IBKR gives no exchange time for
    a snapshot; A6 measures from it).
-5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS`` and half the cap)
+5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS``)
    also has a stream of 1-minute bars, counted inside the same 90 lines. ``<p>:bars:<sym>`` = ``{t, o, h, l, c, v,
    ts}`` (column arrays, ``t`` in epoch seconds) with the quote's TTL; a refused stream writes ``error`` there, leaves
    the quote alone and is asked again after ``CHART_RETRY_S``. The key goes when the ticker has been closed for
    ``RELEASE_S``.
-6. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
+6. **Option flow** (#1684, ``flow.py``). One ticker's contracts, up to 80 lines, taken before the lists: while the
+   panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes.
+7. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
    ``feed_status``.
 
 Nothing is written to a store. Redis keeps latest values only, no history and no pub/sub.
@@ -55,6 +57,8 @@ NOTICE_CODES = range(2100, 2200)
 FARM_BROKEN, FARM_OK = 2103, 2104                    # one market-data farm; its name ends the text
 # shortcut: that US stocks come from these farms alone is not measured; the notices are printed to check it live.
 STOCK_FARMS = "usfarm"       # usfarm, usfarm.nj ...; cashfarm and the rest carry none of our lines
+OPTION_FARMS = "usopt"       # their fault stops the option flow alone; not measured either
+OPTION_NOTICES = {10090, 10167}                      # part not subscribed (the index), delayed: the option still answers
 COMPETING = 10197            # no market data during a competing live session: avo is logged in himself
 COMPETING_RETRY_S = 60
 COMPETING_KEY, LINK_KEY = "session", "link"
@@ -69,6 +73,8 @@ class Source(Protocol):
     def unsubscribe(self, sym: str) -> None: ...
     def subscribe_bars(self, sym: str) -> None: ...
     def unsubscribe_bars(self, sym: str) -> None: ...
+    def subscribe_option(self, contract) -> None: ...
+    def unsubscribe_option(self, con_id: int) -> None: ...
     def poll(self) -> list[tuple]: ...
 
 
@@ -83,8 +89,10 @@ def feed_status(feed: dict, now: float) -> str:
 
 class Ingest:
     def __init__(self, source: Source, r, symbols: Callable[[], list[str]], *, prefix: str = "rc",
-                 charts: Callable[[], list[str]] = list, cap: Callable[[], int] = lambda: MAX_LINES):
-        self.source, self.r, self.p, self.symbols, self.charts, self.cap = source, r, prefix, symbols, charts, cap
+                 charts: Callable[[], list[str]] = list, flow=None):
+        self.source, self.r, self.p, self.symbols, self.charts = source, r, prefix, symbols, charts
+        self.flow = flow                       # a flow.OptionFlow; not imported here, because the door loads this file
+        self.options: dict[int, object] = {}   # contract id -> the contract on a line
         self.seen: dict[str, float] = {}       # symbol -> the last read that named it
         self.order: list[str] = []
         self.next_read = 0.0
@@ -101,12 +109,14 @@ class Ingest:
         self.competing_retry = 0.0
         self.asked_again = False               # the whole set was asked for since the last 10197
         self.quoted: dict[str, float] = {}     # line -> its last quote
+        self.options_fault_at: float | None = None     # the option farm is broken since
         self.frozen: dict[str, set[str]] = {}  # farm fault -> the lines that must quote again to end it
         self.opened: list[str] = []            # the charts wanted now
         self.charting: set[str] = set()        # the charts on a stream
         self.opened_seen: dict[str, float] = {}
         self.no_chart: dict[str, float] = {}   # refused chart -> when it may be asked again
         self.bars: dict[str, dict[int, tuple]] = {}
+        self.drawn: set[str] = set()           # the charts with a key in Redis, also a refused one
 
     # ── state ──
     def _down(self, now: float, why: str) -> None:
@@ -122,8 +132,12 @@ class Ingest:
         self.connected = False
         self.subscribed.clear()
         self.charting.clear()
+        self.options.clear()
+        if self.flow is not None:
+            self.flow.new_session()
         self.faults.clear()
         self.frozen.clear()
+        self.options_fault_at = None
         self.quoted.clear()
         self.refused.clear()
         self.no_chart.clear()
@@ -169,6 +183,8 @@ class Ingest:
             self.source.subscribe(sym)
         for sym in sorted(self.charting):
             self.source.subscribe_bars(sym)
+        for contract in self.options.values():
+            self.source.subscribe_option(contract)
 
     # ── one step ──
     def step(self, now: float) -> None:
@@ -182,7 +198,10 @@ class Ingest:
                 self._up(now)
         if self.connected:
             self._sync(now)
+            self._write_symbols()     # before the events: a client skips past a quote whose symbol is not in the set yet
             self._events(now)
+            if self.flow is not None:
+                self.flow.write(self.r, self.p, now, live=self.state == "up" and self.options_fault_at is None)
         self._write_symbols()
         self._write_feed(now)
 
@@ -211,18 +230,22 @@ class Ingest:
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
             self._ask_again()
-        cap = self.cap()
-        opened = self.opened[:min(MAX_CHARTS, cap // 2)]     # each opened ticker needs a line for its price too
+        opened = self.opened[:MAX_CHARTS]
         self.no_chart = {s: until for s, until in self.no_chart.items() if s in opened and now < until}
         charts = {s for s in opened if s not in self.no_chart}
         for sym in sorted(self.charting - charts):
             self.source.unsubscribe_bars(sym)
+        for sym in sorted(self.drawn.difference(opened)):
             self.bars.pop(sym, None)
             self.r.delete(f"{self.p}:bars:{sym}")     # reopened later, it must not start from an old chart
+            self.drawn.discard(sym)
         self.refused = {s: why for s, why in self.refused.items() if s in order}
         # The first of the order hold the lines, so a ticker opened now gets one from the end of a full list.
         asked = [s for s in order if s not in self.refused]
-        room = cap - len(charts)
+        options = self.flow.choose(now, self.last) if self.flow is not None else {}
+        for con_id in sorted(self.options.keys() - options):
+            self.source.unsubscribe_option(con_id)
+        room = MAX_LINES - len(charts) - len(options)
         keep, self.over_cap = asked[:room], asked[room:]
         for sym in sorted(self.subscribed.difference(keep)):
             self.source.unsubscribe(sym)
@@ -235,6 +258,10 @@ class Ingest:
         for sym in sorted(charts - self.charting):
             self.source.subscribe_bars(sym)
         self.charting = charts
+        for con_id in options:
+            if con_id not in self.options:
+                self.source.subscribe_option(options[con_id])
+        self.options = dict(options)
 
     def _write_symbols(self) -> None:
         """The set the door serves: the symbols on a line after this step's refusals, nothing else."""
@@ -261,6 +288,19 @@ class Ingest:
                 _, sym, rows = ev
                 if sym in self.charting:
                     self._bars(sym, rows, now)
+            elif kind == "option":
+                _, con_id, fields = ev
+                self.flow.tick(con_id, fields)
+                if self.options_fault_at is not None and now - self.options_fault_at > SETTLE_S:
+                    self.options_fault_at = None
+            elif kind == "option_error":
+                _, con_id, code, text = ev
+                if code == COMPETING:
+                    self._error(None, code, text, now)
+                elif con_id in self.options and code not in OPTION_NOTICES and code not in NOTICE_CODES:
+                    self.source.unsubscribe_option(con_id)
+                    del self.options[con_id]
+                    self.flow.refuse(con_id, f"{code} {text}")
             elif kind == "error":
                 _, sym, code, text = ev
                 self._error(sym, code, text, now)
@@ -278,6 +318,8 @@ class Ingest:
         farm = text.rpartition(":")[2].strip()
         if code in (FARM_BROKEN, FARM_OK):
             print(f"live ingest: {code} {text}", flush=True)
+            if farm.startswith(OPTION_FARMS):
+                self.options_fault_at = now if code == FARM_BROKEN else None
             if not farm.startswith(STOCK_FARMS):
                 return
         if code == LINK_LOST:
@@ -333,14 +375,16 @@ class Ingest:
         self._write_bars(sym, now)
 
     def _write_bars(self, sym: str, now: float, *, error: str = "") -> None:
+        self.drawn.add(sym)
         rows = list(self.bars.get(sym, {}).values())
         doc = {k: [row[i] for row in rows] for i, k in enumerate("tohlcv")}
         self.r.set(f"{self.p}:bars:{sym}", json.dumps({**doc, "ts": now, **({"error": error} if error else {})}),
                    ex=QUOTE_TTL_S)
 
     def _write_feed(self, now: float) -> None:
-        not_live = {**self.refused, **{s: f"over the {self.cap()}-line cap" for s in self.over_cap}}
+        full = "options flow holds the lines" if self.options else f"over the {MAX_LINES}-line cap"
+        not_live = {**self.refused, **dict.fromkeys(self.over_cap, full)}
         self.r.hset(f"{self.p}:feed", mapping={
             "state": self.state, "since": self.since if self.since is not None else "",
-            "lines_used": len(self.subscribed) + len(self.charting), "last_error": self.last_error,
+            "lines_used": len(self.subscribed) + len(self.charting) + len(self.options), "last_error": self.last_error,
             "heartbeat": now, "not_live": json.dumps(not_live, sort_keys=True)})

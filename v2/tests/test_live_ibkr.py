@@ -202,3 +202,25 @@ def test_a_refused_session_says_ibkrs_reason_and_closes_the_socket(monkeypatch):
     with pytest.raises(ibkr_tws.TWSError, match="326.*already in use"):
         ibkr.IbkrSource("127.0.0.1", 4001, clock=lambda: sock.now).connect()
     assert sock.closed
+
+
+def test_an_option_line_gives_its_quote_and_its_trades(lane):
+    src, sock = lane
+    contract = ibkr_tws.OptionContract(777, "AAPL", "20270115", 250.0, "C", "AAPL")
+    src.subscribe_option(contract)
+    src.poll()
+    asked = sock.messages("1")[0]
+    rid = asked[2]
+    assert asked[3:6] == ["777", "AAPL", "OPT"] and asked[-4:] == ["233", "0", "0", ""]
+    sock.chunks.append(frame(1, 6, rid, 1, 2.0, 10, 0)
+                       + frame(46, 6, rid, 48, "2.1;5;1800000000123;1200;2.05;false")
+                       + frame(46, 6, rid, 48, ";0;1800000000200;1201;2.05;true")
+                       + frame(1, 6, rid, 1, -1, 0, 0) + frame(46, 6, rid, 48, "2.1;1;;;;true")
+                       + frame(46, 6, rid, 45, "1800000000") + frame(4, 2, rid, 354, "not subscribed", ""))
+    assert src.poll() == [("option", 777, {"bid": 2.0}),
+                          ("option", 777, {"trade": (2.1, 5.0, 1800000000123, 1200.0, 2.05)}),
+                          ("option", 777, {"trade": (None, 0.0, 1800000000200, 1201.0, 2.05)}),
+                          ("option", 777, {"bid": None}), ("option_error", 777, 354, "not subscribed")]
+    src.unsubscribe_option(777)
+    src.poll()
+    assert sock.sent[-1][1] == ["2", "2", rid]

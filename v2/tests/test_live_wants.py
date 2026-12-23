@@ -100,6 +100,26 @@ def test_a_want_lapses_without_a_poll_and_the_http_reads_are_cached(r):
     assert w() == []
 
 
+def _no_scan(real):
+    def execute(self, *args, **kw):
+        assert args[0] not in ("SCAN", "KEYS"), "that walks the ops state's 200,000 keys at every step"
+        return real(self, *args, **kw)
+    return execute
+
+
+@needs_redis
+def test_the_needs_are_read_without_scanning_redis_and_a_lapsed_one_is_forgotten(r, monkeypatch):
+    import redis
+    client, p, w, calls, _ = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    wants.mark(client, "sym", "TSLA", prefix=p)
+    with monkeypatch.context() as m:
+        m.setattr(redis.Redis, "execute_command", _no_scan(redis.Redis.execute_command))
+        assert w() == ["TSLA", "NVDA", "AAPL"]
+    client.delete(f"{p}:want:sym:TSLA")
+    assert w() == ["NVDA", "AAPL"] and client.smembers(f"{p}:wants") == {"list:small"}
+
+
 @needs_redis
 def test_the_opened_ticker_comes_before_the_lists_and_is_the_one_charted(r):
     client, p, w, calls, _ = make(r)
@@ -134,3 +154,15 @@ def test_a_failed_read_keeps_what_was_read_and_is_not_repeated_at_once(r):
     clock["t"] += wants.RETRY_S
     with pytest.raises(OSError):
         w()
+
+
+@needs_redis
+def test_an_open_flow_names_one_ticker_and_keeps_its_price_live_before_the_list(r):
+    client, p, w, calls, _ = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    wants.mark(client, "flow", "MSFT", prefix=p)
+    client.pexpire(f"{p}:want:flow:MSFT", 4000)                            # opened before this one
+    wants.mark(client, "flow", "TSLA", prefix=p)
+    assert w() == ["TSLA", "MSFT", "NVDA", "AAPL"] and w.flow == "TSLA" and w.opened == []
+    client.delete(f"{p}:want:flow:TSLA", f"{p}:want:flow:MSFT")
+    assert w() == ["NVDA", "AAPL"] and w.flow is None

@@ -1,0 +1,26 @@
+{
+  "version": "v1",
+  "issue": "RevenueChaser-public #1820, step 6",
+  "note": "Written in YAML's JSON form, as rules_v1.yaml, so the standard library reads it. A window, a weight or a threshold is never tuned after seeing outcomes without a new version file: the version is part of the logged series' name.",
+  "rank_sessions": 252,
+  "rank_span_sessions": 262,
+  "trend_sessions": 200,
+  "change_sessions": 20,
+  "inputs": [
+    {"input": "trend", "label": "S&P 500 trend", "reading": "trend", "series": ["SPX"], "risk_on_when": "high", "weight": 0.2,
+     "source": "Cboe SPX close"},
+    {"input": "vix", "label": "VIX", "reading": "level", "series": ["VIX"], "risk_on_when": "low", "weight": 0.2,
+     "source": "Cboe VIX close"},
+    {"input": "credit", "label": "Credit spread", "reading": "spread", "series": ["BAMLH0A0HYM2"], "risk_on_when": "low", "weight": 0.2,
+     "source": "FRED BAMLH0A0HYM2 (high-yield OAS, held from 2023-10-30)"},
+    {"input": "audjpy", "label": "AUD/JPY", "reading": "change", "series": ["AUDJPY"], "risk_on_when": "high", "weight": 0.2,
+     "source": "Yahoo AUDJPY=X daily close (London day)"},
+    {"input": "copper_gold", "label": "Copper / gold", "reading": "change", "series": ["COPPERF", "GOLDF"], "risk_on_when": "high", "weight": 0.2,
+     "source": "Yahoo HG=F over GC=F, front month, not roll-adjusted"}
+  ],
+  "regimes": [
+    {"regime": "Risk-off", "below": 40},
+    {"regime": "Mixed", "below": 60},
+    {"regime": "Risk-on", "below": null}
+  ]
+}
