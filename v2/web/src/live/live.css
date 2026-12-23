@@ -1,14 +1,27 @@
 /* The live screen (#1765). Tokens only, never a hex (design system). */
 .rc-live { padding: var(--sp-4); color: var(--fg); background: var(--bg); font-family: var(--font-sans); }
-.rc-live-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
-.rc-live-bar select { height: 28px; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--fg); border-radius: var(--r-md); }
-.rc-live-feed { font-size: var(--fs-sm); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 2px 8px; white-space: nowrap; }
+.rc-live-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.rc-live-bar select, .rc-live-bar input { height: 28px; border: 1px solid var(--input-border); background: var(--input-bg); color: var(--fg); border-radius: var(--r-md); }
+.rc-live-bar input { width: 120px; padding: 0 8px; }
+.rc-live-feed { margin-left: auto; font-size: var(--fs-sm); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 2px 8px; white-space: nowrap; }
 .rc-tone-muted { color: var(--muted); }
 .rc-tone-amber { color: var(--amber); background: var(--amber-soft); }
 .rc-tone-pos { color: var(--pos); }
 .rc-live-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); background: var(--card); }
-.rc-live-table th, .rc-live-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.rc-live-table th { color: var(--muted); font-weight: 500; }
+.rc-live-table th, .rc-live-table td { padding: 0 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.rc-live-table tbody tr { height: var(--row); cursor: pointer; }
+.rc-live-table tbody tr:hover { background: var(--hover); }
+.rc-live-table tbody tr[data-on='true'] { background: var(--accent-soft); }
+.rc-live-table th { height: 44px; color: var(--muted); font-weight: 500; }
+/* The table 60 %, the opened ticker 40 % (contract §6); expanded, the chart takes the full width above the table. */
+.rc-live-panes { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-3); align-items: start; }
+.rc-live-panes[data-size='Expanded'] { grid-template-columns: minmax(0, 1fr); }
+.rc-live-panes[data-size='Expanded'] .rc-live-chart { order: -1; }
+.rc-live-panes[data-size='Compact'] .rc-live-chart { position: sticky; top: var(--sp-3); }
+.rc-live-name { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rc-live-open { height: calc(var(--row) - 1px); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.rc-live-last { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.rc-live-last b { font-size: var(--fs-lg); }
 .rc-live .l { text-align: left; }
 .rc-live .c { text-align: center; }
 .rc-live .r { text-align: right; }
@@ -17,6 +30,7 @@
 .rc-live-age, .rc-live-off { color: var(--muted); }
 .rc-live-note { color: var(--muted); font-size: var(--fs-xs); }
 @media (max-width: 760px) {
+  .rc-live-panes { grid-template-columns: minmax(0, 1fr); }
   .rc-live-table th:nth-child(3), .rc-live-table td:nth-child(3),
   .rc-live-table th:nth-child(4), .rc-live-table td:nth-child(4) { display: none; }
 }

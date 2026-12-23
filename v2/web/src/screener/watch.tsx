@@ -152,7 +152,7 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
     }));
   }
 
-  return { status, count, rows, toggle, create, opened, message, reload: load };
+  return { lists, status, count, rows, toggle, create, opened, message, reload: load };
 }
 
 export type WatchSheetProps = { ticker: string; watch: ReturnType<typeof useWatchLists>; onClose: () => void };

@@ -19,10 +19,13 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from datetime import datetime, timezone
 
 from fastapi import Depends, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
+
+from revenuechaser.core import calendar
 
 from ..live.wants import KEY as WANT_KEY, mark as mark_want
 from ..live.ingest import feed_status
@@ -40,11 +43,19 @@ def _numbers(q: dict) -> dict:
     return {k: int(v) if k == "seq" else float(v) for k, v in q.items()}
 
 
+def trading_day(now: float) -> bool | None:
+    """Whether New York trades today, so a holiday's screen says closed; None past the holiday table, never a guess."""
+    try:
+        return calendar.is_trading_day(datetime.fromtimestamp(now, timezone.utc).astimezone(calendar.NY).date())
+    except ValueError:
+        return None
+
+
 def frame(r, since: int, now: float, *, prefix: str = "rc", beat: bool = False) -> dict | None:
     syms = r.smembers(f"{prefix}:symbols")
     raw = r.hgetall(f"{prefix}:feed")
     feed = {"state": feed_status(raw, now), **{k: raw.get(k, "") for k in FEED_FIELDS},
-            "not_live": json.loads(raw.get("not_live") or "{}")}
+            "not_live": json.loads(raw.get("not_live") or "{}"), "trading_day": trading_day(now)}
     seq = int(r.get(f"{prefix}:quote:seq") or 0)
     if since > seq:              # Redis was emptied: the client's number means nothing any more
         since = 0
