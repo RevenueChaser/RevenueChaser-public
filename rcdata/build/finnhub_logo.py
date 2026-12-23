@@ -6,7 +6,8 @@ answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list name
 ``RUN_BUDGET_S`` and the next one goes on.
 
 A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at
-26 px). For such a name Logo.dev's square logo is asked instead (avo, 23 Dec 2026), by ticker, and stored in its place.
+26 px). For such a name Logo.dev's square logo is asked instead (avo, 23 Dec 2026), by ticker, and stored in its place;
+its ratio is not limited.
 The free plan holds 250 logos a month and answers 402 after them, never a bill: the names left over are asked again
 after ``LATER_DAYS``. A name with neither keeps its monogram, and a Logo.dev fault never fails the run.
 
@@ -84,7 +85,7 @@ def image_url(logo) -> str | None:
     return f"https://{host}{path}"
 
 
-def mark_of(data: bytes) -> bytes | None:
+def mark_of(data: bytes, max_aspect: float = MAX_ASPECT) -> bytes | None:
     """The tile's PNG of one logo file, or None: not a readable image, nothing drawn on it, or a wordmark."""
     try:
         with Image.open(io.BytesIO(data), formats=("PNG", "JPEG")) as im:
@@ -98,7 +99,7 @@ def mark_of(data: bytes) -> bytes | None:
     ground = Image.new("RGB", flat.size, flat.getpixel((0, 0)))
     r, g, b = ImageChops.difference(flat, ground).split()
     box = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > INK else 0).getbbox()
-    if box is None or (box[2] - box[0]) / (box[3] - box[1]) > MAX_ASPECT:
+    if box is None or (box[2] - box[0]) / (box[3] - box[1]) > max_aspect:
         return None
     flat.thumbnail((MARK_PX, MARK_PX), Image.Resampling.LANCZOS)
     out = io.BytesIO()
@@ -255,7 +256,9 @@ class FinnhubLogo:
             if not tickers:
                 continue
             image = image_path(raw)
-            mark = mark_of(image.read_bytes()) if image.exists() else None
+            # Logo.dev's is the brand's own square icon: a short word on it (VISA, DELL) is what the brand shows small
+            limit = float("inf") if base.read_raw_json(raw).get("square") == "held" else MAX_ASPECT
+            mark = mark_of(image.read_bytes(), limit) if image.exists() else None
             for ticker in tickers:
                 png = index_path().with_name(f"{ticker}.png")
                 if mark is None:

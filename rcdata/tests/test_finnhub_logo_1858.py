@@ -121,11 +121,12 @@ def test_a_company_is_asked_again_only_when_due_and_a_cleared_cache_is_refilled_
 ASSET = "https://img.logo.dev/assets/sealed"
 
 
-def test_a_wordmark_is_replaced_by_logodevs_square_logo(fh, monkeypatch):
+@pytest.mark.parametrize("icon", [SQUARE, WORDMARK])      # a square icon with a short word on it (VISA) is a mark too
+def test_a_wordmark_is_replaced_by_logodevs_square_logo(fh, monkeypatch, icon):
     monkeypatch.setenv("LOGO_DEV_SECRET_KEY", "sk_test-logodev-sentinel-1858")
     _serve(fh, {"MSFT": SQUARE, "ORCL": WORDMARK})
     fh.add("api.logo.dev", json.dumps({"data": {"url": ASSET}}))
-    fh.add(ASSET, SQUARE)
+    fh.add(ASSET, icon)
     fx.run(logo.NAME, DAY, no_duckdb=True)
     assert _versions()["ORCL"]
     asked = fh.calls("api.logo.dev")
