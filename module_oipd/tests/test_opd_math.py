@@ -49,11 +49,30 @@ class TestSviFit:
         assert fit["g_min"] >= 0.0
 
     def test_a_noisy_six_strike_smile_is_not_thrown_away(self):
-        # 180 days, 8 % volatility: the solver was still creeping along a flat valley when its steps ran out
+        # 180 days, 8 % volatility: many smiles fit these quotes alike, so the solver creeps along a flat valley
         k = [-0.12705, -0.11005, -0.05010, 0.01326, 0.05575, 0.06451]
         w = [0.005505, 0.005009, 0.004574, 0.002738, 0.003496, 0.002777]
         fit = opd_math.fit_svi(k, w)
         assert fit is not None and fit["rmse"] < 5e-4
+
+    def test_quotes_rounded_to_the_tick_are_not_thrown_away(self):
+        # 20 strikes close to the forward: every solver step limit was reached although the curve fits to 0.01 %
+        F, T, vol = 6000.0, 90 / 365.0, 0.23
+        sd = vol * math.sqrt(T)
+        k, w = [], []
+        for K in np.unique(np.round(F * np.exp(np.linspace(-0.5, 0.5, 20) * sd) / 5.0) * 5.0):
+            x, cp = math.log(K / F) / sd, "C" if K >= F else "P"
+            price = opd_math.black76_price(F, K, T, 0.0, vol * math.sqrt(1.0 + 0.15 * x + 0.03 * x * x), cp)
+            iv = opd_math.implied_vol_black76(F, K, T, 0.0, round(price / 0.025) * 0.025, cp)
+            k.append(x * sd)
+            w.append(iv * iv * T)
+        fit = opd_math.fit_svi(k, w)
+        assert fit is not None and fit["rmse"] / (sd * sd) < 5e-4
+
+    def test_a_very_volatile_year_is_not_capped(self):
+        k = np.linspace(-2.0, 1.5, 21)
+        fit = opd_math.fit_svi(k, np.full_like(k, 1.5 ** 2))
+        assert opd_math.atm_iv(fit, 1.0) == pytest.approx(1.5, rel=1e-3)
 
     def test_the_guard_still_holds_a_smile_with_arbitrage(self):
         steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598)

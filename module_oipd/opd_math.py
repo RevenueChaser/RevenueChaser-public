@@ -152,6 +152,8 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     - The guard is on from the first step and grows stiffer in three. A smile fitted freely first runs into a shape with
       arbitrage and does not find its way back.
     - The solver moves the smile's lowest variance, not ``a``, so the variance cannot turn negative.
+    - A step limit is not a failure: on a few near-perfect quotes many smiles fit alike and the solver keeps creeping
+      between them. The curve it stands on is kept; the board shows its ``rmse`` and flags a negative density.
     """
     k = np.asarray(k, dtype=float)
     w = np.asarray(w, dtype=float)
@@ -165,10 +167,10 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     w_atm = float(np.interp(0.0, k[order], w[order]))
     sd = math.sqrt(w_atm)
     x, y = k / sd, w / w_atm
-    # The scaled parameters are (lowest variance, b, rho, m, sigma); ``raw`` turns them into SVI's (a, b, rho, m, sigma).
+    # Scaled parameters: (lowest variance, b, rho, m, sigma). ``raw`` turns them into SVI's (a, b, rho, m, sigma).
     unit = np.array([w_atm, sd, 1.0, sd, sd])
     lo = np.array([1e-4 * w_atm, 1e-6, -0.999, k_min - 1.0, 1e-4]) / unit
-    hi = np.array([2.0, 5.0, 0.999, k_max + 1.0, 2.0]) / unit
+    hi = np.array([2.0 * float(w.max()), 5.0, 0.999, k_max + 1.0, 2.0]) / unit
 
     def raw(p):
         v_min, b, rho, m, sigma = p
@@ -185,14 +187,14 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     try:
         for weight in (guard, guard / sd, guard / w_atm):       # the last one is ``penalty_weight`` in raw units
             res = least_squares(lambda q: np.concatenate([svi_w(x, *raw(q)) - y, weight * shortfall(q)]),
-                                np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=1000, method="trf",
+                                np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=300, method="trf",
                                 x_scale="jac", ftol=1e-6)
             p = res.x
-            if res.success and not shortfall(p).any():
+            if not shortfall(p).any():
                 break
     except (ValueError, np.linalg.LinAlgError):
         return None
-    if not res.success or not np.all(np.isfinite(p)):
+    if not np.all(np.isfinite(p)):
         return None
 
     a, b, rho, m, sigma = (float(v) for v in raw(p) * unit)
