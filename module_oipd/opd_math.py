@@ -134,7 +134,7 @@ def half_width(w_atm: float, min_half_width: float = 2.5, sd_mult: float = 8.0, 
 
 
 def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points: int = 5,
-            guard_n: int = 801, min_half_width: float = 2.5, sd_mult: float = 8.0,
+            guard_n: int = 801, min_bend: float = 0.03, min_half_width: float = 2.5, sd_mult: float = 8.0,
             half_cap: float = 6.0) -> dict | None:
     """Least-squares fit of raw SVI to ``(k, w)`` total variance.
 
@@ -148,7 +148,8 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
       In raw units a one-week variance sat far below the start values and tolerances, and clean smiles did not converge.
     - The guard stands on the whole window the density is drawn on, from the first step. On the quotes only, or added
       after a free fit, a closer fit was bought with a negative density just outside and did not find its way back.
-    - The solver moves the smile's lowest variance, not ``a``, so the variance cannot turn negative.
+    - The solver moves the smile's lowest variance, not ``a``, so the variance cannot turn negative. A bend is at least
+      ``min_bend`` standard deviations wide: a sharper one is a spike the density's grid cannot read.
     - From two start shapes, the better fit wins: from one, 1 live smile in 30 stopped more than 1 % off its best fit.
       A curve reached at the step limit counts too: many smiles fit alike there and the solver keeps creeping.
     """
@@ -165,7 +166,7 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points
     sd = math.sqrt(w_atm)
     x, y = k / sd, w / w_atm
     unit = np.array([w_atm, sd, 1.0, sd, sd])
-    lo = np.array([1e-4 * w_atm, 1e-6, -0.999, k_min - 1.0, 1e-4]) / unit
+    lo = np.array([1e-4 * w_atm, 1e-6, -0.999, k_min - 1.0, max(1e-4, min_bend * sd)]) / unit
     hi = np.array([2.0 * float(w.max()), 5.0, 0.999, k_max + 1.0, 2.0]) / unit
 
     def raw(p):                      # the solver's (lowest variance, b, rho, m, sigma) to SVI's (a, b, rho, m, sigma)

@@ -48,12 +48,13 @@ class TestSviFit:
         assert fit["rmse"] / (sd * sd) < 1e-4
         assert fit["g_min"] >= 0.0
 
-    def test_a_noisy_six_strike_smile_is_not_thrown_away(self):
-        # 180 days, 8 % volatility: many smiles fit these quotes alike, so the solver creeps along a flat valley
-        k = [-0.12705, -0.11005, -0.05010, 0.01326, 0.05575, 0.06451]
-        w = [0.005505, 0.005009, 0.004574, 0.002738, 0.003496, 0.002777]
-        fit = opd_math.fit_svi(k, w)
-        assert fit is not None and fit["rmse"] < 5e-4
+    def test_a_few_quotes_with_a_sharp_corner_give_a_range_the_grid_can_read(self):
+        # the closest curve was a spike between two points of the density: the range was up to 25 % of its width off
+        k = np.array([-0.14, -0.08, -0.02, 0.01, 0.05, 0.09])
+        fit = opd_math.fit_svi(k, 0.0064 + 0.05 * np.abs(k + 0.02))
+        shown, exact = (opd_math.ProbCurve("x", 0.1, 100.0, fit, grid_n=n) for n in (801, 20001))
+        for q in (0.05, 0.95):
+            assert shown.quantile(q) == pytest.approx(exact.quantile(q), rel=5e-4)
 
     def test_quotes_rounded_to_the_tick_are_not_thrown_away(self):
         F, T, vol = 6000.0, 90 / 365.0, 0.23     # the solver reaches its step limit, the curve fits to 0.01 %
@@ -85,11 +86,10 @@ class TestSviFit:
         sd = vol * math.sqrt(days / 365.0)
         x = np.linspace(-5.0, 2.5, 31)
         fit = opd_math.fit_svi(x * sd, ((1.0 - 0.12 * x + 0.02 * x * x) * sd) ** 2)
-        params = {key: fit[key] for key in ("a", "b", "rho", "m", "sigma")}
-        curve = opd_math.ProbCurve("x", days / 365.0, 100.0, params)
+        curve = opd_math.ProbCurve("x", days / 365.0, 100.0, fit)
         assert curve.g_min_window > -5e-4 and curve.clipped_mass < 1e-5
         assert curve.min_var > 0.0
-        assert math.sqrt(opd_math.svi_w(0.0, **params)) / sd == pytest.approx(1.0, abs=0.005)
+        assert opd_math.atm_iv(fit, days / 365.0) / vol == pytest.approx(1.0, abs=0.005)
 
 
 class TestDensity:

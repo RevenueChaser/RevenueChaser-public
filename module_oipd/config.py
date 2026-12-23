@@ -43,6 +43,7 @@ TAIL_FLAG_RATIO = 2.0
 G_FLAG_TOL = 5e-4
 PENALTY_WEIGHT = 25.0
 GUARD_N = 801              # points of the butterfly guard over the density window; at 201 a sharp bend slipped through
+MIN_BEND = 0.03            # narrowest bend of a fitted smile, in standard deviations; a sharper one is a density spike
 
 # ── Fit inputs (review N3/N4, avo's D1, 18 Nov 2026) ───────────────────────────
 # A quote wider than this share of its mid stays out of the fit. The measured median relative spread on the stored
@@ -72,7 +73,8 @@ QUOTE_TIME_RULE = "session-day-within-quote-cutoff-second"
 def fit_config() -> dict:
     """Every knob that changes a fitted distribution, hashed into the model version."""
     return {"min_dte": MIN_DTE, "max_dte": MAX_DTE, "max_expiries": MAX_EXPIRIES, "min_contracts": MIN_CONTRACTS,
-            "g_floor": G_FLOOR, "penalty_weight": PENALTY_WEIGHT, "guard_n": GUARD_N, "risk_free": RISK_FREE_SOURCE,
+            "g_floor": G_FLOOR, "penalty_weight": PENALTY_WEIGHT, "guard_n": GUARD_N, "min_bend": MIN_BEND,
+            "risk_free": RISK_FREE_SOURCE,
             "max_rel_spread": MAX_REL_SPREAD, "grid": GRID, "clip_flag_pct": CLIP_FLAG_PCT,
             "tail_flag_ratio": TAIL_FLAG_RATIO, "g_flag_tol": G_FLAG_TOL,
             "inputs": "otm-two-sided-no-vendor-iv", "expiries": "oi-top", "roots": "largest",
