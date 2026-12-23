@@ -1717,8 +1717,8 @@ def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text
 
     One company's newest stored quarter unless ``quarter`` names one (``YYYYQn``, the company's **fiscal**
     quarter, which is how the provider labels a call). Newest is the quarter ``fiscal_calendar`` names as the last
-    reported one when that call is stored, else the highest stored label. ``text=False`` leaves the words out, for a caller that only
-    wants to know which calls are held and how long they are.
+    reported one when that call is stored, else the highest stored label. ``text=False`` leaves the words out, for a
+    caller that only wants to know which calls are held and how long they are.
 
     The turns are **not** split into prepared remarks and Q&A, because the provider sends no such field: the first
     analyst turn is the boundary, and splitting there is the caller's step
@@ -2953,7 +2953,8 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     # A call read without its release has no ``filing_date``, so its quarter orders it: an old call read later must not
     # stand for the newest one (#2618). An SEC accession holds no quarter and ties here.
     sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY (prompt_version = ?) DESC, (status = 'ok') DESC, "
-            "regexp_extract(accession, ':([0-9]{4}Q[1-4])', 1) DESC, filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
+            "regexp_extract(accession, ':([0-9]{4}Q[1-4])', 1) DESC, "
+            "filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
     params.append(q.prompt_version if q else "")
     rows = _rows("read_answer", sql, params)
     for r in rows:
