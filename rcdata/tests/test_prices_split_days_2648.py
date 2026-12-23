@@ -54,6 +54,8 @@ def test_a_split_is_judged_on_closes_from_both_sides(closes, want):
     (3.0, 20.75, 19.20, 45.0, True),       # a dividend over the whole close, per new share (NVRI)
     (30.0, 2.66, 0.43, 2.25, False),       # the dividend came off, the split did not trade (BOLD)
     (3.0, 1.00, 1.70, None, True),         # a real split on a day the stock fell 43 %
+    (3.0, 1.00, 1.25, None, True),         # ... and on one it lost 58 % (OIO, 24 Apr 2026)
+    (3.0, 1.00, 1.05, None, False),        # five per cent up is no 1-for-3
     (0.1, 100.0, 10.2, None, True),        # a 10-for-1 that traded
     (0.1, 100.0, 99.0, None, False),       # ... and one that did not
 ])

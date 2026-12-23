@@ -17,6 +17,10 @@ from datetime import date, timedelta
 CHECK_FROM = date(2025, 12, 22)
 CHECK_RATIO = 2.5      # checked when it moves the price at least this much; a smaller one is lost in a bad day
 SLIP_DAYS = 30         # the price may move this many days after the ex-date (IMTE: 12) or before it (INLF: 27)
+#: Held back only when the ex-date's move is under this share of the ratio's log. The live store, 23 Dec 2026: the eight
+#: Alpaca splits no close showed moved 0.02 of it or less, OIO's real 1-for-3 (its 6-K: 24 Apr 2026) 0.20, on a day it
+#: lost over half. A quarter, the boards' share, held OIO's back.
+SHOWN_SHARE = 0.1
 HALT_DAYS = 365        # a name with no close in the slip before the ex-date is read from its last one this far back
 #: ``corporate_action.not_applied_why`` of a held-back split.
 UNSHOWN_WHY = f"the closes do not show this split within {SLIP_DAYS} days of its ex-date (#2648)"
@@ -45,8 +49,8 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     a 1-for-50), is nearer to the ratio than to no move. Else the split traded on the session within ``SLIP_DAYS``
     whose move is nearest to the ratio, off it by under a quarter of its log: a wider match is news (SVRE 2.1x, CHGA
     1.9x for a recorded 3). That match also wins over a half-way move into the ex-date: a jump of the ratio itself is
-    rarer as news than a 45 % fall. Else the closes say "never", but only when the ex-date's move is under a quarter of the
-    way: more can be the split on a bad day. A cash dividend comes off the close before it first (FULC paid 3.61 of
+    rarer as news than a 45 % fall. Else the closes say "never", but only when the ex-date's move is under ``SHOWN_SHARE``
+    of the way: more can be the split on a bad day. A cash dividend comes off the close before it first (FULC paid 3.61 of
     3.87 on its split day). One move shows one split, the record nearest to it. A unit without a close on both sides
     of the ex-date, or with a gap there and no matching move, stands."""
     slip = timedelta(days=SLIP_DAYS)
@@ -71,7 +75,7 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
         day: date | None = ex
         if abs(size - want) >= abs(size):
             other = [(abs(m - want), d) for _, d, m in moves if abs(m - want) < abs(want) / 4]
-            if not other and (gap or size / want >= 0.25):
+            if not other and (gap or size / want >= SHOWN_SHARE):
                 continue
             day = move = min(other)[1] if other else None
         shown.append((abs((day - ex).days) if day else 0, sid, ex, day, move))
