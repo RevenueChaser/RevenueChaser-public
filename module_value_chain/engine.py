@@ -490,10 +490,10 @@ def _spine_names() -> dict:
 
 def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] | None = None,
                  names: dict | None = None, form: str = "") -> list[dict]:
-    """Edges one filing states on its own, without a model: its XBRL major customers.
+    """Edges one filing states on its own, without a model: its major customers, from its XBRL or Compustat.
 
-    ``customers`` (the filer's ``customer_share`` rows, G6) each give a ``customer`` edge with the share of revenue
-    the filer tagged, and the US government one edge of its own (``_government_edge``, #1863). A company naming
+    ``customers`` (the filer's ``customer_share`` rows, G6) each give a ``customer`` edge with its share of
+    revenue, and the US government one edge of its own (``_government_edge``, #1863). A company naming
     itself (or its other share class) is not an edge.
 
     The two text scans that used to feed this -- the keyword window (``mentions``) and the share sentences
@@ -574,7 +574,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
 
 
 def _counterparty(edge: dict) -> str:
-    """``aliases.counterparty``, with one key for every spelling of the US government (#2637). Kept here, because
+    """``aliases.counterparty``, with one key for the spellings that name the US government by themselves (#2637); a
+    bare "Federal Government" needs the filer's form and is merged when the board is served. Kept here, because
     Relatedness scores on ``aliases.counterparty``."""
     if not edge.get("dst_ticker") and aliases.us_government(edge.get("dst_name")):
         edge = {"dst_name": aliases.US_GOVERNMENT}

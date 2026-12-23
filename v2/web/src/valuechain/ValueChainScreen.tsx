@@ -43,7 +43,6 @@ import {
   missingReason,
   rankLinks,
   sentence,
-  snippetText,
   shareText,
   sourceLine,
   suspicious,
@@ -545,7 +544,7 @@ export default function ValueChainScreen() {
                       {l.hop === 2 && <span className="rc-vc-chip">2-hop</span>}
                       {suspicious(l) && <span className="rc-vc-chip" data-tone="amber">{`⚠ ${suspicious(l)}`}</span>}
                     </div>
-                    <div className="rc-vc-snip">{snippetText(l)}</div>
+                    <div className="rc-vc-snip">{`“${l.snippet}”`}</div>
                     <div className="rc-vc-meta">{sourceLine(l, byTicker.get(l.src) ?? undefined)}</div>
                   </li>
                 ))}

@@ -85,7 +85,6 @@ import com.revenuechaser.v2.repo.rankLinks
 import com.revenuechaser.v2.repo.rowsOf
 import com.revenuechaser.v2.repo.sentence
 import com.revenuechaser.v2.repo.shareText
-import com.revenuechaser.v2.repo.snippetText
 import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
 import com.revenuechaser.v2.repo.unnamedNote
@@ -509,7 +508,7 @@ private fun EvidenceRow(
             Text(fundText(mark), color = c.muted, fontSize = 11.sp, style = Tabular)
         }
         Text(
-            snippetText(l), color = c.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
+            "“${l.snippet}”", color = c.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
             maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
             modifier = Modifier.clickable(onClick = onToggle),
         )
