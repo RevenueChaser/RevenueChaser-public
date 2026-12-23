@@ -28,10 +28,10 @@ import './dashboard.css';
 
 const LAYOUT_KEY = 'rc-dashboard-layout';
 
-const [BREADTH_H, BOARDS_H, PAIR_H, SERIES_H, CALENDAR_H] = [5, 5, 8, 10, 12];
-/** Today's tone first (#2269 UXV2A-F12): breadth, the boards at a glance and VIX beside the curve stand above the
- * ranked lists, so the first screen says what the market is doing before what to look at. */
-const SLICES_TOP = BREADTH_H + BOARDS_H + PAIR_H;
+const [BREADTH_H, BOARDS_H, PAIR_H, CURVE_H, SERIES_H, CALENDAR_H] = [5, 5, 8, 8, 10, 12];
+/** Today's tone first (#2269 UXV2A-F12): breadth, the boards at a glance, VIX beside the risk score and the
+ * curve stand above the ranked lists, so the first screen says what the market is doing before what to look at. */
+const SLICES_TOP = BREADTH_H + BOARDS_H + PAIR_H + CURVE_H;
 /** The first grid row under the six slices and the stress block: the macro series and the calendar. */
 const MACRO_TOP = SLICES_TOP + Math.ceil(WIDGETS.length / 2) * 12 + 6;
 const PAIR_Y = BREADTH_H + BOARDS_H;
@@ -39,7 +39,8 @@ const MACRO_PLACE: Record<string, { x: number; y: number; w: number; h: number }
   'macro-breadth': { x: 0, y: 0, w: 12, h: BREADTH_H },
   'macro-boards': { x: 0, y: BREADTH_H, w: 12, h: BOARDS_H },
   'macro-vix': { x: 0, y: PAIR_Y, w: 6, h: PAIR_H },
-  'macro-curve': { x: 6, y: PAIR_Y, w: 6, h: PAIR_H },
+  'macro-risk': { x: 6, y: PAIR_Y, w: 6, h: PAIR_H },
+  'macro-curve': { x: 0, y: PAIR_Y + PAIR_H, w: 12, h: CURVE_H },
   'macro-series': { x: 0, y: MACRO_TOP, w: 12, h: SERIES_H },
   'macro-calendar': { x: 0, y: MACRO_TOP + SERIES_H, w: 12, h: CALENDAR_H },
 };
@@ -59,8 +60,8 @@ export const DEFAULT_LAYOUT: Layout = [
   })),
   // The derivatives stress block (#64) under the six, the whole width: three rows and a regime need no more.
   { i: STRESS_WIDGET.id, x: 0, y: SLICES_TOP + Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 6, minW: 4, minH: 4 },
-  // The macro widgets of the Welcome job (#1820): breadth's four tiles, the four boards tiles (#1834 N7) and VIX beside
-  // the curve (both fit eight rows) on top; the eleven macro tiles and the twelve calendar rows the whole width under
+  // The macro widgets of the Welcome job (#1820): breadth's four tiles, the four boards tiles (#1834 N7) VIX beside
+  // the risk score (#1820 step 6, six rows each) and the curve on top; the eleven macro tiles and the twelve calendar rows the whole width under
   // the stress block. Heights measured on the 1187 px screen, light and dark: no panel scrolls inside.
   ...MACRO_LAYOUT,
   // The price history (#1762) at the foot, the whole width: a 43-year line needs the room. Eight rows hold its
@@ -77,9 +78,8 @@ const BUDGET = { doorP95Ms: 50, heapMb: 300 };
 function savedLayout(): Layout {
   try {
     const raw = window.localStorage.getItem(LAYOUT_KEY);
-    const parsed = raw === null ? null : (JSON.parse(raw) as Layout);
-    // A saved layout that does not name every widget is an old one: start again from the default.
-    if (Array.isArray(parsed) && ALL_WIDGETS.every((widget) => parsed.some((item) => item.i === widget.id))) return parsed;
+    // A panel added since it was saved takes its default place; what he arranged stays.
+    if (raw !== null) return layoutFrom(JSON.parse(raw));
   } catch {
     // no site data in this browser: the default layout, nothing remembered
   }

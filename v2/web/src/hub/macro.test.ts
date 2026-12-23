@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { ChartBody, TableBody, TileBody } from '../board/envelope';
 import fixture from './macro.fixture.json';
-import { BOARDS_WIDGET, BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, SERIES_WIDGET, topicOf, VIX_WIDGET } from './widgets';
+import { BOARDS_WIDGET, BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, RISK_WIDGET, SERIES_WIDGET, topicOf, VIX_WIDGET } from './widgets';
 
-/** The six macro widgets of #1820 and #1834 N7, over the Welcome job's real parts as the live door served them on 11 Dec 2026
+/** The macro widgets of #1820 and #1834 N7, over the Welcome job's real parts as the live door served them on 11 Dec 2026
  * (`macro.fixture.json` names the run). Each widget keeps its own rows in its own order whatever the part holds, and
  * a figure the part lacks prints "—" in its place, never a zero. */
 const PART = fixture as unknown as Record<string, unknown>;
@@ -28,6 +28,7 @@ describe('the macro widgets read one Welcome part each', () => {
       'module_welcome/part/macro-breadth',
       'module_welcome/part/macro-boards',
       'module_welcome/part/macro-vix',
+      'module_welcome/part/macro-risk',
       'module_welcome/part/macro-curve',
       'module_welcome/part/macro-series',
       'module_welcome/part/macro-calendar',
@@ -78,6 +79,46 @@ describe('the VIX term structure', () => {
 
   it('gives the real columns and no row before the part is in', () => {
     expect(table(VIX_WIDGET.select(null)).rows).toEqual([]);
+  });
+});
+
+/** #1820 step 6. Invented figures in the shape `module_welcome/risk.py` writes. */
+describe('the risk score', () => {
+  const input = (id: string, value: number | null, what: string, stale = false) => ({
+    input: id, label: id, what, value, as_of: '2026-12-10', stale,
+  });
+  const part = {
+    as_of: '2026-12-10', composite: 40, regime: 'Mixed', degraded_reasons: [],
+    regimes: [{ regime: 'Risk-off', below: 40 }, { regime: 'Mixed', below: 60 }, { regime: 'Risk-on', below: null }],
+    inputs: [
+      input('trend', 60, '+1.0% vs 200-day average'), input('vix', 39.4, '20.0'), input('credit', 39.6, '3.00%'),
+      input('audjpy', 59.4, '+0.5% over 20 sessions'), input('copper_gold', 1.6, '−9.0% over 20 sessions'),
+    ],
+  };
+
+  it('draws the score first, then the five rows it is made of, each with its reading, word and day', () => {
+    const body = table(RISK_WIDGET.select(part));
+    expect(body.rows.map((r) => r.id)).toEqual(['score', 'trend', 'vix', 'credit', 'audjpy', 'copper_gold']);
+    expect(body.rows[0].cells).toMatchObject({ value: 40, reads: 'Mixed', asof: '2026-12-10', what: 'mean of the five' });
+    // The word follows the figure as printed: 39.4 prints 39 (Risk-off), 39.6 prints 40 (Mixed).
+    expect(body.rows.map((r) => r.cells.reads)).toEqual(['Mixed', 'Risk-on', 'Risk-off', 'Mixed', 'Mixed', 'Risk-off']);
+    expect(body.rows[1].cells.what).toBe('+1.0% vs 200-day average');
+  });
+
+  it('withholds the number with its reason, marks the stale row and keeps a missing row in its place', () => {
+    const body = table(RISK_WIDGET.select({
+      ...part, composite: null, regime: 'DEGRADED', degraded_reasons: ['VIX: newest value 2026-12-01', 'AUD/JPY: no rows'],
+      inputs: [part.inputs[0], input('vix', 50, '20.0', true), part.inputs[2], part.inputs[4]],
+    }));
+    expect(body.rows[0]).toMatchObject({ cells: { value: null, reads: 'DEGRADED', what: 'VIX: newest value 2026-12-01; AUD/JPY: no rows' }, partial: ['reads'] });
+    expect(body.rows[2].partial).toEqual(['asof']);
+    expect(body.rows[4]).toMatchObject({ id: 'audjpy', cells: { value: null, reads: null, what: null } });
+  });
+
+  it('gives the real columns and no row before the part is in', () => {
+    const body = table(RISK_WIDGET.select(null));
+    expect(body.columns.map((c) => c.label)).toEqual(['Input', '0-100', 'Reads', 'Day']);
+    expect(body.rows).toEqual([]);
   });
 });
 
