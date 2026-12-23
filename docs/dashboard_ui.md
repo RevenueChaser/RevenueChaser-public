@@ -523,6 +523,10 @@ cluster  ● Coarse  ● Medium  ● Fine               at (n, benchmark)
   `prices_through`, the same clustered names and no newer price write, instead of
   re-clustering; anything else recomputes as before. A served run keeps the labels it was
   computed with until the next Fetch; the fetch report, drop lists and funnel are live.
+- **v2 (23 Dec 2026):** the envelope is always the default setting and only a dashboard job writes it, so a control
+  pressed on v1's page never changes what v2 shows. On v2 a control press runs the job `comovement_variant`, which
+  writes that setting as one part beside the envelope (`co-v-<universe>-<market>-<horizon>-<window>`); the board's
+  next run removes those parts.
 - **Under 6m** the Horizon buttons other than 1d are disabled with a visible reason, a
   "short window: noisy, exploratory" warning is always shown, and the out-of-sample
   persistence line is replaced by `payload.oos_note`.

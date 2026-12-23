@@ -148,13 +148,13 @@ default, and what the container runs — nothing is written to disk. That is the
 
 `data` inside the envelope is the payload file, byte for byte: `write_board` serialises both with the same options
 (`core/v2_envelope.JSON_ARGS`). So for every board except those in `core/v2_envelope.DEFAULT_VIEW_BOARDS` (SEC 13F,
-Fundamentals, Swing Potential and Asymmetric Growth, whose envelopes carry a default view)
+Fundamentals, Swing Potential, Asymmetric Growth and Co-movement, whose envelopes carry a view of their own)
 
 ```
 sha256(core.v2_envelope.data_bytes(envelope)) == sha256(gunzip(<stem>.payload.json.gz))
 ```
 
-and that equality is the deploy's proof of done: nine boards write a payload, so six equal pairs, one per board
+and that equality is the deploy's proof of done: nine boards write a payload, so four equal pairs, one per board
 outside that set. It is
 checked in CI too, over a real socket, by `module_testing/e2e/test_v2_door.py`.
 
