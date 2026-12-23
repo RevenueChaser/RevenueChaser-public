@@ -152,8 +152,11 @@ def test_a_total_below_another_debt_line_of_its_sheet_is_not_shown(serve, line):
     row = _shown(serve, ([], [part], {}))
     assert "2031-06-30 · only a part" in row and "$500M" not in row and "$9.00B" not in row and "%</" not in row
     # a whole total of an older sheet is taken instead, with its own date
-    row = _shown(serve, ([_year(total=2.0e9)], [part], {}))
-    assert "$2.00B" in row and "2030-12-31" in row and "only a part" not in row
+    row = _shown(serve, ([_year(total=8.5e9)], [part], {}))
+    assert "$8.50B" in row and "2030-12-31" in row and "only a part" not in row
+    # but not one the larger line shows to be as short: that filing may just not tag the line
+    row = _shown(serve, ([_year(total=0.5e9)], [part], {}))
+    assert "2031-06-30 · only a part" in row and "$500M" not in row and "%</" not in row
     # a line of another balance date, and one the notes' discount explains, say nothing
     year = _year(total=2.0e9, unsecured_debt=5.0e9)
     year["period_ends"]["unsecured_debt"] = "2030-09-30"

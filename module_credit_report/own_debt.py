@@ -57,17 +57,18 @@ def _records(tickers: list[str]) -> dict[str, tuple[list[dict], list[dict], dict
     return fundamentals_layer.records_many(tickers, *STATEMENTS)
 
 
-def _is_part(rec: dict) -> bool:
-    """Whether a debt line of the same balance sheet is over 10 % above the record's total (less is the notes' discount)."""
+def _larger(rec: dict) -> float | None:
+    """The largest debt line over 10 % above the record's total on the same balance sheet (less is the notes' discount)."""
     ends = rec.get("period_ends") or {}   # an annual record's fields can end on two days; a quarter's are one day's
-    return any(rec.get(f) is not None and ends.get(f) == ends.get("total_assets")
-               and rec[f] > rec["total_debt"] * 1.1 for f in LARGER_LINES)
+    return max((rec[f] for f in LARGER_LINES if rec.get(f) is not None and ends.get(f) == ends.get("total_assets")
+                and rec[f] > rec["total_debt"] * 1.1), default=None)
 
 
 def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: date) -> dict | None:
     """``{value, date, basis}`` (``filed`` or ``note``) of the company's total debt on the balance sheet nearest to
-    ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins. When
-    every total near the holdings is only a part (:func:`_is_part`), ``value`` is None and ``basis`` is ``partial``."""
+    ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins. A total
+    that is only a part (:func:`_larger`) is passed over, and so is one from another sheet that the larger line shows to
+    be too small as well; when none is left, ``value`` is None and ``basis`` is ``partial``."""
     from revenuechaser.module_fundamentals import debt   # here: the package loads the Fundamentals pipeline
     found = []
     for rec in annual:
@@ -75,22 +76,20 @@ def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: d
         if not end:
             continue
         if rec.get("total_debt") is not None:
-            found.append((end, *_filed(rec)))
+            found.append((end, debt.FILED, rec["total_debt"], _larger(rec)))
         elif (note := debt.note_debt(rec, meta.get("debt_note"))) is not None:
-            found.append((end, debt.NOTE, note))
-    found += [(rec["period"], *_filed(rec)) for rec in quarterly
+            found.append((end, debt.NOTE, note, None))
+    found += [(rec["period"], debt.FILED, rec["total_debt"], _larger(rec)) for rec in quarterly
               if rec.get("total_debt") is not None and "total_debt" not in (rec.get("preliminary") or [])]
-    near = [(value is None, abs((date.fromisoformat(end) - held_on).days), basis != debt.FILED, end, basis, value)
-            for end, basis, value in found]
-    near = [f for f in near if f[1] <= MAX_DAYS]
+    near = [(abs((date.fromisoformat(end) - held_on).days), basis != debt.FILED, end, basis, value, larger)
+            for end, basis, value, larger in found]
+    near = [f for f in near if f[0] <= MAX_DAYS]
     if not near:
         return None
-    *_, end, basis, value = min(near, key=lambda f: f[:4])
-    return {"value": value, "date": date.fromisoformat(end), "basis": basis}
-
-
-def _filed(rec: dict) -> tuple[str, float | None]:
-    return (PARTIAL, None) if _is_part(rec) else ("filed", rec["total_debt"])
+    proven = max((f[5] for f in near if f[5] is not None), default=0)
+    whole = [f for f in near if f[5] is None and f[4] * 1.1 >= proven]
+    _, _, end, basis, value, _ = min(whole or [f for f in near if f[5] is not None], key=lambda f: f[:3])
+    return {"value": value if whole else None, "date": date.fromisoformat(end), "basis": basis if whole else PARTIAL}
 
 
 def _debts(rows: list[dict]) -> dict[str, dict | None] | None:
