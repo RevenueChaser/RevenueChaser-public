@@ -295,6 +295,12 @@ def test_a_request_that_names_a_company_cuts_it_again_whatever_it_holds_2273(sec
     assert _cut(names=["NOPE"])["result"] == "skipped"
 
 
+def _msft_leaves_the_universe() -> None:
+    """Out of Tier A, not out of the spine: its swap refuses a ``security`` table that loses a row."""
+    fx.spine([{**r, "tier": "B"} if r["ticker"] == "MSFT" else r for r in fx.COMPANIES])
+    assert MSFT not in common.ciks(common.universe())
+
+
 def test_a_company_that_left_the_universe_is_brought_to_the_current_rules_too_2273(sec):
     """#2273 item 22: the build serves every partition, but only the universe's companies were ever cut again, so 40
     companies kept rows of an older cutter for good."""
@@ -302,7 +308,7 @@ def test_a_company_that_left_the_universe_is_brought_to_the_current_rules_too_22
     _cut()
     before = q("SELECT count(*) FROM filing_section WHERE cik = ?", MSFT)
     _age_the_stored_rows()
-    fx.spine([r for r in fx.COMPANIES if r["ticker"] != "MSFT"])
+    _msft_leaves_the_universe()
     assert _cut()["result"] != "failed"
     assert q("SELECT DISTINCT rules_version FROM filing_section WHERE cik = ?", MSFT) == [(forms.SECTIONS_VERSION,)]
     assert q("SELECT count(*) FROM filing_section WHERE cik = ?", MSFT) == before
@@ -313,7 +319,7 @@ def test_a_company_that_left_keeps_its_old_rows_when_a_document_is_gone(sec):
     _stored(sec)
     _cut()
     _age_the_stored_rows()
-    fx.spine([r for r in fx.COMPANIES if r["ticker"] != "MSFT"])
+    _msft_leaves_the_universe()
     next(p for f, p, _ in forms.targets(MSFT) if f["form"] == "10-K").unlink()
     check = _cut()
     assert "1 companies outside the universe keep an older cut" in (check.get("note") or ""), check.get("note")
