@@ -115,7 +115,7 @@ async function open(page: Page, focal: string, theme: 'light' | 'dark', headStat
       : r.fulfill({ status: headStatus, body: '' }),
   );
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, lists: [] }) }),
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, lists: [{ id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['HUBX'] }] }) }),
   );
   // The page under the door's CSP: the HTML answer carries the header the door sends.
   await page.route(/\/\?view=board/, async (r) => {
@@ -157,7 +157,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(panels).toHaveAttribute('data-side', 'true');
     await expect(page.locator('.rc-panel-subset')).toContainText('Showing the 40 strongest of 205 links');
     await expect(page.locator('[data-rc="vc-evidence"] > li')).toHaveCount(25);
-    await expect(page.locator('[data-rc="vc-more"]')).toHaveText('Show the other 180 links');
+    await expect(page.locator('[data-rc="vc-more"]')).toHaveText('Show the other 180 links · 5 customers among them');
 
     // V6: no sideways scroll, every label inside the canvas, no two labels on each other.
     const work = page.locator('[data-rc="work-area"]');
@@ -190,6 +190,56 @@ for (const theme of ['light', 'dark'] as const) {
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   });
 }
+
+test('the first evidence rows are the 25 strongest by rank, then all of them (VC6)', async ({ page }) => {
+  await open(page, 'HUBX', 'light');
+  const rows = page.locator('[data-rc="vc-evidence"] > li');
+  const shares = await rows.locator('[data-tone="share"]').allTextContents();
+  expect(shares).toEqual(Array.from({ length: 12 }, (_, i) => `${20 - i}% of SUP${i}'s sales`));
+  expect(new Set(await rows.locator('.rc-vc-rel').allTextContents())).toEqual(new Set(['supplier']));
+  await page.locator('[data-rc="vc-more"]').click();
+  await expect(rows).toHaveCount(205);
+  await expect(rows.last().locator('.rc-vc-rel')).toHaveText('customer');
+});
+
+test('no ribbon runs through the focal name (VD9)', async ({ page }) => {
+  await open(page, 'HUBX', 'light');
+  const through = await page.locator('[data-rc="vc-graph"]').evaluate((svg) => {
+    const name = svg.querySelector<SVGTextElement>('g[data-kind="focal"] text')!.getBBox();
+    return [...svg.querySelectorAll<SVGPathElement>('path')].filter((path) => {
+      const half = Number(path.getAttribute('stroke-width')) / 2;
+      for (let at = 0; at <= path.getTotalLength(); at += 1) {
+        const p = path.getPointAtLength(at);
+        if (p.x > name.x && p.x < name.x + name.width && p.y > name.y - half && p.y < name.y + name.height + half) return true;
+      }
+      return false;
+    }).length;
+  });
+  expect(through).toBe(0);
+});
+
+test('typing in the ticker box replaces the open name, and Enter takes what was typed (#2677)', async ({ page }) => {
+  await open(page, 'HUBX', 'light');
+  const box = page.getByRole('combobox', { name: 'Focal company: ticker or name' });
+  await expect(box).toHaveValue('HUBX — HUBX Corp');
+  await box.click();
+  await page.keyboard.type('smallx');
+  await expect(box).toHaveValue('smallx');
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveValue('SMALLX — SMALLX Corp');
+});
+
+test('the toolbar stands on one line, and the tile wears its number beside the letters on this board (VD1, VD5)', async ({ page }) => {
+  await open(page, 'HUBX', 'light');
+  const middles = await page.locator('.rc-toolbar button, .rc-toolbar summary').evaluateAll((all) =>
+    all.filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect()).map((r) => r.top + r.height / 2));
+  expect(middles.length).toBeGreaterThan(3);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
+  await expect(page.locator('.rc-symbol-count')).toHaveText('1');
+  const count = (await page.locator('.rc-symbol-count').boundingBox())!;
+  const tile = (await page.locator('.rc-symbol-tile').first().boundingBox())!;
+  expect(count.x).toBeGreaterThanOrEqual(tile.x + tile.width);
+});
 
 test('wheel over the canvas scrolls the page; the canvas never takes it', async ({ page }) => {
   await open(page, 'HUBX', 'light');

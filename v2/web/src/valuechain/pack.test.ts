@@ -153,6 +153,20 @@ describe('pack (V8)', () => {
     expect(loop[2]).toBeGreaterThan(loop[0]);
   });
 
+  it('keeps the focal name above the ribbons that come down to its bar, and a name off its dashed outline (VD9)', () => {
+    const chart = [
+      ...Array.from({ length: 35 }, (_, i) => link({ src: `S${i}`, dst: 'FOCAL', relation: 'customer', focal_relation: 'supplier', incoming: true })),
+      link({ src: 'FOCAL', dst: 'C' }),
+    ];
+    const g = sankey(pack(chart, 'FOCAL', {}, measure), new Set(['C']));
+    const at = Object.fromEntries(g.bars.map((b) => [b.id, b]));
+    // A small company's name keeps v1's place, 9 px over the bar; a hub's goes up past its ribbons.
+    const small = sankey(pack(chart.slice(35), 'FOCAL', {}, measure), new Set()).bars.find((b) => b.id === 'FOCAL') as (typeof g.bars)[number];
+    expect(small.y - small.labelY).toBeGreaterThanOrEqual(9);
+    expect(at.FOCAL.y - at.FOCAL.labelY).toBeGreaterThan(small.y - small.labelY);
+    expect(at.C.labelX - (at.C.x + BAR_W)).toBe(6);
+  });
+
   it('a self-link draws no ribbon and throws nothing', () => {
     expect(sankey(pack([link({ src: 'F', dst: 'F' })], 'F', {}, measure), new Set()).ribbons).toEqual([]);
   });

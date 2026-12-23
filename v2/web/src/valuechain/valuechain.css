@@ -2,6 +2,9 @@
 
 .rc-vc { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 
+/* v1's line under the title: what the links are, and when they were last read. */
+.rc-vc-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+
 .rc-vc-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
 .rc-vc-legend b { color: var(--fg); font-weight: 600; }
 .rc-vc-mark[data-kind='supplier'] { color: var(--data-1); }

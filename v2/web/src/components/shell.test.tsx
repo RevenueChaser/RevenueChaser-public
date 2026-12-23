@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setDensity } from '../theme/density';
 import { CommandBox, ScreenToolbar } from './shell';
+import { forgetTickerNames } from './tickers';
 
 /** #2187 (avo "tam bir universal design"): six controls in one order on every screen; a greyed one says why. */
 describe('screen toolbar', () => {
@@ -56,5 +57,19 @@ describe('command box', () => {
   it('asks for a ticker or a board where a ticker has a route', () => {
     const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />);
     expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Ticker or board');
+  });
+  it('offers the exact ticker first, over a board that only holds its letters; a board by its own name still leads (#2677)', async () => {
+    const tickers = [{ ticker: 'VALE', name: 'Vale' }, { ticker: 'VAL', name: 'Valaris' }, { ticker: 'VIX', name: 'A fund' }];
+    vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, json: () => Promise.resolve({ tickers }) }));
+    forgetTickerNames();
+    const { container, getByRole } = render(<CommandBox boards={[...boards, { key: 'module_vix', name: 'VIX' }]} onPickBoard={() => undefined} onPickTicker={() => undefined} />);
+    const rows = (text: string) => {
+      fireEvent.change(getByRole('combobox'), { target: { value: text } });
+      return [...container.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+    };
+    await waitFor(() => expect(rows('val')).toEqual(['VALValaris', 'Value ChainBoard', 'VALEVale']));
+    expect(rows('vix')).toEqual(['VIXBoard', 'VIXA fund']);
+    vi.unstubAllGlobals();
+    forgetTickerNames();
   });
 });

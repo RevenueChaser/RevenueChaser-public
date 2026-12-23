@@ -9,11 +9,12 @@ import {
   chartOf,
   dropReverseDuplicates,
   dualRole,
-  evidencePage,
+  EVIDENCE_PAGE,
   focalRelation,
   fundText,
   fundTitle,
   missingReason,
+  moreText,
   nodeLabel,
   rankLinks,
   sentence,
@@ -157,19 +158,14 @@ describe('v1 parity (V5)', () => {
   });
 });
 
-describe('the first page of evidence (#2391)', () => {
-  it('holds both sides when one side alone would fill it, listed in ranking order', () => {
+describe('the first page of evidence', () => {
+  it('names the side the page does not reach on the button (#2391)', () => {
     const ranked = rankLinks(hub());
-    const page = evidencePage(ranked, 25);
-    expect(page).toHaveLength(25);
-    expect(ranked.slice(0, 25).filter((l) => focalRelation(l) !== 'supplier').length).toBeLessThan(5); // the old one
-    const customers = page.filter((l) => focalRelation(l) !== 'supplier');
-    expect(customers.length).toBeGreaterThanOrEqual(5);
-    expect(page.map((l) => ranked.indexOf(l))).toEqual([...page.map((l) => ranked.indexOf(l))].sort((a, b) => a - b));
-  });
-
-  it('is every link when they fit on one page', () => {
-    const few = rankLinks(hub()).slice(0, 10);
-    expect(evidencePage(few, 25)).toEqual(few);
+    const customers = ranked.filter((l) => focalRelation(l) !== 'supplier');
+    const page = ranked.filter((l) => focalRelation(l) === 'supplier').slice(0, EVIDENCE_PAGE);
+    const left = ranked.length - page.length;
+    expect(moreText(page, ranked)).toBe(`Show the other ${left} links · ${customers.length} customers among them`);
+    expect(moreText([...page, customers[0]], ranked)).toBe(`Show the other ${left - 1} links`);
+    expect(moreText(page, [...page, page[0], customers[0]])).toBe('Show the other 2 links · 1 customer among them');
   });
 });
