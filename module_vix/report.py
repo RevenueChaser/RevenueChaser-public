@@ -118,11 +118,12 @@ def positioning_expiries(session_rows: Iterable[dict], prior_rows: Iterable[dict
                          session: Any) -> list[dict]:
     """Up to three nearest expiries strictly after ``session`` with per-strike open interest and its change.
 
-    Each expiry is ``{expiry, dte_days, call_oi_total, put_oi_total, strikes, call_oi, put_oi, call_oi_change,
-    put_oi_change}``. Strikes ascend and a strike stays only while its call or put open interest is positive on the
-    session or the prior session. The change is the current session minus the prior session at the same expiry and
-    strike; it is ``None`` on every strike of an expiry the prior session did not hold (a new expiry), and a strike
-    the prior session's chain did not list counts as zero there, so its change is the whole current open interest.
+    Each expiry is ``{expiry, dte_days, new_expiry, call_oi_total, put_oi_total, strikes, call_oi, put_oi,
+    call_oi_change, put_oi_change}``; ``new_expiry`` is true when the prior session did not hold it. Strikes ascend
+    and a strike stays only while its call or put open interest is positive on the session or the prior session. The
+    change is the current session minus the prior session at the same expiry and strike; it is ``None`` on every
+    strike of a new expiry, and a strike the prior session's chain did not list counts as zero there, so its change
+    is the whole current open interest.
     """
     session_iso = _iso(session)
     if session_iso is None:
@@ -180,6 +181,7 @@ def positioning_expiries(session_rows: Iterable[dict], prior_rows: Iterable[dict
         out.append({
             "expiry": expiry,
             "dte_days": _dte_days(rows, expiry, session_iso),
+            "new_expiry": not prior_known,
             "call_oi_total": int(sum(_oi(r.get("call_oi")) for r in rows)),
             "put_oi_total": int(sum(_oi(r.get("put_oi")) for r in rows)),
             "strikes": strikes,
