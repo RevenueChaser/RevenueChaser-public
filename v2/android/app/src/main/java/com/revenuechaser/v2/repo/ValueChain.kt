@@ -251,6 +251,9 @@ fun sentence(l: Link): String = if (l.source == "compustat") "${l.dst} is a cust
     else -> "${l.src} mentions ${l.dst}"
 }
 
+/** Only a quote stands in quotation marks: an XBRL or Compustat line is written by the job (#2637). */
+fun snippetText(l: Link): String = if (l.source == "xbrl" || l.source == "compustat") l.snippet else "“${l.snippet}”"
+
 /** DF60: the chip names the list the snippet reads like. */
 fun suspicious(l: Link): String {
     val s = l.snippet.lowercase(Locale.ROOT)

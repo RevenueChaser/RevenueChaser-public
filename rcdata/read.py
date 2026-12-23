@@ -1977,14 +1977,19 @@ def customers(cik) -> list[dict]:
 
 def customer_shares(ciks: Iterable, benchmark: str = "revenue") -> list[dict]:
     """``customer_share`` rows of several companies at once: per company its newest period's customers with a share
-    of ``benchmark``, the biggest share first."""
+    of ``benchmark``, the biggest share first, the annual report's own row first on a tie.
+
+    Compustat dates a 52-week filer's year at the month's end, so one fiscal year has two period ends: each source
+    gives its newest period, when that is within 31 days of the company's newest (#2637)."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
     return _rows("customer_share", "SELECT * FROM customer_share WHERE benchmark = ? AND share IS NOT NULL "
                                    f"AND cik IN ({', '.join('?' * len(wanted))}) "
-                                   "QUALIFY rank() OVER (PARTITION BY cik ORDER BY period_end DESC) = 1 "
-                                   "ORDER BY cik, share DESC, customer", [str(benchmark), *wanted])
+                                   "QUALIFY rank() OVER (PARTITION BY cik, source ORDER BY period_end DESC) = 1 "
+                                   "AND period_end >= max(period_end) OVER (PARTITION BY cik) - INTERVAL 31 DAY "
+                                   "ORDER BY cik, share DESC, source <> 'sec/filings', customer, "
+                                   "accession DESC NULLS LAST, member", [str(benchmark), *wanted])
 
 
 def peers(cik) -> list[dict]:

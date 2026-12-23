@@ -50,6 +50,11 @@ export function sentence(l: Link): string {
   return `${l.src} mentions ${l.dst}`;
 }
 
+/** Only a quote stands in quotation marks: an XBRL or Compustat line is written by the job (#2637). */
+export function snippetText(l: Link): string {
+  return l.source === 'xbrl' || l.source === 'compustat' ? l.snippet : `“${l.snippet}”`;
+}
+
 /** DF60: the chip names the list the snippet reads like. */
 export function suspicious(l: Link): string {
   const s = (l.snippet || '').toLowerCase();

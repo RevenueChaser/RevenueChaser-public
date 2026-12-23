@@ -32,6 +32,10 @@ _COS = re.compile(r"\bCOS\b")
 _NAME_WORDS = re.compile(
     r"\b(holdings?|group|technologies|technology|semiconductor|manufacturing|international)\b", re.I)
 
+# A Mexican company's legal form ends its name ("AMERICA MOVIL SAB DE CV/", "S.A.P.I. de C.V."); a filer leaves it out
+# (#2671). Read off the cleaned name, where the dots are gaps.
+_MEXICAN_FORM = re.compile(r" (S ?A( ?B| ?P ?I( ?B)?)?|S DE R ?L) DE C ?V$")
+
 _SUFFIXES = re.compile(
     r"\b(incorporated|inc|corporation|corp|company|co|limited|ltd|plc|llc|"
     r"holdings?|group|technologies|technology|semiconductor|manufacturing|"
@@ -44,9 +48,10 @@ def _fold(name: str | None) -> str:
 
 
 def _clean(name: str) -> str:
-    """The name upper-cased, with punctuation and the words of ``_NOISE`` gone: what both comparisons start from."""
+    """The name upper-cased, with punctuation, the words of ``_NOISE`` and a Mexican legal form gone: what both
+    comparisons start from."""
     s = re.sub(r"[^A-Z0-9 ]+", " ", _fold(name).upper())
-    return " ".join(_COS.sub("COMPANIES", _NOISE.sub(" ", s)).split())
+    return _MEXICAN_FORM.sub("", " ".join(_COS.sub("COMPANIES", _NOISE.sub(" ", s)).split()))
 
 
 def normalize(name: str) -> str:

@@ -95,12 +95,25 @@ def test_a_filing_without_text_still_gives_its_xbrl_customers(layer):
     assert edge["share_pct"] == pytest.approx(12.0)
 
 
-def test_only_one_named_other_company_is_an_edge_and_the_biggest_share_wins():
+def test_only_one_named_other_company_is_an_edge_and_the_filings_own_biggest_share_wins():
     rows = [{"customer": "Microsoft Corp", "share": 0.3}, {"customer": "Apple and Dell", "share": 0.25},
             {"customer": "Apple Inc", "share": 0.12, "period_end": "2025-06-30", "source": "wrds/segments"},
-            {"customer": "Apple Inc.", "share": 0.10}, {"customer": "Customer A", "share": 0.4}]
+            {"customer": "Apple Inc.", "share": 0.10, "source": "sec/filings"}, {"customer": "Apple", "share": 0.08,
+             "source": "sec/filings"}, {"customer": "Customer A", "share": 0.4}]
     (edge,) = engine._xbrl_customer_edges("MSFT", rows)
-    assert (edge["dst_ticker"], edge["share_pct"]) == ("AAPL", 12.0) and "wrds/segments" in edge["snippet"]
+    assert (edge["dst_ticker"], edge["share_pct"], edge["source"]) == ("AAPL", 10.0, "xbrl")      # not Compustat's 12
+
+
+def test_a_compustat_customer_is_not_called_the_filings_xbrl():
+    """#2637: the row says Compustat, and a share the profile states wins over it."""
+    rows = [{"customer": "Apple Inc", "customer_type": "COMPANY", "share": 0.12, "period_end": "2025-06-30",
+             "source": "wrds/segments"}]
+    (edge,) = engine.filing_edges("MSFT", "", "2025-07-30", rows)
+    assert (edge["source"], edge["share_pct"]) == ("compustat", 12.0)
+    assert edge["snippet"] == ("Compustat customer data: Apple Inc 12% of revenue (fiscal year ending 2025-06-30; "
+                               "customer sales over the SEC annual revenue)")
+    profile = {**edge, "source": "profile", "share_pct": 11.0, "snippet": "our quote"}
+    assert [e["source"] for e in engine._one_per_pair(engine.merge_profile([edge], [profile]))] == ["profile"]
 
 
 def test_xbrl_customer_edges_and_filing_edges_carry_the_accession():
@@ -124,7 +137,7 @@ def test_an_xbrl_edge_carries_the_corpus_filing_date_not_a_period_end():
     """#2410, #2261 F1: a Compustat row has no document date; its period end (2021) is no filing date."""
     wrds = [{"customer": "Apple Inc", "share": 0.12, "period_end": "2021-12-31", "source": "wrds/segments"}]
     (edge,) = engine.filing_edges("MSFT", "", "2026-03-13", wrds)
-    assert edge["filed"] == "2026-03-13" and "period ending 2021-12-31" in edge["snippet"]
+    assert edge["filed"] == "2026-03-13" and "year ending 2021-12-31" in edge["snippet"]
     tagged = [{**wrds[0], "document_date": "2026-02-12", "period_end": "2025-12-31"}]
     (edge,) = engine.filing_edges("MSFT", "", "2026-03-01", tagged)
     assert edge["filed"] == "2026-03-01"
