@@ -34,7 +34,7 @@ import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
 import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
-import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
+import { UNIVERSE_JOBS, V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
@@ -52,10 +52,9 @@ type Loaded =
   | { status: 'down'; detail: string }
   | { status: 'ready'; view: ScreenerView | null; runId: string; asof: string | null; cost: Cost };
 
-/** v1 `core/scan_quality.py` `no_data_message("universe_loading")`, and the jobs that load it (`app/dashboard.py` `_UNIVERSE_JOBS`). */
+/** v1 `core/scan_quality.py` `no_data_message("universe_loading")`; the jobs that load it are `UNIVERSE_JOBS`. */
 const UNIVERSE_LOADING_TEXT = 'Loading universe… the board fills in when the universe job finishes.';
 const JOB_POLL_MS = 5000;
-const UNIVERSE_JOBS = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];
 
 const ask = (path: string) => fetch(`/api/v1/proxy/api/${path}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
 
