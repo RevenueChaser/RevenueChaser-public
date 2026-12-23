@@ -1,6 +1,6 @@
 """E3 (#372): label fixes — ER-C, ER-4/E, DF05, ER-8, ER-9, X-4.
 
-Text and sort labels only: the Coverage formula renders its direction-weight sum from the config,
+Text and sort labels only: the Coverage formula renders its denominator from the config,
 the Sector cell shows the spine sector the card was scored against, the dead Rotation sort goes,
 $Vol is named by what it reads (the call plus put premium, review N3), Last sync stamps the run time in New York, and the Owners header
 names its real source (AG). Offline.
@@ -33,9 +33,9 @@ def test_last_sync_stamps_the_run_time_in_new_york():
     assert "EOD" not in content.split("Last sync:", 1)[1][:60]
 
 
-def test_the_coverage_formula_renders_the_direction_weight_sum():
+def test_the_coverage_formula_renders_the_fixed_total():
     content = export_html([_card()], [], {}).read_text(encoding="utf-8")
-    assert "Σ all direction weights (0.45)" in content
+    assert "(Σ weight × rule coverage) / 0.45" in content
 
 
 def test_the_dead_rotation_sort_is_gone():
