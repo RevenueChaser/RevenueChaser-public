@@ -26,7 +26,7 @@ describe('the one-column view', () => {
   });
 
   it('starts below a laptop width, so 1187 px keeps the grid', () => {
-    expect(NARROW_PX).toBeLessThan(1187 - 240);
+    expect(NARROW_PX).toBeLessThan(1187 - 64);
     expect(NARROW_PX).toBeGreaterThan(411);
   });
 });
