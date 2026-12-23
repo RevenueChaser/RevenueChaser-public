@@ -44,7 +44,7 @@ def test_no_signals_unavailable_not_zero():
     assert r.flags == []
 
 
-def test_extreme_rate_sensitivity_is_a_warning_without_overlap():
+def test_extreme_rate_sensitivity_is_badge_not_veto_without_overlap():
     r = score(rate_sensitivity=EXTREME)
     assert r.available is True
     assert r.flags == []
@@ -62,7 +62,7 @@ def test_an_extreme_beta_beside_a_rate_event_warns_and_never_blocks():
     assert "extreme rate sensitivity" in r.reasons[0] and "FOMC/CPI day beside the report" in r.reasons[0]
 
 
-def test_extreme_beta_noisy_tstat_does_not_name_the_rate_event():
+def test_extreme_beta_noisy_tstat_never_vetoes():
     """|t| < 2 on the beta -> noisy -> the warning stands without the rate event."""
     r = score(rate_sensitivity=EXTREME, rate_event_overlap=True, beta_tstat=1.2)
     assert r.available is True
@@ -81,7 +81,7 @@ def test_extreme_beta_without_tstat_is_badge_only():
     assert r.raw_metrics.get("rate_badge") is True
 
 
-def test_overlap_without_extreme_beta_is_no_warning():
+def test_overlap_without_extreme_beta_no_veto():
     r = score(rate_sensitivity=R6_RATE_HIGH, rate_event_overlap=True)
     assert r.available is True
     assert r.flags == []
@@ -160,7 +160,7 @@ class TestTheThresholdsSitInTheTail:
     one Fetch went from 0 to 8 ``NO_TRADE``. Both cases read the source constants, so both are red on the base.
     """
 
-    def test_the_warning_cut_marks_a_tail_not_the_body(self):
+    def test_the_veto_cut_marks_a_tail_not_the_body(self):
         share = _share_above(R6_RATE_VETO)
         assert share <= 0.15, f"R6_RATE_VETO={R6_RATE_VETO} warns on {share:.0%} of the measured run"
         median = sorted(MEASURED_ABS_BETA)[len(MEASURED_ABS_BETA) // 2]

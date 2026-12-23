@@ -352,7 +352,7 @@ def test_yield_beta_tstat_without_a_beta_is_none():
     assert yield_beta_tstat({"2026-01-05": 1.0}, {"2026-01-05": 4.0}, None) is None
 
 
-def test_a_noisy_extreme_beta_does_not_name_the_rate_event():
+def test_a_noisy_extreme_beta_with_a_rate_event_is_a_badge_not_a_veto():
     ohlc, yields = _noisy_ohlc_and_yields()
     beta, t = _ols_t(ohlc, yields)
     assert abs(beta) > R6_RATE_VETO and abs(t) < 2      # the fixture is what its name says
