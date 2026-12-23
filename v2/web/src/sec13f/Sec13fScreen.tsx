@@ -169,7 +169,7 @@ export default function Sec13fScreen() {
   // Saved views: the shared filters, the search, the sort, the rows with no shares, and the tab with every tab's picks.
   const views = useScreenViews(
     BOARD,
-    () => ({ filters: kept, query, sort: usualSort ? null : sort, showEmpty, ...placeToView(place) }),
+    () => ({ filters: kept, query, sort: usualSort ? null : sort, showEmpty, ...placeToView(place, head?.defaults) }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const q = typeof s.query === 'string' ? s.query : '';
@@ -178,8 +178,8 @@ export default function Sec13fScreen() {
       setQuery(q);
       setAsked(typeof by?.key === 'string' && (by.direction === 'asc' || by.direction === 'desc') ? { key: by.key, direction: by.direction } : null);
       setShowEmpty(s.showEmpty === true);
-      const to = withRemembered(placeFrom((key) => s[key as keyof ScreenState]));
-      setPlace((was) => (state === null ? { ...to, tab: was.tab } : to)); // RESET puts the picks back, not the reader
+      const to = placeFrom((key) => s[key as keyof ScreenState]);
+      setPlace((was) => (state === null ? { ...withRemembered(to), tab: was.tab } : to)); // RESET puts the picks back, not the reader
     },
   );
 
@@ -287,7 +287,7 @@ export default function Sec13fScreen() {
           sort={sort}
           onSortChange={setAsked}
           listCount={watch.count}
-          onOpenWatchLists={(t) => setWatchOpen(watchOpen === t ? null : t)}
+          onOpenWatchLists={tiles.onOpen}
           onRowClick={toggle}
           caption={`Total ownership (shares) per quarter, Δ% against the quarter before under it.${period === null ? '' : ` Value, % Out, Net flow and Streak are of ${period}, or of the quarter named under them.`} A row opens its detail.`}
           renderCell={cell}
@@ -317,7 +317,7 @@ export default function Sec13fScreen() {
             name="SEC 13F"
             state={refreshing ? 'running' : loaded.status}
             count={total}
-            scope={onTickers ? scope : `${scope} on Tickers`}
+            scope={onTickers || scope === '' ? scope : `${scope} on Tickers`}
             off={{ ADD: ADD_LATER, ...views.off, ...(refreshing ? { REFRESH: 'A refresh is running' } : live?.drawing ? { REFRESH: 'The board is being drawn already' } : {}) }}
             layouts={views.layouts}
             onRefused={setNote}
@@ -423,7 +423,7 @@ export default function Sec13fScreen() {
           </div>
         )}
         {tab === 'Investors' && <Investors env={env} part={part} again={again} noBoard={noBoard} watch={tiles} place={place} go={go} />}
-        {tab === 'ETFs' && <Etfs head={head} noBoard={noBoard} watch={tiles} place={place} go={go} />}
+        {tab === 'ETFs' && <Etfs defaults={head?.defaults} watch={tiles} place={place} go={go} />}
         {tab === 'Congress' && <Congress answer={congress} now={now} watch={tiles} place={place} go={go} />}
         {breaksOf !== null && (
           <Dialog

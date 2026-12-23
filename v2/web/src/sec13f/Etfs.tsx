@@ -1,29 +1,29 @@
 /** The ETFs tab (v1's `ETFS_JS`): one ETF's stock holdings from its Form N-PORT report of a quarter, the change in shares
  * against the quarter before, and what it sold out of. A live read of the store. */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 
 import { useLookup } from './load';
 import { Answer, Card, DrawnTable, Finder, Tiles, TopTable, type Watch } from './parts';
 import { money, type Head } from './data';
-import { ETF_COLUMNS, etfRows, etfTiles, remember, SOLD_COLUMNS, type Etf, type Place } from './tabs';
+import { DEFAULTS, ETF_COLUMNS, etfRows, etfTiles, remember, SOLD_COLUMNS, type Etf, type Place } from './tabs';
 
 const NOTE =
   "From the fund's quarterly SEC Form N-PORT report: long stock positions only, the lines of one security added up. The ticker is the one 13F uses for the CUSIP in that quarter; a holding with no US ticker (a foreign or private share) shows its name, ISIN and country. Value is the whole fund series (every share class); weight is the share of its net assets. SPY, QQQ, DIA and MDY are unit trusts and file no N-PORT.";
 
-export function Etfs({ head, noBoard, watch, place, go }: { head: Head | null; noBoard: ReactNode; watch: Watch; place: Place; go: (to: Partial<Place>) => void }) {
-  const etf = place.etf ?? head?.defaults.etf ?? null;
-  const { got, retry } = useLookup(etf === null ? null : `etfs/${encodeURIComponent(etf)}${place.etfQuarter === null ? '' : `?quarter=${encodeURIComponent(place.etfQuarter)}`}`);
+export function Etfs({ defaults = DEFAULTS, watch, place, go }: { defaults?: Head['defaults']; watch: Watch; place: Place; go: (to: Partial<Place>) => void }) {
+  const etf = place.etf ?? defaults.etf;
+  const { got, retry } = useLookup(`etfs/${encodeURIComponent(etf)}${place.etfQuarter === null ? '' : `?quarter=${encodeURIComponent(place.etfQuarter)}`}`);
   // The box and the quarters stay while another quarter of the same ETF is read.
   const [last, setLast] = useState<Etf | null>(null);
   const body = got.status === 'ready' ? (got.body as Etf | null) : null;
   if (body !== null && body !== last) setLast(body);
-  const known = body ?? (last?.etf === etf ? last : null);
+  const known = body ?? (last?.etf === etf.toUpperCase() ? last : null);
   return (
     <>
       <div className="rc-13f-pick">
         <Finder<{ etfs?: Array<{ ticker: string; name: string | null; aum: number | null }> }>
           key={etf}
-          shown={known === null ? (etf ?? '') : known.etf + (known.name ? ` — ${known.name}` : '')}
+          shown={known === null ? etf : known.etf + (known.name ? ` — ${known.name}` : '')}
           label="ETF"
           placeholder="Find an ETF by ticker or name"
           min={1}
@@ -41,13 +41,9 @@ export function Etfs({ head, noBoard, watch, place, go }: { head: Head | null; n
           </select>
         )}
       </div>
-      {etf === null ? (
-        noBoard
-      ) : (
-        <Answer<Etf> got={got} retry={retry} loading={`Loading ${etf}…`} none={`No N-PORT holdings stored for ${etf}.`} failed="The ETF could not be loaded">
-          {(d) => <EtfView key={`${d.etf} ${d.quarter}`} d={d} watch={watch} />}
-        </Answer>
-      )}
+      <Answer<Etf> got={got} retry={retry} loading={`Loading ${etf}…`} none={`No N-PORT holdings stored for ${etf}.`} failed="The ETF could not be loaded">
+        {(d) => <EtfView key={`${d.etf} ${d.quarter}`} d={d} watch={watch} />}
+      </Answer>
     </>
   );
 }

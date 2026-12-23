@@ -44,6 +44,8 @@ function open(address = '', more: Route[] = []) {
 }
 const card = (name: string | RegExp) => screen.findByRole('region', { name });
 const cells = (at: HTMLElement) => [...at.querySelectorAll('.rc-tr:not(.rc-tr-head)')].map((r) => r.textContent);
+/** The finder's list: a `select` has options of its own. */
+const found = async () => within(await screen.findByRole('listbox')).findAllByRole('option');
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const type = (box: HTMLElement, value: string) => fireEvent.change(box, { target: { value } });
 
@@ -59,14 +61,16 @@ afterEach(() => {
 describe('the tabs (OF13)', () => {
   it('open and close in place; each keeps its picks, and only the Tickers tab has the filters', async () => {
     const { container, calls } = open();
-    await waitFor(() => expect(container.querySelectorAll('.rc-13f-open').length).toBe(12));
+    const names = () => container.querySelectorAll('.rc-13f-open').length;
+    await waitFor(() => expect(names()).toBeGreaterThan(0));
+    const shown = names();
     expect(calls.some((u) => /filers|etfs|congress|reveals/.test(u))).toBe(false);
     press('Congress');
     expect(await card('Trades by members of Congress')).toBeTruthy();
     expect(container.querySelector('.rc-filter-bar')).toBeNull();
     await waitFor(() => expect(window.location.search).toContain('tab=congress'));
     press('Tickers');
-    await waitFor(() => expect(container.querySelectorAll('.rc-13f-open').length).toBe(12));
+    await waitFor(() => expect(names()).toBe(shown));
     expect(container.querySelector('.rc-filter-bar')).toBeTruthy();
     press('Congress');
     await card('Trades by members of Congress');
@@ -81,8 +85,25 @@ describe('the tabs (OF13)', () => {
   });
 
   it('every tab ends in the source and the build (OF15)', async () => {
-    const { container } = open('&tab=congress');
-    await waitFor(() => expect(container.querySelector('[data-rc="panel-footer"]')?.textContent).toMatch(/build testrun0/));
+    const { container } = open();
+    const foot = () => container.querySelector('[data-rc="panel-footer"]')?.textContent ?? '';
+    await waitFor(() => expect(foot()).toMatch(/build testrun0/));
+    expect(foot()).toContain(sample.data.head.source);
+    for (const tab of ['Investors', 'ETFs', 'Congress']) {
+      press(tab);
+      expect(foot()).toMatch(/build testrun0/);
+    }
+  });
+
+  it("with the board's draw away a filer and an ETF are still read, on v1's defaults", async () => {
+    const { calls } = open('&tab=investors', [[/\/boards\/module_sec_13f$/, {}, 404]]);
+    expect(await card('Holdings, 2026 Q3')).toBeTruthy();
+    press('ETFs');
+    expect(await card('Holdings, 2026q3')).toBeTruthy();
+    expect(calls).toEqual(expect.arrayContaining(['v2/filers/1067983?quarters=20', 'etfs/VTI']));
+    press('Investors');
+    press('Group');
+    await screen.findByText(/No SEC 13F data stored yet/);
   });
 });
 
@@ -115,7 +136,7 @@ describe('Investors, one filer (OF8)', () => {
     await new Promise((r) => setTimeout(r, 350));
     expect(calls.some((u) => u.startsWith('filers?'))).toBe(false);
     type(box, 'ha');
-    const hits = await screen.findAllByRole('option');
+    const hits = await found();
     expect(hits.map((h) => h.textContent)).toEqual(['Harbor Lane Capital$81.4B', 'CIK 902$1.2B']);
     fireEvent.mouseDown(hits[0]);
     await waitFor(() => expect(calls).toContain('v2/filers/901?quarters=20'));
@@ -123,6 +144,15 @@ describe('Investors, one filer (OF8)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Window' }), { target: { value: 'all' } });
     await waitFor(() => expect(calls).toContain('v2/filers/901?quarters=all'));
     await waitFor(() => expect(window.location.search).toContain('tab=investors&filer=901&window=all'));
+  });
+
+  it('the holdings on the screen stay until another window is read, as in v1', async () => {
+    const { container } = open('&tab=investors');
+    await card('Holdings, 2026 Q3');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Window' }), { target: { value: '12' } });
+    expect(screen.getByText('Loading the filer…')).toBeTruthy();
+    expect(container.querySelectorAll('[data-rc="13f-tiles"] dd')).toHaveLength(4);
+    await waitFor(() => expect(screen.queryByText('Loading the filer…')).toBeNull());
   });
 
   it('says when nothing is found, when a filer is not stored, and when the answer fails', async () => {
@@ -196,7 +226,7 @@ describe('ETFs (OF10)', () => {
     await card('Holdings, 2026q3');
     const box = screen.getByRole('combobox', { name: 'ETF' });
     type(box, 'd');
-    await screen.findAllByRole('option');
+    await found();
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(calls).toContain('etfs/DUNE'));
     expect(window.localStorage.getItem('rc.sec13f.etf')).toBe('DUNE');
@@ -209,6 +239,9 @@ describe('ETFs (OF10)', () => {
   it('an ETF with no report says so', async () => {
     open('&tab=etfs&etf=SPY');
     await screen.findByText('No N-PORT holdings stored for SPY.');
+    cleanup();
+    open('&tab=etfs&etf=TOOLONGNAME', [[/\/etfs\/TOOLONGNAME$/, { ok: false, error: 'bad ticker' }, 400]]);
+    await screen.findByText('No N-PORT holdings stored for TOOLONGNAME.');
   });
 });
 

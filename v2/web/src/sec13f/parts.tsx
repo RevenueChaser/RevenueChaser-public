@@ -22,9 +22,12 @@ export function useSettled<T>(value: T, ms: number): T {
   return settled;
 }
 
-/** Draws an answer once it is there. `none` is said for the dashboard's 404, `failed` for no answer. */
-export function Answer<T>({ got, retry, loading, none = '', failed, children }: { got: Got; retry: () => void; loading: string; none?: ReactNode; failed: string; children: (body: T) => ReactNode }) {
-  if (got.status === 'loading') return <p className="rc-13f-quiet" role="status">{loading}</p>;
+/** Draws an answer once it is there. `none` is said where the dashboard has none, `failed` for no answer. As in v1, the
+ * answer before stays under the loading line until the next one comes; `old` tells the drawing that it is that one. */
+export function Answer<T>({ got, retry, loading, none, failed, children }: { got: Got; retry: () => void; loading: string; none: string; failed: string; children: (body: T, old: boolean) => ReactNode }) {
+  const [last, setLast] = useState<T | null>(null);
+  const body = got.status === 'ready' ? (got.body as T | null) : got.status === 'loading' ? last : null;
+  if (body !== last) setLast(body);
   if (got.status === 'failed')
     return (
       <Notice tone="neg">
@@ -34,7 +37,14 @@ export function Answer<T>({ got, retry, loading, none = '', failed, children }: 
         </button>
       </Notice>
     );
-  return got.body === null ? <Notice>{none}</Notice> : <>{children(got.body as T)}</>;
+  if (got.status === 'ready' && body === null) return <Notice>{none}</Notice>;
+  const old = got.status === 'loading';
+  return (
+    <>
+      {old && <p className="rc-13f-quiet" role="status">{loading}</p>}
+      {body !== null && children(body, old)}
+    </>
+  );
 }
 
 /** v1's picker: the list comes 250 ms after the last key, and the box shows what is picked until something is typed.

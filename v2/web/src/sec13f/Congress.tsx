@@ -23,8 +23,8 @@ export function Congress({ answer, now, watch, place, go }: { answer: ReturnType
         value={place.congressQuery}
         onChange={(e) => go({ congressQuery: e.target.value })}
       />
-      <Answer<CongressBody> got={answer.got} retry={answer.retry} loading="Loading the trades…" failed="The Congress trades could not be read">
-        {(d) => <Trades key={query} d={d} query={query} now={now} watch={watch} />}
+      <Answer<CongressBody> got={answer.got} retry={answer.retry} loading="Loading the trades…" none="No trade to list." failed="The Congress trades could not be read">
+        {(d) => <Trades d={d} query={query} now={now} watch={watch} />}
       </Answer>
       <p className="rc-13f-quiet" data-rc="13f-law">{NOTE}</p>
     </Card>
@@ -33,12 +33,19 @@ export function Congress({ answer, now, watch, place, go }: { answer: ReturnType
 
 function Trades({ d, query, now, watch }: { d: CongressBody; query: string; now: Date; watch: Watch }) {
   const [show, setShow] = useState(STEP);
+  // Another search starts at its first rows and keeps the sort.
+  const [shownFor, setShownFor] = useState(query);
+  if (shownFor !== query) {
+    setShownFor(query);
+    setShow(STEP);
+  }
   const rows = useMemo(() => congressRows(matchTrades(d.rows, query), now), [d, query, now]);
   const caption = congressCaption(d, rows.length, query, now);
   const left = rows.length - show;
   return (
     <>
-      {rows.length === 0 ? <p role="status">{caption}</p> : <DrawnTable columns={CONGRESS_COLUMNS} rows={rows} first={{ key: 'filed', direction: 'desc' }} show={show} watch={watch} caption={caption} />}
+      <p role="status" className={rows.length === 0 ? undefined : 'rc-visually-hidden'}>{caption}</p>
+      {rows.length > 0 && <DrawnTable columns={CONGRESS_COLUMNS} rows={rows} first={{ key: 'filed', direction: 'desc' }} show={show} watch={watch} caption={caption} />}
       {left > 0 && (
         <div className="rc-13f-more">
           <button type="button" className="rc-button" onClick={() => setShow(show + STEP)}>

@@ -1,7 +1,7 @@
 /** The Investors, ETFs and Congress tabs as the screen reads them (the board's plan, section 4.5): what the dashboard
  * answers, and v1's words for it (`module_sec_13f/report.py` `INVESTORS_JS`, `ETFS_JS`, `CONGRESS_JS`). Pure. */
 import type { ChartBody, ColumnSpec, Row } from '../board/envelope';
-import { money, quarterOf } from './data';
+import { money, quarterOf, type Head } from './data';
 
 /** The numbers of one of v1's figures (`module_sec_13f/v2_split.lines_of`). */
 export type Lines = { x: string[]; lines: Array<{ name: string; y: Array<number | null> }> };
@@ -57,7 +57,10 @@ export const WINDOWS: ReadonlyArray<[key: string, label: string]> = [['12', '3 y
 export type Place = { tab: Tab; mode: 'filer' | 'group'; filer: string | null; window: string; type: string | null; etf: string | null; etfQuarter: string | null; congressQuery: string };
 export const HOME: Place = { tab: 'Tickers', mode: 'filer', filer: null, window: '20', type: null, etf: null, etfQuarter: null, congressQuery: '' };
 const SEGMENT = /^[A-Za-z0-9_:+-]+(\.[A-Za-z0-9_:+-]+)*$/; // the door's own rule for a piece of a path
-const id = (v: unknown) => (typeof v === 'string' && SEGMENT.test(v) ? v : null);
+const TEXT_MAX = 60; // `core/view_store.py` keeps no longer text in a saved view
+const id = (v: unknown) => (typeof v === 'string' && v.length <= TEXT_MAX && SEGMENT.test(v) ? v : null);
+/** v1's own (`module_sec_13f/report.py`), for a board that is not there to say them: a filer and an ETF are live reads. */
+export const DEFAULTS: Head['defaults'] = { filer: '1067983', etf: 'VTI', type: 'value_investor' };
 
 /** From an address or a saved view; what does not fit is left at its default. v1's `#investors`, `#etfs` and `#congress`
  * open their tab too. */
@@ -72,7 +75,7 @@ export function placeFrom(read: (key: string) => unknown, hash = ''): Place {
     type: id(read('type')),
     etf: id(read('etf')),
     etfQuarter: id(read('etfQuarter')),
-    congressQuery: typeof congress === 'string' ? congress : '',
+    congressQuery: typeof congress === 'string' ? congress.slice(0, TEXT_MAX) : '',
   };
 }
 /** What the address says of the place: the tab and the picks of that tab, each where it is not the default. */
@@ -106,8 +109,15 @@ export function remember(key: Remembered, value: string): void {
     // not kept: nothing on the page depends on it
   }
 }
-/** A place as a saved view keeps it. */
-export const placeToView = (place: Place) => ({ ...place, tab: place.tab.toLowerCase() });
+/** A place as a saved view keeps it: with the picks on the screen, so that a default stays that pick when another one is
+ * remembered later. */
+export const placeToView = (place: Place, defaults: Head['defaults'] = DEFAULTS) => ({
+  ...place,
+  tab: place.tab.toLowerCase(),
+  filer: place.filer ?? defaults.filer,
+  etf: place.etf ?? defaults.etf,
+  type: place.type ?? defaults.type,
+});
 
 /* ── the charts ────────────────────────────────────────────────────────── */
 const OTHER = 'Other';
@@ -132,7 +142,7 @@ export function holdingsBody(all: Lines, note: string, mark: string): ChartBody 
 /** One small chart a sector, all on one scale. */
 export function sectorBodies(all: Lines, mark: string): Array<{ name: string; body: ChartBody }> {
   const { x, lines } = closed(all, mark);
-  const top = Math.max(...lines.flatMap((l) => l.y.map((v) => v ?? 0))) || 1;
+  const top = Math.max(0, ...lines.flatMap((l) => l.y.map((v) => v ?? 0))) || 1;
   return lines.map((l) => ({ name: l.name, body: { ...frame(x, ''), decimals: 1, fixedRange: [0, top * 1.08], series: [{ name: '%', c: l.y }] } }));
 }
 /** Bought and sold on one axis, and the net below on its own. "Sold" comes negative. */

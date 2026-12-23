@@ -11,16 +11,16 @@ const BOARD = 'module_sec_13f';
 const url = (path: string) => new URL(`/api/v1/boards/${BOARD}${path}`, window.location.href).href;
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The body, or null when the door has none (404). */
-async function read(at: string): Promise<unknown> {
+/** The body, or null when the door has none. */
+async function read(at: string, none: readonly number[] = [404]): Promise<unknown> {
   const r = await fetch(at);
-  if (r.status === 404) return null;
+  if (none.includes(r.status)) return null;
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }
 
-/** The dashboard's own answers, through the door's proxy. */
-export const lookup = (path: string) => read(new URL(`/api/v1/proxy/api/sec_13f/${path}`, window.location.href).href);
+/** The dashboard's own answers, through the door's proxy. It says 400 to a name that cannot be one of its names. */
+export const lookup = (path: string) => read(new URL(`/api/v1/proxy/api/sec_13f/${path}`, window.location.href).href, [404, 400]);
 
 export type Loaded = { status: 'loading' } | { status: 'no data' } | { status: 'old run' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 

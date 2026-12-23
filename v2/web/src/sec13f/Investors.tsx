@@ -10,7 +10,7 @@ import { List } from './Extras';
 import { useLookup, usePart, type useBoard } from './load';
 import { Answer, Card, Finder, Tiles, TopTable, useSettled, type Watch } from './parts';
 import {
-  FILER_COLUMNS, filerRows, filerTiles, flowBodies, holdingsBody, managersOf, remember, reportedCaption, sectorBodies, styleLines, WINDOWS,
+  DEFAULTS, FILER_COLUMNS, filerRows, filerTiles, flowBodies, holdingsBody, managersOf, remember, reportedCaption, sectorBodies, styleLines, WINDOWS,
   type Filer, type Place, type ReportedBy, type Reveal, type TypePart,
 } from './tabs';
 
@@ -19,7 +19,7 @@ type Props = {
   part: ReturnType<typeof useBoard>['part'];
   /** Before a retry of a part. */
   again: () => void;
-  /** What stands where the board's own draw is not there; null when it is. */
+  /** What stands where the board's own draw is not there; null when it is. A filer is read without it. */
   noBoard: ReactNode;
   watch: Watch;
   place: Place;
@@ -58,14 +58,14 @@ function useNames(): (ticker: string) => string {
 
 const markOf = (head: Head | undefined) => head?.arriving_mark ?? '*';
 
-function OneFiler({ env, noBoard, watch, place, go, mode }: Props & { mode: ReactNode }) {
-  const cik = place.filer ?? env?.data.head.defaults.filer ?? null;
-  const { got, retry } = useLookup(cik === null ? null : `v2/filers/${encodeURIComponent(cik)}?quarters=${place.window}`);
+function OneFiler({ env, watch, place, go, mode }: Props & { mode: ReactNode }) {
+  const cik = place.filer ?? (env?.data.head.defaults ?? DEFAULTS).filer;
+  const { got, retry } = useLookup(`v2/filers/${encodeURIComponent(cik)}?quarters=${place.window}`);
   const nameOf = useNames();
   // The box keeps the filer's name while another window of the same filer is read.
   const [named, setNamed] = useState<{ cik: string; name: string } | null>(null);
   const body = got.status === 'ready' ? (got.body as Filer | null) : null;
-  if (body !== null && cik !== null && (named?.cik !== cik || named.name !== body.name)) setNamed({ cik, name: body.name });
+  if (body !== null && (named?.cik !== cik || named.name !== body.name)) setNamed({ cik, name: body.name });
   return (
     <>
       <div className="rc-13f-pick">
@@ -88,13 +88,9 @@ function OneFiler({ env, noBoard, watch, place, go, mode }: Props & { mode: Reac
           {WINDOWS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </div>
-      {cik === null ? (
-        noBoard
-      ) : (
-        <Answer<Filer> got={got} retry={retry} loading="Loading the filer…" none="No 13F holdings stored for this filer." failed="The filer could not be loaded">
-          {(d) => <FilerView key={cik} d={d} mark={markOf(env?.data.head)} asof={env?.data_asof ?? null} nameOf={nameOf} watch={watch} />}
-        </Answer>
-      )}
+      <Answer<Filer> got={got} retry={retry} loading="Loading the filer…" none="No 13F holdings stored for this filer." failed="The filer could not be loaded">
+        {(d) => <FilerView key={d.cik} d={d} mark={markOf(env?.data.head)} asof={env?.data_asof ?? null} nameOf={nameOf} watch={watch} />}
+      </Answer>
     </>
   );
 }
@@ -177,7 +173,7 @@ function Group({ env, part, again, noBoard, place, go, mode }: Props & { mode: R
       {env === null ? (
         noBoard
       ) : (
-        <Answer<{ data: TypePart }> got={got} retry={() => (again(), retry())} loading="Loading the investor type…" failed="The investor type did not load">
+        <Answer<{ data: TypePart }> got={got} retry={() => (again(), retry())} loading="Loading the investor type…" none="Nothing stored yet." failed="The investor type did not load">
           {({ data }) => <GroupView d={data} mark={markOf(head)} asof={env.data_asof} />}
         </Answer>
       )}
@@ -228,10 +224,10 @@ function Reported() {
   return (
     <Card title="Reported by another manager">
       <input className="rc-input" type="search" aria-label="Search a filer or manager" placeholder="Search a filer or manager" value={typed} onChange={(e) => setTyped(e.target.value)} />
-      <Answer<ReportedBy> got={got} retry={retry} loading="Loading the filers…" failed="The filers did not load">
-        {(d) => (
+      <Answer<ReportedBy> got={got} retry={retry} loading="Loading the filers…" none="Nothing stored yet." failed="The filers did not load">
+        {(d, old) => (
           <>
-            <p className="rc-13f-quiet" role="status">{reportedCaption(d, query)}</p>
+            {!old && <p className="rc-13f-quiet" role="status">{reportedCaption(d, query)}</p>}
             {d.filers.length > 0 && (
               <List
                 head={['Filer', 'Also reported by']}
@@ -257,7 +253,7 @@ function Reveals() {
       title="Late reveals (confidential treatment ended)"
       note="A filer that left holdings out in confidence later filed a new-holdings amendment after the deadline. The amendment's own lines are what it revealed."
     >
-      <Answer<{ reveals: Reveal[] }> got={got} retry={retry} loading="Loading the late reveals…" failed="The late reveals did not load">
+      <Answer<{ reveals: Reveal[] }> got={got} retry={retry} loading="Loading the late reveals…" none="None stored yet." failed="The late reveals did not load">
         {({ reveals }) =>
           reveals.length === 0 ? (
             <p>None stored yet.</p>

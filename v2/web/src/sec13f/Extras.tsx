@@ -65,7 +65,7 @@ export function ExtraSections({ data: d }: { data: ExtrasData }) {
   );
 }
 
-export type Cell = { main: string; sub?: string | null; tag?: string; tone?: string };
+type Cell = { main: string; sub?: string | null; tag?: string; tone?: string };
 /** v1's three-column list: the figure, and under it what it is of. */
 export function List({ head, rows }: { head: string[]; rows: Cell[][] }) {
   return (

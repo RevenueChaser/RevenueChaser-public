@@ -41,6 +41,18 @@ describe('where the reader is', () => {
     expect(placeFrom((key) => view[key])).toEqual(place);
   });
 
+  it("a saved view holds the picks on the screen, and nothing longer than the store keeps", () => {
+    const board = { filer: '7', etf: 'DUNE', type: 'esg' };
+    expect(placeToView(HOME, board)).toMatchObject({ tab: 'tickers', ...board });
+    expect(placeToView(HOME)).toMatchObject({ filer: '1067983', etf: 'VTI', type: 'value_investor' });
+    const long = 'a'.repeat(61);
+    const read = placeFrom(() => long);
+    expect(read).toEqual({ ...HOME, congressQuery: long.slice(0, 60) });
+    window.localStorage.setItem('rc.sec13f.filer', long);
+    expect(withRemembered(HOME).filer).toBeNull();
+    window.localStorage.clear();
+  });
+
   it("v1's #investors, #etfs and #congress open their tab, and what is no id is left out", () => {
     expect(read('', '#investors').tab).toBe('Investors');
     expect(read('', '#etfs').tab).toBe('ETFs');
