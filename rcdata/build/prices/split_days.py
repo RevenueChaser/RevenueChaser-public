@@ -69,7 +69,7 @@ def decide(units: list[tuple[str, date, float]], closes: dict[str, list[tuple[da
     out: dict[tuple[str, date], date | None] = {}
     taken: set[tuple[str, date]] = set()
     for _, sid, ex, day, move in sorted(shown, key=lambda r: r[:3]):
-        if False:
+        if move and (sid, move) in taken:
             day = None
         elif move:
             taken.add((sid, move))
