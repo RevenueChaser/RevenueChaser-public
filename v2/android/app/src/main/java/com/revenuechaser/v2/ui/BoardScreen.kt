@@ -314,7 +314,7 @@ fun RcRowCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
                         Spacer(Modifier.width(4.dp))
-                        Text(l.value, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
+                        Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
                     }
                 }
             }
@@ -377,7 +377,7 @@ fun RcDetailSheet(
             Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(l.label + if (l.partial) " *" else "", color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(l.value, color = tone(l), fontSize = 13.sp, style = Tabular)
+                    Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular)
                     if (l.key == "sector" && r.commodity) Chip(COMMODITY, c.amber, c.amberSoft)
                     l.detail?.let { Text(if (kit.tonedMoves && l.key == "price") toned(it) else AnnotatedString(it), color = c.muted, fontSize = 11.sp, style = Tabular) }
                 }
