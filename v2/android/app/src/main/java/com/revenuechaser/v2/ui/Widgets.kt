@@ -26,12 +26,14 @@ import kotlin.math.abs
 /** A table column: kind decides alignment and number form (`text|number|percent|currency|price`). */
 data class Col(val key: String, val label: String, val kind: String)
 
-/** One table row: cells are already formatted ("—" when missing); [line] feeds a sparkline where present. */
+/** One table row: cells are already formatted ("—" when missing); [line] feeds a sparkline where present, [detail]
+ * is the muted line under the row (the web's `detailKey`). */
 data class WRow(
     val id: String,
     val cells: Map<String, String>,
     val tones: Map<String, Int> = emptyMap(),
     val line: List<Double>? = null,
+    val detail: String? = null,
 )
 
 /** One tile: value and sub line are already formatted; tone is +1 pos, -1 neg, 0 neutral. */
@@ -708,7 +710,7 @@ private val RISK_INPUTS = listOf(
 )
 
 /** The risk-on / risk-off score and the five rows it is the mean of (#1820 step 6). The words follow the part's own
- * cut-offs, so the app holds no threshold. A withheld score is `DEGRADED` with its reason in the note, never a number. */
+ * cut-offs, so the app holds no threshold. A withheld score is `DEGRADED` with its reason, never a number. */
 val RISK_WIDGET = WidgetDef(
     id = "macro-risk",
     board = "module_welcome",
@@ -733,7 +735,7 @@ val RISK_WIDGET = WidgetDef(
             fun word(value: Double?): String? = value?.let { v ->
                 cuts.firstOrNull { cut -> cut.num("below")?.let { Math.round(v) < it } ?: true }?.str("regime")
             }
-            fun row(id: String, label: String, value: Double?, reads: String?, asof: String?) = WRow(
+            fun row(id: String, label: String, value: Double?, reads: String?, asof: String?, detail: String?) = WRow(
                 id = id,
                 cells = linkedMapOf(
                     "input" to label,
@@ -741,16 +743,18 @@ val RISK_WIDGET = WidgetDef(
                     "reads" to fmtCell("text", reads),
                     "asof" to day(asof),
                 ),
+                detail = detail,
             )
             val inputs = part.arrOr("inputs").map { asObj(it) }.associateBy { it.str("input") }
             val rows = RISK_INPUTS.map { (id, label) ->
                 val input = inputs[id] ?: EMPTY
                 val value = input.num("value")
-                row(id, label, value, word(value), input.str("as_of"))
+                row(id, label, value, word(value), input.str("as_of"), input.str("what"))
             }
-            val score = row("score", "Score", part.num("composite"), part.str("regime"), part.str("as_of"))
             val reasons = part.arrOr("degraded_reasons").map { jsStr(it) }
-            WBody(cols, listOf(score) + rows, note = reasons.joinToString("; ").ifEmpty { null })
+            val why = reasons.joinToString("; ").ifEmpty { "mean of the five" }
+            val score = row("score", "Score", part.num("composite"), part.str("regime"), part.str("as_of"), why)
+            WBody(cols, listOf(score) + rows)
         }
     },
 )

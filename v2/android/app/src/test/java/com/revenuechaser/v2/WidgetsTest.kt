@@ -126,7 +126,7 @@ class WidgetsTest {
         """.trimIndent(),
     )
 
-    private fun input(id: String, value: Double) = """{"input":"$id","value":$value,"as_of":"2026-12-10","stale":false}"""
+    private fun input(id: String, value: Double) = """{"input":"$id","what":"reading of $id","value":$value,"as_of":"2026-12-10","stale":false}"""
 
     @Test fun riskDrawsTheScoreFirstThenItsFiveRowsAndTheWordFollowsThePrintedFigure() {
         val inputs = listOf(
@@ -139,7 +139,7 @@ class WidgetsTest {
             listOf("Mixed", "Risk-on", "Risk-off", "Mixed", "Mixed", "Risk-off"), body.rows.map { it.cells["reads"] },
         )
         assertEquals("10 Dec", body.rows[0].cells["asof"])
-        assertEquals(null, body.note)
+        assertEquals(listOf("mean of the five", "reading of trend"), body.rows.take(2).map { it.detail })
     }
 
     @Test fun riskWithholdsTheNumberWithItsReasonAndKeepsAMissingRowInItsPlace() {
@@ -148,9 +148,10 @@ class WidgetsTest {
         )
         assertEquals("—", body.rows[0].cells["value"])
         assertEquals("DEGRADED", body.rows[0].cells["reads"])
-        assertEquals("VIX: newest value 2026-12-01; AUD/JPY: no rows", body.note)
+        assertEquals("VIX: newest value 2026-12-01; AUD/JPY: no rows", body.rows[0].detail)
         assertEquals("audjpy", body.rows[4].id)
         assertEquals(listOf("AUD/JPY", "—", "—", "—"), body.rows[4].cells.values.toList())
+        assertEquals(null, body.rows[4].detail)
     }
 
     @Test fun riskGivesItsColumnsAndNoRowBeforeThePartIsInAndStandsAfterTheVix() {

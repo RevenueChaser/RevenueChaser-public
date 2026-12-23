@@ -174,12 +174,13 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
     }
 }
 
-/** One table row (36 dp): first column left, last right, the rest centred (contract §11). */
+/** One table row (36 dp): first column left, last right, the rest centred (contract §11). A row with a detail is
+ * lower (28 dp) and carries it on a muted line under the figures, whole width, so a reason is never cut. */
 @Composable
 private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
     val c = LocalRc.current
     Row(
-        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().height(if (row.detail == null) 36.dp else 28.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         cols.forEachIndexed { i, col ->
@@ -204,6 +205,9 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
             Spacer(Modifier.width(8.dp))
             RcSparkline(row.line)
         }
+    }
+    row.detail?.let {
+        Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp))
     }
 }
 
@@ -296,10 +300,8 @@ private fun BodyView(def: WidgetDef, body: WBody) {
     when {
         body.tiles.isNotEmpty() -> TileGrid(body.tiles)
         def.id == "macro-curve" -> CurveChart(body)
-        body.rows.isNotEmpty() || body.note != null -> Column {
-            if (body.rows.isNotEmpty()) TableView(body, withSparkline = true)
-            body.note?.let { Text(it, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(12.dp)) }
-        }
+        body.rows.isNotEmpty() -> TableView(body, withSparkline = true)
+        body.note != null -> Text(body.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
         else -> Text(DASH, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.padding(12.dp))
     }
 }
