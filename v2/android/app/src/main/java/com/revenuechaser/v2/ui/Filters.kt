@@ -288,7 +288,7 @@ data class BarFilter(val id: String, val label: String, val value: String, val o
 /** The bar's filters, in v1's order, each saying in words what it does. [rules] false leaves Rules out: v1 draws no
  * rule toggles on a payload scored before v6, only its notice (`report.py` `rules_row`). */
 fun barFilters(f: FilterState, meta: FilterMeta, now: LocalDate, rules: Boolean = true, chips: RuleChips = FUND_RULES): List<BarFilter> =
-    barAll(f, meta, now, chips).filter { rules || it.id != "rules" }
+    barAll(f, meta, now, chips).filter { (rules && chips.chips.isNotEmpty()) || it.id != "rules" }
 
 private fun barAll(f: FilterState, meta: FilterMeta, now: LocalDate, chips: RuleChips): List<BarFilter> {
     val rules = chips.chips.filterKeys { it in f.rules }.values

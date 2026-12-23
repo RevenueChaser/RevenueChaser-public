@@ -140,7 +140,7 @@ describe('the rows', () => {
   });
 
   it('carry the filter facts, and no rule sentence to the page', () => {
-    expect(view.facts.cards.NWND).toMatchObject({ index: ['S&P 500', 'Nasdaq 100'], theme_ids: ['ai'], gics: ['Technology', 'Technology|Semiconductors'] });
+    expect(view.facts.cards.NWND).toMatchObject({ index: ['S&P 500', 'Nasdaq 100'], theme_ids: ['ai'], gics: ['Technology', 'Semiconductors'] });
     expect(JSON.stringify(view.rails.cards)).not.toContain('Gross margin ≥');
   });
 });

@@ -483,7 +483,7 @@ fun App(vm: RcViewModel) {
             )
         },
         apply = { state ->
-            val v = applyScreenerView(state, chips)
+            val v = applyScreenerView(state, chips, kit?.tuning?.clean)
             val tabs = screenerParsed?.tabs.orEmpty()
             val t = tabs.firstOrNull { it.title == v.tabTitle } ?: tabs.firstOrNull()
             screenerUi.tabId = t?.id
