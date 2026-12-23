@@ -81,11 +81,10 @@ function helpText(head: VcHead | null): string {
 }
 
 type Envelope = { run_id: string; data_asof: string | null; data: VcData };
-type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
+/** `no data` is the door's answer before the job's first run (404): v1's empty board, not a failure. */
+type Loaded = { status: 'loading' } | { status: 'no data' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 type GraphState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; graph: Graph };
 
-/** The door's answer before the job's first run: v1's empty board, not a failure. */
-const NO_DATA = 'HTTP 404';
 /** Width the evidence panel needs beside the graph, and the gap between the two (plan G2). */
 const EVIDENCE_MIN = 360;
 const PANEL_GAP = 16;
@@ -117,7 +116,7 @@ export default function ValueChainScreen() {
   // A company asked for by a pick or a saved view, until the rows answer; `away` is one the board could not open.
   const [asked, setAsked] = useState<string | null>(null);
   const [away, setAway] = useState<string | null>(null);
-  const [names, askNames] = useTickerNames();
+  const [names, askNames, namesFailed] = useTickerNames();
   const [pickText, setPickText] = useState('');
   const [graphs, setGraphs] = useState<Record<string, GraphState>>({});
   const parts = useRef(new Map<string, Promise<unknown>>());
@@ -180,9 +179,9 @@ export default function ValueChainScreen() {
   useEffect(() => {
     let live = true;
     fetch(new URL(`/api/v1/boards/${BOARD}`, window.location.href).href)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((env: Envelope) => {
-        if (live) setLoaded({ status: 'ready', env });
+      .then((r) => (r.ok || r.status === 404 ? (r.ok ? r.json() : null) : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((env: Envelope | null) => {
+        if (live) setLoaded(env === null ? { status: 'no data' } : { status: 'ready', env });
       })
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
     // Beside the envelope, not after it: the head has its own part (#2094). Any failure means no head.
@@ -234,15 +233,26 @@ export default function ValueChainScreen() {
     setFocal(next);
   }, [data, visible, focal]);
 
-  // A name that is not here is said, and the open company stays (#2627).
+  // The full ticker list, once the board is there: the box needs it to know a ticker that is not on this board (#2677).
   useEffect(() => {
+    if (data !== null) askNames();
+  }, [data, askNames]);
+
+  // A name that is not here is said, and the open company stays (#2627). With no board to look in, the panel says why.
+  useEffect(() => {
+    if (loaded.status !== 'loading' && data === null) setAsked(null);
     if (data === null || asked === null) return;
     const row = rowOf(visible, asked);
     if (row !== undefined) setFocal(row.ticker);
     if (row === undefined || row.ticker === focal) setPickText(focalText);
     setAway(row === undefined ? asked.trim().toUpperCase() : null);
     setAsked(null);
-  }, [data, visible, asked, focal, focalText]);
+  }, [loaded.status, data, visible, asked, focal, focalText]);
+
+  // The words are for one pick: once its row can be seen they are over, also when a filter hides it again.
+  useEffect(() => {
+    if (away !== null && rowOf(visible, away) !== undefined) setAway(null);
+  }, [away, visible]);
 
   useEffect(() => {
     if (focal === null) return;
@@ -342,12 +352,14 @@ export default function ValueChainScreen() {
   const focalCompany = focal ? byTicker.get(focal) : undefined;
   const filing = filingLine(focalCompany);
   const typed = pickText === focalText ? '' : pickText.trim();
-  const { suggestions, foot } = useMemo(() => pickerList(visible, rows, names, typed, focal), [visible, rows, names, typed, focal]);
-  const awayRow = away === null ? undefined : rowOf(rows, away);
+  const { suggestions, foot, unpicked } = useMemo(
+    () => pickerList(visible, rows, names, typed, focal, namesFailed),
+    [visible, rows, names, typed, focal, namesFailed],
+  );
   const missing = selected === null ? null : missingReason(ranked[selected], ranked, drawn);
 
   const graphBody = (() => {
-    if (loaded.status === 'down' && loaded.detail !== NO_DATA)
+    if (loaded.status === 'down')
       return <Notice tone="neg" detail={`${loaded.detail}. Reload the page to try again; the stored links are kept.`}>Could not load the Value Chain board.</Notice>;
     if (loaded.status === 'loading') return <SkeletonRows widths={['30%', '40%', '30%']} rows={8} running="Loading the Value Chain board…" />;
     if (focal === null)
@@ -415,7 +427,7 @@ export default function ValueChainScreen() {
       <div className="rc-vc" data-rc="valuechain" ref={area}>
         <p className="rc-vc-sub" data-rc="vc-sub">
           <span>Supplier / customer edges stated in the latest 10-K / 20-F</span>
-          {(data !== null || (loaded.status === 'down' && loaded.detail === NO_DATA)) && <span>{`Last sync: ${syncText(data?.as_of ?? null)}`}</span>}
+          {(data !== null || loaded.status === 'no data') && <span>{`Last sync: ${syncText(data?.as_of ?? null)}`}</span>}
         </p>
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
@@ -481,8 +493,8 @@ export default function ValueChainScreen() {
             onChange={setPickText}
             suggestions={suggestions}
             onPick={(s) => setAsked(s.id)}
-            onEnterFree={setAsked}
             onFirstUse={askNames}
+            unpicked={unpicked}
             foot={foot}
             label="Focal company: ticker or name"
             placeholder="Search ticker or name"
@@ -498,11 +510,11 @@ export default function ValueChainScreen() {
             <WatchSheet key={focal} ticker={focal} watch={watch} onClose={() => setWatchOpen(false)} />
           )}
         </div>
-        {away !== null && (awayRow === undefined || !visible.includes(awayRow)) && (
+        {away !== null && (
           <Notice tone="amber" detail={focal === null ? undefined : `${focal} stays open.`}>
-            {awayRow === undefined
-              ? `${away} is not on this board: it has no supplier or customer link.`
-              : `${away} is hidden by your filters.`}
+            {rowOf(rows, away) !== undefined
+              ? `${away} is hidden by your filters.`
+              : `${away} is not on this board${rowOf(names, away) === undefined ? '.' : ': it has no supplier or customer link.'}`}
           </Notice>
         )}
         <div className="rc-vc-panels" data-side={side ? 'true' : 'false'} data-rc="vc-panels">

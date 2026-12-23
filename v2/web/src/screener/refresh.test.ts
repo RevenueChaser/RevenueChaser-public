@@ -40,11 +40,6 @@ describe('runRefresh', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
-  it('a locked store says who holds it and what to do', async () => {
-    const fetchFn = vi.fn().mockReturnValueOnce(reply(503, { ok: false, error: 'store_locked', message: 'Locked by python.', remedy: 'Stop it.' }));
-    expect(await runRefresh('module_fundamentals', fetchFn as unknown as typeof fetch, noPause)).toBe('Refresh refused: Locked by python. Stop it.');
-  });
-
   it("a failed job says the job's error", async () => {
     const fetchFn = vi
       .fn()

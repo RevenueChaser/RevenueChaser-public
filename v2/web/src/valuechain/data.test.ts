@@ -49,6 +49,11 @@ describe('Value Chain data', () => {
     expect(list('clmt', rows.slice(0, 2))).toEqual({ suggestions: [{ id: 'CLMT', label: 'CLMT', detail: 'CALUMET · hidden by your filters' }], foot: [] });
     expect(list('calu', rows.slice(0, 2))).toEqual({ suggestions: [], foot: ['No matches', '1 more match but are hidden by your filters'] });
     expect(list('zzz')).toEqual({ suggestions: [], foot: ['No matches — try fewer letters'] });
+    // Without the full ticker list a name on the board is still taken, but no near match is picked for the user.
+    const bare = (typed: string, failed = false) => pickerList(rows, rows, [], typed, 'NVDA', failed);
+    expect(bare('clmt')).toEqual({ suggestions: [{ id: 'CLMT', label: 'CLMT', detail: 'CALUMET' }], foot: [] });
+    expect(bare('LMT')).toEqual({ suggestions: [{ id: 'CLMT', label: 'CLMT', detail: 'CALUMET' }], foot: ['Loading the full ticker list…'], unpicked: true });
+    expect(bare('LMT', true).foot).toEqual(['The full ticker list did not load: choose a row, Enter takes none']);
     expect(rowOf(rows, 'brk.b')?.ticker).toBe('BRK-B');
   });
 

@@ -97,10 +97,12 @@ export function rowOf<T extends TickerName>(rows: readonly T[], ticker: string):
 
 /** v1's picker: the ranked names among the filtered ones, and in words what the list leaves out. An untouched box
  * (`typed` empty) lists every name, the open company first, so Enter keeps it. An exact ticker the list cannot hold
- * stands first and says why, so Enter never takes a name that only contains it (LMT, CLMT; #2677). */
+ * stands first and says why, so Enter never takes a name that only contains it (LMT, CLMT; #2677). Without the full
+ * ticker list (`names` empty) nobody can say whether what is typed is another ticker (SPY, SYRE), so no row is picked. */
 export function pickerList(
   visible: readonly Row[], rows: readonly Row[], names: readonly TickerName[], typed: string, focal: string | null,
-): { suggestions: Suggestion[]; foot: string[] } {
+  failed = false,
+): { suggestions: Suggestion[]; foot: string[]; unpicked?: boolean } {
   const open = visible.filter((r) => r.ticker === focal);
   const found = typed === '' ? [...open, ...visible.filter((r) => r.ticker !== focal)] : matchTickers(visible, typed, Infinity);
   const suggestions = found.slice(0, PICKS).map((r) => ({ id: r.ticker, label: r.ticker, detail: r.name }));
@@ -109,7 +111,12 @@ export function pickerList(
   if (rowOf(visible, typed) !== undefined) return { suggestions, foot: pickerFoot(found.length, hidden, PICKS) };
   const kept = rowOf(rows, typed);
   const away = kept ?? rowOf(names, typed);
-  if (away === undefined) return { suggestions, foot: pickerFoot(found.length, hidden, PICKS) };
+  if (away === undefined) {
+    const lines = pickerFoot(found.length, hidden, PICKS);
+    if (names.length > 0) return { suggestions, foot: lines };
+    const wait = failed ? 'The full ticker list did not load: choose a row, Enter takes none' : 'Loading the full ticker list…';
+    return { suggestions, foot: [...lines, wait], unpicked: true };
+  }
   const why = kept ? 'hidden by your filters' : 'not on this board';
   return {
     suggestions: [{ id: away.ticker, label: away.ticker, detail: `${away.name} · ${why}` }, ...suggestions],

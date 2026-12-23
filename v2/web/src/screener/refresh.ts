@@ -9,7 +9,7 @@ export const JOB_URL = '/api/v1/proxy/api/job/';
 const POLL_MS = 2000;
 const ENDED = ['done', 'error', 'cancelled'];
 
-type Answer = { ok?: boolean; error?: string; message?: string; remedy?: string; job_id?: string; job?: { status?: string; error?: string | null } };
+type Answer = { ok?: boolean; error?: string; job_id?: string; job?: { status?: string; error?: string | null } };
 
 async function read(response: Response): Promise<Answer> {
   try {
@@ -18,11 +18,6 @@ async function read(response: Response): Promise<Answer> {
     return {};
   }
 }
-
-/** The dashboard's own words for a refusal: a locked store says who holds it in `message` and what to do in `remedy`
- * (`app/dashboard.py` `_store_locked`). */
-const said = (answer: Answer): string | undefined =>
-  [answer.message ?? answer.error, answer.remedy].filter((part) => typeof part === 'string').join(' ') || undefined;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -41,12 +36,12 @@ export async function runRefresh(
       body: 'no_fetch=1',
     });
     const started = await read(response);
-    if (!response.ok || typeof started.job_id !== 'string') return `Refresh refused: ${said(started) ?? `HTTP ${response.status}`}`;
+    if (!response.ok || typeof started.job_id !== 'string') return `Refresh refused: ${started.error ?? `HTTP ${response.status}`}`;
     for (;;) {
       await pause(POLL_MS);
       const poll = await fetchFn(JOB_URL + encodeURIComponent(started.job_id), { cache: 'no-store' });
       const answer = await read(poll);
-      if (!poll.ok) return `Refresh failed: ${said(answer) ?? `HTTP ${poll.status}`}`;
+      if (!poll.ok) return `Refresh failed: ${answer.error ?? `HTTP ${poll.status}`}`;
       const status = answer.job?.status ?? '';
       if (status === 'done') return null;
       if (ENDED.includes(status)) return `Refresh failed: ${answer.job?.error ?? status}`;

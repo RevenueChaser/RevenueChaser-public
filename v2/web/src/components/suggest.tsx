@@ -15,6 +15,8 @@ export type SuggestBoxProps = {
   /** Enter with nothing suggested: the typed text as it is. Left out, Enter then does nothing. */
   onEnterFree?: (text: string) => void;
   onFirstUse?: () => void;
+  /** No row is picked for the user: Enter takes only a row they moved to. For a list that may miss the exact answer. */
+  unpicked?: boolean;
   /** Lines under the suggestions: what the list leaves out, or why it is empty. */
   foot?: readonly string[];
   label: string;
@@ -24,14 +26,15 @@ export type SuggestBoxProps = {
 };
 
 export function SuggestBox({
-  value, onChange, suggestions, onPick, onEnterFree, onFirstUse, foot = [], label, placeholder, inputClassName = 'rc-input', inputProps,
+  value, onChange, suggestions, onPick, onEnterFree, onFirstUse, unpicked = false, foot = [], label, placeholder, inputClassName = 'rc-input', inputProps,
 }: SuggestBoxProps) {
   const listId = useId();
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // The row the user moved to; null until they do, and after each key typed.
+  const [moved, setMoved] = useState<number | null>(null);
   const shown = open && suggestions.length > 0;
   const listed = open && (suggestions.length > 0 || foot.length > 0);
-  const at = Math.min(active, suggestions.length - 1);
+  const at = Math.min(moved ?? (unpicked ? -1 : 0), suggestions.length - 1);
 
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -54,7 +57,7 @@ export function SuggestBox({
         aria-expanded={listed}
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-activedescendant={shown ? `${listId}-${at}` : undefined}
+        aria-activedescendant={shown && at >= 0 ? `${listId}-${at}` : undefined}
         autoComplete="off"
         spellCheck={false}
         placeholder={placeholder}
@@ -68,18 +71,19 @@ export function SuggestBox({
         onChange={(event) => {
           onFirstUse?.();
           onChange(event.target.value);
-          setActive(0);
+          setMoved(null);
           setOpen(true);
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             if (!shown) return setOpen(true);
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            setActive((at + step + suggestions.length) % suggestions.length);
+            const next = event.key === 'ArrowDown' ? at + 1 : Math.max(at, 0) - 1;
+            setMoved((next + suggestions.length) % suggestions.length);
           } else if (event.key === 'Enter') {
             event.preventDefault();
-            if (shown) pick(suggestions[at]);
+            if (at < 0 && suggestions.length > 0) setOpen(true);
+            else if (shown) pick(suggestions[at]);
             else if (suggestions.length > 0 && value.trim() !== '') pick(suggestions[0]);
             else if (value.trim() !== '') onEnterFree?.(value.trim());
           } else if (event.key === 'Escape' && listed) {

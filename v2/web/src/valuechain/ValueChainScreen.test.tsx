@@ -126,11 +126,15 @@ describe('the board', () => {
   });
 
   it('a locked store: REFRESH says who holds it and what to do, and the board stays (SH9a)', async () => {
-    const locked = { ok: false, error: 'store_locked', message: 'The database is currently locked by another process: python.', remedy: 'Stop that process.' };
-    open({ '/run/module_value_chain/refresh': answer(locked, 503) });
+    // v1 starts the job (202) and the job ends on `StoreLockedError`, whose text is the headline and the remedy.
+    const error = 'The database is currently locked by another process: python (PID 7). Close it and retry.';
+    open({
+      '/run/module_value_chain/refresh': answer({ ok: true, job_id: 'j1' }, 202),
+      '/api/job/j1': answer({ ok: true, job: { status: 'error', error } }),
+    });
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
-    await screen.findByText('Refresh refused: The database is currently locked by another process: python. Stop that process.');
+    await screen.findByText(`Refresh failed: ${error}`, {}, { timeout: 4000 }); // the first poll is after 2 s
     expect(picker().value).toBe('AAA — AAA Corp');
   });
 
@@ -138,6 +142,7 @@ describe('the board', () => {
     const empty = open({ '/boards/module_value_chain': answer({ detail: 'no envelope yet' }, 404) });
     await waitFor(() => expect(notices(empty.container)).toContain('No companies with supplier / customer links yet. Fetch reads them from the stored SEC filings.'));
     expect(empty.container.querySelector('[data-rc="vc-sub"]')?.textContent).toContain('Last sync: no sync yet');
+    expect(empty.container.querySelector('[data-rc="freshness"]')?.textContent).toBe('no data');
     empty.unmount();
     const down = open({ '/boards/module_value_chain': answer({}, 502) });
     await waitFor(() => expect(notices(down.container)).toContain('Could not load the Value Chain board.HTTP 502. Reload the page to try again; the stored links are kept.'));
@@ -174,6 +179,9 @@ describe('a picked company', () => {
     await waitFor(() => expect(notices(container)).toContain('BBB is hidden by your filters.AAA stays open.'));
     fireEvent.change(search, { target: { value: '' } });
     await waitFor(() => expect(notices(container)).not.toContain('BBB'));
+    fireEvent.change(search, { target: { value: 'AAA' } });
+    await waitFor(() => expect(names(container)).toContain('1 names'));
+    expect(notices(container)).not.toContain('BBB');
     expect(picker().value).toBe('AAA — AAA Corp');
   });
 
@@ -187,6 +195,42 @@ describe('a picked company', () => {
     fireEvent.keyDown(picker(), { key: 'Enter' });
     await waitFor(() => expect(notices(container)).toContain('AA is not on this board'));
     expect(picker().value).toBe('AAA — AAA Corp');
+  });
+
+  it('text that is no ticker says nothing false: Enter leaves the list and its words (#2627)', async () => {
+    const { container } = open();
+    await settled();
+    choose(picker(), 'zzzz');
+    await waitFor(() => expect(container.querySelector('[data-rc="vc-pick"] [role="listbox"]')?.textContent).toBe('No matches — try fewer letters'));
+    expect(notices(container)).not.toContain('not on this board');
+    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'zzzz'); // the top box asks the board for any text
+    await waitFor(() => expect(notices(container)).toContain('ZZZZ is not on this board.AAA stays open.'));
+  });
+
+  it('Enter opens no near match while the full ticker list is not there; the arrows still choose (#2677)', async () => {
+    let arrive = (_: Response) => undefined as void;
+    const { container } = open({ '/api/settings/tickers': () => new Promise<Response>((resolve) => { arrive = resolve; }) });
+    await settled();
+    const pick = container.querySelector('[data-rc="vc-pick"]') as HTMLElement;
+    choose(picker(), 'bb');
+    expect(pick.textContent).toContain('BBBBBB CorpLoading the full ticker list…');
+    expect(pick.querySelector('[aria-selected="true"]')).toBeNull();
+    await act(async () => arrive(await answer({ tickers: [{ ticker: 'BB', name: 'Another' }] })()));
+    expect(within(pick).getAllByRole('option')[0].textContent).toBe('BBAnother · not on this board');
+    fireEvent.keyDown(picker(), { key: 'Enter' });
+    await waitFor(() => expect(notices(container)).toContain('BB is not on this board: it has no supplier or customer link.'));
+    expect(picker().value).toBe('AAA — AAA Corp');
+  });
+
+  it('with a list that did not load, a row is taken only when it is chosen (#2677)', async () => {
+    const { container } = open({ '/api/settings/tickers': answer({}, 502) });
+    await settled();
+    choose(picker(), 'bb');
+    await waitFor(() => expect(container.querySelector('[data-rc="vc-pick"]')?.textContent).toContain('The full ticker list did not load'));
+    expect(picker().value).toBe('bb');
+    fireEvent.keyDown(picker(), { key: 'ArrowUp' });
+    fireEvent.keyDown(picker(), { key: 'Enter' });
+    await settled('BBB');
   });
 
   it('comes back with a saved view (KVC1)', async () => {
