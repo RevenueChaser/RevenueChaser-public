@@ -48,6 +48,20 @@ describe('runRefresh', () => {
     expect(await runRefresh('module_fundamentals', fetchFn as unknown as typeof fetch, noPause)).toBe('Refresh failed: model crashed');
   });
 
+  it('another press has its own word, and hears the state of the job at every look', async () => {
+    const fetchFn = vi
+      .fn()
+      .mockReturnValueOnce(reply(202, { ok: true, job_id: 'j3' }))
+      .mockReturnValueOnce(reply(200, { ok: true, job: { status: 'queued' } }))
+      .mockReturnValueOnce(reply(200, { ok: true, job: { status: 'running' } }))
+      .mockReturnValueOnce(reply(200, { ok: true, job: { status: 'error', error: 'Run Refresh first' } }));
+    const heard: string[] = [];
+    expect(await runRefresh('module_comovement/variant/all/qqq/5/126', fetchFn as unknown as typeof fetch, noPause, 'Compute', (s) => heard.push(s))).toBe(
+      'Compute failed: Run Refresh first',
+    );
+    expect(heard).toEqual(['queued', 'running', 'error']);
+  });
+
   it('a door that is down says so', async () => {
     const fetchFn = vi.fn().mockRejectedValueOnce(new Error('Failed to fetch'));
     expect(await runRefresh('module_fundamentals', fetchFn as unknown as typeof fetch, noPause)).toBe('Refresh failed: Failed to fetch');
