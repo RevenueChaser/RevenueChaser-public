@@ -21,6 +21,7 @@ from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, PAYLOA
                                                  watchlist_html, write_board)
 import math
 from collections import Counter
+from collections.abc import Collection
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -1257,13 +1258,15 @@ LOBBYING_QUARTERS = 8
 LOBBYING_ARRIVES = 27        # days after a quarter's end: reports are due on day 20, plus a week to post and fetch them
 
 
-def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10) -> dict:
+def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
+                  unread: Collection[str] = ()) -> dict:
     """A company's lobbying spend for the row's detail (#1864) from ``ownership.lobbying``: the last eight quarters
     that ended, each with one ``amount``. In-house ``expenses`` already hold what was paid to outside firms, so they
     stand alone when there are any (``in_house``); else the outside firms' ``income`` is summed; never both.
-    ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end (``whole``
-    false), or whose in-house report is missing after any earlier quarter that had one. ``filers`` are the newest whole quarter's with an
-    amount, largest first, ``counted`` false for a firm the in-house amount already holds."""
+    ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end
+    (``unread``), or whose in-house report is missing though an earlier quarter had one and no termination report ended
+    them. ``filers`` are the newest whole quarter's with an amount, largest first, ``counted`` false for a firm the
+    in-house amount already holds."""
     today = today or date.today()
     by: dict[str, list[dict]] = {}
     for r in rows:
@@ -1277,9 +1280,13 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10) ->
         paid = own or [r["income"] for r in reports if r.get("income") is not None]
         quarters.insert(0, {"quarter": f"{year}q{q}", "amount": sum(paid) if paid else None, "in_house": bool(own),
                             "partial": (today - end).days < LOBBYING_ARRIVES
-                            or any(r.get("whole") is False for r in reports)})
+                            or f"{year}q{q}" in unread})
     had_own = False
     for x in quarters:
+        kinds = [r.get("filing_type") or "" for r in by.get(x["quarter"], []) if r.get("self_filed")]
+        if kinds and all(k[1:2] in ("T", "@") for k in kinds):          # the company's last report of its own
+            had_own = False
+            continue
         if had_own and x["amount"] is not None and not x["in_house"]:
             x["partial"] = True                          # only the outside firms filed: a false fall
         had_own = had_own or x["in_house"]
@@ -2369,12 +2376,12 @@ EXTRAS_JS = r"""<script>
     if(l.newest){ sec.appendChild(node('p', 'dx-cap', usd(l.newest.amount) + ' in ' + qn(l.newest.quarter) + (l.newest.in_house ? ', from the company’s own report.' : ', the income its outside firms report.'))); }
     var top = Math.max.apply(null, l.quarters.map(function(x){ return x.amount || 0; })), bars = node('div', 'dx-qs');
     l.quarters.forEach(function(x){
-      var s = node('span', x.partial ? 'part' : ''); s.appendChild(node('span', '', x.amount === null ? '—' : usd(x.amount) + (x.partial ? '*' : '')));
+      var s = node('span', x.partial ? 'part' : ''); s.appendChild(node('span', '', (x.amount === null ? '—' : usd(x.amount)) + (x.partial ? '*' : '')));
       if(x.amount){ var b = node('i'); b.style.height = Math.max(2, Math.round(64 * x.amount / top)) + 'px'; s.appendChild(b); }
       s.appendChild(node('span', 'dx-sub', 'Q' + x.quarter.slice(5) + ' ’' + x.quarter.slice(2, 4))); bars.appendChild(s);
     });
     sec.appendChild(bars);
-    if(l.quarters.some(function(x){ return x.partial && x.amount !== null; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.')); }
+    if(l.quarters.some(function(x){ return x.partial; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.')); }
     if(l.filers.length){
       sec.appendChild(row('prn head', [node('span', '', 'Filer'), node('span', '', 'For'), node('span', 'n', 'Amount')]));
       l.filers.forEach(function(f){

@@ -303,6 +303,18 @@ def lobbying(ticker: str) -> list[dict]:
         return []
 
 
+def lobbying_unread_quarters() -> set[str]:
+    """The quarters whose lobbying reports are not all fetched yet (#1864); empty and a warning when the store cannot
+    be read."""
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return rcread.lobbying_unread_quarters()
+    except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
+        logger.warning("lobbying quarters unreadable: %s", exc)
+        return set()
+
+
 CONGRESS_DAYS = 365
 
 

@@ -16,8 +16,9 @@ activity", but some of those carry an amount, so it is no filter.
 ``effective``: an amendment is a whole new report, so of the filings of one registrant for one client in one quarter
 the newest counts and the others are kept beside it.
 
-``whole``: false on every row of a quarter whose last stored page has a next one: a run stopped before the end of the
-list, so a company's reports can be missing and the reader marks the quarter not complete.
+``whole``: false on every row of a quarter whose last stored page has a next one, or that lacks a page or more of the
+listed filings: a run stopped before the end of the list, so a company's reports can be missing and the reader marks
+the quarter not complete. A smaller difference is the source's own (:data:`COUNT_ISSUE`).
 
 **The amounts.** A company that lobbies through its own staff reports ``expenses``, and those already hold what it paid
 to outside firms (LD-2 instructions, line 13: "include all payments to third parties for lobbying activities"). An
@@ -344,8 +345,8 @@ class Lobbying:
                     rows[r["filing_uuid"]] = {**r, "fetched_at": meta["fetched_at"], "run_id": meta["run_id"]}
             listed = max(metas, key=lambda m: m["fetched_at"])["count"]
             ctx.notes.append(f"lobbying {quarter}: {len(seen)} of {listed} filings stored, {len(rows)} reports")
-            whole = not answer["next"]                     # of the last page
             gap, state = listed - len(seen), _reread(quarter)
+            whole = not answer["next"] and gap < PAGE_SIZE             # ``answer``: the last page
             if not state["page"] and not ctx.pending.get(NAME + ":more"):          # the quarter was read to its end
                 retried_issues.tried(ctx, quarter)
                 if gap:
@@ -372,7 +373,8 @@ class Lobbying:
                                           "quarter", "quarter, client_key, posted, filing_uuid", NAMING)}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
-        added, removed = base.compare_with_live(con, KIND, TABLE, ["filing_uuid", "effective", "whole", "income", "expenses"])
+        added, removed = base.compare_with_live(con, KIND, TABLE,
+                                                ["filing_uuid", "effective", "whole", "income", "expenses"])
         newest = con.execute(f"SELECT max(posted) FROM {TABLE}").fetchone()[0]
         # A client's own expenses already hold its outside firms' income, so a company counts one of the two.
         n, named, usd, named_usd = con.execute(f"""

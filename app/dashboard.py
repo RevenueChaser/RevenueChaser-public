@@ -2711,7 +2711,7 @@ def api_sec13f_extras(ticker: str):
                     "owners": owners_view(data.get("owners") or []),
                     "pressure": short_pressure_view(ownership.short_pressure(t)),
                     "swaps": swaps_view(data.get("swaps") or []),
-                    "lobbying": lobbying_view(ownership.lobbying(t))})
+                    "lobbying": lobbying_view(ownership.lobbying(t), unread=ownership.lobbying_unread_quarters())})
 
 
 @app.route("/api/sec_13f/reported_by")

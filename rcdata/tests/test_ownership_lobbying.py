@@ -99,9 +99,11 @@ def test_a_run_stops_at_its_share_and_the_next_goes_on(lda, monkeypatch):
     row = _run()
     assert lda.asked == [1] and row["next_check_due"] == "2026-11-20"
     assert _served("SELECT filing_uuid, whole FROM lobbying_filing") == [("a", False)]
+    assert read.lobbying_unread_quarters() == {"2026q3"}
     monkeypatch.setattr(lobbying, "MAX_PAGES", 200)
     _run()
     assert _served("SELECT filing_uuid, whole FROM lobbying_filing ORDER BY 1") == [("a", True), ("c", True)]
+    assert read.lobbying_unread_quarters() == set()
 
 
 def test_a_run_that_stops_right_after_a_full_last_page_leaves_the_quarter_not_whole(lda, monkeypatch):
@@ -110,6 +112,15 @@ def test_a_run_that_stops_right_after_a_full_last_page_leaves_the_quarter_not_wh
     lda.filings.append(_f("e", registrant=4))
     monkeypatch.setattr(lobbying, "MAX_PAGES", 2)         # pages 1 and 2, not the new page 3
     _run("2026-11-23")
+    assert set(_served("SELECT whole FROM lobbying_filing")) == {(False,)}
+
+
+def test_a_list_that_grew_during_an_unfinished_second_reading_is_not_whole(lda, monkeypatch):
+    lda.filings[:] = [_f(x, registrant=n) for n, x in enumerate("abcdef")]
+    _run()
+    lda.filings[:] = lda.filings[1:] + [_f(x, registrant=9 + n) for n, x in enumerate("ghij")]
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 2)         # page 2 differs, then page 1; the old page 3 says "last"
+    _run("2026-11-23", allow_shrink=True)
     assert set(_served("SELECT whole FROM lobbying_filing")) == {(False,)}
 
 
