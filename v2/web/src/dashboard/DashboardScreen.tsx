@@ -86,10 +86,22 @@ function savedLayout(): Layout {
   return DEFAULT_LAYOUT;
 }
 
+/** A layout saved before the risk score (#1820 step 6), with the curve still in its first place beside the VIX panel: the
+ * curve takes its new row and everything below moves down by it. A curve he had moved himself stays where he put it. */
+function withRiskRow(saved: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const at = (id: string) => saved.find((item) => item?.i === id);
+  const curve = at('macro-curve');
+  if (at('macro-risk') || curve?.x !== 6 || curve.y !== PAIR_Y || curve.w !== 6 || curve.h !== PAIR_H) return saved;
+  const below = PAIR_Y + PAIR_H;
+  return saved
+    .filter((item) => item !== curve)
+    .map((item) => (typeof item?.y === 'number' && item.y >= below ? { ...item, y: item.y + CURVE_H } : item));
+}
+
 /** A saved view's layout over the default: each panel takes the saved place and size when it is a whole number in
  * the 12-column grid, else its default one; a panel the view does not name keeps its default place (plan M3, M9). */
 export function layoutFrom(raw: unknown): Layout {
-  const saved = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
+  const saved = withRiskRow(Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : []);
   const whole = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
   return DEFAULT_LAYOUT.map((item) => {
     const s = saved.find((x) => x !== null && typeof x === 'object' && x.i === item.i);

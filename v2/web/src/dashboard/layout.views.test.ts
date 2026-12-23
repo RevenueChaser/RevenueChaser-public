@@ -20,6 +20,21 @@ describe('a saved Dashboard view', () => {
   });
 });
 
+describe('a layout saved before the risk score (#1820 step 6)', () => {
+  // The default as it was: the curve beside the VIX panel, everything under them eight rows higher.
+  const before = DEFAULT_LAYOUT.filter((item) => item.i !== 'macro-risk').map(({ i, x, y, w, h }) =>
+    i === 'macro-curve' ? { i, x: 6, y: 10, w: 6, h: 8 } : { i, x, y: y >= 26 ? y - 8 : y, w, h });
+
+  it('becomes the new default when nothing was moved', () => {
+    expect(layoutFrom(before)).toEqual(DEFAULT_LAYOUT);
+  });
+
+  it('keeps a curve he moved himself where he put it', () => {
+    const moved = before.map((item) => (item.i === 'macro-curve' ? { ...item, x: 0, y: 120, w: 12 } : item));
+    expect(layoutFrom(moved).find((item) => item.i === 'macro-curve')).toMatchObject({ x: 0, y: 120, w: 12, h: 8 });
+  });
+});
+
 describe('the default layout (#2269 UXV2A-F12)', () => {
   it('puts the market state above the ranked lists', () => {
     const y = Object.fromEntries(DEFAULT_LAYOUT.map((item) => [item.i, item.y]));
