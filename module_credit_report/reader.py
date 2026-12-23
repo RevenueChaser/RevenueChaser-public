@@ -131,6 +131,8 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
         raise ValueError("the map names no layout")
     layout = layout.strip().lower()
     if layout != extract.LAYOUT:
+        if layout in extract.LAYOUTS:   # a hand reading's word; from the map it is still a report this reader cannot read
+            layout = f"other ({layout})"
         return {"schema": extract.SCHEMA, "report": {"layout": str(layout)}, "cells": [],
                 "reader": _meta(model, calls, 0, time.time())}
     sections = layout_map.get("sections")

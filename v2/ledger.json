@@ -310,7 +310,9 @@
         "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": ""},
         "CR6": {"item": "Source note with the TickerInside link and CC BY 4.0 (licence duty)", "state": "pending", "note": "", "proof": ""},
         "CR7": {"item": "Note under the fund-held table; \"and N more companies\"", "state": "pending", "note": "", "proof": ""},
-        "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""}
+        "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""},
+        "CR9": {"item": "Week by week table: twelve levels, one column per report", "state": "pending", "note": "", "proof": "", "cell": true},
+        "CR10": {"item": "Report week picker", "state": "pending", "note": "", "proof": ""}
       }
     },
     "module_comovement": {
@@ -444,7 +446,8 @@
         "AG8": {"item": "Institutional table per card", "state": "pending", "note": "", "proof": "", "cell": true},
         "AG9": {"item": "States", "state": "pending", "note": "", "proof": ""},
         "AG10": {"item": "Fetch: the button posts to a route that does not exist", "state": "pending", "note": "", "proof": ""},
-        "AG11": {"item": "Last sync; industry path; earnings date; \"Data checks\" line; high-dilution warning; Technological Breakthrough badge", "state": "pending", "note": "", "proof": ""}
+        "AG11": {"item": "Last sync; industry path; earnings date; \"Data checks\" line; high-dilution warning; Technological Breakthrough badge", "state": "pending", "note": "", "proof": ""},
+        "AG12": {"item": "Hiring tile (#1866): only at or above $200B, — for a company without an entry, no tile at all when the store holds no counts; change on a year earlier; tooltip; its row in the methodology table", "state": "pending", "note": "", "proof": ""}
       }
     },
     "module_swing_potential": {

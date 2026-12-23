@@ -32,6 +32,7 @@ import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
+import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
@@ -136,6 +137,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // Every request this screen sends the door: the envelope, the watch lists, then the head and detail parts.
   const requests = useRef(2);
   const wide = useWide();
+  const narrow = useNarrow();
   // REFRESH (D7 = B): while the job runs the toolbar reads `running`; when it is done the envelope and head reload.
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
@@ -265,10 +267,17 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       .catch(() => (detailsAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  // Beside the open detail rail a 1187 px table has no room for the added column, and the rail says it in full.
-  const railOpen = row !== undefined && !wide;
+  // Beside the open detail rail a 1187 px table has no room for every column: some step aside so that the others stand
+  // whole (avo 23 Dec 2026), and the rail says them in full.
+  // The phone's cards have a line for each column, so they keep them all.
+  const railOpen = row !== undefined && !wide && !narrow;
   const allColumns = useMemo(
-    () => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(railOpen ? [] : kit.added?.[body.rowsFrom ?? ''] ?? [])]),
+    () => {
+      if (body === undefined) return [];
+      const from = body.rowsFrom ?? '';
+      const all = columnsAt(body.columns, wide, kit.wide);
+      return railOpen ? all.filter((c) => !kit.besideRail?.[from]?.includes(c.key)) : [...all, ...(kit.added?.[from] ?? [])];
+    },
     [body, wide, kit, railOpen],
   );
   // The first column names the row: it is not in ADD's list and always shows (#2198).
@@ -482,8 +491,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               columns={columns}
               rows={tableRows}
               groups={withPool ? POOL_GROUPS : undefined}
-              // A sort by a column that is not on screen would order the rows with nothing to show why.
-              sort={sortFor(sort, columns)}
+              // A sort by a column he took off would order the rows with nothing to show why. A column that only steps
+              // aside for the open rail keeps its sort: the rows must not move under the click that opened it.
+              sort={sort !== null && hidden.includes(sort.key.split('.')[0]) ? null : sort}
               onSortChange={applySort}
               onRowClick={openRow}
               listCount={watch.count}
