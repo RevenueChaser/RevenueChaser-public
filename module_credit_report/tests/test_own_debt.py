@@ -32,14 +32,17 @@ def _row(html, ticker):
 
 
 def test_largest_first_capped_with_a_more_line(serve):
-    tickers = ["ZZ" + chr(65 + i) for i in range(26)] + ["ZZAA"]
-    rows = [_r(ticker=t, value=(30 - i) * 1.0e9) for i, t in enumerate(tickers)]
+    tickers = ["ZZA", "ZZB"] + [f"Z{i:03d}" for i in range(100)]
+    rows = [_r(ticker=t, value=(200 - i) * 1.0e9) for i, t in enumerate(tickers)]
     serve(rows, tickers)
     p = own_debt.payload(date(2031, 9, 1))
-    assert p is not None and len(p["rows"]) == own_debt.TOP and p["more"] == 2
+    assert p is not None and len(p["rows"]) == own_debt.ROWS and p["more"] == 2
     html = own_debt.render(p)
     assert "and 2 more companies of the list with fund-held debt" in html
     assert html.index("<b>ZZA</b>") < html.index("<b>ZZB</b>")
+    # the 26th row and on are behind a click, the 25th is not
+    fold = html.index("Show 75 more")
+    assert html.index(f"<b>{tickers[24]}</b>") < fold < html.index(f"<b>{tickers[25]}</b>")
 
 
 def test_q_q_against_the_previous_quarter_and_a_missing_quarter_is_a_dash(serve):
@@ -141,6 +144,25 @@ def test_a_missing_total_is_a_dash_and_a_filed_zero_is_zero(serve):
 def test_a_preliminary_total_is_not_used(serve):
     row = _shown(serve, ([], [{"period": "2031-06-30", "total_debt": 5.0e9, "preliminary": ["total_debt"]}], {}))
     assert "$5.00B" not in row
+
+
+def test_a_total_below_another_debt_line_of_its_sheet_is_not_shown(serve):
+    part = {"period": "2031-06-30", "total_debt": 0.5e9, "debt_combined_total": 9.0e9}
+    row = _shown(serve, ([], [part], {}))
+    assert "2031-06-30 · only a part" in row and "$500M" not in row and "$9.00B" not in row and "%</" not in row
+    # a whole total of an older sheet is taken instead, with its own date
+    row = _shown(serve, ([_year(total=2.0e9)], [part], {}))
+    assert "$2.00B" in row and "2030-12-31" in row and "only a part" not in row
+    # a line of another balance date, and one the notes' discount explains, say nothing
+    year = _year(total=2.0e9, unsecured_debt=5.0e9)
+    year["period_ends"]["unsecured_debt"] = "2030-09-30"
+    assert "$2.00B" in _shown(serve, ([year], [], {}))
+    assert "$500M" in _shown(serve, ([], [{**part, "debt_combined_total": 0.54e9}], {}))
+
+
+def test_a_balance_sheet_over_a_year_away_is_no_figure(serve):
+    row = _shown(serve, ([_year("2029-12-31", total=2.0e9)], [], {}))
+    assert "$2.00B" not in row and "no total in its filings or its debt note" in row
 
 
 def test_more_held_than_owed_is_marked(serve):

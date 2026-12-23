@@ -10,7 +10,8 @@ Beside it stand the company's **total debt** and the funds' share of it. The tot
 reading, by the same precedence: the total the filing's own debt lines give, else the one its debt note states
 (``debt.note``, asked only for a filer without the first). The two figures have two dates, so the balance sheet
 nearest to the holdings is taken, its date is shown, and a share across more than :data:`FAR_DAYS` is marked. A
-company with neither figure is a dash, never 0.
+company with neither figure is a dash, never 0, and so is a total that its own balance sheet shows to be only a part
+of the debt (:data:`LARGER_LINES`).
 
 No provider is called; it reads through ``rcdata.needs`` and ``core.fundamentals_layer`` (the imports are inside the
 functions, like ``ai_debt._rows``).
@@ -25,8 +26,16 @@ from revenuechaser.module_credit_report import ai_debt
 
 logger = logging.getLogger(__name__)
 
-TOP = 25   # rows shown
+TOP = 25   # rows open
+ROWS = 100   # rows on the page; those after TOP are behind a click
 FAR_DAYS = 100   # one quarter and some slack: a balance sheet further from the holdings than this is marked
+MAX_DAYS = 400   # and one further than this (over a year) is no figure for these holdings
+STATEMENTS = (3, 6)   # fiscal years and quarters read: enough to reach the holdings, not the boards' long history
+#: Debt lines the fundamentals layer keeps out of its total. One of them above the total proves the total is a part: GS
+#: files its secured long-term debt under the one tag the total reads, and all its borrowings under the first of these.
+#: ``debt_instrument_carrying_amount`` is left out: it is often the principal, a little above the same debt's book value.
+LARGER_LINES = ("debt_combined_total", "notes_and_loans_payable", "unsecured_debt")
+PARTIAL = "partial"
 
 
 def _tickers(today: date) -> list[str]:
@@ -44,12 +53,20 @@ def _rows(today: date, tickers: list[str]) -> list[dict]:
 
 def _records(tickers: list[str]) -> dict[str, tuple[list[dict], list[dict], dict]]:
     from revenuechaser.core import fundamentals_layer
-    return fundamentals_layer.records_many(tickers)
+    return fundamentals_layer.records_many(tickers, *STATEMENTS)
+
+
+def _is_part(rec: dict) -> bool:
+    """Whether a debt line of the same balance sheet is over 10 % above the record's total (less is the notes' discount)."""
+    ends = rec.get("period_ends") or {}   # an annual record's fields can end on two days; a quarter's are one day's
+    return any(rec.get(f) is not None and ends.get(f) == ends.get("total_assets")
+               and rec[f] > rec["total_debt"] * 1.1 for f in LARGER_LINES)
 
 
 def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: date) -> dict | None:
     """``{value, date, basis}`` (``filed`` or ``note``) of the company's total debt on the balance sheet nearest to
-    ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins."""
+    ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins. When
+    every total near the holdings is only a part (:func:`_is_part`), ``value`` is None and ``basis`` is ``partial``."""
     from revenuechaser.module_fundamentals import debt   # here: the package loads the Fundamentals pipeline
     found = []
     for rec in annual:
@@ -57,15 +74,22 @@ def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: d
         if not end:
             continue
         if rec.get("total_debt") is not None:
-            found.append((end, debt.FILED, rec["total_debt"]))
+            found.append((end, *_filed(rec)))
         elif (note := debt.note_debt(rec, meta.get("debt_note"))) is not None:
             found.append((end, debt.NOTE, note))
-    found += [(rec["period"], debt.FILED, rec["total_debt"]) for rec in quarterly
+    found += [(rec["period"], *_filed(rec)) for rec in quarterly
               if rec.get("total_debt") is not None and "total_debt" not in (rec.get("preliminary") or [])]
-    if not found:
+    near = [(value is None, abs((date.fromisoformat(end) - held_on).days), basis != debt.FILED, end, basis, value)
+            for end, basis, value in found]
+    near = [f for f in near if f[1] <= MAX_DAYS]
+    if not near:
         return None
-    end, basis, value = min(found, key=lambda f: (abs((date.fromisoformat(f[0]) - held_on).days), f[1] != debt.FILED))
+    *_, end, basis, value = min(near, key=lambda f: f[:4])
     return {"value": value, "date": date.fromisoformat(end), "basis": basis}
+
+
+def _filed(rec: dict) -> tuple[str, float | None]:
+    return (PARTIAL, None) if _is_part(rec) else ("filed", rec["total_debt"])
 
 
 def _debts(rows: list[dict]) -> dict[str, dict | None] | None:
@@ -93,7 +117,7 @@ def payload(today: date | None = None) -> dict | None:
                      key=lambda r: (-(r.get("value_usd") or 0), str(r.get("ticker") or "")))
         prev_rows = [r for r in rows if prev_q is not None and r.get("quarter") == prev_q]
         prev = {r["ticker"]: r.get("value_usd") for r in prev_rows} if prev_rows else None
-        return {"quarter": quarter, "rows": cur[:TOP], "more": max(0, len(cur) - TOP),
+        return {"quarter": quarter, "rows": cur[:ROWS], "more": max(0, len(cur) - ROWS),
                 "companies": len(cur),
                 "total": sum(r.get("value_usd") or 0 for r in cur),
                 "prev_total": sum(v or 0 for v in prev.values()) if prev is not None else None,
@@ -101,7 +125,7 @@ def payload(today: date | None = None) -> dict | None:
                 "via_parent": sum(r.get("via_parent_usd") or 0 for r in cur),
                 "period_from": min(r["period_from"] for r in cur),
                 "period_to": max(r["period_to"] for r in cur),
-                "prev": prev, "debts": _debts(cur[:TOP])}
+                "prev": prev, "debts": _debts(cur[:ROWS])}
     except Exception as exc:  # noqa: BLE001 - an unreadable answer is the section's message, never the page's
         logger.warning("credit report: own debt rows unreadable: %r", exc)
         return {}
@@ -124,6 +148,10 @@ def _debt_cells(r: dict, d: dict | None) -> str:
     """The total debt and the funds' share of it; a dash for a company with no figure."""
     if d is None:
         return ('<td data-h="Total debt" title="no total in its filings or its debt note">—</td>'
+                '<td data-h="Funds\' share">—</td>')
+    if d["value"] is None:
+        return ('<td data-h="Total debt" title="its filing shows a larger debt line than the total we read"><span>—'
+                f'<span class="ad-d ad-warn">{esc(d["date"])} · only a part</span></span></td>'
                 '<td data-h="Funds\' share">—</td>')
     note = " · note" if d["basis"] == "note" else ""
     total = (f'<td data-h="Total debt"><span>{esc(ai_debt.money(d["value"]))}'
@@ -163,10 +191,14 @@ def _table(p: dict) -> str:
             f'<td data-h="Convertible (flagged)">{conv_txt}</td>'
             f'<td data-h="Via a parent">{via_txt}</td>'
             f'<td class="r" data-h="Funds">{esc(funds if funds is not None else "—")}</td></tr>')
-    return ('<table class="ad-t"><thead><tr><th class="l">Ticker</th><th>Held · q/q</th>'
+    head = ('<table class="ad-t"><thead><tr><th class="l">Ticker</th><th>Held · q/q</th>'
             "<th>Total debt</th><th>Funds' share</th>"
-            '<th>Convertible (flagged)</th><th>Via a parent</th><th class="r">Funds</th></tr></thead>'
-            f'<tbody>{"".join(rows)}</tbody></table>')
+            '<th>Convertible (flagged)</th><th>Via a parent</th><th class="r">Funds</th></tr></thead>')
+    html = f'{head}<tbody>{"".join(rows[:TOP])}</tbody></table>'
+    if len(rows) > TOP:
+        html += (f'<details class="ad-more"><summary>Show {len(rows) - TOP} more, by value held</summary>'
+                 f'{head}<tbody>{"".join(rows[TOP:])}</tbody></table></details>')
+    return html
 
 
 def render(p: dict | None) -> str:
@@ -189,7 +221,8 @@ def render(p: dict | None) -> str:
                 'quarter; a company counts its own issues and, through GLEIF, its subsidiaries\' (via a parent). '
                 '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
                 'Total debt is the company\'s own, on the balance sheet nearest to the holdings: the sum of its filed '
-                'debt lines, or its debt note where marked "note"; "—" is no figure, not zero. The funds\' share sets '
+                'debt lines, or its debt note where marked "note"; "—" is no figure, not zero; "only a part" is a filing whose '
+                'larger debt line shows that the total we read is not the whole. The funds\' share sets '
                 f'market value against book value and is marked when the two dates are over {FAR_DAYS} days apart.</div>')
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         logger.warning("credit report: own debt section not drawn: %r", exc)
