@@ -40,14 +40,28 @@
 .rc-wl-busy { color: var(--muted); font-size: var(--fs-xs); }
 .rc-wl-more > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; }
 .rc-wl-more > summary::-webkit-details-marker { display: none; }
-.rc-wl-sec-edit { min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); }
+/* A section's and a row's actions are read at a glance in both themes and are 28 px to press (VD6; ui-design.md "Phone
+   first"): full text colour, not the muted one. */
+.rc-wl-sec-edit { width: 28px; height: 28px; color: var(--fg); }
 .rc-wl-ask { width: 100%; }
 .rc-wl-caret { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 [data-rc='watchlists'] .rc-td-tone[data-tone='pos'] { color: var(--pos); }
+[data-rc='watchlists'] .rc-group-cap, [data-rc='watchlists'] .rc-group-cap:hover { color: var(--bright); }
+[data-rc='watchlists'] .rc-group-count { color: var(--muted); }
+.rc-wl-unit { margin-left: 2px; color: var(--muted); font-size: var(--fs-xs); }
+.rc-wl-first { align-self: flex-start; }
+.rc-wl-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-wl-help summary { color: var(--fg); cursor: pointer; }
+.rc-wl-help p { max-width: 75ch; }
 /* A map list's short name, written by hand: the pencil and the name read as text, a click edits it (v1's ✎ line). */
 .rc-wl-note { all: unset; cursor: pointer; color: var(--fg); font-weight: 600; }
+/* The holdings label under it wraps: this is a note column (ui-design.md "Tables and cells": only note columns wrap). */
+.rc-td:has(.rc-wl-note) .rc-td-detail { white-space: normal; }
 .rc-wl-note:hover { color: var(--accent); }
 .rc-wl-note:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .rc-wl-question { margin: 0; color: var(--fg); }
-.rc-wl-x { width: auto; height: calc(var(--row) - 2 * var(--sp-1)); min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); } /* the row's step, #2187 */
+.rc-wl-x { width: 28px; height: 28px; margin: calc(-1 * var(--sp-1)) 0; color: var(--fg); } /* 28 px in a 28 px row too, #2187 */
 .rc-wl-x:hover { color: var(--neg, var(--fg)); }
+/* An old date is underlined at the date, as on v1, not across a column the free width made wider. */
+[data-rc='watchlists'] .rc-td[data-partial='true'] { border-bottom: 0; }
+[data-rc='watchlists'] .rc-td[data-partial='true'] .rc-td-figure { border-bottom: 1px dotted var(--amber); }

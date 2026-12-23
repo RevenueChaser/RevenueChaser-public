@@ -81,6 +81,12 @@ export function openBoard(key: string): void {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/** The page's "now", for ages and the clock: `?now=` pins it, so a screenshot of one build is one picture. */
+export function nowFromSearch(search: string): number {
+  const pinned = Date.parse(new URLSearchParams(search).get('now') ?? '');
+  return Number.isFinite(pinned) ? pinned : Date.now();
+}
+
 /** The address's query, read again on Back, Forward and `openBoard`, so the page follows it without a reload. */
 export function useSearch(): string {
   return useSyncExternalStore(
