@@ -196,6 +196,36 @@ def test_a_refresh_without_credit_keeps_the_logos_we_hold(fh, monkeypatch):
         assert len(fh.calls("stock/profile2")) == 2                         # the week after asks Logo.dev alone
 
 
+def test_a_long_word_is_the_mark_until_logodev_has_a_square_one(fh, monkeypatch):
+    long = _png((20, 145, 280, 165))                                        # 13 : 1
+    _logodev(fh, monkeypatch, {"1": ["ORCL"], "2": ["HEI"]})
+    fh.routes.insert(0, ("ticker_icons/", long, 200, {}))
+    fh.routes.insert(0, ("api.logo.dev", b"{}", 402, {}))
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    word = _versions()
+    assert word["ORCL"] and word["HEI"]
+    fh.routes.pop(0)
+    fh.routes.insert(0, ("ticker=HEI", b"{}", 404, {}))                    # Logo.dev has none of HEI
+    fx.run(logo.NAME, (date.fromisoformat(DAY) + timedelta(days=logo.LATER_DAYS)).isoformat(), no_duckdb=True)
+    got = _versions()
+    assert got["HEI"] == word["HEI"] and got["ORCL"] and got["ORCL"] != word["ORCL"]
+    assert len(fh.calls("ticker_icons/")) == 2
+
+
+def test_a_watched_name_in_neither_list_is_asked_and_stays_when_the_lists_cannot_be_read(fh, monkeypatch):
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["MSFT", "QRVO"])
+    _serve(fh, {"MSFT": SQUARE, "QRVO": SQUARE})
+    fx.run(logo.NAME, DAY, no_duckdb=True)
+    assert _versions()["QRVO"] and not (logo.raw_dir() / "watch-MSFT.json.gz").exists()
+
+    def locked():
+        raise read.JobListUnreadable("locked")
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", locked)
+    fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
+    assert _versions()["QRVO"]
+
+
 def test_an_icon_set_that_is_down_spends_no_credit(fh, monkeypatch):
     _logodev(fh, monkeypatch, {"1": ["ORCL"]})
     fh.routes.insert(0, ("ticker_icons/", b"", 503, {}))

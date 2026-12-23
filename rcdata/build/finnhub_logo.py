@@ -7,16 +7,19 @@ answer is kept. A company is asked again after ``DUE_DAYS``; the watch-list name
 
 A logo becomes a mark unless its trimmed aspect ratio is wider than :data:`MAX_ASPECT` (a wordmark, unreadable at 26
 px). For such a name, and for one Finnhub has no logo of, two more sources are asked by ticker (avo, 23 Dec 2026), and
-the answer is stored in its place: the public set ``nvstly/icons`` on GitHub (no key, CC BY-NC-SA 4.0; a short word up
-to :data:`ICON_ASPECT` passes), then Logo.dev's square logo, whose ratio is not limited. Logo.dev's free plan holds
+the answer is stored in its place: the public set ``nvstly/icons`` on GitHub (no key, CC BY-NC-SA 4.0), then Logo.dev's
+square logo, where the set has none or a word wider than :data:`ICON_ASPECT`; that word is the mark until Logo.dev
+gives a square one (avo, 23 Dec 2026, "Hepsini ayarla"). Neither source's ratio is limited. Logo.dev's free plan holds
 250 logos a month and answers 402 after them, never a bill: the names left over are asked again after ``LATER_DAYS``.
 A name with neither keeps its monogram, and a Logo.dev fault never fails the run. Where the icon set does not answer,
 Logo.dev is not asked either, and a picture already held stays until its sources answer again.
 
 The funds of ``my_universe`` are asked of Logo.dev alone (avo, 23 Dec 2026, "Butun tickerlarin logosunu bul"): Finnhub
-has no logo of a fund, and Logo.dev answers with its issuer's, which is charged once per issuer and day.
+has no logo of a fund, and Logo.dev answers with its issuer's, which is charged once per issuer and day. A watch-list
+name in neither list is asked as a company is.
 
-Raw: ``raw/finnhub/logo/<cik>.json.gz``, ``fund-<TICKER>.json.gz`` for a fund (when and what was asked, and
+Raw: ``raw/finnhub/logo/<cik>.json.gz``, ``fund-<TICKER>`` for a fund, ``watch-<TICKER>`` for a watch-list name (when
+and what was asked, and
 ``square``, which other source gave the image, or ``later``) and ``<cik>.img`` (the image as received).
 Marks: ``config.V2_MARKS_DIR/<TICKER>.png``, one per ticker of the company, and ``index.json``,
 ``{ticker: {of, v}}``: ``of`` is the raw answer it was cut from, ``v`` the mark's version, empty where there is none.
@@ -49,6 +52,7 @@ NAME = "finnhub/logo"
 DUE_DAYS = 90
 LATER_DAYS = 7                           # Logo.dev had no credit left or did not answer
 FUND = "fund-"                           # the raw name of a fund: a trust's CIK is shared by all its funds
+WATCH = "watch-"                         # the raw name of a watch-list name in neither list
 MONOGRAM = frozenset({"NOW"})            # its square icon is unreadable at 26 px (avo, 23 Dec 2026)
 FAIL_STREAK = 5
 RUN_BUDGET_S = 20 * 60
@@ -56,7 +60,7 @@ IMAGE_PACE = (2, 1.0)                    # the file host names no limit: the pol
 SQUARE = "logodev"
 SQUARE_URL = "https://api.logo.dev/v2/brands/logo"
 ICONS_URL = "https://raw.githubusercontent.com/nvstly/icons/main/ticker_icons/"
-ICON_ASPECT = 3.5                        # a word as short as VISA (3.2) is read at 26 px
+ICON_ASPECT = 3.5                        # a word as short as VISA (3.2) is read at 26 px and costs no credit
 DARK = (43, 47, 54)                      # the ground of a logo drawn in white, on either theme
 MAX_ASPECT = 2.2                         # contract §9.1
 MARK_PX = 78                             # the 26 px tile at three device pixels
@@ -123,31 +127,40 @@ def mark_of(data: bytes, max_aspect: float = MAX_ASPECT) -> bytes | None:
     return out.getvalue()
 
 
+def watched() -> set[str] | None:
+    """The watch-list names in the spine's spelling (a list writes BRK.B, the spine BRK-B); None: lists unreadable."""
+    from .. import read
+    from . import finnhub_news
+    try:
+        return {norm_ticker(t) for t in finnhub_news.names()}
+    except read.JobListUnreadable:
+        return None
+
+
 def companies() -> dict[str, list[str]]:
-    """``{cik: tickers}`` of the companies, the ticker that is asked (the shortest) first, and ``{fund-X: [X]}``."""
+    """``{cik: tickers}`` of the companies, the ticker that is asked (the shortest) first, ``{fund-X: [X]}``, and
+    ``{watch-X: [X]}`` of the watch-list names in neither."""
     from .. import read
     from .fundamentals import common
     funds = read.my_universe_tickers(("etf", "trust")) or ()
-    return {cik: sorted(ts, key=lambda t: (len(t), t))
-            for cik, ts in common.tickers_by_cik(common.universe()).items()} | {FUND + t: [t] for t in funds}
+    out = {cik: sorted(ts, key=lambda t: (len(t), t))
+           for cik, ts in common.tickers_by_cik(common.universe()).items()} | {FUND + t: [t] for t in funds}
+    names = watched()
+    if names is None:                    # the names asked before stay, or their marks would be pruned
+        names = {p.name.removeprefix(WATCH).removesuffix(".json.gz") for p in raw_dir().glob(f"{WATCH}*.json.gz")}
+    return out | {WATCH + t: [t] for t in names.difference(*out.values())}
 
 
 def due(as_of: date, names: dict[str, list[str]]) -> list[str]:
     """The CIKs to ask on ``as_of``: watch-list names first, then never asked, then the longest ago;
     funds before companies, because one credit answers for all funds of an issuer."""
-    from .. import read
-    from . import finnhub_news
-    try:
-        watched = {norm_ticker(t) for t in finnhub_news.names()}     # a list writes BRK.B, the spine BRK-B
-    except read.JobListUnreadable:
-        watched = set()                  # only the order depends on it
-    out = []
+    first, out = watched() or set(), []
     for cik, tickers in names.items():
         raw = raw_dir() / f"{cik}.json.gz"
         held = base.read_raw_json(raw) if raw.exists() else {}
         day = date.fromisoformat(held["as_of"]) if held else date.min
         if (as_of - day).days >= (LATER_DAYS if held.get("square") == "later" else DUE_DAYS):
-            out.append((watched.isdisjoint(tickers), day, not cik.startswith(FUND), cik))
+            out.append((first.isdisjoint(tickers), day, not cik.startswith(FUND), cik))
     return [cik for *_, cik in sorted(out)]
 
 
@@ -276,7 +289,7 @@ class FinnhubLogo:
             prev = base.read_raw_json(raw) if raw.exists() else {}
             full = prev.get("full")          # the day Finnhub and the icon set last both answered
             owed = prev.get("square") == "later" and full and (as_of - date.fromisoformat(full)).days < DUE_DAYS
-            logo, image, square = prev.get("logo") if owed else None, None, None
+            logo, image, square, word = prev.get("logo") if owed else None, None, None, None
             try:
                 if not fund and not owed:
                     logo, image = self._ask(ctx, names[cik][0])
@@ -297,11 +310,15 @@ class FinnhubLogo:
                     square, full = "later", None         # no Logo.dev credit for what the set may hold
                 else:
                     square, held = self._square(ctx, names[cik][0])
-                    image = held or image
+                    word = icon if held is None and icon and mark_of(icon, float("inf")) else None
+                    image = held or word or image
             path, kept = image_path(raw), None
-            if square == "later" and path.exists():
-                kept = prev.get("kept") or prev.get("square")    # the picture we hold stays, with where it is from
+            source = (prev.get("kept") or prev.get("square")) if path.exists() else None
+            if path.exists() and (square == "later" and (source == "held" or not word)
+                                  or square == "none" and owed and source == "icon"):
+                kept = source            # the picture we hold stays, with where it is from
             elif image is not None:
+                kept = "icon" if word else None
                 base.write_raw(path, image)
             else:
                 path.unlink(missing_ok=True)
@@ -331,10 +348,9 @@ class FinnhubLogo:
             if not tickers:
                 continue
             image = image_path(raw)
-            # Logo.dev's is the brand's own square icon: a short word on it (VISA, DELL) is what the brand shows small
-            limits = {"held": float("inf"), "icon": ICON_ASPECT}
+            # both other sources' pictures are taken as they are: a word on them is what the brand shows small
             held = base.read_raw_json(raw)
-            limit = limits.get(held.get("kept") or held.get("square"), MAX_ASPECT)
+            limit = float("inf") if (held.get("kept") or held.get("square")) in ("held", "icon") else MAX_ASPECT
             mark = mark_of(image.read_bytes(), limit) if image.exists() else None
             for ticker in tickers:
                 png = index_path().with_name(f"{ticker}.png")
