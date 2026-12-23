@@ -39,7 +39,10 @@ const FRAME = {
   },
 };
 
-async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Promise<void> {
+/** Opens the screen; the answer collects the page's own errors, so a chart that throws while drawing is seen. */
+async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
   await page.context().route(/\/api\/v1\/quotes\/stream/, (r) =>
     streamStatus === 200
       ? r.fulfill({ status: 200, contentType: 'text/event-stream', body: `retry: 1000\ndata: ${JSON.stringify(FRAME)}\n\n` })
@@ -70,6 +73,7 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
   await page.setViewportSize({ width: 1187, height: 800 });
   await page.goto('/?view=live');
   await expect(page.locator('tr[data-sym="AAA"]')).toContainText('101.50');
+  return errors;
 }
 
 const refusals = (page: Page) => page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
@@ -77,7 +81,7 @@ const refusals = (page: Page) => page.evaluate(() => (window as unknown as { __c
 for (const theme of ['light', 'dark'] as const) {
   test(`live screen, ${theme}: prices, candles, another ticker, no scroll, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
-    await open(page, theme);
+    const errors = await open(page, theme);
     await expect(page.locator('tr[data-sym="CCC"]')).toContainText('not live (line cap)');
 
     const chart = page.locator('.rc-live-chart');
@@ -98,6 +102,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: join(SHOTS, `live-${theme}.png`), fullPage: true });
     expect(await refusals(page)).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }
 

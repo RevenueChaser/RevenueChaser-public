@@ -45,6 +45,25 @@ describe('QuoteStore', () => {
     store.push({ seq: 2, feed: LIVE, quotes: { A: { last: 9, ts: 200, seq: 2 } } });
     run();
     expect(store.quote('A')?.last).toBe(9);
+    expect(store.seq).toBe(2); // the next question starts from the new count
+  });
+
+  it('hears that the feed went down with an emptied Redis, and drops an old live answer that says nothing', () => {
+    const { store, run } = manual();
+    store.push({ seq: 500, feed: LIVE, quotes: { A: { last: 12, ts: 105, seq: 500 } } });
+    store.push({ seq: 499, feed: LIVE, quotes: {} });
+    run();
+    expect(store.seq).toBe(500);
+    store.push({ seq: 0, feed: { ...LIVE, state: 'down' }, quotes: {} });
+    run();
+    expect(store.feed.state).toBe('down');
+    expect(store.seq).toBe(0);
+  });
+
+  it('applies a long run of frames without waiting for a repaint: a hidden tab gets none', () => {
+    const { store } = manual();
+    for (let seq = 1; seq <= 64; seq += 1) store.push({ seq, feed: LIVE, quotes: { A: { last: seq, ts: seq, seq } } });
+    expect(store.quote('A')?.last).toBe(64);
   });
 });
 
@@ -211,6 +230,16 @@ describe('startStream', () => {
     expect(poll).toHaveBeenCalledTimes(1);
     stop();
   });
+
+  it('does not ask for the stream again once the screen is gone', () => {
+    const stop = startStream(manual().store, { sym: 'A' }, poll);
+    const refused = FakeEvents.last;
+    refused.readyState = FakeEvents.CLOSED;
+    refused.onerror?.();
+    stop();
+    vi.advanceTimersByTime(STREAM_RETRY_MS * 2);
+    expect(FakeEvents.last).toBe(refused);
+  });
 });
 
 describe('startBars', () => {
@@ -238,6 +267,20 @@ describe('startBars', () => {
     stop();
     await vi.advanceTimersByTimeAsync(0);
     expect(seen).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('asks every five seconds once ten answers brought no bars', async () => {
+    vi.useFakeTimers();
+    const fetchFn = vi.fn(() => Promise.resolve(new Response('{}', { status: 404 }))) as unknown as typeof fetch;
+    const stop = startBars('AAA', vi.fn(), fetchFn);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(fetchFn).toHaveBeenCalledTimes(10);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(fetchFn).toHaveBeenCalledTimes(10);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchFn).toHaveBeenCalledTimes(11);
+    stop();
     vi.useRealTimers();
   });
 
