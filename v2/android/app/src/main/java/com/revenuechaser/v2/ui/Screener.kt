@@ -135,36 +135,28 @@ internal fun jsString(e: JsonElement?): String? {
 
 // ── The mapping ──
 
-// The second lines W8 puts under a figure. shortcut: keyed to Fundamentals' column keys, as `select.ts` DETAIL.
-private val DETAIL = mapOf("period" to "_age", "market_cap" to "_adr", "status" to "_reasons")
-
 // v1 `TURN_WHY`: a pool row's reasons, in words.
 private val TURN_WHY = mapOf(
     "base" to "growth base", "event" to "8-K 2.01", "fyshift" to "FY change", "oneoff" to "one-off",
     "ebit_floor" to "EBIT under -30%", "no_ebit" to "no EBIT",
 )
 
-// W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
-private val MARKS = listOf("distorted" to "rev_growth_ttm", "old_period" to "period")
-
-// W10: the columns drawn as gate chips on the card (`v2_layout.py`: "Ro40, Q and M are the gate chips"), by gate.
-private val GATE_COLUMNS = mapOf("ro40" to "rule_of_40", "quality_score" to "quality", "momentum_score" to "momentum")
-
 // P3: the card's second line is the layout's first three figure columns after the first, left to right; the gate
 // columns are on line 1 as chips.
 private val FACE_KINDS = setOf("percent", "currency", "number")
 
-/** The card's second-line columns, read from the layout's order and kinds. */
-fun faceColumns(columns: List<ScreenColumn>): List<ScreenColumn> =
-    columns.drop(1).filter { it.kind in FACE_KINDS && it.key !in GATE_COLUMNS }.take(3)
+/** The card's second-line columns: the kit's own, else read from the layout's order and kinds. */
+fun faceColumns(columns: List<ScreenColumn>, kit: ScreenKit = FUND_KIT): List<ScreenColumn> =
+    kit.face?.mapNotNull { k -> columns.firstOrNull { it.key == k } }
+        ?: columns.drop(1).filter { it.kind in FACE_KINDS && it.key !in kit.gateColumns }.take(3)
 
-fun parseColumn(o: JsonObject) = ScreenColumn(
+fun parseColumn(o: JsonObject, kit: ScreenKit = FUND_KIT) = ScreenColumn(
     key = o.str("key") ?: "",
     label = o.str("label") ?: "",
     kind = o.str("kind") ?: "text",
     precision = (o["precision"] as? JsonPrimitive)?.intOrNull,
     symbol = o.str("symbol") ?: "",
-    detailKey = o.str("detailKey") ?: o.str("key")?.let { DETAIL[it] },
+    detailKey = o.str("detailKey") ?: o.str("key")?.let { kit.detail[it] },
     sortable = (o["sortable"] as? JsonPrimitive)?.booleanOrNull ?: true,
 )
 
@@ -203,8 +195,9 @@ fun latestQuarterLine(c: JsonObject): String? {
 
 /** A cell's text in v1's forms; a missing value is "" (contract §11). A gate column prints v1's gate score, never the
  * column's own rounding: `ro40` 39.96 is `39.9`, not `40` (DF86, `screeners.py` `_ro40_text`). */
-fun cellText(col: ScreenColumn, c: JsonObject): String {
-    GATE_COLUMNS[col.key]?.let { k -> return jsString(c.obj("gates")?.obj(k)?.get("score")) ?: "" }
+fun cellText(col: ScreenColumn, c: JsonObject, kit: ScreenKit = FUND_KIT): String {
+    kit.text(col, c)?.let { return it }
+    kit.gateColumns[col.key]?.let { k -> return jsString(c.obj("gates")?.obj(k)?.get("score")) ?: "" }
     val e = c[col.key]
     if (e == null || e is JsonNull) return ""
     val p = e as? JsonPrimitive ?: return ""
@@ -227,9 +220,11 @@ fun cellText(col: ScreenColumn, c: JsonObject): String {
 }
 
 /** A cell's muted second line, from the row keys v1 already reads (W8, W16). */
-private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Boolean): String? = when {
-    col.kind == "price" -> if (c.num("d1") == null && c.num("w1") == null) null
-        else "${movePct(c.num("d1")?.times(100))} | ${movePct(c.num("w1")?.times(100))}"
+private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Boolean, kit: ScreenKit): String? = when {
+    col.kind == "price" -> {
+        val (day, week) = c.num(kit.moves.first) to c.num(kit.moves.second)
+        if (day == null && week == null) null else "${movePct(day?.times(100))} | ${movePct(week?.times(100))}"
+    }
     col.detailKey == "_age" -> newerQuarter(c) ?: periodAge(c, nowMs).ifEmpty { null }
     col.detailKey == "_adr" -> if (c.truthy("adr")) "⚠ ADR" else null
     col.detailKey == "_reasons" -> if (!pool) null
@@ -239,18 +234,18 @@ private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Bool
 }
 
 /** Payload rows → row cards; `from` is the `data` list (`rows`, `turnaround`, `turnaround_pool`). */
-fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: Long): List<ScreenRow> {
+fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: Long, kit: ScreenKit = FUND_KIT): List<ScreenRow> {
     val pool = from == "turnaround_pool"
     val first = columns.firstOrNull()
-    val face = faceColumns(columns).map { it.key }
-    val gateCols = columns.filter { it.key in GATE_COLUMNS }
+    val face = faceColumns(columns, kit).map { it.key }
+    val gateCols = columns.filter { it.key in kit.gateColumns }
     return data.arr(from).mapIndexedNotNull { index, e ->
         val c = e as? JsonObject ?: return@mapIndexedNotNull null
-        val marked = MARKS.filter { (flag, _) -> c.truthy(flag) }.map { it.second }.toSet()
+        val marked = kit.marks.filter { (flag, _) -> c.truthy(flag) }.map { it.second }.toSet()
         val lines = columns.drop(1).map { col ->
-            var value = cellText(col, c)
+            var value = cellText(col, c, kit)
             if (col.key == "status") value = if (pool) "Pool" else value.ifEmpty { "Selected" }
-            Line(col.key, col.label, value, detailText(col, c, nowMs, pool), col.key in marked)
+            Line(col.key, col.label, value, detailText(col, c, nowMs, pool, kit), col.key in marked)
         }
         val ticker = c.str("ticker")
         ScreenRow(
@@ -258,7 +253,7 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
             ticker = ticker,
             name = first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"),
             face = face.map { k -> lines.first { it.key == k } },
-            gates = gateCols.map { col -> GateChip("${col.label} ${cellText(col, c).ifEmpty { DASH }}", ruleState(c, GATE_COLUMNS.getValue(col.key))) },
+            gates = gateCols.map { col -> GateChip("${col.label} ${cellText(col, c, kit).ifEmpty { DASH }}", kit.gateState(c, kit.gateColumns.getValue(col.key))) },
             commodity = c.truthy("commodity"),
             lines = lines,
             muted = pool,
@@ -274,16 +269,17 @@ fun parseScreener(body: ByteArray, nowMs: Long): ScreenerBoard? = runCatching {
     val e = json.decodeFromString(Envelope.serializer(), body.decodeToString())
     if (e.schemaVersion != ENVELOPE_SCHEMA_VERSION) return null
     val layout = e.layout
+    val kit = SCREEN_KITS[e.board] ?: FUND_KIT
     val tabs = layout?.arr("panels").orEmpty().mapNotNull { p ->
         val panel = p as? JsonObject ?: return@mapNotNull null
         val tbl = panel.obj("body")?.takeIf { it.str("kind") == "table" } ?: return@mapNotNull null
-        val columns = tbl.arr("columns").mapNotNull { (it as? JsonObject)?.let(::parseColumn) }
+        val columns = tbl.arr("columns").mapNotNull { (it as? JsonObject)?.let { o -> parseColumn(o, kit) } }
         val from = tbl.str("rowsFrom")
         ScreenTab(
             id = panel.str("id") ?: "",
             title = panel.str("title") ?: "",
-            rows = if (from == null) emptyList() else rowsFor(columns, e.data, from, nowMs),
-            pool = if (from == "turnaround") rowsFor(columns, e.data, "turnaround_pool", nowMs) else emptyList(),
+            rows = if (from == null) emptyList() else rowsFor(columns, e.data, from, nowMs, kit),
+            pool = if (from == "turnaround") rowsFor(columns, e.data, "turnaround_pool", nowMs, kit) else emptyList(),
             rowsFrom = from,
             detailPart = tbl.obj("detail")?.str("part"),
             columns = columns,
@@ -306,18 +302,19 @@ fun tabLabel(tab: ScreenTab) = "${tab.title} ${tab.rows.size}"
 fun statementsFoot(head: JsonObject?) =
     if (head?.str("statements_source") == "layer") "SEC company facts (10-K + 10-Q), the fundamentals layer" else "SEC EDGAR (10-K + 10-Q)"
 
-/** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8>`, as the web's
- * `fundFooter`: the date is the data's day (`data_asof`), never `built_at`. */
-fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String,
-               zone: ZoneId = ZoneId.systemDefault()): String {
-    val day = asof?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
-    val when_ = if (day == null) "as of unknown" else {
-        // The phone's own day, as the filters' "today" on the same screen (#2243).
-        val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        val days = ChronoUnit.DAYS.between(day, now).coerceAtLeast(0)
-        val month = day.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
-        val text = "${day.dayOfMonth} $month" + if (day.year == now.year) "" else " ${day.year}"
-        "as of $text · ${when (days) { 0L -> "today"; 1L -> "1 day ago"; else -> "$days days ago" }}"
-    }
-    return "$shown of $total names · Fundamentals: ${statementsFoot(head)} · $when_ · build ${runId.take(8)}"
+/** `as of 8 Dec · 2 days ago`: the data's day (`data_asof`), never `built_at`, its age counted on the phone's calendar (#2243). */
+internal fun whenText(asof: String?, nowMs: Long, zone: ZoneId): String {
+    val day = asof?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return "as of unknown"
+    // The phone's own day, as the filters' "today" on the same screen.
+    val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(day, now).coerceAtLeast(0)
+    val month = day.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
+    val text = "${day.dayOfMonth} $month" + if (day.year == now.year) "" else " ${day.year}"
+    return "as of $text · ${when (days) { 0L -> "today"; 1L -> "1 day ago"; else -> "$days days ago" }}"
 }
+
+/** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8>`, as the web's
+ * `fundFooter`. */
+fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String,
+               zone: ZoneId = ZoneId.systemDefault()): String =
+    "$shown of $total names · Fundamentals: ${statementsFoot(head)} · ${whenText(asof, nowMs, zone)} · build ${runId.take(8)}"
