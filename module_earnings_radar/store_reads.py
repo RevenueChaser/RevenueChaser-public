@@ -18,6 +18,7 @@ rather than the board:
   interest (``finra_short_interest``, the owner's B on #287): shares short over the float the prices store holds, FINRA's
   days to cover, and IBKR's borrow fee of the newest snapshot. The nightly D10 table of UW's daily figure and the live
   ``/short_screener`` call it fell back to are no longer read: the two series measure different things.
+- ``company_names`` (``identity.security``): the company names, which the stored calendar does not carry (#2666).
 - ``insider_buys`` (``ownership.insider``, ``ownership.periods_13f``): the 13F board's open-market insider buys of the last 90 days, a display
   column (#1867).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
@@ -370,6 +371,16 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
     return out, {"stored": True,
                  "label": f"{len(out)} of {len(names)} names have FINRA short interest, settlement {newest}",
                  "source": SHORT_SOURCE, "source_as_of": newest, "status": _short_status()}
+
+
+def company_names(tickers) -> dict[str, str]:
+    """``{ticker: name}`` from the spine's ``security`` rows (#2666): the stored calendar carries no name. A ticker
+    without a name has no key; ``{}`` when the spine cannot be read, and the board shows "—"."""
+    try:
+        return {r["ticker"]: r["name"] for r in read.identity(tickers) if r.get("name")}
+    except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
+        logger.warning("earnings company names read failed: %s: %s", type(exc).__name__, exc)
+        return {}
 
 
 def insider_buys(tickers) -> dict[str, dict] | None:

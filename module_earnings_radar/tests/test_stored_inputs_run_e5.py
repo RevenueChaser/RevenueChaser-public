@@ -94,3 +94,26 @@ def test_the_insider_buys_reach_the_card(monkeypatch, read, on_card, source):
     p = _pipeline()
     (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
     assert card.insider_buys == on_card and p.input_sources["insider_buys"] == source
+
+
+@pytest.mark.parametrize("calendar_name, stored, on_card", [
+    (None, "Apple Inc.", "Apple Inc."), ("Aple", "Apple Inc.", "Aple"), (None, None, "AAPL")])
+def test_a_calendar_row_without_a_name_gets_the_stored_company_name(monkeypatch, calendar_name, stored, on_card):
+    """#2666: the stored calendar carries no name, so every row of the board read "—"."""
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "identity", lambda tickers=None: [{"ticker": "AAPL", "name": stored, "tier": "A"}])
+    _seed_everything()
+    p = _pipeline()
+    p.cal_meta["AAPL"]["full_name"] = calendar_name or ""
+    (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
+    assert card.name == on_card
+
+
+def test_an_unreadable_spine_leaves_the_names_out(monkeypatch):
+    from revenuechaser.module_earnings_radar import store_reads
+    from revenuechaser.rcdata import read
+
+    def broken(*a, **k):
+        raise RuntimeError("no spine")
+    monkeypatch.setattr(read, "identity", broken)
+    assert store_reads.company_names(["AAPL"]) == {}
