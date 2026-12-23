@@ -610,7 +610,8 @@ function init(){
     fetch_help = f"<b>{head}</b> {rest}"
     help_block = help_html(
         "A link is a customer or supplier that a company's latest annual report (10-K, 20-F or 40-F) names. "
-        "Customers come from the filing's XBRL tags, or from Compustat when the filing tags none; links read from the company profile (an LLM reading of the "
+        "Customers come from the filing's XBRL tags, or from Compustat when the filing tags none; links read "
+        "from the company profile (an LLM reading of the "
         "same report) "
         + hs["profile"] + " "
         + "The arrow shows the direction: "
