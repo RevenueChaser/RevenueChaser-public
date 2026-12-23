@@ -127,6 +127,8 @@ fun FilterSheet(
     /** false on a payload scored before v6: no rule toggles, as v1 (its notice is on the board). */
     rules: Boolean = true,
     chips: RuleChips = FUND_RULES,
+    /** false where the screen has a search of its own over the list (Co-movement's Find). */
+    search: Boolean = true,
 ) {
     val c = LocalRc.current
     val bar = barFilters(state, meta, now, chips = chips).associateBy { it.id }
@@ -160,8 +162,10 @@ fun FilterSheet(
         SheetTitle(title("earnings"))
         EARN_KEYS.forEach { k -> RadioRow(weekLabel(k, now), state.earn == k) { onChange(state.copy(earn = k)) } }
         if (meta.earningsMode == "mark") RadioRow("Filter (remove names outside the week)", state.earnFilter) { onChange(state.copy(earnFilter = !state.earnFilter)) }
-        SheetTitle("Search")
-        RcField(query, "Search ticker / company", onQuery, Modifier.fillMaxWidth())
+        if (search) {
+            SheetTitle("Search")
+            RcField(query, "Search ticker / company", onQuery, Modifier.fillMaxWidth())
+        }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RcButton("Clear", { onChange(chips.start()); onQuery("") })
             Spacer(Modifier.weight(1f))
