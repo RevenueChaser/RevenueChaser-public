@@ -254,12 +254,13 @@ def test_a_float_not_restated_for_the_split_stays_on_finras_basis(store):
 
     rows, _ = store_reads.short_interest(["FULC", "BLNK"], today=TODAY)
 
-    assert {t: r["si_pct"] for t, r in rows.items()} == {"FULC": pytest.approx(12.0), "BLNK": pytest.approx(12.0)}
+    assert {t: r["si_pct"] for t, r in rows.items()} == {"FULC": pytest.approx(900 / 74), "BLNK": pytest.approx(12.0)}
 
 
 def test_a_float_is_converted_only_by_the_splits_its_own_history_shows(store):
     """The shapes of 22 Dec 2026, a 1-for-20 split. MOVED: the float changed, but not by the split's ratio, so it is
-    still pre-split like FINRA's count (KAPA). SETTLED: FINRA's count is already post-split, the float is not (CHAI).
+    still pre-split (KAPA); FINRA's count belongs to the float before it (4 million). SETTLED: FINRA's count is already
+    post-split, the float is not (CHAI).
     BOTH: the float was restated days after the split, and an older 1-for-3 split has its period last, as
     ``read._split_factors`` gives the one with no start (BLNK read as empty)."""
     split = date(2026, 10, 26)
@@ -282,7 +283,25 @@ def test_a_float_is_converted_only_by_the_splits_its_own_history_shows(store):
     rows, _ = store_reads.short_interest(["MOVED", "SETTLED", "BOTH"], today=TODAY)
 
     assert {t: r["si_pct"] for t, r in rows.items()} == {
-        "MOVED": pytest.approx(10.0), "SETTLED": pytest.approx(10.0), "BOTH": pytest.approx(10.0)}
+        "MOVED": pytest.approx(25.0), "SETTLED": pytest.approx(10.0), "BOTH": pytest.approx(10.0)}
+
+
+def test_shares_sold_after_the_split_are_not_in_the_settlement_s_float(store):
+    """ABTS, 22 Dec 2026: a 1-for-22 after the settlement, and the float fell only 3.4 times because shares were sold in
+    between. The last float from before the split is the one FINRA's count belongs to. A name with no split keeps its
+    newest float."""
+    split = date(2026, 10, 26)
+    store["finra"] = [_finra("ABTS", SETTLED, 1_000_000, 4.5), _finra("PLAIN", SETTLED, 1_000_000, 4.5)]
+    store["ids"] = {"ABTS": "sec:1", "PLAIN": "sec:2"}
+    store["splits"] = {"sec:1": [{"security_id": "x", "valid_from": None, "valid_to": split, "split_factor": 22.0}]}
+    store["floats"] = [{"security_id": i, "measure": "float", "as_of": day, "value": v, "source": "tradingview/float"}
+                       for i in ("sec:1", "sec:2")
+                       for day, v in ((date(2026, 10, 12), 8e6), (date(2026, 10, 23), 10e6), (split, 3e6))]
+
+    rows, _ = store_reads.short_interest(["ABTS", "PLAIN"], today=TODAY)
+
+    assert rows["ABTS"]["si_pct"] == pytest.approx(10.0)
+    assert rows["PLAIN"]["si_pct"] == pytest.approx(100 / 3)
 
 
 def test_a_float_with_more_than_all_of_it_short_is_not_used(store):
