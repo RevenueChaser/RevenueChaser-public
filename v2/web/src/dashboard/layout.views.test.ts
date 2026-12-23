@@ -35,11 +35,11 @@ describe('a layout saved before the risk score (#1820 step 6)', () => {
   });
 });
 
-describe('the default layout (#2269 UXV2A-F12)', () => {
+describe('the default layout (#2269 UXV2A-F12, #2385)', () => {
   it('puts the market state above the ranked lists', () => {
     const y = Object.fromEntries(DEFAULT_LAYOUT.map((item) => [item.i, item.y]));
     const lists = WIDGETS.map((widget) => y[widget.id]);
-    for (const id of ['macro-breadth', 'macro-boards', 'macro-vix', 'macro-risk', 'macro-curve']) expect(y[id]).toBeLessThan(Math.min(...lists));
+    for (const id of ['macro-breadth', 'macro-boards', 'macro-vix', 'macro-risk', 'macro-curve', 'macro-calendar']) expect(y[id]).toBeLessThan(Math.min(...lists));
   });
 
   it('stands the risk score beside the VIX panel, and no two panels overlap (#1820 step 6)', () => {
