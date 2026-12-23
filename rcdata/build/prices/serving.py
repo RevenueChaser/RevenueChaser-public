@@ -78,6 +78,7 @@ COVER, YAHOO, TV = "sec/cover_shares", "yfinance/float", "tradingview/float"
 # The oldest a company facts count may be on the session it gives a cap to: a year and a filing's lag.
 DEI_MAX_AGE_DAYS = 400
 INDEX_SOURCE = "market_series/cboe"
+BARS_STOPPED_DAYS = 30                 # ``stock_bars_stopped`` (#2662)
 # A day whose split-adjusted close moved by this factor or more, either way, with no split that day.
 GAP_FACTOR = 1.9
 #: A cover's trading symbol as the spine writes a ticker (#1413 "Symbol cleanup"): the filer types it, so quotes and
@@ -212,6 +213,10 @@ ISSUE_KINDS = {
                          "SHOULD 5 of its delta review)"),
     "duplicate_key": ("a table written without a PRIMARY KEY holds a key value twice (key: the table and the key "
                       "value; ``no_primary_key``, ``duplicate_keys``)"),
+    "stock_bars_stopped": ("a stock of the stored universe, Tier A or D, whose newest bar is more than "
+                           "BARS_STOPPED_DAYS older than the newest served session, or that has none: delisted, not "
+                           "listed yet, or a missing link. Read by security id, never by a bar's symbol: Compustat "
+                           "writes a new ticker over the refreshed years only (key: the security id; #2662)"),
     "tier_a_no_bar": ("a Tier A name of the stored universe with no bar on the newest served session (key: the "
                       "security id)"),
     "tier_a_no_shares": ("a Tier A name of the stored universe with no shares, so no market cap, on the newest "
@@ -900,7 +905,8 @@ class PricesServing:
         con.execute(BUILD_SQL.format(in_universe_alp=universe.IN_UNIVERSE.format(
                                          sid="coalesce(s.security_id, b.security_id)"),
                                      bars=ALPACA_BARS, actions=ALPACA_ACTIONS, link=wrds_history.PERMNO_LINK,
-                                     alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"), pred=wrds_history.PREDECESSOR))
+                                     alias=wrds_history.GVKEY_ALIAS, tick=universe.norm("a.symbol"),
+                                     pred=wrds_history.PREDECESSOR))
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1533,6 +1539,14 @@ class PricesServing:
                       "WHERE x.security_id = s.security_id AND x.session_date = ?{has}) ORDER BY s.security_id")
             for sid, ticker in con.execute(tier_a.format(t="price_bar_daily", has=""), [newest]).fetchall():
                 found.append(("tier_a_no_bar", sid, f"{ticker}: no bar on {newest}"))
+            for sid, ticker, last in con.execute(f"""
+                    SELECT s.security_id, s.ticker, max(b.session_date) FROM stg_spine s
+                    LEFT JOIN price_bar_daily b ON b.security_id = s.security_id
+                    WHERE {universe.STOCK_MEMBER} AND s.security_id IS NOT NULL
+                      AND s.ticker IN (SELECT ticker FROM _universe_ticker)
+                    GROUP BY 1, 2 HAVING coalesce(max(b.session_date), DATE '0001-01-01') < ?::DATE
+                                         - INTERVAL {BARS_STOPPED_DAYS} DAY ORDER BY 1""", [newest]).fetchall():
+                found.append(("stock_bars_stopped", sid, f"{ticker}: " + (f"no bar after {last}" if last else "no bar")))
             adr = set(r[0] for r in con.execute("SELECT security_id FROM stg_spine WHERE security_type = 'adr' "
                                                 "AND security_id IS NOT NULL").fetchall())
             bars_now = set(r[0] for r in con.execute(

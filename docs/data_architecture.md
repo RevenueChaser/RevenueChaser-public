@@ -1832,7 +1832,8 @@ A CRSP ticker link (rule 3) needs, for a spine `gvkey:iid` with a CUSIP, a Compu
 and for an ETF an inception day on or before it (review M1).
 
 **Build issues** (dataset `prices/serving`, synced after each swap): `source_never_run`, `crsp_ticker_link` (the CRSP
-PERMNO linked to a spine security, no ETF, by ticker alone: one issue per security, its PERMNO named), `tier_a_no_bar`
+PERMNO linked to a spine security, no ETF, by ticker alone: one issue per security, its PERMNO named), `stock_bars_stopped` (a universe stock, by security id, with
+no bar in the 30 days before the newest session, #2662), `tier_a_no_bar`
 and `tier_a_no_shares` (a Tier A name **of the stored universe** with no bar, or no market cap, on the newest served
 session: an untyped or excluded Tier A name is left out of the store on purpose; an ADR is `adr_no_ratio` instead: no
 market cap until an ADS ratio is read, #711), `universe_etf_no_bar` (a universe
