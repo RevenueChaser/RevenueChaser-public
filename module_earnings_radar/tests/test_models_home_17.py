@@ -148,8 +148,6 @@ RULE_SCORES = [
     ("direction_score", 0.0),
     ("volatility_edge_score", 0.0),
     ("confidence_score", 0.0),
-    ("veto_flag", False),
-    ("veto_reasons", ""),
     ("final_action", "WATCH_ONLY"),
     ("score_version", 1),
 ]
@@ -195,8 +193,6 @@ TRADE_CARD = [
     ("rule_audit", "FACTORY:dict"),
     ("volatility_edge_score", 0.0),
     ("confidence_score", 0.0),
-    ("macro_veto", False),
-    ("veto_reasons", ""),
     ("rule_contributions", "FACTORY:dict"),
     ("rule_availability", "FACTORY:dict"),
     ("expected_move_pct", 0.0),

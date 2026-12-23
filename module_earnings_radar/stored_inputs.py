@@ -236,7 +236,7 @@ def rate_event_overlap(report_date, events: list[dict] | None = None) -> bool | 
 
     ``True``/``False`` when the stored ``economic_calendar`` spans the window, ``None`` when it does not — the
     store holds the current and next week, so a report three months out has no answer and R6 must not turn a
-    missing calendar into a veto. The event's day is its New York date, never its UTC one (a 23:30 ET release is
+    missing calendar into a rate event. The event's day is its New York date, never its UTC one (a 23:30 ET release is
     the same session in New York, the next day in UTC).
 
     The writer keeps every session's sweep, so a release that was moved keeps its old date in the older sweeps

@@ -74,25 +74,22 @@ def test_straddle_payoff_median_of_four_prints_is_the_mean_of_the_two_middle_pay
 
 class TestTradeRead:
     def test_avoid_binary(self):
-        assert _trade_read(20, 60, False, True, "Excellent") == "AVOID"
-
-    def test_avoid_veto(self):
-        assert _trade_read(20, 60, True, False, "Excellent") == "AVOID"
+        assert _trade_read(20, 60, True, "Excellent") == "AVOID"
 
     def test_avoid_thin(self):
-        assert _trade_read(20, 60, False, False, "Thin") == "AVOID"
+        assert _trade_read(20, 60, False, "Thin") == "AVOID"
 
     def test_bullish(self):
-        assert _trade_read(20, 60, False, False, "Excellent") == "BULLISH"
+        assert _trade_read(20, 60, False, "Excellent") == "BULLISH"
 
     def test_bearish(self):
-        assert _trade_read(-20, 60, False, False, "Tradeable") == "BEARISH"
+        assert _trade_read(-20, 60, False, "Tradeable") == "BEARISH"
 
     def test_neutral(self):
-        assert _trade_read(5, 60, False, False, "Excellent") == "NEUTRAL"
+        assert _trade_read(5, 60, False, "Excellent") == "NEUTRAL"
 
     def test_watch_low_confidence(self):
-        assert _trade_read(20, 30, False, False, "Excellent") == "WATCH"
+        assert _trade_read(20, 30, False, "Excellent") == "WATCH"
 
 
 class TestAttentionScore:

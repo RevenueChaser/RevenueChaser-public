@@ -205,7 +205,7 @@ def _duration_ohlc_and_yields(n=25, duration=EXTREME_DURATION):
 
 class TestR6YieldBetaWiring:
     def test_injected_dgs10_badges_not_vetoes_without_rate_overlap(self, monkeypatch):
-        """|beta| > 4 with no FOMC/CPI overlap -> badge, NOT macro_veto."""
+        """An extreme beta with no FOMC/CPI overlap is the warning alone."""
         ohlc, yld = _duration_ohlc_and_yields(duration=EXTREME_DURATION)
         p = _make_pipeline({"AAPL": {"close": "100", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
@@ -214,11 +214,8 @@ class TestR6YieldBetaWiring:
         _serve_bars(monkeypatch, p, ohlc)
         p._dgs10_cache = yld
         card = p._score("AAPL")
-        assert card.macro_veto is False          # overlap not assumed
-        assert "MACRO VETO" not in (card.badges_json or "")
         audit = (card.rule_audit or {}).get("rule6_macro", {})
         assert audit.get("available") is True
-        # extreme sensitivity surfaced as a reason/badge, not a veto flag
         assert audit.get("flags") == []
         assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
 
@@ -228,7 +225,6 @@ class TestR6YieldBetaWiring:
                                                "expected_move_perc": 0.05}})
         p._dgs10_cache = {}
         card = p._score("AAPL")
-        assert card.macro_veto is False
         assert (card.rule_audit or {}).get("rule6_macro") is None
 
     def test_the_market_store_series_is_what_r6_scores(self, monkeypatch):
@@ -249,7 +245,7 @@ class TestR6YieldBetaWiring:
         assert p.input_sources["dgs10"] == "stored"
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule6_macro", {})
-        assert audit.get("available") is True and card.macro_veto is False     # no rate event stored
+        assert audit.get("available") is True
 
 
 class TestR3R7WithoutFinancials:

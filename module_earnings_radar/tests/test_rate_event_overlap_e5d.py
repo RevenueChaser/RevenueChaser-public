@@ -4,7 +4,7 @@ the market store (``store_reads.dgs10_map``) — no run asks FRED.
 The yield reader's own cases live in ``test_store_reads.py``; what is pinned here is the rule and the wiring.
 
 Offline: temp stores seeded with the rows, a fake client with a duration-like price series. The rule itself
-(FOMC/CPI only, the ±1 trading-day window, None = no veto) is pinned here; the pipeline wiring is in
+(FOMC/CPI only, the ±1 trading-day window, None = no rate event) is pinned here; the pipeline wiring is in
 ``test_pipeline_score.py::TestR6YieldBetaWiring``.
 """
 from __future__ import annotations
@@ -252,8 +252,6 @@ def test_stored_dgs10_and_a_rate_event_warn_on_an_extreme_duration_and_never_blo
     assert p.input_sources["rate_events"] == "stored"
     # avo, 23 Dec 2026: "Engel kalksın, uyarı kalsın" (#2291).
     assert card.final_action != "NO_TRADE"
-    assert "Macro veto" not in card.trade_read_reason
-    assert "MACRO VETO" not in (card.badges_json or "")
     audit = (card.rule_audit or {}).get("rule6_macro", {})
     assert "FOMC/CPI day beside the report" in audit["reasons"][0]
     assert p._dgs10_cache == yields

@@ -654,8 +654,7 @@ function renderDecision() {
   // Action color by meaning.
   var act = d.action || '—';
   var actColor = '#8b949e';
-  if (act === 'NO_TRADE') actColor = '#f85149';
-  else if (act.indexOf('OPTIONS_BULL') === 0 || act.indexOf('SHARES_BULL') === 0) actColor = '#3fb950';
+  if (act.indexOf('OPTIONS_BULL') === 0 || act.indexOf('SHARES_BULL') === 0) actColor = '#3fb950';
   else if (act.indexOf('OPTIONS_BEAR') === 0 || act.indexOf('SHARES_BEAR') === 0) actColor = '#f85149';
   else if (act.indexOf('WATCH') === 0) actColor = '#d2991d';
 
@@ -736,8 +735,7 @@ function renderRuleWeb() {
   if (!axes.length) { el.innerHTML = '<span style="color:#484f58">no rule data</span>'; return; }
   var W = 200, H = 200, cx = 100, cy = 100, R = 68, n = axes.length;
   function valueOf(k) {
-    if (k === 'R5') return 0;                                    // tag: never a vote
-    if (k === 'R6') return (d.action === 'NO_TRADE') ? -1 : 0;   // veto-only
+    if (k === 'R5' || k === 'R6') return 0;   // tag and warning: never a vote
     var sc = byName[k].score;
     if (sc === null || sc === undefined) return 0;
     return Math.max(-1, Math.min(1, sc / 100));
@@ -761,7 +759,7 @@ function renderRuleWeb() {
   axes.forEach(function(k, i){
     var v = valueOf(k), p = xy(i, v);
     var col = v > 0 ? '#3fb950' : (v < 0 ? '#f85149' : '#8b949e');
-    var lbl = k + ' ' + (k === 'R5' ? 'tag' : (k === 'R6' && d.action === 'NO_TRADE' ? 'veto' : fmtSigned(byName[k].score || 0)));
+    var lbl = k + ' ' + (k === 'R5' ? 'tag' : fmtSigned(byName[k].score || 0));
     s += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="2.5" fill="' + col + '"><title>' + lbl + '</title></circle>';
     var lp = xy(i, 1.16);
     var anchor = 'middle';
@@ -1439,8 +1437,6 @@ def _action_basis(card) -> str:
     d = card.direction_score or 0
     v = card.volatility_edge_score or 0
     c = card.confidence_score or 0
-    if a == "NO_TRADE":
-        return "R6 veto"
     if "OPTIONS" in a:
         return f"dir {d:+.0f} ≥25 · R4 {v:.0f} ≥50"
     if "SHARES" in a:
@@ -1458,8 +1454,6 @@ def _action_tip(card) -> str:
     """Longer tooltip explaining which rule(s) produced the Action."""
     a = card.final_action or ""
     v = card.volatility_edge_score or 0
-    if a == "NO_TRADE":
-        return "Blocked by R6 before 23 Dec 2026; no rule blocks a card now."
     if "OPTIONS" in a:
         return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R8) "
                 "-> options vehicle.")
@@ -1577,10 +1571,7 @@ def _hard_block_icon(card) -> str:
         badges = json.loads(card.badges_json or "[]")
     except (json.JSONDecodeError, TypeError):
         badges = []
-    hard = [b for b in badges if b in ("MACRO VETO", "BINARY RISK")]
-    if not hard:
-        return ""
-    return f'<span class="excl-tag" title="{" · ".join(hard)}">⚠</span>'
+    return '<span class="excl-tag" title="BINARY RISK">⚠</span>' if "BINARY RISK" in badges else ""
 
 
 def _inst_flow_window_text(card) -> str:
