@@ -493,7 +493,7 @@ class ScreenShotsTest {
     }
 
     @Test fun sec13fEtfs() {
-        f13Tab(F13Place("ETFs"), "Holdings, 2026q3")
+        f13Tab(F13Place("ETFs", etf = "DUNE"), "Holdings, 2026q3")
         capture()
     }
 

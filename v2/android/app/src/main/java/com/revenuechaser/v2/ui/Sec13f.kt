@@ -64,8 +64,6 @@ class F13Head(o: JsonObject) {
         }
         stats.filter { it.table }.forEach { add(column(it.key, it.label)) }
     }
-
-    private fun column(key: String, label: String) = ScreenColumn(key, label, "number", null, "", null)
 }
 
 internal fun JsonObject.objects(key: String) = arr(key).mapNotNull { it as? JsonObject }

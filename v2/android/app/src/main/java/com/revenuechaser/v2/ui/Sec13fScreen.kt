@@ -91,7 +91,8 @@ class F13UiState(private val kept: F13Kept? = null) {
         place = when (key) {
             "filer" -> place.copy(filer = value)
             "type" -> place.copy(type = value)
-            else -> place.copy(etf = value, etfQuarter = null)
+            "etf" -> place.copy(etf = value, etfQuarter = null)
+            else -> return
         }
         kept?.set(key, value)
     }
@@ -170,12 +171,12 @@ fun Sec13fScreen(
         }
     }
     // Held here, so the Congress tab does not read its answer again when it is opened again.
-    val congress = rememberAnswer(if (ui.place.tab == "Congress" || congressRead) "congress" else null, { asks.lookup("congress") }) { F13Congress(it, now) }
+    val congress = rememberAnswer(if (ui.place.tab == "Congress" || congressRead) now else null, { asks.lookup("congress") }) { F13Congress(it, now) }
     LaunchedEffect(ui.place.tab) { if (ui.place.tab == "Congress") congressRead = true }
 
     Column(Modifier.fillMaxSize()) {
         RcSegmented(F13_TABS.map { it to it }, ui.place.tab, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { ui.place = ui.place.copy(tab = it) }
-        if (ui.place.tab != "Tickers") F13OtherTab(ui, run, congress, asks, onList, { watchFor = it }, banners)
+        if (ui.place.tab != "Tickers") F13OtherTab(ui, run, congress, asks, onList, { watchFor = it }, run?.asof?.let { asofText(it, nowMs) }, onAgain, banners)
         else LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Spacer(Modifier.height(0.dp)) }
             item { banners() }
@@ -283,7 +284,7 @@ private fun F13Bar(context: String, on: Int, sort: String, query: String, onQuer
     }
 }
 
-/** A company: who it is, its quarters three to a line (newest first), then the four figures of the snapshot. */
+/** A company: who it is, its quarters four to a line (newest first), then the four figures of the snapshot. */
 @Composable
 private fun F13Card(l: F13Line, head: F13Head, onList: Boolean, onWatch: () -> Unit, onOpen: () -> Unit) {
     val c = LocalRc.current
@@ -293,13 +294,13 @@ private fun F13Card(l: F13Line, head: F13Head, onList: Boolean, onWatch: () -> U
             Text(l.ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             if (l.mark) Text("⚠", color = c.amber, fontSize = 13.sp)
             Column(Modifier.weight(1f)) {
-                Text(l.shown, color = c.fg, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (l.sector.isNotEmpty()) Text(l.sector, color = c.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(l.shown, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (l.sector.isNotEmpty()) Text(l.sector, color = c.muted, fontSize = 11.5.sp, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         val quarters = head.quarters.reversed()
-        quarters.chunked(3).forEach { line ->
-            F13Three(line) { q ->
+        quarters.chunked(4).forEach { line ->
+            F13Columns(4, line) { q ->
                 val change = "ch_${q.key}"
                 // The first quarter shown has none before it to compare with.
                 F13Figure(head.label(q), l.text("sh_${q.key}"), l.tone("sh_${q.key}"), if (q === quarters.last()) null else l.text(change) to l.tone(change))
@@ -310,8 +311,8 @@ private fun F13Card(l: F13Line, head: F13Head, onList: Boolean, onWatch: () -> U
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 line.forEach { s ->
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(s.label, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        Text(l.text(s.key), color = if (older == null) c.of(l.tone(s.key)) else c.muted, fontSize = 12.sp, style = Tabular)
+                        Text(s.label, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f).alignByBaseline(), maxLines = 1)
+                        Text(l.text(s.key), color = if (older == null) c.of(l.tone(s.key)) else c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline())
                     }
                 }
                 if (line.size == 1) Spacer(Modifier.weight(1f))
@@ -321,18 +322,18 @@ private fun F13Card(l: F13Line, head: F13Head, onList: Boolean, onWatch: () -> U
     }
 }
 
-/** Up to three to a line, each a third of it. */
+/** Up to [n] to a line, each as wide as the others. */
 @Composable
-internal fun <T> F13Three(line: List<T>, content: @Composable (T) -> Unit) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun <T> F13Columns(n: Int, line: List<T>, content: @Composable (T) -> Unit) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     line.forEach { Column(Modifier.weight(1f)) { content(it) } }
-    repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+    repeat(n - line.size) { Spacer(Modifier.weight(1f)) }
 }
 
 /** A label, its figure, and the change beside it. */
 @Composable
 internal fun F13Figure(label: String, text: String, tone: String, change: Pair<String, String>?) {
     val c = LocalRc.current
-    Text(label, color = c.muted, fontSize = 11.sp, maxLines = 1)
+    Text(label, color = c.muted, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 1)
     Text(text, color = c.of(tone), fontSize = 13.sp, fontWeight = FontWeight.Medium, style = Tabular, maxLines = 1)
     change?.let { (said, of) -> Text(said, color = if (of == "zero") c.muted else c.of(of), fontSize = 11.sp, style = Tabular, maxLines = 1) }
 }

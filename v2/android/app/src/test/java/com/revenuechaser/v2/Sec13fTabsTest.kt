@@ -115,7 +115,7 @@ class Sec13fTabsTest {
     @Test fun everySectorHasItsOwnChartOnOneScale() {
         val panels = f13Sectors(group.sectors!!, "*")
         assertEquals(group.sectors!!.lines.map { it.first }, panels.map { it.title })
-        assertEquals(setOf(group.sectors!!.lines.maxOf { l -> l.second.take(6).maxOf { it!! } }), panels.map { it.top }.toSet())
+        assertEquals(setOf(group.sectors!!.lines.maxOf { l -> l.second.take(6).maxOf { it!! } } * 1.08), panels.map { it.top }.toSet())
         assertEquals("29.6%", panels[0].said(panels[0].values.last()))
     }
 

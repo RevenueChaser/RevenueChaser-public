@@ -6,6 +6,7 @@ import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.repo.SettingsRoutes
 import com.revenuechaser.v2.repo.runRefresh
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -161,7 +162,12 @@ class Sec13fState(private val door: Door, private val repo: Repository, private 
     private suspend fun follow(run: String): Boolean {
         if (followed == run) return false
         followed = run
-        board.run(repo, F13_BOARD, "api/v1/boards/$F13_BOARD")
+        try {
+            board.run(repo, F13_BOARD, "api/v1/boards/$F13_BOARD")
+        } catch (e: CancellationException) {
+            followed = null
+            throw e
+        }
         return true
     }
 

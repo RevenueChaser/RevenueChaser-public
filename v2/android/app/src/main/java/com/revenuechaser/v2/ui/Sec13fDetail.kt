@@ -105,8 +105,8 @@ internal fun F13Line2(label: String, text: String, tone: String, note: String) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) {
         Row {
-            Text(label, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text(text, color = c.of(tone), fontSize = 13.sp, style = Tabular)
+            Text(label, color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f).alignByBaseline())
+            Text(text, color = c.of(tone), fontSize = 13.sp, style = Tabular, modifier = Modifier.alignByBaseline())
         }
         if (note.isNotEmpty()) CoQuiet(note)
     }
@@ -133,19 +133,21 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         p.series.forEachIndexed { i, (name, values) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (p.series.size > 1) Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i]))
+                if (p.series.size > 1) Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i % colors.size]))
                 Text(if (name == p.title) p.said(values.lastOrNull()) else "$name: ${p.said(values.lastOrNull())}", color = c.fg, fontSize = 12.sp, style = Tabular)
             }
         }
     }
     // A bar's length is its number, so its axis starts at zero.
-    val low = if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min()
-    val high = (p.top ?: known.max()).let { if (it > low) it else low + 1 }
+    // A line that never moves stands in the middle of its own.
+    val flat = if (known.min() == known.max()) (abs(known.max()) * 0.05).takeIf { it > 0 } ?: 1.0 else 0.0
+    val low = if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
+    val high = p.top ?: (known.max() + if (p.bars && known.max() > 0) 0.0 else flat)
     val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}, newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastOrNull())}" }}"
     Row(Modifier.fillMaxWidth().height(height).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = about }) {
             for (i in 0..2) drawLine(c.border, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2), 1f)
-            p.series.forEachIndexed { i, (_, values) -> series(values, colors[i], p.bars, p.partialFrom, low, high) }
+            p.series.forEachIndexed { i, (_, values) -> series(values, colors[i % colors.size], p.bars, p.partialFrom, low, high) }
         }
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             listOf(high, (high + low) / 2, low).forEach { Text(compact(it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
@@ -185,12 +187,12 @@ private fun F13Extra(s: F13Section) {
         if (s.figures.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             s.figures.forEach { (label, value, tone) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(label, color = c.muted, fontSize = 12.5.sp)
-                    Text(value, color = c.of(tone), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+                    Text(label, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.alignByBaseline())
+                    Text(value, color = c.of(tone), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, modifier = Modifier.alignByBaseline())
                 }
             }
         }
-        s.says.forEach { Text(it, color = c.fg, fontSize = 12.5.sp) }
+        s.says.forEach { Text(it, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp) }
         s.share?.toFloat()?.coerceIn(0f, 100f)?.let { mm ->
             Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
                 if (mm > 0) Box(Modifier.weight(mm).fillMaxHeight().background(c.muted))

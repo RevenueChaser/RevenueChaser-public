@@ -92,7 +92,7 @@ fun f13Holdings(all: F13Lines, title: String, note: String, mark: String): F13Pa
 fun f13Sectors(all: F13Lines, mark: String): List<F13Panel> {
     val upTo = closed(all, mark).first
     val top = upTo.lines.maxOfOrNull { (_, y) -> y.maxOfOrNull { it ?: 0.0 } ?: 0.0 }?.takeIf { it > 0 } ?: 1.0
-    return upTo.lines.map { (name, y) -> F13Panel(name, name, false, f13Short(upTo.x), y, null, 1, "", top = top, unit = F13Unit.Percent) }
+    return upTo.lines.map { (name, y) -> F13Panel(name, name, false, f13Short(upTo.x), y, null, 1, "", top = top * 1.08, unit = F13Unit.Percent) }
 }
 
 /** Bought and sold on one axis, and the net below on its own. "Sold" comes negative. */
@@ -121,14 +121,17 @@ class F13Drawn(
     fun named(name: String) = F13Drawn(id, symbol, title, tag, name, figures, values, foot, link, after)
 }
 
-private fun column(key: String, label: String) = ScreenColumn(key, label, "number", null, "", null)
+internal fun column(key: String, label: String) = ScreenColumn(key, label, "number", null, "", null)
 val F13_FILER_COLUMNS = listOf(column("ticker", "Ticker"), column("weight", "Weight"), column("value", "Value"), column("change", "Shares vs prior"))
 val F13_ETF_COLUMNS = listOf(column("holding", "Holding"), column("weight", "Weight"), column("value", "Value"), column("shares", "Shares"), column("change", "Change in shares"))
-val F13_CONGRESS_COLUMNS = listOf(column("filed", "Filed"), column("traded", "Traded"), column("ticker", "Ticker"), column("member", "Member"), column("trade", "Trade"))
+val F13_SOLD_COLUMNS = listOf(column("holding", "Holding"), column("value", "Value before"))
+val F13_CONGRESS_COLUMNS = listOf(column("ticker", "Ticker"), column("member", "Member"), column("trade", "Trade"), column("traded", "Traded"), column("filed", "Filed"))
+private val DATES = setOf("filed", "traded")
 
 /** The whole list in [sort]'s order, a missing value last either way. */
 fun f13Ranked(rows: List<F13Drawn>, sort: Sort): List<F13Drawn> {
     if (rows.none { it.value(sort.key) is String }) return ranked(rows, sort.desc, naturalOrder<Double>()) { it.value(sort.key) as? Double }
+    if (sort.key in DATES) return ranked(rows, sort.desc, naturalOrder<String>()) { it.value(sort.key) as? String }
     val collator = Collator.getInstance(Locale.US)
     return ranked(rows, sort.desc, naturalOrder()) { r -> (r.value(sort.key) as? String)?.ifEmpty { null }?.let(collator::getCollationKey) }
 }
@@ -158,11 +161,11 @@ class F13Filer(o: JsonObject) {
     }
     private val s = o.obj("style")
     private val names = s?.num("names")?.let { fixed(it, 0) }
-    private val turnover = s?.num("turnover")?.let { "${share(it)} / q" } ?: DASH
+    private val turnover = s?.num("turnover").let { "${share(it)} / q" }
     private val top10 = share(s?.num("top10_share"))
 
     val tiles = listOf(
-        "13F book${s?.str("period")?.let { ", ${f13QuarterOf(it)}" } ?: ""}" to f13Money(s?.num("value")), "Names held" to (names ?: DASH), "Top-10 weight" to top10, "Turnover" to turnover,
+        "13F book${s?.str("period")?.let { ", ${f13QuarterOf(it)}" } ?: ""}" to f13Money(s?.num("value")), "Names held" to (names ?: DASH), "Top-10 weight" to top10, "Turnover" to if (s?.num("turnover") == null) DASH else turnover,
     )
     /** v1's four measures, each with what it is; none for a filer without a style row. */
     val style: List<Triple<String, String, String>> = if (s == null) emptyList() else {
@@ -303,6 +306,6 @@ fun f13Reveals(o: JsonObject): List<List<F13Item>> = o.objects("reveals").map { 
 }
 
 /** What a picker's search found: the id to pick, its label and its size. */
-fun f13FoundFilers(o: JsonObject) = o.objects("filers").map { f -> Triple(f.str("cik") ?: "", f.str("name") ?: "CIK ${f.str("cik")}", f13Money(f.num("value"))) }
-fun f13FoundEtfs(o: JsonObject) = o.objects("etfs").map { e -> Triple(e.str("ticker") ?: "", f13EtfName(e.str("ticker") ?: "", e.str("name")), f13Money(e.num("aum"))) }
+fun f13FoundFilers(o: JsonObject) = o.objects("filers").mapNotNull { f -> Triple(f.str("cik") ?: return@mapNotNull null, f.str("name") ?: "CIK ${f.str("cik")}", f13Money(f.num("value"))) }
+fun f13FoundEtfs(o: JsonObject) = o.objects("etfs").mapNotNull { e -> e.str("ticker")?.let { Triple(it, f13EtfName(it, e.str("name")), f13Money(e.num("aum"))) } }
 fun f13EtfName(ticker: String, name: String?) = ticker + (name?.let { " — $it" } ?: "")

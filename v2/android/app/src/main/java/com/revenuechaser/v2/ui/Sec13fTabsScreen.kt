@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -101,7 +102,7 @@ private fun <T : Any> LazyListScope.answer(a: F13Answer<T>, loading: String, non
 }
 
 /** How one list is sorted and how much of it is drawn. */
-private class Listing(first: Sort, show: Int) {
+private class Listing(val first: Sort, show: Int) {
     var sort by mutableStateOf(first)
     var show by mutableIntStateOf(show)
 }
@@ -109,26 +110,29 @@ private class Listing(first: Sort, show: Int) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun F13OtherTab(
-    ui: F13UiState, run: F13Run?, congress: F13Answer<F13Congress>, asks: F13Asks, onList: (String) -> Boolean, onWatch: (String) -> Unit, banners: @Composable () -> Unit,
+    ui: F13UiState, run: F13Run?, congress: F13Answer<F13Congress>, asks: F13Asks, onList: (String) -> Boolean, onWatch: (String) -> Unit, asof: String?, onAgain: () -> Unit, banners: @Composable () -> Unit,
 ) {
     val c = LocalRc.current
     var sorting by remember { mutableStateOf<Pair<List<ScreenColumn>, Listing>?>(null) }
     val row: @Composable (F13Drawn) -> Unit = { F13RowCard(it, it.symbol?.let(onList) == true) { it.symbol?.let(onWatch) } }
     val onSort = { columns: List<ScreenColumn>, l: Listing -> sorting = columns to l }
     val body = when (ui.place.tab) {
-        "Investors" -> if (ui.place.group) groupTab(ui, run, asks) else filerTab(ui, asks, row, onSort)
+        "Investors" -> if (ui.place.group) groupTab(ui, run, asks, asof, onAgain) else filerTab(ui, asks, row, onSort)
         "ETFs" -> etfTab(ui, asks, row, onSort)
         else -> congressTab(ui, congress, row, onSort)
     }
     val under = if (ui.place.tab == "Investors") investorsCards(asks) else null
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { banners() }
-        body()
-        under?.invoke(this)
-        item { Spacer(Modifier.height(8.dp)) }
+    // Another tab starts at its top.
+    key(ui.place.tab, ui.place.group) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { banners() }
+            body()
+            under?.invoke(this)
+            item { Spacer(Modifier.height(8.dp)) }
+        }
     }
     sorting?.let { (columns, l) ->
-        ModalBottomSheet(onDismissRequest = { sorting = null }, containerColor = c.card) { SortSheet(columns, l.sort) { l.sort = it ?: columns.first().let { f -> Sort(f.key, true) } } }
+        ModalBottomSheet(onDismissRequest = { sorting = null }, containerColor = c.card) { SortSheet(columns, l.sort.takeIf { it != l.first }) { l.sort = it ?: l.first } }
     }
 }
 
@@ -182,10 +186,12 @@ private fun StyleCard(d: F13Filer) = CoPanel {
 }
 
 @Composable
-private fun groupTab(ui: F13UiState, run: F13Run?, asks: F13Asks): LazyListScope.() -> Unit {
+private fun groupTab(ui: F13UiState, run: F13Run?, asks: F13Asks, asof: String?, onAgain: () -> Unit): LazyListScope.() -> Unit {
     val types = run?.head?.types.orEmpty()
     val tag = ui.place.type?.takeIf { t -> types.any { it.tag == t } } ?: ui.defaults.type
-    val got = rememberAnswer(run?.let { it to tag }, { asks.type(run!!, tag) }, ::F13Group)
+    val read = rememberAnswer(run?.let { it to tag }, { asks.type(run!!, tag) }, ::F13Group)
+    // A newer run is looked for again too.
+    val got = F13Answer(read.body, read.loading, read.failed) { onAgain(); read.again() }
     val mark = ui.mark
     val d = got.body
     val holdings = remember(d, mark) { d?.holdings?.let { f13Holdings(it, "Top holdings: ${d.label}", d.note, mark) } }
@@ -207,12 +213,9 @@ private fun groupTab(ui: F13UiState, run: F13Run?, asks: F13Asks): LazyListScope
             if (sectors.isNotEmpty()) item {
                 CoPanel {
                     Heading("${it.label}: share of the 13F portfolio by sector")
-                    CoQuiet("Per quarter, every chart on one scale; the number is the last settled quarter's.")
+                    CoQuiet("Per quarter, every chart on one scale; the number is the last settled quarter's.${asof?.let { " Data as of $it." } ?: ""}")
                     sectors.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            pair.forEach { Column(Modifier.weight(1f)) { F13Chart(it, 64.dp) } }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
+                        F13Columns(2, pair) { F13Chart(it, 64.dp) }
                     }
                 }
             }
@@ -278,6 +281,8 @@ private fun etfTab(ui: F13UiState, asks: F13Asks, row: @Composable (F13Drawn) ->
     val got = rememberAnswer(etf to quarter, { asks.lookup("etfs/${enc(etf)}${quarter?.let { "?quarter=${enc(it)}" } ?: ""}") }, ::F13Etf)
     val list = remember(got.body?.etf, got.body?.quarter) { Listing(Sort("value", true), 40) }
     val rows = remember(got.body, list.sort) { f13Ranked(got.body?.holdings.orEmpty(), list.sort) }
+    val soldList = remember(got.body?.etf, got.body?.quarter) { Listing(Sort("value", true), 0) }
+    val sold = remember(got.body, soldList.sort) { f13Ranked(got.body?.sold.orEmpty(), soldList.sort) }
     // The quarters stay while another one of the same ETF is read.
     val known = got.body?.takeIf { it.etf.equals(etf, ignoreCase = true) }
     return {
@@ -294,8 +299,11 @@ private fun etfTab(ui: F13UiState, asks: F13Asks, row: @Composable (F13Drawn) ->
             item { ListHead("Holdings, ${d.quarter}", "${d.positions} stock positions; ${d.noTicker} with no US ticker.", F13_ETF_COLUMNS, list, onSort, d.holdings.isNotEmpty()) }
             drawn("etf", rows, list, 40, row)
             item { CoPanel { CoQuiet(NPORT) } }
-            item { CoPanel { Heading("Sold out this quarter"); CoQuiet(if (d.sold.isNotEmpty()) "The largest holdings of the quarter before that are gone." else if (d.compared) "None." else "The first quarter held: nothing to compare.") } }
-            items(d.sold, key = { "sold-${it.id}" }) { row(it) }
+            item {
+                val note = if (d.sold.isNotEmpty()) "The largest holdings of the quarter before that are gone." else if (d.compared) "None." else "The first quarter held: nothing to compare."
+                ListHead("Sold out this quarter", note, F13_SOLD_COLUMNS, soldList, onSort, d.sold.isNotEmpty())
+            }
+            items(sold, key = { "sold-${it.id}" }) { row(it) }
         }
     }
 }
@@ -368,11 +376,7 @@ private fun Labelled(label: String, content: @Composable () -> Unit) = Row(verti
 }
 
 @Composable
-private fun F13Tiles(tiles: List<Pair<String, String>>) = tiles.chunked(2).forEach { pair ->
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        pair.forEach { (label, value) -> Column(Modifier.weight(1f)) { F13Figure(label, value, "zero", null) } }
-    }
-}
+private fun F13Tiles(tiles: List<Pair<String, String>>) = tiles.chunked(2).forEach { pair -> F13Columns(2, pair) { (label, value) -> F13Figure(label, value, "zero", null) } }
 
 @Composable
 private fun ListHead(title: String, note: String, columns: List<ScreenColumn>, l: Listing, onSort: (List<ScreenColumn>, Listing) -> Unit, sorts: Boolean) = CoPanel {
@@ -439,16 +443,13 @@ private fun F13RowCard(r: F13Drawn, onList: Boolean, onWatch: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (r.symbol != null) RcSymbolTile(r.symbol, onList = onList, onOpen = onWatch)
             Column(Modifier.weight(1f)) {
-                Text(r.title, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (r.sub.isNotEmpty()) Text(r.sub, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(r.title, color = c.bright, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (r.sub.isNotEmpty()) Text(r.sub, color = c.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             r.tag?.let { Chip(it, c.amber, c.amberSoft) }
         }
-        r.figures.chunked(if (r.figures.size == 4) 2 else 3).forEach { line ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                line.forEach { Column(Modifier.weight(1f)) { F13Figure(it.label, it.text, it.tone, null) } }
-            }
-        }
+        val n = if (r.figures.size == 4) 2 else 3
+        r.figures.chunked(n).forEach { line -> F13Columns(n, line) { F13Figure(it.label, it.text, it.tone, null) } }
         r.link?.let { Reported(r.foot, it, r.after) }
     }
 }
