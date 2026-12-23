@@ -19,6 +19,7 @@ import {
   rankLinks,
   sentence,
   shareText,
+  snippetText,
   sourceLine,
   suspicious,
   type Link,
@@ -44,10 +45,10 @@ const v1: V1 = new Function(
   [
     'var SANKEY_MAX = 40; var NODE_LABEL_MAX = 18;',
     ...[
-      'focalRelation', 'sentence', 'suspicious', 'hasShare', 'shareText', 'usd', 'fundText', 'fundTitle',
+      'focalRelation', 'sentence', 'suspicious', 'hasShare', 'shareText', 'usd', 'fundText', 'fundTitle', 'snippetText',
       'rankLinks', 'capForChart', 'nodeLabel', 'dropReverseDuplicates',
     ].map(v1Source),
-    'return { focalRelation, sentence, suspicious, hasShare, shareText, usd, fundText, fundTitle, rankLinks, capForChart, nodeLabel, dropReverseDuplicates };',
+    'return { focalRelation, sentence, suspicious, hasShare, shareText, usd, fundText, fundTitle, snippetText, rankLinks, capForChart, nodeLabel, dropReverseDuplicates };',
   ].join('\n'),
 )() as V1;
 
@@ -148,6 +149,12 @@ describe('v1 parity (V5)', () => {
     );
     expect(sourceLine(link({ src: 'A', dst: 'B', source: 'xbrl' }), undefined)).toBe("from the filing's XBRL · source: annual report, ");
     expect(sourceLine(link({ src: 'A', dst: 'B' }), undefined)).toBe('auto-extracted, unverified · source: annual report, ');
+  });
+
+  it('puts quotation marks around a quote only, as v1 (#2637)', () => {
+    const shown = (source?: string) => link({ src: 'A', dst: 'B', snippet: 'words', source });
+    expect(['profile', 'xbrl', 'compustat', undefined].map((s) => snippetText(shown(s)))).toEqual(['“words”', 'words', 'words', '“words”']);
+    for (const s of ['profile', 'xbrl', 'compustat', undefined]) expect(snippetText(shown(s))).toBe(v1.snippetText(shown(s)));
   });
 
   it('never says the filing names a customer that Compustat states (#1863)', () => {

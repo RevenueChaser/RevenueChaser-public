@@ -1,11 +1,13 @@
 package com.revenuechaser.v2
 
 import com.revenuechaser.v2.repo.Link
+import com.revenuechaser.v2.repo.VC_HELP
 import com.revenuechaser.v2.repo.capForChart
 import com.revenuechaser.v2.repo.graphPartKey
 import com.revenuechaser.v2.repo.headOf
 import com.revenuechaser.v2.repo.pack
 import com.revenuechaser.v2.repo.sentence
+import com.revenuechaser.v2.repo.snippetText
 import com.revenuechaser.v2.repo.sourceLine
 import com.revenuechaser.v2.repo.suspicious
 import kotlinx.serialization.json.Json
@@ -69,6 +71,17 @@ class ValueChainTest {
         val l = link("ACME", "US government", "customer")
         assertEquals("from Compustat customer data, not the filing", sourceLine(l.copy(source = "compustat"), null))
         assertEquals("from the filing's XBRL · source: annual report, ", sourceLine(l.copy(source = "xbrl"), null))
+    }
+
+    @Test fun onlyAQuoteStandsInQuotationMarks() {
+        val l = link("A", "B", "customer", snippet = "words")
+        assertEquals("“words”", snippetText(l.copy(source = "profile")))
+        assertEquals("words", snippetText(l.copy(source = "xbrl")))
+        assertEquals("words", snippetText(l.copy(source = "compustat")))
+    }
+
+    @Test fun theHelpSaysWhereACustomerComesFrom() {
+        assertTrue(VC_HELP.contains("or from Compustat when the filing tags none"))
     }
 
     @Test fun suspiciousNamesTheListTheSnippetReadsLike() {
