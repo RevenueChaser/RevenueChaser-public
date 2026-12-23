@@ -11,8 +11,9 @@ CHARM_SIGN_CAVEAT = ("Sign caveat: this is UW's summed charm; its sign can diffe
                      "same contracts (02-06 Nov report), so treat the direction as UW's, not a confirmed dealer hedge.")
 # A ThetaData chain day (#2709): the charm is our own Black-Scholes sum (``rcdata/build/options/ibkr_spx_chain.py``).
 CHARM_SIGN_CAVEAT_CHAIN = ("Sign caveat: this is our own Black-Scholes charm summed over the ThetaData chain. Positive "
-                           "means the dealers' delta grows as time passes, so they sell; negative means they buy. Which "
-                           "side dealers hold is an assumption, so the direction is not a confirmed dealer hedge.")
+                           "means the dealers' delta grows as time passes, so they sell; negative means they buy. It "
+                           "takes dealers as long calls and short puts, the dealer book's assumption (a); under (b) the "
+                           "direction can differ, so it is not a confirmed dealer hedge.")
 
 
 def charm_sign_caveat(chain: bool) -> str:
