@@ -24,6 +24,9 @@ def test_a_stock_whose_bars_stopped_is_named_and_a_renamed_one_is_not(live):
                                     "AND session_date >= '2026-01-01'", [AAPL])} == {"NEWT"}
     found = {r["key"]: r["detail"] for r in ops.open_issues(prices_serving.NAME, 1_000_000)[1]
              if r["kind"] == "stock_bars_stopped"}
-    assert found[BRK] == "BRK-B: no bar after 2026-09-01"
+    # Still open though it has a bar now (its detail is the fixture's first build's: an open issue's is not rewritten).
+    assert [str(r["d"]) for r in _q("SELECT max(session_date) AS d FROM price_bar_daily WHERE security_id = ?",
+                                    [BRK])] == ["2026-09-01"]
+    assert BRK in found
     assert found[GAPX] == "GAPX: no bar"
     assert AAPL not in found

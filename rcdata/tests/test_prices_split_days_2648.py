@@ -6,16 +6,17 @@ AAPL, whose Alpaca split is dated wrong while Compustat's rows carry the closes,
 whole one."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from revenuechaser.core import calendar
 from revenuechaser.rcdata.build import dirty
 from revenuechaser.rcdata.build.prices import serving as prices_serving
 from revenuechaser.rcdata.build.prices import stage, wrds_history
 
 from .prices_incremental_world import (  # noqa: F401 (the shared world and its fixtures)
-    AAPL, _aapl_day, _clock, _note, _open_issues, _q, _same_as_whole, _secd_rows, _serve, _write_secd, env, fake, live
+    AAPL, _aapl_day, _note, _open_issues, _q, _same_as_whole, _secd_rows, _serve, _write_secd, env, fake, live
 )
 
 EX = date(2026, 10, 15)
@@ -66,6 +67,11 @@ def test_one_price_move_shows_one_split():
 
 
 # ── Through the build ─────────────────────────────────────────────────────────────────────────────────────────
+
+def _clock(day: date) -> None:
+    """22:00 UTC: the world's own 21:00 is the closing bell itself in winter time, so the day is not complete yet."""
+    calendar._now = lambda: datetime(day.year, day.month, day.day, 22, 0, tzinfo=timezone.utc)
+
 
 def _add_days(closes: dict[date, float], **extra) -> None:
     for year in sorted({d.year for d in closes}):
