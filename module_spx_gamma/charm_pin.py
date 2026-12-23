@@ -10,8 +10,8 @@ MODE_DIRECTIONALIZED_VOLUME = "directionalized_volume"
 CHARM_SIGN_CAVEAT = ("Sign caveat: this is UW's summed charm; its sign can differ from a Black-Scholes sum over the "
                      "same contracts (02-06 Nov report), so treat the direction as UW's, not a confirmed dealer hedge.")
 # A ThetaData chain day (#2709): the charm is our own Black-Scholes sum (``rcdata/build/options/ibkr_spx_chain.py``).
-CHARM_SIGN_CAVEAT_CHAIN = ("Sign caveat: this is our own Black-Scholes charm summed over the ThetaData chain, with "
-                           "dealers assumed long calls and short puts, so the direction is not a confirmed dealer hedge.")
+CHARM_SIGN_CAVEAT_CHAIN = ("Sign caveat: this is our own Black-Scholes charm summed over the ThetaData chain; which side "
+                           "dealers hold is an assumption, so the direction is not a confirmed dealer hedge.")
 
 
 def charm_sign_caveat(snapshot: dict) -> str:

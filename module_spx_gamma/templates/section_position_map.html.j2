@@ -292,7 +292,7 @@ tr:last-child td{ border-bottom:0; }
       <div class="li"><span class="k">Net Theta /day</span><span class="v n">{{ iron_butterfly.net_theta | fmtnum }}</span></div>
       <div class="li"><span class="k">Breakevens</span><span class="v n">{{ iron_butterfly.lower_breakeven | fmtnum }} – {{ iron_butterfly.upper_breakeven | fmtnum }}</span></div>
     </div>
-    <p class="foot">{% if iron_butterfly.get("source") in ("model", "mixed") %}<b>{% if from_chain %}The ThetaData chain has no quotes per contract: all legs are modeled (Black-Scholes on the chain's IV); a model price is not a market price.{% else %}No live quotes at the Fetch: {{ "all" if iron_butterfly.source == "model" else "some" }} legs are modeled (Black-Scholes on UW's IV); a model price is not a market price.{% endif %}</b>
+    <p class="foot">{% if iron_butterfly.get("source") in ("model", "mixed") %}<b>{% if from_chain %}The stored ThetaData chain table has no quotes: all legs are modeled (Black-Scholes on the chain's IV); a model price is not a market price.{% else %}No live quotes at the Fetch: {{ "all" if iron_butterfly.source == "model" else "some" }} legs are modeled (Black-Scholes on UW's IV); a model price is not a market price.{% endif %}</b>
     {% endif %}Wing width from expected move ({{ iron_butterfly.width_source.em_points | fmtnum }} pts @ IV {{ iron_butterfly.width_source.iv_used | fmtnum('{:,.2f}') }}) on the {{ iron_butterfly.width_source.band }} grid.
     {{ iron_butterfly.signal.action }}{% if iron_butterfly.signal.target %} → target {{ iron_butterfly.signal.target | fmtnum }}{% endif %}.</p>
     <details class="collapsible"><summary><h2 class="sum-h">Leg quotes</h2></summary><div class="box-inner ib-legs">
