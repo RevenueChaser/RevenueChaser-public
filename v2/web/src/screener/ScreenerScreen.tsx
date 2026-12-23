@@ -394,8 +394,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
               hidden={off}
               onToggle={(id, show) => {
-                setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
                 setKept(show ? [...kept, id] : kept.filter((key) => key !== id));
+                // An untick of a column ADD brought back only lets it step aside again; it stays on at other widths.
+                if (show || !kept.includes(id)) setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id]);
               }}
             />
           }
@@ -497,7 +498,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         <div className="rc-screens-grid" data-rail={railBeside}>
         {railBeside && (
           <ScreensRail
-            views={views}
+            views={tuning === undefined ? views : { ...views, saved: Object.fromEntries(Object.entries(views.saved).map(([name, view]) => [name, { ...view, screen: { ...view.screen, thresholds: tuning.own(view.screen.thresholds) } }])) }}
             criteria={(state) => criteriaOf(state, kit, head.meta, now, tables[0]?.title ?? '')}
             now={captured()}
             count={shown.length}

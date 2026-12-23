@@ -165,7 +165,7 @@ describe('the screen', () => {
     window.history.replaceState(null, '', '/?view=board&board=module_fundamentals&sort=fcf_margin&dir=asc');
     fetchFn.mockImplementation(((url: string) =>
       url.includes('/settings/views/')
-        ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, views: { Two: { v: 1, screen: {} } } }) } as Response)
+        ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, views: { Two: { v: 1, screen: { thresholds: { gone_slider: 1 } } } } }) } as Response)
         : door(url)) as typeof door);
     const { container } = render(<ScreenerScreen />);
     const rail = () => container.querySelector('[data-rc="saved-screens"]');
@@ -190,6 +190,13 @@ describe('the screen', () => {
     expect(heads().some((h) => h.includes('FCF margin'))).toBe(true);
     expect(sorted()).not.toBeNull();
     expect(order()).not.toBe(unsorted);
+    await act(async () => fireEvent.click(item)); // it steps aside again, and is not taken off at every width
+    expect(heads().some((h) => h.includes('FCF margin'))).toBe(false);
+    expect(window.localStorage.getItem('rc-hidden.module_fundamentals') ?? '').not.toContain('fcf_margin');
+    // A view saved with the thresholds the scan ran at differs from the screen in nothing.
+    expect(rail()?.textContent).not.toContain('Own thresholds');
+    await act(async () => fireEvent.click([...rail()!.querySelectorAll('button')].find((el) => el.textContent?.includes('Two'))!));
+    expect(rail()?.textContent).not.toContain('Changed, not saved');
   });
 
   it('FU9: the pool stays under the selected rows whatever the sort', async () => {
