@@ -459,6 +459,28 @@ def issuer(ticker: str) -> str:
     return SAME_ISSUER.get(t, t)
 
 
+#: The one name every spelling of the whole US federal government is served under (#1863).
+US_GOVERNMENT = "US government"
+
+# The whole label, never a part of it: a contractor, a state, "Other U.S. Government" and a single agency (the
+# Department of Defense, Medicare) are other parties. A tail "INCL ..." may list the armed forces only: "incl.
+# prime contractors" or "incl. state and local" is more than the federal government. "ANDITS" is how an XBRL member
+# name runs the words together.
+_GOVERNMENT = re.compile(r"(AGENCIES OF )?(?P<us>(U ?S|UNITED STATES) )?(?P<federal>FEDERAL )?"
+                         r"GOVERNMENT( ITS|ANDITS)?( AGENCIES)?"
+                         r"( INCL( (U|S|US|ARMY|NAVY|AIR|FORCE|MARINE|CORPS|COAST|GUARD))+)?")
+
+
+def us_government(name: str | None, form: str | None = "", member: str | None = "") -> bool:
+    """True when ``name`` is a spelling of the US federal government as a whole.
+
+    The label names the country itself, or its XBRL ``member`` does ("Government" of ``U.S.GovernmentMember``). A
+    bare "Federal Government" is the US one only in a 10-K: a 20-F or 40-F filer's can be another country's, and an
+    unknown ``form`` proves nothing."""
+    m = _GOVERNMENT.fullmatch(_clean(name or ""))
+    return bool(m) and bool(m["us"] or "U.S." in (member or "") or (m["federal"] and (form or "").startswith("10-K")))
+
+
 def counterparty(edge: dict) -> str:
     """Who an edge names: the issuer of its ticker when resolved, else ``name:`` and its strict key (#2409, #2371).
 
