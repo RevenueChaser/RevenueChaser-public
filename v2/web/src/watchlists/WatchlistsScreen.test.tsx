@@ -338,4 +338,18 @@ describe('the Watch lists screen', () => {
     fireEvent.popState(window);
     await waitFor(() => expect(screen.queryByText('Take NASDAQ:NVDA off this list?')).toBeNull());
   });
+
+  it("draws the Price tab's 3M line after the prices, and says when it could not be read (#2392)", async () => {
+    const columns = { price: [...COLUMNS.price, ['chg', 'Chg', '$', 'signed'], ['vol', 'Volume', null, 'big']] };
+    let asked = 0;
+    open('/?view=watchlists&list=core', {
+      '/board': boardOf(payload(['NASDAQ:NVDA', 'NYSE:NEW']), columns),
+      '/columns/trend': () => (++asked === 1 ? answer({ ok: false, error: 'held' }, 503) : answer({ ok: true, values: { 'NASDAQ:NVDA': { p3M: 12.5, line: [1, 2, 3] } } })),
+    });
+    await screen.findByText('The 3M lines could not be read: held');
+    fireEvent.click(screen.getByText('REFRESH'));
+    expect((await screen.findByRole('img', { name: '3M 12.50%' })).getAttribute('data-tone')).toBe('pos');
+    expect(document.querySelectorAll('[data-rc="sparkline"]')).toHaveLength(1);
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+  });
 });

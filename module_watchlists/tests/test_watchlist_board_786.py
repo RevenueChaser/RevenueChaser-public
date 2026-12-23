@@ -253,6 +253,19 @@ def test_an_unknown_list_or_a_tab_that_is_not_derived_is_no_answer(no_data, a_lo
     assert board.columns("no-such-list", "performance") is None
 
 
+def test_the_trend_line_is_the_3m_window_and_a_shorter_history_draws_none(monkeypatch, no_data, a_long_list):
+    store.add_symbol(a_long_list, "NYSE:NEW")
+    start = date(2026, 1, 2)
+    closes = [100.0 + i for i in range(80)]
+    monkeypatch.setattr(board.read, "ticker_bars", lambda *a, **k: _frame_with_ranges(
+        _series("NVDA", closes, start) + _series("NEW", closes[:63], start)))
+    values = board.columns(a_long_list, "trend")["values"]
+    assert list(values) == ["NASDAQ:NVDA"]
+    assert values["NASDAQ:NVDA"]["line"] == closes[-64:]
+    assert values["NASDAQ:NVDA"]["p3M"] == pytest.approx((179 / 116 - 1) * 100)
+    assert board.columns(a_long_list, "performance")["values"]["NASDAQ:NVDA"]["p3M"] == values["NASDAQ:NVDA"]["p3M"]
+
+
 def test_performance_gives_every_window_and_none_where_the_history_is_too_short(monkeypatch, no_data, a_long_list):
     start = date(2026, 1, 2)
     closes = [100.0 + i for i in range(300)]                       # 300 sessions: a 1Y window, not a 5Y one
