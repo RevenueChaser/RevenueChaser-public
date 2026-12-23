@@ -22,6 +22,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_swing_potential": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_asymmetric_growth": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
+    "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
 PREFIX = "v2_views:"
@@ -175,6 +176,16 @@ def _hidden(v, pattern: re.Pattern, errors: list[str]) -> None:
         errors.append(f"hidden must be a list of at most {HIDDEN_MAX} ids, each once")
 
 
+def _setting(v, errors: list[str]) -> None:
+    """Co-movement's four controls. The page puts them in a door path; the dashboard's route knows which exist."""
+    if v is None:
+        return
+    if (not isinstance(v, dict) or set(v) != {"view", "benchmark", "horizon", "window"}
+            or not all(isinstance(v[k], str) and _ID.match(v[k]) for k in ("view", "benchmark"))
+            or not all(_int_in(v[k], 1, 9999) for k in ("horizon", "window"))):
+        errors.append("setting must be null or {view, benchmark, horizon, window}")
+
+
 def _dump(view) -> str:
     return json.dumps(view, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
@@ -202,6 +213,9 @@ def validate(screen: str, view) -> dict:
         "filters": lambda v: _filters(v, errors),
         "thresholds": lambda v: _thresholds(v, errors),
         "allEvidence": lambda v: None if isinstance(v, bool) else errors.append("allEvidence must be true or false"),
+        "only": lambda v: None if isinstance(v, bool) else errors.append("only must be true or false"),
+        "level": lambda v: None if _int_in(v, 0, 9) else errors.append("level must be 0-9"),
+        "setting": lambda v: _setting(v, errors),
     }
     for key in sorted(set(body) & allowed):
         checks[key](body[key])

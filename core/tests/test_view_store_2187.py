@@ -55,6 +55,21 @@ def test_asymmetric_growth_keeps_its_thresholds_and_tabs_as_numbers(backend):
     assert view_store.views("module_asymmetric_growth") == {"a": view}
 
 
+def test_comovement_keeps_its_four_settings_and_refuses_one_that_is_no_path_segment(backend):
+    setting = {"view": "all", "benchmark": "qqq", "horizon": 5, "window": 126}
+    view = {"v": 1, "screen": {"setting": setting, "level": 2, "only": True, "sort": {"key": "n", "direction": "asc"},
+                               "filters": {"index": "all", "earn": "0", "earnFilter": False}}}
+    view_store.save("module_comovement", "a", view, by="avo")
+    view_store.save("module_comovement", "b", {"v": 1, "screen": {"setting": None}}, by="avo")
+    assert view_store.views("module_comovement") == {"a": view, "b": {"v": 1, "screen": {"setting": None}}}
+    for bad in ({"setting": {**setting, "view": "../x"}}, {"setting": {**setting, "horizon": 0}},
+                {"setting": {**setting, "window": True}}, {"setting": {"view": "all"}}, {"level": -1}, {"only": 1},
+                {"query": "x"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.save("module_comovement", "c", {"v": 1, "screen": bad}, by="avo")
+    assert set(view_store.views("module_comovement")) == {"a", "b"}
+
+
 def test_a_view_row_is_invisible_to_every_saved_board(backend):
     before = {b: settings_store.overrides(b) for b in settings_store.SAVEABLE}
     view_store.save(FUND, "a", GOOD_FUND, by="avo")
