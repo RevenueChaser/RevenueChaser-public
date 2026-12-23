@@ -83,7 +83,7 @@ def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: d
               if rec.get("total_debt") is not None and "total_debt" not in (rec.get("preliminary") or [])]
     near = [(abs((date.fromisoformat(end) - held_on).days), basis != debt.FILED, end, basis, value, larger)
             for end, basis, value, larger in found]
-    near = [f for f in near if f[0] <= MAX_DAYS]
+    near = [f for f in near if f[0] <= MAX_DAYS and f[4] >= 0]   # a debt below zero is a filing fault, no figure
     if not near:
         return None
     proven = max((f[5] for f in near if f[5] is not None), default=0)

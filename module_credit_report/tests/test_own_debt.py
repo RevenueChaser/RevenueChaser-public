@@ -141,6 +141,11 @@ def test_a_missing_total_is_a_dash_and_a_filed_zero_is_zero(serve):
     assert "$0" in row and "%</" not in row
 
 
+def test_a_total_below_zero_is_a_dash(serve):
+    row = _shown(serve, ([], [{"period": "2031-06-30", "total_debt": -1.0e9}], {}))
+    assert "no total in its filings or its debt note" in row and "%</" not in row
+
+
 def test_a_preliminary_total_is_not_used(serve):
     row = _shown(serve, ([], [{"period": "2031-06-30", "total_debt": 5.0e9, "preliminary": ["total_debt"]}], {}))
     assert "$5.00B" not in row
