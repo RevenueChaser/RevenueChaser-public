@@ -61,7 +61,8 @@ async function open(page: Page, theme: 'light' | 'dark', query = '', rows = quer
 const cut = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('.rc-13f :is(.rc-td, .rc-td-figure, .rc-th-cell, .rc-th-label), .rc-13f-card :is(h2, p, dt, dd, span, small), .rc-13f-tiles dd, .rc-13f-rail :is(dt, dd, h3, p, span, small)')]
-      .filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
+      // A line for the screen reader alone stands in a box of one pixel.
+      .filter((el) => !el.matches('.rc-visually-hidden') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
       .map((el) => el.textContent));
 const sideways = (page: Page) => page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) - window.innerWidth);
 
