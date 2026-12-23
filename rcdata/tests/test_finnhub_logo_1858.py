@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+from datetime import date
 
 import pytest
 from PIL import Image, ImageDraw
@@ -115,6 +116,11 @@ def test_a_company_is_asked_again_only_when_due_and_a_cleared_cache_is_refilled_
     fx.run(logo.NAME, "2026-12-02", no_duckdb=True)
     assert not fh.requests
     assert _versions() == before and (config.V2_MARKS_DIR / "MSFT.png").exists()
+
+
+def test_a_watched_share_class_goes_first_though_its_list_writes_a_dot(monkeypatch, market_roots):
+    monkeypatch.setattr("revenuechaser.rcdata.build.finnhub_news.names", lambda: ["BRK.B"])
+    assert logo.due(date(2026, 12, 1), {"1": ["AAA"], "2": ["BRK-B"]}) == ["2", "1"]
 
 
 def test_an_outage_leaves_the_name_due(fh):

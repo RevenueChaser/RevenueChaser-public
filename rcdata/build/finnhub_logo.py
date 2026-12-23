@@ -30,6 +30,7 @@ import duckdb
 from PIL import Image, ImageChops
 
 from ...core import calendar, config
+from ...core.identity.sources import norm_ticker
 from . import base
 from . import dirty as dirty_set
 from . import finnhub
@@ -112,7 +113,7 @@ def due(as_of: date, names: dict[str, list[str]]) -> list[str]:
     from .. import read
     from . import finnhub_news
     try:
-        watched = set(finnhub_news.names())
+        watched = {norm_ticker(t) for t in finnhub_news.names()}     # a list writes BRK.B, the spine BRK-B
     except read.JobListUnreadable:
         watched = set()                  # only the order depends on it
     out = []

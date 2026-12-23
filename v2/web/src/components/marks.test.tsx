@@ -23,6 +23,13 @@ describe("the tile draws the company's own mark where we hold one (contract §9.
     expect(container.querySelector('.rc-symbol-letters')?.textContent).toBe('AA');
   });
 
+  it('finds the mark of a share class written with a dot', async () => {
+    answer({ 'BRK-B': 'v1' });
+    await act(loadMarks);
+    const { container } = render(<SymbolTile ticker="BRK.B" />);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/api/v1/marks/BRK-B?v=v1');
+  });
+
   it('keeps every monogram when the door does not answer', async () => {
     answer({});
     await act(loadMarks);

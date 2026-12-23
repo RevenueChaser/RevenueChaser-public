@@ -25,6 +25,7 @@ function subscribe(changed: () => void): () => void {
 }
 
 export function useMarkUrl(ticker: string): string | undefined {
-  const version = useSyncExternalStore(subscribe, () => marks[ticker]);
-  return version === undefined ? undefined : `/api/v1/marks/${encodeURIComponent(ticker)}?v=${version}`;
+  const held = ticker.replace('.', '-');  // a watch list writes BRK.B, the marks BRK-B
+  const version = useSyncExternalStore(subscribe, () => marks[held]);
+  return version === undefined ? undefined : `/api/v1/marks/${encodeURIComponent(held)}?v=${version}`;
 }
