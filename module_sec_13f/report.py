@@ -1261,8 +1261,8 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10) ->
     """A company's lobbying spend for the row's detail (#1864) from ``ownership.lobbying``: the last eight quarters
     that ended, each with one ``amount``. In-house ``expenses`` already hold what was paid to outside firms, so they
     stand alone when there are any (``in_house``); else the outside firms' ``income`` is summed; never both.
-    ``partial`` marks a quarter whose reports are still arriving, or whose in-house report is missing right after a
-    quarter that had one. ``filers`` are the newest whole quarter's with an
+    ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end (``whole``
+    false), or whose in-house report is missing after any earlier quarter that had one. ``filers`` are the newest whole quarter's with an
     amount, largest first, ``counted`` false for a firm the in-house amount already holds."""
     today = today or date.today()
     by: dict[str, list[dict]] = {}
@@ -1276,10 +1276,13 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10) ->
         own = [r["expenses"] for r in reports if r.get("expenses")]
         paid = own or [r["income"] for r in reports if r.get("income") is not None]
         quarters.insert(0, {"quarter": f"{year}q{q}", "amount": sum(paid) if paid else None, "in_house": bool(own),
-                            "partial": (today - end).days < LOBBYING_ARRIVES})
-    for before, x in zip(quarters, quarters[1:]):
-        if before["in_house"] and x["amount"] is not None and not x["in_house"]:
+                            "partial": (today - end).days < LOBBYING_ARRIVES
+                            or any(r.get("whole") is False for r in reports)})
+    had_own = False
+    for x in quarters:
+        if had_own and x["amount"] is not None and not x["in_house"]:
             x["partial"] = True                          # only the outside firms filed: a false fall
+        had_own = had_own or x["in_house"]
     newest = next((x for x in reversed(quarters) if x["amount"] is not None and not x["partial"]), None)
     filers = []
     for r in by.get(newest["quarter"], []) if newest else []:
@@ -2371,7 +2374,7 @@ EXTRAS_JS = r"""<script>
       s.appendChild(node('span', 'dx-sub', 'Q' + x.quarter.slice(5) + ' ’' + x.quarter.slice(2, 4))); bars.appendChild(s);
     });
     sec.appendChild(bars);
-    if(l.quarters.some(function(x){ return x.partial && x.amount !== null; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: not every report is filed yet, or the company’s own report is missing.')); }
+    if(l.quarters.some(function(x){ return x.partial && x.amount !== null; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.')); }
     if(l.filers.length){
       sec.appendChild(row('prn head', [node('span', '', 'Filer'), node('span', '', 'For'), node('span', 'n', 'Amount')]));
       l.filers.forEach(function(f){

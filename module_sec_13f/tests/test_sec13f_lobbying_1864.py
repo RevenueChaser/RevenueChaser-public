@@ -52,6 +52,18 @@ def test_a_quarter_that_lost_its_in_house_report_is_partial_not_a_fall():
     assert v["newest"]["quarter"] == "2026q2"
 
 
+def test_every_quarter_after_the_in_house_report_stopped_is_partial():
+    rows = [_r("2026q1", expenses=9.0), _r("2026q2", filer="FIRM A", income=2.0),
+            _r("2026q3", filer="FIRM A", income=1.0)]
+    v = report.lobbying_view(rows, TODAY)
+    assert [q["partial"] for q in v["quarters"]][-3:] == [False, True, True] and v["newest"]["quarter"] == "2026q1"
+
+
+def test_a_quarter_not_read_to_its_end_is_partial_and_not_the_newest():
+    v = report.lobbying_view([_r("2026q2", expenses=8.0, whole=True), _r("2026q3", expenses=1.0, whole=False)], TODAY)
+    assert [q["partial"] for q in v["quarters"]][-2:] == [False, True] and v["newest"]["quarter"] == "2026q2"
+
+
 def test_a_company_with_no_amount_has_no_section():
     assert report.lobbying_view([], TODAY)["quarters"] == []
     assert report.lobbying_view([_r()], TODAY)["quarters"] == []

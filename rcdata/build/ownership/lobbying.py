@@ -16,6 +16,9 @@ activity", but some of those carry an amount, so it is no filter.
 ``effective``: an amendment is a whole new report, so of the filings of one registrant for one client in one quarter
 the newest counts and the others are kept beside it.
 
+``whole``: false on every row of a quarter whose last stored page has a next one: a run stopped before the end of the
+list, so a company's reports can be missing and the reader marks the quarter not complete.
+
 **The amounts.** A company that lobbies through its own staff reports ``expenses``, and those already hold what it paid
 to outside firms (LD-2 instructions, line 13: "include all payments to third parties for lobbying activities"). An
 outside firm reports its ``income`` from the client. So the two are never added; the reader picks one
@@ -60,8 +63,8 @@ COUNT_ISSUE = "filings_missing"
 SCHEMA = [("filing_uuid", "TEXT"), ("quarter", "TEXT"), ("filing_type", "TEXT"), ("registrant_id", "BIGINT"),
           ("registrant_name", "TEXT"), ("client_id", "BIGINT"), ("client_name", "TEXT"), ("client_key", "TEXT"),
           ("self_filed", "BOOLEAN"), ("income", "DOUBLE"), ("expenses", "DOUBLE"), ("posted", "DATE"),
-          ("dt_posted", "TEXT"), ("effective", "BOOLEAN"), ("url", "TEXT"), ("fetched_at", "DOUBLE"),
-          ("run_id", "TEXT")]
+          ("dt_posted", "TEXT"), ("effective", "BOOLEAN"), ("whole", "BOOLEAN"), ("url", "TEXT"),
+          ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 SERVED = SCHEMA + [("ticker", "TEXT"), ("ticker_source", "TEXT"), ("source", "TEXT")]
 
 # How a client's name became a ticker (``ticker_source``).
@@ -268,7 +271,8 @@ class Lobbying:
                 raise base.SourceError(f"{URL} knows no first page of {quarter}")
             answer = {"results": [], "next": None} if past_end else r.json()
             path = page_path(quarter, page)
-            old = base.read_raw_json(path)["results"] if path.exists() else None
+            stored = base.read_raw_json(path) if path.exists() else {"results": None, "next": None}
+            old = stored["results"]
             if old and page == first > 1 and not _ids(old) <= _ids(answer["results"]):
                 state["page"], page, first = 1, 1, 0       # 0: checked once a run
                 base.write_raw_json(_reread_path(quarter), state)
@@ -281,7 +285,7 @@ class Lobbying:
                 base.write_raw_json(_meta(path), {"url": URL, "params": {**params, "page": page},
                                                   "count": answer["count"], "fetched_at": time.time(),
                                                   "run_id": ctx.run_id})
-                if old != answer["results"]:
+                if old != answer["results"] or bool(stored["next"]) != bool(answer["next"]):   # ``whole`` reads it
                     base.write_raw(path, r.content)
             if not answer["next"]:
                 last = page - past_end
@@ -340,6 +344,7 @@ class Lobbying:
                     rows[r["filing_uuid"]] = {**r, "fetched_at": meta["fetched_at"], "run_id": meta["run_id"]}
             listed = max(metas, key=lambda m: m["fetched_at"])["count"]
             ctx.notes.append(f"lobbying {quarter}: {len(seen)} of {listed} filings stored, {len(rows)} reports")
+            whole = not answer["next"]                     # of the last page
             gap, state = listed - len(seen), _reread(quarter)
             if not state["page"] and not ctx.pending.get(NAME + ":more"):          # the quarter was read to its end
                 retried_issues.tried(ctx, quarter)
@@ -349,7 +354,7 @@ class Lobbying:
                     base.write_raw_json(_reread_path(quarter), {"page": 1 if gap else None, "gap": gap})
             con = base.scratch_con()
             try:
-                base.rows_table(con, "rows", SCHEMA, mark_effective(list(rows.values())))
+                base.rows_table(con, "rows", SCHEMA, mark_effective([{**r, "whole": whole} for r in rows.values()]))
                 out.append(base.write_parquet(con, "SELECT * FROM rows ORDER BY client_key, posted, filing_uuid",
                                               parquet_dir() / f"quarter={quarter}" / "part-0.parquet"))
             finally:
@@ -367,7 +372,7 @@ class Lobbying:
                                           "quarter", "quarter, client_key, posted, filing_uuid", NAMING)}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
-        added, removed = base.compare_with_live(con, KIND, TABLE, ["filing_uuid", "effective", "income", "expenses"])
+        added, removed = base.compare_with_live(con, KIND, TABLE, ["filing_uuid", "effective", "whole", "income", "expenses"])
         newest = con.execute(f"SELECT max(posted) FROM {TABLE}").fetchone()[0]
         # A client's own expenses already hold its outside firms' income, so a company counts one of the two.
         n, named, usd, named_usd = con.execute(f"""

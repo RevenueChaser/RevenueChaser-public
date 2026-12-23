@@ -98,9 +98,19 @@ def test_a_run_stops_at_its_share_and_the_next_goes_on(lda, monkeypatch):
     monkeypatch.setattr(lobbying, "MAX_PAGES", 1)
     row = _run()
     assert lda.asked == [1] and row["next_check_due"] == "2026-11-20"
+    assert _served("SELECT filing_uuid, whole FROM lobbying_filing") == [("a", False)]
     monkeypatch.setattr(lobbying, "MAX_PAGES", 200)
     _run()
-    assert len(_served("SELECT 1 FROM lobbying_filing")) == 2
+    assert _served("SELECT filing_uuid, whole FROM lobbying_filing ORDER BY 1") == [("a", True), ("c", True)]
+
+
+def test_a_run_that_stops_right_after_a_full_last_page_leaves_the_quarter_not_whole(lda, monkeypatch):
+    lda.filings.append(_f("d", registrant=3))             # [a, b] [c, d]: the last page is full
+    _run()
+    lda.filings.append(_f("e", registrant=4))
+    monkeypatch.setattr(lobbying, "MAX_PAGES", 2)         # pages 1 and 2, not the new page 3
+    _run("2026-11-23")
+    assert set(_served("SELECT whole FROM lobbying_filing")) == {(False,)}
 
 
 def test_a_withdrawn_filing_has_the_quarter_read_again_from_its_first_page(lda, monkeypatch):

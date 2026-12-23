@@ -2047,7 +2047,7 @@ carried a `succeeded_by`, while HPS Investment Partners → BlackRock (effective
 | `sec_ftd` | one per settlement date, CUSIP and symbol as the SEC wrote them |
 | `house_ptr` | one per transaction on a House member's PTR (owner, asset, type, dates, amount band, the spine ticker), or one `paper` / `missing` / `no_text` / `no_transaction` row per report |
 | `senate_ptr` | one per transaction on a senator's PTR (owner, asset, asset type, type, date, amount band, the spine ticker), or one `paper` / `missing` / `no_transaction` row per report |
-| `lobbying_filing` | one per quarterly lobbying report of LDA.gov (registrant, client, `income` of an outside firm or `expenses` of an in-house filer, posting day, `effective`, the spine ticker or none). `expenses` already hold what was paid to outside firms, so the two are never added (#1864) |
+| `lobbying_filing` | one per quarterly lobbying report of LDA.gov (registrant, client, `income` of an outside firm or `expenses` of an in-house filer, posting day, `effective`, `whole` (false while the quarter's list is not read to its end), the spine ticker or none). `expenses` already hold what was paid to outside firms, so the two are never added (#1864) |
 | `gleif_isin_lei` | one per ISIN of GLEIF's newest map: its LEI and that entity's legal name, status, registration status, country and category. Today's entity of the ISIN: a grouping key, and a name only where the CUSIP's period is current (#1596) |
 | `sec13f_filings` | one per 13F-HR and 13F-HR/A: period, filed, amendment and its type, `confidential_omitted`, `value_scale`, `origin` (`edgar` or `set:<zip>`), status |
 | `insider_transactions` | one per Form 4 transaction (or one `unparsed` / `no_transaction` row per filing) |
