@@ -55,6 +55,10 @@ MAX_CHARS = 160_000
 RELEASE_MAX_CHARS = 40_000
 #: The most items one field keeps; a longer list is cut, in the order the model gave it.
 MAX_ITEMS = 12
+#: A release's reconciliation is a table: AAOI's has 27 lines, and 12 cut it without a word (#2780).
+MAX_RECONCILIATION = 40
+#: How many release lines around the named one a quote may run over (:func:`in_source`).
+NEAR_LINES = 8
 
 ROLES = ("operator", "ir", "management", "analyst", "unknown")
 BASES = ("gaap", "adjusted", "unspecified")
@@ -130,6 +134,8 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
+#: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
+_TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
 #: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. A page
 #: that has one point of such a quote shows the quote, not the point (the audit's six wrong numbers, :func:`a_range`).
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
@@ -255,6 +261,11 @@ def _text(v, n: int = 300) -> str:
     return _one_line(v)[:n] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
 
 
+def quote_text(v) -> str:
+    """A reply's quote without the message's own line tags: they are ours, not the source's words (#2780)."""
+    return _text(_TAG.sub(" ", v) if isinstance(v, str) else v)
+
+
 def _source(v) -> str:
     s = str(v or "").strip().upper().strip("[]")
     return s if _SOURCE.match(s) else ""
@@ -269,7 +280,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
     """One item of a list field in its stored shape, or ``(None, why)``."""
     if not isinstance(item, dict):
         return None, "not an object"
-    out = {"source": _source(item.get("source")), "quote": _text(item.get("quote"))}
+    out = {"source": _source(item.get("source")), "quote": quote_text(item.get("quote"))}
     nums: dict = {}
     if field == "guide":
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
@@ -296,8 +307,9 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out = {"topic": _text(item.get("topic"), 200),
                "label": _choice(item.get("label"), UNANSWERED_LABELS) or "no_number",
                "question_source": _source(item.get("question_source")),
-               "question_quote": _text(item.get("question_quote")),
-               "answer_source": _source(item.get("answer_source")), "answer_quote": _text(item.get("answer_quote"))}
+               "question_quote": quote_text(item.get("question_quote")),
+               "answer_source": _source(item.get("answer_source")),
+               "answer_quote": quote_text(item.get("answer_quote"))}
         if not all(out[k] for k in ("question_source", "question_quote", "answer_source", "answer_quote")):
             return None, "no question or answer source"
         return out, ""
@@ -368,7 +380,9 @@ def parse(raw) -> dict | None:
         if not isinstance(items, list):
             return None
         kept = []
-        for i, item in enumerate(items[:MAX_ITEMS]):
+        cap = MAX_RECONCILIATION if field == "reconciliation" else MAX_ITEMS
+        out["dropped"] += [{"field": field, "index": i, "why": "over MAX_ITEMS"} for i in range(cap, len(items))]
+        for i, item in enumerate(items[:cap]):
             shaped, why = _shape(field, item)
             if shaped is None:
                 out["dropped"].append({"field": field, "index": i, "why": why})
@@ -377,11 +391,11 @@ def parse(raw) -> dict | None:
         out[field] = kept
     d = data.get("guide_direction") if isinstance(data.get("guide_direction"), dict) else {}
     out["guide_direction"] = {"value": _choice(d.get("value"), DIRECTIONS), "source": _source(d.get("source")),
-                              "quote": _text(d.get("quote"))}
+                              "quote": quote_text(d.get("quote"))}
     f = data.get("call_format") if isinstance(data.get("call_format"), dict) else {}
     out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True,
                           "moderated": f.get("moderated") is True, "source": _source(f.get("source")),
-                          "quote": _text(f.get("quote"))}
+                          "quote": quote_text(f.get("quote"))}
     return out
 
 
@@ -404,6 +418,21 @@ def quoted(quote: str, text: str) -> bool:
             return False
         at = found + len(part)
     return bool(_fold(quote).strip(". …"))
+
+
+def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
+    """Whether ``quote`` is in the source ``sid``, or runs over the release lines next to it.
+
+    A release's table cell can be a line of its own, so a row's label and its figure stand in two numbered lines and
+    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run counts there:
+    an ellipsis could pair one row's label with another row's figure."""
+    if quoted(quote, src[sid][1]):
+        return True
+    if src[sid][0] != "release" or re.search(r"\.\.\.|…", quote):
+        return False
+    n = int(sid[1:])
+    near = (src.get(f"R{i}") for i in range(n - NEAR_LINES, n + NEAR_LINES + 1))
+    return quoted(quote, " ".join(line[1] for line in near if line))
 
 
 def numbers_in(text: str) -> list[float]:
@@ -454,7 +483,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return f"source is {s[0]}"
     if field == "guide" and prepared_separately and s[0] != "release":
         return "prepared remarks not in the call: guide from the release only"
-    if not quoted(item["quote"], s[1]):
+    if not in_source(item["quote"], item["source"], src):
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], item["quote"]):
         return "words not in the quote"

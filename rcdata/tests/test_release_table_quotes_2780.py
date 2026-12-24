@@ -1,0 +1,54 @@
+"""#2780: a release's table row whose cells are lines of their own can be quoted, and a list cut by its cap says so.
+
+``strip_html`` ends a line at every ``</p>``, inside a table cell too, so AAOI's reconciliation rows stood as a label
+line and a figure line. The model quoted both with our line tag between them, and every row was dropped.
+"""
+from __future__ import annotations
+
+import json
+
+from revenuechaser.rcdata import against_read as ar, call_read as cr
+from revenuechaser.rcdata.sec_sections import strip_html
+
+HTML = ("<p>ACME reports its second quarter.</p><table>"
+        "<tr><td><p>GAAP total gross profit (a)</p></td><td><p>$ 76,155</p></td></tr>"
+        "<tr><td><p>Share-based compensation</p></td><td><p>1,204</p></td></tr></table>")
+TURNS = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": "Gross profit was up."}]
+MESSAGE = cr.build_user("ACME", "2026Q2", TURNS, {"text": strip_html(HTML)})
+
+
+def line(quote: str, amount: float = 76155, source: str = "R2") -> dict:
+    return {"label": "GAAP total gross profit", "amount": amount, "unit": "USD thousand", "source": source,
+            "quote": quote}
+
+
+def read(*lines: dict) -> dict:
+    return cr.check(cr.parse(json.dumps({"reconciliation": list(lines)})), MESSAGE)
+
+
+def test_a_table_row_over_two_release_lines_is_kept_without_our_line_tag():
+    assert cr.sources(MESSAGE)["R3"] == ("release", "$ 76,155"), "the label and its figure are two lines"
+    got = read(line("GAAP total gross profit (a)\n[R3] $ 76,155"),
+               line("GAAP total gross profit (a) $ 76,155", source="R3"),
+               line("GAAP total gross profit (a) ... 1,204", 1204),          # another row's figure
+               line("GAAP total gross profit (a) $ 99,999", 99999),          # not in the release
+               line("Gross profit was up. $ 76,155"))                        # a turn is not next to a release line
+    assert [r["quote"] for r in got["reconciliation"]] == ["GAAP total gross profit (a) $ 76,155"] * 2
+    assert [(d["index"], d["why"]) for d in got["dropped"]] == [(i, "quote not in its source") for i in (2, 3, 4)]
+
+
+def test_the_evidence_against_reads_a_table_row_the_same_way():
+    item = {"kind": "other", "point": "Gross profit", "source": "R2", "value": 76155,
+            "quote": "GAAP total gross profit (a) [R3] $ 76,155"}
+    got = ar.check(ar.parse(json.dumps({"against": [item]})), MESSAGE)
+    assert [a["quote"] for a in got["against"]] == ["GAAP total gross profit (a) $ 76,155"], got["dropped"]
+
+
+def test_a_whole_reconciliation_is_kept_and_a_cut_list_names_what_it_left_out():
+    rows = [line("$ 76,155", source="R3")] * 27
+    assert len(read(*rows)["reconciliation"]) == 27
+    kpi = {"name": "Gross profit", "direction": "stated", "source": "T0", "quote": "Gross profit was up."}
+    got = cr.parse(json.dumps({"segment_kpis": [kpi] * (cr.MAX_ITEMS + 2)}))
+    assert len(got["segment_kpis"]) == cr.MAX_ITEMS
+    assert got["dropped"] == [{"field": "segment_kpis", "index": i, "why": "over MAX_ITEMS"}
+                              for i in (cr.MAX_ITEMS, cr.MAX_ITEMS + 1)]

@@ -112,7 +112,7 @@ def _shape(item) -> tuple[dict | None, str]:
     if high is False:
         return None, "a number is not a number"
     out = {"kind": kind, "point": cr._text(item.get("point"), 200), "source": cr._source(item.get("source")),
-           "quote": cr._text(item.get("quote")), "value": value, "value_high": high,
+           "quote": cr.quote_text(item.get("quote")), "value": value, "value_high": high,
            "unit": cr._text(item.get("unit"), 40)}
     if not out["source"] or not out["quote"]:
         return None, "no source or quote"
@@ -182,7 +182,7 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "unknown source"
     if s[0] not in ROLES:
         return f"source is {s[0]}"
-    if not cr.quoted(item["quote"], s[1]):
+    if not cr.in_source(item["quote"], item["source"], src):
         return "quote not in its source"
     if not cr.numbers_written([item.get("value"), item.get("value_high")], item["quote"]):
         return "a number is not in the quote"
