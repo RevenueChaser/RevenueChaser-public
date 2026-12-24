@@ -552,8 +552,8 @@ const SERIES_TILES: ReadonlyArray<[string, string]> = [
   ['MOVE', 'MOVE (bond volatility)'],
 ];
 
-/** Yields and credit spreads: a rise is tighter money or more credit risk, so their line reads up = bad (#2098). */
-export const UP_IS_BAD: ReadonlySet<string> = new Set(['DGS2', 'US10Y', 'DGS30', 'BAMLH0A0HYM2', 'BAMLC0A0CM', 'MORTGAGE30US']);
+/** Yields, credit spreads and MOVE: a rise is tighter money or more risk, so their line reads up = bad (#2098; MOVE as on the tile of the day). */
+export const UP_IS_BAD: ReadonlySet<string> = new Set(['DGS2', 'US10Y', 'DGS30', 'BAMLH0A0HYM2', 'BAMLC0A0CM', 'MORTGAGE30US', 'MOVE']);
 
 /** A stored value in its unit: `%` yields and spreads, `$` with the part's scale (`USD mn`, `USD bn`), plain index. */
 function inUnit(value: number | null, unit: string, change = false): string {

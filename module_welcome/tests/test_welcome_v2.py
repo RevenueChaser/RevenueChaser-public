@@ -61,13 +61,13 @@ def test_every_word_of_the_answer_stands_on_v1s_page(day, ahead, mine):
 def test_every_word_of_v1s_cards_stands_in_the_answer(day):
     """The other way round: what v1 prints and the answer does not hold is only a heading, a button or a separator."""
     left = _page(rows.NOW, rows.MINE).split("RevenueChaser · Today")[1].split(report.FOOT)[0]
-    for text in sorted(_texts(v2_split.answer(rows.MINE, rows.NOW)), key=len, reverse=True):
-        left = left.replace(re.sub(r"\s+", " ", text), " ")
     heads = ("US session", "Economic calendar · today", "Highlight ·", "Next up", "Forecast", "Previous", "News board →", "Latest headlines", "on my list",
              "Earnings · today and the next trading day", "Earnings Radar →", "Market · last close", "Data freshness · the builder's files", "Settings →")
     spark = [t["spark_label"] for t in v2_split.answer(rows.MINE, rows.NOW)["market"]["tiles"]]
-    for text in (*spark, *heads, report.NO_HEADLINES):  # v1 keeps that sentence hidden while there are headlines
-        left = left.replace(text, " ")
+    # The longest first: a tile's value stands inside its line's words, and "News board" inside the button's.
+    # v1 keeps NO_HEADLINES hidden while there are headlines.
+    for text in sorted((*_texts(v2_split.answer(rows.MINE, rows.NOW)), *spark, *heads, report.NO_HEADLINES), key=len, reverse=True):
+        left = left.replace(re.sub(r"\s+", " ", text), " ")
     assert re.sub(r"[\s·]", "", left) == ""
 
 
