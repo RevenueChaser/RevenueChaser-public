@@ -396,7 +396,7 @@ private fun LazyListScope.drawn(id: String, rows: List<F13Drawn>, l: Listing, to
 
 /** A choice of many: a button with the pick, and the list under it. Each option says whether it can be taken. */
 @Composable
-private fun F13Menu(options: List<Triple<String, String, Boolean>>, picked: String, onPick: (String) -> Unit) {
+internal fun F13Menu(options: List<Triple<String, String, Boolean>>, picked: String, onPick: (String) -> Unit) {
     val c = LocalRc.current
     var open by remember { mutableStateOf(false) }
     Box {
