@@ -67,6 +67,14 @@ def test_every_text_of_head_stands_on_v1s_page(over):
         assert not re.search(r"</?[a-z]+[ >]|&(amp|lt|gt|quot|#)", text), text
 
 
+def test_no_sentence_asks_for_a_fetch_press():
+    """v2 has no Fetch button for this board: the timer runs it (``core/automations.py``, "comovement")."""
+    heads = [v2_split.head(_run(**over)) for over in RUNS]
+    said = [t for head in heads for t in [*_texts(head), head["empty_text"]]]
+    assert any("The next Fetch recomputes them." in t for t in said)
+    assert not [t for t in said if re.search(r"\brun Fetch\b", t, re.IGNORECASE)]
+
+
 def test_a_bare_less_than_sign_is_text_not_a_tag():
     """The board's own help says "(BH q < 0.01). The label shows ... <b>": the rest of the sentence must survive."""
     assert plain("a <b>q</b> < 0.01 &amp; <i class='x'>r</i>  > 2") == "a q < 0.01 & r > 2"

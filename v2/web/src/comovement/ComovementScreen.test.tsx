@@ -107,9 +107,17 @@ describe('the frame', () => {
       unmount();
     };
     await say(answer({}, 404), 'No clusters yet. Press REFRESH to cluster the stored prices.');
-    await say(answer(envelope(RUNS.empty)), 'No clusters yet. The prices build fills the daily prices after each close; run Fetch to cluster them.');
+    await say(answer(envelope(RUNS.empty)), 'No clusters yet. The prices build fills the daily prices after each close; the next Fetch clusters them.');
     await say(answer(envelope({ ...RESIDUAL, head: undefined })), 'The stored run is older than this screen. Press REFRESH to build it again.');
     await say(answer({}, 502), 'Could not load the groups (HTTP 502). Reload the page.');
+  });
+
+  it('has no Fetch press, and no sentence asks for one: the timer runs it (CO10, SH6h)', async () => {
+    const { container } = open();
+    await loaded();
+    expect(screen.queryByRole('button', { name: /fetch/i })).toBeNull();
+    expect(notices(container)).toContain('The next Fetch recomputes them.');
+    expect(JSON.stringify(sample)).not.toMatch(/\b[Rr]un Fetch\b/);
   });
 
   it('REFRESH asks only for the re-cluster of stored prices, then reads the board again', async () => {
