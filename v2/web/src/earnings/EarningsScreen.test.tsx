@@ -392,3 +392,17 @@ it('a board that never loaded says why and how to try again (SH9a)', async () =>
   open('', { ok: false, message: 'The dashboard is down.' }, 502);
   await waitFor(() => expect(notices()).toContain('The board did not load (The dashboard is down). Press REFRESH to try again.'));
 });
+
+it('opens on the company of the address; one the filters hide, or that is not here, is said (#1238)', async () => {
+  const one = open('&open=ZQDD');
+  await settled();
+  expect(part('detail-rail').getAttribute('aria-label')).toBe('ZQDD');
+  one.unmount();
+  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ ...defaults(), mc: { b: [], min: 9e15, max: null } }));
+  const hidden = open('&open=ZQDD');
+  await waitFor(() => expect(document.body.textContent).toContain('ZQDD is hidden by your filters.'));
+  expect(document.querySelector('[data-rc="detail-rail"]')).toBeNull();
+  hidden.unmount();
+  open('&open=ZZZZ');
+  await waitFor(() => expect(document.body.textContent).toContain('ZZZZ is not on this board.'));
+});

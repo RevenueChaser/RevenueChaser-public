@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { openBoard, openTicker, shownBoard, tickerHref } from './boards';
 
@@ -34,5 +34,26 @@ describe('opening a board from the rail', () => {
     expect(window.location.search).toBe('?view=ticker&ticker=BRK.B');
     expect(shownBoard(window.location.search)).toBe('');
     expect(tickerHref('A&B')).toBe('?view=ticker&ticker=A%26B');
+    const depth = window.history.length;
+    openTicker('BRK.B');
+    expect(window.history.length).toBe(depth);
+  });
+
+  it('leaves the board on the row its page was opened from, and on none from the search box (#1238)', () => {
+    const left = vi.spyOn(window.history, 'replaceState');
+    const back = () => String(left.mock.lastCall?.[2]);
+    window.history.pushState(null, '', '/?view=board&board=module_swing_potential&sort=rr:desc&open=NVDA');
+    openTicker('AMD', 'row');
+    expect(back()).toBe('/?view=board&board=module_swing_potential&sort=rr%3Adesc&open=AMD');
+    window.history.pushState(null, '', '/?view=board&board=module_swing_potential&open=NVDA');
+    openTicker('AMD');
+    expect(back()).toBe('/?view=board&board=module_swing_potential');
+    window.history.pushState(null, '', '/');
+    openTicker('AMD', 'row');
+    expect(back()).toBe('/?open=AMD');
+    left.mockClear();
+    openTicker('NVDA', 'row');
+    expect(left).not.toHaveBeenCalled();
+    left.mockRestore();
   });
 });

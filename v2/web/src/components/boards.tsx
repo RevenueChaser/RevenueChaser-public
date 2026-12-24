@@ -130,7 +130,27 @@ export function goTo(href: string): void {
 
 /** The page of one company (#1238 step 10). */
 export const tickerHref = (ticker: string): string => `?view=ticker&ticker=${encodeURIComponent(ticker)}`;
-export const openTicker = (ticker: string): void => goTo(tickerHref(ticker));
+/** Whether the address is this company's own page. */
+export function onTickerPage(ticker: string): boolean {
+  const q = new URLSearchParams(window.location.search);
+  return q.get('view') === 'ticker' && q.get('ticker') === ticker;
+}
+/** `of: 'row'` is a row of the board that is shown: Back then opens the board on that row again, whatever row the address
+ * asked for before. From the search box the board comes back with no row open. */
+export function openTicker(ticker: string, of: 'row' | 'box' = 'box'): void {
+  if (onTickerPage(ticker)) return;
+  const q = new URLSearchParams(window.location.search);
+  if (shownBoard(window.location.search).startsWith('module_') && (of === 'row' || q.has('open'))) {
+    if (of === 'row') q.set('open', ticker);
+    else q.delete('open');
+    const rest = q.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest === '' ? '' : `?${rest}`}`);
+  }
+  goTo(tickerHref(ticker));
+}
+
+/** A company the address asks its board to open on (`&open=NWND`, as the ticker page's links have it). */
+export const askedFrom = (search: string): string | null => new URLSearchParams(search).get('open')?.trim().toUpperCase() || null;
 
 /** The page's "now", for ages and the clock: `?now=` pins it, so a screenshot of one build is one picture. */
 export function nowFromSearch(search: string): number {

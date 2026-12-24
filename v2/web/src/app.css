@@ -367,6 +367,9 @@ body {
 }
 .rc-detail-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border); }
 .rc-detail-title { flex: 1; margin: 0; color: var(--bright); font-size: var(--fs-sm); }
+/* A quiet link in a rail's head: the title keeps the room, the page is one press away. */
+.rc-detail-page { flex: none; min-height: 28px; padding: 0; background: none; border: 0; color: var(--accent); font-size: var(--fs-xs); cursor: pointer; }
+.rc-detail-page:hover { text-decoration: underline; }
 .rc-detail-body { padding: var(--sp-3); overflow-y: auto; }
 
 .rc-statusbar {

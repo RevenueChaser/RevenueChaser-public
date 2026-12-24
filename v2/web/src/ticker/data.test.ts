@@ -29,6 +29,11 @@ describe('the address', () => {
     expect(boardHref('module_leaps', 'NWND')).toBe('?view=board&board=module_leaps&query=NWND');
     expect(boardHref('module_financials', 'NWND')).toBe('?view=board&board=module_financials&ticker=NWND');
     expect(boardHref('module_relatedness', 'NWND')).toBe('?view=board&board=module_relatedness&focal=NWND');
+    expect(boardHref('module_value_chain', 'BRK.B')).toBe('?view=board&board=module_value_chain&open=BRK.B');
+  });
+  it('sends every board of the page a ticker, none only its front page', () => {
+    const lists = [{ id: 'mine', name: 'Mine', tickers: ['NWND'] }] as unknown as Parameters<typeof boardHref>[2];
+    for (const c of sample.full.cards) expect(boardHref(c.board, 'NWND', lists), c.board).toMatch(/=NWND$|&list=mine$/);
   });
 });
 

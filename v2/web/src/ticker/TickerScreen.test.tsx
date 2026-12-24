@@ -110,8 +110,11 @@ it('an unknown ticker, and none at all, are said in words', async () => {
   await waitFor(() => expect(document.body.textContent).toContain('ZZZZ is not in the ticker list.'));
   expect(part('ticker-cards')).toBeNull();
   unmount();
-  const { calls } = open('ticker=..%2Fx');
+  const none = open('');
   expect(document.body.textContent).toContain('No ticker in the address.');
+  none.unmount();
+  const { calls } = open('ticker=..%2Fx');
+  expect(document.body.textContent).toContain('“../x” is not a ticker.');
   expect(own(calls)).toEqual(['/api/watchlists']);
 });
 

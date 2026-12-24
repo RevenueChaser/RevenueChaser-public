@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { PriceCell, SortDirection, Tone, Value } from '../board/envelope';
 import { caretFor, isMissing, MISSING, pct, price as priceText, signTone } from '../format/format';
-import { openBoard } from './boards';
+import { onTickerPage, openBoard, openTicker } from './boards';
 import { useMarkUrl } from './marks';
 import { monogramLetters, monogramTint, TILE_PX } from './monogram';
 
@@ -203,6 +203,14 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
             +
           </span>
           New list
+        </button>
+      )}
+      {!onTickerPage(ticker) && (
+        <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => openTicker(ticker, 'row')}>
+          <span className="rc-sheet-tick" aria-hidden="true">
+            →
+          </span>
+          Ticker page
         </button>
       )}
       <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => openBoard('module_watchlists')}>

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { readLive } from '../board/live';
 import { AppBar, ChartBlock, Chip, CommandBox, Notice, RangeBar, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine, SymbolTile, Tile } from '../components';
-import { nowFromSearch, openBoard, openTicker, useSearch, V2_BOARDS } from '../components/boards';
+import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { Panel, PairList } from '../components/panel';
 import { ADD_LATER } from '../components/views';
 import type { Answer as Financials } from '../financials/data';
@@ -49,6 +49,7 @@ export default function TickerScreen() {
 
 function Company({ ticker, address }: { ticker: string | null; address: string }) {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
+  const asked = (new URLSearchParams(address).get('ticker') ?? '').trim();
   const [turn, setTurn] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [watchOpen, setWatchOpen] = useState(false);
@@ -74,7 +75,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
       onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={openTicker} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
           freshness={{ tone: status === 'ready' ? 'pos' : status === 'down' ? 'neg' : 'amber', label: status }}
           nowMs={nowMs}
           account="avo"
@@ -100,7 +101,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
     >
       <div className="rc-tk" data-rc="ticker">
         {note !== null && <Notice tone="neg">{note}</Notice>}
-        {ticker === null && <Notice>No ticker in the address. Type a ticker or a company in the box at the top.</Notice>}
+        {ticker === null && <Notice>{`${asked === '' ? 'No ticker in the address.' : `“${asked}” is not a ticker.`} Type a ticker or a company in the box at the top.`}</Notice>}
         {page.trouble !== null && (
           <Notice tone="neg">
             {d === null ? `The page did not load (${page.trouble}). Press REFRESH to try again.` : `What stands below was read before; it could not be read again now (${page.trouble}).`}
