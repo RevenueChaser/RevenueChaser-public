@@ -2484,8 +2484,8 @@ has the name.
 `requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
 `fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
 Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A report the calendar still waits for
-although its 10-Q or 10-K was filed in the ten days before stands on the filing day (`reports_already_filed`: `filing_item`,
-the same period only, an 8-K alone moves nothing; #2830). A `(report day, report session)`
+although its 10-Q or 10-K was filed in the ten days before carries the filing day (`reports_already_filed`: `filing_item`,
+the same period only, an 8-K alone moves nothing; #2830); it stays on the page of the calendar's day too when only that day was asked for. A `(report day, report session)`
 pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The
 `option_screener_daily` calendar reader (E5a, #273) and the watch-list augmentation (#1138), which read that table as a
 calendar and asked UW for the rest, were removed: the table is frozen since 4 Dec 2026, and the served calendar

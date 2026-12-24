@@ -224,7 +224,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
     if not t:
         return None
     return {
-        "ticker": t, "earnings_date": d,
+        "ticker": t, "earnings_date": item.get("report_day") or d,      # the filing's day where the report is out (#2830)
         "earnings_time": item.get("earnings_time") or ("BMO" if session == "premarket" else "AMC"),
         "sector": item.get("sector", ""),
         "full_name": item.get("full_name", ""),
@@ -253,8 +253,7 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
     No provider is asked (UW is off since 7 Dec 2026): a pair the store does not cover has no events and is counted
     as ``missing``.
     """
-    from revenuechaser.module_earnings_radar.stored_inputs import FILED_ON_ANOTHER_DAY, av_calendar_items
-    FILED_ON_ANOTHER_DAY.clear()
+    from revenuechaser.module_earnings_radar.stored_inputs import av_calendar_items
     try:
         av, av_as_of = av_calendar_items(days)
     except Exception as e:  # noqa: BLE001 - a store error is "nothing stored", never a failed Fetch
@@ -283,8 +282,6 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
     _CALENDAR_SOURCES.clear()
     _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
                               "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
-    if FILED_ON_ANOTHER_DAY:          # #2830: the report is out, on a day this Fetch was not asked for
-        _CALENDAR_SOURCES["filed_on_another_day"] = sorted(FILED_ON_ANOTHER_DAY)
     return events, raw_cal
 
 

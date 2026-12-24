@@ -141,21 +141,20 @@ def _filings(monkeypatch, *filed):
 
 def _where(days, today=date(2026, 12, 16)) -> dict[str, date]:
     got, _ = stored_inputs.av_calendar_items(days, today=today)
-    return {i["symbol"]: day for (day, _session), items in got.items() for i in items}
+    return {i["symbol"]: i.get("report_day", day) for (day, _session), items in got.items() for i in items}
 
 
-def test_a_report_whose_filing_is_out_stands_on_the_filing_day(monkeypatch):
+def test_a_report_whose_filing_is_out_shows_the_filing_day_on_either_days_page(monkeypatch):
     _filings(monkeypatch, ("10-K", DAY, date(2026, 9, 30)))
     assert _where([DAY, LATER]) == {"AAA": DAY, "BBB": LATER}
-    assert _where([LATER]) == {"BBB": LATER}, "it belongs to the page of its own day"
+    assert _where([LATER]) == {"AAA": DAY, "BBB": LATER}, "a run of the calendar's day alone lost a company whose report is out"
     assert _where([DAY]) == {"AAA": DAY}
     monkeypatch.setattr(stored_inputs.calendar, "today_ny", lambda: date(2026, 12, 16))
-    runners._fetch_calendar_days([LATER])
-    assert runners._CALENDAR_SOURCES["filed_on_another_day"] == ["AAA"], "the run's record names who left the page"
-    _, raw = runners._fetch_calendar_days([DAY, LATER])
-    assert "filed_on_another_day" not in runners._CALENDAR_SOURCES
-    assert (raw["AAA"]["earnings_date"], raw["AAA"]["earnings_time"], raw["AAA"]["report_time"]) == (DAY, "Other", "")
-    assert (raw["AAA"]["calendar_date"], raw["AAA"]["filed_form"], raw["BBB"]["calendar_date"]) == ("2026-12-18", "10-K", "")
+    for asked in ([LATER], [DAY, LATER]):
+        events, raw = runners._fetch_calendar_days(asked)
+        assert [e["ticker"] for e in events].count("AAA") == 1
+        assert (raw["AAA"]["earnings_date"], raw["AAA"]["earnings_time"], raw["AAA"]["report_time"]) == (DAY, "Other", "")
+        assert (raw["AAA"]["calendar_date"], raw["AAA"]["filed_form"], raw["BBB"]["calendar_date"]) == ("2026-12-18", "10-K", "")
 
 
 def test_only_the_awaited_report_moves_the_day(monkeypatch):
