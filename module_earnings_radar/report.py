@@ -896,7 +896,8 @@ function renderEpsMetrics(qs) {
   for (var i=qs.length-1;i>=0;i--){ if (qs[i].eps_est != null) { latest = qs[i].eps_est; break; } }
   return '<span><b>EPS beat rate:</b> ' + beatRate + '</span>'
     + '<span><b>Avg EPS surprise:</b> ' + (avgSurp != null ? fmtPct(avgSurp) : 'N/A') + '</span>'
-    + '<span><b>Latest consensus:</b> ' + (latest != null ? '$'+latest.toFixed(2) : 'N/A') + '</span>';
+    + '<span><b>Latest consensus:</b> ' + (latest != null ? '$'+latest.toFixed(2) : 'N/A') + '</span>'
+    + (qs.length && qs[qs.length-1].not_this ? '<span><b>Newest quarter:</b> report of ' + rcEsc(qs[qs.length-1].date) + ', not of ' + rcEsc(qs[qs.length-1].not_this) + '</span>' : '');
 }
 function renderRevenueChart(qs) {
   var W = 360, H = 120, mL = 40, mR = 10, mT = 10, mB = 16, n = qs.length;
@@ -1270,8 +1271,10 @@ def _er_spark_cell(card) -> str:
             continue
         h = max(2, round(abs(v) / m * 20))
         cls = "up" if v >= 0 else "dn"
+        day = card.earn_days[3 - i] if card.earn_days else ""
+        since = f"Return since the report of {day}" if day else "Return since print"
         cols.append(f'<span class="spark-col"><span class="spark-track">'
-                    f'<span class="{cls}" style="height:{h}px" title="Return since print: {v:+.0f}%"></span></span>'
+                    f'<span class="{cls}" style="height:{h}px" title="{since}: {v:+.0f}%"></span></span>'
                     f'<span class="spark-pct {cls}">{v:+.0f}%</span></span>')
     return f'<span class="spark" title="Return since print (-4E..-1E)">{ "".join(cols) }</span>'
 
@@ -1780,8 +1783,10 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '· <b style="color:#c9d1d9">Price</b>: the last stored daily close, with its day when it is older than the latest session.<br>'
     h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. The time '
           'of day of a past report is not stored, and these two days hold the reaction either way.<br>')
-    h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. It is empty '
-          'until such a close is stored and while the stored prices are older than the latest session, and the cell says so.<br>')
+    h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. Once '
+          'this report has passed, -1E is this report and never an older one: without a stored result or an 8-K of it the bar is empty. It is '
+          'also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says '
+          'which report it starts from, or why it is empty.<br>')
     h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
     h += ('· <b style="color:#c9d1d9">Edge</b>: empty. It compares past 1-day moves with the expected move, and a two-day move is not '
           'compared with it.<br>')

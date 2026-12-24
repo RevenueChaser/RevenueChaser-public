@@ -12,6 +12,10 @@ from datetime import date, timedelta
 from revenuechaser.core import calendar
 from revenuechaser.core.reaction_anchor import session_closes
 
+#: A result this many days from the card's day is the card's own report: the calendar's day can be a guess, and the next
+#: report is a quarter away.
+OWN_REPORT_DAYS = 10
+
 
 def last_close(bars) -> tuple[str, float] | None:
     """``(session day, close)`` of the newest stored bar, None without one."""
@@ -36,12 +40,11 @@ def move_2d(bars, report_date: str) -> float | None:
 
 def past_reports(rows, bars, today: date) -> list[dict]:
     """The company's ``earnings_reported`` rows reported by ``today``, newest first, in the field names the card's quarter
-    history and "Return since print" read.
+    history reads.
 
     The store has no time of day for a past report, and the company's present one was wrong for 7.3 % of 1,491 past reports
     (24 Dec 2026, against the frozen option tape). So the move is the two-day one, under its own name: the 1-day readers
-    (Edge) do not see it. "Return since print" starts at the first close after the report day, which holds the reaction
-    either way. ``expected_move_perc`` is absent: no option price from before a past report is stored."""
+    (Edge) do not see it. ``expected_move_perc`` is absent: no option price from before a past report is stored."""
     out = []
     for r in rows or ():
         day = str(r.get("report_date") or "")[:10]
@@ -49,20 +52,55 @@ def past_reports(rows, bars, today: date) -> list[dict]:
             continue
         out.append({"report_date": day, "ending_fiscal_quarter": str(r.get("period_end") or "")[:10],
                     "actual_eps": r["eps_reported"], "street_mean_est": r.get("eps_estimate"),
-                    "report_time": "after", "post_earnings_move_2d": move_2d(bars, day)})
+                    "post_earnings_move_2d": move_2d(bars, day)})
     return sorted(out, key=lambda h: h["report_date"], reverse=True)
 
 
-def since_print_note(past: list[dict], bars) -> str:
-    """Why the newest report has no "Return since print", "" when it has one."""
-    if not past:
-        return "No past report is stored for this company."
-    newest, last = past[0]["report_date"], last_close(bars)
-    if last is None:
+def own_report(report_date: str, past: list[dict], confirmed=()) -> tuple[str | None, bool]:
+    """``(day, stored)`` of the report the card is about, once it has happened: the day of its row in ``past`` (``stored``
+    True), else of the 8-K with results nearest to the card's day (``confirmed``, ISO days). ``(None, False)``: neither
+    lies within ``OWN_REPORT_DAYS`` of the card's day, which is then a calendar's guess."""
+    def gap(day: str) -> int:
+        return abs((date.fromisoformat(day) - date.fromisoformat(report_date)).days)
+    if not report_date:
+        return None, False
+    for days, stored in (([h["report_date"] for h in past], True), (confirmed, False)):
+        near = min(days, key=gap, default=None)
+        if near and gap(near) <= OWN_REPORT_DAYS:
+            return near, stored
+    return None, False
+
+
+def print_days(report_date: str, past: list[dict], confirmed, today: date) -> list[str]:
+    """The report days of -1E, -2E, -3E and -4E. Once the card's day has passed, -1E is the card's own report and never an
+    older one: ``""`` when no result of it is known. For a coming report -1E is the newest past one."""
+    days, (own, stored) = [h["report_date"] for h in past], own_report(report_date, past, confirmed)
+    if report_date and report_date < today.isoformat() and not stored:
+        days = [own or ""] + days
+    return (days + [""] * 4)[:4]
+
+
+def since_prints(days: list[str], bars) -> list[str]:
+    """"Return since print" of each of ``days``: the last stored close over the first one after the report day, which holds the
+    reaction whatever its time of day. ``""`` without such a close, and for all of them when the last close is not the latest
+    session's (#1860)."""
+    dates, closes = session_closes(bars)
+    if not dates or dates[-1] < calendar.latest_complete_session().isoformat():
+        return [""] * len(days)
+    starts = [next((d for d in dates if d > day), None) if day and day >= dates[0] else None for day in days]
+    return [f"{(closes[dates[-1]] / closes[s] - 1) * 100:+.1f}%" if s else "" for s in starts]
+
+
+def since_print_note(report_date: str, days: list[str], bars) -> str:
+    """Why -1E has no "Return since print", ``""`` when it has one."""
+    dates, own = session_closes(bars)[0], days[0]
+    if not dates:
         return "No price is stored for this company."
-    if last[0] < calendar.latest_complete_session().isoformat():
-        return f"The stored prices end on {last[0]}, before the latest session: no return is measured to an old close."
-    if last[0] <= newest:
-        return f"The stored prices end on {last[0]}: no close after the report of {newest} yet."
-    first = session_closes(bars)[0][0]
-    return f"The stored prices start on {first}, after the report of {newest}." if newest < first else ""
+    if not own:
+        return (f"The calendar put this report on {report_date}, and no result of it is stored yet."
+                if any(days) or report_date and report_date < calendar.today_ny().isoformat() else "No past report is stored for this company.")
+    if dates[-1] < calendar.latest_complete_session().isoformat():
+        return f"The stored prices end on {dates[-1]}, before the latest session: no return is measured to an old close."
+    if dates[-1] <= own:
+        return f"The stored prices end on {dates[-1]}: no close after the report of {own} yet."
+    return f"The stored prices start on {dates[0]}, after the report of {own}." if own < dates[0] else ""

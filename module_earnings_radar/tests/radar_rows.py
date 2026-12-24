@@ -31,7 +31,7 @@ def rule(score, *reasons, available=True, coverage=1.0) -> dict:
     return {"score": score, "available": available, "coverage": coverage, "reasons": list(reasons)}
 
 
-def quarters(n: int, *, implied=True, revenue=True, awaited=False, two_day=False) -> str:
+def quarters(n: int, *, implied=True, revenue=True, awaited=False, two_day=False, not_this="") -> str:
     rows = []
     for i in range(n):
         est, eps = 1.0 + i * 0.05, 1.0 + i * 0.05 + (0.08 if i % 3 else -0.06)
@@ -41,6 +41,8 @@ def quarters(n: int, *, implied=True, revenue=True, awaited=False, two_day=False
                      "revenue_actual": 1.2e9 + i * 7.5e7 if revenue else None, "revenue_est": None})
     if awaited:
         rows[-1].update(revenue_actual=None, revenue_est=1.9e9)
+    if not_this:
+        rows[-1]["not_this"] = not_this
     return json.dumps(rows)
 
 
@@ -79,11 +81,11 @@ def cards() -> list[TradeCard]:
         card("ZQBB", "Bramble & Co", "AM", bias_label="BEARISH_LEAN", direction_score=-21.0, volatility_edge_score=31.0, confidence_score=33.0,
              final_action="SHARES_BEARISH", trade_read="Defined risk only", rule_audit={"rule8_sentiment": rule(-21, "Put demand")}, agh_points=3, agh_accel=False,
              agh_owners="Distributing", agh_dilution=True, liquidity_label="Thin", rotation_quadrant="LAGGING", rotation_basis="sector XLI", edge_ratio=0.74,
-             edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
+             edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", earn_days=["2026-12-04", "2025-08-12", "2025-05-12", "2025-02-12"], beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
              insider_buys={"usd": 84_300.0, "buys": 1, "buyers": 1, "cluster": False, "newest": "2026-11-19", "dropped": 0},
              gex_structure="Negative gamma regime", inst_flow_label="Flow unavailable (provider failure)", flow_source="failed", past_1d="-0.4%",
              gex_put_wall="$38.00", gex_gamma_flip="$44.00", gex_call_wall="$45.00", gex_spot="$42.60", gex_as_of="2026-12-21",
-             price_as_of="2026-12-04", detail_json=quarters(3, implied=False, revenue=False, two_day=True)),
+             price_as_of="2026-12-04", detail_json=quarters(3, implied=False, revenue=False, two_day=True, not_this="2026-12-04")),
         card("ZQCC", "Copperleaf Logistics International", "AM", rule_audit=bare, detail_json="[]", agh_owners="Mixed", rotation_quadrant="WEAKENING",
              rotation_basis="funds", filter_reasons="no screener row", liquidity_label="N/A", expected_move_pct=0.0, market_cap="", stock_volume="",
              option_volume="", total_open_interest="", current_price="", insider_buys=None, confidence_score=0.0,

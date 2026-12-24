@@ -252,6 +252,7 @@ TRADE_CARD = [
     ("trade_read_reason", ""),
     ("edge_ratio", 0.0),
     ("earn_note", ""),
+    ("earn_days", "FACTORY:list"),
     ("edge_median_realized", 0.0),
     ("liquidity_label", ""),
     ("badges_json", ""),

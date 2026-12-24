@@ -87,7 +87,8 @@ def test_the_past_quarters_and_their_two_day_moves_come_from_the_store(time, aft
     assert [q["date"] for q in quarters] == sorted(REPORTS) and all(q["two_day"] for q in quarters)
     assert [q["actual"] for q in quarters] == pytest.approx([REPORTS[d] for d in sorted(REPORTS)])
     assert all(q["implied"] is None and (q["eps_actual"], q["eps_est"]) == (1.1, 1.0) for q in quarters)
-    assert (card.earn_m1_pct, card.earn_m2_pct, card.earn_m1_eps, card.earn_note) == ("+0.0%", "+10.0%", "+10.0%", "")      # after its own reaction
+    assert (card.earn_m1_pct, card.earn_m2_pct, card.earn_note) == ("+0.0%", "+10.0%", "")      # after its own reaction
+    assert card.earn_days == sorted(REPORTS, reverse=True) and "Return since the report of 2026-06-18: +10%" in _er_spark_cell(card)
     assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "gives only two-day moves" in _edge_cell(card)
 
 
@@ -102,6 +103,48 @@ def test_no_close_after_the_report_yet_is_said_in_the_cell():
     assert "No price is stored" in _er_spark_cell(_pipeline(bars=[])._score("ZQAA"))
     young = _pipeline(bars=_bars()[-5:])._score("ZQAA")
     assert "The stored prices start on 2026-12-17, after the report of 2026-09-17." in _er_spark_cell(young)
+
+
+def _passed(confirmed=(), rows=ROWS):
+    """A card whose report day, 18 December, has passed; the price rose 20 % on the last session."""
+    bars = _bars()
+    bars[-1]["close"] = bars[-2]["close"] * 1.2
+    p = _pipeline(report="2026-12-18", rows=rows, bars=bars)
+    p._confirmed = {"ZQAA": list(confirmed)}
+    return p._score("ZQAA")
+
+
+def test_an_older_report_never_stands_for_the_cards_own():
+    """The calendar's day has passed and no result is known: -1E is empty with its reason, September stays -2E."""
+    card = _passed()
+    assert (card.earn_m1_pct, card.earn_m2_pct, card.last_beat) == ("", "+20.0%", "") and card.earn_days[:2] == ["", "2026-09-17"]
+    assert "The calendar put this report on 2026-12-18, and no result of it is stored yet." in _er_spark_cell(card)
+    assert [q.get("not_this") for q in json.loads(card.detail_json)] == [None, None, None, "2026-12-18"]
+
+
+def test_an_8k_starts_the_return_before_the_result_is_stored():
+    card = _passed(confirmed=["2026-12-10", "2026-12-17"])             # the nearest to the card's day
+    assert card.earn_days[:2] == ["2026-12-17", "2026-09-17"] and (card.earn_m1_pct, card.earn_note) == ("+20.0%", "")
+    assert "Return since the report of 2026-12-17: +20%" in _er_spark_cell(card)
+    assert json.loads(card.detail_json)[-1]["not_this"] == "2026-12-18"         # its quarter is still not stored
+
+
+def test_a_stored_result_near_the_calendars_day_is_the_cards_own():
+    own = {**ROWS[0], "report_date": date(2026, 12, 16), "period_end": date(2026, 11, 30)}
+    card = _passed(confirmed=["2026-12-18"], rows=[*ROWS, own])
+    assert card.earn_days[:2] == ["2026-12-16", "2026-09-17"] and card.earn_m1_pct == "+20.0%"
+    assert not any("not_this" in q for q in json.loads(card.detail_json))
+
+
+def test_the_confirmed_reports_are_the_8ks_around_the_cards_day(monkeypatch):
+    def row(day, confirmed=True, ticker="ZQAA"):
+        return {"ticker": ticker, "report_date": date.fromisoformat(day), "confirmed": confirmed}
+    rows = [row("2026-12-01"), row("2026-12-17"), row("2026-12-18", confirmed=False), row("2026-12-18", ticker="ZQZZ")]
+    asked = {}
+    monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda **kw: asked.update(kw) or rows)
+    assert stored_inputs.confirmed_reports({"ZQAA": date(2026, 12, 18), "ZQBB": None}) == {"ZQAA": ["2026-12-17"]}
+    assert asked == {"start": date(2026, 12, 8), "end": date(2026, 12, 24)}
+    assert stored_inputs.confirmed_reports({"ZQAA": date(2027, 2, 1)}) == {}
 
 
 def test_no_return_is_measured_to_an_old_close():
@@ -138,7 +181,7 @@ def test_a_name_without_options_says_so_beside_its_price():
 
 # ── no rule reads it ─────────────────────────────────────────────────────────
 
-SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "earn_note", "gex_call_wall",
+SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "earn_note", "earn_days", "gex_call_wall",
          "gex_put_wall", "gex_gamma_flip", "gex_gamma_magnet", "gex_structure", "gex_spot", "gex_as_of", "last_beat"} | {
     f"earn_m{i}_{k}" for i in range(1, 5) for k in ("pct", "eps")}
 

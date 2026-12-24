@@ -184,6 +184,7 @@ class EarningsPipeline:
         self._ohlc_bars = None
         # Shown only, never a rule's input (#2819): two years of closes, and the last option evening before a past report.
         self._past_closes = None
+        self._confirmed = None
         self._evenings_before = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
@@ -528,6 +529,7 @@ class EarningsPipeline:
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
         self._warm_estimates()
         self._warm_er_options(scoring)
+        self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
         self._evenings_before = store_reads.evenings_before(
             {t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
         # R8's transcripts too, before the workers start: warmed lazily, each worker read the store again (08.1-F3).
@@ -724,18 +726,22 @@ class EarningsPipeline:
         year_closes = [float(c["close"]) for c in ohlc_year if c.get("close")]
         # The quarters the card shows: the tape's, else ``earnings_reported``'s. The rules below read ``hist`` (#2819).
         past_closes = (self._past_closes or {}).get(ticker) or (self._ohlc_bars or {}).get(ticker) or []
-        shown_hist, earn_note = hist, ""
+        shown_hist, earn_note, earn_days = hist, "", []
         if hist:
             earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
         else:
             shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
-            last = shown.last_close(past_closes)          # an old close measures no return (#1860); the cell says so
-            current = last is not None and last[0] >= calendar.latest_complete_session().isoformat()
-            earn_reactions = _compute_earnings_reactions(shown_hist, [last[1]] if current else [], past_closes)
-            earn_note = shown.since_print_note(shown_hist, past_closes)
+            confirmed = (self._confirmed or {}).get(ticker.upper()) or ()
+            earn_days = shown.print_days(report_date, shown_hist, confirmed, today_ny())
+            earn_reactions = dict(zip(("m1", "m2", "m3", "m4"), shown.since_prints(earn_days, past_closes)))
+            earn_note = shown.since_print_note(report_date, earn_days, past_closes)
         # R3 and R7: the SEC quarters known before the report day, or the reason there are none (#2350).
         fin_records, no_financials = self._financials.get(ticker) or ([], financials.UNREADABLE)
-        detail_json = json.dumps(_build_earnings_detail(shown_hist, fin_records))
+        detail = _build_earnings_detail(shown_hist, fin_records)
+        if (detail and not hist and report_date and report_date < today_ny().isoformat()
+                and not shown.own_report(report_date, shown_hist)[1]):
+            detail[-1]["not_this"] = report_date          # the newest quarter is an older report: the drawer says so
+        detail_json = json.dumps(detail)
 
         # ── Price Action ──
         price_changes = _compute_price_action(ohlc, report_date, report_time_raw)
@@ -1055,7 +1061,7 @@ class EarningsPipeline:
             detail_json=detail_json,
             trade_read=trade_read,
             trade_read_reason=trade_reason,
-            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, earn_note=earn_note,
+            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, earn_note=earn_note, earn_days=earn_days,
             edge_median_realized=round(edge_median, 2) if edge_median else 0.0,
             liquidity_label=liquidity,
             badges_json=json.dumps(badges),

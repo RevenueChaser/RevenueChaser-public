@@ -228,7 +228,8 @@ class TradeCard:
     trade_read: str = ""
     trade_read_reason: str = ""
     edge_ratio: float = 0.0
-    earn_note: str = ""             # why the newest report has no "Return since print" (#2819)
+    earn_note: str = ""             # why -1E has no "Return since print" (#2819)
+    earn_days: list = field(default_factory=list)   # the report days of -1E, -2E, -3E, -4E, "" where unknown (#2819)
     edge_median_realized: float = 0.0
     liquidity_label: str = ""
     badges_json: str = ""
