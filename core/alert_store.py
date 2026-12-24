@@ -5,7 +5,7 @@ Both halves are rows of the ops store's append-only ``board_setting_change`` tab
 (``core/view_store.py``), so no store and no schema is new:
 
 - ``v2_alerts``: the key is the alert's id, ``value_text`` its JSON; a delete appends a NULL row.
-- ``v2_alerts_fired``: one row per firing. The key is ``<alert id>:<armed_at>``, so the firing and "this alert is now
+- ``v2_alerts_fired``: one row per message: a firing, or "prices are not watched" (``v2/live/alerts.py``). A firing's key is ``<alert id>:<armed_at>``, so the firing and "this alert is now
   off" are one write: an alert is armed while no row carries its key. Arming it again gives it a new ``armed_at``. A
   key written twice (a write that timed out but landed) is one firing: the first row counts.
 
@@ -71,7 +71,7 @@ def _readable(alert) -> bool:
 
 # ── reads ──
 def fired() -> list[dict]:
-    """Every firing, oldest first, each key once: ``{key, by, at, ...}`` with what was stored at the firing."""
+    """Every message, oldest first, each key once: ``{key, title, text, at, ...}`` as stored."""
     from revenuechaser.rcdata import ops
     out: dict[str, dict] = {}
     for row in ops.setting_changes(FIRED):
@@ -103,11 +103,15 @@ def alerts(firings: list[dict] | None = None) -> list[dict]:
     return sorted(out, key=lambda a: a["armed_at"], reverse=True)
 
 
+def newest(firings: list[dict]) -> list[dict]:
+    return sorted(firings, key=lambda f: f["at"], reverse=True)[:FIRED_SHOWN]
+
+
 def payload() -> dict:
     """What the Alerts screen draws."""
     firings = fired()
     live = alerts(firings)
-    return {"alerts": live, "fired": sorted(firings, key=lambda f: f["at"], reverse=True)[:FIRED_SHOWN],
+    return {"alerts": live, "fired": newest(firings),
             "armed": sum(a["armed"] for a in live), "armed_max": ARMED_MAX}
 
 
@@ -194,8 +198,7 @@ def delete(alert_id, *, by: str) -> bool:
     return True
 
 
-def fire(alert: dict, price: float, at: float, text: str, *, by: str) -> None:
-    """Record that ``alert`` came true; this one row also turns it off."""
+def record(key: str, body: dict, *, by: str) -> None:
+    """Record one message, ``{title, text, at, ...}``. Under an alert's ``fire_key`` this one row also turns it off."""
     from revenuechaser.rcdata import ops
-    body = {"alert": alert["id"], "ticker": alert["ticker"], "title": words(alert), "text": text, "price": price, "at": at}
-    ops.setting_change(FIRED, {fire_key(alert): json.dumps(body, separators=(",", ":"), ensure_ascii=False)}, by=by)
+    ops.setting_change(FIRED, {key: json.dumps(body, separators=(",", ":"), ensure_ascii=False)}, by=by)

@@ -7,6 +7,11 @@ from revenuechaser.core import alert_store
 from revenuechaser.core.tests.panel_client import panel_test_client
 from revenuechaser.rcdata import ops
 
+def fire(alert, price, at, text):
+    alert_store.record(alert_store.fire_key(alert), {"title": alert_store.words(alert), "text": text, "price": price, "at": at},
+                       by="live")
+
+
 REAL_CLOSE = alert_store._close
 LOGIN = {"Tailscale-User-Login": "avo@tailnet.invalid"}
 
@@ -30,7 +35,7 @@ def test_a_saved_alert_is_armed_until_it_fires_and_one_row_does_both(backend):
     alert = alert_store.save("nvda", "above", 150, " buy zone ", by="avo")
     [live] = alert_store.alerts()
     assert (live["ticker"], live["op"], live["price"], live["note"], live["armed"]) == ("NVDA", "above", 150.0, "buy zone", True)
-    alert_store.fire(alert, 150.02, 1000.0, "150.02 at 10:41", by="live")
+    fire(alert, 150.02, 1000.0, "150.02 at 10:41")
     [off] = alert_store.alerts()
     assert off["armed"] is False and off["fired"]["price"] == 150.02
     assert off["fired"]["title"] == "NVDA at or above 150.00"
@@ -39,18 +44,18 @@ def test_a_saved_alert_is_armed_until_it_fires_and_one_row_does_both(backend):
 
 def test_a_firing_written_twice_is_one_firing_and_the_first_counts(backend):
     alert = alert_store.save("NVDA", "above", 150, by="avo")
-    alert_store.fire(alert, 150.02, 1000.0, "first", by="live")
-    alert_store.fire(alert, 151.0, 1002.0, "again", by="live")
+    fire(alert, 150.02, 1000.0, "first")
+    fire(alert, 151.0, 1002.0, "again")
     assert [f["text"] for f in alert_store.fired()] == ["first"]
 
 
 def test_arming_again_lets_it_fire_once_more_and_keeps_the_history(backend):
     alert = alert_store.save("NVDA", "above", 150, by="avo")
     assert alert_store.arm(alert["id"], by="avo")["armed_at"] == alert["armed_at"]     # armed already: no new row
-    alert_store.fire(alert, 150.0, 1000.0, "one", by="live")
+    fire(alert, 150.0, 1000.0, "one")
     again = alert_store.arm(alert["id"], by="avo")
     assert again["armed_at"] > alert["armed_at"] and alert_store.alerts()[0]["armed"] is True
-    alert_store.fire(again, 150.0, 2000.0, "two", by="live")
+    fire(again, 150.0, 2000.0, "two")
     assert [f["text"] for f in alert_store.payload()["fired"]] == ["two", "one"]
     assert alert_store.arm("nope", by="avo") is None
 
@@ -103,7 +108,7 @@ def test_the_armed_cap_holds_for_a_new_alert_and_for_arming_an_old_one(monkeypat
     alert_store.save("NVDA", "above", 151, by="avo")
     with pytest.raises(alert_store.AlertError, match="at most 2"):
         alert_store.save("NVDA", "above", 152, by="avo")
-    alert_store.fire(first, 150.0, 1.0, "", by="live")
+    fire(first, 150.0, 1.0, "")
     alert_store.save("NVDA", "above", 152, by="avo")
     with pytest.raises(alert_store.AlertError, match="at most 2"):
         alert_store.arm(first["id"], by="avo")
@@ -134,7 +139,7 @@ def test_the_routes_set_list_arm_and_delete_and_record_who(client):
     alert = r.get_json()["alerts"][0]
     assert r.status_code == 200 and r.get_json()["armed"] == 1
     assert ops.setting_changes(alert_store.BOARD)[-1]["by"] == "avo@tailnet.invalid"
-    alert_store.fire(alert, 150.0, 1.0, "", by="live")
+    fire(alert, 150.0, 1.0, "")
     assert client.get(base).get_json()["armed"] == 0
     assert client.post(f"{base}/arm", json={"id": alert["id"]}).get_json()["armed"] == 1
     assert client.post(f"{base}/delete", json={"id": alert["id"]}).get_json()["alerts"] == []
