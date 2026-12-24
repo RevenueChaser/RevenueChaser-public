@@ -57,17 +57,19 @@ def boards() -> dict[str, dict]:
     fund_data["rows"][3]["ticker"] = TICKER
     row, series = (copy.deepcopy(sec["parts"]["rows-002"][k]["ALDR"]) for k in ("rows", "series"))
     peers = copy.deepcopy(rel["parts"]["peers-07a"]["tickers"]["ALDR"])
+    other_row, other_series = (sec["parts"]["rows-002"][k]["GALE"] for k in ("rows", "series"))       # a shard holds several
     chain = {"as_of": "2026-12-06", "edges": EDGES, "filings": FILINGS}
     return {
         "module_comovement": {"data": sample("comovement/comovement")["runs"]["residual"]},
         "module_value_chain": {"data": value_chain_report.board_payload(chain), "parts": value_chain_layout.graph_parts(chain)},
-        "module_relatedness": {"data": rel["data"], "parts": {relatedness_report.peers_part_key(TICKER): {"tickers": {TICKER: peers}}}},
+        "module_relatedness": {"data": rel["data"], "parts": {relatedness_report.peers_part_key(TICKER): {
+            "tickers": {**rel["parts"]["peers-1e1"]["tickers"], TICKER: peers}}}},
         "module_asymmetric_growth": {"data": ag["envelope"]["data"], "parts": {"ag-head": ag["head"]}, "layout": ag["envelope"]["layout"]},
         "module_swing_potential": {"data": swing["envelope"]["data"], "parts": {"swing-head": swing["head"]},
                                    "layout": swing["envelope"]["layout"]},
         "module_fundamentals": {"data": fund_data, "layout": fund["layout"]},
         "module_sec_13f": {"data": sec["data"], "asof": None, "parts": {sec13f_split.bucket_key(TICKER): {
-            "rows": {TICKER: [TICKER, *row[1:]]}, "series": {TICKER: series}}}},
+            "rows": {"GALE": other_row, TICKER: [TICKER, *row[1:]]}, "series": {"GALE": other_series, TICKER: series}}}},
     }
 
 

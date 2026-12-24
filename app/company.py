@@ -17,6 +17,7 @@ from pathlib import Path
 from revenuechaser.app import runners
 from revenuechaser.core import calendar, index_registry, rawstore, universe, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import v2_split as ag_split
+from revenuechaser.module_comovement import report as comovement_report
 from revenuechaser.module_comovement import v2_split as co_split
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import report as relatedness_report
@@ -31,17 +32,22 @@ from revenuechaser.rcdata import read
 logger = logging.getLogger(__name__)
 
 RANGE_SESSIONS = 252
-#: The shown figures of each screener's card, in the order the card draws them; ``list`` is the panel they stand in.
+#: The shown figures of each screener's card, by the list the company stands in, in the order the card draws them.
 COLUMNS = {
     "rows": ("period", "rev_growth_ttm", "fcf_margin", "roic", "ro40", "quality_score", "momentum_score"),
     "turnaround": ("fcf_turn", "margin_up3", "ro40_up10"),
-    "swing": ("quality", "change_1m", "rs_rating", "levels", "rr", "minervini", "weinstein", "qullamaggie"),
+    "reclaims": ("sma50", "above_sma50", "below_sessions", "change_1m", "rs_rating", "minervini", "weinstein", "qullamaggie"),
+    "setups": ("quality", "change_1m", "rs_rating", "levels", "rr", "minervini", "weinstein", "qullamaggie"),
     "ag": ("total_points", "tier", "rev_growth", "gross_margin", "fcf", "runway_years", "growth", "survival", "momentum"),
 }
 
 
 class Unread(Exception):
     """The board's data is there and cannot be used now; the text is for the card."""
+
+
+class OldFile(Unread):
+    """The same until the board's next run, which writes another file: such an answer may be kept."""
 
 
 class NoFile(Exception):
@@ -73,7 +79,7 @@ def _part(latest: Path, key: str, envelope: dict | None = None) -> dict | None:
 
 def _expect(found, wanted) -> None:
     if found != wanted:
-        raise Unread("The board's file was written by another version; its next run writes a new one.")
+        raise OldFile("The board's file was written by another version; its next run writes a new one.")
 
 
 def _found(source: dict, cut: dict | None) -> dict:
@@ -98,7 +104,8 @@ def _row(data: dict, lists: tuple, ticker: str) -> tuple[str | None, dict | None
 def _comovement(ticker: str) -> dict:
     envelope = _envelope(runners.COMOVEMENT_LATEST)
     data = envelope["data"]
-    _expect((data.get("head") or {}).get("head_version"), co_split.HEAD_VERSION)
+    _expect((data.get("schema"), (data.get("head") or {}).get("head_version")),
+            (comovement_report.PAYLOAD_SCHEMA, co_split.HEAD_VERSION))
     return _found(envelope, co_split.one(data, ticker))
 
 
@@ -107,7 +114,10 @@ def _value_chain(ticker: str) -> dict:
     part = _part(runners.VALUE_CHAIN_LATEST, value_chain_layout.graph_part_key(ticker), envelope)
     graph = ((part or {}).get("data") or {}).get("tickers", {}).get(ticker)
     _, company = _row(envelope["data"] or {}, ("companies",), ticker)
-    return _found(envelope, graph and {"data": {"tickers": {ticker: graph}}, "company": company})
+    if graph is None and company is None:
+        return _found(envelope, None)
+    # A listed company without a drawn link still has its filing, and the customers the filing leaves unnamed.
+    return _found(envelope, {"data": {"tickers": {ticker: graph} if graph else {}}, "company": company})
 
 
 def _relatedness(ticker: str) -> dict:
@@ -132,11 +142,12 @@ def _asymmetric_growth(ticker: str) -> dict:
 
 def _swing(ticker: str) -> dict:
     envelope = _envelope(runners.SWING_LATEST)
-    _, row = _row(envelope["data"] or {}, ("rows", "reclaims"), ticker)
+    where, row = _row(envelope["data"] or {}, ("rows", "reclaims"), ticker)
     if row is None:
         return _found(envelope, None)
     head = _part(runners.SWING_LATEST, SWING_HEAD, envelope) or {"data": {}}
-    return _found(envelope, {"row": row, "columns": _columns(envelope, COLUMNS["swing"]),
+    return _found(envelope, {"list": where, "row": row,
+                             "columns": _columns(envelope, COLUMNS["setups" if where == "rows" else "reclaims"]),
                              "head": {"gate_spec": head["data"].get("gate_spec")}})
 
 
@@ -158,7 +169,7 @@ def _sec_13f(ticker: str) -> dict:
     entry = ((part or {}).get("data") or {}).get("rows", {}).get(ticker)
     found = _found(envelope, entry and {
         "data": {"rows": {ticker: entry}, "series": {ticker: part["data"]["series"].get(ticker)}},
-        "cols": data["parts"]["detail"]["cols"], "head": {"stats": head["stats"], "quarters": head["quarters"]}})
+        "cols": data["parts"]["detail"]["cols"], "head": {k: head[k] for k in ("stats", "quarters", "arriving_mark")}})
     # The board's file carries no day of its own: its newest settled quarter, the one it sorts by, is what it is of.
     sort = str(head.get("default_sort") or "")
     return found if found["as_of"] or not sort.startswith("sh_") else {**found, "as_of": sort.removeprefix("sh_")}
@@ -176,7 +187,7 @@ def _earnings_radar(ticker: str, answer: dict) -> dict:
     if answer["state"] == "none":
         raise NoFile(answer["message"])
     if answer["state"] == "old":
-        raise Unread(answer["message"])
+        raise OldFile(answer["message"])
     cut = next(({"name": row, "section": section["title"], "columns": answer["columns"]}
                 for section in answer.get("sections") or [] for row in section["rows"] if row["ticker"] == ticker), None)
     return {"as_of": answer["asof"], "run_id": None, "slice": cut}
@@ -204,18 +215,21 @@ def _why(exc: Exception) -> str:
     return str(exc) if isinstance(exc, Unread) else f"Could not be read: {type(exc).__name__}: {exc}"[:300]
 
 
-def _card(board: tuple, ticker: str, earnings) -> dict:
+def _card(board: tuple, ticker: str, earnings) -> tuple[dict, bool]:
+    """The card, and whether asking again in a moment could say more."""
     key, name, source, cut, absent = board
     card = {"board": key, "name": name, "source": source, "as_of": None, "run_id": None, "slice": None, "words": None}
     try:
         card.update(cut(ticker, earnings()) if cut is _earnings_radar else cut(ticker))
     except NoFile as exc:
-        return {**card, "state": "no_file", "words": str(exc)}
+        return {**card, "state": "no_file", "words": str(exc)}, False
     except Exception as exc:  # noqa: BLE001 - one board that cannot be read must not take the page with it
         if not isinstance(exc, Unread):
             logger.warning("company page: %s could not be read for %s", key, ticker, exc_info=True)
-        return {**card, "state": "unread", "words": _why(exc)}
-    return {**card, "state": "data"} if card["slice"] else {**card, "slice": None, "state": "absent", "words": absent}
+        return {**card, "state": "unread", "words": _why(exc)}, not isinstance(exc, OldFile)
+    if card["slice"]:
+        return {**card, "state": "data"}, False
+    return {**card, "slice": None, "state": "absent", "words": absent}, False
 
 
 # ── who it is, and its price ─────────────────────────────────────────────────────────────────────────────────────
@@ -272,23 +286,21 @@ def _safely(what: str, ticker: str, make, failed: dict) -> dict:
         return {**failed, "words": _why(exc)}
 
 
-def answer(ticker: str, earnings) -> dict:
-    """Everything stored of ``ticker`` (upper case). ``earnings()`` gives Earnings Radar's page as its own route has it."""
+def answer(ticker: str, earnings) -> tuple[dict, bool]:
+    """Everything stored of ``ticker`` (upper case), and whether the answer may be kept: one with a part that could not
+    be read at this moment may not. ``earnings()`` gives Earnings Radar's page as its own route has it."""
     # A lock another process holds is waited for briefly: a card that says so beats a page that hangs for 29 s.
     with rawstore.brief_wait():
         who = _safely("name", ticker, _who, {"known": None, "name": ticker, "etf": False})
+        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "cards": []}
         if who["known"] is False:
-            return {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "cards": []}
-        return {"ok": True, "ticker": ticker, **who,
-                "identity": _safely("identity", ticker, _identity, {"state": "unread"}),
-                "price": _safely("price", ticker, _price, {"state": "unread"}),
-                "cards": [_card(board, ticker, earnings) for board in BOARDS]}
-
-
-def whole(body: dict) -> bool:
-    """Whether every part was read: only such an answer is worth keeping."""
-    parts = [part for part in (body["identity"], body["price"], *body["cards"]) if part is not None]
-    return body["known"] is not None and all(part["state"] != "unread" for part in parts)
+            return body, True
+        body["identity"] = _safely("identity", ticker, _identity, {"state": "unread"})
+        body["price"] = _safely("price", ticker, _price, {"state": "unread"})
+        cards = [_card(board, ticker, earnings) for board in BOARDS]
+    body["cards"] = [card for card, _ in cards]
+    again = who["known"] is None or "unread" in (body["identity"]["state"], body["price"]["state"])
+    return body, not again and not any(moment for _, moment in cards)
 
 
 def files(ticker: str) -> tuple:

@@ -946,10 +946,10 @@ def api_company_v2():
         return jsonify(ok=False, error="bad ticker"), 400
     refresh = request.args.get("refresh") == "1"
     key = (ticker, _data_version(), company.files(ticker))
-    answer = _COMPANY_MEMO.pop(key, None)
+    answer, keep = _COMPANY_MEMO.pop(key, None), True
     if answer is None or refresh:
-        answer = company.answer(ticker, lambda: _earnings_answer(refresh))
-    if company.whole(answer):                    # a part that could not be read is a moment's fault: ask again next time
+        answer, keep = company.answer(ticker, lambda: _earnings_answer(refresh))
+    if keep:                                     # a part that could not be read is a moment's fault: ask again next time
         _COMPANY_MEMO[key] = answer
         while len(_COMPANY_MEMO) > _COMPANY_MEMO_SIZE:
             _COMPANY_MEMO.popitem(last=False)

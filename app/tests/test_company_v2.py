@@ -10,7 +10,7 @@ import pytest
 from revenuechaser.app import company, dashboard, runners
 from revenuechaser.app.tests import company_rows as rows
 from revenuechaser.app.tests.company_rows import TICKER
-from revenuechaser.core import rawstore, v2_envelope
+from revenuechaser.core import rawstore, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import report as ag_report
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import themes
@@ -80,7 +80,7 @@ def test_the_screeners_rows_are_the_boards_rows_untouched_with_the_boards_own_co
     swing, fund = _slice("module_swing_potential"), _slice("module_fundamentals")
     assert swing["row"] == next(r for r in runs["module_swing_potential"]["data"]["rows"] if r["ticker"] == TICKER)
     assert swing["head"]["gate_spec"] == runs["module_swing_potential"]["parts"]["swing-head"]["gate_spec"]
-    assert [c["key"] for c in swing["columns"]] == list(company.COLUMNS["swing"])
+    assert [c["key"] for c in swing["columns"]] == list(company.COLUMNS["setups"]) and swing["list"] == "rows"
     assert fund["row"] == runs["module_fundamentals"]["data"]["rows"][3] and fund["list"] == "rows"
     layout = runs["module_fundamentals"]["layout"]["panels"][0]["body"]["columns"]
     assert fund["columns"] == [c for c in layout if c["key"] in company.COLUMNS["rows"]]
@@ -124,9 +124,10 @@ def test_the_sharded_boards_give_this_companys_entry_in_the_parts_shape(served):
     runs = rows.boards()
     part = next(iter(runs["module_sec_13f"]["parts"].values()))
     sec = _slice("module_sec_13f")
-    assert sec["data"] == {"rows": part["rows"], "series": part["series"]}
+    assert len(part["rows"]) == 2 and sec["data"] == {k: {TICKER: part[k][TICKER]} for k in ("rows", "series")}
     assert sec["cols"] == runs["module_sec_13f"]["data"]["parts"]["detail"]["cols"]
-    assert set(sec["head"]) == {"stats", "quarters"}
+    head = runs["module_sec_13f"]["data"]["head"]
+    assert sec["head"] == {k: head[k] for k in ("stats", "quarters", "arriving_mark")}
     peers = next(iter(runs["module_relatedness"]["parts"].values()))["tickers"][TICKER]["peers"]
     assert _slice("module_relatedness") == {"data": {"tickers": {TICKER: {"peers": peers}}}}
     chain = _slice("module_value_chain")
@@ -149,6 +150,27 @@ def test_every_card_says_its_day_and_its_run(served):
     assert {c["run_id"] for b, c in cards.items() if b in rows.LATEST} == {"run1"}
 
 
+def test_a_name_on_swings_reclaim_list_only_is_said_to_be_there(served):
+    from revenuechaser.module_swing_potential import v2_layout
+    swing = rows.boards()["module_swing_potential"]
+    swing["data"]["reclaims"] = [{**r, "sma50": 1.0} for r in swing["data"]["rows"] if r["ticker"] == TICKER]
+    swing["data"]["rows"] = [r for r in swing["data"]["rows"] if r["ticker"] != TICKER]
+    swing["layout"]["panels"].append(v2_layout.RECLAIM_PANEL)
+    rows.write("module_swing_potential", swing["data"], swing["parts"], layout=swing["layout"], run_id="later")
+    cut = _slice("module_swing_potential")
+    assert cut["list"] == "reclaims" and cut["row"] == swing["data"]["reclaims"][0]
+    assert [c["key"] for c in cut["columns"]] == list(company.COLUMNS["reclaims"])
+
+
+def test_a_listed_company_without_a_drawn_link_keeps_its_filing(served):
+    chain = rows.boards()["module_value_chain"]
+    rows.write("module_value_chain", chain["data"], run_id="later")
+    for path in v2_parts.existing(runners.VALUE_CHAIN_LATEST).values():
+        path.unlink()
+    cut = _slice("module_value_chain")
+    assert cut["data"] == {"tickers": {}} and cut["company"]["filed"] == "2026-02-20"
+
+
 # ── who it is, and its price ─────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_header_is_the_spines(served):
@@ -156,6 +178,13 @@ def test_the_header_is_the_spines(served):
     assert (body["known"], body["name"], body["etf"]) == (True, "Northwind Semiconductor", False)
     assert body["identity"] == {"state": "data", "words": None, "exchange": "Nasdaq", "sector": "Technology",
                                 "industry": "Semiconductors", "index": ["S&P 500", "Nasdaq Composite"], "themes": ["AI chips"]}
+
+
+def test_a_fund_the_company_list_lacks_is_known_by_the_fund_table(served, monkeypatch):
+    monkeypatch.setattr(read, "etf_names", lambda tickers: [{"ticker": "FNDX", "name": "Invented Index Fund"}] if tickers == ["FNDX"] else [])
+    body = _get("?ticker=FNDX")
+    assert (body["known"], body["name"], body["etf"]) == (True, "Invented Index Fund", True)
+    assert body["identity"]["sector"] is None and body["identity"]["exchange"] is None
 
 
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):
@@ -216,8 +245,16 @@ def test_a_board_being_written_or_of_another_version_is_unread_and_the_others_st
     assert len(cuts) == 2 and not dashboard._COMPANY_MEMO           # given once, not kept
 
 
+def test_a_file_of_another_version_stays_so_until_the_next_run_and_the_answer_is_kept(served, cuts):
+    ag = rows.boards()["module_asymmetric_growth"]
+    rows.write("module_asymmetric_growth", {**ag["data"], "schema": 2}, ag["parts"])
+    assert _get() == _get() and len(cuts) == 1
+    rows.write("module_asymmetric_growth", ag["data"], ag["parts"], run_id="next")
+    assert _cards(_get())["module_asymmetric_growth"]["state"] == "data" and len(cuts) == 2
+
+
 def test_an_empty_shard_is_absent_and_a_dropped_board_has_no_file(served):
-    from revenuechaser.core import reporting_common, v2_parts
+    from revenuechaser.core import reporting_common
     for path in v2_parts.existing(runners.RELATEDNESS_LATEST).values():
         path.unlink()
     reporting_common.drop_board_data(runners.VALUE_CHAIN_LATEST)
