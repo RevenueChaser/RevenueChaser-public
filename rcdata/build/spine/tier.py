@@ -1,4 +1,4 @@
-"""Tier rule v8: which SEC-file names the boards screen (Tier A) and why the others are not.
+"""Tier rule v10: which SEC-file names the boards screen (Tier A) and why the others are not.
 
 The rule is the one ``equity_universe`` and ``core/universe.py`` already apply, written once for the spine:
 
@@ -26,32 +26,34 @@ the ticker rule even before OpenFIGI answered. A name those leave untyped is typ
 
 1. the ticker (v2): a warrant, unit or right is written ``-WT`` / ``-UN`` / ``-RI`` (NYSE) or with a fifth letter
    W / U / R (Nasdaq) in the SEC file;
-2. Compustat's company SIC: 6770 ("blank checks") is a SPAC, over a common-like or untyped name only, and only
-   where Compustat's current GICS sector does not contradict it (none, or Financials -- ``SHELL_SECTORS``, the
-   de-SPAC guard, #240). The identity master types a SPAC from the same code, but from the SEC submissions
-   summary, which the spine does not fetch, and it has an 8-K shell-closed guard the spine cannot read;
-3. Compustat's ``tpci`` of the linked security (``TPCI_TYPES``);
-4. the SEC name (v2): an ETF or ETN, a commodity, currency or crypto pool, a pool sponsor's trust, a bank that
+2. Compustat's ``tpci`` of the linked security (``TPCI_TYPES``);
+3. the SEC name (v2): an ETF or ETN, a commodity, currency or crypto pool, a pool sponsor's trust, a bank that
    issues ETNs, or (v6, #1334 K-B) a note or baby bond, by the words ``etf.ETN_NAME`` reads (``ETP_NAMES``);
-5. the venue (v2): an untyped Cboe listing is an exchange-traded product.
+4. the venue (v2): an untyped Cboe listing is an exchange-traded product.
 
-Rules 4 and 5 never type the issuers' and Cboe's own listed shares (``OWN_SHARES``: JPM, DB, BMO, CBOE).
+Rules 3 and 4 never type the issuers' and Cboe's own listed shares (``OWN_SHARES``: JPM, DB, BMO, CBOE).
 
-Rule 2 is the only one that reads a column the spine asked for after its first snapshot: until the next
+Last, over a name that is then common or still untyped, Compustat's company SIC: 6770 ("blank checks") or, v10,
+9995 ("non-operating establishments") is a SPAC, only where neither Compustat's current GICS sector (none, or
+Financials -- ``SHELL_SECTORS``, #240) nor an 8-K item 5.06 in the stored filing lists says that the merger closed. A
+name 9995 types also needs a stored filing list. The unit of a SPAC stays ``unit`` and a listed note ``etp`` (NRUC).
+
+The SIC rule is the only one that reads a column the spine asked for after its first snapshot: until the next
 attended ``wrds/sec_idhist`` backfill the Parquet has no ``sic``, staging reads it as NULL, and the rule types
 nothing (#240).
 
 v2 (2026-10-28): the first live spine left 480 Tier A names with no Compustat link, and so no CUSIP and no OpenFIGI
-answer, mostly ETFs, ETNs, commodity trusts, warrants, units and rights. Rules 1, 3 and 4 type 288 of them, and every
+answer, mostly ETFs, ETNs, commodity trusts, warrants, units and rights. Rules 1, 2 and 3 type 288 of them, and every
 one of those Nasdaq Trader's symbol files also list (2026-10-28) is the same kind in its security name there.
 """
 from __future__ import annotations
 
 import re
 
-from ....core.identity.types import _COMMON_LIKE, EXCLUDED_TYPES, classify_type, sic_int
+from ....core.identity.types import EXCLUDED_TYPES, classify_type, sic_int
 
-VERSION = 9
+VERSION = 10
+# v10 (#2750, avo 23 Dec 2026): Compustat files a blank check under SIC 9995, so 77 SPACs stood in Tier A as common.
 # v9 (#1334 K-B, avo 4 Dec 2026 "A"): the last untyped Tier A notes and preferreds, from two sources of their own --
 # Compustat's tpci ``4`` and ``G`` and the Nasdaq fifth letters P, O, N, M, G and Z of an untyped name.
 # v6 (#1334, plan v4 step 6): K-B notes are etp (Tier B), K-G a name Compustat delisted is Tier C, and K-C links
@@ -126,12 +128,13 @@ UNTYPED = ("unknown", "other", None)
 # SPAC from it (``core.identity.types.spac_signals``), but it reads the SEC submissions summary, which the spine does
 # not fetch (``security_type`` passes ``"sec": None``), so that rule never fires in a spine build. The name rule
 # ``SPAC_NAME`` matches none of "Churchill Capital Corp XI", "Gores Holdings X" or "Cantor Equity Partners" (#240),
-# so Compustat's SIC is the spine's only SPAC source. The gate is the master's own ``_COMMON_LIKE`` (shared, so the
-# two cannot drift) widened by ``UNTYPED``: the SIC beats a common-like or untyped name, and never an ETP, a
-# preferred or a type a stronger source gave.
-SIC_SPAC = 6770
-SIC_SOURCE = f"compustat_sic({SIC_SPAC})"
-SIC_GATE = frozenset(_COMMON_LIKE) | frozenset(UNTYPED)
+# so Compustat's SIC is the spine's only SPAC source. The SIC beats a common or untyped name, and never an ETP, a
+# preferred, a SPAC's own unit or another type a source gave.
+# Compustat holds no company under 6770: of its 80 listed common names under 9995 on 23 Dec 2026, 77 were blank checks
+# and 3 had closed their merger (#2750).
+SHELL_SICS = frozenset({6770, 9995})
+SIC_SOURCE = "compustat_sic"
+SIC_GATE = frozenset(("common", *UNTYPED))
 # Compustat's ``sic`` arrives as text, and through the worker's pandas frame a whole number can arrive as
 # ``6770.0``; the master's ``sic_int`` reads neither that nor a leading zero away, so the shape is read here.
 _SIC_FLOAT = re.compile(r"^(\d+)\.0+$")
@@ -145,11 +148,10 @@ def sic_code(v) -> int | None:
 
 
 # The de-SPAC guard. The identity master will not type a SPAC whose shell is closed
-# (``core.identity.types.spac_signals``, from an 8-K item 5.06); the spine reads no SEC forms, so it has no such
-# signal, and an operating company whose Compustat record still said 6770 after its merger would drop out of
-# Tier A. Compustat's own GICS is the stand-in: a live shell has no sector or sits in Financials, and a company
-# Compustat has already re-coded to an operating sector is not a shell whatever its SIC still says. How quickly
-# Compustat re-codes a de-SPAC'd gvkey is unmeasured, so the guard is deliberately the narrower reading.
+# (``core.identity.types.spac_signals``, from an 8-K item 5.06), and neither does this rule (``shell_closed``, from
+# the stored filing lists): EVRL and VESI still stood under 9995 with no sector a month after their mergers (#2750).
+# Compustat's own GICS is the second guard: a live shell has no sector or sits in Financials, and a company Compustat
+# has already re-coded to an operating sector is not a shell whatever its SIC still says.
 SHELL_SECTORS = ("", "40")
 
 
@@ -232,20 +234,22 @@ def product_type(ticker: str, name: str | None, exchange: str | None) -> tuple[s
 
 def security_type(ticker: str, name: str | None, figi: dict | None, tpci: str | None = None,
                   exchange: str | None = None, sic: str | None = None,
-                  gsector: str | None = None) -> tuple[str, str]:
+                  gsector: str | None = None, shell_closed: bool = False) -> tuple[str, str]:
     """``(type, source)`` from the spine's inputs, through the identity master's one rule set; a name those leave
-    untyped takes its ticker's type, and a common-like or untyped one Compustat's SIC 6770, then Compustat's
-    ``tpci``, then its SEC name's or its venue's (the module doc)."""
+    untyped takes its ticker's type, then Compustat's ``tpci``, then its SEC name's or its venue's; one that is then
+    common or untyped is a SPAC under Compustat's shell SIC (the module doc)."""
     inputs = {"name": name, "openfigi": figi or {}, "sec": None, "nasdaq": {}, "uw": {}, "fdic": {}}
     typ, src = classify_type(ticker, inputs)
     by_ticker = ticker_type(ticker, exchange) if typ in UNTYPED else None
     if by_ticker:
         return by_ticker
-    if sic_code(sic) == SIC_SPAC and typ in SIC_GATE and shell_sector(gsector):
-        return "spac", SIC_SOURCE
-    if typ not in UNTYPED:
-        return typ, src
-    code = str(tpci).strip() if tpci is not None else ""
-    if code in TPCI_TYPES:
-        return TPCI_TYPES[code], f"compustat_tpci({code})"
-    return product_type(ticker, name, exchange) or (typ, src)
+    if typ in UNTYPED:
+        tpci = str(tpci).strip() if tpci is not None else ""
+        if tpci in TPCI_TYPES:
+            typ, src = TPCI_TYPES[tpci], f"compustat_tpci({tpci})"
+        else:
+            typ, src = product_type(ticker, name, exchange) or (typ, src)
+    code = sic_code(sic)
+    if code in SHELL_SICS and typ in SIC_GATE and shell_sector(gsector) and not shell_closed:
+        return "spac", f"{SIC_SOURCE}({code})"
+    return typ, src

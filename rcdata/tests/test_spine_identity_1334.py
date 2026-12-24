@@ -250,7 +250,7 @@ def test_a_company_that_moved_to_a_new_cik_is_linked_by_its_ticker(built, monkey
 
 def test_the_rule_is_version_6_and_every_row_says_so(built):
     """K-B, K-C and K-G change what a row's ``tier`` says, so its version is stamped anew on every row."""
-    assert tier.VERSION == 9 and _sec("MSFT")["tier_rule"] == 9
+    assert tier.VERSION == 10 and _sec("MSFT")["tier_rule"] == 10
 
 
 # ── K-C name check: a ticker link whose two names share no word is named, not refused ───────────────────────
