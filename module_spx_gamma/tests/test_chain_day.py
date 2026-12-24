@@ -276,3 +276,39 @@ def test_a_chain_day_names_thetadata_in_every_note_and_never_uw_as_the_source():
         # Left on purpose: "UW units", the scale's name (#2259 F1, avo 18 Dec 2026), and the Fetch help's history line.
         shown = shown.replace("came from Unusual Whales", "")
         assert re.findall(r".{0,40}(?:\bUW\b(?! units)|Unusual Whales).{0,40}", shown) == []
+
+
+# ── #2765: one reading of the charm sign on a ThetaData day, the dealer book's ──────────────────────────────────
+
+
+@pytest.mark.parametrize("side, strike, word", [("call", 6900.0, "buy"), ("call", 6700.0, "sell"),
+                                                ("put", 6900.0, "sell"), ("put", 6700.0, "buy")])
+def test_one_contract_reads_the_same_way_in_the_cards_the_session_table_and_the_dealer_book(side, strike, word):
+    """Dealers long a call above spot lose delta as time passes and buy; a short put at that strike is the mirror."""
+    from revenuechaser.module_spx_gamma import relations
+    from revenuechaser.module_spx_gamma.summary import build_summary
+    from revenuechaser.rcdata.build.options.ibkr_spx_chain import charm_vanna
+    charm, _ = charm_vanna(SPOT, strike, 1 / 365.0, 0.2, side[0].upper())
+    oi = {"call": 0, "put": 0, side: 100}
+    book = row(NEXT, strike, oi["call"], oi["put"], 1e9, -1e9, call_charm=charm * oi["call"] * 100,
+               put_charm=charm * oi["put"] * 100, put_iv=0.2)
+    snap = _chain_snapshot([book])
+    card = {c["title"]: c for c in build_summary(snap)}["Charm"]
+    relation = {c["greek"]: c for c in relations.greek_relations(snap)}["Charm"]
+    assert card["narrative"].startswith(f"Positioning only — {word} pressure")
+    assert relation["row"][0][2] == f"{word.capitalize()} pressure" and f"mechanical {word}ing" in relation["headline"]
+    assert f"dealers {word.upper()}" in relation["english"].replace("mechanically ", "")
+    assert f"charm {word}s into the close" in snap["session_flow"][0]["effect"]
+    assert f"charm {word}s into expiry" in snap["dealer_book"]["a"]["words"]
+
+
+def test_the_report_pin_keeps_calls_plus_puts_and_the_page_says_so():
+    """The pin's strike is a scenario edge under the report's own sum, so the sign rule leaves it alone (#2765)."""
+    from revenuechaser.module_spx_gamma.regime import change_conditions
+    from revenuechaser.module_spx_gamma.summary import build_summary
+    snap = _chain_snapshot()
+    assert snap["charm_pin_report"]["net_charm"] == 14.0, "10 calls + 4 puts"
+    card = {c["title"]: c for c in build_summary(snap)}["Charm"]
+    assert "charm, calls plus puts," in dict((r[0], r[2]) for r in card["rows"])["Report pin"]
+    triggers = [c["trigger"] for c in change_conditions(snap, {}, SESSION.isoformat())]
+    assert "The report pin's charm (calls plus puts) changes sign (from plus to minus)" in triggers
