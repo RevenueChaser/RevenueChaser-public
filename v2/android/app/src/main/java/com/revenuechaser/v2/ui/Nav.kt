@@ -21,6 +21,7 @@ data class BoardRef(val key: String, val name: String, val icon: String, val nat
 private const val ICON_WELCOME = "M3 11l9-8 9 8M5 10v10h14V10"
 private const val ICON_WATCHLISTS = "M6 4h12v16l-6-4-6 4zM9 9h6"
 private const val ICON_FUNDAMENTALS = "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"
+private const val ICON_ROTATION = "M20 12a8 8 0 0 1-14 5M4 12a8 8 0 0 1 14-5M18 3v4h-4M6 21v-4h4"
 private const val ICON_SWING = "M3 14l4-6 4 8 4-10 4 6 2-2"
 private const val ICON_ASYMMETRIC = "M3 17l6-6 4 4 8-8M15 7h6v6"
 private const val ICON_COMOVEMENT = "M3 16l5-5 4 3 9-8M3 20l5-4 4 2 9-6"
@@ -90,6 +91,7 @@ val DESTS: List<Dest> = listOf(
         icon = ICON_MORE,
         boards = listOf(
             BoardRef("module_value_chain", "Value Chain", ICON_VALUE_CHAIN, native = true),
+            BoardRef(ROTATION_BOARD, "Sector Rotation", ICON_ROTATION, native = true),
             BoardRef(CO_BOARD, "Co-movement", ICON_COMOVEMENT, native = true),
             BoardRef(REL_BOARD, "Relatedness", ICON_RELATEDNESS, native = true),
             BoardRef(F13_BOARD, "SEC 13F", ICON_SEC_13F, native = true),
