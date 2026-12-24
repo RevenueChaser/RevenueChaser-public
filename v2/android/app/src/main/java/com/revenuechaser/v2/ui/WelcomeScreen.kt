@@ -390,7 +390,7 @@ fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long, day: T
     // The web's two sentences: the shared ones speak of the door and of a board's envelope, and this is a live read.
     val problem = day.snapshot?.problem?.let {
         val said = if (it == Problem.TailnetOff) it.sentence else if (today == null) "The dashboard did not answer." else "The last read failed; the day below is the one read before it."
-        listOfNotNull(said, day.snapshot.detail).joinToString(" ")
+        listOfNotNull(said, day.snapshot.said, day.snapshot.detail).joinToString(" ")
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

@@ -1309,7 +1309,7 @@ class ScreenShotsTest {
     // Welcome: v1's page of the day on the web's invented answer, then the panels of the macro parts.
     private val dayNow = 1794297600_000L
     private val opened = mutableListOf<String>()
-    private val lost = Snapshot(null, dayNow, com.revenuechaser.v2.repo.Problem.ServerDown, "The store is locked. Wait for the build. HTTP 503", checked = true)
+    private val lost = Snapshot(null, dayNow, com.revenuechaser.v2.repo.Problem.ServerDown, "HTTP 503", checked = true, said = "The store is locked. Wait for the build.")
     private fun welcome(key: String? = "day", snapshot: Snapshot = Snapshot(null, dayNow, null, checked = true), panels: Boolean = false) {
         val macro = kotlinx.serialization.json.Json.parseToJsonElement(java.io.File("../../web/src/hub/macro.fixture.json").readText()) as kotlinx.serialization.json.JsonObject
         val shown = if (!panels) emptyList() else com.revenuechaser.v2.ui.MACRO_WIDGETS.filter { it.part in macro }.map { w ->

@@ -282,7 +282,7 @@ class OipdTest {
         val s = state()
         val late = async { s.open("ALDR") }
         testScheduler.runCurrent()
-        withContext(Dispatchers.IO) { while (synchronized(asked) { asked.size } < 2) Thread.sleep(5) }
+        withContext(Dispatchers.IO) { kotlinx.coroutines.withTimeout(10_000) { while (synchronized(asked) { asked.size } < 2) kotlinx.coroutines.delay(5) } }
         s.open("BRIO")
         hold!!.countDown()
         late.await()

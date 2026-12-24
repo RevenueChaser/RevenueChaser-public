@@ -26,7 +26,8 @@ enum class Problem(val sentence: String) {
 sealed interface Fetch {
     data class Fresh(val body: ByteArray, val etag: String?) : Fetch
     data object NotModified : Fetch
-    data class Failed(val problem: Problem, val detail: String) : Fetch
+    /** [said] is the dashboard's own reason, null where it gave none. */
+    data class Failed(val problem: Problem, val detail: String, val said: String? = null) : Fetch
 }
 
 /**
@@ -53,9 +54,9 @@ class Door(
                 when {
                     r.code == 304 -> Fetch.NotModified
                     r.isSuccessful -> Fetch.Fresh(r.body!!.bytes(), r.header("ETag"))
-                    r.code == 404 -> Fetch.Failed(Problem.NoEnvelope, said(r))
-                    r.code in 400..499 -> Fetch.Failed(Problem.Refused, said(r))
-                    else -> Fetch.Failed(Problem.ServerDown, said(r))
+                    r.code == 404 -> Fetch.Failed(Problem.NoEnvelope, "HTTP 404", said(r))
+                    r.code in 400..499 -> Fetch.Failed(Problem.Refused, "HTTP ${r.code}", said(r))
+                    else -> Fetch.Failed(Problem.ServerDown, "HTTP ${r.code}", said(r))
                 }
             }
         } catch (e: IOException) {
@@ -65,11 +66,11 @@ class Door(
         }
     }
 
-    /** What the dashboard says of its refusal (`message` or `error`, then `remedy`) before the code; the code alone where it says nothing. */
-    private fun said(r: Response): String {
+    /** What the dashboard says of its refusal: `message` or `error`, then `remedy`. */
+    private fun said(r: Response): String? {
         val o = runCatching { Json.parseToJsonElement(r.body!!.string()) as JsonObject }.getOrNull()
         fun word(key: String) = (o?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifEmpty { null }
-        return listOfNotNull(word("message") ?: word("error"), word("remedy"), "HTTP ${r.code}").joinToString(" ")
+        return listOfNotNull(word("message") ?: word("error"), word("remedy")).joinToString(" ").ifEmpty { null }
     }
 
     /** One plain call for a press (D7 = B): a form POST with the panel header when [form] is given, else a GET.
