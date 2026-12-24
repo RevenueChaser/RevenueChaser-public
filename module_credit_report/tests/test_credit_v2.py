@@ -72,21 +72,29 @@ def test_a_skipped_report_has_its_reason_and_its_next_try_and_a_read_one_has_nei
     files = {line.split(":")[0]: line for line in answer["files"]}
     assert len(answer["skipped"]["lines"]) == 3 and answer["skipped"]["head"].startswith("3 reports not shown.")
     for line in answer["skipped"]["lines"]:
-        assert line.startswith(files[line.split(":")[0]]) and "next try" in line
+        assert line.startswith(files[line.split(":")[0]])
+    assert [line.split(" · ")[-1] for line in answer["skipped"]["lines"]] == [
+        "next try: the next reading pass", "no next try while its reading stays the same",
+        "next try: the next reading pass checks its stored reading"]
     assert v2.report_answer({**rows.report(), "skipped": []}, rows.TODAY)["skipped"] == {"head": "", "lines": []}
 
 
-def test_a_failed_try_is_said_although_no_data_file_changed(rawstore_tmp_db, monkeypatch):
+@pytest.mark.parametrize("path", ["/view/module_credit_report", "/api/credit-report/v2"])
+def test_a_failed_try_is_said_although_no_data_file_changed(path, rawstore_tmp_db, monkeypatch):
     """A failed try writes only the reader's own file in the inbox, so the kept answer looks at the inbox too."""
     asked = []
     monkeypatch.setattr(board, "report", lambda week=None: asked.append(week) or rows.report())
-    _get("")
-    _get("")
-    assert len(asked) == 1
+    monkeypatch.setattr(ai_debt, "payload", rows.ai)
+    monkeypatch.setattr(own_debt, "payload", rows.own)
+
+    def read() -> int:
+        assert dashboard.app.test_client().get(path).status_code == 200
+        return len(asked)
+
+    assert (read(), read()) == (1, 1)
     ingest.inbox().mkdir(parents=True)
     (ingest.inbox() / "sha14.reader.json").write_text("{}", encoding="utf-8")
-    _get("")
-    assert len(asked) == 2
+    assert read() == 2
 
 
 def test_no_report_and_a_section_the_reading_leaves_out_say_so():

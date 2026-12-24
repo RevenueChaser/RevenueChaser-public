@@ -19,7 +19,7 @@ export type Report = {
   trend: Trend;
   sections: Section[];
   /** The reports that show no values, each with its reason and its next try (#1834 N5). */
-  skipped: { head: string; lines: string[] };
+  skipped?: { head: string; lines: string[] };
   files: string[];
 };
 

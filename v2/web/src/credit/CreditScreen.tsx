@@ -120,10 +120,10 @@ export default function CreditScreen() {
               <p>{r.sub}</p>
               <p data-rc="credit-age" data-tone={r.late || !r.read ? 'amber' : undefined}>{r.age}</p>
             </header>
-            {r.skipped.lines.length > 0 && (
+            {r.skipped !== undefined && r.skipped.lines.length > 0 && (
               <div className="rc-cr-skipped" data-rc="credit-skipped" data-tone="amber">
                 <p>{r.skipped.head}</p>
-                <ul>{r.skipped.lines.map((line) => <li key={line}>{line}</li>)}</ul>
+                <ul>{r.skipped.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
               </div>
             )}
             <details className="rc-cr-fold" data-rc="credit-help" open={folds.includes('help')} onToggle={(e) => fold('help', e.currentTarget.open)}>

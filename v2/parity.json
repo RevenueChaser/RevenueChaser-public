@@ -151,7 +151,8 @@
       "note": "caps label \u00b7 big value \u00b7 delta chip \u00b7 comparison line \u00b7 optional sparkline",
       "web_status": "built",
       "android_status": "built",
-      "android_in": "ui/WelcomeScreen.kt::TileCard"
+      "android_in": "ui/WelcomeScreen.kt::TileCard",
+      "android_note": "the change is a coloured line under the value, not a chip"
     },
     {
       "id": "sparkline",
@@ -364,7 +365,8 @@
       "note": "the live preview of \u00a73's formatting rules",
       "web_status": "built",
       "android_status": "built",
-      "android_in": "ui/settings/SettingsScreen.kt::AppSection"
+      "android_in": "ui/settings/SettingsScreen.kt::AppSection",
+      "android_note": "a fixed sample of the rules; the phone has no format settings to preview"
     },
     {
       "id": "settings-rail",

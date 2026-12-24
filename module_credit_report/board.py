@@ -105,7 +105,8 @@ def report(week: str | None = None) -> dict:
             f"SELECT section, item, col, printed, value, text, unit, asof_date, page, status, reason "
             f"FROM {ingest.FIELDS} "
             "WHERE sha256 = ? ORDER BY seq", [shown["sha256"]], db=ingest.DB)
-    skipped = [{"report": r, **reader.next_try(r)} for r in reports if r["status"] in SKIPPED]
+    unread = [r for r in reports if r["status"] in SKIPPED]
+    skipped = [{"report": r, **after} for r, after in zip(unread, reader.next_tries(unread))]
     return {"reports": reports, "skipped": skipped, "latest": read[0] if read else None, "shown": shown,
             "weeks": list(weeks.values()), "trend_weeks": newest, "trend": _trend(newest), "cells": cells}
 
@@ -236,11 +237,11 @@ def status_words(reports: list[dict]) -> list[str]:
     return items
 
 
-#: What the next reading pass does with a skipped report (``reader.next_try``).
+#: What the next reading pass does with a skipped report (``reader.next_tries``).
 _NEXT = {"read": "next try: the next reading pass", "check": "next try: the next reading pass checks its stored reading",
          "nothing": "no next try while its reading stays the same",
          "left": "no next try: it waits for a reading by hand or a new version of the reader",
-         "gone": "no next try: no PDF of this name is in the inbox"}
+         "gone": "no next try: its PDF is not in the inbox"}
 
 
 def skipped_words(skipped: list[dict]) -> dict:
