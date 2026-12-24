@@ -159,6 +159,13 @@ ROUTES: tuple[Route, ...] = (
         "/api/news/headlines",
         "/api/news/ticker/{ticker}",
         "/api/news/call/{ticker}",
+        # Sector Rotation (step 11): the newest stored snapshot as v1's Refresh reads it, its slow parts, the stock heatmap, what stands under
+        # one fund, and the paths of the trail page. The board's Fetch writes snapshots and has no row.
+        "/api/rotation/v2",
+        "/api/rotation/v2/extras",
+        "/api/rotation/v2/heatmap",
+        "/api/rotation/v2/holdings",
+        "/api/rotation/v2/trail",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so

@@ -154,6 +154,15 @@ def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
+    for path in ("/api/rotation/v2", "/api/rotation/v2/extras", "/api/rotation/v2/heatmap", "/api/rotation/v2/holdings", "/api/rotation/v2/trail"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/rotation", "/run/rotation/refresh", "/run/moneyflow", "/api/rotation/v2/holdings/XLK", "/api/rotation/weeks"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
 def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
     for path in ("/api/news/v2", "/api/news/v2/picker", "/api/news/headlines", "/api/news/ticker/BRK.B", "/api/news/call/NVDA"):
         d = proxy.decide("GET", path, {})

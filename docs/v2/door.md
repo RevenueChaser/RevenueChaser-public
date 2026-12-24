@@ -91,6 +91,10 @@ two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
 model) and `/run/news_x_follow` (X, with the owner's own login) are class Guarded; the board's Fetch (`/run/module_news`)
 and its passes belong to the timers and are 404 here.
+And Sector Rotation's: `/api/rotation/v2` (the newest stored snapshot, as v1's Refresh reads it), `/api/rotation/v2/extras`
+(its slow parts: flows, holders, the early-turn record), `/api/rotation/v2/heatmap`,
+`/api/rotation/v2/holdings` (`?ticker=`) and `/api/rotation/v2/trail`. All read the stores and write nothing; the board's
+Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is 404 here.
 
 Class **Write**, the presses Settings makes:
 

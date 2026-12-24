@@ -1,0 +1,3520 @@
+{
+ "board": {
+  "ok": true,
+  "as_of": "2027-03-12",
+  "fetched": "2027-03-13 12:34",
+  "count": 15,
+  "sub": "15 ETFs | vs SPY, total return, completed weeks",
+  "help": [
+   "A relative rotation map of sector and theme ETFs against the benchmark. Each dot's position combines relative strength (is it beating the benchmark?) with its momentum (is that getting better?), which places it in one of four quadrants: Leading, Weakening, Lagging, Improving. ETFs usually move around the map clockwise.",
+   "The map is computed from the stored daily prices every night and stored as a snapshot. REFRESH reads the newest snapshot again; the board itself calls no provider."
+  ],
+  "notes": [
+   "Each dot is the last completed week; the line is its path over the weeks before (faint = older). Right of 100 = stronger than SPY against its own 14-week trend, above 100 = that strength is rising. ETFs usually turn clockwise. Tap a dot or a row to follow one path.",
+   "How it is computed: total-return weekly closes vs SPY, completed weeks only. RS-Ratio = 100 + how far the ETF/SPY line sits above its own 14-week average, in units of its last year's spread; RS-Momentum = 100 + the 4-week change of RS-Ratio, in the same units. Each ETF is measured against its own history, so adding or removing an ETF never moves another's dot.",
+   "RS 1W / 1M / 3M = the ETF's return over 1 / 4 / 12 weeks minus SPY's (percentage points). ⚡ Early turn = momentum above 100 on the two completed weeks before and now while ratio is below 100; the card says how often that was followed by Leading over the last two years of weeks, against how often any ETF left of 100 got there.",
+   "Quadrant = the 100/100 cross with a hysteresis band: a dot keeps its quadrant until it crosses 100 by more than the band, so one sitting on an axis does not flip every week. A dashed ring marks a dot whose position is already in another quadrant than the one the band holds it in."
+  ],
+  "counts": {
+   "LEADING": 2,
+   "WEAKENING": 2,
+   "LAGGING": 2,
+   "IMPROVING": 3
+  },
+  "early": [
+   {
+    "ticker": "SECC",
+    "name": "Sample Chips & Software"
+   }
+  ],
+  "breakdowns": [
+   {
+    "ticker": "SEFF",
+    "name": "Sample Foods"
+   }
+  ],
+  "strongest": [
+   {
+    "ticker": "SEFF",
+    "name": "Sample Foods",
+    "quadrant": "WEAKENING",
+    "ratio": "101.0",
+    "differs": ""
+   },
+   {
+    "ticker": "SEEE",
+    "name": "Sample Homes",
+    "quadrant": "LEADING",
+    "ratio": "101.0",
+    "differs": ""
+   },
+   {
+    "ticker": "SEDD",
+    "name": "Sample Drugs",
+    "quadrant": "LEADING",
+    "ratio": "100.3",
+    "differs": ""
+   },
+   {
+    "ticker": "SEGG",
+    "name": "Sample Grids",
+    "quadrant": "WEAKENING",
+    "ratio": "100.1",
+    "differs": ""
+   }
+  ],
+  "weakest": [
+   {
+    "ticker": "SEII",
+    "name": "Sample Iron",
+    "quadrant": "IMPROVING",
+    "ratio": "98.3",
+    "differs": ""
+   },
+   {
+    "ticker": "SEHH",
+    "name": "Sample Haulers",
+    "quadrant": "LAGGING",
+    "ratio": "98.9",
+    "differs": ""
+   },
+   {
+    "ticker": "SECC",
+    "name": "Sample Chips & Software",
+    "quadrant": "IMPROVING",
+    "ratio": "99.6",
+    "differs": ""
+   },
+   {
+    "ticker": "SEAA",
+    "name": "Sample Energy",
+    "quadrant": "LAGGING",
+    "ratio": "99.7",
+    "differs": ""
+   }
+  ],
+  "groups": [
+   "sector",
+   "theme",
+   "style",
+   "region",
+   "yield",
+   "industry"
+  ],
+  "industry": [
+   "SEAA",
+   "STAA",
+   "THAA"
+  ],
+  "themes": {
+   "Machines & Robots": [
+    "THAA",
+    "THCC",
+    "SEII"
+   ],
+   "Software": [
+    "THBB"
+   ]
+  },
+  "rows": [
+   {
+    "ticker": "THBB",
+    "name": "Sample Clouds",
+    "group": "theme",
+    "by_data": "",
+    "quadrant": "LEADING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": -1.99,
+    "rs_1m": -3.38,
+    "rs_3m": 4.58,
+    "ratio": 100.6678,
+    "momentum": 101.991,
+    "close": 119.75,
+    "price": "$119.75",
+    "points": [
+     [
+      100.529,
+      97.968,
+      "2026-12-20"
+     ],
+     [
+      99.884,
+      97.903,
+      "2026-12-27"
+     ],
+     [
+      99.25,
+      98.038,
+      "2027-01-03"
+     ],
+     [
+      98.687,
+      98.361,
+      "2027-01-10"
+     ],
+     [
+      98.25,
+      98.839,
+      "2027-01-17"
+     ],
+     [
+      97.979,
+      99.429,
+      "2027-01-24"
+     ],
+     [
+      97.901,
+      100.072,
+      "2027-01-31"
+     ],
+     [
+      98.023,
+      100.709,
+      "2027-02-07"
+     ],
+     [
+      98.334,
+      101.278,
+      "2027-02-14"
+     ],
+     [
+      98.803,
+      101.726,
+      "2027-02-21"
+     ],
+     [
+      99.387,
+      102.008,
+      "2027-02-28"
+     ],
+     [
+      100.029,
+      102.1,
+      "2027-03-07"
+     ],
+     [
+      100.668,
+      101.991,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 2,
+    "differs": ""
+   },
+   {
+    "ticker": "SEDD",
+    "name": "Sample Drugs",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "LEADING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": -0.03,
+    "rs_1m": -0.05,
+    "rs_3m": 0.07,
+    "ratio": 100.3348,
+    "momentum": 100.8462,
+    "close": 67.25,
+    "price": "$67.25",
+    "points": [
+     [
+      99.458,
+      99.269,
+      "2026-12-20"
+     ],
+     [
+      99.3,
+      99.419,
+      "2026-12-27"
+     ],
+     [
+      99.181,
+      99.602,
+      "2027-01-03"
+     ],
+     [
+      99.11,
+      99.808,
+      "2027-01-10"
+     ],
+     [
+      99.09,
+      100.025,
+      "2027-01-17"
+     ],
+     [
+      99.122,
+      100.241,
+      "2027-01-24"
+     ],
+     [
+      99.205,
+      100.442,
+      "2027-01-31"
+     ],
+     [
+      99.333,
+      100.619,
+      "2027-02-07"
+     ],
+     [
+      99.499,
+      100.76,
+      "2027-02-14"
+     ],
+     [
+      99.694,
+      100.857,
+      "2027-02-21"
+     ],
+     [
+      99.906,
+      100.905,
+      "2027-02-28"
+     ],
+     [
+      100.124,
+      100.901,
+      "2027-03-07"
+     ],
+     [
+      100.335,
+      100.846,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 2,
+    "differs": ""
+   },
+   {
+    "ticker": "THCC",
+    "name": "Sample Rockets",
+    "group": "theme",
+    "by_data": "",
+    "quadrant": "LEADING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": -2.96,
+    "rs_1m": -5.03,
+    "rs_3m": 6.81,
+    "ratio": 102.1267,
+    "momentum": 100.7936,
+    "close": 127.25,
+    "price": "$127.25",
+    "points": [
+     [
+      98.882,
+      98.025,
+      "2026-12-20"
+     ],
+     [
+      98.317,
+      98.477,
+      "2026-12-27"
+     ],
+     [
+      97.923,
+      99.084,
+      "2027-01-03"
+     ],
+     [
+      97.74,
+      99.783,
+      "2027-01-10"
+     ],
+     [
+      97.787,
+      100.505,
+      "2027-01-17"
+     ],
+     [
+      98.058,
+      101.176,
+      "2027-01-24"
+     ],
+     [
+      98.527,
+      101.727,
+      "2027-01-31"
+     ],
+     [
+      99.145,
+      102.103,
+      "2027-02-07"
+     ],
+     [
+      99.849,
+      102.265,
+      "2027-02-14"
+     ],
+     [
+      100.57,
+      102.197,
+      "2027-02-21"
+     ],
+     [
+      101.232,
+      101.907,
+      "2027-02-28"
+     ],
+     [
+      101.769,
+      101.422,
+      "2027-03-07"
+     ],
+     [
+      102.127,
+      100.794,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 4,
+    "differs": ""
+   },
+   {
+    "ticker": "SEEE",
+    "name": "Sample Homes",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "LEADING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": -2.54,
+    "rs_1m": -4.32,
+    "rs_3m": 5.84,
+    "ratio": 101.0305,
+    "momentum": 100.3233,
+    "close": 74.75,
+    "price": "$74.75",
+    "points": [
+     [
+      98.934,
+      99.825,
+      "2026-12-20"
+     ],
+     [
+      98.924,
+      100.094,
+      "2026-12-27"
+     ],
+     [
+      98.981,
+      100.358,
+      "2027-01-03"
+     ],
+     [
+      99.101,
+      100.599,
+      "2027-01-10"
+     ],
+     [
+      99.277,
+      100.802,
+      "2027-01-17"
+     ],
+     [
+      99.498,
+      100.956,
+      "2027-01-24"
+     ],
+     [
+      99.75,
+      101.051,
+      "2027-01-31"
+     ],
+     [
+      100.018,
+      101.08,
+      "2027-02-07"
+     ],
+     [
+      100.285,
+      101.042,
+      "2027-02-14"
+     ],
+     [
+      100.534,
+      100.939,
+      "2027-02-21"
+     ],
+     [
+      100.749,
+      100.778,
+      "2027-02-28"
+     ],
+     [
+      100.918,
+      100.568,
+      "2027-03-07"
+     ],
+     [
+      101.031,
+      100.323,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 6,
+    "differs": ""
+   },
+   {
+    "ticker": "THAA",
+    "name": "Sample Robots",
+    "group": "theme",
+    "by_data": "",
+    "quadrant": "IMPROVING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": 0.81,
+    "rs_1m": 1.38,
+    "rs_3m": -1.86,
+    "ratio": 98.9644,
+    "momentum": 101.6286,
+    "close": 112.25,
+    "price": "$112.25",
+    "points": [
+     [
+      101.649,
+      98.998,
+      "2026-12-20"
+     ],
+     [
+      101.279,
+      98.555,
+      "2026-12-27"
+     ],
+     [
+      100.795,
+      98.242,
+      "2027-01-03"
+     ],
+     [
+      100.24,
+      98.085,
+      "2027-01-10"
+     ],
+     [
+      99.663,
+      98.1,
+      "2027-01-17"
+     ],
+     [
+      99.117,
+      98.284,
+      "2027-01-24"
+     ],
+     [
+      98.649,
+      98.621,
+      "2027-01-31"
+     ],
+     [
+      98.302,
+      99.082,
+      "2027-02-07"
+     ],
+     [
+      98.107,
+      99.625,
+      "2027-02-14"
+     ],
+     [
+      98.081,
+      100.201,
+      "2027-02-21"
+     ],
+     [
+      98.226,
+      100.759,
+      "2027-02-28"
+     ],
+     [
+      98.529,
+      101.25,
+      "2027-03-07"
+     ],
+     [
+      98.964,
+      101.629,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 4,
+    "differs": ""
+   },
+   {
+    "ticker": "SECC",
+    "name": "Sample Chips & Software",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "IMPROVING",
+    "early": true,
+    "watch": true,
+    "holds": true,
+    "rs_1w": 2.51,
+    "rs_1m": 4.27,
+    "rs_3m": -5.77,
+    "ratio": 99.6367,
+    "momentum": 100.6447,
+    "close": 59.75,
+    "price": "$59.75",
+    "points": [
+     [
+      100.097,
+      99.266,
+      "2026-12-20"
+     ],
+     [
+      99.927,
+      99.264,
+      "2026-12-27"
+     ],
+     [
+      99.761,
+      99.299,
+      "2027-01-03"
+     ],
+     [
+      99.608,
+      99.372,
+      "2027-01-10"
+     ],
+     [
+      99.475,
+      99.478,
+      "2027-01-17"
+     ],
+     [
+      99.37,
+      99.612,
+      "2027-01-24"
+     ],
+     [
+      99.298,
+      99.766,
+      "2027-01-31"
+     ],
+     [
+      99.263,
+      99.932,
+      "2027-02-07"
+     ],
+     [
+      99.267,
+      100.102,
+      "2027-02-14"
+     ],
+     [
+      99.309,
+      100.266,
+      "2027-02-21"
+     ],
+     [
+      99.388,
+      100.416,
+      "2027-02-28"
+     ],
+     [
+      99.499,
+      100.545,
+      "2027-03-07"
+     ],
+     [
+      99.637,
+      100.645,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 5,
+    "differs": ""
+   },
+   {
+    "ticker": "SEII",
+    "name": "Sample Iron",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "IMPROVING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": 2.87,
+    "rs_1m": null,
+    "rs_3m": null,
+    "ratio": 98.2515,
+    "momentum": 100.201,
+    "close": 104.75,
+    "price": "$104.75",
+    "points": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     [
+      98.427,
+      99.21,
+      "2027-02-28"
+     ],
+     [
+      98.267,
+      99.693,
+      "2027-03-07"
+     ],
+     [
+      98.251,
+      100.201,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 1,
+    "differs": ""
+   },
+   {
+    "ticker": "SEBB",
+    "name": "Sample Banks",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "IMPROVING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": 2.74,
+    "rs_1m": 4.66,
+    "rs_3m": -6.3,
+    "ratio": 100.08,
+    "momentum": 100.0951,
+    "close": 52.25,
+    "price": "$52.25",
+    "points": [
+     [
+      100.447,
+      99.646,
+      "2026-12-20"
+     ],
+     [
+      100.359,
+      99.557,
+      "2026-12-27"
+     ],
+     [
+      100.254,
+      99.49,
+      "2027-01-03"
+     ],
+     [
+      100.136,
+      99.447,
+      "2027-01-10"
+     ],
+     [
+      100.012,
+      99.43,
+      "2027-01-17"
+     ],
+     [
+      99.888,
+      99.441,
+      "2027-01-24"
+     ],
+     [
+      99.768,
+      99.479,
+      "2027-01-31"
+     ],
+     [
+      99.66,
+      99.542,
+      "2027-02-07"
+     ],
+     [
+      99.569,
+      99.627,
+      "2027-02-14"
+     ],
+     [
+      99.498,
+      99.731,
+      "2027-02-21"
+     ],
+     [
+      99.451,
+      99.847,
+      "2027-02-28"
+     ],
+     [
+      99.431,
+      99.97,
+      "2027-03-07"
+     ],
+     [
+      100.08,
+      100.095,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 1,
+    "differs": "LEADING"
+   },
+   {
+    "ticker": "SEFF",
+    "name": "Sample Foods",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "WEAKENING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": -2.72,
+    "rs_1m": -4.62,
+    "rs_3m": 6.26,
+    "ratio": 101.0414,
+    "momentum": 99.3087,
+    "close": 82.25,
+    "price": "$82.25",
+    "points": [
+     [
+      98.974,
+      100.714,
+      "2026-12-20"
+     ],
+     [
+      99.192,
+      100.954,
+      "2026-12-27"
+     ],
+     [
+      99.464,
+      101.129,
+      "2027-01-03"
+     ],
+     [
+      99.772,
+      101.229,
+      "2027-01-10"
+     ],
+     [
+      100.096,
+      101.246,
+      "2027-01-17"
+     ],
+     [
+      100.413,
+      101.18,
+      "2027-01-24"
+     ],
+     [
+      100.703,
+      101.034,
+      "2027-01-31"
+     ],
+     [
+      100.945,
+      100.819,
+      "2027-02-07"
+     ],
+     [
+      101.123,
+      100.548,
+      "2027-02-14"
+     ],
+     [
+      101.227,
+      100.241,
+      "2027-02-21"
+     ],
+     [
+      101.247,
+      99.918,
+      "2027-02-28"
+     ],
+     [
+      101.184,
+      99.6,
+      "2027-03-07"
+     ],
+     [
+      101.041,
+      99.309,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 1,
+    "differs": ""
+   },
+   {
+    "ticker": "STAA",
+    "name": "Sample Small Caps",
+    "group": "style",
+    "by_data": "",
+    "quadrant": "WEAKENING",
+    "early": false,
+    "watch": true,
+    "holds": false,
+    "rs_1w": -1.21,
+    "rs_1m": -2.06,
+    "rs_3m": 2.78,
+    "ratio": 102.1017,
+    "momentum": 98.7605,
+    "close": 134.75,
+    "price": "$134.75",
+    "points": [
+     [
+      97.659,
+      99.313,
+      "2026-12-20"
+     ],
+     [
+      97.562,
+      100.108,
+      "2026-12-27"
+     ],
+     [
+      97.729,
+      100.892,
+      "2027-01-03"
+     ],
+     [
+      98.141,
+      101.58,
+      "2027-01-10"
+     ],
+     [
+      98.753,
+      102.097,
+      "2027-01-17"
+     ],
+     [
+      99.5,
+      102.388,
+      "2027-01-24"
+     ],
+     [
+      100.301,
+      102.421,
+      "2027-01-31"
+     ],
+     [
+      101.069,
+      102.193,
+      "2027-02-07"
+     ],
+     [
+      101.722,
+      101.728,
+      "2027-02-14"
+     ],
+     [
+      102.189,
+      101.077,
+      "2027-02-21"
+     ],
+     [
+      102.42,
+      100.309,
+      "2027-02-28"
+     ],
+     [
+      102.39,
+      99.508,
+      "2027-03-07"
+     ],
+     [
+      102.102,
+      98.76,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 2,
+    "differs": ""
+   },
+   {
+    "ticker": "SEGG",
+    "name": "Sample Grids",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "WEAKENING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": -0.4,
+    "rs_1m": -0.68,
+    "rs_3m": 0.92,
+    "ratio": 100.1344,
+    "momentum": 98.5864,
+    "close": 89.75,
+    "price": "$89.75",
+    "points": [
+     [
+      99.727,
+      101.394,
+      "2026-12-20"
+     ],
+     [
+      100.109,
+      101.416,
+      "2026-12-27"
+     ],
+     [
+      100.483,
+      101.335,
+      "2027-01-03"
+     ],
+     [
+      100.821,
+      101.158,
+      "2027-01-10"
+     ],
+     [
+      101.101,
+      100.897,
+      "2027-01-17"
+     ],
+     [
+      101.3,
+      100.571,
+      "2027-01-24"
+     ],
+     [
+      101.405,
+      100.204,
+      "2027-01-31"
+     ],
+     [
+      101.409,
+      99.822,
+      "2027-02-07"
+     ],
+     [
+      101.31,
+      99.452,
+      "2027-02-14"
+     ],
+     [
+      101.117,
+      99.123,
+      "2027-02-21"
+     ],
+     [
+      100.842,
+      98.857,
+      "2027-02-28"
+     ],
+     [
+      100.507,
+      98.673,
+      "2027-03-07"
+     ],
+     [
+      100.134,
+      98.586,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 6,
+    "differs": ""
+   },
+   {
+    "ticker": "RGAA",
+    "name": "Sample Island",
+    "group": "region",
+    "by_data": "",
+    "quadrant": "WEAKENING",
+    "early": false,
+    "watch": true,
+    "holds": false,
+    "rs_1w": 1.65,
+    "rs_1m": 2.8,
+    "rs_3m": -3.79,
+    "ratio": 100.3848,
+    "momentum": 97.4185,
+    "close": 142.25,
+    "price": "$142.25",
+    "points": [
+     [
+      97.69,
+      101.216,
+      "2026-12-20"
+     ],
+     [
+      98.228,
+      101.916,
+      "2026-12-27"
+     ],
+     [
+      98.968,
+      102.397,
+      "2027-01-03"
+     ],
+     [
+      99.827,
+      102.604,
+      "2027-01-10"
+     ],
+     [
+      100.705,
+      102.513,
+      "2027-01-17"
+     ],
+     [
+      101.503,
+      102.134,
+      "2027-01-24"
+     ],
+     [
+      102.129,
+      101.51,
+      "2027-01-31"
+     ],
+     [
+      102.51,
+      100.714,
+      "2027-02-07"
+     ],
+     [
+      102.605,
+      99.836,
+      "2027-02-14"
+     ],
+     [
+      102.401,
+      98.977,
+      "2027-02-21"
+     ],
+     [
+      101.922,
+      98.235,
+      "2027-02-28"
+     ],
+     [
+      101.224,
+      97.695,
+      "2027-03-07"
+     ],
+     [
+      100.385,
+      97.418,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 5,
+    "differs": ""
+   },
+   {
+    "ticker": "SEAA",
+    "name": "Sample Energy",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "LAGGING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": 0.45,
+    "rs_1m": 0.77,
+    "rs_3m": -1.03,
+    "ratio": 99.6999,
+    "momentum": 99.7355,
+    "close": 44.75,
+    "price": "$44.75",
+    "points": [
+     [
+      100.398,
+      100.04,
+      "2026-12-20"
+     ],
+     [
+      100.398,
+      99.956,
+      "2026-12-27"
+     ],
+     [
+      100.38,
+      99.874,
+      "2027-01-03"
+     ],
+     [
+      100.345,
+      99.798,
+      "2027-01-10"
+     ],
+     [
+      100.296,
+      99.731,
+      "2027-01-17"
+     ],
+     [
+      100.233,
+      99.675,
+      "2027-01-24"
+     ],
+     [
+      100.16,
+      99.633,
+      "2027-01-31"
+     ],
+     [
+      100.08,
+      99.608,
+      "2027-02-07"
+     ],
+     [
+      99.997,
+      99.6,
+      "2027-02-14"
+     ],
+     [
+      99.913,
+      99.609,
+      "2027-02-21"
+     ],
+     [
+      99.834,
+      99.636,
+      "2027-02-28"
+     ],
+     [
+      99.762,
+      99.679,
+      "2027-03-07"
+     ],
+     [
+      99.7,
+      99.736,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 5,
+    "differs": ""
+   },
+   {
+    "ticker": "SEHH",
+    "name": "Sample Haulers",
+    "group": "sector",
+    "by_data": "US stocks",
+    "quadrant": "LAGGING",
+    "early": false,
+    "watch": true,
+    "holds": true,
+    "rs_1w": 2.29,
+    "rs_1m": 3.89,
+    "rs_3m": -5.27,
+    "ratio": 98.8647,
+    "momentum": 98.8868,
+    "close": 97.25,
+    "price": "$97.25",
+    "points": [
+     [
+      100.867,
+      101.333,
+      "2026-12-20"
+     ],
+     [
+      101.202,
+      101.041,
+      "2026-12-27"
+     ],
+     [
+      101.443,
+      100.669,
+      "2027-01-03"
+     ],
+     [
+      101.571,
+      100.244,
+      "2027-01-10"
+     ],
+     [
+      101.577,
+      99.8,
+      "2027-01-17"
+     ],
+     [
+      101.461,
+      99.372,
+      "2027-01-24"
+     ],
+     [
+      101.23,
+      98.993,
+      "2027-01-31"
+     ],
+     [
+      100.904,
+      98.692,
+      "2027-02-07"
+     ],
+     [
+      100.507,
+      98.493,
+      "2027-02-14"
+     ],
+     [
+      100.071,
+      98.412,
+      "2027-02-21"
+     ],
+     [
+      99.629,
+      98.454,
+      "2027-02-28"
+     ],
+     [
+      99.217,
+      98.616,
+      "2027-03-07"
+     ],
+     [
+      98.865,
+      98.887,
+      "2027-03-14"
+     ]
+    ],
+    "weeks_in_quadrant": 3,
+    "differs": ""
+   },
+   {
+    "ticker": "US10Y",
+    "name": "10-year yield",
+    "group": "yield",
+    "by_data": "",
+    "quadrant": "LAGGING",
+    "early": false,
+    "watch": false,
+    "holds": false,
+    "rs_1w": 3.0,
+    "rs_1m": 5.1,
+    "rs_3m": -6.9,
+    "ratio": 98.1213,
+    "momentum": 97.9509,
+    "close": 4.25,
+    "price": "4.25",
+    "points": null,
+    "weeks_in_quadrant": null,
+    "differs": ""
+   }
+  ],
+  "macro": {
+   "note": "Not on the map: a rate or an index level has no \"beating SPY\". Rates and credit spreads change in basis points, the rest in percent; 1y pct = where the last value sits in its own last year (100 = the year's high).",
+   "rows": [
+    {
+     "ticker": "US10Y",
+     "block": "Rates",
+     "name": "10-year yield",
+     "last": "4.25%",
+     "last_date": "2027-03-11",
+     "chg_1w": {
+      "n": -6.0,
+      "text": "-6 bp"
+     },
+     "chg_4w": {
+      "n": 12.4,
+      "text": "+12 bp"
+     },
+     "chg_13w": {
+      "n": null,
+      "text": "—"
+     },
+     "pct_1y": 41,
+     "spark": [
+      4.0,
+      4.028,
+      4.055,
+      4.082,
+      4.107,
+      4.132,
+      4.155,
+      4.175,
+      4.194,
+      4.21,
+      4.224,
+      4.235,
+      4.243,
+      4.248,
+      4.25,
+      4.249,
+      4.245,
+      4.237,
+      4.227,
+      4.214,
+      4.199,
+      4.181,
+      4.161,
+      4.138,
+      4.114,
+      4.089,
+      4.063,
+      4.035,
+      4.008,
+      3.98,
+      3.952,
+      3.925,
+      3.899,
+      3.875,
+      3.851,
+      3.83,
+      3.811,
+      3.794,
+      3.779,
+      3.768,
+      3.759,
+      3.753,
+      3.75,
+      3.751,
+      3.754,
+      3.76,
+      3.77,
+      3.782,
+      3.797,
+      3.814,
+      3.834,
+      3.855,
+      3.879,
+      3.904,
+      3.93,
+      3.957,
+      3.985,
+      4.013,
+      4.04,
+      4.067,
+      4.094,
+      4.119,
+      4.142,
+      4.164,
+      4.184
+     ]
+    },
+    {
+     "ticker": "HYOAS",
+     "block": "Credit",
+     "name": "High-yield spread",
+     "last": "3.10%",
+     "last_date": "2027-03-10",
+     "chg_1w": {
+      "n": 0.0,
+      "text": "+0 bp"
+     },
+     "chg_4w": {
+      "n": -20.0,
+      "text": "-20 bp"
+     },
+     "chg_13w": {
+      "n": 35.0,
+      "text": "+35 bp"
+     },
+     "pct_1y": 88,
+     "spark": [
+      3.0,
+      3.05,
+      3.1
+     ]
+    },
+    {
+     "ticker": "GOLD",
+     "block": "Commodities",
+     "name": "Gold",
+     "last": "2650.40",
+     "last_date": "2027-03-11",
+     "chg_1w": {
+      "n": 1.2,
+      "text": "+1.2%"
+     },
+     "chg_4w": {
+      "n": -0.4,
+      "text": "-0.4%"
+     },
+     "chg_13w": {
+      "n": 7.5,
+      "text": "+7.5%"
+     },
+     "pct_1y": null,
+     "spark": [
+      2650.4
+     ]
+    }
+   ]
+  },
+  "up_volume": {
+   "asof": "as of 2027-03-13 12:40",
+   "up": {
+    "rows": [
+     {
+      "ticker": "SEAA",
+      "name": "Sample Energy",
+      "score": 52.6
+     },
+     {
+      "ticker": "THAA",
+      "name": "Sample Robots",
+      "score": 18.04
+     }
+    ],
+    "empty": ""
+   },
+   "down": {
+    "rows": [
+     {
+      "ticker": "SEDD",
+      "name": "Sample Drugs",
+      "score": -33.3
+     }
+    ],
+    "empty": ""
+   },
+   "partial": "Partial leaderboard: 1 ETF(s) have too few stored daily bars for the window (THCC), so the ranking may be incomplete.",
+   "about": [
+    "What the score means — not money into or out of the fund (that is Net creations in the table above): a 21-day rolling up-volume share in the range ≈ −100 to +100.",
+    "On each day: up-day dollar volume (Close × Volume) counts positive, down-day counts negative.",
+    "Score = (Σ up-day $Vol − Σ down-day $Vol) ÷ Σ total $Vol × 100 — i.e. the net share of traded dollars that pushed price in the winning direction.",
+    "+52.6 ≈ 76.3% of traded dollars were up-day flow (net of down-day selling) over the last 21 trading days; −52.6 would mean the opposite.",
+    "A high positive score = persistent net buying pressure relative to the fund's own turnover (not an absolute dollar amount)."
+   ]
+  }
+ },
+ "extras": {
+  "ok": true,
+  "early_note": "10/24 reached Leading within 8w · hit 42% vs base 36% · Brier 0.31 vs 0.23",
+  "funds": {
+   "SEAA": {
+    "flow_1w": {
+     "pct": 1.25,
+     "text": "+1.25%",
+     "title": "+312M $ net creations, 2027-03-05 to 2027-03-11, SSGA's own daily count"
+    },
+    "flow_4w": {
+     "pct": -3.4,
+     "text": "-3.40%",
+     "title": "-850M $ net creations, 2027-03-05 to 2027-03-11, 20 of 21 days counted, SSGA's own daily count"
+    },
+    "holders": {
+     "n": 1204,
+     "text": "1,204 (+31)"
+    },
+    "held": {
+     "n": 24600000000.0,
+     "text": "$24.6B (+3.1%)"
+    },
+    "owners_title": "13F, quarter ending 2026-12-31"
+   },
+   "SEBB": {
+    "flow_1w": {
+     "pct": 0.0,
+     "text": "+0.00%",
+     "title": "+0M $ net creations, 2027-03-05 to 2027-03-11"
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SECC": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SEDD": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SEEE": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SEFF": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SEGG": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SEHH": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "SEII": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "THAA": {
+    "flow_1w": {
+     "pct": -0.42,
+     "text": "-0.42%",
+     "title": "-4M $ net creations, 2027-03-05 to 2027-03-11"
+    },
+    "flow_4w": {
+     "pct": 6.1,
+     "text": "+6.10%",
+     "title": "+61M $ net creations, 2027-03-05 to 2027-03-11"
+    },
+    "holders": {
+     "n": 88,
+     "text": "88"
+    },
+    "held": {
+     "n": 412000000.0,
+     "text": "$412.0M"
+    },
+    "owners_title": "13F, quarter ending 2026-12-31"
+   },
+   "THBB": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "THCC": {
+    "flow_1w": {
+     "pct": null,
+     "text": "sparse",
+     "title": "The share count moved on fewer than 100 sessions last year: too sparse to read as flow"
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "sparse",
+     "title": "The share count moved on fewer than 100 sessions last year: too sparse to read as flow"
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "STAA": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "RGAA": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   },
+   "US10Y": {
+    "flow_1w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "flow_4w": {
+     "pct": null,
+     "text": "—",
+     "title": ""
+    },
+    "holders": {
+     "n": null,
+     "text": "—"
+    },
+    "held": {
+     "n": null,
+     "text": "—"
+    },
+    "owners_title": ""
+   }
+  }
+ },
+ "heatmap": {
+  "ok": true,
+  "map": {
+   "as_of": "2027-03-12",
+   "periods": [
+    "1D",
+    "1W",
+    "1M",
+    "3M",
+    "6M",
+    "1Y"
+   ],
+   "stops": [
+    3,
+    6,
+    12,
+    25,
+    35,
+    50
+   ],
+   "stocks": [
+    [
+     "HMAA",
+     "Heat Sample 0",
+     "Technology",
+     "Chips",
+     900.0,
+     0.0,
+     2.95,
+     5.36,
+     1.17,
+     -8.1,
+     -12.56
+    ],
+    [
+     "HMAB",
+     "Heat Sample 1",
+     "Financial Services",
+     "Banks",
+     391.748,
+     1.06,
+     2.61,
+     -0.93,
+     -7.6,
+     -8.91,
+     0.22
+    ],
+    [
+     "HMAC",
+     "Heat Sample 2",
+     "Energy",
+     "Drilling",
+     240.822,
+     0.57,
+     -1.55,
+     -5.86,
+     -5.24,
+     3.33,
+     12.68
+    ],
+    [
+     "HMAD",
+     "Heat Sample 3",
+     "Technology",
+     "Software",
+     170.518,
+     -0.76,
+     -3.44,
+     -2.21,
+     4.8,
+     10.69,
+     6.56
+    ],
+    [
+     "HMAE",
+     "Heat Sample 4",
+     "Financial Services",
+     "Banks",
+     130.46,
+     -0.97,
+     -0.29,
+     4.68,
+     7.81,
+     2.38,
+     -9.17
+    ],
+    [
+     "HMAF",
+     "Heat Sample 5",
+     "Energy",
+     "Pipelines",
+     104.824,
+     0.24,
+     3.28,
+     4.71,
+     -0.62,
+     -9.41,
+     -11.47
+    ],
+    [
+     "HMAG",
+     "Heat Sample 6",
+     "Technology",
+     "Chips",
+     87.121,
+     1.1,
+     2.05,
+     -2.16,
+     -8.14,
+     -7.42,
+     3.03
+    ],
+    [
+     "HMAH",
+     "Heat Sample 7",
+     "Financial Services",
+     "Banks",
+     74.222,
+     0.35,
+     -2.19,
+     -5.87,
+     -3.73,
+     5.44,
+     13.09
+    ],
+    [
+     "HMAI",
+     "Heat Sample 8",
+     "Energy",
+     "Drilling",
+     64.439,
+     -0.91,
+     -3.22,
+     -0.98,
+     6.15,
+     10.33,
+     3.97
+    ],
+    [
+     "HMAJ",
+     "Heat Sample 9",
+     "Technology",
+     "Software",
+     56.786,
+     -0.84,
+     0.47,
+     5.35,
+     7.02,
+     0.09,
+     -10.97
+    ],
+    [
+     "HMAK",
+     "Heat Sample 10",
+     "Financial Services",
+     "Banks",
+     50.649,
+     0.46,
+     3.47,
+     3.84,
+     -2.39,
+     -10.29,
+     -9.84
+    ],
+    [
+     "HMAL",
+     "Heat Sample 11",
+     "Energy",
+     "Pipelines",
+     45.627,
+     1.09,
+     1.39,
+     -3.29,
+     -8.3,
+     -5.59,
+     5.7
+    ],
+    [
+     "HMAM",
+     "Heat Sample 12",
+     "Technology",
+     "Chips",
+     41.449,
+     0.12,
+     -2.72,
+     -5.6,
+     -2.05,
+     7.3,
+     12.89
+    ],
+    [
+     "HMAN",
+     "Heat Sample 13",
+     "Financial Services",
+     "Banks",
+     37.922,
+     -1.02,
+     -2.85,
+     0.3,
+     7.2,
+     9.49,
+     1.19
+    ],
+    [
+     "HMAO",
+     "Heat Sample 14",
+     "Energy",
+     "Drilling",
+     34.909,
+     -0.67,
+     1.2,
+     5.76,
+     5.9,
+     -2.22,
+     -12.25
+    ],
+    [
+     "HMAP",
+     "Heat Sample 15",
+     "Technology",
+     "Software",
+     32.307,
+     0.67,
+     3.49,
+     2.78,
+     -4.04,
+     -10.68,
+     -7.75
+    ],
+    [
+     "HMAQ",
+     "Heat Sample 16",
+     "Financial Services",
+     "Banks",
+     30.04,
+     1.02,
+     0.66,
+     -4.27,
+     -8.07,
+     -3.49,
+     8.11
+    ],
+    [
+     "HMAR",
+     "Heat Sample 17",
+     "Energy",
+     "Pipelines",
+     28.049,
+     -0.12,
+     -3.13,
+     -5.07,
+     -0.27,
+     8.81,
+     12.08
+    ],
+    [
+     "HMAS",
+     "Heat Sample 18",
+     "Technology",
+     "Chips",
+     26.287,
+     -1.09,
+     -2.34,
+     1.56,
+     7.92,
+     8.21,
+     -1.64
+    ],
+    [
+     "HMAT",
+     "Heat Sample 19",
+     "Financial Services",
+     "Banks",
+     24.718,
+     -0.46,
+     1.88,
+     5.9,
+     4.51,
+     -4.42,
+     -12.96
+    ],
+    [
+     "HMAU",
+     "Heat Sample 20",
+     "Energy",
+     "Drilling",
+     23.312,
+     0.84,
+     3.35,
+     1.6,
+     -5.51,
+     -10.57,
+     -5.29
+    ],
+    [
+     "HMAV",
+     "Heat Sample 21",
+     "Technology",
+     "Software",
+     22.046,
+     0.91,
+     -0.09,
+     -5.04,
+     -7.46,
+     -1.24,
+     10.13
+    ],
+    [
+     "HMAW",
+     "Heat Sample 22",
+     "Financial Services",
+     "Banks",
+     20.901,
+     -0.35,
+     -3.4,
+     -4.3,
+     1.52,
+     9.91,
+     10.71
+    ],
+    [
+     "HMAX",
+     "Heat Sample 23",
+     "Energy",
+     "Pipelines",
+     19.86,
+     -1.1,
+     -1.73,
+     2.75,
+     8.27,
+     6.54,
+     -4.4
+    ],
+    [
+     "HMAY",
+     "Heat Sample 24",
+     "Technology",
+     "Chips",
+     18.911,
+     -0.24,
+     2.47,
+     5.77,
+     2.9,
+     -6.41,
+     -13.07
+    ],
+    [
+     "HMAZ",
+     "Heat Sample 25",
+     "Financial Services",
+     "Banks",
+     18.042,
+     0.97,
+     3.05,
+     0.34,
+     -6.71,
+     -9.97,
+     -2.59
+    ],
+    [
+     "HMBA",
+     "Heat Sample 26",
+     "Energy",
+     "Drilling",
+     17.243,
+     0.76,
+     -0.84,
+     -5.58,
+     -6.5,
+     1.08,
+     11.68
+    ],
+    [
+     "HMBB",
+     "Heat Sample 27",
+     "Technology",
+     "Software",
+     16.506,
+     -0.57,
+     -3.5,
+     -3.33,
+     3.24,
+     10.55,
+     8.84
+    ],
+    [
+     "HMBC",
+     "Heat Sample 28",
+     "Financial Services",
+     "Banks",
+     15.826,
+     -1.06,
+     -1.03,
+     3.8,
+     8.23,
+     4.56,
+     -6.95
+    ],
+    [
+     "HMBD",
+     "Heat Sample 29",
+     "Energy",
+     "Pipelines",
+     15.195,
+     0.0,
+     2.95,
+     5.36,
+     1.16,
+     -8.1,
+     -12.56
+    ],
+    [
+     "HMBE",
+     "Heat Sample 30",
+     "Technology",
+     "Chips",
+     14.609,
+     1.06,
+     2.61,
+     -0.94,
+     -7.61,
+     -8.9,
+     0.23
+    ],
+    [
+     "HMBF",
+     "Heat Sample 31",
+     "Financial Services",
+     "Banks",
+     14.063,
+     0.57,
+     -1.55,
+     -5.86,
+     -5.23,
+     3.34,
+     12.68
+    ],
+    [
+     "HMBG",
+     "Heat Sample 32",
+     "Energy",
+     "Drilling",
+     13.553,
+     -0.76,
+     -3.44,
+     -2.2,
+     4.81,
+     10.69,
+     6.55
+    ],
+    [
+     "HMBH",
+     "Heat Sample 33",
+     "Technology",
+     "Software",
+     13.076,
+     -0.97,
+     -0.29,
+     4.69,
+     7.81,
+     2.38,
+     -9.18
+    ],
+    [
+     "HMBI",
+     "Heat Sample 34",
+     "Financial Services",
+     "Banks",
+     12.629,
+     0.24,
+     3.28,
+     4.71,
+     -0.63,
+     -9.42,
+     -11.46
+    ],
+    [
+     "HMBJ",
+     "Heat Sample 35",
+     "Energy",
+     "Pipelines",
+     12.209,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ]
+   ],
+   "universes": [
+    {
+     "id": "sp500",
+     "name": "S&P 500",
+     "idx": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35
+     ]
+    },
+    {
+     "id": "wl:sample",
+     "name": "Sample list",
+     "idx": [
+      0,
+      4,
+      8
+     ]
+    }
+   ]
+  }
+ },
+ "holdings": {
+  "SEAA": {
+   "ok": true,
+   "ticker": "SEAA",
+   "kind": "industries",
+   "title": "Industry holdings — cap-weighted",
+   "rows": [
+    {
+     "industry": "Drilling",
+     "ticker": "DRAA",
+     "name": "Drill One",
+     "weight": 61.5
+    },
+    {
+     "industry": "Drilling",
+     "ticker": "DRBB",
+     "name": "Drill Two",
+     "weight": 12.25
+    },
+    {
+     "industry": "Pipelines",
+     "ticker": "PIAA",
+     "name": "Pipe One",
+     "weight": 26.25
+    }
+   ],
+   "source": "",
+   "link": null,
+   "empty": ""
+  },
+  "SEBB": {
+   "ok": true,
+   "ticker": "SEBB",
+   "kind": "industries",
+   "title": "Industry holdings — cap-weighted",
+   "rows": [],
+   "source": "",
+   "link": null,
+   "empty": "No industry holdings yet — refresh the shared universe first."
+  },
+  "THAA": {
+   "ok": true,
+   "ticker": "THAA",
+   "kind": "holdings",
+   "title": "Top holdings — RS vs SPY",
+   "rows": [
+    {
+     "ticker": "ROAA",
+     "name": "Robot One",
+     "weight": 9.8,
+     "rs_1w": 1.2,
+     "rs_1m": -3.4,
+     "rs_3m": null,
+     "close": 120.5
+    },
+    {
+     "ticker": "ROBB",
+     "name": "Robot Two & Sons",
+     "weight": 7.1,
+     "rs_1w": null,
+     "rs_1m": null,
+     "rs_3m": null,
+     "close": null
+    }
+   ],
+   "source": "Source: TickerInside, 2027-03-10",
+   "link": {
+    "label": "TickerInside",
+    "url": "https://tickerinside.com",
+    "licence": "CC BY 4.0"
+   },
+   "empty": ""
+  },
+  "THBB": {
+   "ok": true,
+   "ticker": "THBB",
+   "kind": "holdings",
+   "title": "Top holdings — RS vs SPY",
+   "rows": [
+    {
+     "ticker": "CLAA",
+     "name": "Cloud One",
+     "weight": 11.0,
+     "rs_1w": null,
+     "rs_1m": null,
+     "rs_3m": null,
+     "close": null
+    }
+   ],
+   "source": "Source: SEC N-PORT (quarterly), 2026-12-31 — cut at UW's 250-line cap, so this is not the whole fund",
+   "link": null,
+   "empty": ""
+  },
+  "THCC": {
+   "ok": true,
+   "ticker": "THCC",
+   "kind": "holdings",
+   "title": "Top holdings — RS vs SPY",
+   "rows": [],
+   "source": "",
+   "link": null,
+   "empty": "No stored holdings for this ETF yet — the spine holds no list for it."
+  }
+ },
+ "trail": {
+  "ok": true,
+  "weeks": [
+   {
+    "week": "2026-11-01",
+    "day": "2026-10-30",
+    "label": "W44 2026"
+   },
+   {
+    "week": "2026-11-08",
+    "day": "2026-11-06",
+    "label": "W45 2026"
+   },
+   {
+    "week": "2026-11-15",
+    "day": "2026-11-13",
+    "label": "W46 2026"
+   },
+   {
+    "week": "2026-11-22",
+    "day": "2026-11-20",
+    "label": "W47 2026"
+   },
+   {
+    "week": "2026-11-29",
+    "day": "2026-11-27",
+    "label": "W48 2026"
+   },
+   {
+    "week": "2026-12-06",
+    "day": "2026-12-04",
+    "label": "W49 2026"
+   },
+   {
+    "week": "2026-12-13",
+    "day": "2026-12-11",
+    "label": "W50 2026"
+   },
+   {
+    "week": "2026-12-20",
+    "day": "2026-12-18",
+    "label": "W51 2026"
+   },
+   {
+    "week": "2026-12-27",
+    "day": "2026-12-25",
+    "label": "W52 2026"
+   },
+   {
+    "week": "2027-01-03",
+    "day": "2027-01-01",
+    "label": "W53 2026"
+   },
+   {
+    "week": "2027-01-10",
+    "day": "2027-01-08",
+    "label": "W01 2027"
+   },
+   {
+    "week": "2027-01-17",
+    "day": "2027-01-15",
+    "label": "W02 2027"
+   },
+   {
+    "week": "2027-01-24",
+    "day": "2027-01-22",
+    "label": "W03 2027"
+   },
+   {
+    "week": "2027-01-31",
+    "day": "2027-01-29",
+    "label": "W04 2027"
+   },
+   {
+    "week": "2027-02-07",
+    "day": "2027-02-05",
+    "label": "W05 2027"
+   },
+   {
+    "week": "2027-02-14",
+    "day": "2027-02-12",
+    "label": "W06 2027"
+   },
+   {
+    "week": "2027-02-21",
+    "day": "2027-02-19",
+    "label": "W07 2027"
+   },
+   {
+    "week": "2027-02-28",
+    "day": "2027-02-26",
+    "label": "W08 2027"
+   },
+   {
+    "week": "2027-03-07",
+    "day": "2027-03-05",
+    "label": "W09 2027"
+   },
+   {
+    "week": "2027-03-14",
+    "day": "2027-03-12",
+    "label": "W10 2027"
+   }
+  ],
+  "start": "2027-01-24",
+  "end": "2027-03-14",
+  "etfs": [
+   {
+    "ticker": "RGAA",
+    "name": "Sample Island",
+    "group": "region",
+    "points": [
+     {
+      "ratio": 101.503,
+      "momentum": 102.134,
+      "quadrant": "LEADING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     },
+     {
+      "ratio": 102.129,
+      "momentum": 101.51,
+      "quadrant": "LEADING",
+      "rs_1w": 2.29,
+      "rs_1m": 3.89,
+      "rs_3m": -5.27
+     },
+     {
+      "ratio": 102.51,
+      "momentum": 100.714,
+      "quadrant": "LEADING",
+      "rs_1w": 2.87,
+      "rs_1m": 4.88,
+      "rs_3m": -6.6
+     },
+     {
+      "ratio": 102.605,
+      "momentum": 99.836,
+      "quadrant": "WEAKENING",
+      "rs_1w": 0.81,
+      "rs_1m": 1.38,
+      "rs_3m": -1.86
+     },
+     {
+      "ratio": 102.401,
+      "momentum": 98.977,
+      "quadrant": "WEAKENING",
+      "rs_1w": -1.99,
+      "rs_1m": -3.38,
+      "rs_3m": 4.58
+     },
+     {
+      "ratio": 101.922,
+      "momentum": 98.235,
+      "quadrant": "WEAKENING",
+      "rs_1w": -2.96,
+      "rs_1m": -5.03,
+      "rs_3m": 6.81
+     },
+     {
+      "ratio": 101.224,
+      "momentum": 97.695,
+      "quadrant": "WEAKENING",
+      "rs_1w": -1.21,
+      "rs_1m": -2.06,
+      "rs_3m": 2.78
+     },
+     {
+      "ratio": 100.385,
+      "momentum": 97.418,
+      "quadrant": "WEAKENING",
+      "rs_1w": 1.65,
+      "rs_1m": 2.8,
+      "rs_3m": -3.79
+     }
+    ]
+   },
+   {
+    "ticker": "SEAA",
+    "name": "Sample Energy",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 100.233,
+      "momentum": 99.675,
+      "quadrant": "WEAKENING",
+      "rs_1w": -1.61,
+      "rs_1m": -2.74,
+      "rs_3m": 3.7
+     },
+     {
+      "ratio": 100.16,
+      "momentum": 99.633,
+      "quadrant": "WEAKENING",
+      "rs_1w": 1.26,
+      "rs_1m": 2.14,
+      "rs_3m": -2.9
+     },
+     {
+      "ratio": 100.08,
+      "momentum": 99.608,
+      "quadrant": "WEAKENING",
+      "rs_1w": 2.97,
+      "rs_1m": 5.05,
+      "rs_3m": -6.83
+     },
+     {
+      "ratio": 99.997,
+      "momentum": 99.6,
+      "quadrant": "LAGGING",
+      "rs_1w": 1.95,
+      "rs_1m": 3.31,
+      "rs_3m": -4.48
+     },
+     {
+      "ratio": 99.913,
+      "momentum": 99.609,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.86,
+      "rs_1m": -1.46,
+      "rs_3m": 1.98
+     },
+     {
+      "ratio": 99.834,
+      "momentum": 99.636,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.88,
+      "rs_1m": -4.9,
+      "rs_3m": 6.62
+     },
+     {
+      "ratio": 99.762,
+      "momentum": 99.679,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 99.7,
+      "momentum": 99.736,
+      "quadrant": "LAGGING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     }
+    ]
+   },
+   {
+    "ticker": "SEBB",
+    "name": "Sample Banks",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 99.888,
+      "momentum": 99.441,
+      "quadrant": "LAGGING",
+      "rs_1w": 1.26,
+      "rs_1m": 2.14,
+      "rs_3m": -2.9
+     },
+     {
+      "ratio": 99.768,
+      "momentum": 99.479,
+      "quadrant": "LAGGING",
+      "rs_1w": 2.97,
+      "rs_1m": 5.05,
+      "rs_3m": -6.83
+     },
+     {
+      "ratio": 99.66,
+      "momentum": 99.542,
+      "quadrant": "LAGGING",
+      "rs_1w": 1.95,
+      "rs_1m": 3.31,
+      "rs_3m": -4.48
+     },
+     {
+      "ratio": 99.569,
+      "momentum": 99.627,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.86,
+      "rs_1m": -1.46,
+      "rs_3m": 1.98
+     },
+     {
+      "ratio": 99.498,
+      "momentum": 99.731,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.88,
+      "rs_1m": -4.9,
+      "rs_3m": 6.62
+     },
+     {
+      "ratio": 99.451,
+      "momentum": 99.847,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 99.431,
+      "momentum": 99.97,
+      "quadrant": "LAGGING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 100.08,
+      "momentum": 100.095,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     }
+    ]
+   },
+   {
+    "ticker": "SECC",
+    "name": "Sample Chips & Software",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 99.37,
+      "momentum": 99.612,
+      "quadrant": "LAGGING",
+      "rs_1w": 2.97,
+      "rs_1m": 5.05,
+      "rs_3m": -6.83
+     },
+     {
+      "ratio": 99.298,
+      "momentum": 99.766,
+      "quadrant": "LAGGING",
+      "rs_1w": 1.95,
+      "rs_1m": 3.31,
+      "rs_3m": -4.48
+     },
+     {
+      "ratio": 99.263,
+      "momentum": 99.932,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.86,
+      "rs_1m": -1.46,
+      "rs_3m": 1.98
+     },
+     {
+      "ratio": 99.267,
+      "momentum": 100.102,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.88,
+      "rs_1m": -4.9,
+      "rs_3m": 6.62
+     },
+     {
+      "ratio": 99.309,
+      "momentum": 100.266,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 99.388,
+      "momentum": 100.416,
+      "quadrant": "IMPROVING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 99.499,
+      "momentum": 100.545,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     },
+     {
+      "ratio": 99.637,
+      "momentum": 100.645,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     }
+    ]
+   },
+   {
+    "ticker": "SEDD",
+    "name": "Sample Drugs",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 99.122,
+      "momentum": 100.241,
+      "quadrant": "IMPROVING",
+      "rs_1w": 1.95,
+      "rs_1m": 3.31,
+      "rs_3m": -4.48
+     },
+     {
+      "ratio": 99.205,
+      "momentum": 100.442,
+      "quadrant": "IMPROVING",
+      "rs_1w": -0.86,
+      "rs_1m": -1.46,
+      "rs_3m": 1.98
+     },
+     {
+      "ratio": 99.333,
+      "momentum": 100.619,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.88,
+      "rs_1m": -4.9,
+      "rs_3m": 6.62
+     },
+     {
+      "ratio": 99.499,
+      "momentum": 100.76,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 99.694,
+      "momentum": 100.857,
+      "quadrant": "IMPROVING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 99.906,
+      "momentum": 100.905,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     },
+     {
+      "ratio": 100.124,
+      "momentum": 100.901,
+      "quadrant": "LEADING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     },
+     {
+      "ratio": 100.335,
+      "momentum": 100.846,
+      "quadrant": "LEADING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     }
+    ]
+   },
+   {
+    "ticker": "SEEE",
+    "name": "Sample Homes",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 99.498,
+      "momentum": 100.956,
+      "quadrant": "IMPROVING",
+      "rs_1w": -0.86,
+      "rs_1m": -1.46,
+      "rs_3m": 1.98
+     },
+     {
+      "ratio": 99.75,
+      "momentum": 101.051,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.88,
+      "rs_1m": -4.9,
+      "rs_3m": 6.62
+     },
+     {
+      "ratio": 100.018,
+      "momentum": 101.08,
+      "quadrant": "LEADING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 100.285,
+      "momentum": 101.042,
+      "quadrant": "LEADING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 100.534,
+      "momentum": 100.939,
+      "quadrant": "LEADING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     },
+     {
+      "ratio": 100.749,
+      "momentum": 100.778,
+      "quadrant": "LEADING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     },
+     {
+      "ratio": 100.918,
+      "momentum": 100.568,
+      "quadrant": "LEADING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     },
+     {
+      "ratio": 101.031,
+      "momentum": 100.323,
+      "quadrant": "LEADING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     }
+    ]
+   },
+   {
+    "ticker": "SEFF",
+    "name": "Sample Foods",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 100.413,
+      "momentum": 101.18,
+      "quadrant": "LEADING",
+      "rs_1w": -2.88,
+      "rs_1m": -4.9,
+      "rs_3m": 6.62
+     },
+     {
+      "ratio": 100.703,
+      "momentum": 101.034,
+      "quadrant": "LEADING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 100.945,
+      "momentum": 100.819,
+      "quadrant": "LEADING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 101.123,
+      "momentum": 100.548,
+      "quadrant": "LEADING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     },
+     {
+      "ratio": 101.227,
+      "momentum": 100.241,
+      "quadrant": "LEADING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     },
+     {
+      "ratio": 101.247,
+      "momentum": 99.918,
+      "quadrant": "WEAKENING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     },
+     {
+      "ratio": 101.184,
+      "momentum": 99.6,
+      "quadrant": "LEADING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     },
+     {
+      "ratio": 101.041,
+      "momentum": 99.309,
+      "quadrant": "WEAKENING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     }
+    ]
+   },
+   {
+    "ticker": "SEGG",
+    "name": "Sample Grids",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 101.3,
+      "momentum": 100.571,
+      "quadrant": "LEADING",
+      "rs_1w": -2.25,
+      "rs_1m": -3.82,
+      "rs_3m": 5.17
+     },
+     {
+      "ratio": 101.405,
+      "momentum": 100.204,
+      "quadrant": "LEADING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 101.409,
+      "momentum": 99.822,
+      "quadrant": "WEAKENING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     },
+     {
+      "ratio": 101.31,
+      "momentum": 99.452,
+      "quadrant": "WEAKENING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     },
+     {
+      "ratio": 101.117,
+      "momentum": 99.123,
+      "quadrant": "WEAKENING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     },
+     {
+      "ratio": 100.842,
+      "momentum": 98.857,
+      "quadrant": "WEAKENING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     },
+     {
+      "ratio": 100.507,
+      "momentum": 98.673,
+      "quadrant": "WEAKENING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     },
+     {
+      "ratio": 100.134,
+      "momentum": 98.586,
+      "quadrant": "WEAKENING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     }
+    ]
+   },
+   {
+    "ticker": "SEHH",
+    "name": "Sample Haulers",
+    "group": "sector",
+    "points": [
+     {
+      "ratio": 101.461,
+      "momentum": 99.372,
+      "quadrant": "WEAKENING",
+      "rs_1w": 0.45,
+      "rs_1m": 0.77,
+      "rs_3m": -1.03
+     },
+     {
+      "ratio": 101.23,
+      "momentum": 98.993,
+      "quadrant": "WEAKENING",
+      "rs_1w": 2.74,
+      "rs_1m": 4.66,
+      "rs_3m": -6.3
+     },
+     {
+      "ratio": 100.904,
+      "momentum": 98.692,
+      "quadrant": "WEAKENING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     },
+     {
+      "ratio": 100.507,
+      "momentum": 98.493,
+      "quadrant": "WEAKENING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     },
+     {
+      "ratio": 100.071,
+      "momentum": 98.412,
+      "quadrant": "WEAKENING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     },
+     {
+      "ratio": 99.629,
+      "momentum": 98.454,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     },
+     {
+      "ratio": 99.217,
+      "momentum": 98.616,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     },
+     {
+      "ratio": 98.865,
+      "momentum": 98.887,
+      "quadrant": "LAGGING",
+      "rs_1w": 2.29,
+      "rs_1m": 3.89,
+      "rs_3m": -5.27
+     }
+    ]
+   },
+   {
+    "ticker": "SEII",
+    "name": "Sample Iron",
+    "group": "sector",
+    "points": [
+     null,
+     null,
+     null,
+     null,
+     null,
+     {
+      "ratio": 98.427,
+      "momentum": 99.21,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.4,
+      "rs_1m": null,
+      "rs_3m": null
+     },
+     {
+      "ratio": 98.267,
+      "momentum": 99.693,
+      "quadrant": "LAGGING",
+      "rs_1w": 2.29,
+      "rs_1m": null,
+      "rs_3m": null
+     },
+     {
+      "ratio": 98.251,
+      "momentum": 100.201,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.87,
+      "rs_1m": null,
+      "rs_3m": null
+     }
+    ]
+   },
+   {
+    "ticker": "STAA",
+    "name": "Sample Small Caps",
+    "group": "style",
+    "points": [
+     {
+      "ratio": 99.5,
+      "momentum": 102.388,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     },
+     {
+      "ratio": 100.301,
+      "momentum": 102.421,
+      "quadrant": "LEADING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     },
+     {
+      "ratio": 101.069,
+      "momentum": 102.193,
+      "quadrant": "LEADING",
+      "rs_1w": 2.29,
+      "rs_1m": 3.89,
+      "rs_3m": -5.27
+     },
+     {
+      "ratio": 101.722,
+      "momentum": 101.728,
+      "quadrant": "LEADING",
+      "rs_1w": 2.87,
+      "rs_1m": 4.88,
+      "rs_3m": -6.6
+     },
+     {
+      "ratio": 102.189,
+      "momentum": 101.077,
+      "quadrant": "LEADING",
+      "rs_1w": 0.81,
+      "rs_1m": 1.38,
+      "rs_3m": -1.86
+     },
+     {
+      "ratio": 102.42,
+      "momentum": 100.309,
+      "quadrant": "LEADING",
+      "rs_1w": -1.99,
+      "rs_1m": -3.38,
+      "rs_3m": 4.58
+     },
+     {
+      "ratio": 102.39,
+      "momentum": 99.508,
+      "quadrant": "WEAKENING",
+      "rs_1w": -2.96,
+      "rs_1m": -5.03,
+      "rs_3m": 6.81
+     },
+     {
+      "ratio": 102.102,
+      "momentum": 98.76,
+      "quadrant": "WEAKENING",
+      "rs_1w": -1.21,
+      "rs_1m": -2.06,
+      "rs_3m": 2.78
+     }
+    ]
+   },
+   {
+    "ticker": "THAA",
+    "name": "Sample Robots",
+    "group": "theme",
+    "points": [
+     {
+      "ratio": 99.117,
+      "momentum": 98.284,
+      "quadrant": "LAGGING",
+      "rs_1w": 2.51,
+      "rs_1m": 4.27,
+      "rs_3m": -5.77
+     },
+     {
+      "ratio": 98.649,
+      "momentum": 98.621,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     },
+     {
+      "ratio": 98.302,
+      "momentum": 99.082,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     },
+     {
+      "ratio": 98.107,
+      "momentum": 99.625,
+      "quadrant": "LAGGING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     },
+     {
+      "ratio": 98.081,
+      "momentum": 100.201,
+      "quadrant": "IMPROVING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     },
+     {
+      "ratio": 98.226,
+      "momentum": 100.759,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.29,
+      "rs_1m": 3.89,
+      "rs_3m": -5.27
+     },
+     {
+      "ratio": 98.529,
+      "momentum": 101.25,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.87,
+      "rs_1m": 4.88,
+      "rs_3m": -6.6
+     },
+     {
+      "ratio": 98.964,
+      "momentum": 101.629,
+      "quadrant": "IMPROVING",
+      "rs_1w": 0.81,
+      "rs_1m": 1.38,
+      "rs_3m": -1.86
+     }
+    ]
+   },
+   {
+    "ticker": "THBB",
+    "name": "Sample Clouds",
+    "group": "theme",
+    "points": [
+     {
+      "ratio": 97.979,
+      "momentum": 99.429,
+      "quadrant": "LAGGING",
+      "rs_1w": -0.03,
+      "rs_1m": -0.05,
+      "rs_3m": 0.07
+     },
+     {
+      "ratio": 97.901,
+      "momentum": 100.072,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     },
+     {
+      "ratio": 98.023,
+      "momentum": 100.709,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     },
+     {
+      "ratio": 98.334,
+      "momentum": 101.278,
+      "quadrant": "IMPROVING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     },
+     {
+      "ratio": 98.803,
+      "momentum": 101.726,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.29,
+      "rs_1m": 3.89,
+      "rs_3m": -5.27
+     },
+     {
+      "ratio": 99.387,
+      "momentum": 102.008,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.87,
+      "rs_1m": 4.88,
+      "rs_3m": -6.6
+     },
+     {
+      "ratio": 100.029,
+      "momentum": 102.1,
+      "quadrant": "LEADING",
+      "rs_1w": 0.81,
+      "rs_1m": 1.38,
+      "rs_3m": -1.86
+     },
+     {
+      "ratio": 100.668,
+      "momentum": 101.991,
+      "quadrant": "LEADING",
+      "rs_1w": -1.99,
+      "rs_1m": -3.38,
+      "rs_3m": 4.58
+     }
+    ]
+   },
+   {
+    "ticker": "THCC",
+    "name": "Sample Rockets",
+    "group": "theme",
+    "points": [
+     {
+      "ratio": 98.058,
+      "momentum": 101.176,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.54,
+      "rs_1m": -4.32,
+      "rs_3m": 5.84
+     },
+     {
+      "ratio": 98.527,
+      "momentum": 101.727,
+      "quadrant": "IMPROVING",
+      "rs_1w": -2.72,
+      "rs_1m": -4.62,
+      "rs_3m": 6.26
+     },
+     {
+      "ratio": 99.145,
+      "momentum": 102.103,
+      "quadrant": "IMPROVING",
+      "rs_1w": -0.4,
+      "rs_1m": -0.68,
+      "rs_3m": 0.92
+     },
+     {
+      "ratio": 99.849,
+      "momentum": 102.265,
+      "quadrant": "IMPROVING",
+      "rs_1w": 2.29,
+      "rs_1m": 3.89,
+      "rs_3m": -5.27
+     },
+     {
+      "ratio": 100.57,
+      "momentum": 102.197,
+      "quadrant": "LEADING",
+      "rs_1w": 2.87,
+      "rs_1m": 4.88,
+      "rs_3m": -6.6
+     },
+     {
+      "ratio": 101.232,
+      "momentum": 101.907,
+      "quadrant": "LEADING",
+      "rs_1w": 0.81,
+      "rs_1m": 1.38,
+      "rs_3m": -1.86
+     },
+     {
+      "ratio": 101.769,
+      "momentum": 101.422,
+      "quadrant": "LEADING",
+      "rs_1w": -1.99,
+      "rs_1m": -3.38,
+      "rs_3m": 4.58
+     },
+     {
+      "ratio": 102.127,
+      "momentum": 100.794,
+      "quadrant": "LEADING",
+      "rs_1w": -2.96,
+      "rs_1m": -5.03,
+      "rs_3m": 6.81
+     }
+    ]
+   }
+  ]
+ }
+}

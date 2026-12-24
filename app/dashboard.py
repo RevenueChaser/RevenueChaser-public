@@ -2757,6 +2757,51 @@ def view_rotation_holdings():
     return render_holdings_fragment(rows)
 
 
+@app.route("/api/rotation/v2")
+def api_rotation_v2():
+    """What v2's Sector Rotation screen draws: v1's map, cards, table and notes from the newest stored snapshot, as v1's
+    Refresh reads them, re-used while no data file changed. The up-volume board is a file of its job, so it is read anew
+    each time. Starts nothing."""
+    from revenuechaser.module_sector_rotation import v2_split
+    answer = _memo_render("module_sector_rotation_v2", None, v2_split.answer)
+    return jsonify({**answer, "up_volume": v2_split.up_volume(api_moneyflow().get_json())})
+
+
+@app.route("/api/rotation/v2/extras")
+def api_rotation_v2_extras():
+    """The slow parts of the same page: each fund's net creations and 13F holders, and the early-turn rule's record."""
+    from revenuechaser.module_sector_rotation import v2_split
+    return jsonify(_memo_render("module_sector_rotation_v2_extras", None, v2_split.extras))
+
+
+@app.route("/api/rotation/v2/heatmap")
+def api_rotation_v2_heatmap():
+    """The stock heatmap's own payload (``heatmap.payload``); ``map`` is None when there is nothing to draw."""
+    from revenuechaser.module_sector_rotation import heatmap
+    return jsonify(ok=True, map=_memo_render("module_sector_rotation_v2_heatmap", None, heatmap.payload))
+
+
+@app.route("/api/rotation/v2/holdings")
+def api_rotation_v2_holdings():
+    """What stands under one fund's row in v1: a sector's industries or the fund's top holdings, with the list's source."""
+    from revenuechaser.module_sector_rotation import v2_split
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    return jsonify(v2_split.holdings(ticker, _load_holdings_bulk_cache))
+
+
+@app.route("/api/rotation/v2/trail")
+def api_rotation_v2_trail():
+    """The trail page's paths between two stored weeks (``?start=&end=``, the last eight without them)."""
+    from revenuechaser.module_sector_rotation import v2_split
+    try:
+        start, end = (date.fromisoformat(raw) if (raw := request.args.get(key)) else None for key in ("start", "end"))
+    except ValueError:
+        return jsonify(ok=False, error="bad date"), 400
+    return jsonify(_memo_render("module_sector_rotation_v2_trail", (start, end), lambda: v2_split.trail(start, end)))
+
+
 def _load_holdings_bulk_cache(ticker: str):
     """A ticker's holdings from the spine's whole lists, falling back to its newest N-PORT report (no RS, no
     network; #642 PR 4, #354 C5). ``provider``, ``as_of`` and ``truncated`` ride along so the fragment can say
