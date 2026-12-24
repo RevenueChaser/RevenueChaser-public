@@ -46,7 +46,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
-from ... import caps, ops, retried_issues
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, av_keys, common
@@ -145,22 +145,33 @@ def label_asked_path(ticker: str, as_of: date) -> Path:
     return common.raw_dir(NAME) / str(ticker) / f"label-{as_of.isoformat()}.asked"
 
 
-def label_asked(ticker: str, as_of: date) -> bool:
-    """Whether this ticker's ``EARNINGS`` answer was asked already for ``as_of``. Its label is read from the served
-    fundamentals file, which a fetch-only run does not rebuild, so without this mark every run of the day asked
+#: An ``EARNINGS`` label that did not move is asked again after this many days. Asked daily, 470 companies cost 14 % of
+#: every day of 20-23 Dec 2026 and 459 of them still had no newer label.
+LABEL_DAYS = 7
+#: A company that reports within this many days, or reported in the last ``av_earnings.RECENT_DAYS``, is asked daily.
+LABEL_SOON_DAYS = 3
+
+
+def label_asked(ticker: str, as_of: date, days: int = 1) -> bool:
+    """Whether this ticker's ``EARNINGS`` answer was asked in the ``days`` days up to ``as_of``. Its label is read from
+    the served fundamentals file, which a fetch-only run does not rebuild, so without this mark every run of the day asked
     the same answers again (10 Dec 2026: 3 of each 2-minute run's 5 calls)."""
-    return label_asked_path(ticker, as_of).exists()
+    return any(label_asked_path(ticker, as_of - timedelta(days=n)).exists() for n in range(days))
+
+
+class KeyRefused(base.CapReached):
+    """Alpha Vantage itself said the key's day is over, whatever our own count says."""
 
 
 def refuse(body: dict, name: str) -> None:
-    """Raise for an Alpha Vantage refusal: ``CapReached`` when it says the key's day is over ("... requests per
+    """Raise for an Alpha Vantage refusal: ``KeyRefused`` when it says the key's day is over ("... requests per
     day"), so the run drops that key and goes on with the others; ``SourceError`` for any other refusal."""
     refused = [k for k in REFUSALS if k in body]
     if not refused:
         return
     # Named from our own list, never echoed from the answer: it could repeat the request, and the key is in it.
     if any("per day" in str(body.get(k) or "").lower() for k in refused):
-        raise base.CapReached(f"{name}: the key's day is over ({', '.join(refused)})")
+        raise KeyRefused(f"{name}: the key's day is over ({', '.join(refused)})")
     raise base.SourceError(f"{name}: the provider refused ({', '.join(refused)})")
 
 
@@ -338,6 +349,12 @@ class EarningsTranscripts:
         rest_panel = sorted({(t, q) for t, _ in rest_pairs for q in av_earnings.labels_between(t, PANEL_FROM, as_of)
                              if norm_ticker(t) not in PANEL_SKIP and (t, q) not in rest_taken and not held(t, q)},
                             key=lambda p: (p[1], p[0]), reverse=True)
+        # A quarter reported before the company's first price bar goes last, not never: on the watch lists 49 of 521
+        # such quarters did have a call (23 Dec 2026), against 9,789 of 10,754 after it.
+        first = read.first_sessions({t for t, _ in rest_panel})
+        listed = {(t, q) for t, day in first.items() if day > PANEL_FROM
+                  for q in av_earnings.labels_between(t, day, as_of)}
+        rest_panel.sort(key=lambda p: first.get(p[0], PANEL_FROM) > PANEL_FROM and p not in listed)
         if not pairs and not ask and not rest_pairs and not rest_ask:
             ctx.notes.append("no reported quarter yet (no fundamentals file, or no report dates)")
         if ctx.scope and ctx.scope.names:
@@ -356,6 +373,9 @@ class EarningsTranscripts:
         cik_of = {norm_ticker(ts[0]): cik for part in (by_cik, rest) for cik, ts in part.items() if ts}
         events = read.earnings_events(start=as_of, end=as_of + timedelta(days=CALENDAR_DAYS))
         ctx.pending["_transcript_events"] = events
+        ctx.pending["_transcript_label_daily"] = {
+            common.norm_cik(e.get("cik")) for e in [*rows, *events] if isinstance(e.get("report_date"), date)
+            and -av_earnings.RECENT_DAYS <= (e["report_date"] - as_of).days <= LABEL_SOON_DAYS}
         newest = by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
         previous = by_next_report(ctx.pending.get("_transcript_previous") or [], events)
         rest_newest = by_next_report([(t, q) for t, q in rest_pairs if not held(t, q)], events)
@@ -374,8 +394,9 @@ class EarningsTranscripts:
             return []
         pool = av_keys.pool(ctx)
         # Key 1 (home IP, no proxy) is the spine build's and the hourly calendar fetch's: it is spent here only when
-        # it is the only key there is.
-        keys = [k for k in pool if k.proxy] or pool
+        # it is the only key there is, not when the others rest or their proxies are down.
+        extra = any((os.getenv(env) or "").strip() for _, env, proxy in av_keys.KEYS if proxy)
+        keys = [k for k in pool if k.proxy] if extra else pool
         turn = [0]
         out: list[Path] = []
         missing = 0
@@ -402,7 +423,9 @@ class EarningsTranscripts:
         # 1. Alpha Vantage's own label first: an EARNINGS answer for each company that has none newer than its
         #    last report. Its quarters go to ``alphavantage/earnings`` as that dataset's own run would write them.
         answers, asked = [], 0
-        ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of)]
+        daily = ctx.pending.get("_transcript_label_daily") or set()
+        named = bool(ctx.scope and ctx.scope.names)      # a name asked for by hand does not wait a week
+        ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of, 1 if named or cik in daily else LABEL_DAYS)]
         for cik, ticker in ask:
             done, raw = self._with_key(ctx, keys, turn,
                                        lambda k: av_earnings.DATASET.ask(ctx, cik, ticker, k, as_of))
@@ -448,16 +471,19 @@ class EarningsTranscripts:
             k = keys[turn[0] % len(keys)]
             try:
                 ctx.check_cap(k.counter)             # before the request, so no key's cap is ever overspent
-                result = call(k)
             except base.CapReached:
-                # Alpha Vantage's day is not our New York day (8 Dec 2026: keys spent at 01:15 Amsterdam were still
-                # refused at 12:45 with our counter at 3). Its word fills our counter to the cap, which is what the
-                # key rotation reads to close this key and open the next.
-                ctx.flush_counts(k.counter)
-                short = (caps.cap_for(k.counter) or 0) - ops.calls_today(k.counter)
-                if short > 0:
-                    ops.count_calls(k.counter, short)
                 keys.remove(k)                       # this key's day is spent; the others go on
+                continue
+            try:
+                result = call(k)
+            except base.CapReached as exc:
+                # Alpha Vantage's day is not our New York day (8 Dec 2026: keys spent at 01:15 Amsterdam were still
+                # refused at 12:45 with our counter at 3). Its word is a mark of its own, which closes the key in the
+                # rotation; the counter keeps the requests sent (22 Dec 2026, when it was filled: 3,250 for 922).
+                if isinstance(exc, KeyRefused):
+                    av_keys.mark(k.counter, "refused")
+                    ctx.notes.append(f"{k.counter}: refused by Alpha Vantage, closed for 24 hours")
+                keys.remove(k)
                 continue
             except base.SourceError:
                 if k.proxy is None:
@@ -466,6 +492,10 @@ class EarningsTranscripts:
                 ctx.notes.append(f"{k.counter}: no answer through {k.proxy}, the key is not used again today")
                 keys.remove(k)
                 continue
+            finally:
+                # Counted first: a fresh mark beside a count of 0 would read as a key that still has to rest.
+                ctx.flush_counts(k.counter)
+                av_keys.mark(k.counter, "called")
             turn[0] += 1
             return True, result
         return False, None
