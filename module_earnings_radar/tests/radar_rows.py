@@ -31,16 +31,18 @@ def rule(score, *reasons, available=True, coverage=1.0) -> dict:
     return {"score": score, "available": available, "coverage": coverage, "reasons": list(reasons)}
 
 
-def quarters(n: int, *, implied=True, revenue=True, awaited=False) -> str:
+def quarters(n: int, *, implied=True, revenue=True, awaited=False, two_day=False, not_this="") -> str:
     rows = []
     for i in range(n):
         est, eps = 1.0 + i * 0.05, 1.0 + i * 0.05 + (0.08 if i % 3 else -0.06)
         rows.append({"q": f"Q{i % 4 + 1} {25 + i // 4}", "date": f"{2025 + i // 4}-{i % 4 * 3 + 2:02d}-12", "implied": 6.5 + i * 0.25 if implied else None,
-                     "actual": [4.2, -7.9, 9.4, 0.0, -2.35, 11.05, 6.0, -12.5][i % 8], "eps_actual": round(eps, 2), "eps_est": round(est, 2),
+                     "actual": [4.2, -7.9, 9.4, 0.0, -2.35, 11.05, 6.0, -12.5][i % 8], "two_day": two_day, "eps_actual": round(eps, 2), "eps_est": round(est, 2),
                      "surprise_dollar": round(eps - est, 4), "surprise_pct": round(100 * (eps - est) / est, 2),
                      "revenue_actual": 1.2e9 + i * 7.5e7 if revenue else None, "revenue_est": None})
     if awaited:
         rows[-1].update(revenue_actual=None, revenue_est=1.9e9)
+    if not_this:
+        rows[-1]["not_this"] = not_this
     return json.dumps(rows)
 
 
@@ -79,13 +81,15 @@ def cards() -> list[TradeCard]:
         card("ZQBB", "Bramble & Co", "AM", bias_label="BEARISH_LEAN", direction_score=-21.0, volatility_edge_score=31.0, confidence_score=33.0,
              final_action="SHARES_BEARISH", trade_read="Defined risk only", rule_audit={"rule8_sentiment": rule(-21, "Put demand")}, agh_points=3, agh_accel=False,
              agh_owners="Distributing", agh_dilution=True, liquidity_label="Thin", rotation_quadrant="LAGGING", rotation_basis="sector XLI", edge_ratio=0.74,
-             edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
+             edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", earn_days=["2026-12-16", "2025-08-12", "2025-05-12", "2025-02-12"], beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
              insider_buys={"usd": 84_300.0, "buys": 1, "buyers": 1, "cluster": False, "newest": "2026-11-19", "dropped": 0},
              gex_structure="Negative gamma regime", inst_flow_label="Flow unavailable (provider failure)", flow_source="failed", past_1d="-0.4%",
-             gex_put_wall="$38.00", gex_gamma_flip="$44.00", gex_call_wall="$45.00", detail_json=quarters(3, implied=False, revenue=False)),
+             gex_put_wall="$38.00", gex_gamma_flip="$44.00", gex_call_wall="$45.00", gex_spot="$42.60", gex_as_of="2026-12-21",
+             price_as_of="2026-12-04", detail_json=quarters(3, implied=False, revenue=False, two_day=True, not_this="2026-12-04")),
         card("ZQCC", "Copperleaf Logistics International", "AM", rule_audit=bare, detail_json="[]", agh_owners="Mixed", rotation_quadrant="WEAKENING",
              rotation_basis="funds", filter_reasons="no screener row", liquidity_label="N/A", expected_move_pct=0.0, market_cap="", stock_volume="",
-             option_volume="", total_open_interest="", current_price="", insider_buys=None, confidence_score=0.0),
+             option_volume="", total_open_interest="", current_price="", insider_buys=None, confidence_score=0.0,
+             earn_note="No price is stored for this company."),
         card("ZQDD", "Dunmore Foods", "PM", bias_label="BULLISH_LEAN", direction_score=14.0, confidence_score=28.0, final_action="DIRECTIONAL_WATCH",
              sector="Consumer Staples", rule_audit={"rule8_sentiment": rule(14, "Retail call share 66%")}, agh_points=6, agh_accel=True, rotation_quadrant="IMPROVING",
              rotation_basis="funds", beat_history=beats(0.2, 0.9), since_er_chart=since(0.4), edge_ratio=1.0, edge_median_realized=6.4,
