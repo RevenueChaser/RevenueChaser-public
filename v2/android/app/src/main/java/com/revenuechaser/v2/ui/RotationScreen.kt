@@ -255,7 +255,7 @@ fun RotationScreen(
             }
             item {
                 CoPanel {
-                    RcSegmented(listOf("rotation" to "Rotation", "flows" to "Price, flows, owners"), p.tab, Modifier) { go { copy(tab = it) } }
+                    RcSegmented(listOf("rotation" to "Rotation", "flows" to "Flows, owners"), p.tab, Modifier) { go { copy(tab = it) } }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.weight(1f)) { CoQuiet(if (funds.isEmpty()) "No fund of this choice is in the snapshot." else "${funds.size} ETFs") }
                         RcButton(sortLabel(ROT_COLUMNS, ui.sort), { sorting = true })
