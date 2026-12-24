@@ -1590,6 +1590,17 @@ def run_storage_picture(uw=None) -> Path:
         + (f" \u2014 {len(capped)} folders ran out of time, so their counts are a floor" if capped else ""))
 
 
+def run_portfolio(uw=None, scheduled: bool = False) -> None:
+    """The Portfolio board's run (#1818): IBKR's Flex report into ``boards/portfolio.duckdb``.
+
+    The note is a day, counts and a state. A failure is one fixed sentence with no cause behind it: this job's error and
+    its traceback are read by anyone who opens the log.
+    """
+    from revenuechaser.core.providers import ibkr_flex
+    from revenuechaser.module_portfolio import job
+    ledger.add_note(job.run(ibkr_flex.fetch, scheduled=scheduled))
+
+
 def run_credit_report(uw=None) -> None:
     """The Credit report board's Fetch (#63): EVREN reads the waiting weekly PDFs and the pass checks them.
 
