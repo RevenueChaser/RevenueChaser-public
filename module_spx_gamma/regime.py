@@ -111,6 +111,9 @@ def change_conditions(snapshot: dict, history: dict | None = None, asof=None) ->
     if charm is not None and charm != 0:
         way = "from minus to plus" if charm < 0 else "from plus to minus"
         at = f" at {pin:,.0f}" if pin is not None else ""
-        out.append({"trigger": f"Charm changes sign ({way})",
+        from .normalize import day_source   # normalize imports this module
+        # A chain day's other charms are calls minus puts, so the pin's own sum is named (#2765).
+        what = "The report pin's charm (calls plus puts)" if day_source(snapshot) == "chain" else "Charm"
+        out.append({"trigger": f"{what} changes sign ({way})",
                     "then": f"the pin's pull{at} reverses, so the close drifts the other way"})
     return out

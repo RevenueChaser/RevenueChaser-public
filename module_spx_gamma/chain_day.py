@@ -11,7 +11,9 @@ of 11 Dec, 5 sessions 2026-11-30..12-04, ~147 strikes within 5 % of spot each): 
 greek-exposure scale and its ``*_gamma_oi`` on UW's spot-exposure scale, both within 3-15 %; delta and vanna on UW's
 greek-exposure scale. Charm is ours per calendar day (UW's is per year and more); the cards read its sign and its
 relative size only. In UW's spot exposures puts carry charm and vanna with the opposite sign, so they are flipped
-there.
+there. The put charm is flipped in the per-expiry rows too, so the session table sums the dealers' charm (long calls,
+short puts) as the cards and the dealer book do (#2765). The rows per expiry and strike keep calls plus puts: the
+report's pin is defined on that sum, and its strike sets a scenario edge.
 
 **What has no source** (owner's K5: shown as n/a): the volume-mode levels and flips, net premium, IV rank, the
 variance risk premium, realized vol, the intraday flows, the 30-minute SPY bars and the VIX greeks. The core levels
@@ -204,7 +206,8 @@ def raw(session: date, rows: list[dict] | None = None, prev_rows: list[dict] | N
         dte = (e - session).days
         sums = {f: sum(_f(r.get(f)) for r in er) for f in STRIKE_FIELDS}
         expiry_rows.append({"expiry": e.isoformat(), "dte": dte, **{f: sums[f] for f in STRIKE_FIELDS
-                                                                    if not f.endswith("gamma_oi")}})
+                                                                    if not f.endswith("gamma_oi")},
+                            "put_charm": -sums["put_charm"]})
         iv = _atm_iv(er, spot)
         if iv is not None:
             term.append({"expiry": e.isoformat(), "dte": dte, "volatility": iv,
