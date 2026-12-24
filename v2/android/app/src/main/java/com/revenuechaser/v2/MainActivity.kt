@@ -69,6 +69,7 @@ import com.revenuechaser.v2.repo.parseTabValues
 import com.revenuechaser.v2.repo.parseVcData
 import com.revenuechaser.v2.repo.parseVcHead
 import com.revenuechaser.v2.repo.parseWatchBoard
+import com.revenuechaser.v2.repo.runJob
 import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.watchPost
 import com.revenuechaser.v2.repo.watchPostJson
@@ -166,7 +167,19 @@ import com.revenuechaser.v2.update.UpdateChecker
 import com.revenuechaser.v2.update.UpdateController
 import com.revenuechaser.v2.ui.WidgetDef
 import com.revenuechaser.v2.ui.WidgetPayload
+import com.revenuechaser.v2.ui.settings.CONTROL_PATH
+import com.revenuechaser.v2.ui.settings.FILES_PATH
+import com.revenuechaser.v2.ui.settings.LOGIN_PATH
+import com.revenuechaser.v2.ui.settings.PartPresses
+import com.revenuechaser.v2.ui.settings.RECOUNT_JOB
 import com.revenuechaser.v2.ui.settings.SettingsScreen
+import com.revenuechaser.v2.ui.settings.loginAddress
+import com.revenuechaser.v2.ui.settings.parseControlPart
+import com.revenuechaser.v2.ui.settings.parseFilesPart
+import com.revenuechaser.v2.ui.settings.parseSample
+import com.revenuechaser.v2.ui.settings.samplePath
+import com.revenuechaser.v2.ui.settings.stockFilterPath
+import com.revenuechaser.v2.ui.settings.switchRefusal
 import com.revenuechaser.v2.ui.age
 import com.revenuechaser.v2.ui.asofText
 import com.revenuechaser.v2.ui.liveListId
@@ -250,11 +263,15 @@ class SettingsLanes {
     val buildState = Lane(::parseBuildState)
     val datasets = Lane(::parseDatasets)
     val automations = Lane(::parseAutomations)
+    val files = Lane(::parseFilesPart)
+    val control = Lane(::parseControlPart)
     val logs = Lane(::parseLogs)
     val runs = Lane(::parseRuns)
     private val lookups = mutableMapOf<String, Lane<Lookup>>()
     fun lookup(ticker: String): Lane<Lookup> = lookups.getOrPut(ticker) { Lane(::parseLookup) }
 }
+
+private val UNREACHED = IllegalStateException("could not reach the dashboard")
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
@@ -597,7 +614,29 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         settings.datasets.run(repo, "settings.datasets", SettingsRoutes.DATASETS)
         settings.automations.run(repo, "settings.automations", SettingsRoutes.AUTOMATIONS)
         settings.runs.run(repo, "settings.runs", SettingsRoutes.RUNS)
+        refreshParts()
     }
+
+    /** The served files and their control, from the dashboard's flow model. */
+    private suspend fun refreshParts() {
+        settings.files.run(repo, "settings.files", FILES_PATH)
+        settings.control.run(repo, "settings.control", CONTROL_PATH)
+    }
+
+    fun partPresses() = PartPresses(
+        sample = { table, kept, done -> doorGet(samplePath(table, kept), ::parseSample) { got -> done(got.fold({ it }, { Result.failure(UNREACHED) })) } },
+        filter = { name, on, done ->
+            settingsPress(stockFilterPath(name), "{\"on\":$on}", "v2", plain = false) { got -> done(got.fold({ (code, text) -> switchRefusal(code, text) }, { UNREACHED.message })) }
+        },
+        recount = { onStatus, done ->
+            viewModelScope.launch {
+                done(withContext(Dispatchers.IO) { runJob(door, RECOUNT_JOB, emptyMap(), "Recount", onStatus = onStatus, join = true) })
+            }
+        },
+        login = { done -> settingsPress(LOGIN_PATH, null, "v2", plain = false) { got -> done(got.fold({ (code, text) -> loginAddress(code, text) }, { Result.failure(UNREACHED) })) } },
+        // A press makes the dashboard build a newer model behind its answer: the 15 s loop reads that one.
+        reread = { viewModelScope.launch { refreshParts() } },
+    )
 
     private var logsJob: kotlinx.coroutines.Job? = null
     private var logsFrom: String? = null

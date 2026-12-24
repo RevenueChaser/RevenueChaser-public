@@ -1,0 +1,540 @@
+{
+ "files": {
+  "read_at": "2026-10-30T17:31:00+00:00",
+  "builds": {
+   "live": "1 of 2 files built on a copy of the live one",
+   "owed": "3 key(s) owed a rebuild",
+   "rows": [
+    {
+     "file": "prices.duckdb",
+     "mode": "on the live file",
+     "mode_note": null,
+     "built": "2026-10-30 02:04",
+     "parquet": "3,130 files · not checked",
+     "audit": "50 keys",
+     "audit_found": "2 differ",
+     "audit_at": "2026-10-30 03:00",
+     "differs": true,
+     "owed": "3"
+    },
+    {
+     "file": "spine.duckdb",
+     "mode": "built whole",
+     "mode_note": "no mode on record",
+     "built": "2026-10-28 02:04",
+     "parquet": "no manifest yet",
+     "audit": "no round yet",
+     "audit_found": null,
+     "audit_at": null,
+     "differs": false,
+     "owed": null
+    }
+   ]
+  },
+  "files": [
+   {
+    "name": "spine.duckdb",
+    "words": "size not known · 1 line",
+    "path": "spine.duckdb",
+    "roots": {
+     "raw": "/r",
+     "parquet": "/p",
+     "ssd": "/s"
+    },
+    "walked": "walked 08:30, 58 h ago",
+    "steps": [
+     {
+      "step": 7,
+      "label": "Identity spine (security, tiers, history)",
+      "dataset": "spine/security",
+      "state": "built",
+      "role": "build",
+      "role_words": "writes the served tables from the others' Parquet",
+      "cadence": "weekly",
+      "next": "automation off · Fetch only",
+      "limits": null,
+      "checked": "26 Oct",
+      "source_as_of": "27 Oct",
+      "sources": [],
+      "from": [],
+      "tables": [
+       "security",
+       "security_history",
+       "gics_history",
+       "index_membership",
+       "etf",
+       "my_universe",
+       "my_universe_changes",
+       "etf_class",
+       "etf_class_changes",
+       "etf_theme"
+      ],
+      "raw": "no folder yet",
+      "parquet": "no folder yet"
+     }
+    ],
+    "tables": [
+     {
+      "name": "security",
+      "columns": [
+       [
+        "ticker",
+        "text primary key"
+       ],
+       [
+        "cik",
+        "text"
+       ],
+       [
+        "name",
+        "text"
+       ],
+       [
+        "exchange",
+        "text"
+       ]
+      ]
+     }
+    ],
+    "readers": {
+     "line": "14 of 18 boards read it",
+     "boards": [
+      {
+       "group": "Home",
+       "board": "Welcome",
+       "tables": [
+        "security"
+       ],
+       "needs": [
+        "identity.security"
+       ],
+       "planned": false,
+       "writes": "welcome.duckdb",
+       "also_reads": []
+      },
+      {
+       "group": "Home",
+       "board": "Watch lists",
+       "tables": [
+        "security",
+        "etf"
+       ],
+       "needs": [
+        "identity.security",
+        "identity.etf"
+       ],
+       "planned": false,
+       "writes": "watchlists.duckdb",
+       "also_reads": []
+      }
+     ]
+    },
+    "samples": []
+   },
+   {
+    "name": "prices.duckdb",
+    "words": "no file yet · 2 lines",
+    "path": "/s/prices.duckdb",
+    "roots": {
+     "raw": "/r",
+     "parquet": "/p",
+     "ssd": "/s"
+    },
+    "walked": "walked 08:30, 58 h ago",
+    "steps": [
+     {
+      "step": 8,
+      "label": "Price history and actions (WRDS: Compustat, CRSP)",
+      "dataset": "wrds/prices",
+      "state": "tested",
+      "role": "first",
+      "role_words": "the first source: its value is served",
+      "cadence": "daily",
+      "next": "automation off · Fetch only",
+      "limits": null,
+      "checked": "—",
+      "source_as_of": "27 Oct",
+      "sources": [
+       "WRDS"
+      ],
+      "from": [],
+      "tables": [
+       "price_bar_daily",
+       "corporate_action",
+       "price_revision",
+       "wrds_price_diff"
+      ],
+      "raw": "no folder yet",
+      "parquet": "no folder yet"
+     },
+     {
+      "step": 8,
+      "label": "Daily bars (Alpaca, the tester: compared, never served)",
+      "dataset": "alpaca/bars",
+      "state": "built",
+      "role": "cross-check",
+      "role_words": "compared, not served",
+      "cadence": "daily",
+      "next": "automation off · Fetch only",
+      "limits": null,
+      "checked": "29 Oct",
+      "source_as_of": "27 Oct",
+      "sources": [
+       "Alpaca"
+      ],
+      "from": [],
+      "tables": [
+       "price_bar_daily"
+      ],
+      "raw": "52 files · 29.6 MB",
+      "parquet": "52 files · 8.6 MB"
+     },
+     {
+      "step": 9,
+      "label": "Market cap from the bars and the shares",
+      "dataset": "derived/market_cap",
+      "state": "built",
+      "role": "build",
+      "role_words": "writes the served tables from the others' Parquet",
+      "cadence": "daily",
+      "next": "automation off · Fetch only",
+      "limits": null,
+      "checked": "29 Oct",
+      "source_as_of": "27 Oct",
+      "sources": [],
+      "from": [
+       {
+        "step": 8,
+        "dataset": "wrds/prices"
+       }
+      ],
+      "tables": [],
+      "raw": "52 files · 29.6 MB",
+      "parquet": "52 files · 8.6 MB"
+     }
+    ],
+    "tables": [
+     {
+      "name": "price_bar_daily",
+      "columns": [
+       [
+        "security_id",
+        "text"
+       ],
+       [
+        "session_date",
+        "date"
+       ],
+       [
+        "symbol",
+        "text"
+       ],
+       [
+        "cik",
+        "text"
+       ]
+      ]
+     },
+     {
+      "name": "market_cap_daily",
+      "columns": [
+       [
+        "security_id",
+        "text"
+       ],
+       [
+        "market_cap",
+        "double"
+       ]
+      ]
+     }
+    ],
+    "readers": {
+     "line": "8 of 18 boards read it",
+     "boards": [
+      {
+       "group": "Home",
+       "board": "Watch lists",
+       "tables": [
+        "price_bar_daily",
+        "corporate_action",
+        "security_symbol",
+        "market_cap_daily"
+       ],
+       "needs": [
+        "prices.bars",
+        "prices.actions",
+        "prices.security_ids",
+        "prices.latest"
+       ],
+       "planned": false,
+       "writes": "watchlists.duckdb",
+       "also_reads": []
+      },
+      {
+       "group": "Research",
+       "board": "Financials",
+       "tables": [
+        "price_bar_daily",
+        "shares_class",
+        "market_cap_daily"
+       ],
+       "needs": [
+        "prices.bars",
+        "prices.shares",
+        "prices.market_cap",
+        "prices.latest"
+       ],
+       "planned": true,
+       "writes": null,
+       "also_reads": [
+        "asymmetric_growth.duckdb"
+       ]
+      }
+     ]
+    },
+    "samples": [
+     {
+      "table": "price_bar_daily",
+      "built": true,
+      "notes": [
+       "One line a name and session."
+      ],
+      "columns": [
+       {
+        "name": "security_id",
+        "type": "text",
+        "from": "spine"
+       },
+       {
+        "name": "session_date",
+        "type": "date",
+        "from": "Alpaca"
+       },
+       {
+        "name": "symbol",
+        "type": "text",
+        "from": null
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "board_files": {
+   "line": "14 files, 0 on the disk",
+   "files": [
+    {
+     "name": "welcome.duckdb",
+     "path": ".store/boards/welcome.duckdb",
+     "also": [],
+     "tables": [
+      {
+       "name": "welcome_breadth",
+       "columns": [
+        [
+         "session_date",
+         "date primary key"
+        ],
+        [
+         "universe",
+         "integer"
+        ],
+        [
+         "names",
+         "integer"
+        ],
+        [
+         "advancers",
+         "integer"
+        ]
+       ]
+      },
+      {
+       "name": "welcome_earnings",
+       "columns": [
+        [
+         "earnings_date",
+         "date"
+        ],
+        [
+         "ticker",
+         "text"
+        ],
+        [
+         "report_session",
+         "text"
+        ],
+        [
+         "full_name",
+         "text"
+        ]
+       ]
+      }
+     ],
+     "words": "written by Welcome · 4 tables · not on the disk yet"
+    },
+    {
+     "name": "watchlists.duckdb",
+     "path": ".store/boards/watchlists.duckdb",
+     "also": [
+      "Settings"
+     ],
+     "tables": [
+      {
+       "name": "wl_change",
+       "columns": [
+        [
+         "list_id",
+         "text"
+        ],
+        [
+         "symbol",
+         "text"
+        ],
+        [
+         "action",
+         "text"
+        ],
+        [
+         "changed_at",
+         "double"
+        ]
+       ]
+      },
+      {
+       "name": "wl_item",
+       "columns": [
+        [
+         "list_id",
+         "text"
+        ],
+        [
+         "symbol",
+         "text"
+        ],
+        [
+         "section_id",
+         "text"
+        ],
+        [
+         "position",
+         "integer"
+        ]
+       ]
+      }
+     ],
+     "words": "written by Watch lists · 4 tables · not on the disk yet"
+    }
+   ]
+  }
+ },
+ "control": {
+  "read_at": "2026-10-30T17:31:00+00:00",
+  "errors": [
+   {
+    "table": "ibkr",
+    "where": "ibkr_login.collect",
+    "error": "OSError: locked"
+   }
+  ],
+  "gateway": {
+   "state": "open",
+   "ok": true,
+   "words": "logged in",
+   "login": true
+  },
+  "filters": [
+   {
+    "name": "stock-filter-asymmetric_growth",
+    "label": "Asymmetric Growth",
+    "on": true,
+    "words": "hides 0 today"
+   },
+   {
+    "name": "stock-filter-comovement",
+    "label": "Co-movement",
+    "on": false,
+    "words": "hides 0 today · takes effect at the next run"
+   },
+   {
+    "name": "stock-filter-financials",
+    "label": "Financials",
+    "on": null,
+    "words": "hides 0 today"
+   }
+  ],
+  "walked": "walked 08:30, 58 h ago",
+  "files": [
+   {
+    "name": "spine.duckdb",
+    "open": 7,
+    "datasets": [
+     {
+      "dataset": "spine/security",
+      "coverage": {
+       "share": 0.5,
+       "target": 0.95,
+       "text": "50.0% · target 95%",
+       "ok": false
+      },
+      "open": 7,
+      "issues": [],
+      "runs": []
+     }
+    ]
+   },
+   {
+    "name": "prices.duckdb",
+    "open": 3,
+    "datasets": [
+     {
+      "dataset": "wrds/prices",
+      "coverage": {
+       "share": null,
+       "target": 0.99,
+       "text": "not measured yet · target 99%",
+       "ok": null
+      },
+      "open": 0,
+      "issues": [],
+      "runs": []
+     },
+     {
+      "dataset": "alpaca/bars",
+      "coverage": {
+       "share": 0.97,
+       "target": 0.99,
+       "text": "97.0% · target 99%",
+       "ok": false
+      },
+      "open": 3,
+      "issues": [
+       {
+        "kind": "gap",
+        "detail": "no bar for 2026-10-27",
+        "key": "XYZW",
+        "since": "28 Oct"
+       }
+      ],
+      "runs": [
+       {
+        "when": "2026-10-29",
+        "result": "loaded",
+        "as_of": "2026-10-28",
+        "rows": "+5,600 / −2",
+        "calls": "12",
+        "note": "one session"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "name": "delisted.duckdb",
+    "open": 0,
+    "datasets": []
+   }
+  ]
+ }
+}

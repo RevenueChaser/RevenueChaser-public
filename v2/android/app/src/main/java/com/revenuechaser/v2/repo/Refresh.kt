@@ -29,19 +29,20 @@ private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive
  * [word], the press's own name. [onStatus] hears the job's state at every poll. */
 suspend fun runRefresh(
     door: Door, board: String = "module_fundamentals", pollMs: Long = POLL_MS, word: String = "Refresh", onStatus: (String) -> Unit = {},
-): String? = runJob(door, board, mapOf("no_fetch" to "1"), word, pollMs, onStatus).let { if (it.ok) null else it.said }
+): String? = runJob(door, board, mapOf("no_fetch" to "1"), word, pollMs, onStatus = onStatus).let { if (it.ok) null else it.said }
 
 /** How a job ended: whether it is done, and what there is to say (a failure's sentence, or the job's own message). */
 data class JobEnd(val ok: Boolean, val said: String?)
 
-/** Starts the job of [route] with [form] and follows it to its end. */
+/** Starts the job of [route] with [form] and follows it to its end; with [join], one that already runs is followed. */
 suspend fun runJob(
-    door: Door, route: String, form: Map<String, String>, word: String, pollMs: Long = POLL_MS, onStatus: (String) -> Unit = {},
+    door: Door, route: String, form: Map<String, String>, word: String, pollMs: Long = POLL_MS, join: Boolean = false,
+    onStatus: (String) -> Unit = {},
 ): JobEnd = try {
     val (code, body) = door.send(runPath(route), form)
     val started = answer(body)
     val id = started.text("job_id")
-    if (code !in 200..299 || id == null) JobEnd(false, "$word refused: ${started.text("error") ?: started.text("detail") ?: "HTTP $code"}")
+    if (code !in 200..299 && !(join && code == 409) || id == null) JobEnd(false, "$word refused: ${started.text("error") ?: started.text("detail") ?: "HTTP $code"}")
     else {
         val end: JobEnd
         while (true) {
