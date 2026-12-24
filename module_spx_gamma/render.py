@@ -157,6 +157,10 @@ def _vol_term_rows(snapshot: dict) -> list[dict]:
     return rows[:10]
 
 
+#: In the place of the migration table when the session before is not stored, or another source built it (#2833).
+NO_EARLIER_DAY = "No earlier day of the same source."
+
+
 def level_migration(snapshot: dict, prev_snapshot: dict | None) -> list[dict]:
     cur = snapshot.get("levels", {})
     prev = (prev_snapshot or {}).get("levels", {})
@@ -321,8 +325,8 @@ def builder_line(snapshot: dict) -> str | None:
     if not isinstance(req, dict):
         return None
     asked = "; ".join(f"{name} {state}" for name, state in sorted((req.get("datasets") or {}).items()))
-    return (f"Market store: builder requested at {req.get('requested_at')} ({asked}); the builder runs hourly at "
-            f":05, and this board shows what is stored now.")
+    return (f"Market store: builder requested at {req.get('requested_at')} ({asked}); the options file is built "
+            f"at 06:30 Amsterdam, and this board shows what is stored now.")
 
 
 def _spot_method(snapshot: dict) -> str:
@@ -392,7 +396,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
     def lv(key):
         return fmt_level(levels.get(key))
 
-    # ── week-over-week deltas (vs previous report/session) ──
+    # ── deltas against the trading session before, of the same source (run._load_prev_snapshot) ──
     delta_map: dict[str, float | str | None] = {}
     if prev_snapshot:
         def _d(cur, prev):
@@ -607,6 +611,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "signal_matrix": signal,
         "top_gex": top_gex_strikes(snapshot),
         "migration": level_migration(snapshot, prev_snapshot),
+        "migration_days": (asof, prev_snapshot.get("asof_date") or "Previous") if prev_snapshot else None,
+        "no_migration": NO_EARLIER_DAY,
         "summary_expiry": _expiry_summary(snapshot),
         "prediction": snapshot.get("prediction") or {},
         "pin_line": pin_source_line(snapshot),
