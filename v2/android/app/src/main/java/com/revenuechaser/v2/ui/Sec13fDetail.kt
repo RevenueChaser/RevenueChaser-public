@@ -191,10 +191,12 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
             // Bars of one place stand side by side, but for a mirrored pair: one is above the line and the other below.
             val beside = if (p.bars && !p.stacked && p.across?.mirrored == false) p.series.size else 1
             // A stack is drawn from its top part down, so that each lower one covers what it stands under.
-            p.series.indices.let { if (p.stacked) it.reversed() else it }.forEach { i ->
+            p.series.indices.let { if (p.stacked) it.reversed() else it.sortedBy { i -> p.series[i].first !in p.levels } }.forEach { i ->
                 val name = p.series[i].first
                 val values = p.drawn[i]
-                if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], (size.height * (1 - (v - low) / (high - low))).toFloat())) }
+                fun top(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
+                if (name in p.levels) values.forEachIndexed { at, v -> if (v != null) drawLine(colors[i % colors.size], Offset(xs[at] - 7.dp.toPx(), top(v)), Offset(xs[at] + 7.dp.toPx(), top(v)), 2.5.dp.toPx()) }
+                else if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], top(v))) }
                 else series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined)
             }
             p.across?.marker?.let { (at, _) -> ((at + 0.5) * size.width / p.labels.size).toFloat().let { x -> drawLine(c.amber, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }

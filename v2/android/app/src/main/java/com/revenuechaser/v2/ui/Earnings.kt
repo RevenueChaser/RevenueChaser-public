@@ -193,7 +193,7 @@ fun earnRevenue(quarters: List<ErQuarter>) = F13Panel(
 )
 fun earnEps(quarters: List<ErQuarter>) = F13Panel(
     "EPS ($)", "Actual", bars = false, labels = quarters.map { it.q }, values = quarters.map { it.eps }, partialFrom = null, decimals = 2, method = "Reported EPS of each quarter against the consensus before it.",
-    more = listOf("Consensus" to quarters.map { it.epsEst }), points = setOf("Actual", "Consensus"), across = F13Across(),
+    more = listOf("Consensus" to quarters.map { it.epsEst }), points = setOf("Actual"), levels = setOf("Consensus"), across = F13Across(),
     words = mapOf("Actual" to quarters.map { it.said("eps") }, "Consensus" to quarters.map { it.said("est") }),
 )
 

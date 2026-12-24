@@ -934,11 +934,19 @@ function renderRevenueChart(qs) {
   s += '</svg>';
   return s;
 }
+// The quarter just before this one, or null where it is not in the list (#2852): a label further back whose report is also more
+// than 120 days older. A 52-week year can end two quarters in one calendar quarter, so a label alone does not say it.
+function quarterBefore(qs, latest) {
+  var prev = qs[qs.indexOf(latest) - 1];
+  if (!prev) return null;
+  var at = [prev, latest].map(function(q){ var m = /^Q([1-4]) ([0-9]+)$/.exec(q.q); return m ? m[2] * 4 + Number(m[1]) : NaN; });
+  return at[1] - at[0] > 1 && (Date.parse(latest.date) - Date.parse(prev.date)) / 86400000 > 120 ? null : prev;
+}
 function renderRevenueMetrics(qs) {
   var revs = qs.filter(function(q){ return q.revenue_actual != null || q.revenue_est != null; });
   if (!revs.length) return '<span style="color:#484f58">Actual revenue only — no consensus data available.</span>';
   var latest = revs[revs.length-1];
-  var prev = revs.length >= 2 ? revs[revs.length-2] : null;
+  var prev = quarterBefore(qs, latest);
   var yoy = null;
   if (prev && prev.revenue_actual) { yoy = (latest.revenue_actual / prev.revenue_actual - 1) * 100; }
   var anyEst = revs.some(function(q){ return q.revenue_est != null; });

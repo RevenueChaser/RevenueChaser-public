@@ -145,4 +145,8 @@ describe('stacked bars', () => {
     drawOrder(3, true).forEach((part, at) => expect(drawn[at][0]).toBe(parts.slice(0, part + 1).reduce((n, p) => n + p[0], 0)));
     expect(drawOrder(3, false)).toEqual([0, 1, 2]);
   });
+
+  it('put level lines under the points, so a point on the same value does not hide its line', () => {
+    expect(drawOrder(3, false, [1])).toEqual([1, 0, 2]);
+  });
 });

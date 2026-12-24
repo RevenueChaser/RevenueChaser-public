@@ -36,6 +36,24 @@ const cut = (page: Page) =>
       .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)
       .map((e) => `${e.className}: ${e.textContent}`),
   );
+/** The words of the rail's level names and tables that break over two lines. */
+const broken = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.rc-er-levels small, .rc-er-table th, .rc-er-table td')].flatMap((e) => {
+      const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      const words: string[] = [];
+      while (texts.nextNode()) {
+        const node = texts.currentNode as Text;
+        for (const m of node.data.matchAll(/[\w$.,%+]+/g)) {
+          const r = document.createRange();
+          r.setStart(node, m.index);
+          r.setEnd(node, m.index + m[0].length);
+          if (new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size > 1) words.push(m[0]);
+        }
+      }
+      return words;
+    }),
+  );
 const sideways = (page: Page) => page.evaluate(() => (document.scrollingElement as Element).scrollWidth - window.innerWidth);
 
 for (const theme of ['light', 'dark'] as const) {
@@ -63,6 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('[data-rc="earnings-rail"] canvas').first()).toBeVisible();
     await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>('.rc-er details, .rc-er-rail details').forEach((d) => (d.open = true)));
     expect(await cut(page), 'open name').toEqual([]);
+    expect(await broken(page), 'open name').toEqual([]);
     expect(await sideways(page), 'open name').toBeLessThanOrEqual(0);
     await page.screenshot({ path: join(SHOTS, `earnings-open-${theme}.png`), fullPage: true });
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
