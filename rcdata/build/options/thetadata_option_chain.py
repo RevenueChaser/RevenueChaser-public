@@ -517,7 +517,8 @@ class ThetaDataOptionChain:
             if ctx.clock() - start >= RUN_BUDGET_S:
                 return "budget"
             path, params = STOCK if stem == "stock" else QUERY[stem]
-            ask = {"symbol": root} if stem == "stock" else {"symbol": root, "expiration": "*"}
+            ask = ({"symbol": far.stock_symbol(ticker_of[root])} if stem == "stock"
+                   else {"symbol": root, "expiration": "*"})
             try:
                 got = thetadata.get(ctx, path, {**ask, **params(d, cutoff_of(session, root, etfs))})
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
@@ -530,6 +531,7 @@ class ThetaDataOptionChain:
             return None
 
         jobs = missing(session, plan)
+        ticker_of = far.spine_names({root for stem, root in jobs if stem == "stock"})
         try:
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
                 results = list(pool.map(one, jobs))

@@ -197,7 +197,7 @@ def test_a_class_shares_history_has_the_spines_ticker(monkeypatch):
     handler, asked = _handler()
     with _ctx(handler) as ctx:
         ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
-    assert {s for _, s, _ in asked} == {"ZQBB"}, "asked under ThetaData's own symbol"
+    assert {(p, s) for p, s, _ in asked} == {("option/history/eod", "ZQBB"), ("stock/history/eod", "ZQB.B")}
     for table in ("iv_daily", "option_daily"):
         part = tables.partition_path(ih.SOURCE, table, D)
         assert duckdb.connect().execute(f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)})").fetchall() == [("ZQB-B",)]

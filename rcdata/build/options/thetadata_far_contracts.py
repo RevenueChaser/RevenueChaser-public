@@ -127,6 +127,13 @@ def spine_names(roots) -> dict[str, str]:
     return {r: named[s][0] or s for r, s in spelled.items()}
 
 
+def stock_symbol(ticker: str) -> str:
+    """The spine's ticker as ThetaData's stock side writes it: a share class with a dot (``BRK-B`` -> ``BRK.B``), where
+    its option side writes none (``BRKB``). Measured 24 Dec 2026: ``BRK.B`` one row, ``BRKB`` 472 "Unknown symbol"."""
+    from ..prices import alpaca_symbol
+    return alpaca_symbol(ticker)
+
+
 def snapshot(session: date) -> dict[tuple, dict]:
     """The session's far contracts with volume, in the record shape ``ibkr_far_contracts.contract_rows`` reads."""
     cut = (session + timedelta(days=MIN_DTE)).strftime("%Y%m%d")

@@ -235,6 +235,7 @@ class ThetaDataIvHistory:
         names = roots()
         state["roots"] = len(names)
         jobs = missing(names)
+        ticker_of = chain.far.spine_names(names)
         start, lock = ctx.clock(), threading.Lock()
         count = ctx.count
         ctx.count = lambda *a, **k: _locked(lock, count, *a, **k)
@@ -246,7 +247,7 @@ class ThetaDataIvHistory:
                 return "budget"
             span = {"start_date": f"{m:%Y%m%d}", "end_date": f"{month_end(m):%Y%m%d}"}
             path, params = (("option/history/eod", {"symbol": root, "expiration": "*", **span}) if stem == "eod"
-                            else ("stock/history/eod", {"symbol": root, **span}))
+                            else ("stock/history/eod", {"symbol": chain.far.stock_symbol(ticker_of[root]), **span}))
             try:
                 got = thetadata.get(ctx, path, params)
             except base.SourceError as e:            # ProviderStop is no SourceError: it stops the pass

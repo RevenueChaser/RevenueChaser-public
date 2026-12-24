@@ -595,3 +595,22 @@ def test_a_class_shares_spot_is_the_close_the_alpaca_chain_read(monkeypatch):
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
     assert {r["spot"] for r in _quotes(D) if r["ticker"] == "ZQB-B"} == {100.25}
+
+
+def test_a_class_share_that_is_not_served_takes_its_spot_from_the_dotted_stock_symbol(monkeypatch):
+    """The stock side knows ``ZQB.B``, not the option root ``ZQBB``: asked by the root there was no spot, no IV (#2824)."""
+    monkeypatch.setattr(common, "spine_tickers", lambda: {"AAA", "CCC", "EEE", "ZQB-B"})
+    monkeypatch.setitem(STOCK_CLOSE, "ZQB.B", "99.5")
+    for stem in ("eod", "oi"):
+        path = far.answer_path(D, stem)
+        base.write_raw(path, base.read_raw(path).replace(b'"BBB"', b'"ZQBB"'))
+    listed = _list().replace('"BBB"', '"ZQBB"')
+    monkeypatch.setattr(sys.modules[__name__], "_list", lambda: listed)
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert sorted(handler.stock) == ["CCC", "ZQB.B"]
+    assert oc.answer_path(D, "stock", "ZQBB").exists(), "the raw file keeps ThetaData's option root"
+    (row,) = _liquidity(D)["ZQB-B"]
+    assert row["spot"] == 99.5
+    assert "ZQB-B" in {r["ticker"] for r in _table_rows("iv_daily")}
