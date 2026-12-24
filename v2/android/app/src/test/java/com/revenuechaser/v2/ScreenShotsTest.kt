@@ -120,6 +120,11 @@ import com.revenuechaser.v2.ui.VixUiState
 import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
+import com.revenuechaser.v2.ui.SpxAnswer
+import com.revenuechaser.v2.ui.SpxDaySheet
+import com.revenuechaser.v2.ui.SpxGammaScreen
+import com.revenuechaser.v2.ui.SpxPicked
+import com.revenuechaser.v2.ui.SpxUiState
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
@@ -833,6 +838,103 @@ class ScreenShotsTest {
     @Test fun finComputing() {
         shot { FinancialsScreen(FinRead("BNKX"), finNames(), null, coNow, remember { FinUiState().apply { ticker = "BNKX" } }) }
         compose.onNodeWithText("Computing the models of BNKX…").assertExists()
+        capture()
+    }
+
+    // SPX Gamma, on the web's invented days: "uw" from Unusual Whales, "chain" from ThetaData's evening chain.
+    private val spxFresh = Snapshot(null, coNow, null, checked = true)
+    private fun spxShot(key: String = "uw", vararg folds: String) = shot { SpxGammaScreen(spxFresh, spxAnswer(key), null, spxDays(), null, coNow, remember { SpxUiState().apply { this.folds = folds.toSet() } }) }
+
+    @Test fun spxTop() {
+        spxShot()
+        capture()
+    }
+
+    @Test fun spxScenarios() {
+        spxShot()
+        scrollTo("Week gamma map") // the scenarios stand over it
+        capture()
+    }
+
+    @Test fun spxWeekMap() {
+        spxShot()
+        scrollTo("Trade structures (2026-08-21)")
+        capture()
+    }
+
+    @Test fun spxTrades() {
+        spxShot()
+        scrollTo("Position map and strike profile")
+        capture()
+    }
+
+    @Test fun spxPositionMap() {
+        spxShot("uw", "g6b")
+        scrollTo("SPX Option Position Map")
+        capture()
+    }
+
+    @Test fun spxTornado() {
+        spxShot("uw", "g6b")
+        scrollTo("Net GEX Tornado — Strike Profile")
+        capture()
+    }
+
+    @Test fun spxLiquidityAndGreeks() {
+        spxShot("uw", "g6b", "g7")
+        scrollTo("7 · Greeks and the dealer book")
+        capture()
+    }
+
+    @Test fun spxVolatility() {
+        spxShot("uw", "g8")
+        scrollTo("Volatility Board")
+        capture()
+    }
+
+    @Test fun spxFlow() {
+        spxShot("uw", "g9")
+        scrollTo("Session hedge flow")
+        capture()
+    }
+
+    @Test fun spxPositioning() {
+        spxShot("uw", "g10")
+        scrollTo("Max Pain")
+        capture()
+    }
+
+    @Test fun spxReferenceOpen() {
+        spxShot("uw", "g11")
+        scrollTo("Volatility calendar to the target Friday")
+        compose.onNodeWithText("How to read this map (Gamma)", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun spxChainDay() {
+        spxShot("chain")
+        capture()
+    }
+
+    @Test fun spxChainMapAndTornado() {
+        spxShot("chain", "g6b")
+        scrollTo("SPX Option Position Map")
+        capture()
+    }
+
+    @Test fun spxOlderDayFailed() {
+        shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), SpxPicked("2026-08-12", spxAnswer("later").page, reading = false, failed = "HTTP 503"), spxDays(), null, coNow) }
+        compose.onNodeWithText("2026-08-12 could not be read (HTTP 503). 2026-08-13 stays open.").assertExists()
+        capture()
+    }
+
+    @Test fun spxCalendar() {
+        shot { SpxDaySheet(spxDays(), "2026-08-14") {} }
+        capture()
+    }
+
+    @Test fun spxNoDay() {
+        shot { SpxGammaScreen(spxFresh, SpxAnswer(null, "No SPX Gamma day is stored yet. The nightly run stores the first one."), null, spxDays(), null, coNow) }
         capture()
     }
 
