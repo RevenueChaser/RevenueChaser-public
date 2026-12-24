@@ -86,6 +86,8 @@ export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartPro
         timeScale: {
           timeVisible: true,
           secondsVisible: false,
+          barSpacing: BAR_PX, // from the newest bar back; a resize keeps the reader's zoom and right edge by itself
+          rightOffset: 4,
           // A mark on a day's first bar (type 0-2) names the day, any other its Amsterdam time.
           tickMarkFormatter: (t: unknown, type: number) =>
             type < 3 ? DAY.format(Number(t) * 1000) : amsterdamTime(Number(t) * 1000),
@@ -97,16 +99,6 @@ export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartPro
       chart.panes()[1].setStretchFactor(1);
       drawn.current = { chart, candles, volume };
       repaint();
-      const time = chart.timeScale();
-      // Once, at the first width there is: after that a resize keeps the reader's zoom and right edge by itself.
-      const newest = () => {
-        const [n, width] = [latest.current.bars.t.length, time.width()];
-        if (n === 0 || width === 0) return;
-        time.unsubscribeSizeChange(newest);
-        time.setVisibleLogicalRange({ from: Math.max(n - Math.floor(width / BAR_PX), 0), to: n + 4 });
-      };
-      time.subscribeSizeChange(newest);
-      newest();
       theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       scheme.addEventListener('change', repaint);
     }, () => {

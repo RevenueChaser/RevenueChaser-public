@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { feedLine, marketOpen } from './LiveScreen';
-import { lastIsForming, startBars, type Bars } from './bars';
+import { BARS_MS, lastIsForming, startBars, type Bars } from './bars';
 import { LIMIT_MS, POLL_MS, QuoteStore, quotesUrl, SILENCE_MS, startPolling, startStream, STREAM_RETRY_MS, type Feed, type Frame } from './quotes';
 
 const LIVE: Feed = { state: 'live', since: '1', lines_used: '3', last_error: '', not_live: {} };
@@ -347,6 +347,7 @@ describe('startBars', () => {
   });
 
   it('does not say so once that minute is over: after the close no newer write comes', () => {
-    expect(lastIsForming(BARS, 720_000)).toBe(false);
+    expect(lastIsForming(BARS, 720_000 + BARS_MS - 1)).toBe(true); // its last trades may still be on their way
+    expect(lastIsForming(BARS, 720_000 + BARS_MS)).toBe(false);
   });
 });
