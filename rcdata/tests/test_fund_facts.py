@@ -1005,6 +1005,7 @@ def test_a_6k_that_tags_its_figures_as_usd_does_not_make_a_usd_filer_2840():
 @pytest.mark.parametrize("new, total, why", [
     ({"CurrentPortionOfNoncurrentBorrowings": 7}, None, "NBIS: one line of each report is no sum"),
     ({"CurrentPortionOfNoncurrentBorrowings": 7, "NoncurrentPortionOfNoncurrentBorrowings": 40}, 47, "both restated"),
+    ({"NoncurrentPortionOfNoncurrentBorrowings": 890}, 990, "DEO: the same debt at another rate"),
     ({"CurrentPortionOfNoncurrentBorrowings": 0}, 900, "a zero is the same in every currency"),
     ({}, 1_000, "both converted"),
 ])

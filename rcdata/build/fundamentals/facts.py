@@ -213,7 +213,8 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
     converted figure of the same report (GIL tags its cash in USD and, by currency, in seven others) and stays beside
     an older report's, where the reader takes the newer filing (KMDA's 2024 revenue, tagged in ILS by mistake, was
     served as 2.7 bn beside its 161 m). An annual report's converted figure gives way only to an annual report's. A
-    converted fact carries ``basis`` ``converted``, and one that stays beside an older converted one ``own``."""
+    converted fact carries ``basis`` ``converted``, and a USD one more than 10 % away from the converted one
+    it stays beside ``restated``: a smaller step is the rate."""
     units = body.get("units") or {}
     out = dict(units)
     changed = False
@@ -234,14 +235,18 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
         conv = [f for f in conv if (f.get("start"), f.get("end"), f.get("accn")) not in stated]
         if conv:
             spans = {(f.get("start"), f.get("end")) for f in conv}
-            last: dict[tuple, str] = {}
+            last: dict[tuple, tuple] = {}
             for f in conv:
                 k = (f.get("start"), f.get("end"), _annual_report_fact(f))
-                last[k] = max(last.get(k, ""), f.get("filed") or "")
-            later = {id(f) for f in own if (f.get("filed") or "") > last.get(
-                (f.get("start"), f.get("end"), _annual_report_fact(f)), "")}
-            kept = [{**f, "basis": "own"} if id(f) in later else f for f in out.get(usd) or []
-                    if (f.get("start"), f.get("end")) not in spans or id(f) in later]
+                last[k] = max(last.get(k, ("", 0)), (f.get("filed") or "", f["val"]))
+            kept = []
+            for f in out.get(usd) or []:
+                filed, val = last.get((f.get("start"), f.get("end"), _annual_report_fact(f)), ("", None))
+                if (f.get("start"), f.get("end")) not in spans:
+                    kept.append(f)
+                elif f.get("accn") in usd_reports and (f.get("filed") or "") > filed:
+                    moved = val is not None and abs(f["val"] - val) > (PART_OF_DEBT - 1) * abs(val)
+                    kept.append({**f, "basis": "restated"} if moved else f)
             out[usd] = conv + kept
             changed = True
     return {**body, "units": out} if changed else body
@@ -720,7 +725,7 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
 
     A converted line and one the filer restated in USD since are no sum either (#2840): NBIS's 2023 noncurrent line is
     the 642 m of its RUB report, and its current line the 7 m of the USD report that restated the year without Yandex.
-    CP's USD commercial paper beside its CAD debt is one: nothing was restated."""
+    CP's USD commercial paper beside its CAD debt is one, and so is DEO's 2022 debt, which only changed currency."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
     # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
     first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
@@ -734,7 +739,7 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         return _not_a_part([out[COMBINED_DEBT]], out, index)
     # A zero line is the same in every currency.
     bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
-    return [] if total < 0 or bases >= {"converted", "own"} or any(above(f) for f in PROOF_LINES) else terms
+    return [] if total < 0 or bases >= {"converted", "restated"} or any(above(f) for f in PROOF_LINES) else terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
