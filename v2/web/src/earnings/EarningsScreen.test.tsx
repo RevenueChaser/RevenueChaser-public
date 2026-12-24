@@ -92,7 +92,7 @@ it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 
 });
 
 it('a line stands in Beat/miss where the EPS numbers change basis, and nowhere else (#2777)', async () => {
-  open('&tab=earnings');
+  open('&tab=full&page=earnings');
   await settled();
   const cuts = (ticker: string) => [...rowOf(ticker).querySelectorAll('.rc-er-beats > i')].map((i) => i.hasAttribute('data-cut'));
   expect(cuts('ZQAA')).toEqual([false, false, false, false, false, true, false, false]);
