@@ -193,7 +193,7 @@ fun spxColumns(t: SpxBlock.Table, narrow: Boolean = false): SpxColumns {
     fun longest(i: Int) = t.rows.maxOfOrNull { it.getOrNull(i)?.text?.length ?: 0 } ?: 0
     fun name(i: Int) = t.head.getOrNull(i).orEmpty().length
     val (beside, under) = columns.partition { longest(it) <= 20 && name(it) <= 26 }
-    return SpxColumns(beside, if (!narrow && beside.all { longest(it) <= 12 && name(it) <= 15 }) 3 else 2, under)
+    return SpxColumns(beside, if (!narrow && beside.size != 4 && beside.all { longest(it) <= 12 && name(it) <= 15 }) 3 else 2, under)
 }
 
 // ── the drawings ──

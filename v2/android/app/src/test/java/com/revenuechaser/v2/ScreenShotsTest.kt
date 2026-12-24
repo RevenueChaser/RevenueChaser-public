@@ -876,7 +876,7 @@ class ScreenShotsTest {
 
     @Test fun spxTornado() {
         spxShot("uw", "g6b")
-        scrollTo("Net GEX Tornado — Strike Profile")
+        scrollTo("Liquidity Layer — Dealer Flow") // the tornado stands over it
         capture()
     }
 
@@ -888,7 +888,7 @@ class ScreenShotsTest {
 
     @Test fun spxVolatility() {
         spxShot("uw", "g8")
-        scrollTo("Volatility Board")
+        scrollTo("Vol Term Structure")
         capture()
     }
 
@@ -900,7 +900,7 @@ class ScreenShotsTest {
 
     @Test fun spxPositioning() {
         spxShot("uw", "g10")
-        scrollTo("Max Pain")
+        scrollTo("Level Migration vs Prior Snapshot")
         capture()
     }
 
@@ -918,7 +918,7 @@ class ScreenShotsTest {
 
     @Test fun spxChainMapAndTornado() {
         spxShot("chain", "g6b")
-        scrollTo("SPX Option Position Map")
+        scrollTo("Liquidity Layer — Dealer Flow")
         capture()
     }
 
