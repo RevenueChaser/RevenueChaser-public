@@ -1569,8 +1569,10 @@ such fund the manual file did not then remove is one `my_universe_etf_row_gone` 
 `etf` is the union of three sources (Alpha Vantage's listing, N-CEN's `IS_ETF` series, the spine's `etp` rows), so a
 fund one of them alone carries — GLD, SLV, USO and the bitcoin trusts file no N-CEN — is missing from the whole
 table when that source comes back short, and the `left` row that followed was irreversible. The check asks the whole
-`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves; an
-`etf_aum` fund that vanished leaves too, because that is the AUM source's own story.
+`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves. An
+`etf_aum` fund that vanished is held too, but only while Compustat still prices its ticker (a priced day at most 14
+days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
+list dropped it for four days); a fund that closed stops being priced and leaves.
 
 **Tier rule v9** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
@@ -1609,7 +1611,7 @@ the one active US Compustat security of that ticker whose company has no CIK; on
 refused), `linked_cik_moved` (#1601: the exception to that refusal, link source `tic_cikmoved`: the one other-CIK
 candidate links when its CIK is in no row of the SEC file, the SEC row's CIK has no Compustat company and the names
 share a word, as a re-domiciled de-SPAC whose new CIK Compustat has not taken yet: AGLT), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
-forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose open Compustat `TIC` period is another ticker the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
+forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose newest Compustat ticker, by the daily `secd` file (#2747, a ticker on a listed exchange only; of two securities on it the one priced last; its exchange code then replaces the name file's, so a renamed stock that fell to OTC is Tier C) or else the open `TIC` period, is another one the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none, nor OpenFIGI's answer for the old ticker, so it is no second stock of the universe), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
 `snapshot=` partition of `wrds/sec_idhist` is whole and as of `FRESH_SNAPSHOT_FROM`, 23 Nov 2026, or later; otherwise
 they do nothing and this one issue says so),
 `tier_a_no_cusip`, `tier_a_no_figi`, `tier_a_no_figi_by_ticker` (a Tier A name with no FIGI from either

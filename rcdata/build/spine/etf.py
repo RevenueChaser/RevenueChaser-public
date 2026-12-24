@@ -364,7 +364,7 @@ def _claimed(src: str, cutoff: str, n: int) -> str:
     return f"""
             WITH priced AS (
                 SELECT gvkey, iid, gvkey || ':' || iid AS gid, replace(upper(tic), '.', '-') AS ticker, datadate,
-                       prccd * cshtrd AS dollars, cusip
+                       prccd * cshtrd AS dollars, cusip, exchg
                 FROM {src}
                 WHERE {secd.PRICED_USD} AND cshtrd IS NOT NULL AND tic IS NOT NULL{cutoff}),
             last_day AS (SELECT gid, ticker, datadate FROM priced
@@ -373,7 +373,7 @@ def _claimed(src: str, cutoff: str, n: int) -> str:
                       WHERE ticker IN ({', '.join('?' * n)})
                         AND datadate > (SELECT max(datadate) FROM priced)
                                        - INTERVAL {TIC_RECENT_DAYS} DAY),
-            recent AS (SELECT c.ticker, p.gid, p.gvkey, p.iid, p.cusip, p.datadate, p.dollars
+            recent AS (SELECT c.ticker, p.gid, p.gvkey, p.iid, p.cusip, p.exchg, p.datadate, p.dollars
                        FROM priced p JOIN claim c USING (gid)
                        QUALIFY row_number() OVER (PARTITION BY p.gid ORDER BY p.datadate DESC) <= {ADV_SESSIONS})"""
 
@@ -400,6 +400,27 @@ def etf_series(tickers: list[str], as_of: date | None = None) -> dict[str, tuple
     finally:
         con.close()
     return {str(t): (str(g), str(i), (str(c).strip().upper() or None) if c else None) for t, g, i, c in rows}
+
+
+def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[str, str, int | None]]:
+    """``{ticker: (gvkey, iid, exchg)}``: :func:`etf_series` for a share that may just have been renamed, with the
+    exchange code of its newest priced day. Two live series on one ticker: the newest priced day is the holder, since
+    Compustat can write a ticker back over the days before a rename; the dollar volume decides only on the same day."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    files = secd_files(as_of)
+    if not wanted or not files:
+        return {}
+    src = f"read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)"
+    cutoff = "" if as_of is None else f" AND datadate <= DATE '{as_of.isoformat()}'"
+    con = base.scratch_con()
+    try:
+        rows = con.execute(f"""{_claimed(src, cutoff, len(wanted))}
+            SELECT ticker, any_value(gvkey), any_value(iid), arg_max(exchg, datadate) FROM recent GROUP BY ticker, gid
+            QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY max(datadate) DESC, avg(dollars) DESC, gid) = 1""",
+                           wanted).fetchall()
+    finally:
+        con.close()
+    return {str(t): (str(g), str(i), e) for t, g, i, e in rows}
 
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
