@@ -574,7 +574,7 @@ def view(mod: str):
             drop_board_data(f)
     if mod == "module_sec_13f" and f.exists() and _sec13f_stale():
         # A build or a new day the board file has not taken (#732): the older page is served now and the new one is
-        # rendered beside it, because one draw takes over 5 minutes (311 and 344 s, 23 Dec 2026).
+        # rendered beside it, because one draw takes over a minute (91 to 196 s, 24 Dec 2026).
         _sec13f_rerender_in_background()
     if not f.exists():
         if mod == "module_sec_13f":

@@ -43,6 +43,8 @@ def test_the_file_is_stale_after_a_new_build_and_not_without_a_store(builder):
     assert store.is_stale() is True
     store.sync()
     assert store.is_stale() is True and store.stored_stamp() == "build-2"
+    store.mark_drawn("build-1")                           # each stamp keeps its own row
+    assert store.stored_stamp() == "build-2" and store.stored_stamp(key=store.PAGE_KEY) == "build-1"
     builder["stamp"] = None                               # no ownership store: never re-render for nothing
     assert store.is_stale() is False
 

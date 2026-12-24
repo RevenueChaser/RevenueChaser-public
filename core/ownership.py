@@ -51,22 +51,16 @@ def sec13f_totals(tickers=None) -> dict[str, dict]:
     return out
 
 
-def etf_13f(tickers, totals: dict[str, dict] | None = None) -> dict[str, dict]:
+def etf_13f(tickers) -> dict[str, dict]:
     """ETF rows' ownership (#1436; avo S5, 2 Dec 2026): of each of ``tickers`` that is a spine ETF, the newest
     settled 13F quarter's ``holders`` (institutions) and ``value`` ($ held), with ``holders_chg`` (a count) and
     ``value_chg_pct`` against the settled quarter before, and that quarter as ``period``. No % of shares
     outstanding: a fund's unit count changes every day, so a share of it misleads. Read by the 13F, Sector Rotation
-    and Swing boards; a fund with no settled quarter is ``{}``, a ticker that is no fund has no key. ``totals`` are
-    ``sec13f_totals`` the caller has read already (#2787); None: read here."""
+    and Swing boards; a fund with no settled quarter is ``{}``, a ticker that is no fund has no key."""
     from revenuechaser.rcdata import read as rcread
     etfs = sorted(rcread.etf_tickers(tickers))
     out: dict[str, dict] = {}
-    if totals is None:
-        totals = sec13f_totals(etfs) if etfs else {}
-    for t in etfs:
-        if t not in totals:
-            continue
-        periods = totals[t]
+    for t, periods in (sec13f_totals(etfs) if etfs else {}).items():
         settled = [(p, periods[p]) for p in sorted(periods) if periods[p].get("complete")]
         if not settled:
             out[t] = {}

@@ -26,14 +26,6 @@ def test_the_newest_two_settled_quarters_give_the_change(monkeypatch):
     assert ownership.etf_13f_text({}) == ("—", "—")
 
 
-def test_the_boards_own_totals_are_not_read_again_2787(monkeypatch):
-    monkeypatch.setattr(rcread, "etf_tickers", lambda ts: {t for t in ts if t in ("IVV", "NONE")})
-    monkeypatch.setattr(ownership, "sec13f_totals", lambda ts=None: pytest.fail("read again"))
-    rows = ownership.etf_13f(["IVV", "NONE", "AAPL"], {"IVV": {"2026-06-30": _q(1031, 618e9)},
-                                                       "AAPL": {"2026-06-30": _q(9, 9e9)}})
-    assert set(rows) == {"IVV"} and rows["IVV"]["holders"] == 1031
-
-
 def test_an_etf_row_shows_holders_where_a_stock_shows_pct_out():
     totals = {"IVV": {"2026-03-31": {"shares": 100.0, "value": 600.0, "holders": 10, "new_holders": 1,
                                      "exited_holders": 0, "top10_pct": 50.0, "hhi": 900.0, "buy_flow": 1.0,

@@ -354,7 +354,7 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, qs: reads["closes"].append(qs) or {})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         t: {"current_short": 10.0, "settlement_date": date(2026, 6, 15)} for t in tickers})
-    monkeypatch.setattr(enrich, "_etf_13f", lambda tickers, totals: {})
+    monkeypatch.setattr(enrich, "_etf_13f", lambda tickers: {})
     monkeypatch.setattr(enrich, "_insider_buys", lambda tickers, closes: {})
     drawn = []
     monkeypatch.setattr(report, "export_sec13f_dashboard", lambda *a, **k: drawn.append(a))
