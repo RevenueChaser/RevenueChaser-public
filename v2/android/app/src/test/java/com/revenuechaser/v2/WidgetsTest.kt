@@ -8,6 +8,7 @@ import com.revenuechaser.v2.ui.MACRO_WIDGETS
 import com.revenuechaser.v2.ui.NO_CARDS
 import com.revenuechaser.v2.ui.RISK_WIDGET
 import com.revenuechaser.v2.ui.SERIES_WIDGET
+import com.revenuechaser.v2.ui.asofOf
 import com.revenuechaser.v2.ui.widgetsNow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
