@@ -43,7 +43,7 @@ def test_a_table_row_over_two_release_lines_is_kept_without_our_line_tag():
                line("GAAP total gross profit (a) $ 76,155", source="R9"),             # not in the lines it names
                line("GAAP total gross profit (a) $ 76,155", source="R1"),             # the line above the row
                line("$ 5.0 billion R&D", 5, "R11"),                                   # "R&D" is a label too
-               {**line("."), "amount": None})                                         # no word and no figure
+               line("."))                                                             # no word and no figure
     assert [r["quote"] for r in got["reconciliation"]] == ["GAAP total gross profit (a) $ 76,155"] * 2 + [
         "Share-based compensation expense 1,204 1,150"]
     assert [(d["index"], d["why"]) for d in got["dropped"]] == [(i, "quote not in its source") for i in range(3, 13)]
