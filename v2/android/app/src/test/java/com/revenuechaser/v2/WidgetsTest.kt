@@ -174,6 +174,7 @@ class WidgetsTest {
         assertEquals("a fall of a yield is good", 1, tiles.getValue("US 2-year yield").tone)
         assertEquals("a wider spread is bad", -1, tiles.getValue("High-yield OAS").tone)
         assertEquals(1, tiles.getValue("WTI crude").tone)
+        assertEquals("a calmer bond market is good", 1, tiles.getValue("MOVE (bond volatility)").tone)
         assertEquals("the gap is left out", listOf(4.83, 4.78), tiles.getValue("US 2-year yield").line)
     }
 

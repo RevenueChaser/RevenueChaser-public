@@ -86,8 +86,8 @@ class TodayTest {
     }
 
     @Test fun anAnswerThatIsNotTheDayIsAFailedReadWithItsReason() {
-        val e = assertThrows(IllegalStateException::class.java) { parseToday("""{"ok":false,"reason":"the store is locked"}""".encodeToByteArray()) }
-        assertTrue(e.message!!, e.message!!.isNotEmpty())
+        val e = assertThrows(IllegalStateException::class.java) { parseToday("""{"ok":false,"message":"The store is locked.","remedy":"Wait for the build."}""".encodeToByteArray()) }
+        assertEquals("The store is locked. Wait for the build", e.message)
         assertThrows(IllegalStateException::class.java) { parseToday("""{"ok":true}""".encodeToByteArray()) }
     }
 }

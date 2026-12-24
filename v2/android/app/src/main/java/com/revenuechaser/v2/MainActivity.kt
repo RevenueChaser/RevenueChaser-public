@@ -185,6 +185,7 @@ import com.revenuechaser.v2.ui.SpxGammaScreen
 import com.revenuechaser.v2.ui.SpxState
 import com.revenuechaser.v2.ui.SpxUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -286,6 +287,8 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val spx = SpxState(door, repo)
     val earnings = Lane(::parseEarnings)
     val today = Lane(::parseToday)
+    val welcomePress = MutableStateFlow(false)
+    private var welcomeJob: Job? = null
     val vix = Lane(::parseVix)
     val settings = SettingsLanes()
 
@@ -411,7 +414,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The Welcome tab's parts, read one after another (small parts, one worker): a board slice falls back to the
      * whole board on 404, as the web hub does while a board has not written its part yet. */
-    fun refreshWelcome(day: Boolean = true) = viewModelScope.launch {
+    fun refreshWelcome(day: Boolean = true): Job = welcomeJob?.takeIf { it.isActive } ?: viewModelScope.launch {
         if (day) today.run(repo, TODAY_KEY, TODAY_PATH)
         for (w in ALL_WIDGETS) {
             val lane = welcomeLane(w)
@@ -419,6 +422,17 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
             if (WIDGETS.any { it.id == w.id } && lane.snapshot.value?.problem == Problem.NoEnvelope) {
                 lane.run(repo, "welcome.${w.part}", "api/v1/boards/${w.board}")
             }
+        }
+    }.also { welcomeJob = it }
+
+    /** Refresh on Welcome: the pass that is running ends first, so that one part is never read twice at once. */
+    fun pressWelcomeRefresh() = viewModelScope.launch {
+        welcomePress.value = true
+        try {
+            welcomeJob?.join()
+            refreshWelcome().join()
+        } finally {
+            welcomePress.value = false
         }
     }
 
@@ -873,7 +887,7 @@ fun App(vm: RcViewModel) {
 
     val todaySnap by vm.today.snapshot.collectAsState()
     val todayParsed by vm.today.parsed.collectAsState()
-    val todayBusy by vm.today.refreshing.collectAsState()
+    val todayBusy by vm.welcomePress.collectAsState()
     val openBoard: (String) -> Unit = { key ->
         val i = DESTS.indexOfFirst { d ->
             when (d) {
@@ -1274,7 +1288,7 @@ fun App(vm: RcViewModel) {
             } else if (moreRunning) "Refreshing…" else "Refresh"
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
-            if (page == 0) { vm.refreshWelcome(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
+            if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
             else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->

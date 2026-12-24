@@ -105,7 +105,7 @@ private fun jsStr(e: JsonElement?): String {
 
 // ── Forms (format.ts / table.tsx cellText) ──
 
-private fun fmtNum(value: Double?, precision: Int = 0): String =
+internal fun fmtNum(value: Double?, precision: Int = 0): String =
     if (value == null || !value.isFinite()) DASH else fixed(value, precision, grouped = true)
 
 internal fun fmtCompact(value: Double?, symbol: String = ""): String {
@@ -820,8 +820,8 @@ private val SERIES_TILES = listOf(
     "MOVE" to "MOVE (bond volatility)",
 )
 
-/** Yields and credit spreads: a rise is tighter money or more credit risk, so it reads as bad news (#2098, `UP_IS_BAD` in widgets.ts). */
-private val UP_IS_BAD = setOf("DGS2", "US10Y", "DGS30", "BAMLH0A0HYM2", "BAMLC0A0CM", "MORTGAGE30US")
+/** Yields, credit spreads and MOVE: a rise is tighter money or more risk, so it reads as bad news (#2098, `UP_IS_BAD` in widgets.ts). */
+private val UP_IS_BAD = setOf("DGS2", "US10Y", "DGS30", "BAMLH0A0HYM2", "BAMLC0A0CM", "MORTGAGE30US", "MOVE")
 
 val SERIES_WIDGET = WidgetDef(
     id = "macro-series",

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,10 +35,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.Snapshot
 
 /** One Welcome panel's live state: the parsed body (when read), its last read, and its envelope metadata. */
@@ -78,16 +82,16 @@ private fun RcPanel(
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
         Row(
-            Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
             Spacer(Modifier.width(8.dp))
             Text(
                 title.uppercase(), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, maxLines = 1,
+                letterSpacing = 0.6.sp, maxLines = if (scope == null) 2 else 1, modifier = if (scope == null) Modifier.weight(1f) else Modifier,
             )
-            if (scope == null) Spacer(Modifier.weight(1f)) else Text(
+            if (scope != null) Text(
                 " · ${scope.uppercase()}", color = c.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -172,7 +176,9 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
         }
         tile.line?.let { points ->
             Spacer(Modifier.height(4.dp))
-            RcSparkline(points, color = c.muted)
+            // v1's tiles print these words; a line without them says them to a screen reader.
+            val say = "Last ${points.size} values: lowest ${fmtNum(points.min(), 2)}, highest ${fmtNum(points.max(), 2)}"
+            RcSparkline(points, if (tile.lineSay == null) Modifier.semantics { contentDescription = say } else Modifier, color = c.muted)
         }
         tile.lineSay?.let { CoQuiet(it) }
         tile.note?.let { CoQuiet(it) }
@@ -381,7 +387,11 @@ private fun AboutFold(panels: List<Pair<WidgetDef, PanelState>>) {
 @Composable
 fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long, day: TodayState = TodayState(), onOpen: (String) -> Unit = {}) {
     val today = day.today
-    val problem = day.snapshot?.problem?.let { listOfNotNull(it.sentence, day.snapshot.detail).joinToString(" ") }
+    // The web's two sentences: the shared ones speak of the door and of a board's envelope, and this is a live read.
+    val problem = day.snapshot?.problem?.let {
+        val said = if (it == Problem.TailnetOff) it.sentence else if (today == null) "The dashboard did not answer." else "The last read failed; the day below is the one read before it."
+        listOfNotNull(said, day.snapshot.detail).joinToString(" ")
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
@@ -397,7 +407,7 @@ fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long, day: T
             }
             val iso = java.time.Instant.ofEpochMilli((today.at * 1000).toLong()).toString()
             items(TodayCard.entries, key = { it.name }) { card ->
-                RcPanel(card.title, null, null, "Welcome · as of ${asofText(iso, nowMs)} · ${asofAge(iso, nowMs)} · read live") { TodayBody(card, today, onOpen) }
+                RcPanel(card.title, null, null, "Welcome · as of ${asofText(iso, nowMs)} · ${asofAge(iso, nowMs)} · ${if (problem == null) "read live" else "last copy"}") { TodayBody(card, today, onOpen) }
             }
         }
         items(panels, key = { it.first.id }) { (def, state) ->
