@@ -51,6 +51,8 @@ OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
 OFFICER_ITEM = "5.02"
 #: How far back the previous read may be: a promise of an older call (a backfilled one, #2618) is not followed up.
 PROMISE_QUARTERS = 4
+#: Companies whose rows are read together: few store opens, and the raw rows of 200 calls in memory, not of every call.
+BATCH = 200
 #: Why a company has no input.
 NO_CALL = "no stored call"
 TOO_LONG = "call too long"
@@ -140,33 +142,54 @@ def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict 
                  report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
 
 
+def _first(rows: list[dict], column: str, key) -> dict[str, dict]:
+    """The first row of each company or ticker: ``{key(row[column]): row}``."""
+    out: dict[str, dict] = {}
+    for row in rows:
+        out.setdefault(key(row[column]), row)
+    return out
+
+
+def _grouped(rows: list[dict], column: str, key) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for row in rows:
+        out.setdefault(key(row[column]), []).append(row)
+    return out
+
+
 def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
-    """``(each company's one message, why a company has none)``, one company's call at a time."""
+    """``(each company's one message, why a company has none)``. :data:`BATCH` companies' rows are read at a time: one
+    store open a company and table made the plan of 3,399 companies about 17,000 opens (#2761)."""
     _ready()
     wanted = {common.norm_cik(c) for c in ciks}
     calls = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
     by_cik = {c: t for c, t in _tickers_by_cik(calls).items() if c in wanted}
     out: dict[str, Input] = {}
     whys: dict[str, str] = {c: NO_CALL for c in wanted if c not in by_cik}
-    for cik, tickers in sorted(by_cik.items()):
-        got: Input | str = NO_CALL
-        for ticker in tickers:
-            turns = read.earnings_transcript([ticker])
-            if not turns:
+    held = sorted(by_cik)
+    for at in range(0, len(held), BATCH):
+        batch = held[at:at + BATCH]
+        tickers = [t for c in batch for t in by_cik[c]]
+        turns_of = _grouped(read.earnings_transcript(tickers), "ticker", str)
+        calendars = _first(read.fiscal_calendar(tickers), "ticker", str)
+        releases = _first(read.form_release(batch), "cik", common.norm_cik)
+        answers = _first(read.sec_reads(batch, ID), "cik", common.norm_cik)
+        filings_of = _grouped(read.filing_items(batch, "8-K"), "cik", common.norm_cik)
+        for cik in batch:
+            ticker = next((t for t in by_cik[cik] if t in turns_of), None)
+            if ticker is None:
+                whys[cik] = NO_CALL
                 continue
-            calendar = next(iter(read.fiscal_calendar([ticker])), None)
-            release = next(iter(read.form_release([cik])), None)
+            turns, calendar = turns_of[ticker], calendars.get(ticker)
             quarter = str(turns[0].get("quarter") or "").strip().upper()
-            stored = next(iter(read.sec_reads([cik], ID)), None)
             report = _day((calendar or {}).get("latest_report_date")) \
                 if str((calendar or {}).get("latest_label") or "").upper() == quarter else None
-            filings = officer_filings(read.filing_items([cik], "8-K"), report) if report else []
-            got = _input(ticker, turns, calendar, release, previous_promises(quarter, stored), filings)
-            break
-        if isinstance(got, str):
-            whys[cik] = got
-        else:
-            out[cik] = got
+            got = _input(ticker, turns, calendar, releases.get(cik), previous_promises(quarter, answers.get(cik)),
+                         officer_filings(filings_of.get(cik, []), report))
+            if isinstance(got, str):
+                whys[cik] = got
+            else:
+                out[cik] = got
     return out, whys
 
 
