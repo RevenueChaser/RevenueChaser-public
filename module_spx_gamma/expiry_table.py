@@ -1,6 +1,7 @@
 """Expiry rows: normalize the /greek-exposure/expiry payload (0DTE validation)."""
 from __future__ import annotations
 
+from .charm_pin import charm_direction
 from .config import net_sum, to_float
 
 
@@ -45,7 +46,7 @@ def front_expiry_share(expiry_rows: list[dict], asof_date: str | None, settled: 
 
 
 def session_hedge_flow(expiry_rows: list[dict], asof_date: str | None, spot: float | None,
-                       settled: bool = False) -> list[dict]:
+                       settled: bool = False, chain: bool = False) -> list[dict]:
     """A6: each session's expiring book from the board's day through the target Friday.
 
     Net gamma, the hedge for a 50-point move (|Net GEX per 1 %| x 50 / spot x 100 %, the reports' formula), net charm
@@ -53,7 +54,8 @@ def session_hedge_flow(expiry_rows: list[dict], asof_date: str | None, spot: flo
 
     The panel reads forward: what each session still to come has to hedge. ``settled`` says the as-of day's own
     expiry had already settled when the day was fetched (#452), so that session has nothing left to hedge and the
-    window starts at the next one.
+    window starts at the next one. ``chain`` says the day is a ThetaData chain day, whose charm sign reads the
+    dealer book's way (``charm_direction``).
     """
     if not asof_date:
         return []
@@ -70,8 +72,8 @@ def session_hedge_flow(expiry_rows: list[dict], asof_date: str | None, spot: flo
         if g:
             parts.append("dampens moves (positive gamma)" if g > 0 else "amplifies moves (negative gamma)")
         if ch:
-            parts.append("dealers' charm buys into the close (positive charm)" if ch > 0
-                         else "dealers' charm sells into the close (negative charm)")
+            verb = "buys" if charm_direction(ch, chain) == "Buy pressure" else "sells"
+            parts.append(f"dealers' charm {verb} into the close ({'positive' if ch > 0 else 'negative'} charm)")
         out.append({"expiry": e, "net_gex": g, "hedge_50pt": hedge_for_move(g, spot, 50.0), "net_charm": ch,
                     "net_vanna": r.get("net_vanna"), "effect": "; ".join(parts) or "flat"})
     return out
