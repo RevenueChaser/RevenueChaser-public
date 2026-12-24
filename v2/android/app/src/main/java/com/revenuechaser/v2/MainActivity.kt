@@ -106,6 +106,10 @@ import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsState
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.Sec13fScreen
+import com.revenuechaser.v2.ui.VIX_BOARD
+import com.revenuechaser.v2.ui.VixScreen
+import com.revenuechaser.v2.ui.VixUiState
+import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.Sec13fState
 import com.revenuechaser.v2.ui.RelState
 import com.revenuechaser.v2.ui.RelUiState
@@ -228,6 +232,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val related = RelState(door, repo)
     val sec13f = Sec13fState(door, repo)
     val leaps = LeapsState(door, repo)
+    val vix = Lane(::parseVix)
     val settings = SettingsLanes()
 
     private suspend fun readValueChain() {
@@ -273,6 +278,8 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** The company on the Relatedness page, or the same one once more. */
     fun openRelated(ticker: String?) = viewModelScope.launch { related.open(ticker) }
     fun rereadRelated() = viewModelScope.launch { related.again() }
+
+    fun refreshVix() = viewModelScope.launch { vix.run(repo, VIX_BOARD, "api/v1/boards/$VIX_BOARD") }
 
     /** LEAPS has no job: Refresh reads the store again. */
     fun refreshLeaps() = viewModelScope.launch { leaps.read() }
@@ -657,12 +664,15 @@ fun App(vm: RcViewModel) {
         get = { path, done -> vm.doorGet(path, done) },
         post = { path, body, done -> vm.doorPost(path, body, done) },
     ) else null
+    val vixSnap by vm.vix.snapshot.collectAsState()
+    val vixRun by vm.vix.parsed.collectAsState()
     val leapsSnap by vm.leaps.board.snapshot.collectAsState()
     val leapsAnswer by vm.leaps.board.parsed.collectAsState()
     val leapsPicked by vm.leaps.picked.collectAsState()
     val leapsRead by vm.leaps.board.refreshing.collectAsState()
     val leapsBusy = leapsRead || leapsPicked?.reading == true
     val leapsUi = remember { LeapsUiState() }
+    val vixUi = remember { VixUiState() }
     val onLeaps = page == 3 && moreKey == LEAPS_BOARD
     val leapsSeen = remember { booleanArrayOf(false) }
     if (moreKey == LEAPS_BOARD) leapsSeen[0] = true
@@ -801,6 +811,18 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // VIX re-checks its envelope while its page is open; stopped on ON_STOP.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != VIX_BOARD) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshVix().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     // LEAPS is read when its page opens and now and then after; stopped on ON_STOP.
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != LEAPS_BOARD) return@LaunchedEffect
@@ -858,7 +880,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -882,6 +904,7 @@ fun App(vm: RcViewModel) {
                 onRel -> relSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onF13 -> f13Snap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onLeaps -> leapsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                moreKey == VIX_BOARD -> vixSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 else -> "—"
             }
@@ -906,6 +929,7 @@ fun App(vm: RcViewModel) {
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
+                VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 LEAPS_BOARD -> if (leapsBusy) "Refreshing…" else (leapsPicked?.session ?: leapsAnswer?.session)?.let { "session of ${it.date}" }
                 else -> null
             }
@@ -914,7 +938,7 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
@@ -1063,6 +1087,7 @@ fun App(vm: RcViewModel) {
                                 viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
                                 asks = f13Asks,
                             )
+                            VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
                             LEAPS_BOARD -> LeapsScreen(
                                 snapshot = leapsSnap,
                                 answer = leapsAnswer,
