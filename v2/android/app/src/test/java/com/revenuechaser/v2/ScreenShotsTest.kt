@@ -65,6 +65,9 @@ import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
+import com.revenuechaser.v2.ui.CreditPicked
+import com.revenuechaser.v2.ui.CreditScreen
+import com.revenuechaser.v2.ui.CreditUiState
 import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
@@ -502,6 +505,37 @@ class ScreenShotsTest {
 
     @Test fun relatednessNoHead() {
         shot { Relatedness(head = null, note = relHeadNote(rel, null, "run-1", Problem.NoEnvelope)) }
+        capture()
+    }
+
+    // The Credit Report, on the web's invented weeks.
+    @Composable
+    private fun Credit(older: Boolean = false, folds: Set<String> = emptySet()) = CreditScreen(
+        Snapshot("{}".toByteArray(), null), creditReport("report"), if (older) CreditPicked("2031-08-15", creditReport("older")) else null, creditDebts(), null, coNow,
+        remember { CreditUiState().apply { this.folds = folds } },
+    )
+
+    @Test fun creditReport() {
+        shot { Credit() }
+        capture()
+    }
+
+    /** An older week marked, and a level opened to all of its weeks. */
+    @Test fun creditOlderWeek() {
+        shot { Credit(older = true) }
+        compose.onNodeWithText("CCC spread bp").performClick()
+        capture()
+    }
+
+    @Test fun creditAiDebt() {
+        shot { Credit() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Beta Racks"))
+        capture()
+    }
+
+    @Test fun creditCompanies() {
+        shot { Credit(folds = setOf("companies")) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))
         capture()
     }
 

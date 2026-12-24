@@ -279,8 +279,12 @@ class F13Panel(
     val joined: Boolean = false,
     /** What the server says of a series' values, by its name; without it the phone writes the number. */
     val words: Map<String, List<String>> = emptyMap(),
+    /** Bars of parts: each series stands on the one before it, the first at the base. */
+    val stacked: Boolean = false,
 ) {
     val series = listOf(name to values) + more
+    /** What is drawn of each series: its values, or in a stack the height it ends at; a gap there counts as nothing. */
+    val drawn: List<List<Double?>> = if (!stacked) series.map { it.second } else series.indices.map { n -> labels.indices.map { i -> series.take(n + 1).sumOf { it.second.getOrNull(i) ?: 0.0 } } }
     /** A series at a place in words; null is its last known one. */
     fun saidAt(name: String, of: List<Double?>, i: Int?): String = (i ?: of.indexOfLast { it != null }).let { words[name]?.getOrNull(it) ?: said(of.getOrNull(it)) }
     fun said(v: Double?): String = when {
