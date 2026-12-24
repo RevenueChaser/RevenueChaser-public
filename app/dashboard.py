@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections import OrderedDict
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -774,6 +775,33 @@ def api_leaps_v2():
     session = request.args.get("session")
     return jsonify(_memo_render("module_leaps_v2", session,
                                 lambda: leaps_board.v2_answer(leaps_board.parse_session(session))))
+
+
+#: The last used answers of ``/api/oipd/v2``, newest last: a fit takes seconds, and a person goes back and forth between names.
+_OIPD_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_OIPD_MEMO_SIZE = 8
+
+
+@app.route("/api/oipd/v2")
+def api_oipd_v2():
+    """What v2's Implied Probability screen draws: the stored chain of ``?ticker=`` (v1's default without one), fitted
+    as v1's page does it on ``?refresh=1``, and re-used while no data file changed, unless ``?refresh=1`` asks for
+    a new fit. It writes no file, so v1's page keeps the name it showed last. Starts nothing."""
+    from revenuechaser.module_oipd import config as oipd_config, v2_split
+    if _from_another_site():                     # a fit takes seconds: an <img> on another page must not start one
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper() or None
+    if ticker is not None and not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    key = (ticker or oipd_config.DEFAULT_TICKER, _data_version())
+    answer = _OIPD_MEMO.pop(key, None)
+    if answer is None or request.args.get("refresh") is not None:
+        answer = v2_split.answer(ticker)
+    if answer["universe"] is not None:           # an unreadable option list is a moment's fault: ask again next time
+        _OIPD_MEMO[key] = answer
+        while len(_OIPD_MEMO) > _OIPD_MEMO_SIZE:
+            _OIPD_MEMO.popitem(last=False)
+    return jsonify(answer)
 
 
 def _view_credit_report() -> str:
