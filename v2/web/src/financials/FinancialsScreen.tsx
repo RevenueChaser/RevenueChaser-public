@@ -15,7 +15,7 @@ import { useBoardFilters } from '../screener/filterState';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without, type FilterRow } from '../screener/filters';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { Model, QuickRemarks } from './Parts';
-import type { Answer, Names } from './data';
+import { filterRows, type Answer, type Names } from './data';
 import './financials.css';
 
 const BOARD = 'module_financials';
@@ -86,7 +86,7 @@ export default function FinancialsScreen() {
   // them, as in v1, also when the board's own cut leaves it out.
   const company = shown?.company ?? open;
   const names = useMemo<readonly FilterRow[]>(() => {
-    const rows = list?.rows ?? [];
+    const rows = list === null ? [] : filterRows(list);
     return list === null || rows.some((n) => n.ticker === open) ? rows : [{ ticker: open, name: company, ...BARE }, ...rows];
   }, [list, open, company]);
   const meta = useMemo(() => list?.meta ?? { earnings_mode: 'filter' }, [list]);

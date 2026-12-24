@@ -133,4 +133,3 @@ def install(monkeypatch) -> None:
     monkeypatch.setattr(store_reads, "_market", lambda ts: {t: PEER_ROWS[t][1] for t in ts if t in PEER_ROWS})
     monkeypatch.setattr(ticker_store, "get", lambda t: CARD if t == "NORD" else None)
     monkeypatch.setattr(run, "picker_payload", lambda t: PICKER)
-    monkeypatch.setattr(ticker_store, "asof", lambda: "2026-09-27T09:00:00+00:00")

@@ -293,6 +293,11 @@ def answer(ticker: str) -> dict:
 
 
 def names() -> dict:
-    """The names the Ticker box offers, with the fields its filters read (v1 writes them into its page)."""
+    """The names the Ticker box offers (v1 writes them into its page), with only the fields its filters read: the sector and
+    industry stand in ``gics``, and a theme is its place in ``meta["themes"]``. Whole, 5,321 names were 2.6 MB (24 Dec 2026)."""
     picked = model.picker_payload("")
-    return {"ok": True, "rows": picked["rows"], "meta": picked["meta"]}
+    themes = list(picked["meta"]["themes"])
+    place = {theme: i for i, theme in enumerate(themes)}
+    rows = [{"ticker": r["ticker"], "name": r["name"], "market_cap": r["market_cap"], "earnings_date": r["earnings_date"],
+             "index": r["index"], "gics": r["gics"], "themes": [place[t] for t in r["theme_ids"]]} for r in picked["rows"]]
+    return {"ok": True, "rows": rows, "themes": themes, "meta": picked["meta"]}

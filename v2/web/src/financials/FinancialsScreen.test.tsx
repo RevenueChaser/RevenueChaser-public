@@ -217,7 +217,10 @@ it('another company is computed when it is picked, and only its own numbers are 
   const { calls } = open();
   await settled('AAPL');
   const answer = vi.mocked(fetch).getMockImplementation()!;
-  vi.mocked(fetch).mockImplementation((url, init) => (String(url).endsWith('ticker=NORD') ? new Promise((done) => (give = () => void answer(url, init).then(done))) : answer(url, init)));
+  vi.mocked(fetch).mockImplementation((url, init) => {
+    const got = answer(url, init);
+    return String(url).endsWith('ticker=NORD') ? new Promise((done) => (give = () => void got.then(done))) : got;
+  });
   choose('NORD');
   await waitFor(() => expect(document.body.textContent).toContain('Computing the models of NORD…'));
   expect(part('financials-sub')).toBeNull();

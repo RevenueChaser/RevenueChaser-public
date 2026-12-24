@@ -26,7 +26,9 @@ export type Answer = {
   ok: boolean; ticker: string; company: string; sub: string; facts: Fact[]; source: string; priced: boolean;
   as_of: string | null; filed: string | null; warnings: string[]; remarks: Remarks; sections: Section[]; help: string; disclaimer: string;
 };
-export type Names = { ok: boolean; rows: FilterRow[]; meta: FilterMeta };
+/** A theme of a name is its place in `themes`; whole ids would make the list more than twice as long. */
+export type Names = { ok: boolean; rows: Array<Omit<FilterRow, 'theme_ids' | 'rules'> & { themes: number[] }>; themes: string[]; meta: FilterMeta };
+export const filterRows = (n: Names): FilterRow[] => n.rows.map(({ themes, ...row }) => ({ ...row, theme_ids: themes.map((i) => n.themes[i]), rules: {} }));
 
 type Peers = Extract<Block, { kind: 'peers' }>;
 export const peerColumns = (b: Peers): ColumnSpec[] => b.head.map((label, i) => (i === 0 ? { key: 'ticker', label, kind: 'text' } : { key: `${i - 1}`, label, kind: 'number' }));

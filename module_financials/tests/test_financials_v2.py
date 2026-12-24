@@ -159,12 +159,14 @@ def test_the_bridge_names_the_day_of_the_shares(served):
     assert foot.split(", divided")[0] in _text(_page("NORD")) and foot.split(". ", 1)[1] in _text(_page("NORD"))
 
 
-def test_it_writes_no_file_and_runs_a_company_once_while_the_data_stands(served):
-    files = (runners.QUICK_LATEST, runners.QUICK_STATE)
-    before = [p.stat().st_mtime_ns if p.exists() else None for p in files]
+def test_it_writes_no_file_and_runs_a_company_once_while_the_data_stands(served, monkeypatch, tmp_path):
+    files = [tmp_path / "latest.html", tmp_path / "latest.json"]         # the company v1 shows
+    for name, p in zip(("QUICK_LATEST", "QUICK_STATE"), files):
+        monkeypatch.setattr(runners, name, p)
+        p.write_text("v1", encoding="utf-8")
     _get(), _get("?ticker=loss"), _get()
     assert served == ["NORD", "LOSS"]
-    assert before == [p.stat().st_mtime_ns if p.exists() else None for p in files]
+    assert [p.read_text(encoding="utf-8") for p in files] == ["v1", "v1"]
 
 
 def test_a_changed_file_and_a_refresh_run_again_and_an_answer_without_a_price_is_not_kept(served, monkeypatch):
@@ -201,7 +203,11 @@ def _names() -> dict:
 def test_the_names_are_the_ones_v1_writes_into_its_page(served, monkeypatch):
     asked, picker = [], run.picker_payload
     monkeypatch.setattr(run, "picker_payload", lambda t: asked.append(t) or picker(t))
-    assert _names() == {"ok": True, **financials_rows.PICKER} and asked == [""]
+    got = _names()
+    assert asked == [""] and got["meta"] == financials_rows.PICKER["meta"]
+    # The same names with the same filter fields; the sector and industry stand in ``gics``.
+    rows = [{**{k: v for k, v in r.items() if k != "themes"}, "theme_ids": [got["themes"][i] for i in r["themes"]]} for r in got["rows"]]
+    assert rows == [{k: v for k, v in r.items() if k not in ("sector", "industry")} for r in financials_rows.PICKER["rows"]]
     page = build_report_html(run.run("NORD", modules=(), output="none")["results"])
     for row in financials_rows.PICKER["rows"]:
         assert row["name"] in page

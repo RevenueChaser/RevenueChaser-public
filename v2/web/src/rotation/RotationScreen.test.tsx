@@ -187,6 +187,7 @@ it("the table: v1's thirteen columns in two views, each cell with its tooltip, t
 
 it("stands in v1's order, and a head sorts it; the sort stays in the address (SR5)", async () => {
   open('&sort=rs_3m&dir=desc');
+  expect(await screen.findByRole('button', { name: 'Sort by name' })).toBeTruthy();
   await ready();
   const by = board.rows.filter((f) => f.group === 'sector' && f.rs_3m !== null).sort((a, b) => (b.rs_3m as number) - (a.rs_3m as number));
   expect(tickers().slice(0, by.length)).toEqual(by.map((f) => f.ticker));

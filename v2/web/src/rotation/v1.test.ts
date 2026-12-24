@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   ABOUT, cap, dotWords, fixed, heatGroups, heatView, HOME, moved, pathsOf, pct2, ramp, shows, signed, strength, trailPaths, withExtras, type Extras, type Heat, type Main, type Place, type Trail,
 } from './data';
-import { faded, frame, squarify, WHOLE, zoom, type View } from './geometry';
+import { faded, frame, PAD, plates, squarify, WHOLE, zoom, type View } from './geometry';
 import sample from './rotation.sample.json';
 
 const source = (name: string) => readFileSync(join(import.meta.dirname, '../../../../module_sector_rotation', name), 'utf8');
@@ -33,6 +33,19 @@ function v1Map(place: Place): Map1 {
   map.setTrail(place.weeks);
   return map;
 }
+it('stands each name on the map whole and clear of the others; v1 writes them all at the right of the dot (SR4)', () => {
+  const dot = (key: string, x: number, y: number) => ({ key, x, y, text: key });
+  expect(plates([dot('Energy', 200, 200)], 600).get('Energy')).toEqual({ x: 210, y: 204, anchor: 'start' });
+  const heads = [dot('Communication Services', 540, 300), dot('Basic Materials', 300, 300), dot('Financial Services', 306, 304), dot('Utilities', 298, 309)];
+  const at = plates(heads, 600);
+  const boxes = heads.map(({ key }) => {
+    const { x, y, anchor } = at.get(key)!;
+    const [wide, left] = [key.length * 7, { start: 0, middle: 0.5, end: 1 }[anchor]];
+    return [x - left * wide, y - 11, x + (1 - left) * wide, y + 3];
+  });
+  for (const [x0, y0, x1, y1] of boxes) expect([x0 >= PAD, y0 >= PAD, x1 <= 600 - PAD, y1 <= 600 - PAD]).toEqual([true, true, true, true]);
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false)));
+});
 const near = (n: number) => Math.round(n * 1000) / 1000;
 const attrs = (el: Element, ...names: string[]) => names.map((name) => near(Number(el.getAttribute(name))));
 

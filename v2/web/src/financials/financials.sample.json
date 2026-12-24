@@ -5,8 +5,6 @@
    {
     "ticker": "BNKX",
     "name": "Banxham Trust Corp",
-    "sector": "Financial Services",
-    "industry": "Banks",
     "market_cap": 15408000000.0,
     "earnings_date": null,
     "index": [
@@ -16,13 +14,11 @@
      "Financial Services",
      "Banks"
     ],
-    "theme_ids": []
+    "themes": []
    },
    {
     "ticker": "LOSS",
     "name": "Lossing Biologics Inc",
-    "sector": "Healthcare",
-    "industry": "Biotechnology",
     "market_cap": 846000000.0,
     "earnings_date": null,
     "index": [
@@ -32,13 +28,11 @@
      "Healthcare",
      "Biotechnology"
     ],
-    "theme_ids": []
+    "themes": []
    },
    {
     "ticker": "NORD",
     "name": "Nordlicht Systems Inc",
-    "sector": "Technology",
-    "industry": "Software",
     "market_cap": 11788000000.0,
     "earnings_date": "2026-10-01",
     "index": [
@@ -48,15 +42,13 @@
      "Technology",
      "Software"
     ],
-    "theme_ids": [
-     "t1"
+    "themes": [
+     0
     ]
    },
    {
     "ticker": "THNQ",
     "name": "Thinquist Works Ltd",
-    "sector": "Industrials",
-    "industry": "Machinery",
     "market_cap": 310000000.0,
     "earnings_date": null,
     "index": [
@@ -66,8 +58,11 @@
      "Industrials",
      "Machinery"
     ],
-    "theme_ids": []
+    "themes": []
    }
+  ],
+  "themes": [
+   "t1"
   ],
   "meta": {
    "board": "financials",
@@ -130,7 +125,7 @@
     "Price: $82.90",
     "Sector: Technology",
     "Source: ticker_scores",
-    "Scored: 2026-09-25 (the last Asymmetric Growth Fetch)"
+    "Scored: —"
    ],
    "scored": true,
    "tags": [

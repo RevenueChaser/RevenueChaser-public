@@ -51,6 +51,7 @@ async function open(page: Page, theme: 'light' | 'dark', answer: Answer) {
   await page.setViewportSize({ width: 1187, height: 800 });
   await page.goto(`/?view=board&board=module_financials&now=2026-09-29T13:00:00Z&ticker=${answer.ticker}`);
   await expect(page.locator('[data-rc="financials-sub"]')).toBeVisible();
+  await expect(page.locator('[data-rc="financials-pick"]')).toBeVisible();
 }
 
 /** The cells and lines whose text does not fit their box. */

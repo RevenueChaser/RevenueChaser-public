@@ -97,9 +97,19 @@ def latest_market(tickers) -> dict[str, dict]:
     """``read.latest_market(tickers)``, kept until the prices file changes (PR 7). No prices file yet: ``{}`` without a
     read, so a render before the first prices build opens nothing more than it did."""
     from ..rcdata import read
-    if _file_key("prices") is None:
+    prices = _file_key("prices")
+    if prices is None:
         return {}
     wanted = tuple(sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()}))
+    # The read goes through the whole table whatever it is asked for (0.5 s on the Dell, 24 Dec 2026), so a name an earlier
+    # read of these files asked for too is taken from it: the universe's read holds every one.
+    files = prices + (_file_key("spine"),)
+    with _LOCK:
+        earlier = next((rows for (name, args, key), rows in _KEPT.items() if name == "latest_market"
+                        and key == files and len(args) > len(wanted) and set(wanted) <= set(args)), None)
+    if earlier is not None:
+        asked = set(wanted)
+        return {r["ticker"]: dict(r) for r in earlier if r["ticker"] in asked}
     rows = _kept("latest_market", wanted, lambda: list(read.latest_market(wanted).values()), kind="prices",
                  also=("spine",))                     # it finds the tickers' securities through the spine
     return {r["ticker"]: r for r in rows}
