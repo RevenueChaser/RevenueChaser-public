@@ -496,7 +496,7 @@ private fun Story(text: String, url: String?) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeadlineRow(r: Headline, first: Boolean = true) {
+internal fun HeadlineRow(r: Headline, first: Boolean = true) {
     val c = LocalRc.current
     var why by remember(r.id) { mutableStateOf(false) }
     if (!first) HorizontalDivider(color = c.border)

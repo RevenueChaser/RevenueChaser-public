@@ -157,6 +157,10 @@ import com.revenuechaser.v2.repo.SCAN_SETTINGS_URL
 import com.revenuechaser.v2.ui.WIDGETS
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.WelcomeScreen
+import com.revenuechaser.v2.ui.TODAY_KEY
+import com.revenuechaser.v2.ui.TODAY_PATH
+import com.revenuechaser.v2.ui.TodayState
+import com.revenuechaser.v2.ui.parseToday
 import com.revenuechaser.v2.update.UpdateBanner
 import com.revenuechaser.v2.update.UpdateChecker
 import com.revenuechaser.v2.update.UpdateController
@@ -182,6 +186,7 @@ import com.revenuechaser.v2.ui.SpxGammaScreen
 import com.revenuechaser.v2.ui.SpxState
 import com.revenuechaser.v2.ui.SpxUiState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -205,6 +210,8 @@ private const val ROTATION_EVERY = 40
 private const val SPX_EVERY = 40
 /** Earnings Radar's page is written by its Fetch: as Sector Rotation. */
 private const val EARN_EVERY = 40
+/** The day on Welcome is read again every minute, as v1 asks for its headlines. */
+private const val TODAY_EVERY = 4
 /** v1's: the market's tape is read live, so a headline shows within seconds. */
 private const val NEWS_POLL_MS = 2_000L
 
@@ -281,6 +288,9 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val spx = SpxState(door, repo)
     val earnings = Lane(::parseEarnings)
     val earnFetch = BoardFetch(door, "earnings", "dates")
+    val today = Lane(::parseToday)
+    val welcomePress = MutableStateFlow(false)
+    private var welcomeJob: Job? = null
     val vix = Lane(::parseVix)
     val settings = SettingsLanes()
 
@@ -412,13 +422,25 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The Welcome tab's parts, read one after another (small parts, one worker): a board slice falls back to the
      * whole board on 404, as the web hub does while a board has not written its part yet. */
-    fun refreshWelcome() = viewModelScope.launch {
+    fun refreshWelcome(day: Boolean = true): Job = welcomeJob?.takeIf { it.isActive } ?: viewModelScope.launch {
+        if (day) today.run(repo, TODAY_KEY, TODAY_PATH)
         for (w in ALL_WIDGETS) {
             val lane = welcomeLane(w)
             lane.run(repo, "welcome.${w.part}", "api/v1/boards/${w.board}/part/${w.part}")
             if (WIDGETS.any { it.id == w.id } && lane.snapshot.value?.problem == Problem.NoEnvelope) {
                 lane.run(repo, "welcome.${w.part}", "api/v1/boards/${w.board}")
             }
+        }
+    }.also { welcomeJob = it }
+
+    /** Refresh on Welcome: the pass that is running ends first, so that one part is never read twice at once. */
+    fun pressWelcomeRefresh() = viewModelScope.launch {
+        welcomePress.value = true
+        try {
+            welcomeJob?.join()
+            refreshWelcome().join()
+        } finally {
+            welcomePress.value = false
         }
     }
 
@@ -871,6 +893,22 @@ fun App(vm: RcViewModel) {
         w to PanelState(parsed?.body, snap, parsed?.asof, parsed?.runId)
     }
 
+    val todaySnap by vm.today.snapshot.collectAsState()
+    val todayParsed by vm.today.parsed.collectAsState()
+    val todayBusy by vm.welcomePress.collectAsState()
+    val openBoard: (String) -> Unit = { key ->
+        val i = DESTS.indexOfFirst { d ->
+            when (d) {
+                is Dest.Single -> d.board.key == key
+                is Dest.Group -> d.boards.any { it.key == key }
+            }
+        }
+        if (i >= 0) {
+            (DESTS[i] as? Dest.Group)?.let { groupBoard = groupBoard + (it.label to key) }
+            scope.launch { pager.animateScrollToPage(i) }
+        }
+    }
+
     // every time the app comes back, it asks the download page whether there is a newer version (at most hourly)
     LaunchedEffect(Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.updates.check() }
@@ -882,9 +920,10 @@ fun App(vm: RcViewModel) {
     // Re-check only while the app is on screen: the board on the current page, stopped on ON_STOP.
     LaunchedEffect(page, screenersKey) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var turn = 0
             while (true) {
                 when (page) {
-                    0 -> vm.refreshWelcome().join()
+                    0 -> vm.refreshWelcome(day = turn++ % TODAY_EVERY == 0).join()
                     2 -> if (screenerRef(DESTS[2], screenersKey).native) vm.refreshBoard(screenersKey).join()
                 }
                 now = System.currentTimeMillis()
@@ -1182,7 +1221,7 @@ fun App(vm: RcViewModel) {
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
         val dot = when {
-            page == 0 && welcomePanels.any { it.second.snapshot?.problem != null } -> c.amber
+            page == 0 && (todaySnap?.problem != null || welcomePanels.any { it.second.snapshot?.problem != null }) -> c.amber
             page == 0 -> if (welcomeChecked != null) c.pos else c.muted
             currentSnap?.problem != null -> c.amber
             currentSnap?.checked == true -> c.pos
@@ -1251,15 +1290,15 @@ fun App(vm: RcViewModel) {
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy)
-        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onOipd || onFin || onNews || onRot || onSpx || onEarn
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (page == 0 && todayBusy)
+        val canRefresh = page == 0 || (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onOipd || onFin || onNews || onRot || onSpx || onEarn
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
             } else if (moreRunning) "Refreshing…" else "Refresh"
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
-            if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
+            if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
             else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
@@ -1284,7 +1323,7 @@ fun App(vm: RcViewModel) {
                 }
                 HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { p ->
                     when (p) {
-                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now)
+                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now, day = TodayState(todayParsed, todaySnap), onOpen = openBoard)
                         1 -> WatchListScreen(
                             snapshot = watchSnap,
                             board = watchParsed,
@@ -1521,16 +1560,7 @@ fun App(vm: RcViewModel) {
                 tickers = tickers,
                 onBoard = { key ->
                     search = false
-                    val i = DESTS.indexOfFirst { d ->
-                        when (d) {
-                            is Dest.Single -> d.board.key == key
-                            is Dest.Group -> d.boards.any { it.key == key }
-                        }
-                    }
-                    if (i >= 0) {
-                        (DESTS[i] as? Dest.Group)?.let { groupBoard = groupBoard + (it.label to key) }
-                        scope.launch { pager.animateScrollToPage(i) }
-                    }
+                    openBoard(key)
                 },
                 onTicker = {
                     search = false
