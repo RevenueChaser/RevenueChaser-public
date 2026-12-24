@@ -151,8 +151,8 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     // A bar's length is its number, so its axis starts at zero.
     // A line that never moves stands in the middle of its own.
     val flat = if (known.min() == known.max()) (abs(known.max()) * 0.05).takeIf { it > 0 } ?: 1.0 else 0.0
-    // Calls above and puts below share one scale, so that zero is the middle line.
-    val far = if (p.across?.mirrored == true) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
+    // Calls above and puts below share one scale, and so do gains and losses per strike, so that zero is the middle line.
+    val far = if (p.across?.mirrored == true || p.across != null && p.bars && known.min() < 0) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
     val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
     val high = far ?: p.top ?: if (!p.bars) known.max() + flat else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
     val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastKnown())}" }}" else ""
