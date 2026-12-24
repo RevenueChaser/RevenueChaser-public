@@ -3,6 +3,7 @@
   "contract": "v2/design/CONTRACT.md",
   "seeded": "2026-11-21",
   "why": "Seeded from section 9 of the design contract, not from finished web screens (avo, 21 Nov 2026 16:56, card answer A). A component with no Android counterpart is a contract gap, visible before the APK is written. Step 18 fails on any web-only row; `web` and `android` are the component names each surface builds, and `status` is `planned` until that surface has it.",
+  "android_built": "v2 step 18 (#1238): each row was checked against the app. `android_in` names the file under v2/android/app/src/main/java/com/revenuechaser/v2/ and the function that does the row's work, also where the app calls it by another name than the contract; `android_note` says what differs, or what a planned row still lacks. v2/web/src/components/parity.test.ts fails a row whose function is gone or is drawn nowhere.",
   "components": [
     {
       "id": "shell",
@@ -10,7 +11,9 @@
       "android": "RcScaffold",
       "note": "rail/sidebar on the web; `TopAppBar` + `NavigationBar` + drawer on the phone (\u00a76)",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "MainActivity.kt::App",
+      "android_note": "the top bar, the pages, the status line and the bottom bar in one Column; no drawer, the boards are in the bottom bar's groups"
     },
     {
       "id": "app-bar",
@@ -18,7 +21,8 @@
       "android": "RcTopBar",
       "note": "48 dp on the phone",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Frame.kt::RcTopBar"
     },
     {
       "id": "command-box",
@@ -26,7 +30,8 @@
       "android": "RcCommandSheet",
       "note": "one entry point: a ticker **or** a board name",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Frame.kt::RcCommandSheet"
     },
     {
       "id": "board-tabs",
@@ -34,7 +39,8 @@
       "android": "RcBoardDestinations",
       "note": "bottom bar + overflow sheet on the phone",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Frame.kt::RcBottomBar"
     },
     {
       "id": "nav-group-sheet",
@@ -42,7 +48,9 @@
       "android": "RcNavGroupSheet",
       "note": "the menu a grouped bottom-bar destination opens **upward** (\u00a75.2); the web's overflow menu is its counterpart",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Frame.kt::RcBottomBar",
+      "android_note": "the group's own menu, opened by a tap on its label"
     },
     {
       "id": "document-tabs",
@@ -50,7 +58,8 @@
       "android": "RcOpenPagesSheet",
       "note": "the phone has no split view; the back stack carries it",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "planned",
+      "android_note": "no Open pages sheet: Back returns to the first page"
     },
     {
       "id": "screen-toolbar",
@@ -58,7 +67,8 @@
       "android": "RcScreenToolbar",
       "note": "same action order, tail in an overflow menu",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Frame.kt::RcScreenToolbar"
     },
     {
       "id": "status-bar",
@@ -66,7 +76,8 @@
       "android": "RcStatusLine",
       "note": "rows \u00b7 build/job \u00b7 as-of \u00b7 the screen's cost where it is measured (\u00a76)",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Frame.kt::RcStatusLine"
     },
     {
       "id": "detail-rail",
@@ -74,7 +85,8 @@
       "android": "RcDetailSheet",
       "note": "a row opens it; `ModalBottomSheet` on the phone",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/BoardScreen.kt::RcDetailSheet"
     },
     {
       "id": "panel",
@@ -82,7 +94,8 @@
       "android": "RcPanel",
       "note": "the four parts of \u00a77",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/WelcomeScreen.kt::RcPanel"
     },
     {
       "id": "panel-footer",
@@ -90,7 +103,8 @@
       "android": "RcPanelFooter",
       "note": "the \u00a77 footer line, exactly",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcFooter"
     },
     {
       "id": "segmented",
@@ -98,7 +112,8 @@
       "android": "RcSegmented",
       "note": "exclusive; never a dropdown at \u2264 5 choices",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/BoardScreen.kt::RcSegmented"
     },
     {
       "id": "table",
@@ -106,7 +121,9 @@
       "android": "RcRowList",
       "note": "stacked row cards on the phone; never a sideways scroll",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/BoardScreen.kt::BoardScreen",
+      "android_note": "the screeners' list of row cards; each other board draws its own list of cards"
     },
     {
       "id": "row-card",
@@ -114,7 +131,8 @@
       "android": "RcRowCard",
       "note": "the phone's unit of a table row; 36 dp rows",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/BoardScreen.kt::RcRowCard"
     },
     {
       "id": "column-sort",
@@ -122,7 +140,9 @@
       "android": "RcSortableHeader",
       "note": "a tappable column header that sorts the table and shows the direction (\u00a711); its hit area is **44 px** tall even where the label is one line",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/ScreenerParts.kt::SortSheet",
+      "android_note": "a card has no column header: a Sort button opens the columns, the active one with its direction"
     },
     {
       "id": "tile",
@@ -130,7 +150,8 @@
       "android": "RcTile",
       "note": "caps label \u00b7 big value \u00b7 delta chip \u00b7 comparison line \u00b7 optional sparkline",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/WelcomeScreen.kt::TileCard"
     },
     {
       "id": "sparkline",
@@ -138,7 +159,8 @@
       "android": "RcSparkline",
       "note": "native Canvas on the phone",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/WelcomeScreen.kt::RcSparkline"
     },
     {
       "id": "range-bar",
@@ -146,7 +168,8 @@
       "android": "RcRangeBar",
       "note": "in-row graphic",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcRangeBar"
     },
     {
       "id": "heat-cell",
@@ -154,7 +177,8 @@
       "android": "RcHeatCell",
       "note": "the colour rule is printed on the screen, not left to a legend",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/FinancialsScreen.kt::RcHeatCell"
     },
     {
       "id": "chart-block",
@@ -162,7 +186,9 @@
       "android": "RcChartBlock",
       "note": "uPlot on the web, native on the phone; \u00a710 is shared; bar mode (mark, mirrored, stacked, markers) shared",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Sec13fDetail.kt::F13Chart",
+      "android_note": "lines, bars, stacked and mirrored bars, ranges, points and a marker"
     },
     {
       "id": "candle-chart",
@@ -170,7 +196,8 @@
       "android": "RcCandleChart",
       "note": "one-minute candles over their volume, two panes on one time axis (\u00a710); lightweight-charts on the web, native on the phone",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/LiveScreen.kt::CandleChart"
     },
     {
       "id": "legend",
@@ -178,7 +205,9 @@
       "android": "RcLegend",
       "note": "names every series; \u00a710",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Sec13fDetail.kt::F13Chart",
+      "android_note": "drawn by the chart itself: every series by name with its number"
     },
     {
       "id": "filter-bar",
@@ -186,7 +215,9 @@
       "android": "RcFilterSheet",
       "note": "a context strip says in words whether a filter is on, and each one that is has its own \u00d7",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/ScreenerParts.kt::FilterSheet",
+      "android_note": "the words of what is on stand in FilterBarCard, with one Clear for all and no \u00d7 for each"
     },
     {
       "id": "chip",
@@ -194,7 +225,8 @@
       "android": "RcChip",
       "note": "pill radius; each chip its own fixed column in a row",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::RcChip"
     },
     {
       "id": "badge",
@@ -202,7 +234,9 @@
       "android": "RcBadge",
       "note": "count badge, state badge",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcPanelHeader",
+      "android_note": "the count badge is drawn in the panel's header and in the toolbar; the toolbar's state is plain text"
     },
     {
       "id": "judgement-card",
@@ -210,7 +244,8 @@
       "android": "RcJudgementCard",
       "note": "coloured top rule \u00b7 caps title \u00b7 **one big verdict word** \u00b7 three metric lines \u00b7 a rationale naming the yardstick. No score without its rule",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "planned",
+      "android_note": "no card with one verdict word; a gate's verdict is a chip in the detail sheet"
     },
     {
       "id": "symbol-tile",
@@ -218,7 +253,8 @@
       "android": "RcSymbolTile",
       "note": "the company's own mark or a generated monogram, square for a share and a pill for an ETF; **it is the watch-list control** and carries the on-a-list mark (\u00a79.1)",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcSymbolTile"
     },
     {
       "id": "watchlist-sheet",
@@ -226,7 +262,8 @@
       "android": "RcWatchListSheet",
       "note": "the lists the tile opens, with ticks, counts and a `+ New list` row",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/WatchListScreen.kt::RcWatchListSheet"
     },
     {
       "id": "skeleton",
@@ -234,7 +271,8 @@
       "android": "RcSkeletonRows",
       "note": "\u00a78",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcSkeletonRows"
     },
     {
       "id": "next-step-card",
@@ -242,7 +280,8 @@
       "android": "RcNextStepCard",
       "note": "\u00a78",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "planned",
+      "android_note": "no card of its own: an empty board says so in RcNotice"
     },
     {
       "id": "notice",
@@ -250,7 +289,8 @@
       "android": "RcNotice",
       "note": "\u00a78: no data, upstream down, refused",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcNotice"
     },
     {
       "id": "banner",
@@ -258,7 +298,8 @@
       "android": "RcBanner",
       "note": "\u00a78: sample, stale, partial",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/Components.kt::RcBanner"
     },
     {
       "id": "estimate-gate",
@@ -266,7 +307,8 @@
       "android": "RcEstimateDialog",
       "note": "nothing that spends starts without it",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::RcEstimateDialog"
     },
     {
       "id": "unsaved-dialog",
@@ -274,7 +316,8 @@
       "android": "RcUnsavedDialog",
       "note": "\u00a78",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::RcUnsavedDialog"
     },
     {
       "id": "dialog",
@@ -282,7 +325,9 @@
       "android": "RcDialog",
       "note": "`--r-lg`, `--elev-2`; `ModalBottomSheet` on the phone",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::ConfirmDialog",
+      "android_note": "a question; whatever else opens over a screen is a ModalBottomSheet"
     },
     {
       "id": "widget-catalogue",
@@ -290,7 +335,8 @@
       "android": "RcWidgetCatalogSheet",
       "note": "search \u00b7 category chips \u00b7 two-column cards, each with a sentence and an honest scope",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "planned",
+      "android_note": "the phone has no panels to add"
     },
     {
       "id": "theme-switch",
@@ -298,7 +344,9 @@
       "android": "RcThemeSetting",
       "note": "dark / light / auto, the `rc-theme` contract of \u00a72",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::AppSection",
+      "android_note": "also in the top bar's menu"
     },
     {
       "id": "ask-bubble",
@@ -306,7 +354,8 @@
       "android": "RcAskFab",
       "note": "bottom right on every screen",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "planned",
+      "android_note": "no Ask button on any screen"
     },
     {
       "id": "format-preview",
@@ -314,7 +363,8 @@
       "android": "RcFormatPreview",
       "note": "the live preview of \u00a73's formatting rules",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::AppSection"
     },
     {
       "id": "settings-rail",
@@ -322,7 +372,8 @@
       "android": "RcSettingsList",
       "note": "search box above two groups: Shell and Data",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/settings/SettingsScreen.kt::SectionList"
     },
     {
       "id": "network-graph",
@@ -330,7 +381,8 @@
       "android": "RcNetworkGraph",
       "note": "a graph at fixed positions in v1's Sankey look, never a force layout (Value Chain, #1769); the web packs the drawn subset and reads only a stored column, never a stored row; native Canvas on the phone runs the same pack (decision 5)",
       "web_status": "built",
-      "android_status": "planned"
+      "android_status": "built",
+      "android_in": "ui/ValueChainScreen.kt::VcGraph"
     }
   ],
   "web_built": "v2 step 8 (#1316): every component of contract section 9 exists in v2/web/src/components and is exported from its barrel; v2/web/src/components/parity.test.ts fails a row this file calls built that the barrel does not export."
