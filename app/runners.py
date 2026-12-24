@@ -260,6 +260,15 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
         logger.warning(f"Stored calendar read failed: {e}")
         av, av_as_of = {}, None
 
+    events, raw_cal, n_av, n_missing = _calendar_events(days, av)
+    _CALENDAR_SOURCES.clear()
+    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
+                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
+    return events, raw_cal
+
+
+def _calendar_events(days: list[date], av: dict) -> tuple[list, dict, int, int]:
+    """``(events, raw_cal, pairs served, pairs missing)`` of the served calendar rows ``av`` for ``days``."""
     events = []
     raw_cal = {}
     n_av = n_missing = 0
@@ -279,10 +288,39 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
                 t = ev["ticker"]
                 if t not in raw_cal or sess == "premarket":
                     raw_cal[t] = ev
-    _CALENDAR_SOURCES.clear()
-    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
-                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
-    return events, raw_cal
+    return events, raw_cal, n_av, n_missing
+
+
+def earnings_before_fetch(days: list[date]) -> dict:
+    """What a Fetch of ``days`` would replace, and with how many companies at most (#2873; avo, 25 Dec 2026).
+
+    The picked days' names are the stored calendar's, before the gates of the run take any out. Reads only, and leaves
+    the record of a run that is going (``_CALENDAR_SOURCES``) alone.
+    """
+    from revenuechaser.module_earnings_radar import kept, stored_inputs
+    served, _ = stored_inputs.av_calendar_items(days)
+    _, raw_cal, _, missing = _calendar_events(days, served)
+    return {"board": kept.said(EARNINGS_LATEST), "kept": kept.newest(EARNINGS_LATEST),
+            "picked": {"days": len(days), "names": len(raw_cal), "days_not_covered": missing // 2}}
+
+
+def put_back_earnings(uw=None, page: str = "") -> None:
+    """Job ``earnings_put_back`` (#2873): the page the last Fetch replaced stands again."""
+    from revenuechaser.module_earnings_radar import kept
+    back = kept.put_back(EARNINGS_LATEST, page)
+    if back is None:
+        raise JobMessage(EARNINGS_KEPT_MOVED, counts={"put_back": False})
+    raise JobMessage(f"The page of {back['last_sync'] or 'an earlier Fetch'} is back"
+                     + (f", with {_companies(back['names'])}." if back["names"] else ".")
+                     + (" The page it replaced is kept." if back["kept"] else ""), counts={"put_back": True})
+
+
+def _companies(n: int) -> str:
+    return "1 company" if n == 1 else f"{n} companies"
+
+
+#: Why a kept page is not put back: another run kept or put back a page after the screen was read.
+EARNINGS_KEPT_MOVED = "The kept pages changed since this screen was read, so nothing was put back. Open Fetch again."
 
 
 def _fetch_calendar_range(start: date, end: date) -> tuple[list, dict]:
@@ -308,6 +346,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
 
     Registered with ``requires_uw=False``: ``uw`` is the job queue's slot and is never used (#1860).
     """
+    from revenuechaser.module_earnings_radar import kept
     days = _coerce_earnings_days(start, end, dates)
     run_at = time.time()   # one clock for the board stamp and the history header (ER-9, #372)
     _CALENDAR_SOURCES.clear()          # a patched calendar read leaves the slot empty, not the last run's
@@ -320,7 +359,11 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     calendar_sources = dict(_CALENDAR_SOURCES) or {"av": 0, "missing": 0, "av_as_of": None}
     if not events:
         message, hint = empty_msg
-        _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
+        standing = kept.said(EARNINGS_LATEST)["names"]
+        if standing == 0:
+            _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
+        else:                          # a day without a report takes no company off the board (#2873)
+            message += " The board was left as it was" + (f", with {_companies(standing)}." if standing else ".")
         raise JobMessage(message, counts=_earnings_counts(0, 0, {"calendar": calendar_sources}))
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
@@ -342,6 +385,10 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     from revenuechaser.module_earnings_radar.report import export_html
 
     nrc = _compute_nrc_results(cards)
+    try:
+        kept.keep(EARNINGS_LATEST)
+    except OSError as exc:
+        raise RuntimeError(f"The page on the board could not be kept ({exc}), so nothing was written.") from exc
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
                 filter_stats=pipeline._filter_stats, run_at=run_at)
     counts = _earnings_counts(len(tickers), len(cards), sources)

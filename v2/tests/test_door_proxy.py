@@ -626,6 +626,24 @@ def test_a_fetch_carries_no_query_string(client, path):
     assert client.sent == [], "the press reached the dashboard"
 
 
+BACK = b"page=20261224T140205123456Z"
+
+
+def test_the_replaced_earnings_page_is_put_back_by_its_name_only(client):
+    path = "/run/earnings/put-back"
+    assert proxy.classify(path).klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", path, {}).allowed and not proxy.decide("GET", path, LOGIN).allowed
+    sent = {**PRESS, "Content-Type": FORM}
+    for body in (b"", b"page=", b"page=../earnings_radar_latest", BACK + b"&page=x", BACK + b"\n", b"id=20261224T140205123456Z"):
+        assert client.post(_url(path), headers=sent, content=body).status_code == 400, body
+    assert client.post(_url(path) + "?x=1", headers=sent, content=BACK).status_code == 400
+    assert client.sent == [], "the press reached the dashboard"
+    assert client.post(_url(path), headers=sent, content=BACK).status_code == 200
+    assert client.sent[0]["body"] == BACK
+    read = proxy.decide("GET", "/api/earnings/v2/before-fetch", {})
+    assert read.allowed and read.klass is proxy.RouteClass.READ
+
+
 @pytest.mark.parametrize("body, media", FETCHES)
 def test_an_asymmetric_growth_press_that_would_fetch_is_400_and_is_never_forwarded(client, body, media):
     headers = {**PRESS, "Content-Type": media} if media else PRESS

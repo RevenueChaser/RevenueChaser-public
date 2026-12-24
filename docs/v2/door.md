@@ -103,8 +103,9 @@ And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, co
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
 again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
-And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
-is a press, below.
+And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again) and
+`/api/earnings/v2/before-fetch` (`?dates=`: the companies on the board, at most how many those days would bring, and the
+page that can be put back). Its Fetch is a press, below.
 And Welcome's: `/api/welcome/v2` (the header and the cards of v1's page as data, read from the stores). Its Fetch
 (`/run/module_welcome`) belongs to its timer and is 404 here.
 
@@ -135,6 +136,8 @@ forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or
 so `force` and an open range never cross; a query string is 400 too. The dashboard answers 409 to such a press while any job is queued or running,
 while anything else writes the stores, and in the 15 minutes before the prices build; a second press gets the first one's id. That is asked once, at the press: a job
 or timer that starts later queues or waits for its lock as it does behind v1's button.
+And `/run/earnings/put-back` (avo, 25 Dec 2026, #2873): the page the last Earnings Radar Fetch replaced stands again. Its form is
+`page=` and the name of one kept page, nothing else.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:

@@ -185,6 +185,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/spxgamma/v2/days",
         # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
         "/api/earnings/v2",
+        "/api/earnings/v2/before-fetch",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
         "/api/welcome/v2",
     ),
@@ -260,6 +261,8 @@ ROUTES: tuple[Route, ...] = (
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
         "/run/spxgamma",
         "/run/earnings",
+        # The page the last Earnings Radar Fetch replaced stands again (avo, 25 Dec 2026, #2873). A job that moves two files.
+        "/run/earnings/put-back",
         # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
         # store file; the dashboard refuses a second press while one runs.
         "/run/storage-picture",
@@ -315,6 +318,9 @@ FORM = "application/x-www-form-urlencoded"
 #: past SPX Gamma day again) and Earnings Radar's open ``start``/``end`` range never cross.
 BODY_DAYS = {"/run/spxgamma": ("date", 1), "/run/earnings": ("dates", 200)}
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z", re.ASCII)
+#: Putting a page back names one kept page, as ``module_earnings_radar/kept.py`` names them.
+_KEPT_PAGE = re.compile(rb"page=\d{8}T\d{12}Z\Z", re.ASCII)
+BODY_PATTERN = {"/run/earnings/put-back": _KEPT_PAGE}
 
 
 class UnsafeUpstream(RuntimeError):
@@ -425,14 +431,16 @@ def body_allowed(upstream_path: str, headers, body: bytes, query: str = "") -> b
 
     The content type counts too: the dashboard reads ``no_fetch=1`` sent as plain text as an empty form.
     """
-    only, days = ONLY_BODY.get(upstream_path), BODY_DAYS.get(upstream_path)
-    if only is None and days is None:
+    only, days, pattern = (rule.get(upstream_path) for rule in (ONLY_BODY, BODY_DAYS, BODY_PATTERN))
+    if only is None and days is None and pattern is None:
         return True
     got = _lower(headers)
     if (got.get("content-type") or "").partition(";")[0].strip().lower() != FORM:
         return False
-    if days is None:
+    if only is not None:
         return body == only
+    if pattern is not None:
+        return not query and pattern.match(body) is not None
     # The dashboard keeps a Fetch from v2 off a busy store by this header's value, so no other value may cross.
     return (got.get(PANEL_HEADER.lower()) or "").strip() == "v2" and not query and _names_days(body, *days)
 

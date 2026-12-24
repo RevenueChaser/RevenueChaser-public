@@ -396,6 +396,8 @@ so they live in the clearable **`.cache/`** folder (`CACHE_ROOT` in
 - `.cache/{module}/{module}_latest.json` and `.cache/{module}_latest.html`
 - Nested renders: `.cache/tw/tw_latest.html`, `.cache/sec_13f/sec_13f_latest.html`
 - Timestamped archives (e.g. `.cache/earnings/revenue_chaser_{ts}.html`)
+- `.cache/earnings_radar/kept/`: the last seven Earnings Radar pages a Fetch replaced (#2873). **Not regenerable**: clearing
+  the cache loses them, and with them the way back to an earlier page
 
 ### Stage 5 — Serving
 The Flask dashboard serves the HTML/JSON from `.cache/` and reads the board files
