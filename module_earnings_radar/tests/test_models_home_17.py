@@ -251,6 +251,7 @@ TRADE_CARD = [
     ("trade_read", ""),
     ("trade_read_reason", ""),
     ("edge_ratio", 0.0),
+    ("edge_note", ""),
     ("edge_median_realized", 0.0),
     ("liquidity_label", ""),
     ("badges_json", ""),

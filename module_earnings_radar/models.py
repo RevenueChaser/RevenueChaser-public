@@ -228,6 +228,7 @@ class TradeCard:
     trade_read: str = ""
     trade_read_reason: str = ""
     edge_ratio: float = 0.0
+    edge_note: str = ""             # why there is no Edge, where the card's own fields do not say it (#2819)
     edge_median_realized: float = 0.0
     liquidity_label: str = ""
     badges_json: str = ""

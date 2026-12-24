@@ -834,7 +834,7 @@ function renderPriceChart(qs) {
     if (q.actual != null) {
       var col = q.actual > 0 ? '#3fb950' : (q.actual < 0 ? '#f85149' : '#8b949e');
       var over = q.implied != null && Math.abs(q.actual) > Math.abs(q.implied);
-      var tip = rcEsc(q.q) + ' (' + rcEsc(q.date) + ') — actual ' + fmtPct(q.actual) + (q.implied != null ? ', implied ±' + q.implied.toFixed(1) + '%' : ', implied N/A');
+      var tip = rcEsc(q.q) + ' (' + rcEsc(q.date) + ') — actual ' + fmtPct(q.actual) + (q.assumed ? ' (report time assumed)' : '') + (q.implied != null ? ', implied ±' + q.implied.toFixed(1) + '%' : ', implied N/A');
       s += '<circle cx="' + x + '" cy="' + y(q.actual) + '" r="3" fill="' + col + '"><title>' + tip + '</title></circle>';
       if (over) s += '<circle cx="' + x + '" cy="' + y(q.actual) + '" r="5" fill="none" stroke="' + col + '" stroke-width="1.4"><title>actual exceeded implied</title></circle>';
     }
@@ -882,7 +882,7 @@ function renderPriceMetrics(qs) {
   var avgA = a.length ? (a.reduce(function(s,q){return s+Math.abs(q.actual);},0)/a.length) : null;
   var avgI = im.length ? (im.reduce(function(s,q){return s+q.implied;},0)/im.length) : null;
   var overRate = both.length >= 2 ? (over.length/both.length*100).toFixed(0)+'%' : 'Insufficient history';
-  return '<span><b>Avg actual move:</b> ' + (avgA != null ? avgA.toFixed(1)+'%' : 'N/A') + '</span>'
+  return '<span><b>Avg actual move:</b> ' + (avgA != null ? avgA.toFixed(1)+'%' + (a.some(function(q){ return q.assumed; }) ? ' (report time assumed)' : '') : 'N/A') + '</span>'
     + '<span><b>Avg implied move:</b> ' + (avgI != null ? avgI.toFixed(1)+'%' : 'not stored') + '</span>'
     + '<span><b>Over-implied rate:</b> ' + overRate + '</span>';
 }
@@ -1471,14 +1471,16 @@ def _action_tip(card) -> str:
 
 def _edge_cell(card) -> str:
     if not card.edge_ratio or not card.edge_median_realized:
-        why = ("No expected move is stored for this report, so past moves have nothing to be compared with."
-               if not card.expected_move_pct else "Fewer than three past 1-day moves could be worked out from the stored closes.")
+        why = card.edge_note or (
+            "No expected move is stored for this report, so past moves have nothing to be compared with."
+            if not card.expected_move_pct else "Fewer than three past 1-day moves could be worked out from the stored closes.")
         return f'<span style="color:#484f58" title="{why}">N/A</span>'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")
     tip = (f"{ratio:.2f}x — display only, NOT the R4 vol-edge. Median historical 1-day "
            f"move ({card.edge_median_realized:.1f}%) is {ratio:.2f}× the current implied "
-           f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied.")
+           f"move ({card.expected_move_pct:.1f}%). >1.0x means realized typically exceeds implied."
+           + (" The time of day of the past reports is assumed: this report's." if '"assumed": true' in card.detail_json else ""))
     return (f'<span style="color:{color};font-size:12px;font-weight:700" title="{tip}">{ratio:.2f}x</span>'
             f'<span class="tw-pct" style="color:#8b949e">real {card.edge_median_realized:.1f}% / imp {card.expected_move_pct:.1f}%</span>')
 
@@ -1781,8 +1783,8 @@ def _methodology_tables(filter_stats: dict = None) -> str:
           'after the close the next session. The time of day of a past report is not stored, so the time of this report is used for all of '
           'them; without one there is no 1-day move.<br>')
     h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
-    h += ('· <b style="color:#c9d1d9">Edge</b>: the median 1-day move of the last four reports before this one, against the expected move. It needs '
-          'three past moves and an expected move.<br>')
+    h += ('· <b style="color:#c9d1d9">Edge</b>: the median 1-day move of the last four reports, against the expected move of this one. It needs three '
+          'past moves and an expected move, and there is none once the report has passed: the stored one is then from after it.<br>')
     h += '· <b style="color:#c9d1d9">GEX after the report</b>: the last stored evening before the report day, against that evening\'s close.<br>'
     h += '</div>'
 

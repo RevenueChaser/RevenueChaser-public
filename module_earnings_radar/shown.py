@@ -12,10 +12,6 @@ from datetime import date, timedelta
 from revenuechaser.core import calendar
 from revenuechaser.core.reaction_anchor import session_closes, timing_kind
 
-#: A quarter reported this many days before the card's report day, or later, is the card's own report: the sources can
-#: date one release a few days apart, and Edge compares the move the options priced with the reports *before* it.
-OWN_REPORT_DAYS = 10
-
 
 def last_close(bars) -> tuple[str, float] | None:
     """``(session day, close)`` of the newest stored bar, None without one."""
@@ -48,7 +44,7 @@ def past_reports(rows, timing, bars, today: date) -> list[dict]:
     history, "Return since print" and Edge read.
 
     ``timing`` is the time of day of the card's own report. shortcut: the store has no time of day for a past report, so
-    the company's present one stands for all of them; a company that moved its release has a wrong 1-day move there. Read
+    the company's present one stands for all of them (``time_assumed``, which the page says beside the move). Read
     ``earnings_event``'s own time once its calendar rows go back far enough (they start in December 2026).
     An unknown time gives no 1-day move, and "Return since print" then starts at the session after the report, whose close
     holds the reaction either way. ``expected_move_perc`` is absent: no option price from before a past report is stored."""
@@ -60,13 +56,5 @@ def past_reports(rows, timing, bars, today: date) -> list[dict]:
             continue
         out.append({"report_date": day, "ending_fiscal_quarter": str(r.get("period_end") or "")[:10],
                     "actual_eps": r["eps_reported"], "street_mean_est": r.get("eps_estimate"),
-                    "report_time": timing if known else "after", "post_earnings_move_1d": move_1d(bars, day, timing)})
+                    "report_time": timing if known else "after", "time_assumed": True, "post_earnings_move_1d": move_1d(bars, day, timing)})
     return sorted(out, key=lambda h: h["report_date"], reverse=True)
-
-
-def before_report(reports: list[dict], report_date: str) -> list[dict]:
-    """The reports that came before the card's own (``report_date``, ISO; "" keeps them all)."""
-    if not report_date:
-        return reports
-    limit = (date.fromisoformat(report_date) - timedelta(days=OWN_REPORT_DAYS)).isoformat()
-    return [h for h in reports if h["report_date"] < limit]

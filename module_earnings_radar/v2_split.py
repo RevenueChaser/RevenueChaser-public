@@ -412,6 +412,10 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+#: v1's words beside a past move whose time of day is this report's and not a stored one (#2819).
+ASSUMED = " (report time assumed)"
+
+
 def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     """``renderPriceMetrics``, ``renderEpsMetrics`` and ``renderRevenueMetrics``: three figures under each chart."""
     both = [q for q in quarters if q["actual"] is not None and q["implied"] is not None]
@@ -423,7 +427,7 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     surprise = _mean([q["surprise_pct"] for q in quarters if q["surprise_pct"] is not None])
     consensus = next((q["eps_est"] for q in reversed(quarters) if q["eps_est"] is not None), None)
     out = {
-        "move": [["Avg actual move", "N/A" if moved is None else f"{_fixed(moved, 1)}%"],
+        "move": [["Avg actual move", "N/A" if moved is None else f"{_fixed(moved, 1)}%" + (ASSUMED if any(q.get("assumed") for q in quarters) else "")],
                  ["Avg implied move", "not stored" if implied is None else f"{_fixed(implied, 1)}%"],
                  ["Over-implied rate", f"{_fixed(over / len(both) * 100, 0)}%" if len(both) >= 2 else "Insufficient history"]],
         "eps": [["EPS beat rate", f"{_fixed(beats / len(known) * 100, 0)}%" if known else "N/A"],
@@ -452,7 +456,7 @@ def _quarter(q: dict) -> dict:
     surprise = "N/A" if q["eps_est"] is None else _dollar(q["surprise_dollar"]) + (f" ({_pct(q['surprise_pct'])})" if q["surprise_pct"] is not None else "")
     return {**q, "words": {"eps": "N/A" if q["eps_actual"] is None else f"${_fixed(q['eps_actual'], 2)}",
                            "est": "N/A" if q["eps_est"] is None else f"${_fixed(q['eps_est'], 2)}", "surprise": surprise,
-                           "actual": _pct(q["actual"]), "implied": "N/A" if q["implied"] is None else f"±{_fixed(q['implied'], 1)}%",
+                           "actual": _pct(q["actual"]) + (ASSUMED if q.get("assumed") else ""), "implied": "N/A" if q["implied"] is None else f"±{_fixed(q['implied'], 1)}%",
                            "revenue": _revenue(q["revenue_actual"])}}
 
 

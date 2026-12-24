@@ -85,6 +85,7 @@ def test_the_past_quarters_and_their_moves_are_worked_out_from_the_store(time, a
     quarters = json.loads(card.detail_json)
     assert [q["date"] for q in quarters] == sorted(REPORTS)
     assert [q["actual"] for q in quarters] == pytest.approx([REPORTS[d] for d in sorted(REPORTS)])
+    assert all(q["assumed"] for q in quarters) and "is assumed" in _edge_cell(card)
     assert all(q["implied"] is None and (q["eps_actual"], q["eps_est"]) == (1.1, 1.0) for q in quarters)
     assert card.edge_median_realized == 7.0 and card.edge_ratio == 1.4            # median of 4, 6, 8, 10 over the 5 % implied
     assert (card.earn_m1_pct, card.earn_m2_pct) == ("+0.0%", "+10.0%")            # since the print: after its own reaction
@@ -92,17 +93,19 @@ def test_the_past_quarters_and_their_moves_are_worked_out_from_the_store(time, a
 
 def test_without_a_time_of_day_there_is_no_one_day_move_and_the_return_starts_after_the_reaction():
     card = _pipeline(time="")._score("ZQAA")
-    assert [q["actual"] for q in json.loads(card.detail_json)] == [None] * 4
+    assert [q["actual"] for q in json.loads(card.detail_json)] == [None] * 4 and '"assumed": true' not in card.detail_json
     assert card.edge_ratio == 0.0 and "Fewer than three past" in _edge_cell(card)
     assert card.earn_m1_pct == "+0.0%" and card.earn_m1_eps == "+10.0%"
 
 
-def test_a_report_that_has_passed_is_not_in_the_median_it_is_compared_with():
+def test_a_report_that_has_passed_has_its_own_move_and_no_edge():
+    """The newest evening's straddle is from after the report, so it is not the move the options expected of it."""
     own = {**ROWS[0], "report_date": date(2026, 12, 21), "period_end": date(2026, 11, 30)}
     bars = _bars()
-    bars[-2]["close"], bars[-1]["close"] = bars[-3]["close"] * 1.5, bars[-3]["close"] * 1.5    # 50 % on its own report
+    bars[-2]["close"], bars[-1]["close"] = bars[-3]["close"] * 1.5, bars[-3]["close"] * 1.5
     card = _pipeline(report="2026-12-21", rows=[*ROWS, own], bars=bars)._score("ZQAA")
-    assert json.loads(card.detail_json)[-1]["actual"] == 50.0 and card.edge_median_realized == 7.0
+    assert json.loads(card.detail_json)[-1]["actual"] == 50.0
+    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "report has passed" in _edge_cell(card)
 
 
 def test_a_past_report_shows_the_evening_before_it_against_that_evenings_close():
@@ -131,7 +134,7 @@ def test_a_name_without_options_says_so_beside_its_price():
 
 # ── no rule reads it ─────────────────────────────────────────────────────────
 
-SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "gex_call_wall",
+SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "edge_note", "gex_call_wall",
          "gex_put_wall", "gex_gamma_flip", "gex_gamma_magnet", "gex_structure", "gex_spot", "gex_as_of", "last_beat"} | {
     f"earn_m{i}_{k}" for i in range(1, 5) for k in ("pct", "eps")}
 
