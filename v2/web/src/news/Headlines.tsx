@@ -18,10 +18,10 @@ function HeadlineRow({ r }: { r: Headline }) {
         <span>{r.source === '' ? r.hm : `${r.hm} · ${r.source}`}</span>
         {r.kind !== '' && <span className="rc-nw-kind">{r.kind}</span>}
         {r.tickers.map((t) => <span key={t} className="rc-chip">{t}</span>)}
-        {r.badge !== null && <span className="rc-nw-badge" data-of={r.badge[0]}><b aria-hidden="true">{r.badge[1]}</b> {r.badge[2]}</span>}
+        {r.badge !== null && <span className="rc-nw-badge" data-of={r.badge[0]} title={r.badge[3]}><b aria-hidden="true">{r.badge[1]}</b> {r.badge[2]}</span>}
       </div>
       <Text text={r.headline} url={r.url} />
-      {r.option !== '' && <p className="rc-nw-quiet">{r.option}</p>}
+      {r.option !== '' && <p className="rc-nw-quiet" data-seen={r.badge?.[0] === 'ok' || undefined}>{r.option}</p>}
       {r.move !== '' && <p className="rc-nw-quiet">{r.move}</p>}
     </li>
   );

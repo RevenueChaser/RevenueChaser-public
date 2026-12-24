@@ -9,6 +9,7 @@
 .rc-nw .rc-segmented { align-self: flex-start; }
 .rc-nw-quiet { color: var(--muted); font-size: var(--fs-xs); }
 .rc-nw-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2); }
+.rc-nw-more summary { min-height: 28px; color: var(--accent); cursor: pointer; }
 .rc-nw-page { display: flex; flex-direction: column; gap: var(--sp-3); }
 .rc-nw-page[hidden] { display: none; }
 .rc-nw-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
@@ -53,7 +54,11 @@
 .rc-nw-sentiment { flex: none; width: 8px; height: 8px; border: 1px solid var(--muted); border-radius: 50%; }
 .rc-nw-sentiment[data-word='positive'] { background: var(--pos); border-color: var(--pos); }
 .rc-nw-sentiment[data-word='negative'] { background: var(--neg); border-color: var(--neg); }
-.rc-nw-badge[data-of='ok'], .rc-nw-badge[data-of='ok'] b { color: var(--pos); }
+.rc-nw-badge[data-of='ok'] { color: var(--pos); }
+.rc-nw-badge[data-of='no'] { color: var(--neg); }
+.rc-nw-badge[data-of='warn'] { color: var(--amber); }
+.rc-nw-badge[data-of='id'] { color: var(--accent); }
+.rc-nw-heads [data-seen] { padding-left: var(--sp-2); border-left: 3px solid var(--amber); color: var(--fg); }
 .rc-nw-group { padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 
 .rc-nw-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

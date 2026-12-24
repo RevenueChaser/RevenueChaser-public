@@ -1113,7 +1113,9 @@ def api_news_v2():
 def api_news_v2_picker():
     """The names of v2's "News for one stock" box (v1 writes them into its page), re-used while no data file changed."""
     from revenuechaser.module_news import v2_split
-    return jsonify(_memo_render("module_news_v2_picker", None, v2_split.picker))
+    from revenuechaser.rcdata import ops
+    # The board's stock filter switch lives outside the data files, so it is part of the key.
+    return jsonify(_memo_render("module_news_v2_picker", ops.stock_filter_on("news"), v2_split.picker))
 
 
 @app.route("/api/news/headlines")

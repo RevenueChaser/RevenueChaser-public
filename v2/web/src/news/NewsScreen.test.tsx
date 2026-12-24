@@ -66,6 +66,7 @@ afterEach(() => {
 it('opens on today: the counts, the week, the clock and the highlight, and starts nothing (NE1, NE2, NE3)', async () => {
   const { calls } = open();
   await settled();
+  expect(part('news').textContent).toContain('US · Calendar10 March 2027');
   expect(part('news').textContent).toContain('Wednesday · 2 releases and 0 FDA catalysts today');
   expect(part('news').textContent).toContain('Data updated at 12:57');
   const week = within(screen.getByRole('group', { name: 'This week' })).getAllByRole('button');
@@ -105,9 +106,11 @@ it('the earnings of the week by day with their note, and the IPOs by group with 
   expect(lines(part('news-calendar'))).toEqual(['AAAAExample CorpBefore open', 'BBBBSample IndustriesAfter close', 'CCCCCCCCTime not published']);
   press('IPO 11');
   expect(text()).toContain('Expected · 10');
-  expect(lines(part('news-calendar'))).toHaveLength(10);
-  expect(lines(part('news-calendar'))[0]).toBe('2 MarLate Listing LtdLATE · NYSE · date passed, not priced yetPrice 9.00Deal $45M');
-  press('Show 2 more');
+  const more = part('news-calendar').querySelector('details') as HTMLDetailsElement;
+  expect([more.open, more.querySelector('summary')?.textContent, lines(more).length]).toEqual([false, '+ 2 more', 2]);
+  expect(lines(part('news-calendar'))[0]).toBe('2 MarIPOLate Listing LtdLATE · NYSE · date passed, not priced yetPrice 9.00Deal $45M');
+  fireEvent.click(within(more).getByText('+ 2 more'));
+  expect(more.open).toBe(true);
   expect(lines(part('news-calendar'))).toHaveLength(12);
   expect(text()).toContain('Priced, last 30 days · 1');
   expect(text()).toContain('Deal $81.3B');
@@ -163,6 +166,8 @@ it('the X posts stand by stock, General last, with their kind, check and contrac
   expect(lines(all[0])[0]).toBe('12:30 · @sample_onenews✓ X id$AAAA first sample post');
   expect(lines(all[0])[1]).toContain('11:40 · @sample_two, @sample_oneoptionAAAA 100C 19.03✓ UW confirmed');
   expect(part('news-x').querySelector('[data-word]')).toBeNull();
+  const badge = all[0].querySelectorAll('.rc-nw-badge')[1];
+  expect([badge.getAttribute('data-of'), badge.getAttribute('title')]).toEqual(['ok', 'Unusual Whales has a trade on this contract at the time of the tweet']);
 });
 
 it('asks every two seconds for what is newer, puts it in place once, and says when the door stops (NE4)', async () => {
@@ -184,9 +189,9 @@ it('asks every two seconds for what is newer, puts it in place once, and says wh
   await tick();
   expect(polls()[1]).toBe(`/api/news/headlines?since=${board.now + 499}`);
   expect(part('news-market').querySelectorAll('li')).toHaveLength(3);
-  routes = [[/\/headlines\?since=/, { ok: false, error: 'upstream is down' }, 502], ...routes];
+  routes = [[/\/headlines\?since=/, { detail: 'the dashboard did not answer' }, 504], ...routes];
   await tick();
-  await waitFor(() => expect(notices()).toContain('New headlines do not come in now (upstream is down). The page keeps asking.'));
+  await waitFor(() => expect(notices()).toContain('New headlines do not come in now (the dashboard did not answer). The page keeps asking.'));
   routes = routes.slice(1);
   await tick();
   await waitFor(() => expect(notices()).not.toContain('New headlines do not come in now'));
@@ -195,6 +200,39 @@ it('asks every two seconds for what is newer, puts it in place once, and says wh
   await tick();
   Reflect.deleteProperty(document, 'hidden');
   expect(polls()).toHaveLength(before);
+});
+
+it('the clock runs by the second, and past the release the board is read again by itself (NE1, NE2)', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'], now: board.now * 1000 });
+  const soon = { ...board, turns_at: board.now + 30 };
+  const { calls } = open('', [[/\/api\/news\/v2$/, soon]], false);
+  const on = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await on(0);
+  expect(part('news-countdown').textContent).toBe('1:30:00');
+  await on(1000);
+  expect(part('news-countdown').textContent).toBe('1:29:59');
+  const reads = () => calls.filter((c) => c.url === '/api/news/v2').length;
+  expect(reads()).toBe(1);
+  press(/^Tuesday 9 March/);
+  const after = { ...board, now: board.now + 31, turns_at: board.now + 9000, calendar: { ...board.calendar, week: board.calendar.week.slice(2), econ: { ...board.calendar.econ, next: null } } };
+  routes = [[/\/api\/news\/v2$/, after], ...routes];
+  await on(30_000);
+  expect(reads()).toBe(2);
+  expect(part('news-calendar').textContent).toContain('No release left this week.');
+  expect(screen.getByRole('button', { name: /^Wednesday 10 March/ }).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('the names come best match first, a hundred at a time, and the rest is counted (NE6, SH16)', async () => {
+  const names = [{ ticker: 'ZZ', name: 'Aa in the name' }, ...Array.from({ length: 120 }, (_, i) => ({ ticker: `AA${i}`, name: '' })), { ticker: 'AA', name: '' }];
+  const { calls } = open('&page=heads', [[/\/v2\/picker$/, { ok: true, names }]]);
+  await settled();
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/news/v2/picker')).toBe(true));
+  const box = screen.getByRole('combobox', { name: 'Ticker or company name' });
+  fireEvent.focus(box);
+  fireEvent.change(box, { target: { value: 'aa' } });
+  await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(100));
+  expect(screen.getAllByRole('option')[0].textContent).toBe('AA');
+  expect(part('news-stock').textContent).toContain('Showing 100 of 122 — keep typing to narrow');
 });
 
 it('a pick reads the stored headlines of one stock and asks IBKR for nothing (NE6, SH16)', async () => {
@@ -239,13 +277,25 @@ it('"Get headlines" asks once, follows the job and reads again; a busy one is fo
 });
 
 it('says why an ask did not start or failed (NE6)', async () => {
-  open('&page=heads&ticker=BBBB', [[/\/run\/news_ticker$/, { ok: false, error: 'login required' }, 403]]);
+  open('&page=heads&ticker=BBBB', [[/\/run\/news_ticker$/, { detail: 'a press needs a login', klass: 'write' }, 403]]);
   await settled();
   press('Get headlines');
-  await waitFor(() => expect(notices()).toContain('login required'));
+  await waitFor(() => expect(notices()).toContain('a press needs a login'));
   routes = [[/\/run\/news_ticker$/, { ok: true, job_id: 'j2' }], [/\/api\/job\/j2$/, { ok: true, job: { status: 'error', error: 'store is locked' } }], ...routes];
   press('Get headlines');
   await waitFor(() => expect(notices()).toContain('The request failed: store is locked'));
+});
+
+it('an ask stops when the board is left: no second one goes to IBKR (NE6)', async () => {
+  const { calls, unmount } = open('&page=heads&ticker=BBBB', [
+    [/\/run\/news_ticker$/, { ok: false, error: 'A News ticker ask is already running.', job_id: 'j1' }, 409],
+    [/\/api\/job\/j1$/, { ok: true, job: { status: 'done' } }],
+  ]);
+  await settled();
+  press('Get headlines');
+  unmount();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(posts(calls)).toEqual(['/run/news_ticker']);
 });
 
 it('the earnings call: each line with its tags and the quote behind its source; one that waits for its audit says so (NE7, NE12)', async () => {
@@ -282,11 +332,14 @@ it('any symbol can be typed when the names could not be read (NE6)', async () =>
 });
 
 it('the watch lists open from the tile of the stock: its count, the groups, a refusal in words, Escape closes (SH12)', async () => {
-  open('&page=heads&ticker=AAAA', [[/\/tick\/AAAA$/, { ok: false, error: 'the job owns this list' }, 409]]);
+  open('&page=heads&ticker=AAAA', [[/\/tick\/AAAA$/, { ok: false, error: 'the job owns this list' }, 409], [/\/api\/watchlists$/, { ok: true, lists: [
+    { id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['AAAA'] }, { id: 'jobs.news', name: 'News', group: 'Job lists', count: 212, tickers: [] },
+  ] }]]);
   await settled();
   await waitFor(() => expect(part('news-stock').querySelector('.rc-symbol-count')?.textContent).toBe('1'));
   press('AAAA — watch lists');
-  expect([...document.querySelectorAll('.rc-sheet-group')].map((g) => g.textContent)).toEqual(['Your lists']);
+  expect([...document.querySelectorAll('.rc-sheet-group')].map((g) => g.textContent)).toEqual(['Your lists', 'Job lists']);
+  expect(part('watchlist-sheet').textContent).toMatch(/Core\s*1.*News\s*212/);
   const core = screen.getByRole('menuitemcheckbox', { name: /Core/ });
   expect(core.getAttribute('aria-checked')).toBe('true');
   expect(screen.getByRole('menuitem', { name: 'Open Watch lists' })).toBeTruthy();
@@ -299,7 +352,7 @@ it('the watch lists open from the tile of the stock: its count, the groups, a re
 it('says what the last passes missed; the help and the sources stand below; there is no Fetch (SH6k, SH10, SH11, NE8)', async () => {
   open();
   await settled();
-  expect(document.querySelector('[data-rc="banner"]')?.textContent).toContain('Data incomplete. 2 of 10 Interactive Brokers calls failed (e.g. historicalNews: timeout).');
+  expect(document.querySelector('[data-rc="banner"]')?.textContent).toContain('Data incomplete. 2 of 10 Interactive Brokers calls failed (e.g. historicalNews: timeout). This board may be missing rows — the timer asks again within the hour.');
   expect((part('news-help') as HTMLDetailsElement).open).toBe(false);
   for (const p of board.help) expect(part('news-help').textContent).toContain(p);
   expect(part('panel-footer').textContent).toBe(board.foot);

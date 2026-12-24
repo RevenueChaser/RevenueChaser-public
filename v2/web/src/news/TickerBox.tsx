@@ -24,9 +24,13 @@ export type TickerBoxProps = {
 
 export function TickerBox({ ticker, onPick, shown, watch, pinned }: TickerBoxProps) {
   const [names, setNames] = useState<TickerName[] | null>(null);
+  const [unread, setUnread] = useState(false);
   useEffect(() => {
     if (!shown || names !== null) return;
-    readLive<{ names: TickerName[] }>('news/v2/picker').then((d) => setNames(d.names)).catch(() => setNames([]));
+    // v1 has no list either when the file of names could not be read; the next look at this page asks again.
+    readLive<{ names: TickerName[] }>('news/v2/picker')
+      .then((d) => (d.names.length > 0 ? setNames(d.names) : setUnread(true)))
+      .catch(() => setUnread(true));
   }, [shown, names]);
 
   const picked = useMemo(() => (ticker === null ? '' : `${ticker} — ${(names && rowOf(names, ticker)?.name) || ticker}`), [ticker, names]);
@@ -34,10 +38,17 @@ export function TickerBox({ ticker, onPick, shown, watch, pinned }: TickerBoxPro
   useEffect(() => setText(picked), [picked]);
   const typed = text === picked ? '' : text.trim();
   const found = useMemo(() => (typed === '' ? (names ?? []) : matchTickers(names ?? [], typed, Infinity)), [names, typed]);
-  const foot = names === null ? ['Loading the names…'] : names.length === 0 ? ['The list of names could not be read: type a symbol and press Enter'] : pickerFoot(found.length, 0, PICKS);
+  const foot = names === null ? [unread ? 'The list of names could not be read: type a symbol and press Enter' : 'Loading the names…'] : pickerFoot(found.length, 0, PICKS);
 
   const now = useRef(ticker);
   now.current = ticker;
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const [stored, setStored] = useState<Stored | null>(null);
   const [source, setSource] = useState('');
   const [trouble, setTrouble] = useState<string | null>(null);
@@ -67,7 +78,8 @@ export function TickerBox({ ticker, onPick, shown, watch, pinned }: TickerBoxPro
   async function press(t: string) {
     setAsking(t);
     setTrouble(null);
-    const why = await askHeadlines(t);
+    const why = await askHeadlines(t, () => here.current);
+    if (!here.current) return;
     setAsking((was) => (was === t ? null : was));
     if (now.current !== t) return;
     setTrouble(why);
@@ -88,7 +100,7 @@ export function TickerBox({ ticker, onPick, shown, watch, pinned }: TickerBoxPro
             onPick(s.id);
             if (s.id === ticker) setText(picked);
           }}
-          onEnterFree={names?.length === 0 ? (t) => onPick(t.toUpperCase()) : undefined}
+          onEnterFree={names === null && unread ? (t) => onPick(t.toUpperCase()) : undefined}
           label="Ticker or company name"
           placeholder="Ticker or company name, e.g. NVDA"
         />
@@ -104,7 +116,7 @@ export function TickerBox({ ticker, onPick, shown, watch, pinned }: TickerBoxPro
           {asking === ticker && <Notice>{`Asking IBKR for ${ticker}, this takes a few seconds.`}</Notice>}
           {trouble !== null && <Notice tone="neg">{trouble}</Notice>}
           {state !== null && asking !== ticker && <Notice tone={state.bad ? 'neg' : 'neutral'}>{state.text}</Notice>}
-          {stored !== null && stored.rows.length > 0 && <StoredRows d={stored} source={source} onSource={setSource} pinned={pinned} />}
+          {stored !== null && <StoredRows d={stored} source={source} onSource={setSource} pinned={pinned} />}
           {card !== null && <CallCard c={card} />}
         </>
       )}

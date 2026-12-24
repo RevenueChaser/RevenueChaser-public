@@ -444,6 +444,7 @@ def _list(rows: list[str], shown: int, empty: str) -> str:
             f'<p class="empty dayempty"{" hidden" if shown else ""}>{empty}</p>')
 
 
+EYEBROW = "US · Calendar"
 NO_ECON_DAY = "Nothing on this day’s economic calendar."
 NO_FDA_ON_DAY = "No FDA catalyst on this day."
 LATER = "Later, no day yet"
@@ -707,7 +708,7 @@ def _api_headline(r: dict, sentiment: str | None = None) -> dict:
                 [] if lane(r) == "x" else _tickers(r.get("tickers"))),
             "kind": X_KINDS.get(r.get("kind") or "", r.get("kind") or ""),
             "option": x_lines(r)[1] if lane(r) == "x" else "",
-            "badge": list(x_check.badge(_check(r))[:3]) if lane(r) == "x" else None,
+            "badge": list(x_check.badge(_check(r))) if lane(r) == "x" else None,
             "move": x_check.price_move(_check(r), float(r["published_at"])) if lane(r) == "x" else "",
             "group": x_group(r) if lane(r) == "x" else "",
             "url": r["url"] if str(r.get("url") or "").startswith(("https://", "http://")) else "",
@@ -1273,7 +1274,7 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>News</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{call_card.CSS}</style>{FILTERS_CSS}</head>
 <body><div class="wrap">
-<header class="top"><div><div class="eyebrow">US · Calendar</div><h1>{long_date(today)}</h1>
+<header class="top"><div><div class="eyebrow">{EYEBROW}</div><h1>{long_date(today)}</h1>
 <div class="muted">{WEEKDAYS[today.weekday()]} · {counted(events, now)}</div></div>
 <div class="muted">{updated(stamp)}</div></header>
 {provider_health_html(provider_health)}

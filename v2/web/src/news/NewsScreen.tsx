@@ -61,6 +61,15 @@ export default function NewsScreen() {
     };
   }, [turn]);
 
+  // The page is of a moment: past the release it counts down to, and past midnight, it is read again by itself. The wait
+  // is counted from the server's own clock, so a wrong one here never reads in a loop.
+  const wait = d === null || pinned !== null ? null : d.turns_at - d.now;
+  useEffect(() => {
+    if (wait === null) return;
+    const t = setTimeout(() => setTurn((n) => n + 1), Math.max(wait, 0) * 1000 + 1000);
+    return () => clearTimeout(t);
+  }, [wait, d?.now]);
+
   // v1 `newsPoll`: while the page is in sight, what was written after the newest row here.
   const since = useRef(0);
   since.current = d?.since ?? 0;
@@ -105,7 +114,7 @@ export default function NewsScreen() {
   const label = (key: Page, name: string) => (d === null || key === 'cal' ? name : `${name} ${key === 'x' ? d.lanes.x.rows.length : heads}`);
   const pages = PAGES.map(([key, name]) => label(key, name));
   const rows = d === null ? 0 : place.page === 'cal' ? d.calendar.econ.rows.length + d.calendar.fda.rows.length : place.page === 'x' ? d.lanes.x.rows.length : heads;
-  const missed = (d?.health ?? []).map(providerHealth).filter((line) => line !== null);
+  const missed = (d?.health ?? []).map((health) => providerHealth(health, 'the timer asks again within the hour')).filter((line) => line !== null);
 
   return (
     <Shell
@@ -165,6 +174,7 @@ export default function NewsScreen() {
           <>
             <header className="rc-nw-top">
               <div>
+                <p className="rc-nw-quiet">{d.eyebrow}</p>
                 <h1>{d.title}</h1>
                 <p className="rc-nw-quiet">{d.sub}</p>
               </div>
@@ -173,7 +183,7 @@ export default function NewsScreen() {
             <SegmentedControl label="Page" options={pages} selected={pages[PAGES.findIndex(([key]) => key === place.page)]} onSelect={(v) => setPlace((was) => ({ ...was, page: PAGES[pages.indexOf(v)][0] }))} />
             {place.page === 'cal' && (
               <CalendarPage
-                c={d.calendar} highlight={d.highlight} noHighlight={d.no_highlight} today={d.today} day={day ?? d.today} onDay={setDay}
+                c={d.calendar} highlight={d.highlight} noHighlight={d.no_highlight} today={d.today} day={d.calendar.week.some((w) => w.day === day) ? (day ?? d.today) : d.today} onDay={setDay}
                 tab={place.tab} onTab={(tab) => setPlace((was) => ({ ...was, tab }))} pinned={pinned}
               />
             )}

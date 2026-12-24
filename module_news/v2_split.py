@@ -5,7 +5,9 @@ data. The screen then follows v1's own poll (``/api/news/headlines``). Store rea
 from __future__ import annotations
 
 import time
+from datetime import date, datetime, timedelta
 
+from revenuechaser.core.calendar import AMS
 from revenuechaser.core.html_safe import plain
 from revenuechaser.module_news import earnings, headlines, report
 from revenuechaser.module_news.calendar import FDA_TYPE, local_day
@@ -88,19 +90,26 @@ def help_paragraphs() -> list[str]:
     return [plain(p) for p in text.split("</p>") if plain(p)][:-1]
 
 
+def _turns_at(econ_next: dict | None, today: date) -> float:
+    """When this answer stops being true by itself: at the release it counts down to, else at midnight."""
+    midnight = datetime.combine(today + timedelta(days=1), datetime.min.time(), AMS).timestamp()
+    return min(econ_next["ts"], midnight) if econ_next else midnight
+
+
 def answer(now: float | None = None) -> dict:
     now = time.time() if now is None else now
     events, undated, hl, heads, stamp = report._load(now)
     today = local_day(now)
     hl_key = (hl["event_ts"], hl["event"], hl["type"]) if hl else None
+    calendar = _calendar(events, undated, now, hl_key)
     return {
-        "ok": True, "now": now, "today": today.isoformat(), "title": report.long_date(today),
+        "ok": True, "now": now, "turns_at": _turns_at(calendar["econ"]["next"], today), "eyebrow": report.EYEBROW, "today": today.isoformat(), "title": report.long_date(today),
         "sub": f"{report.WEEKDAYS[today.weekday()]} · {report.counted(events, now)}", "updated": report.updated(stamp),
         "stamp": stamp,
         # Where the poll goes on from: the newest write among the headlines sent here.
         "since": max((float(h["run_at"]) for h in heads if h.get("run_at") is not None), default=now),
         "limit": report.HEADLINE_LIMIT, "health": list(headlines.lane_health().values()),
-        "calendar": _calendar(events, undated, now, hl_key), "highlight": _highlight(hl),
+        "calendar": calendar, "highlight": _highlight(hl),
         "no_highlight": report.NO_HIGHLIGHT, "lanes": _lanes(heads), "foot": report.FOOT, "help": help_paragraphs(),
     }
 

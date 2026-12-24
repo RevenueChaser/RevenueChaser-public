@@ -26,16 +26,17 @@ export type Calendar = {
   };
 };
 export type LaneKey = 'market' | 'stocks' | 'x';
-/** One headline, the same in the first answer and in the poll. `badge` is the check of an X post: class, mark, word. */
+/** One headline, the same in the first answer and in the poll. `badge` is the check of an X post: class, mark, word, and
+ * what it means. */
 export type Headline = {
   headline_id: string; published_at: number; hm: string; headline: string; source: string; tickers: string[]; kind: string;
-  option: string; badge: [cls: string, mark: string, word: string] | null; move: string; group: string; url: string;
-  lane: LaneKey; run_at: number; sentiment: string;
+  option: string; badge: [cls: string, mark: string, word: string, why: string] | null; move: string; group: string; url: string;
+  lane: LaneKey; run_at: number | null; sentiment: string;
 };
 export type Lane = { title: string; empty: string; fresh_at: number | null; rows: Headline[] };
 export type Highlight = Dots & { event: string; at: string; forecast: string; prev: string; text: string };
 export type Answer = {
-  now: number; today: string; title: string; sub: string; updated: string; stamp: number | null; since: number; limit: number;
+  now: number; turns_at: number; eyebrow: string; today: string; title: string; sub: string; updated: string; stamp: number | null; since: number; limit: number;
   health: unknown[]; calendar: Calendar; highlight: Highlight | null; no_highlight: string; lanes: Record<LaneKey, Lane>;
   foot: string; help: string[];
 };
@@ -79,16 +80,24 @@ export function added(rows: readonly Headline[], fresh: readonly Headline[], lim
   });
 }
 
-/** The answer with what a poll brought, and where the next poll goes on from (v1 `newsPoll`). */
+/** The newest write among the rows and `was`. A row of the live tape that no pass has stored yet has none. */
+const newest = (was: number | null, rows: readonly Headline[]): number | null => {
+  const at = [was, ...rows.map((r) => r.run_at)].filter((t) => t !== null);
+  return at.length === 0 ? null : Math.max(...at);
+};
+/** The answer with what a poll brought, and where the next poll goes on from (v1 `newsPoll`). A tape row not stored yet
+ * comes with every poll: with nothing new the answer stays the same one. */
 export function polled(d: Answer, fresh: readonly Headline[]): Answer {
   if (fresh.length === 0) return d;
   const lane = (key: LaneKey): Lane => {
     const mine = fresh.filter((r) => r.lane === key);
-    if (mine.length === 0) return d.lanes[key];
     const was = d.lanes[key];
-    return { ...was, fresh_at: Math.max(was.fresh_at ?? 0, ...mine.map((r) => r.run_at)), rows: added(was.rows, mine, d.limit) };
+    if (mine.every((r) => r.run_at === null && was.rows.some((o) => o.headline_id === r.headline_id))) return was;
+    return { ...was, fresh_at: newest(was.fresh_at, mine), rows: added(was.rows, mine, d.limit) };
   };
-  return { ...d, since: Math.max(d.since, ...fresh.map((r) => r.run_at)), lanes: { market: lane('market'), stocks: lane('stocks'), x: lane('x') } };
+  const lanes = { market: lane('market'), stocks: lane('stocks'), x: lane('x') };
+  const same = lanes.market === d.lanes.market && lanes.stocks === d.lanes.stocks && lanes.x === d.lanes.x;
+  return same ? d : { ...d, since: newest(d.since, fresh) ?? d.since, lanes };
 }
 
 export type Group = { key: string; line: string; rows: Headline[] };

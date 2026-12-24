@@ -2,6 +2,8 @@
  "board": {
   "ok": true,
   "now": 1804680000.0,
+  "turns_at": 1804685400.0,
+  "eyebrow": "US · Calendar",
   "today": "2027-03-10",
   "title": "10 March 2027",
   "sub": "Wednesday · 2 releases and 0 FDA catalysts today",
@@ -466,7 +468,8 @@
       "badge": [
        "id",
        "✓",
-       "X id"
+       "X id",
+       "The time in the tweet's X id matched the time of the mail"
       ],
       "move": "",
       "group": "",
@@ -487,7 +490,8 @@
       "badge": [
        "id",
        "✓",
-       "X id"
+       "X id",
+       "The time in the tweet's X id matched the time of the mail"
       ],
       "move": "",
       "group": "AAAA",
@@ -508,7 +512,8 @@
       "badge": [
        "id",
        "✓",
-       "X id"
+       "X id",
+       "The time in the tweet's X id matched the time of the mail"
       ],
       "move": "",
       "group": "BBBB",
@@ -531,7 +536,8 @@
       "badge": [
        "ok",
        "✓",
-       "UW confirmed"
+       "UW confirmed",
+       "Unusual Whales has a trade on this contract at the time of the tweet"
       ],
       "move": "price 101.00 → 102.00 (+0.99%)",
       "group": "AAAA",

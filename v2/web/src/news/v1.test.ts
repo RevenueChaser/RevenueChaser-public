@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { added, clock, dayOf, groups, metaLine, othersOf, sources, stateOf, timeOf, whyNot, type Headline, type Stored } from './data';
+import { added, clock, dayOf, groups, metaLine, othersOf, polled, sources, stateOf, timeOf, whyNot, type Answer, type Headline, type Stored } from './data';
 import sample from './news.sample.json';
 
 const py = readFileSync(join(import.meta.dirname, '../../../../module_news/report.py'), 'utf8');
@@ -62,6 +62,19 @@ describe('a headline of the poll (NE4)', () => {
     }
     for (const g of groups(ours)) expect(g.rows.map((r) => r.headline_id)).toEqual(ids(`[data-grp="${g.key}"] li`));
     expect(groups(ours).map((g) => [g.key, g.rows.length])).toEqual([['BBBB', 1], ['AAAA', 3]]);
+  });
+});
+
+describe('a headline of the live tape, in no pass yet', () => {
+  const lane = (rows: Headline[]) => ({ title: '', empty: '', fresh_at: null, rows });
+  const d = { since: 5, limit: 9, lanes: { market: lane([]), stocks: lane([]), x: lane([]) } } as unknown as Answer;
+  const peeked = { ...row('a', 10), run_at: null };
+  it('shows at once and moves neither the cursor nor the age; the next poll with it changes nothing', () => {
+    const one = polled(d, [peeked]);
+    expect([one.lanes.market.rows.length, one.lanes.market.fresh_at, one.since]).toEqual([1, null, 5]);
+    expect(polled(one, [peeked])).toBe(one);
+    const stored = polled(one, [{ ...peeked, run_at: 12 }]);
+    expect([stored.lanes.market.rows.length, stored.lanes.market.fresh_at, stored.since]).toEqual([1, 12, 12]);
   });
 });
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -36,7 +37,7 @@ def _between(page: str, start: str, end: str) -> str:
 def test_the_calendar_is_v1s_page_row_by_row(seeded):
     page, body = report.render_html(NOW), v2_split.answer(NOW)
     c = body["calendar"]
-    assert f'<h1>{body["title"]}</h1>' in page and body["sub"] in _text(page) and body["updated"] in page
+    assert f'{body["eyebrow"]}</div><h1>{body["title"]}</h1>' in page and body["sub"] in _text(page) and body["updated"] in page
     strip = re.findall(r'data-day="([^"]*)" onclick="newsDay\(this\)" aria-pressed="(\w+)" aria-label="([^"]*)"', page)
     assert strip == [(d["day"], "true" if d["day"] == body["today"] else "false",
                       f'{d["label"]}: {d["econ"]} releases, {d["fda"]} FDA catalysts') for d in c["week"]]
@@ -88,7 +89,7 @@ def test_the_lanes_open_with_v1s_headlines_in_the_shape_of_the_poll(seeded):
 
 def test_no_actual_value_and_the_missed_calls_and_the_help(seeded):
     body = v2_split.answer(NOW)
-    assert not [k for k in body["calendar"]["econ"]["rows"][0] if "actual" in k]          # avo, 9 Nov 2026
+    assert '"actual' not in json.dumps(body["calendar"]) + json.dumps(body["highlight"])     # avo, 9 Nov 2026
     assert body["health"] == [news_rows.HEALTH]
     headlines.keep_health("stocks", None, NOW)
     assert v2_split.answer(NOW)["health"] == []
@@ -97,6 +98,12 @@ def test_no_actual_value_and_the_missed_calls_and_the_help(seeded):
     assert len(body["help"]) == 8 and all(p.replace(" ", "") in page for p in body["help"][1:])
     assert body["help"][0].endswith("the posts are grouped by stock. The actual value is not shown: forecast and previous value.")
     assert not any("Refresh" in p for p in body["help"])
+
+
+def test_the_answer_says_when_it_is_no_longer_true(seeded):
+    """The screen reads the board again at the release it counts down to, else at midnight in Amsterdam."""
+    assert v2_split.answer(NOW)["turns_at"] == v2_split.answer(NOW)["calendar"]["econ"]["next"]["ts"] == NOW + 5400
+    assert v2_split._turns_at(None, date(2027, 3, 28)) - v2_split._turns_at(None, date(2027, 3, 27)) == 23 * 3600
 
 
 def test_an_empty_store_answers_in_v1s_words():
@@ -111,12 +118,17 @@ def test_an_empty_store_answers_in_v1s_words():
 
 def test_the_routes_answer_and_write_nothing(seeded, monkeypatch):
     from revenuechaser.core import rawstore
+    from revenuechaser.rcdata import ops
     client = dashboard.app.test_client()
     monkeypatch.setattr(rawstore, "write_rows", lambda *a, **k: pytest.fail("a read wrote a row"))
     assert set(client.get("/api/news/v2").get_json()) == set(v2_split.answer())
     monkeypatch.setattr(report, "_picker", lambda: [{"ticker": "AAAA", "name": "Example Corp"}])
     dashboard._RENDER_MEMO.pop("module_news_v2_picker", None)
     assert client.get("/api/news/v2/picker").get_json() == {"ok": True, "names": [{"ticker": "AAAA", "name": "Example Corp"}]}
+    # The board's stock filter switch is no data file: turning it makes the list anew.
+    monkeypatch.setattr(report, "_picker", lambda: [])
+    monkeypatch.setattr(ops, "stock_filter_on", lambda board: board == "news")
+    assert client.get("/api/news/v2/picker").get_json() == {"ok": True, "names": []}
     dashboard._RENDER_MEMO.pop("module_news_v2_picker", None)
 
 

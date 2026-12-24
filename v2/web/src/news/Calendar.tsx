@@ -1,7 +1,5 @@
 /** The Calendar page of the News board: the week strip, then Economic, FDA, Earnings and IPO, with the highlight beside
  * them. The strip filters the first two; the other two stand by their own week and month, as in v1. */
-import { useState } from 'react';
-
 import { SegmentedControl } from '../components';
 import { useNow } from './clock';
 import { clock, TABS, type Calendar, type Catalyst, type Dots, type Highlight, type Release, type Tab } from './data';
@@ -168,34 +166,35 @@ function Earnings({ e }: { e: Calendar['earnings'] }) {
   );
 }
 
+const IpoRow = ({ r }: { r: Calendar['ipo']['groups'][number]['rows'][number] }) => (
+  <li>
+    <time>{r.t}</time>
+    <div>
+      <span className="rc-nw-kind">IPO</span>
+      <p>{r.name}</p>
+      {r.sub !== '' && <p className="rc-nw-quiet">{r.sub}</p>}
+    </div>
+    <Pair a={['Price', r.price]} b={['Deal', r.deal]} />
+  </li>
+);
+
 function Ipos({ i }: { i: Calendar['ipo'] }) {
-  const [open, setOpen] = useState<readonly string[]>([]);
+  const list = (rows: Calendar['ipo']['groups'][number]['rows']) => <ul className="rc-nw-rows">{rows.map((r) => <IpoRow key={`${r.t} ${r.name}`} r={r} />)}</ul>;
   return (
     <>
       {i.empty !== '' && <p className="rc-nw-quiet">{i.empty}</p>}
-      {i.groups.map((g) => {
-        const rows = open.includes(g.title) ? g.rows : g.rows.slice(0, i.shown);
-        return (
-          <div key={g.title}>
-            <h3>{g.title}</h3>
-            <ul className="rc-nw-rows">
-              {rows.map((r) => (
-                <li key={`${r.t} ${r.name}`}>
-                  <time>{r.t}</time>
-                  <div>
-                    <p>{r.name}</p>
-                    {r.sub !== '' && <p className="rc-nw-quiet">{r.sub}</p>}
-                  </div>
-                  <Pair a={['Price', r.price]} b={['Deal', r.deal]} />
-                </li>
-              ))}
-            </ul>
-            {rows.length < g.rows.length && (
-              <button type="button" className="rc-button" onClick={() => setOpen([...open, g.title])}>{`Show ${g.rows.length - rows.length} more`}</button>
-            )}
-          </div>
-        );
-      })}
+      {i.groups.map((g) => (
+        <div key={g.title}>
+          <h3>{g.title}</h3>
+          {list(g.rows.slice(0, i.shown))}
+          {g.rows.length > i.shown && (
+            <details className="rc-nw-more">
+              <summary>{`+ ${g.rows.length - i.shown} more`}</summary>
+              {list(g.rows.slice(i.shown))}
+            </details>
+          )}
+        </div>
+      ))}
       {i.note !== '' && <p className="rc-nw-quiet">{i.note}</p>}
     </>
   );
