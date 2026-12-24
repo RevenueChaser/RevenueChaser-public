@@ -145,9 +145,9 @@ copy derives again only the quarters its changed filing days reach (``_quarters`
 as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are checked against Q's,
 ``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on the SEC's data set
 flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is touched or it moved.
-Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter, once filings
-for it are held: until then a share that became reportable reads as a buy (#2664). What those quarters read goes two
-quarters further back and one further on. Measured on the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40
+Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter and, by the
+rule for a returning share, the one after it, once filings for it are held: until then a share
+that became reportable reads as a buy (#2664). What those quarters read goes two quarters further back and one further on. Measured on the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40
 report periods (amendments and late filers), so a usual day derives 9 of 54 quarters and reads 11. It derives
 everything instead when the live file has no 13F tables of this shape or no family map, the spine Parquet it reads
 changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is read yet, the first
@@ -292,7 +292,7 @@ FAMILY_HOPS = 5                          # parent links followed to a family's r
 # been measured on the live store and written into the issue.
 FAMILY_FIRMS = frozenset({"VANGUARD"})
 STARTED, STOPPED = "started", "stopped"
-REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list (#2664)
+REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list or came back
 REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters before; one can be a mistyped CUSIP
 # ... and the buy that reads out of it is at least this share of the ticker's 13F shares. A CUSIP change whose holders
 # carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie

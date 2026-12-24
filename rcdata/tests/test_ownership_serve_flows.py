@@ -574,5 +574,10 @@ def test_only_a_share_held_while_off_the_list_became_reportable():
         con.execute("CREATE TABLE _flow AS SELECT ticker, period, if(ticker = 'CARRIED', 5.0, 60.0) AS buy FROM _tot")
         serve._newly_reportable(con)
         assert con.execute("SELECT * FROM _reportable ORDER BY ticker").fetchall() == [("BACK", Q3), ("OLDLINE", Q3)]
+        path = base.sql_path(sec13f_list.parquet_path())        # without the list of the quarter before: no verdict
+        con.execute(f"CREATE TABLE lists AS SELECT * FROM read_parquet({path}) WHERE quarter <> '2026q2'")
+        con.execute(f"COPY lists TO {path} (FORMAT parquet)")
+        serve._newly_reportable(con)
+        assert con.execute("SELECT * FROM _reportable").fetchall() == []
     finally:
         con.close()

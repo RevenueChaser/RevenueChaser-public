@@ -94,8 +94,8 @@ def sec13f_filer_breaks(tickers, strict: bool = False) -> dict[str, list[dict]]:
     """``{ticker: [{"period", "kind", "shares", "cik", "filer_name"}]}``: where each ticker's 13F flow breaks, the
     filers that started (``started``) or stopped (``stopped``) reporting it in a settled quarter (#732). The flows
     leave these filers out, so the board marks the ticker and lists them. Kind ``reportable`` (#2664) has no filer: the
-    ticker's share entered the 13(f) list in the quarter, so its flow is unknown. A store that cannot be read gives
-    ``{}`` and a warning, never a failed board; with ``strict`` (the 13F board file's write, #2180) it raises instead,
+    ticker's share entered the 13(f) list in the quarter or came back to it, so its flow is unknown. A store
+    that cannot be read gives ``{}`` and a warning, never a failed board; with ``strict`` (the 13F board file's write, #2180) it raises instead,
     so a failed read is never written as "no breaks"."""
     from revenuechaser.rcdata import read as rcread
 
