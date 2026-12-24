@@ -732,6 +732,8 @@ class EarningsPipeline:
         else:
             shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
             confirmed = (self._confirmed or {}).get(ticker.upper()) or ()
+            if cal_raw.get("calendar_date") and not confirmed:
+                confirmed = (report_date,)          # its 10-Q or 10-K was filed that day (#2830)
             earn_days = shown.print_days(report_date, shown_hist, confirmed, today_ny())
             earn_reactions = dict(zip(("m1", "m2", "m3", "m4"), shown.since_prints(earn_days, past_closes)))
             earn_note = shown.since_print_note(report_date, earn_days, past_closes)
@@ -1011,6 +1013,8 @@ class EarningsPipeline:
             ticker=ticker, name=name, company=ticker, cluster=get_cluster_label(cluster),
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
+            day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
+                      f"waits for it on {cal_raw['calendar_date']}.") if cal_raw.get("calendar_date") else "",
             final_action=action, direction_score=direction,
             bias_label=bias_label, conviction=conviction,
             suggested_structure=suggested_structure,

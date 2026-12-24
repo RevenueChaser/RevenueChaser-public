@@ -297,3 +297,21 @@ def test_a_missing_session_is_no_move(missing):
 def test_the_empty_cells_say_what_is_missing():
     assert "No stored price" in _price_cell("")
     assert "Edge needs three past 1-day moves" in _edge_cell(TradeCard())
+
+
+def test_a_card_moved_to_its_filing_day_says_what_moved_it(tmp_path):
+    """#2830: the date cell's tooltip names the filing and the calendar's day, in v1 and so in v2; another card has none."""
+    from revenuechaser.module_earnings_radar import v2_split
+    from revenuechaser.module_earnings_radar.tests import radar_rows
+    p = _pipeline(report="2026-12-09", time="")
+    p.cal_meta["ZQAA"] |= {"calendar_date": "2026-12-18", "filed_form": "10-K"}
+    card = p._score("ZQAA")
+    said = "The 10-K was filed on 2026-12-09, so this report is out. The calendar still waits for it on 2026-12-18."
+    assert card.earnings_date == date(2026, 12, 9) and card.day_note == said
+    assert card.earn_days[0] == "2026-12-09" and card.earn_m1_pct, "the filing day is a report day: the return since it is shown"
+    assert _pipeline()._score("ZQAA").day_note == ""
+    cards = radar_rows.cards()[:2]
+    cards[0].day_note = said
+    sections = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", cards))["sections"]
+    cells = {r["ticker"]: r["cells"]["datetime"] for s in sections for r in s["rows"]}
+    assert cells["ZQAA"]["tip"] == said and "tip" not in cells["ZQBB"]

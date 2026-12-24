@@ -1973,7 +1973,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                         ("bear" if ("BEAR" in action_display) else
                          ("neutral" if "WATCH" in action_display else "muted")))
             cells = {
-                "datetime": f'<span style="font-size:10px;color:#a5d6ff">{ed_str} {time_lbl}</span>',
+                "datetime": (f'<span style="font-size:10px;color:#a5d6ff"{f' title="{esc(card.day_note)}"' if card.day_note else ""}>'
+                             f'{ed_str} {time_lbl}</span>'),
                 "tradeBy": _trade_by_cell(card),
                 "ticker": f'<span class="ticker">{th}</span>{_hard_block_icon(card)}{excl_tag}',
                 "name": name,
