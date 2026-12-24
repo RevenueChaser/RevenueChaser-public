@@ -73,10 +73,15 @@ import kotlin.math.abs
 
 @Composable
 fun DatabaseSection(vm: RcViewModel, nowMs: Long) {
+    val files = laneUi(vm.settings.files)
+    val presses = remember(vm) { vm.partPresses() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
+        ReadLine(files.parsed?.age, nowMs, DATABASE_HELP, presses.reread)
         TickerLookup(vm)
         Spacer(Modifier.height(8.dp))
         DataFlowDeck(vm, nowMs)
+        Spacer(Modifier.height(8.dp))
+        FileParts(files.parsed, files.snapshot, files.busy, presses)
         Spacer(Modifier.height(8.dp))
         DatabaseMore(vm)
     }
@@ -355,6 +360,7 @@ private fun DatabaseMore(vm: RcViewModel) {
                         Column(Modifier.weight(1f)) {
                             Text(r.path, color = c.fg, fontSize = 11.sp)
                             if (r.what.isNotEmpty()) Text(r.what, color = c.muted, fontSize = 11.sp)
+                            r.example?.let { Text("Try: $it", color = c.muted, fontSize = 11.sp) }
                         }
                     }
                 }

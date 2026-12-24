@@ -38,11 +38,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.JobRow
 
 private const val ICON_SEARCH = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M20 20l-4-4"
 
@@ -297,6 +300,7 @@ fun RcBottomBar(
     current: Map<String, String>,
     onSelect: (Int) -> Unit,
     onBoard: (Int, String) -> Unit,
+    jobs: List<JobRow> = emptyList(),
 ) {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().height(56.dp).background(c.sidebar)) {
@@ -314,6 +318,11 @@ fun RcBottomBar(
                 ) {
                     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                         V1Icon(dest.icon, tint, 16.dp)
+                        // A job writes this board, or one of the group's: its word stands in the menu and in the strip.
+                        val boards = if (dest is Dest.Group) dest.boards else listOf((dest as Dest.Single).board)
+                        jobs.firstOrNull { job -> boards.any { it.key in job.produces } }?.let { job ->
+                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -330,6 +339,7 @@ fun RcBottomBar(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         V1Icon(b.icon, if (on) c.accent else c.fg, 16.dp)
                                         Text(b.name, color = if (on) c.accent else c.fg, fontSize = 13.sp)
+                                        jobs.firstOrNull { b.key in it.produces }?.let { Text(jobWord(it), color = c.amber, fontSize = 11.sp) }
                                     }
                                 },
                                 onClick = { open = false; onBoard(i, b.key) },

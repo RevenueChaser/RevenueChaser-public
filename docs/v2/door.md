@@ -85,6 +85,9 @@ And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live 
 `/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
 And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It is a live read of the store, as v1's page is;
 the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
+And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks a read report) and
+`/api/credit-report/v2/debts` (its two debt sections). Both are live reads, as v1's page is; the job that has the weekly
+PDFs read (`/run/credit_report`) is 404 here.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
 v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the

@@ -116,6 +116,24 @@ def _oi(session: date, keys=None) -> dict[tuple, dict]:
     return out
 
 
+def spine_names(roots) -> dict[str, str]:
+    """``{root: ticker}`` as the spine writes it: ThetaData drops the dash of a share class (``BRKB``, ``HEIA``). The root
+    itself when the spine holds it, else the one ticker that equals it without its dash; the root with no such ticker, with
+    two, or with no spine (#2824)."""
+    from ..ownership import common
+    from ..prices import sec_ticker
+    spelled = {r: sec_ticker(r) for r in roots}
+    named = common.symbol_tickers(set(spelled.values()), common.spine_tickers())
+    return {r: named[s][0] or s for r, s in spelled.items()}
+
+
+def stock_symbol(ticker: str) -> str:
+    """The spine's ticker as ThetaData's stock side writes it: a share class with a dot (``BRK-B`` -> ``BRK.B``), where
+    its option side writes none (``BRKB``). Measured 24 Dec 2026: ``BRK.B`` one row, ``BRKB`` 472 "Unknown symbol"."""
+    from ..prices import alpaca_symbol
+    return alpaca_symbol(ticker)
+
+
 def snapshot(session: date) -> dict[tuple, dict]:
     """The session's far contracts with volume, in the record shape ``ibkr_far_contracts.contract_rows`` reads."""
     cut = (session + timedelta(days=MIN_DTE)).strftime("%Y%m%d")
@@ -246,6 +264,9 @@ class ThetaDataFarContracts:
     def session_rows(self, ctx: base.RunContext, session: date) -> list[dict]:
         nxt_day = calendar.next_trading_day(session)
         snap = snapshot(session)
+        ticker_of = spine_names({rec["symbol"] for rec in snap.values()})
+        for rec in snap.values():
+            rec["symbol"] = ticker_of[rec["symbol"]]          # the contract keeps ThetaData's root (``tradingClass``)
         nxt = _oi(nxt_day, set(snap)) if done_path(nxt_day).exists() else {}
         prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                 "run_id": ctx.run_id, "observed": True}

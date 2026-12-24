@@ -2,6 +2,7 @@ package com.revenuechaser.v2.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,7 +134,7 @@ private fun compact(v: Double): String {
 @Composable
 internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val c = LocalRc.current
-    val known = p.series.flatMap { it.second.filterNotNull() } + p.bands.flatMap { (it.low + it.high).filterNotNull() }
+    val known = p.drawn.flatMap { it.filterNotNull() } + p.bands.flatMap { (it.low + it.high).filterNotNull() }
     SheetTitle(p.title)
     if (known.isEmpty()) return CoQuiet("No series data.")
     val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
@@ -188,8 +189,11 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
             if (low < 0 && high > 0) (size.height * high / (high - low)).toFloat().let { y -> drawLine(c.muted, Offset(0f, y), Offset(size.width, y), 1f) }
             p.bands.forEachIndexed { n, b -> band(b, xs, colors[0].copy(alpha = bandAlpha(n)), low, high) }
             // Bars of one place stand side by side, but for a mirrored pair: one is above the line and the other below.
-            val beside = if (p.bars && p.across?.mirrored == false) p.series.size else 1
-            p.series.forEachIndexed { i, (name, values) ->
+            val beside = if (p.bars && !p.stacked && p.across?.mirrored == false) p.series.size else 1
+            // A stack is drawn from its top part down, so that each lower one covers what it stands under.
+            p.series.indices.let { if (p.stacked) it.reversed() else it }.forEach { i ->
+                val name = p.series[i].first
+                val values = p.drawn[i]
                 if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], (size.height * (1 - (v - low) / (high - low))).toFloat())) }
                 else series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined)
             }
@@ -283,12 +287,33 @@ private fun F13Extra(s: F13Section) {
                 if (mm < 100) Box(Modifier.weight(100 - mm).fillMaxHeight().background(c.accent))
             }
         }
+        if (s.bars.isNotEmpty()) F13Bars(s.bars)
+        s.underBars?.let { Text(it, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp) }
         s.tag?.let { Chip(it, c.amber, c.amberSoft) }
         var pick by remember(s) { mutableStateOf((s.lists.firstOrNull { it.second.isNotEmpty() } ?: s.lists.lastOrNull())?.first) }
         if (s.lists.size > 1) RcSegmented(s.lists.map { it.first to it.first }, pick ?: "", Modifier) { pick = it }
         val rows = s.lists.firstOrNull { it.first == pick }?.second.orEmpty()
         if (rows.isNotEmpty()) F13List(s.heads, rows) else if (s.lists.size > 1) Text("None in this quarter.", color = c.fg, fontSize = 12.5.sp)
+        s.underList?.let { Text(it, color = c.fg, fontSize = 12.5.sp) }
         CoQuiet(s.note)
+    }
+}
+
+/** One line a quarter: its name, its bar and its amount; an incomplete one is an outline, and its star says so in words. */
+@Composable
+private fun F13Bars(bars: List<F13Bar>) {
+    val c = LocalRc.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        bars.forEach { b ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(b.label, color = c.fg, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(56.dp))
+                Box(Modifier.weight(1f)) {
+                    val shape = RoundedCornerShape(2.dp)
+                    if (b.part > 0) Box(Modifier.fillMaxWidth(b.part.toFloat().coerceIn(0.01f, 1f)).height(10.dp).clip(shape).then(if (b.partial) Modifier.border(1.dp, c.data1, shape) else Modifier.background(c.data1)))
+                }
+                Text(b.text, color = c.fg, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+            }
+        }
     }
 }
 

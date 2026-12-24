@@ -18,6 +18,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +65,9 @@ import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
+import com.revenuechaser.v2.ui.CreditPicked
+import com.revenuechaser.v2.ui.CreditScreen
+import com.revenuechaser.v2.ui.CreditUiState
 import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
@@ -137,6 +142,19 @@ import com.revenuechaser.v2.ui.parseScreener
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Before
+import com.revenuechaser.v2.repo.JobEnd
+import com.revenuechaser.v2.ui.settings.ControlParts
+import com.revenuechaser.v2.ui.settings.FETCH_HELP
+import com.revenuechaser.v2.ui.settings.FileParts
+import com.revenuechaser.v2.ui.settings.PartAge
+import com.revenuechaser.v2.ui.settings.PartPresses
+import com.revenuechaser.v2.ui.settings.ReadLine
+import com.revenuechaser.v2.ui.settings.Sample
+import com.revenuechaser.v2.ui.JobSaid
+import com.revenuechaser.v2.ui.JobStrip
+import com.revenuechaser.v2.ui.RcStatusLine
+import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.ui.DESTS
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -487,6 +505,37 @@ class ScreenShotsTest {
 
     @Test fun relatednessNoHead() {
         shot { Relatedness(head = null, note = relHeadNote(rel, null, "run-1", Problem.NoEnvelope)) }
+        capture()
+    }
+
+    // The Credit Report, on the web's invented weeks.
+    @Composable
+    private fun Credit(older: Boolean = false, folds: Set<String> = emptySet()) = CreditScreen(
+        Snapshot("{}".toByteArray(), null), creditReport("report"), if (older) CreditPicked("2031-08-15", creditReport("older")) else null, creditDebts(), null, coNow,
+        remember { CreditUiState().apply { this.folds = folds } },
+    )
+
+    @Test fun creditReport() {
+        shot { Credit() }
+        capture()
+    }
+
+    /** An older week marked, and a level opened to all of its weeks. */
+    @Test fun creditOlderWeek() {
+        shot { Credit(older = true) }
+        compose.onNodeWithText("CCC spread bp").performClick()
+        capture()
+    }
+
+    @Test fun creditAiDebt() {
+        shot { Credit() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Beta Racks"))
+        capture()
+    }
+
+    @Test fun creditCompanies() {
+        shot { Credit(folds = setOf("companies")) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))
         capture()
     }
 
@@ -1219,6 +1268,12 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun sec13fDetailLobbying() {
+        shot { F13Sheet("CASK") }
+        compose.onNodeWithText("Source: LDA.gov", substring = true).performScrollTo()
+        capture()
+    }
+
     @Test fun valueChainEmpty() {
         shot { ValueChainScreen(Snapshot("{}".toByteArray(), null), VcData(), null, now) }
         capture()
@@ -1371,5 +1426,82 @@ class ScreenShotsTest {
         compose.onNodeWithText("Sort: Chg% ↓").assertExists()
         fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().positionInRoot.y
         org.junit.Assert.assertEquals(listOf("DUNE", "ALDR", "CASK", "ECHO"), listOf("ALDR", "CASK", "DUNE", "ECHO").sortedBy(::top))
+    }
+
+    // Settings: the served files and their control, on the web's sample.
+    private fun part(body: @Composable () -> Unit) = shot { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) { body() } }
+    private fun press(text: String) = compose.onNodeWithText(text).performScrollTo().performClick()
+
+    @Test fun settingsFileParts() {
+        val asked = mutableListOf<Pair<String, Boolean>>()
+        val rows = Sample(listOf("security_id", "session_date", "symbol"), listOf(listOf("s1", "2026-10-28", "QWZA"), listOf("s2", "2026-10-28", "—")))
+        part { FileParts(filesSample(), spxFresh, false, PartPresses(sample = { t, kept, done -> asked += t to kept; done(if (kept) Result.success(rows) else Result.failure(IllegalStateException("the file is locked"))) })) }
+        press("▸ prices.duckdb")
+        compose.onNodeWithText("s1  |  s2").assertDoesNotExist()
+        press("▸ price_bar_daily")
+        compose.onNodeWithText("QWZA  |  —").assertExists()
+        press("Refresh the example rows")
+        compose.onNodeWithText("the file is locked").assertExists()
+        compose.onNodeWithText("QWZA  |  —").assertExists()
+        org.junit.Assert.assertEquals(listOf("price_bar_daily" to true, "price_bar_daily" to false), asked)
+        compose.onNodeWithText("Served files").performScrollTo()
+        capture()
+    }
+
+    @Test fun settingsControlParts() {
+        val pressed = mutableListOf<Pair<String, Boolean>>()
+        var reads = 0
+        part {
+            ControlParts(controlSample(), spxFresh, false, PartPresses(
+                filter = { name, on, done -> pressed += name to on; done(if (on) "the ops store is busy" else null) },
+                recount = { status, done -> status("running"); done(JobEnd(true, null)) },
+                login = { done -> done(Result.failure(IllegalStateException("no login address is set"))) },
+                reread = { reads++ },
+            ))
+        }
+        press("on")
+        press("Recount folders")
+        press("Log in")
+        compose.onNodeWithText("Counted.").assertExists()
+        compose.onNodeWithText("no login address is set").assertExists()
+        compose.onNodeWithText("not known").assertExists()
+        org.junit.Assert.assertEquals(listOf("stock-filter-asymmetric_growth" to false), pressed)
+        org.junit.Assert.assertEquals(2, reads)
+        compose.onAllNodesWithText("off")[1].performClick()
+        compose.onNodeWithText("the ops store is busy").assertExists()
+        press("▸ prices.duckdb")
+        compose.onNodeWithText("Some queries failed").performScrollTo()
+        capture()
+    }
+
+    @Test fun settingsOldNumbers() {
+        val built = Instant.parse("2026-10-30T17:31:00Z").toEpochMilli()
+        var reads = 0
+        part { ReadLine(PartAge(built, false, "OSError: locked"), built + 61 * 60_000L, FETCH_HELP) { reads++ } }
+        press("▸ What am I looking at?")
+        compose.onNodeWithText("Stale: these numbers are from 18:31").assertExists()
+        press("Refresh")
+        org.junit.Assert.assertEquals(1, reads)
+        capture()
+    }
+
+    @Test fun jobStrip() {
+        val cancelled = mutableListOf<String>()
+        val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
+        shot {
+            Column {
+                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
+                RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
+                RcBottomBar(DESTS, 0, mapOf("Screeners" to "module_fundamentals", "More" to "module_leaps"), {}, { _, _ -> }, jobs = listOf(job("a", "running")))
+            }
+        }
+        compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        compose.onNodeWithContentDescription("running…").assertExists()
+        capture()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Cancel this running job?").assertExists()
+        org.junit.Assert.assertEquals(emptyList<String>(), cancelled)
+        compose.onNodeWithText("Cancel the job").performClick()
+        org.junit.Assert.assertEquals(listOf("a"), cancelled)
     }
 }

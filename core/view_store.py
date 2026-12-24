@@ -32,6 +32,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_sector_rotation": frozenset({"page", "group", "theme", "weeks", "tab", "sort", "universe", "period", "scale", "look",
                                          "start", "end"}),
     "module_spx_gamma": frozenset({"folds"}),
+    "module_credit_report": frozenset({"folds"}),
     "module_earnings_radar": frozenset({"tab", "page", "sort", "filters", "hidden", "window"}),
     "module_leaps": frozenset({"tab", "product", "side", "leveraged", "list", "floor", "query", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),

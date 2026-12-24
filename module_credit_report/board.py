@@ -19,6 +19,7 @@ from revenuechaser.module_credit_report import ai_debt, extract, ingest, numbers
 
 TITLE = "Credit Report"
 # The page's own words are English (core/tests/test_board_text_is_english.py); the report's section numbers stay.
+SUB = "The weekly US credit report, each value checked against the\nreport's own page."
 SECTION_TITLES = {"credit_spreads": "Credit spreads (section 1)", "treasury_curve": "Treasury and curve (sections 2-3)",
                   "week_diff": "Changes from last week"}
 STALE_DAYS = 8   # a weekly report older than this is overdue
@@ -84,7 +85,7 @@ def _trend(weeks: list[dict]) -> list[dict]:
                        for w in weeks]} for name, unit, about in TREND]
 
 
-def payload(week: str | None = None) -> dict:
+def report(week: str | None = None) -> dict:
     """The read report of ``week`` (the newest when absent or unknown), the weeks table and every report's status."""
     reports = rawstore.query(
         f"SELECT sha256, file_name, run, report_date, status, cells, rejected, reason FROM {ingest.REPORTS} "
@@ -103,21 +104,39 @@ def payload(week: str | None = None) -> dict:
             f"FROM {ingest.FIELDS} "
             "WHERE sha256 = ? ORDER BY seq", [shown["sha256"]], db=ingest.DB)
     return {"reports": reports, "latest": read[0] if read else None, "shown": shown,
-            "weeks": list(weeks.values()), "trend_weeks": newest, "trend": _trend(newest), "cells": cells,
-            "ai_debt": ai_debt.payload(), "own_debt": own_debt.payload()}
+            "weeks": list(weeks.values()), "trend_weeks": newest, "trend": _trend(newest), "cells": cells}
+
+
+def payload(week: str | None = None) -> dict:
+    """What the page draws: :func:`report` of ``week`` and the two debt sections, which no week changes."""
+    return {**report(week), "ai_debt": ai_debt.payload(), "own_debt": own_debt.payload()}
+
+
+def cell_words(c: dict) -> dict:
+    """One stored cell as words: ``value``, the ``unit`` printed after it, its hover text and its day; a rejected cell
+    has its reason as the value and ``bad``."""
+    if c["status"] != extract.OK:
+        return {"value": f'not shown: {c["reason"] or ""}', "unit": "", "title": "", "asof": "", "bad": True}
+    asof = str(c["asof_date"]) if c["asof_date"] else "—"
+    if c["printed"] is not None and c.get("value") is not None and c["unit"] in numbers.SHOW:
+        return {"value": numbers.show(c["value"], c["unit"], c["printed"]), "unit": "",
+                "title": f'as printed: {c["printed"]}', "asof": asof, "bad": False}
+    shown = c["printed"] if c["printed"] is not None else c["text"]
+    return {"value": "" if shown is None else str(shown),
+            "unit": c["unit"] if c["printed"] is not None and c["unit"] else "", "title": "", "asof": asof, "bad": False}
 
 
 def _cell(c: dict) -> str:
-    if c["status"] != extract.OK:
-        return f'<td class="cr-bad" colspan="2">not shown: {esc(c["reason"])}</td>'
-    if c["printed"] is not None and c.get("value") is not None and c["unit"] in numbers.SHOW:
-        asof = esc(c["asof_date"]) if c["asof_date"] else "—"
-        return (f'<td title="as printed: {esc(c["printed"])}">{esc(numbers.show(c["value"], c["unit"], c["printed"]))}'
-                f'</td><td><span class="k">{asof}</span></td>')
-    shown = c["printed"] if c["printed"] is not None else c["text"]
-    unit = f' <span class="k">{esc(c["unit"])}</span>' if c["printed"] is not None and c["unit"] else ""
-    asof = f'<span class="k">{esc(c["asof_date"])}</span>' if c["asof_date"] else '<span class="k">—</span>'
-    return f"<td>{esc(shown)}{unit}</td><td>{asof}</td>"
+    w = cell_words(c)
+    if w["bad"]:
+        return f'<td class="cr-bad" colspan="2">{esc(w["value"])}</td>'
+    title = f' title="{esc(w["title"])}"' if w["title"] else ""
+    unit = f' <span class="k">{esc(w["unit"])}</span>' if w["unit"] else ""
+    return f'<td{title}>{esc(w["value"])}{unit}</td><td><span class="k">{esc(w["asof"])}</span></td>'
+
+
+NO_SECTION = "This section is not in the reading."
+NO_REPORT = "No report has been read yet."
 
 
 def _section(key: str, cells: list[dict]) -> str:
@@ -125,20 +144,30 @@ def _section(key: str, cells: list[dict]) -> str:
                    f'<td class="k">p. {esc(c["page"])}</td></tr>' for c in cells if c["section"] == key)
     body = (f'<table class="cr-t"><thead><tr><th>Item</th><th>Column</th><th>Value</th><th>As of</th>'
             f'<th>Page</th></tr></thead><tbody>{rows}</tbody></table>') if rows else \
-        '<div class="cr-wait">This section is not in the reading.</div>'
+        f'<div class="cr-wait">{NO_SECTION}</div>'
     return f'<section><h2>{esc(SECTION_TITLES[key])}</h2>{body}</section>'
 
 
-def _age_line(latest: dict | None, today: date) -> str:
-    if latest is None:
-        return '<div class="cr-wait">No report has been read yet.</div>'
+def age_words(latest: dict, today: date) -> tuple[str, bool]:
+    """How old the newest report is, and whether a weekly report is overdue."""
     d = latest["report_date"]
     days = (today - d).days if isinstance(d, date) else None
     late = days is not None and days > STALE_DAYS
     run = f' ({latest["run"]})' if latest["run"] else ""   # the date is the key; the issue label only as printed
     said = f"{d}{run}, {days} days ago" if days is not None else "date not stated"
-    return (f'<div class="{"cr-late" if late else "k"}">Last report: {esc(said)}'
-            f'{" — a weekly report is overdue" if late else ""}</div>')
+    return f'Last report: {said}{" — a weekly report is overdue" if late else ""}', late
+
+
+def _age_line(latest: dict | None, today: date) -> str:
+    if latest is None:
+        return f'<div class="cr-wait">{NO_REPORT}</div>'
+    said, late = age_words(latest, today)
+    return f'<div class="{"cr-late" if late else "k"}">{esc(said)}</div>'
+
+
+def week_label(w: dict) -> str:
+    """A report in the picker: its date, and its issue label where it prints one."""
+    return f'{w["report_date"] or ""}{" · " + w["run"] if w["run"] else ""}'
 
 
 def _picker(weeks: list[dict], shown: dict | None) -> str:
@@ -147,9 +176,24 @@ def _picker(weeks: list[dict], shown: dict | None) -> str:
         return ""
     options = "".join(
         f'<option value="{esc(w["report_date"])}"{" selected" if shown and w["sha256"] == shown["sha256"] else ""}>'
-        f'{esc(w["report_date"])}{" · " + esc(w["run"]) if w["run"] else ""}</option>' for w in weeks)
+        f'{esc(week_label(w))}</option>' for w in weeks)
     return (f'<form class="cr-pick" method="get"><label for="cr-week">Report week</label>'
             f'<select id="cr-week" name="week" onchange="this.form.submit()">{options}</select><noscript><button>Show</button></noscript></form>')
+
+
+TREND_TITLE = "Week by week"
+
+
+def trend_words(c: dict | None) -> dict | None:
+    """One cell of the weeks table as words, or None where the report has no such level."""
+    if c is None:
+        return None
+    if c.get("status", extract.OK) != extract.OK:
+        return {"value": "not shown", "title": "a cell of this row failed its check", "bad": True}
+    shown_as = numbers.show(c["value"], c["unit"], c["printed"]).removesuffix(" bp").removesuffix("%")
+    asof = f', as of {c["asof_date"]}' if c.get("asof_date") else ""
+    # a level: some layouts print its plus, some do not
+    return {"value": shown_as.removeprefix("+"), "title": f'as printed: {c["printed"] or ""}{asof}', "bad": False}
 
 
 def _trend_html(trend: list[dict], weeks: list[dict], shown: dict | None) -> str:
@@ -161,36 +205,38 @@ def _trend_html(trend: list[dict], weeks: list[dict], shown: dict | None) -> str
 
     def cell(c: dict | None, o: bool) -> str:
         mark = " class=on" if o else ""
-        if c is None:
+        w = trend_words(c)
+        if w is None:
             return f'<td{mark}>—</td>'
-        if c.get("status", extract.OK) != extract.OK:
-            return f'<td{mark} title="a cell of this row failed its check"><span class="cr-bad">not shown</span></td>'
-        shown_as = numbers.show(c["value"], c["unit"], c["printed"]).removesuffix(" bp").removesuffix("%")
-        shown_as = shown_as.removeprefix("+")   # a level: some layouts print its plus, some do not
-        asof = f', as of {esc(c["asof_date"])}' if c.get("asof_date") else ""
-        return f'<td{mark} title="as printed: {esc(c["printed"])}{asof}">{esc(shown_as)}</td>'
+        said = f'<span class="cr-bad">{w["value"]}</span>' if w["bad"] else esc(w["value"])
+        return f'<td{mark} title="{esc(w["title"])}">{said}</td>'
 
     rows = "".join(f'<tr><th scope="row">{esc(t["name"])} <span class="k">{"%" if t["unit"] == "pct" else "bp"}</span></th>'
                    f'{"".join(cell(c, o) for c, o in zip(t["cells"], on))}</tr>' for t in trend)
-    return (f'<section><h2>Week by week</h2><div class="cr-scroll"><table class="cr-w"><thead><tr><th scope="col">By report date</th>'
+    return (f'<section><h2>{TREND_TITLE}</h2><div class="cr-scroll"><table class="cr-w"><thead><tr><th scope="col">By report date</th>'
             f'{head}</tr></thead><tbody>{rows}</tbody></table></div></section>')
 
 
-def _status_list(reports: list[dict]) -> str:
-    if not reports:
-        return ""
+def status_words(reports: list[dict]) -> list[str]:
+    """Every report file with its reading's state, and why where it says so."""
     words = {ingest.WAITING: "waiting for its reading", ingest.OK: "read, every cell checked",
              ingest.ISSUES: "read, some cells rejected", ingest.UNREADABLE: "reading could not be checked",
              ingest.OTHER_LAYOUT: "unreadable: a layout that is not read"}
     items = []
     for r in reports:
-        line = f'{esc(r["file_name"])}: {esc(words.get(r["status"], r["status"]))}'
+        line = f'{r["file_name"]}: {words.get(r["status"], r["status"])}'
         if r["status"] == ingest.ISSUES:
-            line += f' ({esc(r["rejected"])} of {esc(r["cells"])} cells rejected)'
+            line += " ({} of {} cells rejected)".format(*("" if r[k] is None else r[k] for k in ("rejected", "cells")))
         if r["reason"]:
-            line += f' — {esc(r["reason"])}'
-        items.append(f"<li>{line}</li>")
-    items = "".join(items)
+            line += f' — {r["reason"]}'
+        items.append(line)
+    return items
+
+
+def _status_list(reports: list[dict]) -> str:
+    if not reports:
+        return ""
+    items = "".join(f"<li>{esc(line)}</li>" for line in status_words(reports))
     return f'<details class="cr-files"><summary>{len(reports)} report files</summary><ul>{items}</ul></details>'
 
 
@@ -201,8 +247,7 @@ def render_html(data: dict, today: date | None = None) -> str:
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{TITLE}</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{ai_debt.CSS}</style></head>
 <body><main class="cr">
-<header><h1>{TITLE}</h1><span class="sub">The weekly US credit report, each value checked against the
-report's own page.</span>{_age_line(data["latest"], today)}</header>
+<header><h1>{TITLE}</h1><span class="sub">{SUB}</span>{_age_line(data["latest"], today)}</header>
 {_HELP}
 {_trend_html(data.get("trend") or [], data.get("trend_weeks") or [], data.get("shown"))}
 {_picker(data.get("weeks") or [], data.get("shown"))}
@@ -213,17 +258,22 @@ report's own page.</span>{_age_line(data["latest"], today)}</header>
 </main></body></html>"""
 
 
-_HELP = help_html(
+#: The help in three parts; v2 has its own words for the middle one, which speaks of v1's two buttons.
+HELP_REPORT = (
     "A weekly US credit market report arrives as a PDF. A reading of it is stored cell by cell, and every value is "
     "checked against the text of the page it came from; a value that is not on its page is not shown, and the reason "
     "is. The weeks table shows each report's newest level, a dash where it finds none, \"not shown\" where "
-    "a cell of that row failed its check, and the picker opens another week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences. "
+    "a cell of that row failed its check, and the picker opens another week. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences. ")
+_HELP_JOBS = (
     "<b>Fetch</b> has EVREN read up to four waiting reports (#2346), then stores the reports and readings "
     "that arrived since the last pass; <b>Refresh</b> re-reads the "
-    "stored rows. Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
+    "stored rows. ")
+HELP_DEBT = (
+    "Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
     "(CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). "
     "Under it, our own count of the debt registered funds hold per listed company of the list, from SEC N-PORT "
     "(#1753, #1925), beside the company's total debt from its own filings. Nothing here is a forecast or advice. Issue #63.")
+_HELP = help_html(HELP_REPORT + _HELP_JOBS + HELP_DEBT)
 
 _CSS = """
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-sans);font-variant-numeric:tabular-nums}

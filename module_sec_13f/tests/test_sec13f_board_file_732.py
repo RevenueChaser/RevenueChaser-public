@@ -315,7 +315,7 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     monkeypatch.setattr(read, "identity", lambda tickers: [
         {"ticker": t, "name": t, "security_type": "common"} for t in tickers])
 
-    def misdated(periods, today=None):
+    def misdated(periods):
         reads["checks"] += 1
         return {}
     monkeypatch.setattr(ownership, "misdated_splits", misdated)

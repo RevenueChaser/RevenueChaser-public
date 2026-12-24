@@ -251,6 +251,18 @@ it('gives the catalog its link, the other routes their example, and a funnel its
   expect(part('board-input').querySelector('a')?.getAttribute('href')).toBe('?view=settings&page=health');
 });
 
+it('shows the scan thresholds of Swing with their value, their range and a saved one as custom (SW9)', async () => {
+  const field = (key: string, label: string, value: number, range: string, more = {}) => ({ key, label, kind: 'number', value, default: value, overridden: false, range, ...more });
+  answers['settings/board-inputs'] = [200, { ok: true, boards: [{ key: 'module_swing_potential', label: 'Swing', state: 'ok', error: null, as_of: null, price_basis: null, params: ['Minimum price $10'], window: {}, reads: [], funnel_steps: [],
+    settings: { inputs: [field('MIN_PRICE', 'Minimum price', 10, '1–100')], fine: [field('ADR_MIN', 'Average daily range', 5, '1–20', { overridden: true, default: 4 })] } }] }];
+  render(<DatabaseMore />);
+  await waitFor(() => expect(part('board-input')).not.toBeNull());
+  expect(part('board-input').textContent).toContain('Minimum price $10');
+  const set = (key: string) => [...(part('board-input').querySelector(`[data-setting="${key}"]`)?.children ?? [])].map((c) => c.textContent);
+  expect(set('MIN_PRICE')).toEqual(['Minimum price', '10', '1–100']);
+  expect(set('ADR_MIN')).toEqual(['Average daily range', '5custom (default 4)', '1–20']);
+});
+
 it('looks at a running task again, and leaves an idle list alone', async () => {
   vi.useFakeTimers();
   answers.automations = [200, { ok: true, available: true, rows: [{ ...TASK, state: 'running' }] }];
