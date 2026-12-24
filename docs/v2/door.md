@@ -100,7 +100,7 @@ And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, co
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
 again in memory) and `/api/spxgamma/v2/days` (its calendar). Its jobs (`/run/spxgamma`, `/run/spxgamma_history`) are 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
-(`/run/earnings`) writes that page, belongs to its weekday run and is 404 here.
+(`/run/earnings`) writes that page, is started by hand on v1 and is 404 here.
 
 Class **Write**, the presses Settings makes:
 

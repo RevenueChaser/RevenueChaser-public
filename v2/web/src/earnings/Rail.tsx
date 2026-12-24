@@ -124,12 +124,12 @@ const Said = ({ figures }: { figures: Array<[string, string]> }) => (
 function Charts({ card, window }: { card: Card; window: Window }) {
   const quarters = card.quarters.slice(-Number(window));
   const figures = card.figures[window];
-  if (figures === undefined) return <p className="rc-er-quiet">No completed earnings history.</p>;
   const chart = (yLabel: string, method: string, series: Array<[string, Array<number | null>]>, more: Partial<ChartBody>): ChartBody => ({
     kind: 'chart', xKind: 'value', yLabel, method, t: quarters.map((_, i) => i), categories: quarters.map((q) => q.q),
     series: series.map(([name, c]) => ({ name, c, ...(more.mark === 'bars' ? {} : { mark: 'points' as const }) })), ...more,
   });
   const estimated = quarters.some((q) => q.revenue_est !== null);
+  const none = <p className="rc-er-quiet">No completed earnings history.</p>;
   return (
     <>
       <h4>Revenue</h4>
@@ -148,15 +148,17 @@ function Charts({ card, window }: { card: Card; window: Window }) {
         </>
       )}
       <h4>EPS</h4>
-      <ChartBlock
-        label="EPS against consensus by quarter" height={150} dataAsof={null}
-        body={chart('EPS ($)', 'Reported EPS of each quarter against the consensus before it.', [['Actual', quarters.map((q) => q.eps_actual)], ['Consensus', quarters.map((q) => q.eps_est)]], { legend: 'last' })}
-      />
+      {quarters.length === 0 ? none : (
+        <ChartBlock
+          label="EPS against consensus by quarter" height={150} dataAsof={null}
+          body={chart('EPS ($)', 'Reported EPS of each quarter against the consensus before it.', [['Actual', quarters.map((q) => q.eps_actual)], ['Consensus', quarters.map((q) => q.eps_est)]], { legend: 'last' })}
+        />
+      )}
       <Said figures={figures.eps} />
       <h4>1D move (%)</h4>
-      <MoveChart quarters={quarters} />
+      {quarters.length === 0 ? none : <MoveChart quarters={quarters} />}
       <Said figures={figures.move} />
-      <table className="rc-er-table">
+      {quarters.length > 0 && <table className="rc-er-table">
         <thead>
           <tr>{['Quarter', 'EPS / est', 'Surprise', '1D / implied', 'Revenue'].map((h) => <th key={h} scope="col">{h}</th>)}</tr>
         </thead>
@@ -180,7 +182,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
     </>
   );
 }

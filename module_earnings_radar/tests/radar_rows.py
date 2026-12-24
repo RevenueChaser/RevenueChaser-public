@@ -72,7 +72,7 @@ def cards() -> list[TradeCard]:
              final_action="OPTIONS_BULLISH", trade_read_reason="Direction +34 with an options edge", rule_audit=full, agh_points=8, agh_accel=True,
              agh_owners="Accumulating", liquidity_label="Excellent", rotation_quadrant="LEADING", rotation_basis="funds", edge_ratio=1.27,
              edge_median_realized=8.1, earn_m4_pct="+18%", earn_m3_pct="-6%", earn_m2_pct="+31%", earn_m1_pct="+4%",
-             beat_history=beats(8.0, 5.2, 3.1, -4.0, 0.4, 6.0, None, 2.0), since_er_chart=since(12.4),
+             beat_history=beats(480.0, 5.2, 3.1, -125.0, 0.4, 6.0, None, 2.0), since_er_chart=since(12.4),
              insider_buys={"usd": 2_450_000.0, "buys": 4, "buyers": 3, "cluster": True, "newest": "2026-12-02", "dropped": 1},
              gex_structure="Positive gamma regime", inst_flow_label="Call lean", inst_flow_net=1_260_000.0, inst_flow_prints=14, inst_flow_span_hours=5.5,
              past_1d="+1.2%", past_1w="-3.4%", past_2w="+5.0%", return_4w="+9.8%", last_er_label="11/05 PM", badges_json='["BINARY RISK"]', **gex),

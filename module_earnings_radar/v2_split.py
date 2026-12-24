@@ -20,14 +20,15 @@ from pathlib import Path
 
 from revenuechaser.core.calendar import NY
 
-NONE = ("No Earnings Radar page is written yet.", "The run on weekdays at 12:35 Amsterdam scores the day's reporters and writes it.")
+NONE = ("No Earnings Radar page is written yet.", "A run started by hand scores the day's reporters and writes it.")
 OLD = ("The stored Earnings Radar page was written by another version of the board, so it cannot be read here.",
-       "The run on weekdays at 12:35 Amsterdam writes the next one.")
+       "The next run, started by hand, writes a new one.")
 #: v1's help ends with what its Fetch and Refresh do; v2 has one press.
 FETCH_WORDS = " Fetch reads the earnings calendar"
-REFRESH_WORDS = (" The run on weekdays at 12:35 Amsterdam reads the stored calendar for that day (Finnhub, or Alpha Vantage where "
-                 "Finnhub has no day), scores the names from the stored data and writes this board. REFRESH reads the last "
-                 "written board again; it scores nothing.")
+#: No timer runs the board since 17 December 2026 (avo).
+REFRESH_WORDS = (" A run started by hand reads the stored calendar for its day (Finnhub, or Alpha Vantage where Finnhub has no "
+                 "day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the "
+                 "last written board again; it scores nothing.")
 
 #: The one place where a colour or a class of v1's page meets a tone of v2; '' is plain ink.
 TONES = {
@@ -459,7 +460,7 @@ def _quarter(q: dict) -> dict:
 def _card(d: dict, quarters: list[dict]) -> dict:
     quarters = [_quarter(q) for q in quarters[-8:]]
     return {"tiles": _tiles(d), "rules": _rules(d), "radar": _radar(d), "structure": _structure(d), "quarters": quarters,
-            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)} if quarters else {}}
+            "figures": {"4": _figures(quarters[-4:]), "8": _figures(quarters)}}
 
 
 # ── the page ─────────────────────────────────────────────────────────────────

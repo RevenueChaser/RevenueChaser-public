@@ -1,6 +1,6 @@
 /** The Earnings Radar board in v2 (claude-coordinator `repos/revenuechaser/_V2plan/plans/2026-12-24_0750_claude-a_v2-
  * earnings-radar-plan.md`). v1 (`module_earnings_radar/report.py`) is the input: the companies that report on a day, each
- * with a trade card. The weekday run scores them and writes v1's page; this screen reads that page as data, and REFRESH
+ * with a trade card. A run started by hand scores them and writes v1's page; this screen reads that page as data, and REFRESH
  * reads it again. No press here starts a run. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 

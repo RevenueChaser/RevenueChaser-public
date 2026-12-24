@@ -135,10 +135,6 @@ describe('the drawer', () => {
       was.CUR_DETAIL.period = period;
       const quarters = was.getDetailQuarters();
       const figures = card.figures[`${period}`];
-      if (quarters.length === 0) {
-        expect(figures).toBeUndefined();
-        continue;
-      }
       // v1 reads a last quarter whose revenue is still awaited as 0 and prints -100.0%.
       const awaited = card.quarters.at(-1)?.revenue_actual === null && card.quarters.at(-1)?.revenue_est !== null;
       const revenue = pairs(was.renderRevenueMetrics(quarters)).map(([k, v]) => (awaited && k === 'Growth vs prev Q' ? [k, v === '-100.0%' ? 'N/A' : 'not v1'] : [k, v]));

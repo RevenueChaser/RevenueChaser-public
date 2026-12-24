@@ -102,6 +102,7 @@ function GexTrack({ cell, levels }: { cell: Cell; levels: Level[] }) {
           <span key={l.key} title={l.tip} style={{ left: `${l.at}%` }}>
             <b data-tone={LEVEL_TONE[l.kind]}>{l.key}</b>
             <span>{l.strike}</span>
+            <small>{l.name}</small>
           </span>
         ))}
       </span>
