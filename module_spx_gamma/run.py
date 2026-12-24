@@ -431,7 +431,7 @@ def _run_chain(asof_date: str, root: Path, ticker: str, mode: str, force: bool,
     if found is None:
         raise SnapshotError(f"the {chain_day.SOURCE} chain holds no session on or before {asof_date} (looked back "
                             f"{chain_day.LOOK_BACK_SESSIONS} sessions); nothing to build. The Fetch has asked for the "
-                            f"chain, which a session has after 17:20 New York; the 06:30 options build stores it")
+                            f"chain, which a session has after 17:20 New York, and the next options build stores it")
     session, rows = found
     effective = session.isoformat()
     if not force and effective != asof_date and serves_from_disk(effective, root):
@@ -439,7 +439,7 @@ def _run_chain(asof_date: str, root: Path, ticker: str, mode: str, force: bool,
     _store_chain_day(session, rows, asof_date)
     newest = latest_stored_day(root)
     try:                                   # before the build: the page compares with the session before (#2833)
-        _backfill_chain_history(ticker)
+        _backfill_chain_history(ticker, but=effective)
     except Exception as exc:  # noqa: BLE001 — backfill is best-effort
         logger.warning("spx history backfill failed: %s", exc)
     result = build_day(load_raw_day(effective), asof_date, root, ticker=ticker, mode=mode,
@@ -455,10 +455,13 @@ def _store_chain_day(session: date, rows: list[dict], requested: str) -> None:
     store.put_raw_day(session.isoformat(), chain_day.manifest(session, requested, spot, oi_date), {})
 
 
-def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS) -> None:
+def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS, but: str | None = None) -> None:
     """Record the Net GEX of missing recent sessions the chain holds (the store-only twin of ``_backfill_history``):
-    such a session is stored as a marker day unless a day is stored already. No provider is called."""
+    such a session is stored as a marker day unless a day is stored already. No provider is called. ``but`` is the day
+    the Fetch builds itself, whose record that build writes."""
     for day in _missing_backfill_days(_load_history(), today_ny(), days):
+        if day == but:
+            continue
         try:
             if not store.has_day(day):
                 rows = chain_day.chain(date.fromisoformat(day))

@@ -752,7 +752,8 @@ def spxgamma_view_report() -> Path | None:
 SPX_BUILDER_DATASETS = ("thetadata/spx_chain", "market_series")   # #2014 step 1.9: the chain, not UW
 #: The chain is asked for as the schedule asks (fetch and Parquet, no build), so the quarter-hour storage fetch takes
 #: it. A whole request waits for the options build at 06:30 Amsterdam, blocks the evening's own request while it waits
-#: (``enqueue_once``), and then asks ThetaData after midnight New York, when the day before answers "no data" (#2811).
+#: (``enqueue_once``), and then asks at 00:30 New York, when ThetaData had "no data" for the day before (22, 23 and
+#: 24 Dec 2026, #2811).
 #: ``market_series`` stays whole: its builds of 00:25 and 09:25 take it.
 SPX_BUILDER_PARAMS = {"thetadata/spx_chain": {"no_duckdb": True}}
 SPX_REQUESTED_BY = "spx_gamma"

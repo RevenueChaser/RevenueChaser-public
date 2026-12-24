@@ -325,8 +325,8 @@ def builder_line(snapshot: dict) -> str | None:
     if not isinstance(req, dict):
         return None
     asked = "; ".join(f"{name} {state}" for name, state in sorted((req.get("datasets") or {}).items()))
-    return (f"Market store: builder requested at {req.get('requested_at')} ({asked}); the options file is built "
-            f"at 06:30 Amsterdam, and this board shows what is stored now.")
+    return (f"Market store: builder requested at {req.get('requested_at')} ({asked}); the next build adds "
+            f"the new data, and this board shows what is stored now.")
 
 
 def _spot_method(snapshot: dict) -> str:

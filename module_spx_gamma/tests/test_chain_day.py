@@ -170,6 +170,16 @@ def test_the_levels_are_compared_with_the_session_before_though_only_the_backfil
 
 
 @pytest.mark.chain_fetch
+def test_a_failing_backfill_never_costs_the_page(tmp_path, chain_store, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("no history")
+    monkeypatch.setattr(spx_run, "_backfill_chain_history", broken)
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    assert out["fetched"] is True and Path(out["paths"]["report_html"]).exists()
+    assert SESSION.isoformat() in spx_store.gex_days(), "the day's own record is the build's"
+
+
+@pytest.mark.chain_fetch
 @pytest.mark.parametrize("before", [None, "uw"])
 def test_with_no_session_before_of_the_same_source_the_table_says_so(tmp_path, chain_store, before):
     """An older day, or the session before from another provider, is not compared (#2833)."""
