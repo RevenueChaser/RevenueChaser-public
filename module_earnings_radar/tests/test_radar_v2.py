@@ -120,6 +120,21 @@ def test_a_half_is_rounded_as_the_browser_rounds_it(value, digits, said):
     assert v2_split._fixed(value, digits) == said
 
 
+def _sold(*quarters) -> list[dict]:
+    empty = dict.fromkeys(("implied", "actual", "eps_actual", "eps_est", "surprise_pct", "revenue_est"))
+    return [{**empty, "q": q, "date": day, "revenue_actual": revenue} for q, day, revenue in quarters]
+
+
+@pytest.mark.parametrize(("quarters", "said"), [
+    (_sold(("Q3 2026", "2026-11-05", 100.0), ("Q4 2026", "2027-02-20", 110.0)), "+10.0%"),
+    (_sold(("Q1 2026", "2026-05-05", 100.0), ("Q2 2026", "2026-08-05", None), ("Q3 2026", "2026-11-05", 110.0)), "N/A"),   # its revenue is missing
+    (_sold(("Q1 2026", "2026-05-05", 100.0), ("Q3 2026", "2026-11-05", 110.0)), "N/A"),   # the quarter itself is missing
+    (_sold(("Q4 2022", "2023-02-08", 100.0), ("Q2 2023", "2023-05-10", 110.0)), "+10.0%"),   # quarters that ended on 31 Dec 2022 and 1 Apr 2023
+])
+def test_the_growth_figure_compares_with_the_quarter_just_before_or_not_at_all(quarters, said):
+    assert dict(v2_split._figures(quarters)["revenue"])["Growth vs prev Q"] == said
+
+
 def test_the_sample_file_is_the_answer(tmp_path):
     assert rows.SAMPLE.read_text(encoding="utf-8") == rows.text(tmp_path), "run python -m revenuechaser.module_earnings_radar.tests.radar_rows"
     assert rows.V1.read_text(encoding="utf-8") == rows.v1_text(tmp_path)

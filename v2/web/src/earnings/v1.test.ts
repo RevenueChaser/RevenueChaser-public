@@ -142,6 +142,16 @@ describe('the drawer', () => {
     }
   });
 
+  it.each([
+    ['the quarter before', [['Q3 2026', '2026-11-05', 100], ['Q4 2026', '2027-02-20', 110]], '+10.0%'],
+    ['no revenue in the quarter before', [['Q1 2026', '2026-05-05', 100], ['Q2 2026', '2026-08-05', null], ['Q3 2026', '2026-11-05', 110]], 'N/A'],
+    ['no row for the quarter before', [['Q1 2026', '2026-05-05', 100], ['Q3 2026', '2026-11-05', 110]], 'N/A'],
+    ['a 52-week year that skips a label', [['Q4 2022', '2023-02-08', 100], ['Q2 2023', '2023-05-10', 110]], '+10.0%'],
+  ] as const)('v1 compares revenue with the quarter just before or not at all: %s (#2852)', (_, rows, said) => {
+    const quarters = rows.map(([q, date, revenue_actual]) => ({ q, date, revenue_actual, revenue_est: null }));
+    expect(Object.fromEntries(pairs(v1().renderRevenueMetrics(quarters)))['Growth vs prev Q']).toBe(said);
+  });
+
   it.each([1.15, 7.3, 14.4, 23, 61])('the move chart has the steps of v1 at ±%s (ER8)', (max) => {
     expect(ticks(max).map((v) => v.toFixed(6))).toEqual(v1().yAxisLabels(-max, max, 5).map((v) => (v === 0 ? 0 : v).toFixed(6)));
   });
