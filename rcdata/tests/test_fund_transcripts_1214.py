@@ -340,8 +340,10 @@ def test_a_proxied_key_goes_only_through_its_own_proxy():
         "alphavantage-5": "http://127.0.0.1:8892", "alphavantage-6": "http://127.0.0.1:8893",
         "alphavantage-7": "http://127.0.0.1:8894", "alphavantage-8": "http://127.0.0.1:8895",
         "alphavantage-9": "http://127.0.0.1:8896", "alphavantage-10": "http://127.0.0.1:8897",
-        **{f"alphavantage-{n}": f"http://127.0.0.1:{8900 + n}" for n in range(11, 139)}}
-    assert len(av_keys.KEYS) == 138 and "http://127.0.0.1:8898" not in {p for _, _, p in av_keys.KEYS}   # uw's port
+        **{f"alphavantage-{n}": f"http://127.0.0.1:{8900 + n}" for n in range(11, 139)},
+        **{f"alphavantage-{n}": f"http://127.0.0.1:{19000 + n}" for n in range(139, 209)}}
+    # Ports of life-vpn-uw, Prometheus and its node exporter.
+    assert not {f"http://127.0.0.1:{p}" for p in (8898, 9090, 9100)} & {p for _, _, p in av_keys.KEYS}
     from revenuechaser.rcdata import caps
     assert {c for c, _, _ in av_keys.KEYS[1:]} == set(caps.KEY_COUNTERS)     # every extra key has its own day cap
 
@@ -580,7 +582,7 @@ def test_a_refused_key_is_closed_and_its_counter_holds_only_the_requests_sent(fo
     state = av_keys.rotation()
     assert state[2] == {"calls": 1, "ready": False, "refused": True}
     assert state[3] == {"calls": 2, "ready": True, "refused": False}      # in the middle of its 25: still open
-    assert len(state) == 137 and state[138] == {"calls": 0, "ready": True, "refused": False}
+    assert len(state) == 207 and state[208] == {"calls": 0, "ready": True, "refused": False}
 
 
 def _age(counter: str, what: str, hours: float) -> None:
