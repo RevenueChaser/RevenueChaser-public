@@ -160,6 +160,15 @@ Both are in `_STORE_REFRESHABLE`, and the client mirrors that set as
 `STORE_BACKED` in `templates/dashboard.html` — **keep the two in sync**, or the
 button silently degrades to a plain iframe reload.
 
+### The ticker page's route
+
+`GET /api/company/v2?ticker=` (`app/company.py`, #1238 step 10) gives v2's ticker page one company's stored facts: its
+spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
+parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS). It
+is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
+company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
+eight answers are kept while no store or board file changes; `?refresh=1` reads again.
+
 ### Routes that are not what their name suggests
 
 - **`/run/module_sec_13f` performs no network at all.** It renders from

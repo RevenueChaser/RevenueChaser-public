@@ -185,6 +185,8 @@ ROUTES: tuple[Route, ...] = (
         "/api/spxgamma/v2/days",
         # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
         "/api/earnings/v2",
+        # The ticker page (step 10): one company's stored facts from every board. A live read; it has no job.
+        "/api/company/v2",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
         "/api/welcome/v2",
     ),

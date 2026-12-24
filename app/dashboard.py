@@ -902,24 +902,57 @@ def api_spxgamma_v2():
 _EARNINGS_MEMO: dict[tuple, dict] = {}
 
 
-@app.route("/api/earnings/v2")
-def api_earnings_v2():
-    """What v2's Earnings Radar draws: the page v1's last Fetch wrote, read back as data, and re-used while that file is
-    the same. ``?refresh=1`` reads it again. Starts nothing and writes nothing."""
+def _earnings_answer(refresh: bool) -> dict:
+    """The page v1's last Fetch wrote, as data, re-used while that file is the same."""
     from revenuechaser.module_earnings_radar import v2_split
-    if _from_another_site():
-        return jsonify(ok=False, error="not requested from this dashboard"), 403
     path = runners.EARNINGS_LATEST
     try:
         kept = path.stat()
         key = (str(path), kept.st_mtime_ns, kept.st_size)
     except OSError:
-        return jsonify(v2_split.answer(path))
-    answer = None if request.args.get("refresh") == "1" else _EARNINGS_MEMO.get(key)
+        return v2_split.answer(path)
+    answer = None if refresh else _EARNINGS_MEMO.get(key)
     if answer is None:
         answer = v2_split.answer(path)
         _EARNINGS_MEMO.clear()
         _EARNINGS_MEMO[key] = answer
+    return answer
+
+
+@app.route("/api/earnings/v2")
+def api_earnings_v2():
+    """What v2's Earnings Radar draws: the page v1's last Fetch wrote, read back as data, and re-used while that file is
+    the same. ``?refresh=1`` reads it again. Starts nothing and writes nothing."""
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    return jsonify(_earnings_answer(request.args.get("refresh") == "1"))
+
+
+#: The last used answers of ``/api/company/v2``, newest last, as ``_OIPD_MEMO``.
+_COMPANY_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_COMPANY_MEMO_SIZE = 8
+
+
+@app.route("/api/company/v2")
+def api_company_v2():
+    """What v2's ticker page draws of ``?ticker=``: every board's stored facts of that one company, cut from the files the
+    boards' last runs wrote and from the stores (``app/company.py``). Re-used while no file changed, unless
+    ``?refresh=1`` asks for it again. Starts nothing, calls no provider and writes no file."""
+    from . import company
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    refresh = request.args.get("refresh") == "1"
+    key = (ticker, _data_version(), company.files(ticker))
+    answer = _COMPANY_MEMO.pop(key, None)
+    if answer is None or refresh:
+        answer = company.answer(ticker, lambda: _earnings_answer(refresh))
+    if company.whole(answer):                    # a part that could not be read is a moment's fault: ask again next time
+        _COMPANY_MEMO[key] = answer
+        while len(_COMPANY_MEMO) > _COMPANY_MEMO_SIZE:
+            _COMPANY_MEMO.popitem(last=False)
     return jsonify(answer)
 
 

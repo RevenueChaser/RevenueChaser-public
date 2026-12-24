@@ -105,6 +105,8 @@ And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page o
 again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
 is a press, below.
+And the ticker page's: `/api/company/v2` (`?ticker=`: one company's stored facts, cut from each board's written file and the
+stores; `?refresh=1` reads them again). It has no job.
 And Welcome's: `/api/welcome/v2` (the header and the cards of v1's page as data, read from the stores). Its Fetch
 (`/run/module_welcome`) belongs to its timer and is 404 here.
 
