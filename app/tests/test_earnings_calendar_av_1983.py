@@ -144,7 +144,7 @@ def _where(days, today=date(2026, 12, 16)) -> dict[str, date]:
     return {i["symbol"]: i.get("report_day", day) for (day, _session), items in got.items() for i in items}
 
 
-def test_a_report_whose_filing_is_out_stands_on_the_filing_day(monkeypatch):
+def test_a_report_whose_filing_is_out_shows_the_filing_day_on_either_days_page(monkeypatch):
     _filings(monkeypatch, ("10-K", DAY, date(2026, 9, 30)))
     assert _where([DAY, LATER]) == {"AAA": DAY, "BBB": LATER}
     assert _where([LATER]) == {"AAA": DAY, "BBB": LATER}, "a run of the calendar's day alone lost a company whose report is out"
