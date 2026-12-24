@@ -1,0 +1,38 @@
+/* Welcome's "today" panels: v1's cards in v2's tokens. */
+.rc-day-header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin-bottom: var(--sp-3); }
+.rc-day-header h1 { margin: 0; color: var(--bright); font-size: var(--fs-xl); }
+.rc-day-quiet { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.rc-day-quiet b { color: var(--fg); }
+.rc-day-session { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--bright); font-size: var(--fs-sm); }
+.rc-day-session[data-state='open'] { border-color: var(--pos); }
+.rc-day-old { flex-basis: 100%; }
+.rc-day-badge { margin-left: var(--sp-2); }
+.rc-day-badge[data-of='ok'] { color: var(--pos); }
+.rc-day-badge[data-of='no'] { color: var(--neg); }
+.rc-day-badge[data-of='warn'] { color: var(--amber); }
+.rc-day-badge[data-of='id'] { color: var(--accent); }
+.rc-day-foot { margin-top: var(--sp-3); color: var(--muted); font-size: var(--fs-xs); }
+
+.rc-day-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rc-day-body p { margin: 0; overflow-wrap: anywhere; }
+.rc-day-body h3 { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.rc-day-big { color: var(--bright); font-size: var(--fs-lg); font-weight: 600; }
+.rc-day-highlight { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--amber); border-radius: var(--r-md); }
+.rc-day-dots { color: var(--amber); letter-spacing: 1px; }
+.rc-day-list { margin: 0; padding: 0; list-style: none; }
+.rc-day-list li { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; border-bottom: 1px solid var(--grid); }
+.rc-day-list li:has(p) { padding: var(--sp-1) 0; }
+.rc-day-grow { flex: 1; min-width: 0; }
+.rc-day-body a { color: var(--sky); }
+.rc-day-mine { padding: 0 var(--sp-2); border: 1px solid var(--amber); border-radius: 999px; color: var(--amber); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-day-ticker { min-width: 52px; color: var(--bright); }
+.rc-day-name { overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.rc-day-move { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.rc-day-state { white-space: nowrap; font-size: var(--fs-sm); }
+.rc-day-state[data-tone='ok'], .rc-day-delta[data-dir='good'] { color: var(--pos); }
+.rc-day-state[data-tone='bad'], .rc-day-delta[data-dir='bad'] { color: var(--neg); }
+.rc-day-state[data-tone='warn'] { color: var(--amber); }
+.rc-day-delta { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* v1 draws this line in one quiet ink: the change above it carries the colour. */
+.rc-day-spark .rc-sparkline[data-tone] { color: var(--muted); }
+.rc-day-open { align-self: flex-start; }

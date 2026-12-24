@@ -1327,6 +1327,14 @@ def api_news_events():
                     "rows": news_report.event_rows(days=days, types=types)})
 
 
+@app.route("/api/welcome/v2")
+def api_welcome_v2():
+    """The header and the five cards of v1's Welcome page as data (``module_welcome/v2_split.py``), read live from the
+    stores as v1's Refresh reads them. Starts nothing and writes nothing."""
+    from revenuechaser.module_welcome import v2_split
+    return jsonify(v2_split.answer(_import_runners()._load_watchlist()))
+
+
 @app.route("/run/module_welcome", methods=["POST"])
 def run_module_welcome():
     return _submit("module_welcome", {})

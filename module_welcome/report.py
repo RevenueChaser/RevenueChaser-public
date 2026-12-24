@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, time as dtime, timedelta
+from datetime import datetime, time as dtime
 from pathlib import Path
 
 from revenuechaser.core import calendar as mcal
@@ -23,7 +23,7 @@ from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html, write_board
 from revenuechaser.module_news import store_reads as news_reads
 from revenuechaser.module_news.calendar import AMS, local_day
-from revenuechaser.module_news.report import (WEEKDAYS, _head_li, dated, day_label, dots_html, esc, hm, ipo_line,
+from revenuechaser.module_news.report import (WEEKDAYS, _head_li, dated, day_label, dots_html, esc, hm, ipo_text,
                                               ipo_rows, long_date, vals_html)
 from revenuechaser.module_welcome import store_reads, widgets
 from revenuechaser.module_welcome.build import FILE_LABELS, NY, UNKNOWN_SESSION, earnings_days
@@ -68,10 +68,19 @@ def _open_tab(key: str, text: str) -> str:
 
 
 # ── the cards ────────────────────────────────────────────────────────────────────────────────────────────────────
-def _calendar_card(now: float) -> str:
-    head = '<section class="card"><h2 class="lbl">Economic calendar · today</h2>'
+NO_NEWS_BOARD = "The News board is not built yet."
+NO_EVENTS = "Nothing on today's calendar."
+OPEN_WEEK, OPEN_NEWS = "See the week", "News board"
+NO_HEADLINES = "No headline in the last 24 hours."
+NO_EARNINGS = "No stored earnings for these two days."
+NO_RUNS = "No builder run is recorded yet."
+NOT_LIVE = "Not a live price: the last stored close and its change against the session before."
+
+
+def calendar_rows(now: float) -> dict | None:
+    """Today's releases, the highlight, the next two after now and today's IPO rows; ``None`` with no News board."""
     if not rawstore.board_db_path("news").exists():
-        return head + '<p class="empty">The News board is not built yet.</p></section>'
+        return None
     today = local_day(now)
     start = datetime(today.year, today.month, today.day, tzinfo=AMS).timestamp()
     # The News board's own reader, not SQL of this card's own (#217): a rename of a news table is one file.
@@ -80,69 +89,104 @@ def _calendar_card(now: float) -> str:
     events = [e for e in events if local_day(e["event_ts"]) == today and dated(e)]
     hl = news_reads.highlight(today.isoformat())
     # A listing day is a US market day, so "today" is New York's, as the earnings card's is (#1855).
-    ipo = ipo_line(ipo_rows(), datetime.fromtimestamp(now, NY).date())
+    ipo = ipo_text(ipo_rows(), datetime.fromtimestamp(now, NY).date())
+    hl_key = (hl["event_ts"], hl["event"]) if hl else None
+    nxt = [e for e in events if float(e["event_ts"]) >= now and (e["event_ts"], e["event"]) != hl_key][:2]
+    return {"events": events, "highlight": hl or None, "next": nxt, "ipo": ipo}
+
+
+def _calendar_card(now: float) -> str:
+    head = '<section class="card"><h2 class="lbl">Economic calendar · today</h2>'
+    got = calendar_rows(now)
+    if got is None:
+        return head + f'<p class="empty">{NO_NEWS_BOARD}</p></section>'
+    events, hl, nxt = got["events"], got["highlight"], got["next"]
+    ipo = f'<div class="muted sub">{got["ipo"]}</div>' if got["ipo"] else ""
     if not events:
-        return head + '<p class="empty">Nothing on today\'s calendar.</p>' + ipo + \
-            _open_tab("module_news", "See the week") + \
+        return head + f'<p class="empty">{NO_EVENTS}</p>' + ipo + \
+            _open_tab("module_news", OPEN_WEEK) + \
             "</section>"
     body = f'<div class="big">{len(events)} releases today</div>'
     if hl:
         body += (f'<div class="hl"><div class="muted">Highlight · {hm(hl["event_ts"])} '
                  f'{dots_html(hl.get("importance"))}'
                  f'</div><div class="name">{esc(hl["event"])}</div>{vals_html(hl)}</div>')
-    hl_key = (hl["event_ts"], hl["event"]) if hl else None
-    nxt = [e for e in events if float(e["event_ts"]) >= now and (e["event_ts"], e["event"]) != hl_key][:2]
     if nxt:
         body += '<div class="muted sub">Next up</div><ul class="list">' + "".join(
             f'<li class="row"><span class="t">{hm(e["event_ts"])}</span><span>{esc(e["event"])}</span>'
             f'{dots_html(e.get("importance"))}</li>' for e in nxt) + "</ul>"
-    return head + body + ipo + _open_tab("module_news", "News board") + "</section>"
+    return head + body + ipo + _open_tab("module_news", OPEN_NEWS) + "</section>"
+
+
+def headline_rows(now: float) -> list[dict]:
+    return (news_reads.headlines_newest(now - 86400, HEAD_LIMIT)
+            if rawstore.board_db_path("news").exists() else [])
 
 
 def _headlines_card(now: float) -> tuple[str, float]:
     """The three newest headlines of the last day, either lane, and the newest ``run_at`` the poll starts from."""
     head = '<section class="card"><h2 class="lbl">Latest headlines</h2>'
-    rows = (news_reads.headlines_newest(now - 86400, HEAD_LIMIT)
-            if rawstore.board_db_path("news").exists() else [])
+    rows = headline_rows(now)
     since = max((float(r["run_at"]) for r in rows if r.get("run_at") is not None), default=now)
-    return (head + f'<p class="empty"{" hidden" if rows else ""}>No headline in the last 24 hours.</p>'
+    return (head + f'<p class="empty"{" hidden" if rows else ""}>{NO_HEADLINES}</p>'
             f'<ul class="list" id="heads-all">{"".join(_head_li(r) for r in rows)}</ul></section>'), since
 
 
-def _earnings_card(now: float, watchlist: set[str]) -> str:
+def earnings_rows(now: float, watchlist: set[str]) -> tuple[list[tuple[str, list[dict]]], str]:
+    """The two days with their names, the reader's own lists first and then the largest expected move, and the note."""
     days = earnings_days(now)
     rows = store_reads.listed_earnings_rows(days)
     today_ny = datetime.fromtimestamp(now, NY).date()
-    out = ['<section class="card"><h2 class="lbl">Earnings · today and the next trading day</h2>']
-    if not rows:
-        out.append('<p class="empty">No stored earnings for these two days.</p>')
+    out = []
     for d in days:
         got = [r for r in rows if r["earnings_date"] == d]
         got.sort(key=lambda r: (r["ticker"] not in watchlist, -(r.get("expected_move_perc") or 0), r["ticker"]))
-        name = ("Today · " if d == today_ny else "") + day_label(d)
-        out.append(f'<h3 class="day">{esc(name)} · {len(got)} companies</h3>')
+        out.append((f'{"Today · " if d == today_ny else ""}{day_label(d)} · {len(got)} companies', got))
+    src = {str(r.get("source_session")) for r in rows if r.get("source_session")}
+    return out, "± = the move the options price in" + (f" · as stored on {sorted(src)[-1]}" if src else "")
+
+
+def more_words(got: list[dict]) -> str:
+    return f"and {len(got) - EARNINGS_PER_DAY} more companies" if len(got) > EARNINGS_PER_DAY else ""
+
+
+def earnings_words(r: dict) -> dict:
+    """One name's words: its company, when it reports, and the move the options price in."""
+    em = r.get("expected_move_perc")
+    return {"name": str(r.get("full_name") or "").strip(),
+            "session": _SESSION_TEXT.get(r["report_session"], r["report_session"]),
+            "move": f"±{num(em * 100, 1)}%" if em is not None else ""}
+
+
+def _earnings_card(now: float, watchlist: set[str]) -> str:
+    days, note = earnings_rows(now, watchlist)
+    out = ['<section class="card"><h2 class="lbl">Earnings · today and the next trading day</h2>']
+    if not any(got for _, got in days):
+        out.append(f'<p class="empty">{NO_EARNINGS}</p>')
+    for title, got in days:
+        out.append(f'<h3 class="day">{esc(title)}</h3>')
         if not got:
             continue
         out.append('<ul class="list">')
         for r in got[:EARNINGS_PER_DAY]:
             mine = ' <span class="pill">on my list</span>' if r["ticker"] in watchlist else ""
-            em = r.get("expected_move_perc")
-            move = f'<span class="em">±{esc(num(em * 100, 1) + "%")}</span>' if em is not None else ""
+            words = earnings_words(r)
+            move = f'<span class="em">{esc(words["move"])}</span>' if words["move"] else ""
             # The company name the screener row carries, else the spine's (#643 PR 5b); a name neither holds is
             # the ticker on its own, as before.
-            name = str(r.get("full_name") or "").strip()
-            name_html = f'<span class="muted nm">{esc(name)}</span>' if name else ""
+            name_html = f'<span class="muted nm">{esc(words["name"])}</span>' if words["name"] else ""
             out.append(f'<li class="row"><span class="tk">{esc(r["ticker"])}</span>{mine}{name_html}'
-                       f'<span class="muted">{_SESSION_TEXT.get(r["report_session"], esc(r["report_session"]))}'
-                       f'</span>{move}</li>')
+                       f'<span class="muted">{esc(words["session"])}</span>{move}</li>')
         out.append("</ul>")
         if len(got) > EARNINGS_PER_DAY:
-            out.append(f'<p class="muted">and {len(got) - EARNINGS_PER_DAY} more companies</p>')
-    src = {str(r.get("source_session")) for r in rows if r.get("source_session")}
-    stored = f' · as stored on {esc(sorted(src)[-1])}' if src else ""
-    out.append(f'<p class="muted note">± = the move the options price in{stored}</p>')
+            out.append(f'<p class="muted">{more_words(got)}</p>')
+    out.append(f'<p class="muted note">{esc(note)}</p>')
     out.append(_open_tab("module_earnings_radar", "Earnings Radar") + "</section>")
     return "".join(out)
+
+
+def spark_label(values: list[float]) -> str:
+    return f"Last {len(values)} closes: lowest {num(min(values))}, highest {num(max(values))}"
 
 
 def _spark(values: list[float]) -> str:
@@ -155,14 +199,15 @@ def _spark(values: list[float]) -> str:
            for i, v in enumerate(values)]
     line = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
     x, y = pts[-1]
-    label = f"Last {len(values)} closes: lowest {num(lo)}, highest {num(hi)}"
+    label = spark_label(values)
     return (f'<svg class="spark" viewBox="0 0 {w:.0f} {h:.0f}" role="img" aria-label="{esc(label)}">'
             f'<title>{esc(label)}</title><polyline points="{line}" fill="none" stroke="var(--muted)" '
             f'stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
             f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3.5" fill="var(--amber)"/></svg>')
 
 
-def _snapshot_card() -> str:
+def tile_rows() -> tuple[list[dict], str]:
+    """The market tiles in words, in their fixed order, and the sentence that stands there with none."""
     latest = store_reads.latest_snapshot_by_series()
     tiles = []
     for key, label, up, unit in TILES:
@@ -179,23 +224,28 @@ def _snapshot_card() -> str:
             pct = f' ({num((r.get("change_pct") or 0) * 100, 2, sign=True).lstrip("+-")}%)' \
                 if r.get("change_pct") is not None and unit != "%" else ""
             sign = "+" if change > 0 else ("-" if change < 0 else "")
-            delta = (f'<div class="delta" data-dir="{direction}">{"▲" if rising else ("▼" if change < 0 else "•")} '
-                     f'{sign}{num(abs(change), 2)}{pct}</div>')
-        tiles.append(f'<div class="tile"><div class="muted">{esc(label)}</div><div class="val">{esc(value)}</div>'
-                     f'{delta}{_spark(json.loads(r.get("spark") or "[]"))}'
-                     f'<div class="muted small">{_short_date(r["session_date"])} close</div></div>')
+            delta = f'{"▲" if rising else ("▼" if change < 0 else "•")} {sign}{num(abs(change), 2)}{pct}'
+        tiles.append({"key": key, "label": label, "value": value, "delta": delta, "dir": direction,
+                      "spark": json.loads(r.get("spark") or "[]"), "day": f'{_short_date(r["session_date"])} close'})
     # With no row the card used to say only "no stored close", which reads as "no data" when the real cause is a
     # builder file that is not there yet (#642 F3, #643 PR 5): ``read.missing`` is that reason, in one line.
     reason = read.missing("market") if not tiles else None
-    body = ('<div class="tiles">' + "".join(tiles) + "</div>") if tiles else (
-        f'<p class="empty">No stored close{f" ({esc(reason)})" if reason else ""}.</p>')
+    return tiles, "" if tiles else f'No stored close{f" ({reason})" if reason else ""}.'
+
+
+def _snapshot_card() -> str:
+    rows, empty = tile_rows()
+    tiles = [f'<div class="tile"><div class="muted">{esc(t["label"])}</div><div class="val">{esc(t["value"])}</div>'
+             + (f'<div class="delta" data-dir="{t["dir"]}">{t["delta"]}</div>' if t["delta"] else "")
+             + f'{_spark(t["spark"])}<div class="muted small">{t["day"]}</div></div>' for t in rows]
+    body = ('<div class="tiles">' + "".join(tiles) + "</div>") if tiles else f'<p class="empty">{esc(empty)}</p>'
     return ('<section class="card"><h2 class="lbl">Market · last close</h2>' + body +
-            '<p class="muted note">Not a live price: the last stored close and its change against the session '
-            'before.</p></section>')
+            f'<p class="muted note">{NOT_LIVE}</p></section>')
 
 
-def _freshness_card(now: float) -> str:
-    """One row per builder file (avo's D2 of 10 Nov 2026): what it last did, and how long ago.
+def fresh_rows(now: float) -> tuple[list[dict], str]:
+    """One row per builder file (avo's D2 of 10 Nov 2026), in words: what it last did, and how long ago; and the
+    card's headline.
 
     Every file the build wrote a row for is listed, problems first, including one whose last finished run is older
     than the card's window: a file that has stopped building is the thing this card exists to show, so it reads
@@ -214,23 +264,31 @@ def _freshness_card(now: float) -> str:
 
     order = list(FILE_LABELS)
     rows.sort(key=lambda r: (not failing(r), order.index(r["job"])))
-    head = '<section class="card"><h2 class="lbl">Data freshness · the builder\'s files</h2>'
-    if not rows:
-        return head + '<p class="empty">No builder run is recorded yet.</p>' + \
-            _open_tab("module_settings", "Settings") + \
-            "</section>"
     n_bad = sum(1 for r in rows if failing(r))
-    out = [head, f'<div class="big">{n_bad} file{"s" if n_bad != 1 else ""} with a problem</div>' if n_bad else
-           '<div class="big">All good</div>',
-           '<ul class="list">']
+    out = []
     for r in rows[:FRESH_LIMIT]:
         bad = failing(r)
-        state = '<span class="st bad">✕ error</span>' if r.get("last_status") == "error" else (
-            f'<span class="st warn">! no run in {FRESH_DAYS} days</span>' if quiet(r) else (
-                '<span class="st warn">! error in 24 h</span>' if bad else '<span class="st ok">✓ ok</span>'))
-        err = f'<div class="muted small err">{esc(r["last_error"])}</div>' if bad and r.get("last_error") else ""
-        out.append(f'<li class="row fr"><div><div class="name">{esc(FILE_LABELS[r["job"]])}</div>{err}</div>'
-                   f'{state}<span class="muted small">{_ago(r["last_finished_at"], now)}</span></li>')
+        state = ("bad", "✕ error") if r.get("last_status") == "error" else (
+            ("warn", f"! no run in {FRESH_DAYS} days") if quiet(r) else (
+                ("warn", "! error in 24 h") if bad else ("ok", "✓ ok")))
+        out.append({"name": FILE_LABELS[r["job"]], "tone": state[0], "state": state[1],
+                    "error": r["last_error"] if bad and r.get("last_error") else "",
+                    "ago": _ago(r["last_finished_at"], now)})
+    return out, f'{n_bad} file{"s" if n_bad != 1 else ""} with a problem' if n_bad else "All good"
+
+
+def _freshness_card(now: float) -> str:
+    rows, big = fresh_rows(now)
+    head = '<section class="card"><h2 class="lbl">Data freshness · the builder\'s files</h2>'
+    if not rows:
+        return head + f'<p class="empty">{NO_RUNS}</p>' + \
+            _open_tab("module_settings", "Settings") + \
+            "</section>"
+    out = [head, f'<div class="big">{big}</div>', '<ul class="list">']
+    for r in rows:
+        err = f'<div class="muted small err">{esc(r["error"])}</div>' if r["error"] else ""
+        out.append(f'<li class="row fr"><div><div class="name">{esc(r["name"])}</div>{err}</div>'
+                   f'<span class="st {r["tone"]}">{r["state"]}</span><span class="muted small">{r["ago"]}</span></li>')
     out.append("</ul>" + _open_tab("module_settings", "Settings") + "</section>")
     return "".join(out)
 
@@ -360,11 +418,18 @@ setInterval(headsPoll, 60000);
 """
 
 
+FOOT = "Built from stored data, no network call · Source: Unusual Whales, Yahoo, FRED"
+HELP_DAY = (
+    "The day in short: today's economic calendar, the companies reporting earnings today and on the next "
+    "trading day, the last close of SPX, VIX, MOVE and the US 10-year yield, and when each job last ran.")
 HELP = help_html(
-    "<p>The day in short: today's economic calendar, the companies reporting earnings today and on the next "
-    "trading day, the last close of SPX, VIX, MOVE and the US 10-year yield, and when each job last ran.</p>"
+    f"<p>{HELP_DAY}</p>"
     "<p><b>Fetch</b> updates <code>boards/welcome.duckdb</code> incrementally from stored data and makes no "
     "network call. <b>Refresh</b> only redraws the page.</p>")
+
+
+def header_words(now: float) -> str:
+    return f"{WEEKDAYS[local_day(now).weekday()]} · times Amsterdam · page built at {hm(now)}"
 
 
 def render_html(now: float | None = None, *, watchlist: set[str]) -> str:
@@ -378,10 +443,10 @@ def render_html(now: float | None = None, *, watchlist: set[str]) -> str:
 <title>Today</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}</style></head>
 <body><div class="wrap">
 <header class="top"><div><div class="eyebrow">RevenueChaser · Today</div><h1>{long_date(today)}</h1>
-<div class="muted">{WEEKDAYS[today.weekday()]} · times Amsterdam · page built at {hm(now)}</div></div>
+<div class="muted">{header_words(now)}</div></div>
 <div class="clock" id="clock" role="status" data-state="closed">US session</div></header>
 <div class="grid"><div class="col">{left}</div><div class="col">{right}</div></div>
-<p class="foot">Built from stored data, no network call · Source: Unusual Whales, Yahoo, FRED</p>
+<p class="foot">{FOOT}</p>
 {HELP}
 </div><script>var SESSIONS = {json.dumps(sessions(now))};var HEADS_SINCE = {heads_since!r};{_JS}</script></body></html>"""
 

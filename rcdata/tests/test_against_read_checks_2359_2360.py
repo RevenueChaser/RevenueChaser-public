@@ -41,7 +41,7 @@ def test_a_decline_management_expects_stays_a_risk():
 def test_items_past_the_cap_are_named_in_dropped():
     item = {"kind": "miss", "point": "Revenue fell", "source": "T0",
             "quote": "Revenue was down significantly as compared to 2024"}
-    got = ar.parse(json.dumps({"against": [item] * (ar.MAX_ITEMS + 2)}))
+    got = ar.check(ar.parse(json.dumps({"against": [item] * (ar.MAX_ITEMS + 2)})), MSG)
     assert len(got["against"]) == ar.MAX_ITEMS
     assert got["dropped"] == [{"field": "against", "index": i, "why": "over MAX_ITEMS"}
                               for i in (ar.MAX_ITEMS, ar.MAX_ITEMS + 1)]
