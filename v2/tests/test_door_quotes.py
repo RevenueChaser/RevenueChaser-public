@@ -278,3 +278,58 @@ def test_flow_is_marked_and_answers_like_the_bars(door):
     got = c.get("/api/v1/flow/nvda")
     assert got.status_code == 200 and got.json()["contracts"] == []
     assert c.get("/api/v1/flow/NVDA", params={"since": T0}).status_code == 204
+
+
+def _alerts_copy(r, p, **more):
+    doc = {"at": T0, "armed": 1, "tickers": ["NVDA"], "version": "3", "open": T0 - 60, "close": T0 + 600,
+           "events": [{"key": "a:1", "title": "NVDA at or above 150.00", "text": "Last price 150.02", "at": T0}], **more}
+    r.set(f"{p}:alerts", json.dumps(doc))
+
+
+def test_the_alerts_say_what_fired_whether_prices_are_watched_and_when_the_phone_asked(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 1)
+    assert c.get("/api/v1/alerts").status_code == 404                  # the live lane has not read them yet
+    _alerts_copy(r, p)
+    lists[:] = ["NVDA"]
+    ing.step(T0)
+    src.push(("quote", "NVDA", {"last": 149.0}))
+    ing.step(T0 + 1)
+    body = c.get("/api/v1/alerts").json()
+    assert body["watched"] is True and body["why"] == "" and body["phone_asked"] is None
+    assert body["events"][0]["key"] == "a:1" and body["quotes"]["NVDA"]["last"] == 149.0 and body["not_live"] == {}
+    assert c.get("/api/v1/alerts", params={"phone": 1}).json()["phone_asked"] == T0 + 1
+    src.push(("error", "NVDA", 200, "No security definition"))
+    ing.step(T0 + 1)
+    assert "200" in c.get("/api/v1/alerts").json()["not_live"]["NVDA"]
+
+
+def test_alerts_are_not_watched_when_the_feed_is_down_or_the_copy_is_old(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    _alerts_copy(r, p)
+    src.down = True
+    ing.step(T0)
+    monkeypatch.setattr(quotes, "now", lambda: T0)
+    body = c.get("/api/v1/alerts").json()
+    assert body["watched"] is False and "connect" in body["why"]
+    src.down = False
+    ing.step(T0 + 100)
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 100)
+    body = c.get("/api/v1/alerts").json()                              # the feed lives, the alerts' own thread does not
+    assert body["watched"] is False and body["why"] == "live prices are late"
+
+
+def test_a_held_alerts_answer_comes_when_the_version_changes_and_at_its_end_without_one(door, monkeypatch):
+    import threading
+    import time
+    c, (r, p, src, ing, lists) = door
+    _alerts_copy(r, p)
+    began = time.monotonic()
+    assert c.get("/api/v1/alerts", params={"seen": "2", "wait": 20}).json()["version"] == "3"
+    assert c.get("/api/v1/alerts", params={"seen": "3", "wait": 1}).json()["version"] == "3"
+    assert 1 <= time.monotonic() - began < 10
+    threading.Timer(1.0, lambda: _alerts_copy(r, p, version="4")).start()
+    assert c.get("/api/v1/alerts", params={"seen": "3", "wait": 20}).json()["version"] == "4"
+    assert time.monotonic() - began < 15
+    assert c.get("/api/v1/alerts", params={"wait": 26}).status_code == 422
+    assert c.get("/api/v1/alerts", params={"seen": "x"}).status_code == 422
