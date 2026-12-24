@@ -179,7 +179,7 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "unknown source"
     if s[0] not in ROLES:
         return f"source is {s[0]}"
-    if not cr.quoted(item["quote"], s[1]):
+    if not cr.quoted(item["quote"], s[1], whole_numbers=True):
         return "quote not in its source"
     if not cr.numbers_written([item.get("value"), item.get("value_high")], item["quote"]):
         return "a number is not in the quote"
@@ -222,4 +222,4 @@ def check(answer: dict | None, message: str) -> dict | None:
     return {**answer, "against": kept, "dropped": dropped,
             # ``dropped`` is what the text did not support (the card says so); the cap's cut is ``capped`` (#2360)
             "checked": {"kept": len(kept), "dropped": len(dropped) - capped, "capped": capped,
-                        "release": any(k.startswith("R") for k in src)}}
+                        "release": any(k.startswith("R") for k in src), "rules": cr.CHECK_VERSION}}
