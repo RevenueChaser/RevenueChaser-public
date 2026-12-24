@@ -84,7 +84,9 @@ def test_the_flip_scale_and_the_help_say_what_v1s_say(served):
         for text in row:
             assert text in html.unescape(drawn)
     assert body["help"][0] in " ".join(html.unescape(re.sub(r"<[^>]+>", "", str(render.HELP))).split())
-    assert "Fetch" not in " ".join(body["help"])
+    # v2 says its own two presses in place of v1's closing lines on them
+    assert len(body["help"]) == 2 and "Fetch" not in body["help"][0]
+    assert "Fetch builds one picked day" in body["help"][1] and "REFRESH builds the open day again" in body["help"][1]
 
 
 @pytest.mark.parametrize("name", list(rows.DAYS))
