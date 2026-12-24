@@ -2,6 +2,7 @@ package com.revenuechaser.v2.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -130,11 +132,16 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     SheetTitle(p.title)
     if (known.isEmpty()) return CoQuiet("No series data.")
     val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
+    // A press says the figures there; before it the newest one stands, where the axis has one.
+    var pressed by remember(p) { mutableStateOf<Int?>(null) }
+    val newest = p.across == null || p.across.at != null
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        pressed?.let { Text("${p.across?.unit ?: ""}${p.labels[it]}", color = c.bright, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = Tabular) }
         p.series.forEachIndexed { i, (name, values) ->
+            val v = pressed?.let(values::getOrNull) ?: if (pressed == null) values.lastOrNull() else null
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (p.series.size > 1) Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i % colors.size]))
-                Text(if (name == p.title) p.said(values.lastOrNull()) else "$name: ${p.said(values.lastOrNull())}", color = c.fg, fontSize = 12.sp, style = Tabular)
+                Text(if (pressed == null && !newest) name else if (name == p.title) p.said(v) else "$name: ${p.said(v)}", color = c.fg, fontSize = 12.sp, style = Tabular)
             }
         }
     }
@@ -143,36 +150,54 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val flat = if (known.min() == known.max()) (abs(known.max()) * 0.05).takeIf { it > 0 } ?: 1.0 else 0.0
     val low = if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
     val high = p.top ?: (known.max() + if (p.bars && known.max() > 0) 0.0 else flat)
-    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}, newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastOrNull())}" }}"
+    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastOrNull())}" }}" else ""
     Row(Modifier.fillMaxWidth().height(height).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = about }) {
+        Canvas(
+            Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = about }.pointerInput(p) {
+                detectTapGestures { at -> placesOf(p, size.width.toFloat()).let { xs -> pressed = xs.indices.minByOrNull { abs(xs[it] - at.x) }.takeIf { it != pressed } } }
+            },
+        ) {
+            val xs = placesOf(p, size.width)
             for (i in 0..2) drawLine(c.border, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2), 1f)
-            p.series.forEachIndexed { i, (_, values) -> series(values, colors[i % colors.size], p.bars, p.partialFrom, low, high) }
+            // Bars of one place stand side by side, but for a mirrored pair: one is above the line and the other below.
+            val beside = if (p.bars && p.across?.mirrored == false) p.series.size else 1
+            p.series.forEachIndexed { i, (_, values) -> series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside) }
+            p.across?.marker?.let { (at, _) -> ((at + 0.5) * size.width / p.labels.size).toFloat().let { x -> drawLine(c.amber, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }
+            pressed?.let { drawLine(c.muted, Offset(xs[it], 0f), Offset(xs[it], size.height), 1.dp.toPx()) }
         }
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            listOf(high, (high + low) / 2, low).forEach { Text(compact(it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+            listOf(high, (high + low) / 2, low).forEach { Text(compact(if (p.across?.mirrored == true) abs(it) else it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
         }
     }
     Row(Modifier.fillMaxWidth().padding(end = 50.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf(0, p.labels.size / 2, p.labels.size - 1).distinct().forEach { Text(p.labels[it], color = c.muted, fontSize = 11.sp, style = Tabular) }
+        (p.across?.ticks ?: listOf(0, p.labels.size / 2, p.labels.size - 1).distinct().map { p.labels[it] }).forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
     }
+    p.across?.marker?.let { (_, said) -> CoQuiet("▏$said", c.amber) }
     if (p.method.isNotEmpty()) CoQuiet(p.method)
 }
 
-private fun DrawScope.series(values: List<Double?>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double) {
+/** Where each point stands across [width]: in the middle of its own share, or by its value on an axis of numbers. */
+private fun placesOf(p: F13Panel, width: Float): List<Float> {
+    val at = p.across?.at ?: return p.labels.indices.map { width / p.labels.size * (it + 0.5f) }
+    val span = (at.last() - at.first()).takeIf { it > 0 } ?: 1.0
+    // The first and the last point stand a little inside, so that their dots are whole.
+    return at.map { (width * (0.02 + 0.96 * (it - at.first()) / span)).toFloat() }
+}
+
+private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double, nth: Int, beside: Int) {
     val step = size.width / values.size
     val stroke = 2.dp.toPx()
     fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
     values.forEachIndexed { i, v ->
         if (v == null) return@forEachIndexed
         val arriving = partialFrom != null && i >= partialFrom
-        val x = step * (i + 0.5f)
+        val x = xs[i]
         val before = values.getOrNull(i - 1)
         if (bars) {
             val top = y(maxOf(v, 0.0))
-            drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f, top), Size(step * 0.72f, y(minOf(v, 0.0)) - top))
+            drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f + step * 0.72f / beside * nth, top), Size(step * 0.72f / beside, y(minOf(v, 0.0)) - top))
         } else if (before == null) drawCircle(color, stroke, Offset(x, y(v)))
-        else drawLine(color, Offset(x - step, y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
+        else drawLine(color, Offset(xs[i - 1], y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
     }
 }
 

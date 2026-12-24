@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -76,6 +77,8 @@ import com.revenuechaser.v2.ui.gicsNodes
 import com.revenuechaser.v2.ui.passAll
 import com.revenuechaser.v2.ui.themeNodes
 import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.VixScreen
+import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.obj
@@ -440,6 +443,41 @@ class ScreenShotsTest {
 
     @Test fun leapsNoSessionYet() {
         shot { Leaps(LeapsPlace(), answer = "nothing") }
+        capture()
+    }
+
+    // VIX, on the web's invented envelope.
+    private val vix = parseVix(VIX_SAMPLE)!!
+
+    @Test fun vixPositioning() {
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow) }
+        capture()
+    }
+
+    /** A press on a chart says the figures of that strike. */
+    @Test fun vixPressedStrike() {
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow) }
+        compose.onNodeWithText("Dec 30 · 12d").performClick()
+        compose.onNodeWithContentDescription("Open interest by strike", substring = true).performClick()
+        compose.onNodeWithText("Strike ", substring = true).assertExists()
+        capture()
+    }
+
+    @Test fun vixNewExpiry() {
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow) }
+        compose.onNodeWithText("Jan 6 · 19d").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("New expiry: no prior session to compare."))
+        capture()
+    }
+
+    @Test fun vixTerm() {
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow, start = "Term structure") }
+        capture()
+    }
+
+    @Test fun vixYear() {
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow, start = "Term structure") }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
     }
 
