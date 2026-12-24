@@ -150,6 +150,8 @@ import com.revenuechaser.v2.ui.settings.Sample
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
+import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.ui.DESTS
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1450,9 +1452,11 @@ class ScreenShotsTest {
             Column {
                 JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
                 RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
+                RcBottomBar(DESTS, 0, mapOf("Screeners" to "module_fundamentals", "More" to "module_leaps"), {}, { _, _ -> }, jobs = listOf(job("a", "running")))
             }
         }
         compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        compose.onNodeWithContentDescription("running…").assertExists()
         capture()
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithText("Cancel this running job?").assertExists()

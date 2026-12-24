@@ -65,6 +65,25 @@ class JobsTest {
         assertNull(lane.said.value)
     }
 
+    @Test fun aBoardIsReadAgainOnceForAnEndThatWroteItAndIsNotItsOwn() {
+        val lane = JobsLane()
+        lane.opened("module_leaps")
+        lane.take(listOf(job("a", "running"), job("mine", "running")))
+        assertEquals("nothing has ended", false, lane.rereads("module_leaps"))
+        lane.take(listOf(job("a", "done"), job("mine", "running")))
+        assertEquals(true, lane.rereads("module_leaps"))
+        assertEquals("the same end again, as after a turn of the phone", false, lane.rereads("module_leaps"))
+        OWN_JOBS += "mine"
+        lane.opened("module_leaps")
+        lane.take(listOf(job("a", "done"), job("mine", "done", message = "said by its screen")))
+        assertEquals(false, lane.rereads("module_leaps"))
+        assertNull(lane.said.value)
+        lane.opened("module_news")
+        assertTrue("the screen was left", OWN_JOBS.isEmpty())
+        lane.take(listOf(job("b", "done")))
+        assertEquals("it wrote another board", false, lane.rereads("module_news"))
+    }
+
     @Test fun theBoardsDataDateAndATimedRunThatDidNotRun() {
         val text = """{"module":"module_leaps","data_as_of":"2026-12-23","last_run":"2026-12-24T03:12:00+01:00",
             "timer":{"name":"RC","last_run":"2026-12-24T12:33:00+01:00","kind":"warn","text":"did not run: no bars for today","on":true}}"""

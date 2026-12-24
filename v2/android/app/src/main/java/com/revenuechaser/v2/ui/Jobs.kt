@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.JobRow
@@ -68,6 +69,23 @@ class JobsLane {
 
     /** The jobs that are done since the last answer, with a number that grows, so that the same job is told once. */
     val done = MutableStateFlow<Pair<Int, List<JobRow>>>(0 to emptyList())
+
+    private var open: String? = null
+    private var told = 0
+
+    /** The board on screen. A job this app started is its own screen's to tell, until that screen is left. */
+    fun opened(tab: String) {
+        if (open != null && open != tab) OWN_JOBS.clear()
+        open = tab
+    }
+
+    /** Whether [tab] is to be read again for the newest ends; asked twice about the same ends, it says so once. */
+    fun rereads(tab: String): Boolean {
+        val (turn, ended) = done.value
+        if (turn == told) return false
+        told = turn
+        return ended.any { tab in it.produces && it.id !in OWN_JOBS }
+    }
 
     /** Jobs that ended before the app looked are old news; null until the first answer. */
     private var seen: Set<String>? = null
@@ -127,7 +145,8 @@ fun JobStrip(jobs: List<JobRow>, said: JobSaid?, timed: JobSaid?, clock: () -> L
         said?.let { StripLine(it.text, if (it.ok) c.amber else c.neg) { RcButton("Close", onHush) } }
         timed?.let { StripLine(it.text, if (it.ok) c.amber else c.neg) {} }
     }
-    asked?.let { job ->
+    // A job that ended meanwhile takes its question with it.
+    asked?.takeIf { job -> jobs.any { it.id == job.id } }?.let { job ->
         ConfirmDialog(
             title = if (job.status == "running") "Cancel this running job?" else "Cancel this queued job?",
             text = job.module + if (job.status == "running") ": it stops at the next safe point; work already written stays." else "",
@@ -145,7 +164,7 @@ private fun StripLine(text: String, tone: Color, action: @Composable () -> Unit)
         Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(text, color = tone, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.weight(1f))
+        Text(text, color = tone, fontSize = 12.5.sp, style = Tabular, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         action()
     }
 }

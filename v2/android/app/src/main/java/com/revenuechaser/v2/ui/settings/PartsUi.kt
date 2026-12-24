@@ -57,9 +57,9 @@ internal fun Dim(text: String, color: Color = LocalRc.current.muted) = Text(text
 
 /** A line that opens what stands under it; its state outlives the scroll, not the screen. */
 @Composable
-internal fun Fold(title: String, words: String, start: Boolean = false, body: @Composable () -> Unit) {
+internal fun Fold(title: String, words: String, id: String = title, body: @Composable () -> Unit) {
     val c = LocalRc.current
-    var open by rememberSaveable(title) { mutableStateOf(start) }
+    var open by rememberSaveable(id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable { open = !open }.padding(vertical = 4.dp), verticalArrangement = Arrangement.Center) {
             Text("${if (open) "▾" else "▸"} $title", color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
@@ -262,14 +262,17 @@ fun ControlParts(part: ControlPart?, snapshot: Snapshot?, busy: Boolean, presses
 private fun GatewayLine(g: Gateway, presses: PartPresses) {
     val uri = LocalUriHandler.current
     var said by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         RcChip("IBKR gateway ${g.state}", tone = if (g.ok) "pos" else "amber")
         Box(Modifier.weight(1f)) { Dim(g.words) }
         if (g.login) RcButton("Log in", {
+            busy = true
             presses.login { got ->
+                busy = false
                 said = got.fold({ url -> runCatching { uri.openUri(url) }.exceptionOrNull()?.let { "no app on this phone opens the address" } }, { it.message })
             }
-        })
+        }, enabled = !busy)
     }
     said?.let { Dim(it) }
 }
@@ -331,7 +334,7 @@ private fun Health(d: DatasetHealth) {
             }
             Dim(cov.text, tone)
         }
-        if (d.open == 0) Dim("no open problem") else Fold("${d.dataset}: open problems ${fmtNum(d.open)}", "") {
+        if (d.open == 0) Dim("no open problem") else Fold("${d.dataset}: open problems ${fmtNum(d.open)}", "", id = d.dataset) {
             d.issues.forEach { Dim(it, c.fg) }
             if (d.open > d.issues.size) Dim("… ${fmtNum(d.open - d.issues.size)} more in build_issues")
         }

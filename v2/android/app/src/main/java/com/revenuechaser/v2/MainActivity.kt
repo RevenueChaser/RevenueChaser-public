@@ -71,7 +71,6 @@ import com.revenuechaser.v2.repo.parseVcHead
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.runJob
 import com.revenuechaser.v2.repo.JOB_PRESSES
-import com.revenuechaser.v2.repo.OWN_JOBS
 import com.revenuechaser.v2.repo.JobRow
 import com.revenuechaser.v2.repo.cancelJobPath
 import com.revenuechaser.v2.repo.errorText
@@ -233,6 +232,7 @@ import java.util.concurrent.TimeUnit
 
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
 private const val RECHECK_MS = 15_000L
+private const val PARTS_EVERY = 4 // the two larger Settings parts: once a minute
 /** LEAPS is read whole from the store and moves twice a day at most: every 40th check, some ten minutes. */
 private const val LEAPS_EVERY = 40
 /** Sector Rotation is read from the store and moves once a night: as LEAPS. */
@@ -632,10 +632,12 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         settings.datasets.run(repo, "settings.datasets", SettingsRoutes.DATASETS)
         settings.automations.run(repo, "settings.automations", SettingsRoutes.AUTOMATIONS)
         settings.runs.run(repo, "settings.runs", SettingsRoutes.RUNS)
-        refreshParts()
+        if (partsTurn++ % PARTS_EVERY == 0) refreshParts()
     }
 
-    /** The served files and their control, from the dashboard's flow model. */
+    private var partsTurn = 0
+
+    /** The served files and their control, from the dashboard's flow model: read now and then, and after a press. */
     private suspend fun refreshParts() {
         settings.files.run(repo, "settings.files", FILES_PATH)
         settings.control.run(repo, "settings.control", CONTROL_PATH)
@@ -652,8 +654,17 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
             }
         },
         login = { done -> settingsPress(LOGIN_PATH, null, "v2", plain = false) { got -> done(got.fold({ (code, text) -> loginAddress(code, text) }, { Result.failure(UNREACHED) })) } },
-        // A press makes the dashboard build a newer model behind its answer: the 15 s loop reads that one.
-        reread = { viewModelScope.launch { refreshParts() } },
+        // A press makes the dashboard build a newer model behind its answer: read again 3, 6 and 12 s later while it does.
+        reread = {
+            viewModelScope.launch {
+                refreshParts()
+                for (wait in listOf(3_000L, 6_000L, 12_000L)) {
+                    if (listOf(settings.files.parsed.value?.age, settings.control.parsed.value?.age).none { it?.rebuilding == true }) break
+                    delay(wait)
+                    refreshParts()
+                }
+            }
+        },
     )
 
     val jobsLane = JobsLane()
@@ -663,10 +674,15 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             val presses = JOB_PRESSES.value
             val list = withContext(Dispatchers.IO) { runCatching { door.getText(SettingsRoutes.JOBS) } }.getOrNull()
-                ?.takeIf { it.first in 200..299 }?.let { withContext(Dispatchers.Default) { parseJobs(it.second.toByteArray()) } }
+                ?.takeIf { it.first in 200..299 }?.let { withContext(Dispatchers.Default) { runCatching { parseJobs(it.second.toByteArray()) }.getOrNull() } }
             list?.let(jobsLane::take)
             withTimeoutOrNull(if (list?.any { it.active } == true) JOBS_BUSY_MS else JOBS_IDLE_MS) { JOB_PRESSES.first { it != presses } }
         }
+    }
+
+    /** v1's header facts of a board; null when they could not be read. */
+    suspend fun readFacts(board: String): BoardFacts? = withContext(Dispatchers.IO) {
+        runCatching { door.getText(factsPath(board)).let { (code, text) -> parseFacts(board, code, text) } }.getOrNull()
     }
 
     fun cancelJob(job: JobRow) = settingsPress(cancelJobPath(job.id), null, "dashboard", plain = true) { got ->
@@ -963,22 +979,22 @@ fun App(vm: RcViewModel) {
     val jobSaid by vm.jobsLane.said.collectAsState()
     val jobsDone by vm.jobsLane.done.collectAsState()
     var facts by remember { mutableStateOf<BoardFacts?>(null) }
-    val openTab = when (page) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey }
+    // The page the swipe comes to rest on: the ones it passes are not opened.
+    val openTab = when (pager.settledPage) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey }
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watchJobs() } }
-    // A job this app started is its own screen's to follow, until the screen is left.
-    LaunchedEffect(openTab) { OWN_JOBS.clear() }
-    LaunchedEffect(openTab, jobsDone) {
-        vm.doorGet(factsPath(openTab), { code, text -> parseFacts(openTab, code, text) }) { got -> got.getOrNull()?.let { facts = it } }
-    }
+    LaunchedEffect(openTab) { vm.jobsLane.opened(openTab) }
+    LaunchedEffect(openTab, jobsDone) { vm.readFacts(openTab)?.let { facts = it } }
     // The boards that are read again every 15 s see a new run by themselves; these are read less often.
     LaunchedEffect(jobsDone) {
-        if (jobsDone.second.none { openTab in it.produces && it.id !in OWN_JOBS }) return@LaunchedEffect
+        if (!vm.jobsLane.rereads(openTab)) return@LaunchedEffect
         when (openTab) {
             "module_welcome" -> vm.refreshWelcome(day = true)
             LEAPS_BOARD -> vm.refreshLeaps()
             ROTATION_BOARD -> vm.refreshRotation()
             SPX_BOARD -> vm.refreshSpx()
-            EARN_BOARD -> vm.refreshEarnings()
+            EARN_BOARD -> vm.refreshEarnings(again = true)
+            OIPD_BOARD -> vm.openOipd(oipdUi.ticker, again = true)
+            FIN_BOARD -> vm.openFinancials(finUi.ticker, again = true)
         }
     }
     val boardSnap by screener.board.snapshot.collectAsState()

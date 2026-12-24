@@ -81,7 +81,7 @@ private fun root(bytes: ByteArray): JsonObject? = runCatching { Json.parseToJson
 
 private fun plain(o: JsonObject): PartTable = PartTable(
     o.str("name") ?: "", sampled = false, built = true, notes = emptyList(),
-    columns = (o["columns"] as? JsonArray).orEmpty().mapNotNull { c -> (c as? JsonArray)?.let { PartColumn(cellWords(it[0]), cellWords(it.getOrNull(1)), null) } },
+    columns = (o["columns"] as? JsonArray).orEmpty().mapNotNull { c -> (c as? JsonArray)?.let { PartColumn(cellWords(it.getOrNull(0)), cellWords(it.getOrNull(1)), null) } },
 )
 
 private fun servedFile(o: JsonObject): ServedFile {

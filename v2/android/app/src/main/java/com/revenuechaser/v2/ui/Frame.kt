@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -316,6 +318,11 @@ fun RcBottomBar(
                 ) {
                     Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                         V1Icon(dest.icon, tint, 16.dp)
+                        // A job writes this board, or one of the group's: its word stands in the menu and in the strip.
+                        val boards = if (dest is Dest.Group) dest.boards else listOf((dest as Dest.Single).board)
+                        jobs.firstOrNull { job -> boards.any { it.key in job.produces } }?.let { job ->
+                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
