@@ -44,7 +44,7 @@ VERSION = 2
 #: ``Analysts`` and a title that carries a firm name all count; the measured call used the bare ``Analyst``.
 ANALYST = "analyst"
 #: Somebody who asks for themselves: "Private Investor", "Individual Investor", "Shareholder".
-INVESTOR = re.compile(r"\b(private|individual|retail) (investor|shareholder)\b|^(investor|shareholder)$")
+INVESTOR = re.compile(r"^((private|individual|retail) )?(investor|shareholder)$")
 OPERATOR = ("operator", "moderator")
 #: Investor relations goes before the other two: "Director of Investor Relations / Moderator" is the company's host.
 IR = re.compile(r"\binvestor relations\b|\binvestor (and|&) public relations\b|\binvestor communications\b"
@@ -78,6 +78,8 @@ OWN_VOICE = re.compile(r"\b(hi|hey|hello|good (morning|afternoon|evening)|thanks
 TELEPHONE = re.compile(r"\bpress(ing)? (the )?(star|one|\*)|\bstar (one|1|11)\b|\byour lines?\b"
                        r"|\bline of\b|\blisten[- ]only\b|\bbeing recorded\b"
                        r"|\bconference operator\b|\bconference over to\b|\bi will be your\b")
+#: A question that came in writing: whoever reads it out keeps their own role.
+WRITTEN = re.compile(r"\bweb(cast|site)?\b|\bonline\b|\bsubmitted\b|\bchat\b|\be-?mail(ed)?\b|\bsent in\b")
 SAFE_HARBOR = re.compile(r"forward[- ]looking statement|safe harbo", re.I)
 #: The company's host presents the people beside them; a telephone operator does not say this.
 PRESENTS = re.compile(r"\bjoining me\b|\bjoined (today |here )?by\b|\bwith me (today|on|are|is|here)\b")
@@ -87,6 +89,8 @@ SENTENCE = re.compile(r"(?<=[.!?])\s+")
 SHORT = 20
 #: A host hosts: the opening is at most this long, and no other turn of theirs before the questions reaches ``REMARKS``.
 OPENING, REMARKS = 600, 200
+#: Presenting colleagues alone, without the safe-harbor text, takes fewer words.
+PRESENTING = 450
 #: An opening names hardly any figure; whoever gives this many gives results.
 FIGURE, FIGURES = re.compile(r"\$ ?\d|\d ?%|\b(percent|million|billion|basis points)\b"), 5
 #: A safe-harbor text this long is the company's own, also when the turn is titled operator.
@@ -156,19 +160,22 @@ def _hosts(rows, out) -> None:
         said, title = _said(turn), str(turn.get("title") or "").lower()
         if i >= asked:
             return
-        harbor = bool(SAFE_HARBOR.search(said))
+        harbor, second = bool(SAFE_HARBOR.search(said)), False
         if out[i] == "operator":
             # Beside a telephone operator who has spoken already, the second one is the company's moderator.
             second = any(out[k] == "operator" and _name(rows[k]) != _name(turn) for k in range(i))
             harbor = harbor and (second or _size(turn) > LONG_HARBOR)
         host = (out[i] in ("operator", "management") and not EXECUTIVE.search(title) and _size(turn) <= OPENING
-                and len(FIGURE.findall(said)) < FIGURES and (harbor or bool(PRESENTS.search(said))))
+                and len(FIGURE.findall(said)) < FIGURES
+                and (harbor or (_size(turn) <= PRESENTING and bool(PRESENTS.search(said)))))
         if not host:
             if out[i] == "management" and _size(turn) >= SHORT:
                 return
             continue
         name = _name(turn)
-        same = [i] if NOBODY.match(name) else [k for k, t in enumerate(rows) if _name(t) == name]
+        # The company's words under the only operator's name: the next turn under it is the operator again.
+        alone = out[i] == "operator" and not second and not PRESENTS.search(said)
+        same = [i] if alone or NOBODY.match(name) else [k for k, t in enumerate(rows) if _name(t) == name]
         speaks = any(k < asked and _size(rows[k]) >= REMARKS for k in same if k != i)
         # An analyst's closing thank-you is no question, and what follows it is the host's farewell.
         answers = any(k > asked and out[k - 1] == "analyst" and "?" in _said(rows[k - 1]) and _size(rows[k]) >= SHORT
@@ -180,14 +187,25 @@ def _hosts(rows, out) -> None:
                 out[k] = "ir"
 
 
+#: Said by whoever runs a telephone conference; looked for only where nothing else shows the telephone.
+CONFERENCE = re.compile(r"\bplease go ahead\b|\bdisconnect\b|\b(go|move|hear|turn) (first|next) (to|from)\b"
+                        r"|\b(earnings|conference|webcast) call\b")
+
+
 def _live_meeting(rows, out) -> None:
     """An "operator" who never speaks of the telephone and never announces a question, in a call whose analysts ask, is
     the company's host in the room."""
     mine = [i for i, r in enumerate(out) if r == "operator"]
-    if "analyst" in out and not any(TELEPHONE.search(s) or ANNOUNCES.search(s) or QA_CUE.search(s)
-                                    for s in (_said(rows[i]) for i in mine)):
+    runs_it = (TELEPHONE, ANNOUNCES, QA_CUE, CONFERENCE)
+    if "analyst" in out and not any(k.search(_said(rows[i])) for i in mine for k in runs_it):
         for i in mine:
             out[i] = "ir"
+
+
+def _calls_next(rows, i) -> bool:
+    """Whether the last sentences of a turn call the next speaker, somebody else, by first name."""
+    called = next(iter(_name(rows[i + 1]).split()), "") if _name(rows[i]) != _name(rows[i + 1]) else ""
+    return bool(called) and bool(re.search(rf"\b{re.escape(called)}\b", " ".join(SENTENCE.split(_said(rows[i]))[-3:])))
 
 
 def _follow_up(rows, out, i) -> bool:
@@ -195,8 +213,8 @@ def _follow_up(rows, out, i) -> bool:
     asks on."""
     said = _said(rows[i])
     return (0 < i < len(rows) - 1 and out[i] == "operator" and out[i - 1] == out[i + 1] == "management"
-            and "analyst" in out[:i] and _asks(" ".join(SENTENCE.split(said)[-3:]))
-            and not (ANNOUNCES.search(said) or QA_CUE.search(said) or TELEPHONE.search(said)))
+            and "analyst" in out[:i] and _asks(" ".join(SENTENCE.split(said)[-3:])) and not _calls_next(rows, i)
+            and not any(k.search(said) for k in (ANNOUNCES, QA_CUE, TELEPHONE, WRITTEN)))
 
 
 def _mislabelled_question(rows, out, i) -> bool:
@@ -205,9 +223,7 @@ def _mislabelled_question(rows, out, i) -> bool:
     if not (0 < i < len(rows) - 1 and out[i] == "management" and out[i - 1] == "operator" and out[i + 1] == "management"
             and _size(rows[i]) >= SHORT and ANNOUNCES.search(_said(rows[i - 1]))):
         return False
-    end = " ".join(SENTENCE.split(_said(rows[i]))[-3:])
-    called = next(iter(_name(rows[i + 1]).split()), "") if _name(rows[i]) != _name(rows[i + 1]) else ""
-    return _asks(end) and not (called and re.search(rf"\b{re.escape(called)}\b", end))
+    return _asks(" ".join(SENTENCE.split(_said(rows[i]))[-3:])) and not _calls_next(rows, i)
 
 
 def _glued_question(rows, out, i) -> bool:
@@ -264,14 +280,16 @@ def _reads_question(rows, who, i) -> bool:
 
 def _manager_asks(rows, who) -> Optional[int]:
     """In a call without any analyst: the first of two or more short turns in which one manager puts a question that a
-    colleague answers. That is how questions sent in are read out where nobody says so."""
+    colleague answers. That is how questions sent in are read out where nobody says so. A speech after the first one
+    shows that the questions only lead from one speaker to the next."""
     asked: dict[str, int] = {}
     for i in range(1, len(rows) - 1):
         if (who[i] == who[i + 1] == "management" and _size(rows[i]) <= READ_OUT and _asks(_said(rows[i]))
                 and _name(rows[i]) != _name(rows[i + 1])):
-            if _name(rows[i]) in asked:
-                return asked[_name(rows[i])]
-            asked[_name(rows[i])] = i
+            first = asked.setdefault(_name(rows[i]), i)
+            if first != i and not any(who[k] == "management" and _size(rows[k]) > SPEECH
+                                      for k in range(first + 1, len(rows))):
+                return first
     return None
 
 

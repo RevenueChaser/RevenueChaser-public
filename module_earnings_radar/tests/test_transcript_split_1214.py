@@ -337,14 +337,21 @@ def test_an_operator_of_a_live_meeting_is_the_companys_host():
     turns = [turn("Operator", "Welcome to our meeting in London. We start with the strategy.", "O"), turn("CEO", REMARKS, "E"),
              turn("Analyst", "Why?", "Bob"), turn("CEO", ANSWER, "E"), turn("Operator", "Thank you all for coming.", "O")]
     assert [transcript_split.roles(turns)[i] for i in (0, 4)] == ["ir", "ir"]
+    for said in ("Welcome to the third quarter earnings call.", "We will go first to Bob.", "Please go ahead, sir."):
+        turns[0] = turn("Operator", said, "O")
+        assert transcript_split.roles(turns)[0] == "operator", said
 
 
 def test_a_follow_up_printed_under_the_operator_is_the_analysts():
     """GS 2025Q2."""
     turns = [turn("CEO", REMARKS), turn("Operator", "Our first question comes from Bob."), turn("Analyst", "Why?"),
              turn("CEO", ANSWER), turn("Operator", "And how much of that do you expect to keep next year?"),
-             turn("CEO", ANSWER)]
+             turn("CFO", ANSWER, "Jim Numbers")]
     assert transcript_split.roles(turns)[4] == "analyst"
+    for said in ("This one came in over the web. How do you see prices in Europe over the coming quarters?",
+                 "Thank you, Ann. Jim, is there anything you would add on the cost side?"):
+        turns[4] = turn("Operator", said)
+        assert transcript_split.roles(turns)[4] == "operator", said
 
 
 def test_a_manager_who_puts_question_after_question_reads_out_what_was_sent_in():
@@ -354,8 +361,24 @@ def test_a_manager_who_puts_question_after_question_reads_out_what_was_sent_in()
              turn("CEO", ANSWER, "E"), turn("CFO", ask, "F"), turn("CEO", ANSWER, "E")]
     assert (halves(turns)[2]["boundary"], halves(turns)[2]["split"]) == (3, "read")
     assert halves(turns[:5])[2]["split"] == "none"                 # one question between colleagues is no round
+    turns[4] = turn("CEO", ANSWER * 25, "E")
+    assert halves(turns)[2]["split"] == "none"                     # a speech follows: the question led over to it
 
 
 def test_a_private_investor_is_an_analyst():
     for title in ("Private Investor", "Individual Investor", "Shareholder"):
         assert transcript_split.role(title) == "analyst", title
+    assert transcript_split.role("Head of Retail Investor Services") == "management"
+
+
+def test_a_first_speaker_who_presents_colleagues_at_length_is_no_host():
+    said = "With me today is our CFO. " + "We changed how we work with our customers in every region. " * 45
+    turns = [turn("Operator", "Welcome to the earnings call.", "Operator"), turn("Executive", said, "Ann Lee"),
+             turn("CFO", REMARKS, "F"), turn("Analyst", "Why?", "Bob"), turn("CFO", ANSWER, "F")]
+    assert transcript_split.roles(turns)[1] == "management"
+
+
+def test_the_companys_text_under_a_named_operator_is_one_turn_only():
+    turns = [turn("Operator", HARBOR * 25, "Conference Operator"), turn("CEO", REMARKS, "E"),
+             turn("Operator", "Our first question comes from Bob.", "Conference Operator"), turn("Analyst", "Why?", "Bob")]
+    assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
