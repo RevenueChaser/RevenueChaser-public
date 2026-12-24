@@ -91,6 +91,13 @@ def test_the_session_clock_gets_the_next_sessions():
     assert len(sessions) >= 5
 
 
+def test_the_session_clock_ends_a_half_day_at_1300_new_york():
+    eve = datetime(2026, 12, 24, 9, 0, tzinfo=cal.AMS).timestamp()
+    opened, closed = report.sessions(eve)[0]
+    assert datetime.fromtimestamp(opened, cal.AMS).strftime("%d %H:%M") == "24 15:30"
+    assert datetime.fromtimestamp(closed, cal.AMS).strftime("%d %H:%M") == "24 19:00"
+
+
 def test_phone_friendly_and_themed():
     page = report.render_html(now=NOW, watchlist=set())
     assert "max-width:900px" in page and "min-height:44px" in page and 'data-theme="light"' in page
