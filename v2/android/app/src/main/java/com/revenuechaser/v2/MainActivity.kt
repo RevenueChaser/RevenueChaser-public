@@ -646,7 +646,8 @@ fun App(vm: RcViewModel) {
     val leapsSnap by vm.leaps.board.snapshot.collectAsState()
     val leapsAnswer by vm.leaps.board.parsed.collectAsState()
     val leapsPicked by vm.leaps.picked.collectAsState()
-    val leapsBusy by vm.leaps.board.refreshing.collectAsState()
+    val leapsRead by vm.leaps.board.refreshing.collectAsState()
+    val leapsBusy = leapsRead || leapsPicked?.reading == true
     val leapsUi = remember { LeapsUiState() }
     val onLeaps = page == 3 && moreKey == LEAPS_BOARD
     val leapsSeen = remember { booleanArrayOf(false) }

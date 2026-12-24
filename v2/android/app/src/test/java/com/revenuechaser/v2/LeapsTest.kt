@@ -59,6 +59,7 @@ class LeapsTest {
     /** Every text of a card but the forms this phone changed: v1 says "Opened" where the bar is, and sums a missing premium to $0. */
     private fun said(card: LeapsCard, d: LeapsSession, place: LeapsPlace): List<String> =
         listOf(card.symbol, card.con) + card.figures.flatMap { listOfNotNull(if (it.label == "Premium" && place.tab == "Names" && d !== uw) "$0" else it.text, it.under) } +
+            card.figures.filter { place.tab != "Prints" && it.label != "Premium" }.map { listOfNotNull(it.label, it.text, it.under).joinToString(" ") } +
             listOfNotNull(card.sides, card.why?.short, card.share?.let(::leapsShare)) + card.flags.map { it.first }
 
     @Test fun theCardsOfEveryPickAreV1sInV1sOrder() {
@@ -71,7 +72,7 @@ class LeapsTest {
             val cards = leapsCards(d, at(place, d), leapsSort(d, place.tab, pick.str("sort")?.let { Sort(it, true) }))
             val theirs = p.texts("cards")
             assertEquals("$pick", theirs.size, cards.size)
-            cards.zip(theirs).forEach { (mine, v1) -> said(mine, d, place).forEach { assertTrue("$it in $v1", it in v1) } }
+            cards.zip(theirs).forEach { (mine, v1) -> said(mine, d, place).forEach { assertTrue("$it in $v1", " $it " in " $v1 ") } }
         }
     }
 
@@ -161,12 +162,20 @@ class LeapsTest {
         s.pick("2026-11-30")
         assertEquals("HTTP 503", s.picked.value!!.failed)
         assertNull(s.picked.value!!.session)
+        served[leapsPath("2026-11-30")] = 503 to """{"ok":false,"message":"The store is locked by the builder.","remedy":"Try again in a minute."}"""
+        s.pick("2026-11-30")
+        assertEquals("The store is locked by the builder. Try again in a minute", s.picked.value!!.failed)
+        served[leapsPath("2026-11-30")] = served.getValue(leapsPath())
+        s.pick("2026-11-30")
+        assertEquals("The newest one is not the day that was asked for", "it is not stored", s.picked.value!!.failed)
         served[leapsPath("2026-11-30")] = 200 to SAMPLE.obj("uw")!!.toString()
         s.pick("2026-11-30")
         assertEquals("2026-11-30", s.picked.value!!.session!!.date)
         served.remove(leapsPath("2026-11-30"))
         s.read()
         assertEquals("The rows stay when a later read fails", "2026-11-30" to "HTTP 503", s.picked.value!!.let { it.session!!.date to it.failed })
+        s.pick("2026-11-01")
+        assertEquals("Another day keeps the rows before it", "2026-11-30", s.picked.value!!.session!!.date)
         s.pick("2026-12-22")
         assertNull(s.picked.value)
     }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -26,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,8 +54,10 @@ import kotlinx.serialization.json.JsonObject
  * draws it, and Refresh reads it again. Every rule and figure is `Leaps.kt`.
  */
 
-/** An older session the reader picked: read, being read, or [failed]. */
-class LeapsPicked(val day: String, val session: LeapsSession?, val failed: String? = null)
+/** The older [day] the reader picked. [session] is what the screen shows: the one before until that day is read, or when it [failed]. */
+class LeapsPicked(val day: String, val session: LeapsSession?, val failed: String? = null) {
+    val reading get() = failed == null && session?.date != day
+}
 
 /** What the screen reads: the newest session, kept on the phone as the other boards are, and an older one when it is picked. */
 class LeapsState(private val door: Door, private val repo: Repository) {
@@ -67,19 +69,19 @@ class LeapsState(private val door: Door, private val repo: Repository) {
         picked.value?.let { pick(it.day) }
     }
 
-    /** Null, or the newest day: the newest session. The one on screen stays while the same day is read again. */
+    /** Null, or the newest day: the newest session. */
     suspend fun pick(day: String?) {
         if (day == null || day == board.parsed.value?.session?.date) {
             picked.value = null
             return
         }
-        val asked = LeapsPicked(day, picked.value?.takeIf { it.day == day }?.session)
+        val asked = LeapsPicked(day, picked.value?.session)
         picked.value = asked
         val got = withContext(Dispatchers.IO) {
             runCatching {
                 val (code, body) = door.getText(leapsPath(day))
-                check(code in 200..299) { "HTTP $code" }
-                parseLeaps(body.encodeToByteArray()).session ?: error("no session")
+                check(code in 200..299) { runCatching { leapsReason(json.parseToJsonElement(body) as JsonObject) }.getOrNull() ?: "HTTP $code" }
+                parseLeaps(body.encodeToByteArray()).session?.takeIf { it.date == day } ?: error("it is not stored")
             }
         }
         // Another day was picked meanwhile: that one reads its own.
@@ -124,7 +126,6 @@ fun LeapsScreen(
 ) {
     val c = LocalRc.current
     val newest = answer?.session
-    // The newest session stays on screen until the picked one is here; the notice says which day is on its way.
     val d = picked?.session ?: newest
     val l = remember(d, ui.place, lists) { d?.let { leapsListed(it, ui.place, lists.orEmpty()) } }
     val sort = d?.let { leapsSort(it, ui.place.tab, ui.sort) }
@@ -137,59 +138,68 @@ fun LeapsScreen(
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     val go = { to: LeapsPlace.() -> LeapsPlace -> ui.place = ui.place.to() }
 
-    // Another view or group starts at its top.
-    key(ui.place.tab, l?.product) {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Spacer(Modifier.height(0.dp)) }
-            item {
-                Column {
-                    viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
-                    if (answer != null) snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
-                    picked?.failed?.let { RcBanner("The session of ${picked.day} could not be read ($it). Pick it again.", c.neg, c.negSoft) }
-                }
+    // What is typed stands as it is; the search takes it in capitals.
+    var typed by remember { mutableStateOf(ui.place.query) }
+    LaunchedEffect(ui.place.query) { if (leapsQuery(typed) != ui.place.query) typed = ui.place.query }
+    // Another view or group starts at its top; the list stays the same one, or the search field would lose the keyboard.
+    val at = rememberLazyListState()
+    var shown by remember { mutableStateOf(ui.place.tab to l?.product) }
+    LaunchedEffect(ui.place.tab, l?.product) {
+        val now = ui.place.tab to l?.product
+        if (shown != now) at.scrollToItem(0)
+        shown = now
+    }
+    LazyColumn(state = at, modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Spacer(Modifier.height(0.dp)) }
+        item {
+            Column {
+                viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
+                if (answer != null) snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
+                if (picked?.reading == true) RcBanner("Reading the session of ${picked.day}…", c.accent, c.accentSoft)
+                picked?.failed?.let { RcBanner("The session of ${picked.day} could not be read ($it). Pick it again.", c.neg, c.negSoft) }
             }
-            if (d == null || l == null || sort == null) {
-                item {
-                    if (answer != null) RcNotice("${answer.message} ${answer.hint}")
-                    else if (snapshot?.problem != null) RcNotice("The board did not load.")
-                    else CoPanel { RcSkeletonRows(listOf(1.6f, 1f, 1f)) }
-                }
-            } else {
-                item {
-                    CoPanel {
-                        CoQuiet(d.scope)
-                        Collected(d)
-                        RcSegmented(LEAPS_VIEWS.map { it to it }, ui.place.tab, Modifier) { go { copy(tab = it) } }
-                        RcSegmented(LEAPS_PRODUCTS.map { (key, name) -> key to "$name ${coWhole(l.counts[key] ?: 0)}" }, l.product, Modifier) { go { copy(product = it) } }
-                        RcField(ui.place.query, "Search a ticker", { go { copy(query = leapsQuery(it)) } }, Modifier.fillMaxWidth())
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            F13Menu(d.days.map { Triple(it.date, it.label, true) }, picked?.day ?: d.date, onDay)
-                            F13Menu(LEAPS_SIDES.map { (key, name) -> Triple(key, name, true) }, ui.place.side) { go { copy(side = it) } }
-                            F13Menu(
-                                listOf(Triple("", "All names", true), Triple(LEAPS_ANY, "On any of my lists", true)) + lists.orEmpty().map { Triple(it.id, "${it.name} · ${it.tickers.size}", true) },
-                                ui.place.list ?: "",
-                            ) { go { copy(list = it.ifEmpty { null }) } }
-                            if (ui.place.tab == "Prints") F13Menu(d.floors.map { Triple("$it", leapsFloorText(it), true) }, "${leapsFloor(d, ui.place)}") { go { copy(floor = it.toInt()) } }
-                            RcToggle("Leveraged funds", ui.place.leveraged) { go { copy(leveraged = !leveraged) } }
-                            RcButton(sortLabel(leapsColumns(d, ui.place.tab), sort), { sorting = true })
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            l.strip.forEach { Text("${coWhole(it.n)} ${it.label}", color = if (it.warn) c.amber else c.fg, fontSize = 12.sp, style = Tabular) }
-                            CoQuiet(l.source)
-                        }
+        }
+        if (d == null || l == null || sort == null) {
+            item {
+                if (answer != null) RcNotice("${answer.message} ${answer.hint}")
+                else if (snapshot?.problem != null) RcNotice("The board did not load (${snapshot.detail ?: snapshot.problem.sentence}). Press Refresh to try again.")
+                else CoPanel { RcSkeletonRows(listOf(1.6f, 1f, 1f)) }
+            }
+        } else {
+            item {
+                CoPanel {
+                    CoQuiet(d.scope)
+                    Collected(d)
+                    RcSegmented(LEAPS_VIEWS.map { it to it }, ui.place.tab, Modifier) { go { copy(tab = it) } }
+                    RcSegmented(LEAPS_PRODUCTS.map { (key, name) -> key to "$name ${coWhole(l.counts[key] ?: 0)}" }, l.product, Modifier) { go { copy(product = it) } }
+                    RcField(typed, "Search a ticker", { typed = it.take(LEAPS_QUERY_MAX); go { copy(query = leapsQuery(it)) } }, Modifier.fillMaxWidth())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        F13Menu(d.days.map { Triple(it.date, it.label, true) }, picked?.day ?: d.date, onDay)
+                        F13Menu(LEAPS_SIDES.map { (key, name) -> Triple(key, name, true) }, ui.place.side) { go { copy(side = it) } }
+                        F13Menu(
+                            listOf(Triple("", "All names", true), Triple(LEAPS_ANY, "On any of my lists", true)) + lists.orEmpty().map { Triple(it.id, "${it.name} · ${it.tickers.size}", true) },
+                            ui.place.list ?: "",
+                        ) { go { copy(list = it.ifEmpty { null }) } }
+                        if (ui.place.tab == "Prints") F13Menu(d.floors.map { Triple("$it", leapsFloorText(it), true) }, "${leapsFloor(d, ui.place)}") { go { copy(floor = it.toInt()) } }
+                        RcToggle("Leveraged funds", ui.place.leveraged) { go { copy(leveraged = !leveraged) } }
+                        RcButton(sortLabel(leapsColumns(d, ui.place.tab), sort), { sorting = true })
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        l.strip.forEach { Text("${coWhole(it.n)} ${it.label}", color = if (it.warn) c.amber else c.fg, fontSize = 12.sp, style = Tabular) }
+                        CoQuiet(l.source)
                     }
                 }
-                if (l.empty != null) item { RcNotice(if (ui.place.list != null && lists == null) "Reading your lists…" else l.empty) }
-                items(cards, key = { it.id }) { card ->
-                    LeapsRowCard(card, l.product == "etfs", lists.orEmpty().any { card.symbol in it.tickers }, { watchFor = card.symbol }, if (ui.place.tab == "Names") ({ go { copy(tab = "Contracts", query = card.symbol) } }) else null)
-                }
-                if (ui.place.tab == "Prints" && cards.isNotEmpty()) item { CoQuiet("The side is UW's tag: an estimate, not who bought.") }
-                val index = l.counts["index"] ?: 0
-                if (l.product != "index" && index > 0) item { RcButton("Index products (SPX, SPXW, RUT, VIX) ${coWhole(index)} ›", { go { copy(product = "index") } }, Modifier.fillMaxWidth()) }
             }
-            if (answer != null) item { RelAbout(answer.help, aboutOpen) { aboutOpen = !aboutOpen } }
-            if (d != null) item { RcFooter("${d.sourceLine.removePrefix("Source: ")} · session of ${d.date} · live read${snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
+            if (l.empty != null) item { RcNotice(if (ui.place.list != null && lists == null) "Reading your lists…" else l.empty) }
+            items(cards, key = { it.id }) { card ->
+                LeapsRowCard(card, l.product == "etfs", lists.orEmpty().any { card.symbol in it.tickers }, { watchFor = card.symbol }, if (ui.place.tab == "Names") ({ go { copy(tab = "Contracts", query = card.symbol) } }) else null)
+            }
+            if (ui.place.tab == "Prints" && cards.isNotEmpty()) item { CoQuiet("The side is UW's tag: an estimate, not who bought.") }
+            val index = l.counts["index"] ?: 0
+            if (l.product != "index" && index > 0) item { RcButton("Index products (SPX, SPXW, RUT, VIX) ${coWhole(index)} ›", { go { copy(product = "index") } }, Modifier.fillMaxWidth()) }
         }
+        if (answer != null) item { RelAbout(answer.help, aboutOpen) { aboutOpen = !aboutOpen } }
+        if (d != null) item { RcFooter("${d.sourceLine.removePrefix("Source: ")} · session of ${d.date} · live read${snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
     }
     if (sorting && d != null) ModalBottomSheet(onDismissRequest = { sorting = false }, containerColor = c.card) {
         SortSheet(leapsColumns(d, ui.place.tab), ui.sort?.takeIf { it == sort }) { ui.sort = it }
@@ -213,9 +223,10 @@ private fun Collected(d: LeapsSession) {
         }
         CoQuiet("${d.stored} / ${d.need} sessions")
     }
+    CoQuiet("Raw numbers only until ${d.need} sessions are stored and tested.")
 }
 
-/** A contract, a name or a print: who it is, its figures three to a line, then the opened share or why there is none. A press
+/** A contract, a name or a print: who it is, its figures two or three to a line, then the opened share or why there is none. A press
  * opens the whole sentence; on Names it opens the name's contracts. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -79,9 +79,12 @@ class LeapsSession(o: JsonObject) {
 /** An answer: a [session], or v1's sentences for a store that has none. */
 class LeapsAnswer(val session: LeapsSession?, val message: String, val hint: String, val help: String)
 
+/** Why the dashboard gave no rows, in its own words (`app/dashboard.py` `_store_locked`): the reason and what to do about it. */
+fun leapsReason(o: JsonObject): String? = listOfNotNull(o.str("message") ?: o.str("error"), o.str("remedy")).joinToString(" ").removeSuffix(".").ifEmpty { null }
+
 fun parseLeaps(body: ByteArray): LeapsAnswer {
     val o = json.parseToJsonElement(body.decodeToString()) as JsonObject
-    check(o.truthy("ok") && "session" in o)
+    check(o.truthy("ok") && "session" in o) { leapsReason(o) ?: "the answer is not readable" }
     return LeapsAnswer(if (o.str("session") == null) null else LeapsSession(o), o.str("message") ?: "", o.str("hint") ?: "", o.texts("help").joinToString("\n\n"))
 }
 
@@ -139,7 +142,7 @@ fun leapsWhy(r: LeapsContract, source: String): LeapsWhy? {
 val LEAPS_VIEWS = listOf("Contracts", "Names", "Prints")
 val LEAPS_PRODUCTS = listOf("stocks" to "Stocks", "etfs" to "ETFs", "index" to "Index")
 val LEAPS_SIDES = listOf("all" to "Calls and puts", "C" to "Calls", "P" to "Puts")
-/** The list choice "On any of my lists"; no list id holds a plus. */
+/** The list choice "On any of my lists", as the web keeps it. */
 const val LEAPS_ANY = "+any"
 
 /** [product] null: the first group that has a contract, as v1 opens. */
@@ -255,7 +258,7 @@ fun leapsCard(d: LeapsSession, r: LeapsRow, i: Int): LeapsCard = when (r) {
         val move = if (r.matched && r.chg != null) leapsSigned(r.chg) else if (r.st == "pending") (if (d.uw) "next morning" else "next evening") else "?"
         val why = leapsWhy(r, d.source)
         LeapsCard(
-            r.sym, r.t, r.con,
+            r.sym.ifEmpty { "row-$i" }, r.t, r.con,
             listOf(LeapsFigure("Premium", leapsMoney(r.prem)), LeapsFigure("Volume", whole(r.vol)), LeapsFigure("Open int.", whole(oi), move)) +
                 if (d.uw) listOf(LeapsFigure("At ask", pct(r.ask)), LeapsFigure("At bid", pct(r.bid)), LeapsFigure("Multi-leg", pct(r.multi))) else emptyList(),
             mapOf("t" to r.t, "prem" to r.prem, "share" to r.share, "vol" to r.vol, "oi" to oi, "chg" to r.chg, "ask" to r.ask, "bid" to r.bid, "multi" to r.multi),
