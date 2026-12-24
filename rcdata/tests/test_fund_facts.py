@@ -258,11 +258,11 @@ def test_a_line_of_an_older_report_does_not_contradict_a_debt_restated_since_265
     assert (row and row["value"]) == total, why
 
 
-@pytest.mark.parametrize("combined, total", [(-10, -100), (0, -100), (50, 50)])
-def test_a_debt_filed_below_zero_is_only_replaced_by_a_positive_amount_2658(combined, total):
+@pytest.mark.parametrize("combined, total", [(-10, None), (0, None), (50, 50)])
+def test_a_debt_filed_below_zero_is_unknown_unless_a_positive_amount_replaces_it_2758(combined, total):
     sheet = _balance_sheet(LongTermDebt=-100, DebtLongtermAndShorttermCombinedAmount=combined)
-    row = _by_key(facts.fact_rows(sheet, "1")[0])[("total_debt", "annual", date(2025, 12, 31))]
-    assert row["value"] == total
+    row = _by_key(facts.fact_rows(sheet, "1")[0]).get(("total_debt", "annual", date(2025, 12, 31)))
+    assert (row and row["value"]) == total
 
 
 def test_the_fallback_tags_are_balances_and_never_a_schedule_or_a_contra_item():
@@ -930,6 +930,133 @@ def test_the_reporting_currency_wins_per_period_over_a_few_usd_facts_105():
            if ("revenue", "annual", date(y, 12, 31)) in by}
     assert rev[2024] == pytest.approx(1_100) and rev[2025] == pytest.approx(1_200)    # EUR at the year's mean rate
     assert rev[2023] == 999                                                            # no EUR fact: the USD one
+
+
+def _moved_to_usd(old: dict, new: dict, newest_unit: str = "USD") -> list[dict]:
+    """The rows of a filer whose 2025 report is in ``newest_unit``: ``old`` ``{tag: EUR value}`` of 2024 from its report
+    of 2025, ``new`` ``{tag: USD value}`` of 2024 from that newest one. One euro is one dollar."""
+    filer = _ifrs_filer(newest_unit)
+    for values, unit, accn, filed in ((old, "EUR", "0000000002-25-000001", "2025-03-01"),
+                                      (new, "USD", "0000000002-26-000001", "2026-03-01")):
+        for tag, val in values.items():
+            start = "2024-01-01" if tag == "Revenue" else None
+            filer["facts"]["ifrs-full"].setdefault(tag, {"units": {}})["units"].setdefault(unit, []).append(
+                fx._fact(val, "2024-12-31", accn, filed, "20-F", "FY", 2025, start))
+    rates = fx_rates.index_rates([("EUR", d, 1.0) for d in ("2024-01-01", "2024-12-31", "2025-01-01", "2025-12-31")])
+    return facts.fact_rows(filer, "2", rates)[0]
+
+
+@pytest.mark.parametrize("newest_unit, revenue, why", [
+    ("USD", 161, "KMDA: the company's own later figure"),
+    ("EUR", 2_700, "TSM: a report in another currency holds a translation, however late"),
+])
+def test_a_later_usd_figure_of_a_filer_that_moved_to_usd_wins_2840(newest_unit, revenue, why):
+    row = _by_key(_moved_to_usd({"Revenue": 2_700}, {"Revenue": 161}, newest_unit))[
+        ("revenue", "annual", date(2024, 12, 31))]
+    assert row["value"] == pytest.approx(revenue), why
+    assert row["first_value"] == pytest.approx(2_700)                   # what the first report said stays readable
+
+
+@pytest.mark.parametrize("usd, annual, quarterly, why", [
+    ((999, "2025-03-01", "0000000002-25-000002", "20-F"), 999, None, "ARBK: both reports filed on one day"),
+    ((None, "2026-03-01", "0000000002-26-000001", "20-F"), 300, None, "a USD fact without a value replaces nothing"),
+    ((999, "2025-08-01", "0000000002-25-000003", "6-K"), 300, 999, "a 6-K does not replace the annual report's"),
+])
+def test_which_usd_figure_replaces_the_converted_one_2840(usd, annual, quarterly, why):
+    val, filed, accn, form = usd
+    end, fp = "2024-12-31", "FY" if form == "20-F" else "Q2"
+    filer = _ifrs_filer("USD")
+    units = filer["facts"]["ifrs-full"]["CashAndCashEquivalents"]["units"]
+    units["EUR"] = [fx._fact(300, end, "0000000002-25-000001", "2025-03-01", "20-F", "FY", 2024)]
+    units["USD"].append(fx._fact(val, end, accn, filed, form, fp, 2025))
+    # The report itself is in USD: most of its figures are.
+    for tag in ("Assets", "ProfitLoss", "Equity"):
+        filer["facts"]["ifrs-full"].setdefault(tag, {"units": {}})["units"].setdefault("USD", []).append(
+            fx._fact(50, end, accn, filed, form, fp, 2025, "2024-01-01" if tag == "ProfitLoss" else None))
+    by = _by_key(facts.fact_rows(filer, "2", fx_rates.index_rates([("EUR", end, 1.0)]))[0])
+    got = [(by.get(("cash", kind, date(2024, 12, 31))) or {}).get("value") for kind in ("annual", "quarterly")]
+    assert got == [annual, quarterly], why
+
+
+def test_a_usd_fact_without_a_start_does_not_push_the_converted_one_of_its_report_out_2840():
+    # GLXG's 20-F tags its year's EPS in its own currency, and 0.001 in USD on the last day alone.
+    filer = _ifrs_filer("USD")
+    accn, filed, end = "0000000002-25-000001", "2025-03-01", "2024-12-31"
+    filer["facts"]["ifrs-full"]["BasicEarningsLossPerShare"] = {"units": {
+        "EUR/shares": [fx._fact(0.18, end, accn, filed, "20-F", "FY", 2024, "2024-01-01")],
+        "USD/shares": [fx._fact(0.001, end, accn, filed, "20-F", "FY", 2024)]}}
+    rates = fx_rates.index_rates([("EUR", d, 1.0) for d in ("2024-01-01", end)])
+    row = _by_key(facts.fact_rows(filer, "2", rates)[0])[("eps_basic", "annual", date(2024, 12, 31))]
+    assert row["value"] == pytest.approx(0.18)
+
+
+def test_a_translation_in_an_older_report_stays_one_after_the_move_to_usd_2840():
+    # JOYY reported in CNY until 2021 with a USD column at the year-end rate; its newest report is in USD.
+    filer = _ifrs_filer("USD")
+    for tag, unit, val in (("Revenue", "EUR", 2_700), ("ProfitLoss", "EUR", 50), ("Revenue", "USD", 2_600)):
+        filer["facts"]["ifrs-full"][tag]["units"].setdefault(unit, []).append(
+            fx._fact(val, "2024-12-31", "0000000002-25-000001", "2025-03-01", "20-F", "FY", 2024, "2024-01-01"))
+    rates = fx_rates.index_rates([("EUR", d, 1.0) for d in ("2024-01-01", "2024-12-31")])
+    row = _by_key(facts.fact_rows(filer, "2", rates)[0])[("revenue", "annual", date(2024, 12, 31))]
+    assert row["value"] == pytest.approx(2_700)
+
+
+def test_a_currency_line_the_usd_report_covers_does_not_let_a_second_currency_in_2840():
+    def cash(val, end, year):
+        return fx._fact(val, end, f"0000000002-{year}-000001", f"20{year}-03-01", "20-F", "FY", 2000 + year - 1)
+    filer = _ifrs_filer("USD")
+    filer["facts"]["ifrs-full"]["CashAndCashEquivalents"]["units"] = {
+        "CAD": [cash(5, "2025-12-31", 26)], "EUR": [cash(2, "2024-12-31", 26)],
+        "USD": [cash(280, "2024-12-31", 25), cash(300, "2025-12-31", 26)]}
+    rates = fx_rates.index_rates([(c, d, 1.0) for c in ("CAD", "EUR") for d in ("2024-12-31", "2025-12-31")])
+    by = _by_key(facts.fact_rows(filer, "2", rates)[0])
+    assert [by[("cash", "annual", date(y, 12, 31))]["value"] for y in (2024, 2025)] == [280, 300]
+
+
+def test_the_usd_figure_of_a_usd_report_wins_over_a_currency_line_of_the_same_report_2840():
+    # GIL tags its cash in USD and, by currency, in seven others.
+    filer = _ifrs_filer("USD")
+    cash = filer["facts"]["ifrs-full"]["CashAndCashEquivalents"]["units"]
+    cash["EUR"] = [{**cash["USD"][0], "val": 11}]
+    rates = fx_rates.index_rates([("EUR", "2025-12-31", 1.2)])
+    assert _by_key(facts.fact_rows(filer, "2", rates)[0])[("cash", "annual", date(2025, 12, 31))]["value"] == 300
+
+
+def test_a_6k_that_tags_its_figures_as_usd_does_not_make_a_usd_filer_2840():
+    # DPRO reports in CAD; its 6-K of August 2024 tags the CAD figures of a year before as USD.
+    def six_k(val, filed, accn):
+        return fx._fact(val, "2025-06-30", accn, filed, "6-K", "Q2", 2025)
+    filer = _ifrs_filer("EUR")
+    filer["facts"]["ifrs-full"]["CashAndCashEquivalents"]["units"] = {
+        "EUR": [six_k(100, "2025-08-01", "0000000002-25-000002")],
+        "USD": [six_k(100, "2026-08-01", "0000000002-26-000002")]}
+    rates = fx_rates.index_rates([("EUR", d, 1.2) for d in ("2025-01-01", "2025-06-30", "2025-12-31")])
+    row = _by_key(facts.fact_rows(filer, "2", rates)[0])[("cash", "quarterly", date(2025, 6, 30))]
+    assert row["value"] == pytest.approx(120)
+
+
+@pytest.mark.parametrize("new, total, why", [
+    ({"CurrentPortionOfNoncurrentBorrowings": 7}, None, "NBIS: one line of each report is no sum"),
+    ({"CurrentPortionOfNoncurrentBorrowings": 7, "NoncurrentPortionOfNoncurrentBorrowings": 40}, 47, "both restated"),
+    ({"NoncurrentPortionOfNoncurrentBorrowings": 890}, 990, "DEO: the same debt at another rate"),
+    ({"CurrentPortionOfNoncurrentBorrowings": 0}, 900, "a zero is the same in every currency"),
+    ({}, 1_000, "both converted"),
+])
+def test_debt_lines_of_two_reports_in_two_currencies_make_no_total_2840(new, total, why):
+    old = {"Assets": 9_000, "NoncurrentPortionOfNoncurrentBorrowings": 900, "CurrentPortionOfNoncurrentBorrowings": 100}
+    row = _by_key(_moved_to_usd(old, new)).get(("total_debt", "annual", date(2024, 12, 31)))
+    assert (row and row["value"]) == (total and pytest.approx(total)), why
+
+
+def test_usd_commercial_paper_beside_the_debt_of_a_cad_filer_is_still_added_2840():
+    # CP 2019: the debt in CAD from the 10-K, the commercial paper in USD from the next 10-Q.
+    filer = _foreign_gaap("CAD", "10-K")
+    filer["facts"]["us-gaap"]["LongTermDebtNoncurrent"] = {"units": {"CAD": [
+        fx._fact(1_000, "2025-12-31", "0000000004-26-000001", "2026-03-01", "10-K", "FY", 2025)]}}
+    filer["facts"]["us-gaap"]["CommercialPaper"] = {"units": {"USD": [
+        fx._fact(397, "2025-12-31", "0000000004-26-000002", "2026-04-22", "10-Q", "Q1", 2026)]}}
+    row = _by_key(facts.fact_rows(filer, "4", _cad_rates())[0])[("total_debt", "annual", date(2025, 12, 31))]
+    assert row["value"] == pytest.approx(1_197)
 
 
 # Fundamentals plan step 4 (avo, 16 Nov 2026: "Yes, all of step 4").
