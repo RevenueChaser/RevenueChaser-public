@@ -213,7 +213,7 @@ IDS = {
     "module_comovement": "CO1-11",
     "module_value_chain": "VC1-7 VD9 KVC1-3",
     "module_relatedness": "RE1-8",
-    "module_sector_rotation": "SR1-17",
+    "module_sector_rotation": "SR1-24",
     "module_asymmetric_growth": "AG1-12",
     "module_swing_potential": "SW1-12",
     "module_fundamentals": "FU1-12 VD7-8 KFU1-6",
@@ -244,7 +244,7 @@ USES = {
     "module_vix": "VD1",
 }
 # The items that name a tooltip, so a case has to show it.
-TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 WL4-5"
+TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 SR22-23 WL4-5"
 # The items whose text the v1 to v2 comparison can read in a table cell, so ``diff`` may prove them.
 CELLS = "SH18a WL3 WL7 ER6abcdefghijklmnopqrstuvwx ER13 FI5 CR2 CR9 RE5 SR5 AG8 FU12 OF2abcdefg OF5 SE2"
 # The last letter of every id that is split.

@@ -436,7 +436,7 @@ both surfaces.
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
   candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
-  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name.
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend

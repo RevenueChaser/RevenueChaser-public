@@ -743,6 +743,15 @@ def _memo_render(board: str, args, render):
     return page
 
 
+def _memo_whole(name: str, args, render, whole):
+    """:func:`_memo_render` for a render that hides a failed read: an answer ``whole`` refuses is given once and not kept,
+    so the next REFRESH reads again."""
+    answer = _memo_render(name, args, render)
+    if not whole(answer):
+        _RENDER_MEMO.pop(name, None)
+    return answer
+
+
 def _view_leaps() -> str:
     """The LEAPS board (#746), or its "no data yet" page while ``option_far_contract`` holds no session.
 
@@ -2755,6 +2764,54 @@ def view_rotation_holdings():
         return ('<td colspan="11" style="color:#8b949e;padding:10px 14px">'
                 'No stored holdings for this ETF yet — the spine holds no list for it.</td>')
     return render_holdings_fragment(rows)
+
+
+@app.route("/api/rotation/v2")
+def api_rotation_v2():
+    """What v2's Sector Rotation screen draws: v1's map, cards, table and notes from the newest stored snapshot, as v1's
+    Refresh reads them, re-used while no data file changed. The up-volume board is a file of its job, so it is read anew
+    each time. Starts nothing."""
+    from revenuechaser.module_sector_rotation import v2_split
+    answer = _memo_whole("module_sector_rotation_v2", None, v2_split.answer, lambda a: a.get("macro") is not None)
+    return jsonify({**answer, "up_volume": v2_split.up_volume(api_moneyflow().get_json())})
+
+
+@app.route("/api/rotation/v2/extras")
+def api_rotation_v2_extras():
+    """The slow parts of the same page: each fund's net creations and 13F holders, and the early-turn rule's record."""
+    from revenuechaser.module_sector_rotation import v2_split
+    return jsonify(_memo_whole("module_sector_rotation_v2_extras", None, v2_split.extras, v2_split.extras_whole))
+
+
+@app.route("/api/rotation/v2/heatmap")
+def api_rotation_v2_heatmap():
+    """The stock heatmap's own payload (``heatmap.payload``); ``map`` is None when there is nothing to draw."""
+    from revenuechaser.module_sector_rotation import heatmap
+    # Its stocks pass the board's stock filter, a switch no data file shows (``core.universe.load_cached_universe``).
+    from revenuechaser.core.universe import _stock_filter_active
+    return jsonify(ok=True, map=_memo_whole("module_sector_rotation_v2_heatmap", _stock_filter_active("sector_rotation"),
+                                            heatmap.payload, lambda m: m is not None))
+
+
+@app.route("/api/rotation/v2/holdings")
+def api_rotation_v2_holdings():
+    """What stands under one fund's row in v1: a sector's industries or the fund's top holdings, with the list's source."""
+    from revenuechaser.module_sector_rotation import v2_split
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    return jsonify(v2_split.holdings(ticker, _load_holdings_bulk_cache))
+
+
+@app.route("/api/rotation/v2/trail")
+def api_rotation_v2_trail():
+    """The trail page's paths between two stored weeks (``?start=&end=``, the last eight without them)."""
+    from revenuechaser.module_sector_rotation import v2_split
+    try:
+        start, end = (date.fromisoformat(raw) if (raw := request.args.get(key)) else None for key in ("start", "end"))
+    except ValueError:
+        return jsonify(ok=False, error="bad date"), 400
+    return jsonify(_memo_render("module_sector_rotation_v2_trail", (start, end), lambda: v2_split.trail(start, end)))
 
 
 def _load_holdings_bulk_cache(ticker: str):

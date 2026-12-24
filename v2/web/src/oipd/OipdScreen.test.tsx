@@ -93,7 +93,7 @@ it('the fan and each expiry: tabs, eight figures, three charts, quantiles and Gr
   press('05-21 150d');
   expect(one.textContent).toContain('density clipped 118.24%: statistics unreliable');
   expect(one.querySelector('.rc-op-figures')?.hasAttribute('data-muted')).toBe(true);
-  expect(window.location.search).toContain('expiry=2027-05-21');
+  await waitFor(() => expect(window.location.search).toContain('expiry=2027-05-21'));
   press('12-31 9d');
   await waitFor(() => expect(window.location.search).not.toContain('expiry='));
 });
@@ -148,7 +148,8 @@ it('another name is fitted when it is picked, and only its own numbers are drawn
   give();
   await settled('ALDR');
   expect(picker().value).toBe('ALDR — Alder Systems');
-  expect(window.location.search).toContain('ticker=ALDR');
+  // The address follows the drawn page in an effect of its own.
+  await waitFor(() => expect(window.location.search).toContain('ticker=ALDR'));
   expect(fits(calls)).toEqual(['/api/oipd/v2', '/api/oipd/v2?ticker=ALDR']);
 });
 

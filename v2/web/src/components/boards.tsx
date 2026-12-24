@@ -42,6 +42,7 @@ const SEC_13F = 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6';
 const LEAPS = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
 const NEWS = 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5';
 const OIPD = 'M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12';
+const SECTOR_ROTATION = 'M20 12a8 8 0 0 1-14 5M4 12a8 8 0 0 1 14-5M18 3v4h-4M6 21v-4h4';
 const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
@@ -55,6 +56,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
   { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
   { key: 'module_relatedness', name: 'Relatedness', group: 'Classification', href: '?view=board&board=module_relatedness', icon: <V1Icon d={RELATEDNESS} /> },
+  { key: 'module_sector_rotation', name: 'Sector Rotation', group: 'Screeners', href: '?view=board&board=module_sector_rotation', icon: <V1Icon d={SECTOR_ROTATION} /> },
   { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
   { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
@@ -76,7 +78,7 @@ export function boardFrom(search: string): string {
 }
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
- * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Implied Probability and VIX
+ * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Implied Probability, Sector Rotation and VIX
  * for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
@@ -91,6 +93,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_leaps') return 'module_leaps';
   if (view === 'board' && q.get('board') === 'module_news') return 'module_news';
   if (view === 'board' && q.get('board') === 'module_oipd') return 'module_oipd';
+  if (view === 'board' && q.get('board') === 'module_sector_rotation') return 'module_sector_rotation';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }

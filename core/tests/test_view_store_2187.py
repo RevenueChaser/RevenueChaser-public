@@ -216,6 +216,15 @@ def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():
     for bad in ({"page": "a/b"}, {"page": None}, {"tab": "a b"}, {"day": "2026-12-22"}, {"focal": "SPY"}):
         with pytest.raises(view_store.ViewError):
             view_store.validate("module_news", {"v": 1, "screen": bad})
+    rotation = {"page": "trail", "group": "theme", "theme": "Machines & Robots", "weeks": 4, "tab": "flows",
+                "universe": "wl:sample", "period": "1Y", "scale": "by-spread", "look": "list",
+                "start": "2027-01-17", "end": "2027-03-14",
+                "sort": {"key": "rank", "direction": "asc"}}
+    view_store.validate("module_sector_rotation", {"v": 1, "screen": rotation})
+    for bad in ({"page": "a/b"}, {"group": "a b"}, {"weeks": 0}, {"weeks": True}, {"tab": "a b"}, {"universe": "a b"},
+                {"scale": None}, {"start": "a b"}, {"focal": "XLK"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_sector_rotation", {"v": 1, "screen": bad})
     # Fundamentals' tab is a title, not a path value: a space is fine.
     view_store.validate(FUND, {"v": 1, "screen": {"tab": "Quality growth"}})
 
