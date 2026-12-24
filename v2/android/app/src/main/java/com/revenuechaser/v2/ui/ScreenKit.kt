@@ -23,16 +23,27 @@ class RuleChips(val label: String, val chips: Map<String, String>, val ticked: S
 class SideList(val note: String, val empty: String)
 
 /** A board's rows after its recount, which of them its own tabs let through, and the SCAN tiles over them. */
-class Tuned(val rows: List<ScreenRow>, val shows: (ScreenRow) -> Boolean, val tiles: List<Tile>)
+class Tuned(
+    val rows: List<ScreenRow>, val shows: (ScreenRow) -> Boolean, val tiles: List<Tile>,
+    /** Fundamentals: where every scanned name leaves the scan, once its part is here. */
+    val live: LiveFunnel? = null,
+)
 
-/** What a reader may set on the list itself (Asymmetric Growth's thresholds, tier and points): kept as numbers by id in
+/** What the controls above the list draw from. */
+class TuningAt(
+    val head: JsonObject?, val own: Map<String, Double>?, val rows: List<ScreenRow>, val shown: Int, val tuned: Tuned,
+    /** The scanned names' part was asked for and its answer is in, or failed. */
+    val matrixAnswered: Boolean, val onWantMatrix: () -> Unit, val onChange: (Map<String, Double>?) -> Unit,
+)
+
+/** What a reader may set on the list itself (Asymmetric Growth's thresholds, tier and points; Fundamentals' thresholds): kept as numbers by id in
  * [ScreenerUiState.thresholds], only what differs from the board's start, so a saved view carries it. */
 class Tuning(
     /** A saved view's numbers, kept only for what the board has. */
     val clean: (JsonElement?) -> Map<String, Double>?,
-    val count: (rows: List<ScreenRow>, head: JsonObject?, own: Map<String, Double>?) -> Tuned,
+    val count: (rows: List<ScreenRow>, head: JsonObject?, own: Map<String, Double>?, matrix: FundMatrix?) -> Tuned,
     /** The controls above the list. */
-    val controls: @Composable (head: JsonObject?, own: Map<String, Double>?, shown: Int, total: Int, onChange: (Map<String, Double>?) -> Unit) -> Unit,
+    val controls: @Composable (TuningAt) -> Unit,
 )
 
 class ScreenKit(
@@ -103,6 +114,7 @@ val FUND_KIT = ScreenKit(
     noFilterMatch = NO_FILTER_MATCH_TEXT,
     outdated = { head -> PRE_V6_TEXT.takeIf { preV6(head) } },
     tiles = ::scanTiles,
+    tuning = Tuning(::fundClean, ::fundCount) { FundControls(it) },
     problems = ::problems,
     about = ::aboutLines,
     sideLists = mapOf("turnaround" to SideList(TURN_NOTE, NO_TURN_TEXT)),
@@ -152,7 +164,7 @@ val AG_KIT = ScreenKit(
     noData = { head -> head?.str("no_data_message") },
     tiles = { head -> agTiles(head, emptyList(), emptyList()) },
     regime = false,
-    tuning = Tuning(::agClean, ::agCount) { head, own, shown, total, onChange -> AgControls(head, own, shown, total, onChange) },
+    tuning = Tuning(::agClean, { rows, head, own, _ -> agCount(rows, head, own) }) { if (it.rows.isNotEmpty()) AgControls(it.head, it.own, it.shown, it.rows.size, it.onChange) },
     problems = ::agProblems,
     about = ::agAbout,
     footer = { _, shown, total, _, asof, nowMs, runId -> agFooter(shown, total, asof, nowMs, runId) },

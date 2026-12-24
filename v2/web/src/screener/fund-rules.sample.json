@@ -1,0 +1,194 @@
+{
+ "_note": "Invented names. `answers` is what fundSelect.ts gives for each move of the sliders; fundRules.test.ts gives it again and the phone (FundRulesTest.kt) is held to it.",
+ "matrix": {
+  "n": 7,
+  "tickers": [
+   "CARD",
+   "MOMO",
+   "UNJD",
+   "NONE",
+   "NETC",
+   "GAPS",
+   "EDGE"
+  ],
+  "exit": "kmjnkjk",
+  "rules": {
+   "ro40": { "s": "vvavvnv", "a": [ 45, 10, 672.5, 5, 38, null, 40 ]
+   },
+   "gross_margin": { "s": "vvnvvvv", "a": [ 0.5, 0.1, null, 0.1, 0.4, 0.6, 0.3 ]
+   },
+   "net_debt_ebitda": { "s": "vvvvPvv", "a": [ 1, 5, 1, 5, null, 2, 3 ]
+   },
+   "near_52w_high": { "s": "vvvvvvv", "a": [ 0.9, 0.9, 0.5, 0.5, 0.9, 0.7, 0.75 ]
+   },
+   "rs_6m": { "s": "vvvvvnv", "a": [ 0.1, 0.1, -0.1, -0.1, 0.1, null, 0 ]
+   },
+   "above_200d": { "s": "PPFFPnP"
+   }
+  },
+  "rev_growth_ttm": {
+   "s": "vvavvvv",
+   "a": [ 0.3, 0, 6.17, 0, 0.18, 0.12, 0.2
+   ]
+  },
+  "roic": {
+   "s": "vvvvvnv",
+   "a": [ 0.2, 0, 0.3, 0, 0.16, null, 0.15
+   ]
+  }
+ },
+ "cards": [
+  {
+   "ticker": "CARD",
+   "rev_growth_ttm": 0.3,
+   "roic": 0.2,
+   "gates": { "rule_of_40": { "passed": true, "rules": [ { "id": "ro40", "label": "ro40", "passed": true, "actual": 45, "threshold": "", "unit": "pct" } ] }, "quality": { "passed": true, "rules": [ { "id": "growth_or_roic", "label": "growth_or_roic", "passed": true, "actual": 0.3, "threshold": "", "unit": "pct" }, { "id": "gross_margin", "label": "gross_margin", "passed": true, "actual": 0.5, "threshold": "", "unit": "pct" }, { "id": "net_debt_ebitda", "label": "net_debt_ebitda", "passed": true, "actual": 1, "threshold": "", "unit": "pct" } ] }, "momentum": { "passed": true, "rules": [ { "id": "near_52w_high", "label": "near_52w_high", "passed": true, "actual": 0.9, "threshold": "", "unit": "pct" }, { "id": "rs_6m", "label": "rs_6m", "passed": true, "actual": 0.1, "threshold": "", "unit": "pct" }, { "id": "above_200d", "label": "above_200d", "passed": true, "actual": true, "threshold": "", "unit": "pct" } ] }
+   }
+  },
+  {
+   "ticker": "NETC",
+   "rev_growth_ttm": 0.18,
+   "roic": 0.16,
+   "gates": { "rule_of_40": { "passed": false, "rules": [ { "id": "ro40", "label": "ro40", "passed": false, "actual": 38, "threshold": "", "unit": "pct" } ] }, "quality": { "passed": true, "rules": [ { "id": "growth_or_roic", "label": "growth_or_roic", "passed": true, "actual": 0.18, "threshold": "", "unit": "pct" }, { "id": "gross_margin", "label": "gross_margin", "passed": true, "actual": 0.4, "threshold": "", "unit": "pct" }, { "id": "net_debt_ebitda", "label": "net_debt_ebitda", "passed": true, "actual": "Net cash", "threshold": "", "unit": "pct" } ] }, "momentum": { "passed": true, "rules": [ { "id": "near_52w_high", "label": "near_52w_high", "passed": true, "actual": 0.9, "threshold": "", "unit": "pct" }, { "id": "rs_6m", "label": "rs_6m", "passed": true, "actual": 0.1, "threshold": "", "unit": "pct" }, { "id": "above_200d", "label": "above_200d", "passed": true, "actual": true, "threshold": "", "unit": "pct" } ] }
+   }
+  },
+  {
+   "ticker": "DIST",
+   "rev_growth_ttm": 6.17,
+   "roic": 0.1,
+   "gates": { "rule_of_40": { "passed": false, "rules": [ { "id": "ro40", "label": "ro40", "passed": null, "actual": 672.5, "threshold": "", "unit": "pct" } ] }, "quality": { "passed": false, "rules": [ { "id": "growth_or_roic", "label": "Growth or ROIC (growth distorted, unknown)", "passed": false, "actual": 0.1, "threshold": "", "unit": "pct" }, { "id": "gross_margin", "label": "gross_margin", "passed": null, "actual": null, "threshold": "", "unit": "pct" }, { "id": "net_debt_ebitda", "label": "net_debt_ebitda", "passed": true, "actual": 1, "threshold": "", "unit": "pct" } ] }, "momentum": { "passed": false, "rules": [ { "id": "near_52w_high", "label": "near_52w_high", "passed": false, "actual": 0.5, "threshold": "", "unit": "pct" }, { "id": "rs_6m", "label": "rs_6m", "passed": false, "actual": 0, "threshold": "", "unit": "pct" }, { "id": "above_200d", "label": "above_200d", "passed": null, "actual": null, "threshold": "", "unit": "pct" } ] }
+   }
+  },
+  {
+   "ticker": "EDGE",
+   "rev_growth_ttm": 0.2,
+   "roic": null,
+   "gates": { "rule_of_40": { "passed": true, "rules": [ { "id": "ro40", "label": "ro40", "passed": true, "actual": 40, "threshold": "", "unit": "pct" } ] }, "quality": { "passed": false, "rules": [ { "id": "growth_or_roic", "label": "growth_or_roic", "passed": true, "actual": 0.2, "threshold": "", "unit": "pct" }, { "id": "gross_margin", "label": "gross_margin", "passed": true, "actual": 0.3, "threshold": "", "unit": "pct" }, { "id": "net_debt_ebitda", "label": "net_debt_ebitda", "passed": false, "actual": 3, "threshold": "", "unit": "pct" } ] }, "momentum": { "passed": false, "rules": [ { "id": "near_52w_high", "label": "near_52w_high", "passed": true, "actual": 0.75, "threshold": "", "unit": "pct" }, { "id": "rs_6m", "label": "rs_6m", "passed": false, "actual": 0, "threshold": "", "unit": "pct" }, { "id": "above_200d", "label": "above_200d", "passed": false, "actual": false, "threshold": "", "unit": "pct" } ] }
+   }
+  }
+ ],
+ "moves": [
+  {},
+  {
+   "ro40": 35
+  },
+  {
+   "growth": 0.35,
+   "roic": 0.18
+  },
+  {
+   "roic": 0.1
+  },
+  {
+   "gross_margin": 0.45,
+   "net_debt_ebitda": 3.5
+  },
+  {
+   "near_52w_high": 0.95,
+   "rs_6m": -0.05
+  },
+  {
+   "ro40": 0,
+   "rs_6m": 0.2
+  }
+ ],
+ "answers": [
+  {
+   "own": {},
+   "exits": { "k": 3, "m": 1, "j": 2, "n": 1
+   },
+   "cards": [ "CARD", "NETC", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 2, "fail": 3, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "gross_margin": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "rs_6m": { "pass": 3, "fail": 3, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 2, "data": 3, "fixed": 0 }, "growth": { "pass": 3, "data": 4, "fixed": 0 }, "roic": { "pass": 3, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 3, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 3, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 3, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 2, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 2, "fail": 2, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 2 }, { "gate": "Quality", "count": 2 }, { "gate": "Momentum", "count": 2 } ]
+   }
+  },
+  {
+   "own": { "ro40": 35
+   },
+   "exits": { "k": 3, "m": 1, "j": 2, "n": 1
+   },
+   "cards": [ "CARD", "NETC", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 3, "fail": 2, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "gross_margin": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "rs_6m": { "pass": 3, "fail": 3, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 3, "data": 3, "fixed": 0 }, "growth": { "pass": 3, "data": 4, "fixed": 0 }, "roic": { "pass": 3, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 3, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 3, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 3, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 2, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 2, "fail": 2, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 3 }, { "gate": "Quality", "count": 2 }, { "gate": "Momentum", "count": 2 } ]
+   }
+  },
+  {
+   "own": { "growth": 0.35, "roic": 0.18
+   },
+   "exits": { "k": 2, "m": 2, "j": 2, "n": 1
+   },
+   "cards": [ "CARD", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 2, "fail": 3, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 2, "fail": 4, "none": 1, "aside": 0 }, "gross_margin": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "rs_6m": { "pass": 3, "fail": 3, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 2, "data": 3, "fixed": 0 }, "growth": { "pass": 1, "data": 4, "fixed": 0 }, "roic": { "pass": 1, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 3, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 3, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 3, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 2, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 1, "fail": 3, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 2, "fail": 2, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 2 }, { "gate": "Quality", "count": 1 }, { "gate": "Momentum", "count": 2 } ]
+   }
+  },
+  {
+   "own": { "roic": 0.1
+   },
+   "exits": { "k": 3, "m": 1, "j": 2, "n": 1
+   },
+   "cards": [ "CARD", "NETC", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 2, "fail": 3, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "gross_margin": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "rs_6m": { "pass": 3, "fail": 3, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 2, "data": 3, "fixed": 0 }, "growth": { "pass": 4, "data": 4, "fixed": 0 }, "roic": { "pass": 4, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 3, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 3, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 3, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 2, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 4, "fail": 0, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 2, "fail": 2, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 2 }, { "gate": "Quality", "count": 2 }, { "gate": "Momentum", "count": 2 } ]
+   }
+  },
+  {
+   "own": { "gross_margin": 0.45, "net_debt_ebitda": 3.5
+   },
+   "exits": { "k": 2, "m": 2, "j": 2, "n": 1
+   },
+   "cards": [ "CARD", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 2, "fail": 3, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "gross_margin": { "pass": 2, "fail": 4, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 5, "fail": 2, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "rs_6m": { "pass": 3, "fail": 3, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 2, "data": 3, "fixed": 0 }, "growth": { "pass": 3, "data": 4, "fixed": 0 }, "roic": { "pass": 3, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 1, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 4, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 3, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 2, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 1, "fail": 2, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 4, "fail": 0, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 2, "fail": 2, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 2 }, { "gate": "Quality", "count": 1 }, { "gate": "Momentum", "count": 2 } ]
+   }
+  },
+  {
+   "own": { "near_52w_high": 0.95, "rs_6m": -0.05
+   },
+   "exits": { "k": 3, "m": 0, "j": 2, "n": 2
+   },
+   "cards": [ "CARD", "NETC", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 2, "fail": 3, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "gross_margin": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 0, "fail": 7, "none": 0, "aside": 0 }, "rs_6m": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 2, "data": 3, "fixed": 0 }, "growth": { "pass": 3, "data": 4, "fixed": 0 }, "roic": { "pass": 3, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 3, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 3, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 0, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 4, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 0, "fail": 4, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 4, "fail": 0, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 2 }, { "gate": "Quality", "count": 2 }, { "gate": "Momentum", "count": 0 } ]
+   }
+  },
+  {
+   "own": { "ro40": 0, "rs_6m": 0.2
+   },
+   "exits": { "k": 5, "m": 0, "j": 2, "n": 0
+   },
+   "cards": [ "CARD", "MOMO", "NONE", "NETC", "EDGE"
+   ],
+   "rules": { "ro40": { "pass": 5, "fail": 0, "none": 1, "aside": 1 }, "growth_or_roic": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "gross_margin": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }, "net_debt_ebitda": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "near_52w_high": { "pass": 4, "fail": 3, "none": 0, "aside": 0 }, "rs_6m": { "pass": 0, "fail": 6, "none": 1, "aside": 0 }, "above_200d": { "pass": 4, "fail": 2, "none": 1, "aside": 0 }
+   },
+   "covers": { "ro40": { "pass": 3, "data": 3, "fixed": 0 }, "growth": { "pass": 3, "data": 4, "fixed": 0 }, "roic": { "pass": 3, "data": 4, "fixed": 0 }, "gross_margin": { "pass": 3, "data": 3, "fixed": 0 }, "net_debt_ebitda": { "pass": 3, "data": 4, "fixed": 1 }, "near_52w_high": { "pass": 3, "data": 4, "fixed": 0 }, "rs_6m": { "pass": 0, "data": 4, "fixed": 0 }
+   },
+   "coverage": { "rows": [ { "gate": "Rule of 40", "id": "ro40", "label": "Revenue growth + FCF margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "growth_or_roic", "label": "Growth or ROIC", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Quality", "id": "gross_margin", "label": "Gross margin", "threshold": "", "pass": 3, "fail": 0, "unknown": 1 }, { "gate": "Quality", "id": "net_debt_ebitda", "label": "Net debt / EBITDA", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "near_52w_high", "label": "Near the 52-week high", "threshold": "", "pass": 3, "fail": 1, "unknown": 0 }, { "gate": "Momentum", "id": "rs_6m", "label": "6-month RS vs SPY", "threshold": "", "pass": 0, "fail": 4, "unknown": 0 }, { "gate": "Momentum", "id": "above_200d", "label": "Price above the 200-day MA", "threshold": "", "pass": 2, "fail": 1, "unknown": 1 } ], "passed": [ { "gate": "Rule of 40", "count": 3 }, { "gate": "Quality", "count": 2 }, { "gate": "Momentum", "count": 0 } ]
+   }
+  }
+ ]
+}
