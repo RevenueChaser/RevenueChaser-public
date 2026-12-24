@@ -465,7 +465,7 @@ private fun Charts(card: ErCard, window: Int) {
         Figures(figures.eps)
     }
     if (quarters.isNotEmpty()) MoveChart(quarters)
-    else { SheetTitle("1D move (%)"); CoQuiet("No completed earnings history.") }
+    else { SheetTitle("Report move (%)"); CoQuiet("No completed earnings history.") }
     Figures(figures.move)
     Column { quarters.asReversed().forEach { Quarter(it) } }
 }
@@ -483,7 +483,7 @@ private fun MoveChart(quarters: List<ErQuarter>) = Column(verticalArrangement = 
     val c = LocalRc.current
     val ink = rememberTextMeasurer(cacheSize = 32)
     val max = earnReach(quarters)
-    SheetTitle("1D move (%)")
+    SheetTitle("Report move (%)")
     Canvas(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = quarters.joinToString("; ") { "${it.q}: actual ${it.said("actual")}, implied ${it.said("implied")}" } }) {
         val (left, top, bottom) = Triple(40.dp.toPx(), 8.dp.toPx(), size.height - 20.dp.toPx())
         fun y(v: Double) = ((top + bottom) / 2 - v / max * (bottom - top) / 2).toFloat()
@@ -516,7 +516,7 @@ private fun Quarter(q: ErQuarter) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(buildAnnotatedString { append(q.q); withStyle(SpanStyle(color = c.muted, fontWeight = FontWeight.Normal)) { append("  ${q.date}") } }, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         F13Columns(2, listOf(Triple("EPS / est", "${q.said("eps")} / ${q.said("est")}", ""), Triple("Surprise", q.said("surprise"), q.epsTone))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
-        F13Columns(2, listOf(Triple("1D / implied", "${q.said("actual")} / ${q.said("implied")}", q.moveTone), Triple("Revenue", q.said("revenue"), ""))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
+        F13Columns(2, listOf(Triple("Move / implied", "${q.said("actual")} / ${q.said("implied")}", q.moveTone), Triple("Revenue", q.said("revenue"), ""))) { (label, text, tone) -> F13Figure(label, text, tone, null) }
     }
     HorizontalDivider(color = c.border)
 }

@@ -155,12 +155,12 @@ function Charts({ card, window }: { card: Card; window: Window }) {
         />
       )}
       <Said figures={figures.eps} />
-      <h4>1D move (%)</h4>
+      <h4>Report move (%)</h4>
       {quarters.length === 0 ? none : <MoveChart quarters={quarters} />}
       <Said figures={figures.move} />
       {quarters.length > 0 && <table className="rc-er-table">
         <thead>
-          <tr>{['Quarter', 'EPS / est', 'Surprise', '1D / implied', 'Revenue'].map((h) => <th key={h} scope="col">{h}</th>)}</tr>
+          <tr>{['Quarter', 'EPS / est', 'Surprise', 'Move / implied', 'Revenue'].map((h) => <th key={h} scope="col">{h}</th>)}</tr>
         </thead>
         <tbody>
           {[...quarters].reverse().map((q, i) => (
