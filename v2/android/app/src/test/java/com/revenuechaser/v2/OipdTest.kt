@@ -8,11 +8,13 @@ import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.OIPD_BOARD
 import com.revenuechaser.v2.ui.OIPD_FIRST
 import com.revenuechaser.v2.ui.OipdExpiry
+import com.revenuechaser.v2.ui.OipdFan
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdState
 import com.revenuechaser.v2.ui.OipdUiState
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.oipdAbout
+import com.revenuechaser.v2.ui.oipdAway
 import com.revenuechaser.v2.ui.oipdCharts
 import com.revenuechaser.v2.ui.oipdFanChart
 import com.revenuechaser.v2.ui.oipdFigures
@@ -26,9 +28,12 @@ import com.revenuechaser.v2.ui.oipdUnreliable
 import com.revenuechaser.v2.ui.oipdVisible
 import com.revenuechaser.v2.ui.parseOipd
 import com.revenuechaser.v2.ui.placesOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -172,6 +177,34 @@ class OipdTest {
         assertEquals("Only a ticker goes into the address", OIPD_FIRST, other.ticker)
     }
 
+    @Test fun aViewsNameOpensOnlyWhenItIsListed() {
+        fun view(name: String) = JsonObject(mapOf("focal" to JsonPrimitive(name)))
+        val ui = OipdUiState().apply { pick("ALDR"); listed(aldr.names) }
+        ui.show(view("BRIO"))
+        assertEquals("Not before the names are looked at", "ALDR", ui.ticker)
+        ui.listed(aldr.names)
+        assertEquals("BRIO" to null, ui.ticker to ui.away)
+        ui.show(view("ZZZZ"))
+        ui.listed(aldr.names)
+        assertEquals("The open name stays", "BRIO" to "ZZZZ", ui.ticker to ui.away)
+        assertTrue(oipdAway("ZZZZ", aldr).startsWith("ZZZZ is not on the option list"))
+        assertEquals("CASK is hidden by your filters.", oipdAway("CASK", aldr))
+        ui.pick("ALDR")
+        assertNull("The words are for one pick", ui.away)
+    }
+
+    /** The server turns a number that is none into null (`module_oipd/v2_split.py`). */
+    @Test fun aHoleInAnAnswerIsAGapAndNeverAFault() {
+        val e = OipdExpiry(Json.parseToJsonElement("""{"date":"2027-01-15","curve":{"S":[90,null,100,110,120],"pdf":[0.1,0.2,null,0.3],"cdf":[0.1,0.2,null,0.7]},"smile":{"k_mkt":[null,0.1],"iv_mkt":[0.3,null]}}""").jsonObject)
+        assertEquals(listOf(90.0, 100.0, 110.0, 120.0), e.prices)
+        assertEquals("Between the points that are there", "P(S < 100) = 40.0% · P(S > 100) = 60.0%", oipdOdds(e, "100"))
+        assertEquals("P(S < 200) = 70.0% · P(S > 200) = 30.0%", oipdOdds(e, "200"))
+        assertEquals(listOf(0.1, null, 0.3, null), oipdCharts(e)[0].values)
+        assertTrue(figures(e).all { it[1].startsWith("—") })
+        assertEquals("—", oipdOdds(OipdExpiry(JsonObject(emptyMap())), "100"))
+        assertNull(oipdFanChart(OipdFan(Json.parseToJsonElement("""{"dte":[null],"quantiles":{"0.50":[1]}}""").jsonObject), 1.0))
+    }
+
     // ── the reads ──
 
     @get:Rule val tmp = TemporaryFolder()
@@ -179,6 +212,8 @@ class OipdTest {
     private val served = mutableMapOf<String, Pair<Int, String>>()
     private val asked = mutableListOf<String>()
     private var hold: CountDownLatch? = null
+    /** So many reads of a name are answered before [hold] holds the next. */
+    private var passed = 0
 
     @Before fun start() {
         served[oipdPath("ALDR")] = 200 to body("aldr")
@@ -187,7 +222,7 @@ class OipdTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!.removePrefix("/")
                 synchronized(asked) { asked += path }
-                if ("ALDR" in path) hold?.await()
+                if (synchronized(asked) { asked.count { it == path } } > passed && "ALDR" in path) hold?.await()
                 val (code, body) = served[path] ?: (503 to "{}")
                 return MockResponse().setResponseCode(code).setBody(body)
             }
@@ -238,5 +273,28 @@ class OipdTest {
         hold!!.countDown()
         late.await()
         assertEquals("BRIO" to "BRIO", s.read.value!!.let { it.ticker to it.answer!!.ticker })
+    }
+
+    @Test fun aLateReasonOfTheNameBeforeIsDroppedToo() = runTest {
+        served[oipdPath("ALDR")] = 503 to """{"ok":false,"message":"The store is locked by the builder."}"""
+        hold = CountDownLatch(1)
+        passed = 1 // the read is refused, and the question why is still open
+        val s = state()
+        val late = async { s.open("ALDR") }
+        testScheduler.runCurrent()
+        withContext(Dispatchers.IO) { while (synchronized(asked) { asked.size } < 2) Thread.sleep(5) }
+        s.open("BRIO")
+        hold!!.countDown()
+        late.await()
+        assertEquals("BRIO" to "BRIO", s.read.value!!.let { it.ticker to it.answer!!.ticker })
+    }
+
+    @Test fun aListThatCouldNotBeReadLeavesTheNamesToPickFrom() = runTest {
+        served[oipdPath("BRIO")] = 200 to JsonObject(SAMPLE.obj("noquote")!! + ("universe" to JsonNull)).toString()
+        val s = state()
+        s.open("ALDR")
+        s.open("BRIO")
+        assertEquals("BRIO", s.read.value!!.answer!!.ticker)
+        assertEquals(6, s.names.value!!.names.size)
     }
 }

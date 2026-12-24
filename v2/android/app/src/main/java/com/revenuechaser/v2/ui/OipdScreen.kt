@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,8 @@ class OipdState(private val door: Door, private val repo: Repository) {
 
     /** The copy the phone keeps is of the last name that was read; another name's copy is never shown for this one. */
     suspend fun open(ticker: String, again: Boolean = false) {
+        // Coming back to the page while this name is still being fitted: that answer is the one to wait for.
+        if (!again && read.value?.let { it.ticker == ticker && it.reading } == true) return
         val mine = ++turn
         read.value = read.value?.takeIf { it.ticker == ticker }?.copy(reading = true) ?: OipdRead(ticker)
         try {
@@ -75,12 +78,15 @@ class OipdState(private val door: Door, private val repo: Repository) {
                 val got = s.body?.let { body -> withContext(Dispatchers.Default) { runCatching { parseOipd(body) } } }
                 // Another name was opened meanwhile: that one reads its own.
                 if (mine != turn) return@collect
+                val why = if (s.problem == Problem.ServerDown) why(ticker, s) else null
+                if (mine != turn) return@collect
                 val answer = got?.getOrNull()
-                if (answer != null && (names.value == null || s.checked)) names.value = answer
+                // An answer whose option list could not be read says so; the names that were read before still pick.
+                if (answer != null && answer.names.isNotEmpty() && (names.value == null || s.checked)) names.value = answer
                 val was = read.value ?: return@collect
                 val unread = got?.exceptionOrNull()?.takeIf { s.checked }
                 val snapshot = if (unread != null) s.copy(problem = Problem.Unreadable, detail = unread.message) else s
-                read.value = was.copy(answer = answer?.takeIf { it.ticker == ticker } ?: was.answer, reading = !s.checked, snapshot = snapshot, reason = if (s.problem == Problem.ServerDown) why(ticker, s) else null)
+                read.value = was.copy(answer = answer?.takeIf { it.ticker == ticker } ?: was.answer, reading = !s.checked, snapshot = snapshot, reason = why)
             }
         } catch (e: CancellationException) {
             throw e
@@ -103,12 +109,28 @@ class OipdUiState {
     var query by mutableStateOf("")
     var place by mutableStateOf(OipdPlace())
     var expiry by mutableStateOf<String?>(null)
+    /** A saved view's name until the option list answers, and the one it could not open. */
+    var asks by mutableStateOf<String?>(null)
+        private set
+    var away by mutableStateOf<String?>(null)
+        private set
+    /** How many names the filters leave; null before the list is there. */
+    var count by mutableStateOf<Int?>(null)
     /** What this app does not know of the web's view on screen. */
     private var other = JsonObject(emptyMap())
 
     fun pick(name: String) {
         if (name != ticker) expiry = null
         ticker = name
+        away = null
+    }
+
+    /** The names are there: a saved view's name opens if it is among the [visible], as on the web; else the open one stays. */
+    fun listed(visible: List<FilterRow>) {
+        count = visible.size
+        val name = asks ?: away ?: return
+        if (visible.any { it.ticker == name }) { if (asks != null) pick(name) else away = null } else away = name
+        asks = null
     }
     fun capture() = oipdView(place, filters, query, ticker, other)
 
@@ -119,7 +141,9 @@ class OipdUiState {
         query = view.query
         place = oipdPlace(state)
         other = JsonObject(state.orEmpty() - OIPD_VIEW_KEYS)
-        pick(oipdTicker(state?.str("focal")) ?: OIPD_FIRST)
+        val focal = oipdTicker(state?.str("focal")) ?: OIPD_FIRST
+        away = null
+        if (count == null) pick(focal) else asks = focal
     }
 }
 
@@ -137,7 +161,8 @@ fun OipdScreen(
     val c = LocalRc.current
     val now = remember(nowMs / 60_000) { Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
     val d = read?.takeIf { it.ticker == ui.ticker }?.answer
-    val from = d ?: names
+    val from = d?.takeIf { it.names.isNotEmpty() } ?: names
+    LaunchedEffect(from, ui.filters, ui.query, now, ui.asks) { from?.let { ui.listed(oipdVisible(it, ui.filters, ui.query, now).first) } }
     var filtersOpen by remember { mutableStateOf(false) }
     var watchFor by remember { mutableStateOf<String?>(null) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
@@ -161,6 +186,7 @@ fun OipdScreen(
             }
         }
         if (from != null && from.names.isNotEmpty()) item { Pick(from, d, ui, now, lists.any { ui.ticker in it.tickers }, { filtersOpen = true }) { watchFor = ui.ticker } }
+        ui.away?.let { item { RcBanner("${oipdAway(it, from)} ${ui.ticker} stays open.", c.amber, c.amberSoft) } }
         if (d == null) {
             item {
                 val problem = read?.snapshot?.problem
@@ -253,7 +279,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
     item {
         CoPanel {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                d.expiries.forEach { x -> RcToggle(oipdTab(x), x === e) { ui.expiry = x.date } }
+                d.expiries.forEach { x -> RcToggle(oipdTab(x), x === e, muted = x.flagged) { ui.expiry = x.date } }
             }
             Text(oipdTitle(e), color = LocalRc.current.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
             oipdFigures(e, d.spot).chunked(2).forEach { line -> F13Columns(2, line) { f -> F13Figure(f.label, f.value, f.tone, f.line to "zero") } }
@@ -265,7 +291,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
     item {
         CoPanel {
             // The box opens on the share price, as v1's, and keeps what is typed while the expiry changes.
-            var typed by remember(d.ticker, d.spot) { mutableStateOf(d.spot?.let { fixed(it, 2) } ?: "") }
+            var typed by rememberSaveable(d.ticker, d.spot) { mutableStateOf(d.spot?.let { fixed(it, 2) } ?: "") }
             SheetTitle("P(S < X)")
             RcField(typed, "price", { typed = it }, Modifier.fillMaxWidth(), number = true)
             Text(oipdOdds(e, typed), color = LocalRc.current.fg, fontSize = 12.5.sp, style = Tabular)
@@ -344,7 +370,7 @@ private fun MapRow(name: String, value: String, tone: Color, cell: OipdCell? = n
     val c = LocalRc.current
     val step = cell?.step ?: 0
     val soft = if (step == 0) Color.Transparent else (if (step > 0) c.pos else c.neg).copy(alpha = 0.1f * kotlin.math.abs(step))
-    Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 26.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
         Text(name, color = c.muted, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.weight(1f).padding(start = 8.dp))
         val said = if (cell?.lead == true) Modifier.semantics { contentDescription = "$value, largest of its expiry" } else Modifier
         Text(

@@ -45,9 +45,11 @@ class OipdExpiry(o: JsonObject) {
     private val g = o.obj("greeks") ?: JsonObject(emptyMap())
     fun greek(key: String) = g.num(key)
     private val curve = o.obj("curve") ?: JsonObject(emptyMap())
-    val prices = curve.reals("S")
-    val pdf = curve.reals("pdf")
-    val cdf = curve.reals("cdf")
+    /** A point without a price has no place on the curve; one without its value is a gap in it. */
+    private val at = curve.reals("S").let { all -> all.indices.filter { all[it].isFinite() } }
+    val prices = curve.reals("S").let { all -> at.map(all::get) }
+    val pdf = curve.reals("pdf").let { all -> at.map { all.getOrElse(it) { Double.NaN } } }
+    val cdf = curve.reals("cdf").let { all -> at.map { all.getOrElse(it) { Double.NaN } } }
     private val smile = o.obj("smile") ?: JsonObject(emptyMap())
     val market = smile.reals("k_mkt").zip(smile.reals("iv_mkt"))
     val fit = smile.reals("k_fit").zip(smile.reals("iv_fit"))
@@ -113,10 +115,15 @@ fun oipdVisible(d: OipdAnswer, f: FilterState, query: String, now: LocalDate): P
 }
 fun oipdAbout(d: OipdAnswer, row: FilterRow) = if (row.ticker in d.thin) "${row.name} · $OIPD_THIN" else row.name
 
+/** Why a saved view's name was not opened, in the web's words. */
+fun oipdAway(ticker: String, d: OipdAnswer?) =
+    if (d?.names.orEmpty().any { it.ticker == ticker }) "$ticker is hidden by your filters."
+    else "$ticker is not on the option list nor in the newest served chain. Add it on the Watch lists board; its chain comes with the next session's build."
+
 // ── v1's forms: `pct`, `num`, and its figures ──
 
-fun oipdPct(x: Double?) = x?.let { "${fixed(it * 100, 1)}%" } ?: DASH
-fun oipdNum(x: Double?, digits: Int = 2) = x?.let { fixed(it, digits) } ?: DASH
+fun oipdPct(x: Double?) = x?.takeIf { it.isFinite() }?.let { "${fixed(it * 100, 1)}%" } ?: DASH
+fun oipdNum(x: Double?, digits: Int = 2) = x?.takeIf { it.isFinite() }?.let { fixed(it, digits) } ?: DASH
 
 class OipdFigure(val label: String, val value: String, val line: String, val tone: String)
 
@@ -150,12 +157,12 @@ fun oipdGreeks(e: OipdExpiry): List<Pair<String, String>>? = if ((e.greek("iv") 
 
 /** v1 `interp`: a straight line between two points of the curve, and its ends past them. */
 fun oipdBelow(e: OipdExpiry, x: Double): Double? {
-    if (e.prices.isEmpty()) return null
-    val i = e.prices.indexOfFirst { x <= it }
-    if (i == 0) return e.cdf[0]
-    if (i < 0) return e.cdf.last()
-    val t = (x - e.prices[i - 1]) / (e.prices[i] - e.prices[i - 1])
-    return e.cdf[i - 1] + t * (e.cdf[i] - e.cdf[i - 1])
+    val curve = e.prices.zip(e.cdf).filter { it.second.isFinite() }
+    if (curve.isEmpty()) return null
+    val i = curve.indexOfFirst { x <= it.first }
+    if (i <= 0) return (if (i == 0) curve.first() else curve.last()).second
+    val (from, to) = curve[i - 1] to curve[i]
+    return from.second + (x - from.first) / (to.first - from.first) * (to.second - from.second)
 }
 /** v1 `query`: the odds of ending below and above a typed price. */
 fun oipdOdds(e: OipdExpiry, typed: String): String {
@@ -176,7 +183,7 @@ private fun ends(at: List<Double>, text: (Double) -> String) = listOf(at.first()
 /** v1 `fanChart`: the two bands around the median over the expiries, and the share price. */
 fun oipdFanChart(fan: OipdFan, spot: Double?): F13Panel? {
     val median = known(fan.line("0.50"))
-    if (fan.days.isEmpty() || median.size != fan.days.size) return null
+    if (fan.days.isEmpty() || fan.days.any { !it.isFinite() } || median.size != fan.days.size) return null
     val days = fan.days.last()
     fun at(key: String) = oipdNum(known(fan.line(key)).lastOrNull())
     return F13Panel(
@@ -191,7 +198,7 @@ fun oipdFanChart(fan: OipdFan, spot: Double?): F13Panel? {
 /** v1 `distChart` draws the first two on two y-axes in one box, here they stand under each other; then v1's `smileChart`. */
 fun oipdCharts(e: OipdExpiry): List<F13Panel> {
     fun byPrice(title: String, name: String, values: List<Double>, digits: Int, method: String) =
-        if (e.prices.isEmpty() || values.size != e.prices.size) null
+        if (e.prices.isEmpty()) null
         else F13Panel(title, name, false, e.prices.map { fixed(it, 2) }, known(values), null, digits, method, across = F13Across(at = e.prices, ticks = ends(e.prices) { fixed(it, 0) }, unit = "Price ", names = true))
     val ks = (e.market + e.fit).map { it.first }.filter { it.isFinite() }.distinct().sorted()
     fun iv(of: List<Pair<Double, Double>>) = of.toMap().let { by -> ks.map { k -> by[k]?.takeIf { it.isFinite() }?.times(100) } }

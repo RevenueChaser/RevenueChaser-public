@@ -139,6 +139,11 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
     // A press says the figures there; before it the last known one stands, as in the web's legend, where the axis has a newest.
     var pressed by remember(p) { mutableStateOf<Int?>(null) }
+    /** What stands at a place, in words: each series, then each range. */
+    fun figures(i: Int?): String {
+        fun at(of: List<Double?>) = p.said(if (i == null) of.lastKnown() else of.getOrNull(i))
+        return (p.series.map { (name, v) -> "$name ${at(v)}" } + p.bands.map { "${it.name} ${at(it.low)} to ${at(it.high)}" }).joinToString()
+    }
     val newest = p.across == null || p.across.at != null && !p.across.names
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         p.series.forEachIndexed { i, (name, values) ->
@@ -163,14 +168,14 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val far = if (p.across?.mirrored == true || p.across != null && p.bars && known.min() < 0) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
     val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
     val high = far ?: p.top ?: if (!p.bars) known.max() + flat else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
-    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastKnown())}" }}" else ""
+    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${figures(null)}" else ""
     fun label(i: Int) = "${p.across?.unit ?: ""}${p.labels[i]}"
     fun move(by: Int): Boolean { pressed = ((pressed ?: if (by > 0) -1 else p.labels.size) + by).coerceIn(p.labels.indices); return true }
     Row(Modifier.fillMaxWidth().height(height).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Canvas(
             Modifier.weight(1f).fillMaxHeight().clipToBounds().semantics {
                 contentDescription = about
-                pressed?.let { i -> stateDescription = "${label(i)}, " + p.series.joinToString { (name, v) -> "$name ${p.said(v.getOrNull(i))}" } }
+                pressed?.let { i -> stateDescription = "${label(i)}, ${figures(i)}" }
                 customActions = listOf(CustomAccessibilityAction("Next point") { move(1) }, CustomAccessibilityAction("Previous point") { move(-1) })
             }.pointerInput(p) {
                 detectTapGestures { at -> pressed = nearest(placesOf(p, size.width.toFloat()), at.x).takeIf { it != pressed } }
@@ -223,7 +228,9 @@ private fun bandAlpha(n: Int) = if (n == 0) 0.18f else 0.34f
 private fun DrawScope.band(b: F13Band, xs: List<Float>, color: Color, low: Double, high: Double) {
     fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
     val at = xs.indices.filter { b.low.getOrNull(it) != null && b.high.getOrNull(it) != null }
-    if (at.size < 2) return
+    // One place alone has no width: its range stands as a bar.
+    if (at.size == 1) return drawLine(color, Offset(xs[at[0]], y(b.high[at[0]]!!)), Offset(xs[at[0]], y(b.low[at[0]]!!)), 8.dp.toPx())
+    if (at.isEmpty()) return
     drawPath(Path().apply {
         at.forEachIndexed { n, i -> if (n == 0) moveTo(xs[i], y(b.high[i]!!)) else lineTo(xs[i], y(b.high[i]!!)) }
         at.asReversed().forEach { lineTo(xs[it], y(b.low[it]!!)) }

@@ -527,8 +527,8 @@ class ScreenShotsTest {
     /** The figures of a flagged expiry have no colour, and the reason stands under them. */
     @Test fun oipdFlaggedToTheEnd() {
         oipdShot { expiry = "2027-05-21" }
+        scrollTo("density clipped 118.24%: statistics unreliable")
         scrollTo("What am I looking at?")
-        compose.onNodeWithText("density clipped 118.24%: statistics unreliable").assertExists()
         capture()
     }
 
@@ -553,6 +553,20 @@ class ScreenShotsTest {
     @Test fun oipdNoAnswer() {
         shot { OipdScreen(OipdRead("SPY", reading = false, snapshot = Snapshot(null, null, Problem.ServerDown, "HTTP 503", checked = true)), null, coNow) }
         compose.onNodeWithText("The board did not load (HTTP 503). Press Refresh to try again.").assertExists()
+        capture()
+    }
+
+    /** No expiry could be fitted, but its open interest still has a map. */
+    @Test fun oipdTooThin() {
+        oipdShot("thin")
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdFitting() {
+        shot { OipdScreen(OipdRead("BRIO"), oipdAnswer("aldr"), coNow, remember { OipdUiState().apply { ticker = "BRIO" } }) }
+        compose.onNodeWithText("Fitting the stored chain of BRIO…").assertExists()
+        capture()
     }
 
     // VIX, on the web's invented envelope.
