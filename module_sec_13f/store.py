@@ -7,7 +7,7 @@ The one module that writes the file. Three tables (``core/rawstore.py`` MANIFEST
   ``sec13f_totals`` cell: shares, value, holders, flows, ...), ``complete`` and ``closed``.
 - ``sec13f_board_breaks``: per ticker and settled period, each filer that started or stopped reporting it.
 - ``sec13f_board_meta``: ``source``, the stamp of the ``ownership.duckdb`` build and the New York day the rows were
-  taken from.
+  taken from; ``page``, the stamp the page on disk was drawn from (#2787).
 
 **When it updates.** The board reads this file while its stamp matches the live ownership build and today's New
 York date (a quarter's ``complete`` turns on a date, so a new day is a new stamp). Otherwise ``sync`` (the Refresh
@@ -46,6 +46,7 @@ CELLS = "sec13f_board_cells"
 BREAKS = "sec13f_board_breaks"
 META = "sec13f_board_meta"
 SOURCE_KEY = "source"
+PAGE_KEY = "page"
 
 METRICS = ownership.SEC13F_METRICS
 REPORTABLE = "reportable"                # rcdata's kind of a whole-ticker break (#2664)
@@ -93,16 +94,23 @@ def source_stamp() -> str | None:
     return f"{st.st_size}:{st.st_mtime_ns}:{calendar.today_ny().isoformat()}"
 
 
-def stored_stamp(*, strict: bool = False) -> str | None:
-    rows = _query(f"SELECT value FROM {META} WHERE key = ?", [SOURCE_KEY], strict=strict, table=META)
+def stored_stamp(*, strict: bool = False, key: str = SOURCE_KEY) -> str | None:
+    rows = _query(f"SELECT value FROM {META} WHERE key = ?", [key], strict=strict, table=META)
     return json.loads(rows[0]["value"]) if rows and rows[0]["value"] is not None else None
 
 
 def is_stale() -> bool:
-    """A live ownership build or a new New York day the file has not taken yet: a board page rendered from the file
-    is out of date (#732). False when there is no ownership store, so a page is not re-rendered for nothing."""
+    """A live ownership build or a new New York day the page was not drawn from: it is out of date (#732). The page's
+    own stamp, not the file's: a draw that breaks off after ``sync`` leaves the file new and the page old (#2787). False
+    when there is no ownership store, so a page is not re-rendered for nothing."""
     stamp = source_stamp()
-    return stamp is not None and stamp != stored_stamp()
+    return stamp is not None and stamp != stored_stamp(key=PAGE_KEY)
+
+
+def mark_drawn(stamp: str) -> None:
+    """The page on disk is drawn from ``stamp``; called once it is written."""
+    rawstore.atomic(lambda tx: tx.write_rows(META, [{"key": PAGE_KEY, "value": json.dumps(stamp),
+                                                     "updated_at": time.time()}]), db=DB)
 
 
 def is_current() -> bool:

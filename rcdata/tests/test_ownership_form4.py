@@ -14,7 +14,7 @@ import pytest
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.ownership import edgar, form4, form345_sets, sec, sec13f_sets
+from revenuechaser.rcdata.build.ownership import edgar, form4, form345_sets, sched13dg, sec, sec13f, sec13f_sets
 
 from . import ownership_fixture as ox
 
@@ -409,3 +409,11 @@ def test_source_typos_are_counted_and_flagged_never_dropped_1416():
     assert found["tx_after_filing"].startswith("1 rows") and "a3" in found["tx_after_filing"]
     assert found["price_over_1m"].startswith("1 rows") and "a4" in found["price_over_1m"]
     assert con.execute(f"SELECT count(*) FROM {form4.TABLE}").fetchone()[0] == 6    # nothing dropped
+
+
+@pytest.mark.parametrize("module", [form4, sched13dg, sec13f])
+def test_a_cik_that_is_no_ascii_number_is_kept_as_filed(module):
+    """#2244 xs2-41-I4: ``"²".isdigit()`` is true and ``int`` refuses it; the three forms share one reader."""
+    norm = module.common.norm_cik
+    assert [norm(v) for v in ("0000320193", 320193, " 0007 ", "²", "n/a", "", None)] == [
+        "320193", "320193", "7", "²", "n/a", None, None]
