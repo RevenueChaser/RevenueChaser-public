@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 14
+    contract_version: 15
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -75,7 +75,7 @@ live candle chart reads the live lane, and a candle's colour is its direction. N
 envelope, one 13F filer's holdings over time. No token, state or component row changed.
 `contract_version 14` (24 Dec 2026, v1's Implied Probability carried over whole): §10 names a third chart that is not
 drawn from an envelope, one name's fitted option chain, and gained ranges around a line, points beside a fitted line and
-a legend of names alone. No token, state or component row changed.
+a legend of names alone. No token, state or component row changed. `contract_version 15` (24 Dec 2026, v1's Welcome carried over): §10 gained an axis whose steps double, for one price over decades, and §11 lets a name in a list of Welcome stand whole. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
 

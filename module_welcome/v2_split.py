@@ -19,12 +19,12 @@ def _event(e: dict) -> dict:
 def _calendar(now: float) -> dict:
     got = report.calendar_rows(now)
     if got is None:
-        return {"empty": report.NO_NEWS_BOARD, "head": "", "highlight": None, "next": [], "ipo": ""}
+        return {"empty": report.NO_NEWS_BOARD, "head": "", "highlight": None, "next": [], "ipo": "", "open": ""}
     hl, n = got["highlight"], len(got["events"])
     if not n:
-        return {"empty": report.NO_EVENTS, "head": "", "highlight": None, "next": [], "ipo": got["ipo"]}
+        return {"empty": report.NO_EVENTS, "head": "", "highlight": None, "next": [], "ipo": got["ipo"], "open": report.OPEN_WEEK}
     forecast, prev = news.event_values(hl) if hl else ("", "")
-    return {"empty": "", "head": f"{n} releases today", "ipo": got["ipo"], "next": [_event(e) for e in got["next"]],
+    return {"empty": "", "head": f"{n} releases today", "ipo": got["ipo"], "next": [_event(e) for e in got["next"]], "open": report.OPEN_NEWS,
             "highlight": {**_event(hl), "forecast": forecast, "prev": prev} if hl else None}
 
 

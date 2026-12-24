@@ -3,7 +3,7 @@
 import { amsterdamTime } from '../format/format';
 
 export type Release = { t: string; event: string; dots: string; dots_label: string };
-export type Headline = { headline_id: string; hm: string; headline: string; source: string; tickers: string[]; url: string; kind: string; option: string; move: string };
+export type Headline = { headline_id: string; hm: string; headline: string; source: string; tickers: string[]; url: string; kind: string; option: string; move: string; badge: [of: string, icon: string, word: string, tip: string] | null };
 export type EarningsRow = { ticker: string; mine: boolean; name: string; session: string; move: string };
 export type MarketTile = { key: string; label: string; value: string; delta: string; dir: 'good' | 'bad' | 'neutral' | 'flat'; spark: number[]; spark_label: string; day: string };
 export type BuilderFile = { name: string; tone: 'ok' | 'warn' | 'bad'; state: string; error: string; ago: string };
@@ -12,7 +12,7 @@ export type Answer = {
   title: string;
   sub: string;
   sessions: Array<[number, number]>;
-  calendar: { empty: string; head: string; highlight: (Release & { forecast: string; prev: string }) | null; next: Release[]; ipo: string };
+  calendar: { empty: string; head: string; highlight: (Release & { forecast: string; prev: string }) | null; next: Release[]; ipo: string; open: string };
   headlines: { rows: Headline[]; empty: string };
   earnings: { empty: string; note: string; days: Array<{ title: string; more: string; rows: EarningsRow[] }> };
   market: { tiles: MarketTile[]; empty: string; note: string };

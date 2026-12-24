@@ -70,6 +70,7 @@ def _open_tab(key: str, text: str) -> str:
 # ── the cards ────────────────────────────────────────────────────────────────────────────────────────────────────
 NO_NEWS_BOARD = "The News board is not built yet."
 NO_EVENTS = "Nothing on today's calendar."
+OPEN_WEEK, OPEN_NEWS = "See the week", "News board"
 NO_HEADLINES = "No headline in the last 24 hours."
 NO_EARNINGS = "No stored earnings for these two days."
 NO_RUNS = "No builder run is recorded yet."
@@ -103,7 +104,7 @@ def _calendar_card(now: float) -> str:
     ipo = f'<div class="muted sub">{got["ipo"]}</div>' if got["ipo"] else ""
     if not events:
         return head + f'<p class="empty">{NO_EVENTS}</p>' + ipo + \
-            _open_tab("module_news", "See the week") + \
+            _open_tab("module_news", OPEN_WEEK) + \
             "</section>"
     body = f'<div class="big">{len(events)} releases today</div>'
     if hl:
@@ -114,7 +115,7 @@ def _calendar_card(now: float) -> str:
         body += '<div class="muted sub">Next up</div><ul class="list">' + "".join(
             f'<li class="row"><span class="t">{hm(e["event_ts"])}</span><span>{esc(e["event"])}</span>'
             f'{dots_html(e.get("importance"))}</li>' for e in nxt) + "</ul>"
-    return head + body + ipo + _open_tab("module_news", "News board") + "</section>"
+    return head + body + ipo + _open_tab("module_news", OPEN_NEWS) + "</section>"
 
 
 def headline_rows(now: float) -> list[dict]:

@@ -252,10 +252,10 @@ test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put
 test('a panel that was off during a drag comes back in its own place, and the drag is kept (#2198)', async ({ page }) => {
   await openAt(page, 'light', 1187, '&view=dashboard');
   await expect(page.locator('[data-widget]').first()).toBeVisible();
-  const box = async (id: string) => {
-    const at = (await page.locator(`[data-widget="${id}"]`).boundingBox())!;
-    return [Math.round(at.x), Math.round(at.y)];
-  };
+  const box = (id: string) => page.locator(`[data-widget="${id}"]`).evaluate((item) => {
+    const at = item.getBoundingClientRect();
+    return [Math.round(at.x), Math.round(at.y + window.scrollY)];
+  });
   await page.waitForTimeout(400);
   const [breadth, beside] = [await box('macro-breadth'), await box('macro-risk')];
   const add = page.locator('[data-rc="add-menu"]');
@@ -266,6 +266,8 @@ test('a panel that was off during a drag comes back in its own place, and the dr
     await page.waitForTimeout(400);
   };
   await toggle();
+  // The mouse reaches only what is on the screen, and these panels stand under the day's.
+  await page.locator('[data-widget="macro-vix"]').evaluate((item) => item.scrollIntoView({ block: 'center' }));
   const title = (await page.locator('[data-widget="macro-vix"] .rc-panel-title').boundingBox())!;
   await page.mouse.move(title.x + 5, title.y + 5);
   await page.mouse.down();

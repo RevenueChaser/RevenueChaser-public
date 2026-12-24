@@ -25,7 +25,8 @@
      "event": "Wholesale inventories",
      "t": "19:00"
     }
-   ]
+   ],
+   "open": "News board"
   },
   "earnings": {
    "days": [
@@ -92,7 +93,7 @@
      "title": "Today · Tuesday 10 November · 10 companies"
     },
     {
-     "more": "",
+     "more": "and 2 more companies",
      "rows": [
       {
        "mine": true,
@@ -103,13 +104,55 @@
       },
       {
        "mine": false,
-       "move": "",
-       "name": "",
-       "session": "Time not confirmed",
-       "ticker": "ZQBA"
+       "move": "±5.0%",
+       "name": "Invented C Holdings",
+       "session": "After hours",
+       "ticker": "ZQBC"
+      },
+      {
+       "mine": false,
+       "move": "±5.0%",
+       "name": "Invented D Holdings",
+       "session": "After hours",
+       "ticker": "ZQBD"
+      },
+      {
+       "mine": false,
+       "move": "±5.0%",
+       "name": "Invented E Holdings",
+       "session": "After hours",
+       "ticker": "ZQBE"
+      },
+      {
+       "mine": false,
+       "move": "±5.0%",
+       "name": "Invented F Holdings",
+       "session": "After hours",
+       "ticker": "ZQBF"
+      },
+      {
+       "mine": false,
+       "move": "±5.0%",
+       "name": "Invented G Holdings",
+       "session": "After hours",
+       "ticker": "ZQBG"
+      },
+      {
+       "mine": false,
+       "move": "±5.0%",
+       "name": "Invented H Holdings",
+       "session": "After hours",
+       "ticker": "ZQBH"
+      },
+      {
+       "mine": false,
+       "move": "±5.0%",
+       "name": "Invented I Holdings",
+       "session": "After hours",
+       "ticker": "ZQBI"
       }
      ],
-     "title": "Wednesday 11 November · 2 companies"
+     "title": "Wednesday 11 November · 10 companies"
     }
    ],
    "empty": "",
@@ -173,34 +216,39 @@
      "url": "https://example.com/a"
     },
     {
-     "badge": null,
-     "group": "",
-     "headline": "Futures are little changed before the inflation report",
-     "headline_id": "ibkr:2",
-     "hm": "08:18",
-     "kind": "",
-     "lane": "market",
+     "badge": [
+      "id",
+      "✓",
+      "X id",
+      "The time in the tweet's X id matched the time of the mail"
+     ],
+     "group": "ZQCQ",
+     "headline": "An invented level holds before the inflation report",
+     "headline_id": "x:1",
+     "hm": "08:30",
+     "kind": "level",
+     "lane": "x",
      "move": "",
      "option": "",
-     "published_at": 1794295080.0,
+     "published_at": 1794295800.0,
      "run_at": 1794297598.0,
      "sentiment": "",
-     "source": "Invented Wire",
+     "source": "@invented",
      "tickers": [],
-     "url": ""
+     "url": "https://x.com/invented/status/1"
     },
     {
      "badge": null,
      "group": "",
      "headline": "Boreal Quarry and Cinder Quay agree on a supply deal <update>",
-     "headline_id": "ibkr:3",
-     "hm": "07:57",
+     "headline_id": "ibkr:2",
+     "hm": "08:18",
      "kind": "",
      "lane": "stocks",
      "move": "",
      "option": "",
-     "published_at": 1794293820.0,
-     "run_at": 1794297597.0,
+     "published_at": 1794295080.0,
+     "run_at": 1794297598.0,
      "sentiment": "",
      "source": "Invented Wire",
      "tickers": [
@@ -387,7 +435,8 @@
    "head": "",
    "highlight": null,
    "ipo": "",
-   "next": []
+   "next": [],
+   "open": ""
   },
   "earnings": {
    "days": [

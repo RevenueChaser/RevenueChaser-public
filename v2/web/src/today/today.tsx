@@ -1,6 +1,6 @@
 /** The "today" panels of Welcome (v1 `module_welcome/report.py`): the market's last closes, today's economic calendar, the
  * newest headlines, who reports, and the builder's files. */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { readLive } from '../board/live';
 import { Notice, Panel, SkeletonRows, Sparkline } from '../components';
@@ -16,31 +16,42 @@ export type Today = { answer: Answer | null; down: string | null; read: () => vo
 export function useToday(): Today {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [down, setDown] = useState<string | null>(null);
+  const last = useRef(0);
   const read = useCallback(() => {
+    const mine = ++last.current; // a slow answer never lands over a newer one
     readLive<Answer>('welcome/v2')
       .then((body) => {
+        if (mine !== last.current) return;
         setAnswer(body);
         setDown(null);
       })
-      .catch((e: unknown) => setDown(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => mine === last.current && setDown(e instanceof Error ? e.message : String(e)));
   }, []);
   useEffect(() => {
     read();
-    const t = setInterval(() => document.visibilityState === 'visible' && read(), READ_MS);
-    return () => clearInterval(t);
+    const seen = () => document.visibilityState === 'visible' && read();
+    const t = setInterval(seen, READ_MS);
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      last.current += 1;
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', seen);
+    };
   }, [read]);
   return { answer, down, read };
 }
 
-/** v1's header: the date, when the page was built, and the US session. */
-export function TodayHeader({ answer, nowMs }: { answer: Answer | null; nowMs: number }) {
+/** v1's header: the date, when the page was built, and the US session; and why the page is still that one, if a later read failed. */
+export function TodayHeader({ today: { answer, down }, nowMs }: { today: Today; nowMs: number }) {
   if (answer === null) return null;
   const session = sessionClock(answer.sessions, nowMs / 1000);
   return (
     <header className="rc-day-header" data-rc="today">
+      <span className="rc-day-quiet">Today</span>
       <h1>{answer.title}</h1>
       <span className="rc-day-quiet">{answer.sub}</span>
       <span className="rc-day-session" data-state={session.state} role="status">{session.text}</span>
+      {down !== null && <div className="rc-day-old"><Notice tone="amber" detail={down}>The last read failed; the day below is the one read before it.</Notice></div>}
     </header>
   );
 }
@@ -97,7 +108,7 @@ function Calendar({ calendar: c }: Answer) {
         {c.next.map((e) => <li key={`${e.t} ${e.event}`}><b>{e.t}</b><span className="rc-day-grow">{e.event}</span><Dots of={e} /></li>)}
       </ul>
       {c.ipo !== '' && <Quiet>{c.ipo}</Quiet>}
-      <Open board="module_news">News board</Open>
+      {c.open !== '' && <Open board="module_news">{c.open}</Open>}
     </>
   );
 }
@@ -107,7 +118,7 @@ function HeadlineItem({ r }: { r: Headline }) {
   return (
     <li data-id={r.headline_id}>
       <div className="rc-day-grow">
-        <Quiet>{[r.hm, r.source, r.kind, ...r.tickers].filter((part) => part !== '').join(' · ')}</Quiet>
+        <Quiet>{[r.hm, r.source, r.kind, ...r.tickers].filter((part) => part !== '').join(' · ')}{r.badge !== null && <span className="rc-day-badge" data-of={r.badge[0]} title={r.badge[3]}><b aria-hidden="true">{r.badge[1]}</b> {r.badge[2]}</span>}</Quiet>
         <p>{to === undefined ? r.headline : <a href={to} target="_blank" rel="noopener noreferrer">{r.headline}</a>}</p>
         {[r.option, r.move].filter((line) => line !== '').map((line) => <Quiet key={line}>{line}</Quiet>)}
       </div>
@@ -119,7 +130,6 @@ function Headlines({ headlines: { rows, empty } }: Answer) {
     <>
       {empty !== '' && <Quiet>{empty}</Quiet>}
       <ul className="rc-day-list">{rows.map((r) => <HeadlineItem key={r.headline_id} r={r} />)}</ul>
-      <Open board="module_news">News board</Open>
     </>
   );
 }

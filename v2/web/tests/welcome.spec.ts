@@ -100,6 +100,8 @@ test('a name is cut only where its table has no width left (VD2), and the calend
         .map((el) => `${el.closest<HTMLElement>('[data-widget]')?.dataset.widget}: ${el.textContent}`);
     }));
   expect(loose).toEqual([]);
+  const heads = await page.locator('[data-widget] .rc-th-label').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+  expect(heads).toEqual([]);
   const event = page.locator('[data-widget="macro-calendar"] .rc-td').filter({ hasText: 'Governor Christopher J. Waller' }).first();
   await expect(event).toHaveText('Discussion - Governor Christopher J. WallerPayments');
 });

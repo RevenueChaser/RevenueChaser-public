@@ -45,6 +45,11 @@ export type ChartBlockProps = {
   label: string;
 };
 
+/** The y scale: linear, or for one price over decades logarithmic with a grid line at every doubling. */
+export function yScale(body: ChartBody, range?: uPlot.Scale['range']): uPlot.Scale {
+  return { ...(range === undefined ? {} : { range }), ...(body.doubling === true ? { distr: 3, log: 2 } : {}) };
+}
+
 export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockProps) {
   const host = useRef<HTMLDivElement | null>(null);
   const [axis, setAxis] = useState<'fixed' | 'fit'>(body.axis ?? (body.fixedRange === undefined ? 'fit' : 'fixed'));
@@ -125,7 +130,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
               categories === undefined
                 ? { time: body.xKind === 'time' }
                 : { time: false, range: (): [number, number] => [-0.5, categories.length - 0.5] },
-            y: { ...(range === undefined ? {} : { range }), ...(body.doubling === true ? { distr: 3 as const, log: 2 as const } : {}) },
+            y: yScale(body, range),
           },
           axes: [
             {

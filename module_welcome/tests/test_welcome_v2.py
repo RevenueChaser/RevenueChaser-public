@@ -17,7 +17,7 @@ from . import welcome_rows as rows
 
 SAMPLE = Path(__file__).resolve().parents[2] / "v2" / "web" / "src" / "today" / "today.sample.json"
 #: What the screen reads and never prints as it is.
-SILENT = {"ok", "now", "sessions", "tone", "dir", "key", "spark", "headline_id", "published_at", "run_at", "lane", "url", "badge",
+SILENT = {"ok", "now", "sessions", "tone", "dir", "key", "spark", "headline_id", "published_at", "run_at", "lane", "url",
           "group", "sentiment", "mine", "dots_label", "spark_label", "option"}
 
 
@@ -35,6 +35,8 @@ def day():
 def _texts(part, key: str = "") -> list[str]:
     if key in SILENT:
         return []
+    if key == "badge":
+        return part[1:3] if part else []        # its class and its hover text stand in v1's tags
     if isinstance(part, dict):
         return [t for k, v in part.items() for t in _texts(v, k)]
     if isinstance(part, list):
@@ -76,9 +78,20 @@ def test_an_empty_store_says_why_in_v1s_words():
     assert len(a["sessions"]) == report.SESSION_DAYS
 
 
-def test_the_route_answers_the_owners_names_and_writes_nothing(day, monkeypatch):
+def test_an_x_post_carries_the_badge_of_v1s_page(day):
+    post = next(r for r in v2_split.answer(rows.MINE, rows.NOW)["headlines"]["rows"] if r["lane"] == "x")
+    assert post["badge"][1:3] == ["✓", "X id"] and post["kind"] == "level" and post["tickers"] == []
+    assert "level ✓ X id" in _page(rows.NOW, rows.MINE)
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_the_route_answers_the_owners_names_and_writes_nothing(stored, monkeypatch):
     monkeypatch.setattr(runners, "_load_watchlist", lambda: rows.MINE)
+    monkeypatch.setattr(v2_split.time, "time", lambda: rows.NOW)
     store = rawstore.board_db_path("welcome").parent
+    if stored:
+        rows.news()
+        rows.board()
 
     def held():
         return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(store.rglob("*")) if p.is_file()}
@@ -86,6 +99,8 @@ def test_the_route_answers_the_owners_names_and_writes_nothing(day, monkeypatch)
     before = held()
     r = dashboard.app.test_client().get("/api/welcome/v2")
     assert r.status_code == 200 and r.get_json()["ok"] is True
+    mine = {x["ticker"] for d in r.get_json()["earnings"]["days"] for x in d["rows"] if x["mine"]}
+    assert mine == (rows.MINE if stored else set())
     assert held() == before
 
 

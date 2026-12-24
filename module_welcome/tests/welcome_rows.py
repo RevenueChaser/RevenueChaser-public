@@ -31,8 +31,10 @@ def news() -> None:
          "tickers": json.dumps(tickers), "url": url, "fetched_at": NOW, "run_id": "t", "run_at": NOW - i}
         for i, (text, tickers, url) in enumerate([
             ("Zentara Quill raises its full-year outlook & names a new finance chief", ["ZQAF"], "https://example.com/a"),
-            ("Futures are little changed before the inflation report", [], None),
-            ("Boreal Quarry and Cinder Quay agree on a supply deal <update>", ["ZQBB", "ZQCQ"], None), ("A fourth story", [], None)], start=1)])
+            ("Boreal Quarry and Cinder Quay agree on a supply deal <update>", ["ZQBB", "ZQCQ"], None), ("A fourth story", [], None)], start=1)] + [
+        # An X post between the first two: no provider's own words, and the check's badge.
+        {"headline_id": "x:1", "provider": "x-follow", "published_at": NOW - 1800, "headline": "An invented level holds before the inflation report",
+         "source": "@invented", "tickers": json.dumps(["ZQCQ"]), "url": "https://x.com/invented/status/1", "kind": "level", "fetched_at": NOW, "run_id": "t", "run_at": NOW - 2}])
 
 
 def ipos() -> list[dict]:
@@ -44,7 +46,9 @@ def ipos() -> list[dict]:
 def board() -> None:
     first, second = date(2026, 11, 10), date(2026, 11, 11)
     names = [(first, f"ZQA{c}", "premarket" if i % 2 else "afterhours", f"Invented {c} Works", round(0.031 + i * 0.0125, 4)) for i, c in enumerate("ABCDEFGHIJ")]
+    # Two full days, which is the tallest the card gets.
     names += [(second, "ZQBA", "unknown", None, None), (second, "ZQBB", "premarket", "Boreal Quarry", 0.0815)]
+    names += [(second, f"ZQB{c}", "afterhours", f"Invented {c} Holdings", 0.05) for c in "CDEFGHIJ"]
     rawstore.write_rows("welcome_earnings", [
         {"earnings_date": d, "ticker": t, "report_session": s, "full_name": n, "expected_move_perc": m, "report_time": s, "source_session": date(2026, 11, 9),
          "first_seen": NOW - 3600, "last_seen": NOW, "retired_at": None, **_RUN} for d, t, s, n, m in names])

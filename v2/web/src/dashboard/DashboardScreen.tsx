@@ -213,7 +213,7 @@ export default function DashboardScreen() {
   const days = TODAY_PANELS.filter((panel) => !hidden.includes(panel.id));
   const panels = widgets.length + days.length;
   const visible = layout.filter((item) => !hidden.includes(item.i));
-  const ready = widgets.filter((widget) => hub.widget(widget.id).status === 'ready').length + (today.answer === null ? 0 : days.length);
+  const ready = widgets.filter((widget) => hub.widget(widget.id).status === 'ready').length + (today.answer === null || today.down !== null ? 0 : days.length);
   const rows = widgets.reduce((total, widget) => {
     const state = hub.widget(widget.id);
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
@@ -298,7 +298,7 @@ export default function DashboardScreen() {
       }
     >
       <div className="rc-dashboard" data-rc="dashboard" ref={containerRef}>
-        <TodayHeader answer={today.answer} nowMs={nowMs} />
+        <TodayHeader today={today} nowMs={nowMs} />
         {panels === 0 && (
           <NextStepCard
             title="No panels"

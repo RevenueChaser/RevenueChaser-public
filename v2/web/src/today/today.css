@@ -5,6 +5,12 @@
 .rc-day-quiet b { color: var(--fg); }
 .rc-day-session { margin-left: auto; padding: var(--sp-1) var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); color: var(--bright); font-size: var(--fs-sm); }
 .rc-day-session[data-state='open'] { border-color: var(--pos); }
+.rc-day-old { flex-basis: 100%; }
+.rc-day-badge { margin-left: var(--sp-2); }
+.rc-day-badge[data-of='ok'] { color: var(--pos); }
+.rc-day-badge[data-of='no'] { color: var(--neg); }
+.rc-day-badge[data-of='warn'] { color: var(--amber); }
+.rc-day-badge[data-of='id'] { color: var(--accent); }
 .rc-day-foot { margin-top: var(--sp-3); color: var(--muted); font-size: var(--fs-xs); }
 
 .rc-day-body { display: flex; flex-direction: column; gap: var(--sp-2); }

@@ -15,7 +15,7 @@ function Page() {
   const today = useToday();
   return (
     <>
-      <TodayHeader answer={today.answer} nowMs={day.now * 1000} />
+      <TodayHeader today={today} nowMs={day.now * 1000} />
       {TODAY_PANELS.map(({ id }) => <div key={id} data-widget={id}><TodayPanel id={id} today={today} nowMs={day.now * 1000} /></div>)}
       <TodayFooter answer={today.answer} />
     </>
@@ -69,13 +69,16 @@ it("draws today's calendar: the highlight, the next two, the IPO line (WE3)", as
 
 it('draws three headlines with their time and names, and links only a web address (WE4)', async () => {
   const bad = structuredClone(day);
-  bad.headlines.rows[1].url = 'javascript:alert(1)';
+  bad.headlines.rows[2].url = 'javascript:alert(1)';
   open(bad);
   await there();
   expect(lines('today-headlines')).toHaveLength(3);
   expect(lines('today-headlines')[2]).toBe('07:57 · Invented Wire · ZQBB · ZQCQBoreal Quarry and Cinder Quay agree on a supply deal <update>');
   const links = within(panel('today-headlines')).getAllByRole('link');
-  expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('rel')])).toEqual([['https://example.com/a', 'noopener noreferrer']]);
+  expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('rel')])).toEqual([['https://example.com/a', 'noopener noreferrer'], ['https://x.com/invented/status/1', 'noopener noreferrer']]);
+  // An X post wears its check, as on v1's page.
+  expect(lines('today-headlines')[1]).toBe('08:30 · @invented · level✓ X idAn invented level holds before the inflation report');
+  expect(document.querySelector('.rc-day-badge')?.getAttribute('title')).toBe(day.headlines.rows[1].badge?.[3]);
 });
 
 it('draws both days of earnings, the names on his lists marked, and how many more (WE5)', async () => {
@@ -110,7 +113,7 @@ it('opens the board a card is about (WE10)', async () => {
   open(day);
   await there();
   for (const [id, name, board] of [
-    ['today-calendar', 'News board →', 'module_news'], ['today-headlines', 'News board →', 'module_news'],
+    ['today-calendar', 'News board →', 'module_news'],
     ['today-earnings', 'Earnings Radar →', 'module_earnings_radar'], ['today-files', 'Settings →', 'module_settings'],
   ]) {
     fireEvent.click(within(panel(id)).getByRole('button', { name }));
@@ -129,6 +132,8 @@ it('says each empty card in words over an empty store, and draws no row (SH9b)',
     expect(panel(id).textContent).toContain(words);
   }
   expect(document.querySelectorAll('li')).toHaveLength(0);
+  // v1 has no press to a board that is not built, and names the week when the day holds nothing.
+  expect(within(panel('today-calendar')).queryByRole('button')).toBeNull();
 });
 
 it('reads again every minute, keeps the page while the dashboard is away, and says so when it never answered', async () => {
@@ -144,6 +149,7 @@ it('reads again every minute, keeps the page while the dashboard is away, and sa
   vi.stubGlobal('fetch', () => Promise.reject(new Error('away')));
   await act(() => vi.advanceTimersByTimeAsync(READ_MS));
   expect(lines('today-headlines')).toHaveLength(1);
+  expect(document.querySelector('[data-rc="today"]')?.textContent).toContain('The last read failed; the day below is the one read before it.away');
   cleanup();
   render(<Page />);
   await act(() => vi.advanceTimersByTimeAsync(0));
@@ -154,4 +160,22 @@ it("says who holds a locked store and what to do (SH9a)", async () => {
   open({ ok: false, message: 'The store is locked.', remedy: 'Wait for the build.' }, 503);
   await waitFor(() => expect(panel('today-market').querySelector('[data-rc="notice"]')).toBeTruthy());
   expect(panel('today-market').textContent).toContain('The store is locked. Wait for the build');
+});
+
+it('names the week when the day holds no release (WE3)', async () => {
+  open({ ...day, calendar: { ...none.calendar, empty: "Nothing on today's calendar.", ipo: day.calendar.ipo, open: 'See the week' } });
+  await there();
+  expect(panel('today-calendar').textContent).toContain(day.calendar.ipo);
+  expect(within(panel('today-calendar')).getByRole('button', { name: 'See the week →' })).toBeTruthy();
+});
+
+it('reads again when the page is seen again, and a slow answer never lands over a newer one', async () => {
+  const waiting: Array<(title: string) => void> = [];
+  vi.stubGlobal('fetch', () => new Promise((done) => waiting.push((title) => done({ ok: true, status: 200, json: () => Promise.resolve({ ...day, title }) }))));
+  render(<Page />);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(waiting).toHaveLength(2);
+  await act(async () => waiting[1]('The newer day'));
+  await act(async () => waiting[0]('The older day'));
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The newer day');
 });
