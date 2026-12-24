@@ -206,6 +206,53 @@ def test_a_closed_quarter_takes_a_cell_it_lacks_once_and_then_keeps_it(builder):
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 2.0)]
 
 
+def _not_retaken():
+    rawstore.atomic(lambda tx: tx.execute(f"DELETE FROM {store.META} WHERE key = ?", [store.RETAKE_KEY]), db=store.DB)
+
+
+def test_the_closed_quarters_are_taken_again_once_2860(builder):
+    """SPY's closed quarter was stored with twice its shares, a day before the build was right. The next sync takes every
+    closed quarter the board shows from the build again, on the same build too; a name the build no longer has and a
+    quarter before the board's range stay. Then the quarters are closed again."""
+    builder["totals"] = {"SPY": {P0: _cell(50.0, closed=True), Q1: _cell(200.0, closed=True), Q2: _cell(9.0)},
+                         "OLD": {Q1: _cell(3.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(P0, 1.0), _brk(Q1, 40.0)], "OLD": [_brk(Q1, 2.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {P0: _cell(5.0, closed=True), Q1: _cell(100.0, closed=True), Q2: _cell(9.0)}}
+    builder["breaks"] = {"SPY": [_brk(P0, 7.0), _brk(Q1, 20.0), _brk(Q1, 4.0, cik="2")]}
+    totals, breaks, written = store.sync()
+    assert written and totals == store.stored_totals() and breaks == store.stored_breaks()
+    assert {p: c["shares"] for p, c in totals["SPY"].items()} == {P0: 50.0, Q1: 100.0, Q2: 9.0}
+    assert totals["OLD"][Q1]["shares"] == 3.0 and breaks["OLD"] == [_brk(Q1, 2.0)]
+    assert breaks["SPY"] == [_brk(P0, 1.0), _brk(Q1, 20.0), _brk(Q1, 4.0, cik="2")]
+
+    builder["stamp"] = "build-2"
+    builder["totals"]["SPY"][Q1] = _cell(999.0, closed=True)
+    store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
+
+
+def test_a_retake_with_no_build_to_read_changes_nothing_2860(builder):
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {}
+    assert store.sync()[2] is False
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_stamp(key=store.RETAKE_KEY) is None
+
+
+def test_a_closed_cell_the_build_moved_away_from_is_named_in_the_log_2860(builder, caplog):
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}, "SPY": {Q1: _cell(200.0, closed=True)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(105.0, closed=True)}, "SPY": {Q1: _cell(100.0, closed=True)}}
+    with caplog.at_level("WARNING", logger=store.__name__):
+        store.sync()
+    assert [r.getMessage() for r in caplog.records] == [
+        f"13F board file: 1 closed cell(s) are over 10 % from the ownership build, e.g. SPY {Q1}"]
+
+
 def test_the_sync_that_adds_a_cell_leaves_the_stored_cells_alone(builder):
     builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
     store.sync()
