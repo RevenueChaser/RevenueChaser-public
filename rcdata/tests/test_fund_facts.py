@@ -1014,6 +1014,17 @@ def test_debt_lines_of_two_reports_in_two_currencies_make_no_total_2840(new, tot
     assert (row and row["value"]) == (total and pytest.approx(total)), why
 
 
+def test_usd_commercial_paper_beside_the_debt_of_a_cad_filer_is_still_added_2840():
+    # CP 2019: the debt in CAD from the 10-K, the commercial paper in USD from the next 10-Q.
+    filer = _foreign_gaap("CAD", "10-K")
+    filer["facts"]["us-gaap"]["LongTermDebtNoncurrent"] = {"units": {"CAD": [
+        fx._fact(1_000, "2025-12-31", "0000000004-26-000001", "2026-03-01", "10-K", "FY", 2025)]}}
+    filer["facts"]["us-gaap"]["CommercialPaper"] = {"units": {"USD": [
+        fx._fact(397, "2025-12-31", "0000000004-26-000002", "2026-04-22", "10-Q", "Q1", 2026)]}}
+    row = _by_key(facts.fact_rows(filer, "4", _cad_rates())[0])[("total_debt", "annual", date(2025, 12, 31))]
+    assert row["value"] == pytest.approx(1_197)
+
+
 # Fundamentals plan step 4 (avo, 16 Nov 2026: "Yes, all of step 4").
 def _ifrs_with(unit: str = "USD", **tags) -> dict:
     """``_ifrs_filer`` plus ifrs-full balance tags on its 2025 year end (the borrowing lines, ``FinanceCosts``)."""

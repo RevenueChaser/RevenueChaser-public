@@ -213,7 +213,7 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
     converted figure of the same report (GIL tags its cash in USD and, by currency, in seven others) and stays beside
     an older report's, where the reader takes the newer filing (KMDA's 2024 revenue, tagged in ILS by mistake, was
     served as 2.7 bn beside its 161 m). An annual report's converted figure gives way only to an annual report's. A
-    converted fact carries ``converted``."""
+    converted fact carries ``basis`` ``converted``, and one that stays beside an older converted one ``own``."""
     units = body.get("units") or {}
     out = dict(units)
     changed = False
@@ -225,7 +225,7 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
         for f in items or []:
             r = _rate(fx, cur, f.get("start"), str(f.get("end")))
             if r is not None and isinstance(f.get("val"), (int, float)):
-                conv.append({**f, "val": f["val"] * r, "converted": True})
+                conv.append({**f, "val": f["val"] * r, "basis": "converted"})
         if conv:
             only = cur                          # the IFRS path's rule: the body's first convertible currency alone
         usd = "USD" + (f"/{per}" if per else "")
@@ -240,7 +240,8 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
                 last[k] = max(last.get(k, ""), f.get("filed") or "")
             later = {id(f) for f in own if (f.get("filed") or "") > last.get(
                 (f.get("start"), f.get("end"), _annual_report_fact(f)), "")}
-            kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans or id(f) in later]
+            kept = [{**f, "basis": "own"} if id(f) in later else f for f in out.get(usd) or []
+                    if (f.get("start"), f.get("end")) not in spans or id(f) in later]
             out[usd] = conv + kept
             changed = True
     return {**body, "units": out} if changed else body
@@ -450,7 +451,7 @@ class _Index:
     instant), and per ``(concept, end)`` the newest of any span ending that day. A quarter, its fiscal year and the
     balance sheet can all end on one day, so a lookup asks for its own span first (the Opus review's N5). Per
     ``(concept, start, end, unit)`` also the oldest ``(filed, accn, value)``: the first-reported value (#277 A2).
-    ``converted``: ``(accn, end, value)`` of every fact converted to USD (#2840)."""
+    ``basis``: ``(accn, end, value)`` to the ``basis`` ``_in_usd`` gave the fact (#2840)."""
 
     def __init__(self, facts: dict):
         self.form: dict[str, str] = {}
@@ -458,7 +459,7 @@ class _Index:
         self.at_span: dict[tuple[str, str, str], tuple[str, str]] = {}
         self.usd_at_span: dict[tuple[str, str, str], float] = {}
         self.first_at_span: dict[tuple[str, str, str, str], tuple[str, str, float]] = {}
-        self.converted: set[tuple] = set()
+        self.basis: dict[tuple, str] = {}
         for taxonomy in (facts.get("facts") or {}).values():
             for concept, body in (taxonomy or {}).items():
                 for unit, units in ((body or {}).get("units") or {}).items():
@@ -470,8 +471,8 @@ class _Index:
                             continue
                         if (filed, accn) > self.at_end.get((concept, end), ("", "")):
                             self.at_end[(concept, end)] = (filed, accn)
-                        if f.get("converted"):
-                            self.converted.add((accn, _day(end), f.get("val")))
+                        if f.get("basis"):
+                            self.basis[(accn, _day(end), f.get("val"))] = f["basis"]
                         span = (concept, f.get("start") or "", end)
                         val = f.get("val")
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
@@ -717,8 +718,9 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
     not contradicted by the old report's figure. A total below 0 is no debt (#2758: MGLD 2011, ESE 2014): the sheet's
     positive combined amount stands in, itself checked once, or the total stays unknown.
 
-    Lines of two reports in two currencies are no sum either (#2840): NBIS's 2023 noncurrent line is the converted one
-    of its RUB report, 642 m, and its current line the 7 m of the USD report that restated the year without Yandex."""
+    A converted line and one the filer restated in USD since are no sum either (#2840): NBIS's 2023 noncurrent line is
+    the 642 m of its RUB report, and its current line the 7 m of the USD report that restated the year without Yandex.
+    CP's USD commercial paper beside its CAD debt is one: nothing was restated."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
     # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
     first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
@@ -730,10 +732,9 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
     if above(COMBINED_DEBT):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
-    # The report behind each line, with whether the line was converted; a zero line is the same in every currency.
-    reports = {(r["accn"], (r["accn"], r["period_end"], r["value"]) in index.converted) for r in terms if r["value"]}
-    mixed = len({accn for accn, _ in reports}) > 1 and len({conv for _, conv in reports}) > 1
-    return [] if total < 0 or mixed or any(above(f) for f in PROOF_LINES) else terms
+    # A zero line is the same in every currency.
+    bases = {index.basis.get((r["accn"], r["period_end"], r["value"])) for r in terms if r["value"]}
+    return [] if total < 0 or bases >= {"converted", "own"} or any(above(f) for f in PROOF_LINES) else terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:

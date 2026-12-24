@@ -2826,8 +2826,8 @@ real USD fact.
 A filer that **moved to USD** is the other side of that rule (#2840). When its newest annual report is mostly in USD, a
 USD figure of any report that is mostly in USD is its own figure: it wins over a converted one of the same report or of
 an older one. KMDA's 2024 revenue, tagged in ILS by mistake, was served as 2.7 bn beside the 161 m of its next report. A
-USD figure in a report that is mostly in another currency stays a translation, however late it is filed. Debt lines of
-two reports in two currencies are not summed: the total is unknown.
+USD figure in a report that is mostly in another currency stays a translation, however late it is filed. A
+converted debt line and one the filer restated in USD since are not summed: the total is unknown.
 
 ### Setting a dataset's start time can silently drop its hold
 

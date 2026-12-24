@@ -546,8 +546,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 10: a total_debt that a larger debt line of its own sheet contradicts is the filer's combined amount or unknown
 #    (facts._not_a_part, #2658), and both units of an IFRS concept in one currency are converted (facts._in_usd, #2432).
 # 11: a filer that reports in USD now is served the USD figures of its USD reports before our conversions
-#    (facts._usd_reports, #2840); a total_debt below zero, or of two reports in two currencies, is unknown
-#    (facts._not_a_part, #2758).
+#    (facts._usd_reports, #2840); a total_debt below zero, or of a converted line and one
+#    restated in USD since, is unknown (facts._not_a_part, #2758).
 EXTRACT_VERSION = 11
 
 
