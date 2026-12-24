@@ -272,7 +272,7 @@ describe('the Watch lists screen', () => {
       Object.defineProperty(event, 'clientY', { value: clientY });
       fireEvent(target, event);
     };
-    drop(screen.getAllByRole('button', { name: 'Move this row' })[1], 'NVDA', 0);
+    drop(screen.getByRole('button', { name: 'Move TSM' }), 'NVDA', 0);
     await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
     drop(screen.getByRole('button', { name: 'Move Chips' }), 'Later', 1);
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/sections/order'))).toBe(true));
@@ -328,6 +328,73 @@ describe('the Watch lists screen', () => {
     expect(calls.filter((c) => c.url.endsWith('/symbol/add'))).toHaveLength(1);
     saved(await answer({ ok: true, payload: payload(['NASDAQ:NVDA', 'NYSE:TSM']) }));
     await waitFor(() => expect(screen.getByText('TSM')).toBeTruthy());
+  });
+
+  it('a press while a save runs is refused in words, and another list starts free of that save (#2690)', async () => {
+    const saved: ((r: Response) => void)[] = [];
+    const slow = () => new Promise<Response>((done) => void saved.push(done));
+    const other = { ...payload(['NYSE:TSM', 'NYSE:IBM']), list: { ...payload([]).list, id: 'other', name: 'Other' } };
+    const calls = open('/?view=watchlists&list=core', {
+      '/core/board': boardOf(payload(['NASDAQ:NVDA', 'NASDAQ:AMD'])),
+      '/other/board': boardOf(other),
+      '/core/symbol/move': slow,
+      '/other/symbol/move': slow,
+    });
+    const press = (name: string) => fireEvent.keyDown(screen.getByRole('button', { name: `Move ${name}` }), { key: 'ArrowDown' });
+    await screen.findByText('AMD');
+    press('NVDA');
+    const refused = 'Not saved: the change before it was still being saved. Make this one again';
+    expect(screen.queryByText(refused)).toBeNull();
+    press('AMD');
+    expect(screen.getByText(refused)).toBeTruthy();
+    for (const [menu, sent] of [['Delete list', '/core/delete'], ['New list', '/new']]) {
+      fireEvent.click(screen.getByText(menu));
+      if (menu === 'New list') fireEvent.change(screen.getByRole('textbox', { name: 'New list name' }), { target: { value: 'Ideas' } });
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+      expect(calls.some((c) => c.url.endsWith(sent)), menu).toBe(false);
+    }
+
+    window.history.pushState(null, '', '/?view=watchlists&list=other');
+    fireEvent.popState(window);
+    await screen.findByText('IBM');
+    expect(screen.queryByText('Saving…')).toBeNull();
+    press('TSM');
+    expect(calls.filter((c) => c.url.endsWith('/symbol/move')).map((c) => c.body)).toEqual([
+      { symbol: 'NASDAQ:NVDA', section_id: 's1', order: ['NASDAQ:AMD', 'NASDAQ:NVDA'] },
+      { symbol: 'NYSE:TSM', section_id: 's1', order: ['NYSE:IBM', 'NYSE:TSM'] },
+    ]);
+    // The first list's answer neither draws over this one nor ends its save; a refusal names the list it is about.
+    saved[0](await answer({ ok: false, error: 'held' }, 503));
+    await screen.findByText('Not saved: Core: held');
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    saved[1](await answer({ ok: true, payload: other }));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+  });
+
+  it('a question answered after the save it was opened during is sent (#2690)', async () => {
+    let saved: (r: Response) => void = () => undefined;
+    const data = payload(['NASDAQ:NVDA', 'NASDAQ:AMD']);
+    const calls = open('/?view=watchlists', {
+      '/first/board': boardOf(data),
+      '/symbol/move': () => new Promise<Response>((done) => (saved = done)),
+      '/section/add': () => answer({ ok: true, payload: data }),
+    });
+    await screen.findByText('AMD');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move NVDA' }), { key: 'ArrowDown' });
+    fireEvent.click(screen.getByRole('button', { name: '+ Section' }));
+    saved(await answer({ ok: true, payload: data }));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+    fireEvent.change(screen.getByRole('textbox', { name: 'New section name' }), { target: { value: 'Ideas' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/section/add'))).toBe(true));
+  });
+
+  it('a press refused by a locked store says who holds it and what to do (#2690)', async () => {
+    const locked = { ok: false, error: 'store_locked', message: 'The database is currently locked by another process: python.', remedy: 'Stop that process.' };
+    open('/?view=watchlists', { '/first/board': boardOf(payload(['NASDAQ:NVDA', 'NASDAQ:AMD'])), '/symbol/move': () => answer(locked, 503) });
+    await screen.findByText('AMD');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move NVDA' }), { key: 'ArrowDown' });
+    await screen.findByText('Not saved: The database is currently locked by another process: python. Stop that process');
   });
 
   it('closes an open question when another list opens', async () => {

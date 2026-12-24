@@ -254,7 +254,13 @@ export function SortableHeader({
   }
   return (
     <div className="rc-th" data-align={align} data-rc="column-sort">
-      <button type="button" className="rc-th-button" onClick={(event) => onSort(sortKey, event.shiftKey)} aria-label={`Sort by ${label}`}>
+      <button
+        type="button"
+        className="rc-th-button"
+        onClick={(event) => onSort(sortKey, event.shiftKey)}
+        // `aria-sort` says the way, not which of two sorted columns comes first.
+        aria-label={`Sort by ${label}${rank === undefined ? '' : rank === 1 ? ', sorts first' : ', sorts second'}`}
+      >
         <span className="rc-th-label">{label}</span>
         <span className="rc-th-caret" aria-hidden="true">
           {caretFor(current, sortKey)}
