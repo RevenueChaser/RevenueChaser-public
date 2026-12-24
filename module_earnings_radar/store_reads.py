@@ -516,20 +516,19 @@ def evenings_before(report_days: dict[str, date | None], today: date | None = No
         return {}
     reach = timedelta(days=EVENING_BEFORE_DAYS)
     try:
-        rows = read.earnings_options(start=min(past.values()) - reach, end=max(past.values()) - timedelta(days=1),
-                                     tickers=sorted(past))
+        out: dict[str, dict] = {}
+        for r in read.earnings_options(start=min(past.values()) - reach, end=max(past.values()) - timedelta(days=1),
+                                       tickers=sorted(past)):
+            ticker, evening = str(r.get("ticker") or "").upper(), _day(r.get("session_date"))
+            levels = {f: r.get(f) for f in GEX_LEVEL_FIELDS}
+            if ticker not in past or evening is None or all(v is None for v in levels.values()):
+                continue
+            if past[ticker] - reach <= evening < past[ticker] and (
+                    ticker not in out or evening > out[ticker]["session_date"]):
+                out[ticker] = {"session_date": evening, "gex_levels": levels}
     except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
         logger.warning("earnings evenings read failed: %s: %s", type(exc).__name__, exc)
         return {}
-    out: dict[str, dict] = {}
-    for r in rows:
-        ticker, evening = str(r.get("ticker") or "").upper(), _day(r.get("session_date"))
-        levels = {f: r.get(f) for f in GEX_LEVEL_FIELDS}
-        if ticker not in past or evening is None or all(v is None for v in levels.values()):
-            continue
-        if past[ticker] - reach <= evening < past[ticker] and (
-                ticker not in out or evening > out[ticker]["session_date"]):
-            out[ticker] = {"session_date": evening, "gex_levels": levels}
     return out
 
 

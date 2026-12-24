@@ -1656,7 +1656,7 @@
        "gex": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "No stored options for this name"
+        "tip": "No stored options for this report; they are kept from two evenings before it"
        },
        "liquidity": {
         "t": "N/A",
@@ -1834,7 +1834,7 @@
        "gex": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "No stored options for this name"
+        "tip": "No stored options for this report; they are kept from two evenings before it"
        },
        "liquidity": {
         "t": "Tradeable",
@@ -2193,7 +2193,7 @@
        "gex": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "No stored options for this name"
+        "tip": "No stored options for this report; they are kept from two evenings before it"
        },
        "liquidity": {
         "t": "Tradeable",

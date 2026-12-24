@@ -415,7 +415,7 @@ class EarningsPipeline:
             (self._evenings_before or {}).get(ticker) or {})
         gex_day = str(evening.get("session_date") or "")[:10]
         gex_as_of = gex_day if gex_day and gex_day != latest else ""
-        gex_spot = spot if spot is not None else shown.close_on(closes, gex_day) if gex_as_of else price
+        gex_spot = (shown.close_on(closes, gex_day) or spot) if gex_day else price
         return {"price": price, "price_as_of": price_day if price_day and price_day != latest else "",
                 "gex": evening.get("gex_levels") or {}, "gex_as_of": gex_as_of, "gex_spot": gex_spot}
 
@@ -1465,8 +1465,9 @@ def _institutional_flow_comment(flow: dict):
 
 #: Board text for the option prints UW served and nothing serves now; the store gets them from ThetaData (#1860).
 WAIT_FLOW = "waiting for ThetaData (#2018 flow)"
-#: The GEX levels come from ThetaData's nightly chain since 17 Dec 2026; a name it does not hold has none (#2819).
-GEX_MISSING = "GEX unavailable: no stored options"
+#: The GEX levels come from ThetaData's nightly chain since 17 Dec 2026, which keeps a name's levels on the two evenings
+#: before its report (``rcdata/build/options/names.REPORT_DAYS``); a name it does not hold has none (#2819).
+GEX_MISSING = "GEX unavailable: no stored options for this report"
 GEX_NO_CLOSE = "GEX unavailable: no stored close to compare the levels with"
 
 

@@ -98,7 +98,7 @@ kept apart from the rules' inputs: R4 still has no price and no past moves, R6 s
 | Past 1-day move | the reaction session's close over the close before it | the report has no known time of day (the time of the card's own report stands for the past ones), or a session has no bar |
 | Past implied move | nothing: no option price from before those reports is stored | always |
 | Edge | median 1-day move of the last four reports before this one, over the expected move | fewer than three moves, or no expected move |
-| GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the nightly option chain did not hold the name |
+| GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the chain did not hold the name, or the report is more than two evenings ahead |
 
 ## Sector Classification
 

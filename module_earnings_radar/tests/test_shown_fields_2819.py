@@ -11,7 +11,7 @@ from revenuechaser.core import calendar
 from revenuechaser.module_earnings_radar import pipeline, shown, store_reads, stored_inputs
 from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline, nrc_from_card
-from revenuechaser.module_earnings_radar.report import _edge_cell, _gex_profile_cell, _price_cell
+from revenuechaser.module_earnings_radar.report import _edge_cell, _gamma_regime_tip, _gex_profile_cell, _price_cell
 from revenuechaser.core.tests.d01_seed import write_d01
 
 LATEST = date(2026, 12, 23)                                        # Wednesday
@@ -116,9 +116,16 @@ def test_a_past_report_shows_the_evening_before_it_against_that_evenings_close()
     assert f"{close:.2f}" in cell and "200.00" not in cell and "vs flip · 12/21" in cell
 
 
+def test_tonights_levels_are_not_compared_with_an_old_close():
+    card = _pipeline(report="2026-12-24", bars=_bars(last=date(2026, 12, 4)), evening=LATEST)._score("ZQAA")
+    assert (card.gex_gamma_flip, card.gex_spot, card.price_as_of) == ("$110.00", "", "2026-12-04")
+    assert card.gex_structure.startswith("GEX unavailable: no stored close") and "unknown" in _gamma_regime_tip(card)
+    assert "flip N/A" in _gex_profile_cell(card)
+
+
 def test_a_name_without_options_says_so_beside_its_price():
     card = _pipeline()._score("ZQAA")
-    assert card.current_price and card.gex_structure == "GEX unavailable: no stored options"
+    assert card.current_price and card.gex_structure == "GEX unavailable: no stored options for this report"
     assert "No stored options" in _gex_profile_cell(card) and "gex-track" not in _gex_profile_cell(card)
 
 
@@ -207,7 +214,14 @@ def test_the_one_day_move(day, timing, move):
     assert shown.move_1d(closes, day, timing) == (None if move is None else pytest.approx(move))
 
 
-def test_a_hole_in_the_bars_is_no_one_day_move():
+@pytest.mark.parametrize("missing", ["2026-12-15", "2026-12-14"])
+def test_a_missing_session_is_no_one_day_move(missing):
+    """The report day's bar, or the one before it: the next stored close would be a two-session move."""
+    closes = [{"date": d, "close": c} for d, c in (("2026-12-11", 50.0), ("2026-12-14", 50.0), ("2026-12-15", 55.0), ("2026-12-16", 55.0)) if d != missing]
+    assert shown.move_1d(closes, "2026-12-15", "BMO") is None
+
+
+def test_a_long_hole_in_the_bars_is_no_one_day_move():
     closes = [{"date": d, "close": c} for d, c in (("2026-11-02", 50.0), ("2026-12-21", 55.0))]
     assert shown.move_1d(closes, "2026-12-21", "BMO") is None and shown.move_1d(closes, "2026-11-20", "AMC") is None
 

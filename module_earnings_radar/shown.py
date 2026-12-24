@@ -9,10 +9,9 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from revenuechaser.core.reaction_anchor import reaction_anchor, session_closes, timing_kind
+from revenuechaser.core import calendar
+from revenuechaser.core.reaction_anchor import session_closes, timing_kind
 
-#: Calendar days between two sessions that still count as next to each other: a weekend with a holiday is four.
-NEXT_SESSION_DAYS = 5
 #: A quarter reported this many days before the card's report day, or later, is the card's own report: the sources can
 #: date one release a few days apart, and Edge compares the move the options priced with the reports *before* it.
 OWN_REPORT_DAYS = 10
@@ -34,20 +33,14 @@ def move_1d(bars, report_date: str, timing) -> float | None:
 
     A report before the open moves its own day, one after the close moves the next session. None for an unknown time of
     day, and when either session has no stored bar."""
-    if timing_kind(timing) is None:
+    kind = timing_kind(timing)
+    if kind is None:
         return None
-    anchor = reaction_anchor(bars, report_date, timing)
-    if anchor is None:
-        return None
-    day, close = anchor
-    before = [d for d in session_closes(bars)[0] if d < day]
-    if not before or max(_days(before[-1], day), _days(report_date, day)) > NEXT_SESSION_DAYS:
-        return None
-    return close / close_on(bars, before[-1]) - 1
-
-
-def _days(start: str, end: str) -> int:
-    return (date.fromisoformat(end) - date.fromisoformat(start)).days
+    one, day = timedelta(days=1), date.fromisoformat(report_date)
+    session = calendar.next_trading_day(day if kind == "amc" else day - one)
+    closes = session_closes(bars)[1]
+    after, before = closes.get(session.isoformat()), closes.get(calendar.previous_trading_day(session - one).isoformat())
+    return after / before - 1 if after and before else None
 
 
 def past_reports(rows, timing, bars, today: date) -> list[dict]:

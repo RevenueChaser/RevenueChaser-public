@@ -1537,6 +1537,8 @@ def _gamma_regime_tip(card) -> str:
     flip = card.gex_gamma_flip.replace("$", "") if card.gex_gamma_flip else None
     if not flip:
         return "gamma regime unknown (no flip level)"
+    if (card.gex_structure or "").startswith("GEX unavailable"):
+        return "gamma regime unknown (no close to compare the levels with)"
     if "Negative gamma regime" in (card.gex_structure or ""):
         return f"negative gamma — spot below flip ${flip}: dealers amplify moves (more volatility) till flip is reclaimed"
     return f"positive gamma — spot above flip ${flip}: dealers dampen moves (range-bound) till flip is tested"
@@ -1644,8 +1646,8 @@ def _gex_nudge(positions: list, gap: float = 16.0) -> list:
 def _gex_profile_cell(card) -> str:
     """Horizontal GEX track: raw ticks on the true price scale, plus labelled
     level keys (P/M/S/F/C) anchored to their ticks and nudged apart."""
-    # Levels of an older evening are compared with that evening's own close, never with today's price (#2819).
-    spot_text = card.gex_spot or ("" if card.gex_as_of else card.current_price)
+    # Levels are compared with the close of their own evening, never with a price of another day (#2819).
+    spot_text = card.gex_spot or ("" if card.gex_as_of or card.price_as_of else card.current_price)
     levels = []
     for attr, letter, cls, short, full in _GEX_LEVELS:
         val = _gex_num(spot_text if cls == "spot" else getattr(card, attr, ""))
@@ -1656,7 +1658,7 @@ def _gex_profile_cell(card) -> str:
         levels.append({"letter": letter, "cls": cls, "short": short,
                        "full": full, "value": val})
     if all(l["cls"] == "spot" for l in levels):     # a price alone is no GEX profile
-        return '<span style="color:#484f58" title="No stored options for this name">N/A</span>'
+        return '<span style="color:#484f58" title="No stored options for this report; they are kept from two evenings before it">N/A</span>'
 
     xs = [l["value"] for l in levels]
     lo, hi = min(xs), max(xs)
