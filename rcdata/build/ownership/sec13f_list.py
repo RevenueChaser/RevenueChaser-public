@@ -64,11 +64,7 @@ def arrived_after(mtime: float) -> list[date]:
 
 def links(html: str, page: str) -> dict[str, str]:
     """``{quarter: absolute URL}`` of the text files the page links (the first link of a quarter wins)."""
-    from urllib.parse import urljoin
-    out: dict[str, str] = {}
-    for href, quarter in LINK.findall(html):
-        out.setdefault(quarter.lower(), urljoin(page, href))
-    return out
+    return sec.links(html, page, LINK, lambda m: m[2].lower())
 
 
 def parse(quarter: str, body: bytes) -> list[dict]:

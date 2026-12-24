@@ -117,7 +117,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow }
         <button type="button" className="rc-button" aria-pressed={flow} onClick={onFlow}>Options flow</button>
       </p>
       {bars !== null && bars.t.length > 0 ? (
-        <CandleChart bars={bars} label={`${sym}, one-minute candles and volume`} height={CHART_PX[size]} />
+        <CandleChart bars={bars} label={`${sym}, one-minute candles and volume`} nowMs={nowMs} height={CHART_PX[size]} />
       ) : why !== undefined ? (
         <Notice tone="amber" detail={why}>IBKR gives no minute bars for {sym}.</Notice>
       ) : feed.state !== 'live' ? (
