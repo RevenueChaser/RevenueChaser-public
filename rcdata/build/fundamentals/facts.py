@@ -230,7 +230,7 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
         if conv:
             only = cur                          # the IFRS path's rule: the body's first convertible currency alone
         usd = "USD" + (f"/{per}" if per else "")
-        own = [f for f in out.get(usd) or [] if f.get("accn") in usd_reports]
+        own = [f for f in out.get(usd) or [] if f.get("accn") in usd_reports and isinstance(f.get("val"), (int, float))]
         stated = {(f.get("start"), f.get("end"), f.get("accn")) for f in own}
         conv = [f for f in conv if (f.get("start"), f.get("end"), f.get("accn")) not in stated]
         if conv:
@@ -238,16 +238,16 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
             last: dict[tuple, tuple] = {}
             for f in conv:
                 k = (f.get("start"), f.get("end"), _annual_report_fact(f))
-                last[k] = max(last.get(k, ("", 0)), (f.get("filed") or "", f["val"]))
-            kept = []
+                last[k] = max(last.get(k, ("", "", 0)), (f.get("filed") or "", f.get("accn") or "", f["val"]))
+            mine, kept = {id(f) for f in own}, []
             for f in out.get(usd) or []:
-                filed, val = last.get((f.get("start"), f.get("end"), _annual_report_fact(f)), ("", None))
+                *filing, val = last.get((f.get("start"), f.get("end"), _annual_report_fact(f)), ("", "", None))
                 if (f.get("start"), f.get("end")) not in spans:
                     kept.append(f)
-                elif f.get("accn") in usd_reports and (f.get("filed") or "") > filed:
+                elif id(f) in mine and [f.get("filed") or "", f.get("accn") or ""] > filing:
                     moved = val is not None and abs(f["val"] - val) > (PART_OF_DEBT - 1) * abs(val)
                     kept.append({**f, "basis": "restated"} if moved else f)
-            out[usd] = conv + kept
+            out[usd] = kept + conv  # the reader takes the first of two reports filed on one day
             changed = True
     return {**body, "units": out} if changed else body
 

@@ -957,6 +957,27 @@ def test_a_later_usd_figure_of_a_filer_that_moved_to_usd_wins_2840(newest_unit, 
     assert row["first_value"] == pytest.approx(2_700)                   # what the first report said stays readable
 
 
+@pytest.mark.parametrize("usd, annual, quarterly, why", [
+    ((999, "2025-03-01", "0000000002-25-000002", "20-F"), 999, None, "ARBK: both reports filed on one day"),
+    ((None, "2026-03-01", "0000000002-26-000001", "20-F"), 300, None, "a USD fact without a value replaces nothing"),
+    ((999, "2025-08-01", "0000000002-25-000003", "6-K"), 300, 999, "a 6-K does not replace the annual report's"),
+])
+def test_which_usd_figure_replaces_the_converted_one_2840(usd, annual, quarterly, why):
+    val, filed, accn, form = usd
+    end, fp = "2024-12-31", "FY" if form == "20-F" else "Q2"
+    filer = _ifrs_filer("USD")
+    units = filer["facts"]["ifrs-full"]["CashAndCashEquivalents"]["units"]
+    units["EUR"] = [fx._fact(300, end, "0000000002-25-000001", "2025-03-01", "20-F", "FY", 2024)]
+    units["USD"].append(fx._fact(val, end, accn, filed, form, fp, 2025))
+    # The report itself is in USD: most of its figures are.
+    for tag in ("Assets", "ProfitLoss", "Equity"):
+        filer["facts"]["ifrs-full"].setdefault(tag, {"units": {}})["units"].setdefault("USD", []).append(
+            fx._fact(50, end, accn, filed, form, fp, 2025, "2024-01-01" if tag == "ProfitLoss" else None))
+    by = _by_key(facts.fact_rows(filer, "2", fx_rates.index_rates([("EUR", end, 1.0)]))[0])
+    got = [(by.get(("cash", kind, date(2024, 12, 31))) or {}).get("value") for kind in ("annual", "quarterly")]
+    assert got == [annual, quarterly], why
+
+
 def test_a_translation_in_an_older_report_stays_one_after_the_move_to_usd_2840():
     # JOYY reported in CNY until 2021 with a USD column at the year-end rate; its newest report is in USD.
     filer = _ifrs_filer("USD")
