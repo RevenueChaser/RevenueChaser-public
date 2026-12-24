@@ -20,13 +20,12 @@ from pathlib import Path
 
 from revenuechaser.core.calendar import NY
 
-NONE = ("No Earnings Radar page is written yet.", "A run started by hand scores the day's reporters and writes it.")
+NONE = ("No Earnings Radar page is written yet.", "A Fetch scores the reporters of the days it is given and writes it.")
 OLD = ("The stored Earnings Radar page was written by another version of the board, so it cannot be read here.",
-       "The next run, started by hand, writes a new one.")
-#: v1's help ends with what its Fetch and Refresh do; v2 has one press.
+       "The next Fetch writes a new one.")
+#: v1's help ends with what its Fetch and Refresh do; v2 says it of its own two presses.
 FETCH_WORDS = " Fetch reads the earnings calendar"
-#: No timer runs the board since 17 December 2026 (avo).
-REFRESH_WORDS = (" A run started by hand reads the stored calendar for its day (Finnhub, or Alpha Vantage where Finnhub has no "
+REFRESH_WORDS = (" Fetch reads the stored calendar for the picked days (Finnhub, or Alpha Vantage where Finnhub has no "
                  "day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the "
                  "last written board again; it scores nothing.")
 

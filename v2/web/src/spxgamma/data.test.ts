@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 
 import { roundSteps } from './Charts';
-import { between, cumulativeBody, months, spread, tornadoBody, type Answer, type Block, type Day, type Page } from './data';
+import { monthsOf } from '../components/days';
+import { between, cumulativeBody, spread, tornadoBody, type Answer, type Block, type Day, type Page } from './data';
 import file from './spxgamma.sample.json';
 
 const sample = file as unknown as { uw: Page; chain: Page; days: { days: Day[] } } & Record<string, Answer>;
@@ -43,7 +44,7 @@ it('the running sum keeps its strikes as the axis and names both ends of each ba
 });
 
 it('the calendar stands in months of five days', () => {
-  const all = months(sample.days.days);
+  const all = monthsOf(sample.days.days);
   expect(all.map((m) => m.name)).toEqual(['2026-06', '2026-07', '2026-08']);
   expect(all[0].weeks).toHaveLength(1);
   expect(all[1].weeks[0].map((d) => d?.day ?? null)).toEqual([null, null, '2026-07-01', '2026-07-02', '2026-07-03']);

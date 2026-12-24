@@ -1,15 +1,17 @@
 /** The SPX Gamma board in v2 (claude-coordinator `repos/revenuechaser/_V2plan/plans/2026-12-24_0645_claude-a_v2-spx-gamma-
  * plan.md`). v1 (`module_spx_gamma/`) is the input: one stored day, drawn from the snapshot v1's own page was drawn from.
- * The nightly run brings the days; no press here starts a job, and REFRESH builds the open day again from the store. */
+ * The nightly run brings the days and Fetch one that is missing; REFRESH builds the open day again and starts no job. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { readLive } from '../board/live';
 import { AppBar, Banner, Chip, CommandBox, Dialog, Legend, NextStepCard, Notice, ScreenToolbar, Shell, SkeletonRows, StatusLine } from '../components';
+import { DayGrid, monthsOf } from '../components/days';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { footerLine } from '../format/format';
+import { runJob } from '../screener/refresh';
 import { Blocks, chipTone } from './Blocks';
-import { months, type Answer, type Day, type Group, type Page } from './data';
+import { type Answer, type Day, type Group, type Page } from './data';
 import './spxgamma.css';
 
 const BOARD = 'module_spx_gamma';
@@ -31,7 +33,9 @@ export default function SpxGammaScreen() {
   const [d, setD] = useState<Answer | null>(null);
   const [days, setDays] = useState<Day[] | null>(null);
   const [daysDown, setDaysDown] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
+  /** The open calendar: `open` picks a day to read, `fetch` starts on the newest day to Fetch. */
+  const [picking, setPicking] = useState<'open' | 'fetch' | null>(null);
+  const [fetching, setFetching] = useState<string | null>(null);
   const [folds, setFolds] = useState<readonly string[]>([]);
   const [note, setNote] = useState<string | null>(null);
 
@@ -101,12 +105,33 @@ export default function SpxGammaScreen() {
 
   const stored = (days ?? []).filter((x) => x.stored).length;
   const scope = days === null ? '' : 'stored days in the calendar';
-  const running = loaded.status === 'loading' ? `Reading ${asked ?? 'the newest day'}…` : undefined;
+  const running = fetching !== null ? fetching : loaded.status === 'loading' ? `Reading ${asked ?? 'the newest day'}…` : undefined;
   const pick = (day: string) => {
-    setPicking(false);
+    setPicking(null);
     setNote(null);
     setAsked(day);
   };
+  /** v1's Fetch of one day. The chain can hold no session for it: the run then builds the last one before it. */
+  const fetchDay = async (day: string) => {
+    setPicking(null);
+    setNote(null);
+    setFetching(`Fetch of ${day}: queued…`);
+    const ended = await runJob('spxgamma', new URLSearchParams({ date: day }).toString(), 'Fetch', (status) => setFetching(`Fetch of ${day}: ${status}…`));
+    if (ended.ok) {
+      const body = await readLive<{ days: Day[] }>('spxgamma/v2/days').catch(() => null);
+      const held = body === null || body.days.some((x) => x.day === day && x.stored);
+      setNote(held ? ended.said : `The stored option chain has no session of ${day}, so the Fetch built the last one before it.`);
+      setAsked(held ? day : null);
+      setTurn((n) => n + 1);
+    } else setNote(ended.said);
+    setFetching(null);
+  };
+
+  const fetchButton = (
+    <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null || fetching !== null} onClick={() => setPicking('fetch')}>
+      {fetching === null ? 'Fetch…' : 'Fetching…'}
+    </button>
+  );
 
   return (
     <Shell
@@ -157,13 +182,15 @@ export default function SpxGammaScreen() {
         {daysDown !== null && <Notice tone="neg">{`The calendar could not be read (${daysDown}). Press REFRESH to try again.`}</Notice>}
         {d === null && loaded.status === 'loading' && <SkeletonRows widths={['40%', '30%', '30%']} rows={10} running={running} />}
         {d !== null && d.day === null && <NextStepCard title="SPX Gamma" what={d.message} action="Look again" onAction={() => setTurn((n) => n + 1)} />}
+        {d !== null && d.day === null && fetchButton}
         {page !== null && (
           <>
             {page.banners.map((b) => <Banner key={b}>{b}</Banner>)}
             {page.builder !== '' && <p className="rc-spx-quiet">{page.builder}</p>}
             <header className="rc-spx-top" data-rc="spxgamma-top">
               <h2>{page.title}</h2>
-              <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null} onClick={() => setPicking(true)}>{`Day ${page.day} ▾`}</button>
+              <button type="button" className="rc-button" aria-haspopup="dialog" disabled={days === null} onClick={() => setPicking('open')}>{`Day ${page.day} ▾`}</button>
+              {fetchButton}
               {page.chips.map((c) => <Chip key={c.t} label={c.t} tone={chipTone(c.tone)} />)}
               <p className="rc-spx-quiet">{page.line}</p>
             </header>
@@ -186,7 +213,9 @@ export default function SpxGammaScreen() {
             <p className="rc-panel-footer" data-rc="panel-footer">{footerLine({ source: page.source, asof: page.day, nowMs, build: page.built_from })}</p>
           </>
         )}
-        {picking && days !== null && <DayPicker days={days} open={page?.day ?? null} onPick={pick} onClose={() => setPicking(false)} />}
+        {picking !== null && days !== null && (
+          <DayPicker days={days} open={page?.day ?? null} start={picking === 'fetch' ? (days.at(-1)?.day ?? null) : null} busy={fetching !== null} onPick={pick} onFetch={(day) => void fetchDay(day)} onClose={() => setPicking(null)} />
+        )}
       </div>
     </Shell>
   );
@@ -215,37 +244,39 @@ function GroupBox({ g, day, open, onToggle }: { g: Group; day: string; open: boo
   );
 }
 
-/** v1's calendar. A day that is not stored is drawn and cannot be picked: v1 starts a job for it, v2 starts none. */
-function DayPicker({ days, open, onPick, onClose }: { days: readonly Day[]; open: string | null; onPick: (day: string) => void; onClose: () => void }) {
+/** v1's calendar. A stored day opens; one that is not stored is asked about first and then fetched, where v1 starts the job at
+ * the first press. The newest day can be fetched again while its session is still being stored. */
+function DayPicker({ days, open, start, busy, onPick, onFetch, onClose }: {
+  days: readonly Day[];
+  open: string | null;
+  start: string | null;
+  busy: boolean;
+  onPick: (day: string) => void;
+  onFetch: (day: string) => void;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState(start);
+  const kept = days.some((x) => x.day === chosen && x.stored);
   return (
     <Dialog title="Day" onDismiss={onClose} actions={<button type="button" className="rc-button" onClick={onClose}>Close</button>}>
-      <div className="rc-spx-days" data-rc="spxgamma-days">
-        {months(days).map((m) => (
-          <table key={m.name}>
-            <caption>{m.name}</caption>
-            <thead>
-              <tr>{['Mo', 'Tu', 'We', 'Th', 'Fr'].map((w) => <th key={w} scope="col">{w}</th>)}</tr>
-            </thead>
-            <tbody>
-              {m.weeks.map((week, i) => (
-                <tr key={i}>
-                  {week.map((x, at) => (
-                    <td key={at}>
-                      {x !== null && (
-                        <button type="button" data-tone={x.tone || undefined} aria-current={x.day === open ? 'date' : undefined} disabled={!x.stored} aria-label={x.title === '' ? x.day : x.title} title={x.title === '' ? x.day : x.title} onClick={() => onPick(x.day)}>
-                          {Number(x.day.slice(8))}
-                        </button>
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ))}
-      </div>
+      <DayGrid
+        name="spxgamma-days"
+        months={monthsOf(days)}
+        cell={(x) => (
+          <button type="button" data-tone={x.tone || undefined} data-stored={x.stored} aria-current={x.day === open ? 'date' : undefined} aria-pressed={x.day === chosen ? true : undefined} aria-label={x.title === '' ? x.day : x.title} title={x.title === '' ? x.day : x.title} onClick={() => (x.stored ? onPick(x.day) : setChosen(x.day))}>
+            {Number(x.day.slice(8))}
+          </button>
+        )}
+      />
       <Legend entries={[{ name: 'positive net gamma', token: '--gex-pos-fg' }, { name: 'negative net gamma', token: '--gex-neg-fg' }]} />
-      <p className="rc-spx-quiet">A greyed day is not stored. The nightly run stores each new session.</p>
+      {chosen === null ? (
+        <p className="rc-spx-quiet">A dashed day is not stored: pick it to Fetch it. The nightly run stores each new session.</p>
+      ) : (
+        <div className="rc-fetch" data-rc="spxgamma-fetch">
+          <p>{`${chosen} ${kept ? 'is stored already; a Fetch builds it again' : 'is not stored; a Fetch builds and stores it'} from the option chain the store holds. No provider is asked. v1 and the phone show it too.`}</p>
+          <button type="button" className="rc-button" data-variant="primary" disabled={busy} onClick={() => onFetch(chosen)}>{`Fetch ${chosen}`}</button>
+        </div>
+      )}
     </Dialog>
   );
 }

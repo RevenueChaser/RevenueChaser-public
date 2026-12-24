@@ -69,8 +69,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /*
- * Earnings Radar on the phone: the web's board (`v2/web/src/earnings/`), the page v1's last run wrote. No press here starts a
- * run: Refresh reads the written page again.
+ * Earnings Radar on the phone: the web's board (`v2/web/src/earnings/`), the page the last Fetch wrote. Refresh reads the
+ * written page again and scores nothing.
  */
 
 /** The screen's working copy: kept by the caller, so the toolbar's saved views read and set it. */
@@ -111,6 +111,8 @@ fun EarningsScreen(
     lists: List<WatchList> = emptyList(),
     onTick: (String, String, Boolean, (Result<Boolean>) -> Unit) -> Unit = { _, _, _, _ -> },
     viewsNote: String? = null,
+    fetch: FetchNow = FetchNow(),
+    onFetch: (List<String>) -> Unit = {},
 ) {
     val c = LocalRc.current
     val now = remember(nowMs / 60_000) { Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -119,6 +121,7 @@ fun EarningsScreen(
     val left = shown.sumOf { it.names.size }
     LaunchedEffect(p, left) { ui.count = p?.let { left } }
     val onList = remember(lists) { lists.flatMap { it.tickers }.toSet() }
+    var fetching by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var openName by remember { mutableStateOf<String?>(null) }
@@ -133,6 +136,7 @@ fun EarningsScreen(
             Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
                 if (answer != null) snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
+                FetchLine(fetch)
                 p?.notices?.forEach { RcBanner(it, c.amber, c.amberSoft) }
             }
         }
@@ -143,10 +147,13 @@ fun EarningsScreen(
             }
             return@LazyColumn
         }
-        if (p != null && (p.sub.isNotEmpty() || p.gates.isNotEmpty())) item {
+        item {
             CoPanel {
-                if (p.sub.isNotEmpty()) Text(p.sub, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                p.gates.forEach { Gate(it) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(p?.sub.orEmpty(), color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    RcButton(if (fetch.running == null) "Fetch…" else "Fetching…", { fetching = true }, enabled = fetch.running == null)
+                }
+                p?.gates?.forEach { Gate(it) }
             }
         }
         if (answer.message.isNotEmpty()) item { RcNotice(listOf(answer.message, answer.hint).filter { it.isNotEmpty() }.joinToString(" ")) }
@@ -182,6 +189,9 @@ fun EarningsScreen(
         item { RcFooter(listOfNotNull(answer.lastSync.ifEmpty { null }, snapshot?.savedAtMs?.let { "checked ${age(nowMs - it)}" }).joinToString(" · ")) }
     }
 
+    if (fetching) ModalBottomSheet(onDismissRequest = { fetching = false }, containerColor = c.card) {
+        EarningsFetchSheet(now) { fetching = false; onFetch(it) }
+    }
     if (p == null) return
     if (filtering) {
         val sectors = remember(p) { gicsNodes(p.names.map { it.fact }) }

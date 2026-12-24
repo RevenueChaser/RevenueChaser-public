@@ -98,16 +98,3 @@ export function spread(at: readonly number[], gap: number, lo: number, hi: numbe
   for (const o of order) out[o.i] = o.y;
   return out;
 }
-
-/** The calendar as months of Monday-to-Friday weeks, as v1 draws it. */
-export function months(days: readonly Day[]): { name: string; weeks: (Day | null)[][] }[] {
-  const out: { name: string; weeks: (Day | null)[][] }[] = [];
-  for (const d of days) {
-    const name = d.day.slice(0, 7);
-    if (out.at(-1)?.name !== name) out.push({ name, weeks: [] });
-    const { weeks } = out[out.length - 1];
-    if (weeks.length === 0 || d.weekday === 0) weeks.push([null, null, null, null, null]);
-    weeks[weeks.length - 1][d.weekday] = d;
-  }
-  return out;
-}

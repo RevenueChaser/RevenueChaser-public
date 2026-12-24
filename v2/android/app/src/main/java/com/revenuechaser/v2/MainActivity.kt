@@ -174,6 +174,7 @@ import com.revenuechaser.v2.ui.parseWidget
 import com.revenuechaser.v2.ui.EARN_BOARD
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsUiState
+import com.revenuechaser.v2.ui.BoardFetch
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.parseEarnings
 import com.revenuechaser.v2.ui.SPX_BOARD
@@ -202,7 +203,7 @@ private const val LEAPS_EVERY = 40
 private const val ROTATION_EVERY = 40
 /** SPX Gamma gets a day a night: as Sector Rotation. */
 private const val SPX_EVERY = 40
-/** Earnings Radar's page is written by a run started by hand: as Sector Rotation. */
+/** Earnings Radar's page is written by its Fetch: as Sector Rotation. */
 private const val EARN_EVERY = 40
 /** v1's: the market's tape is read live, so a headline shows within seconds. */
 private const val NEWS_POLL_MS = 2_000L
@@ -279,6 +280,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val rotation = RotationState(door, repo)
     val spx = SpxState(door, repo)
     val earnings = Lane(::parseEarnings)
+    val earnFetch = BoardFetch(door, "earnings", "dates")
     val vix = Lane(::parseVix)
     val settings = SettingsLanes()
 
@@ -365,7 +367,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { oipd.open(ticker, again) }
     }
 
-    /** SPX Gamma has no job here: a press of Refresh builds the open day again from the store. */
+    /** SPX Gamma: a press of Refresh builds the open day again from the store and starts no job; [fetchSpx] is v1's Fetch. */
     fun refreshSpx() = viewModelScope.launch { spx.read() }
     fun pressSpxRefresh() {
         viewModelScope.launch { spx.read(again = true) }
@@ -373,10 +375,16 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun pickSpx(day: String?) {
         viewModelScope.launch { spx.pick(day) }
     }
+    fun fetchSpx(day: String) {
+        viewModelScope.launch { spx.fetchDay(day) }
+    }
 
-    /** Earnings Radar has no job here: a press of Refresh reads the page v1's run wrote once more. */
+    /** Earnings Radar: a press of Refresh reads the page the last Fetch wrote once more; [fetchEarnings] is v1's Fetch. */
     fun refreshEarnings(again: Boolean = false) = viewModelScope.launch { earnings.run(repo, EARN_BOARD, earnPath(again)) }
     fun pressEarningsRefresh() { refreshEarnings(again = true) }
+    fun fetchEarnings(days: List<String>) {
+        viewModelScope.launch { if (earnFetch.run(days)) refreshEarnings(again = true) }
+    }
 
     /** Financials: the models of a company are computed when it is opened; [again] computes them, and reads the names, once more. */
     fun openFinancials(ticker: String, again: Boolean = false) {
@@ -1055,6 +1063,7 @@ fun App(vm: RcViewModel) {
     val spxPicked by vm.spx.picked.collectAsState()
     val spxDays by vm.spx.days.collectAsState()
     val spxUnread by vm.spx.unread.collectAsState()
+    val spxFetch by vm.spx.fetch.state.collectAsState()
     val spxBusy = spxReading || spxPicked?.reading == true
     val spxUi = remember { SpxUiState() }
     val onSpx = page == 3 && moreKey == SPX_BOARD
@@ -1081,6 +1090,7 @@ fun App(vm: RcViewModel) {
     val earnSnap by vm.earnings.snapshot.collectAsState()
     val earnAnswer by vm.earnings.parsed.collectAsState()
     val earnBusy by vm.earnings.refreshing.collectAsState()
+    val earnFetch by vm.earnFetch.state.collectAsState()
     val earnUi = remember { EarningsUiState() }
     val onEarn = page == 3 && moreKey == EARN_BOARD
     val earnSeen = remember { booleanArrayOf(false) }
@@ -1433,6 +1443,8 @@ fun App(vm: RcViewModel) {
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
                                 viewsNote = earnViews?.down?.let { "Saved views are not reachable: $it" },
+                                fetch = earnFetch,
+                                onFetch = { vm.fetchEarnings(it) },
                             )
                             SPX_BOARD -> SpxGammaScreen(
                                 snapshot = spxSnap,
@@ -1443,6 +1455,8 @@ fun App(vm: RcViewModel) {
                                 nowMs = now,
                                 ui = spxUi,
                                 onDay = { vm.pickSpx(it) },
+                                fetch = spxFetch,
+                                onFetch = { vm.fetchSpx(it) },
                                 viewsNote = spxViews?.down?.let { "Saved views are not reachable: $it" },
                             )
                             FIN_BOARD -> FinancialsScreen(

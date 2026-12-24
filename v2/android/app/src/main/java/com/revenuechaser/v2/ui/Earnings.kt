@@ -20,7 +20,7 @@ import kotlin.math.pow
 
 const val EARN_BOARD = "module_earnings_radar"
 private const val ROUTE = "api/v1/proxy/api/earnings/v2"
-/** [again] has the server read the written page anew, where it would send what it kept. No path here starts a run. */
+/** [again] has the server read the written page anew, where it would send what it kept. */
 fun earnPath(again: Boolean = false) = if (again) "$ROUTE?refresh=1" else ROUTE
 
 /** v1's five chips over the table; what each keeps is worked out with the page (`passes`). */

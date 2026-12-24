@@ -8,7 +8,7 @@
   "last_sync": "Last sync: Thursday, December 24, 2026 06:35 ET",
   "asof": "2026-12-24T11:35:00+00:00",
   "notices": [],
-  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. A run started by hand reads the stored calendar for its day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the last written board again; it scores nothing.",
+  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. Fetch reads the stored calendar for the picked days (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the last written board again; it scores nothing.",
   "gates": [
    [
     {
@@ -3266,7 +3266,7 @@
   "last_sync": "Last sync: Thursday, December 24, 2026 06:35 ET",
   "asof": "2026-12-24T11:35:00+00:00",
   "notices": [],
-  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. A run started by hand reads the stored calendar for its day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the last written board again; it scores nothing.",
+  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. Fetch reads the stored calendar for the picked days (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the last written board again; it scores nothing.",
   "gates": [
    [
     {
@@ -3680,7 +3680,7 @@
   "ok": true,
   "state": "none",
   "message": "No Earnings Radar page is written yet.",
-  "hint": "A run started by hand scores the day's reporters and writes it.",
+  "hint": "A Fetch scores the reporters of the days it is given and writes it.",
   "last_sync": "",
   "asof": null
  },
@@ -3688,7 +3688,7 @@
   "ok": true,
   "state": "old",
   "message": "The stored Earnings Radar page was written by another version of the board, so it cannot be read here.",
-  "hint": "The next run, started by hand, writes a new one.",
+  "hint": "The next Fetch writes a new one.",
   "last_sync": "",
   "asof": null
  }

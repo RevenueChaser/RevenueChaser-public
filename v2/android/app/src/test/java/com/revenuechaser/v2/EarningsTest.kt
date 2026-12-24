@@ -11,6 +11,7 @@ import com.revenuechaser.v2.ui.earnBar
 import com.revenuechaser.v2.ui.earnBody
 import com.revenuechaser.v2.ui.earnColumns
 import com.revenuechaser.v2.ui.earnEps
+import com.revenuechaser.v2.ui.earnMonths
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.earnReach
 import com.revenuechaser.v2.ui.earnRevenue
@@ -19,6 +20,7 @@ import com.revenuechaser.v2.ui.earnTicks
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.objects
 import com.revenuechaser.v2.ui.parseEarnings
+import com.revenuechaser.v2.ui.toggled
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -154,6 +156,20 @@ class EarningsTest {
         assertEquals(listOf(-1.0, -0.5, 0.0, 0.5, 1.0), earnTicks(1.15))
         assertEquals(1.15 * 12.5, earnReach(name("ZQAA").card.quarters), 1e-9)
         assertEquals("Never a scale of nothing", 1.15, earnReach(emptyList()), 1e-9)
+    }
+
+    // ── the days of a Fetch ──
+
+    @Test fun theFetchOffersV1sWeeksAndAWholeMonthAtAPress() {
+        val months = earnMonths(LocalDate.parse("2026-12-24"))
+        assertEquals(listOf("2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02"), months.map { it.first.toString() })
+        val december = months[3].second
+        assertEquals("Tuesday the first stands second in its week", listOf(null, "2026-12-01"), december.first().take(2).map { it?.toString() })
+        val days = december.flatten().filterNotNull()
+        assertEquals(23, days.size)
+        val one = toggled(emptySet(), days.take(1))
+        val all = toggled(one, days)
+        assertEquals(listOf(1, 23, 22, 0), listOf(one.size, all.size, toggled(all, days.take(1)).size, toggled(all, days).size))
     }
 
     // ── the saved view and the place in the app ──
