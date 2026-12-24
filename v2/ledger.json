@@ -6,8 +6,7 @@
     "module_fundamentals",
     "module_value_chain",
     "module_relatedness",
-    "module_watchlists",
-    "module_spx_gamma"
+    "module_watchlists"
   ],
   "boards": {
     "shell": {
@@ -23,7 +22,7 @@
         "SH5": {"item": "Refresh Tab (re-render from store)", "state": "pending", "note": "", "proof": ""},
         "SH6a": {"item": "Fetch button: SEC 13F", "state": "changed", "note": "v1's Fetch and Refresh run the same store-only job: app/dashboard.py:1123. v2 has one press, REFRESH.", "proof": "v2/web/src/sec13f/Sec13fScreen.test.tsx::REFRESH asks for the store-only run, there is no Fetch press, and a locked store is said while the rows stay (OF12, SH9a)"},
         "SH6b": {"item": "Fetch button: Sector Rotation", "state": "pending", "note": "", "proof": ""},
-        "SH6c": {"item": "Fetch button: SPX Gamma", "state": "left_out", "note": "avo 24 Dec 2026, \"SPX Gamma oldu\", after his look at the board, which opens the days that are stored and has no Fetch.", "proof": ""},
+        "SH6c": {"item": "Fetch button: SPX Gamma", "state": "pending", "note": "", "proof": ""},
         "SH6d": {"item": "Fetch button: Financials", "state": "pending", "note": "", "proof": ""},
         "SH6e": {"item": "Fetch button: Asymmetric Growth", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 keeps REFRESH alone (avo 23 Dec 2026, \"Hayır, yalnız Refresh kalsın\").", "proof": "v2/web/src/screener/AgParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (AG10)"},
         "SH6f": {"item": "Fetch button: Swing Potential", "state": "dead_in_v1", "note": "The press posts to /run/universe, a route that does not exist: templates/dashboard.html:1214. v2 keeps REFRESH alone (avo 23 Dec 2026, \"Hayır, yalnız Refresh kalsın\").", "proof": "v2/web/src/screener/SwingParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (SW10)"},
@@ -234,7 +233,7 @@
       },
       "ids": {
         "SP1a": {"item": "Date picker coloured by gamma sign", "state": "changed", "note": "v1's days and colours, in a window that a button beside the title opens. A day that is not stored is drawn and cannot be picked: picking it in v1 starts a job (templates/dashboard.html:997), and v2 starts none (move plan section 3, avo 23 Dec 2026).", "proof": "v2/web/src/spxgamma/SpxGammaScreen.test.tsx::the calendar: coloured by the sign of the net gamma, a day that is not stored cannot be picked, and a picked day is read and stands in the address (SP1a) + module_spx_gamma/tests/test_spx_v2.py::test_the_calendar_is_v1s_and_says_which_days_can_be_opened"},
-        "SP1b": {"item": "Fetch for a date", "state": "left_out", "note": "avo 24 Dec 2026, \"SPX Gamma oldu\", after his look at the board, which opens the days that are stored and has no Fetch.", "proof": ""},
+        "SP1b": {"item": "Fetch for a date", "state": "pending", "note": "", "proof": ""},
         "SP2a": {"item": "Data-quality banners", "state": "same", "note": "v1's sentences, over the page.", "proof": "v2/web/src/spxgamma/SpxGammaScreen.test.tsx::says over the page which inputs are missing, and nothing on a whole day (SP2a, SH10) + module_spx_gamma/tests/test_spx_v2.py::test_every_text_of_v1s_page_stands_in_v1s_order"},
         "SP2b": {"item": "Header chips", "state": "same", "note": "v1's title, chips and line, beside the day button.", "proof": "v2/web/src/spxgamma/SpxGammaScreen.test.tsx::opens on the newest day: v1's title, chips, line and source, its help, and the last line (SP2b, SP2c, SP12, SH11) + module_spx_gamma/tests/test_spx_v2.py::test_every_text_of_v1s_page_stands_in_v1s_order"},
         "SP2c": {"item": "Help", "state": "changed", "note": "v1's help. Its last sentences say what REFRESH does here, in place of v1's words on Fetch and Refresh: v2 starts no job of this board (move plan section 3, avo 23 Dec 2026).", "proof": "v2/web/src/spxgamma/SpxGammaScreen.test.tsx::opens on the newest day: v1's title, chips, line and source, its help, and the last line (SP2b, SP2c, SP12, SH11) + module_spx_gamma/tests/test_spx_v2.py::test_the_flip_scale_and_the_help_say_what_v1s_say"},
