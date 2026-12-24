@@ -62,14 +62,14 @@ internal fun SheetTitle(text: String) {
 
 /** A 28 dp toggle chip: a rule, a size bucket, a node of a cascade. */
 @Composable
-fun RcToggle(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun RcToggle(label: String, on: Boolean, enabled: Boolean = true, muted: Boolean = false, onClick: () -> Unit) {
     val c = LocalRc.current
     Box(
         Modifier.height(28.dp).clip(RoundedCornerShape(999.dp)).border(1.dp, if (on) c.accent else c.inputBorder, RoundedCornerShape(999.dp))
             .background(if (on) c.accentSoft else c.inputBg).toggleable(on, enabled, Role.Checkbox) { onClick() }.alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (on) c.accent else c.fg, fontSize = 12.5.sp, maxLines = 1) }
+    ) { Text(label, color = if (muted) c.muted else if (on) c.accent else c.fg, fontSize = 12.5.sp, maxLines = 1) }
 }
 
 /** A 28 dp text field (search, a size bound). */

@@ -66,6 +66,10 @@ import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
+import com.revenuechaser.v2.ui.OipdPlace
+import com.revenuechaser.v2.ui.OipdRead
+import com.revenuechaser.v2.ui.OipdScreen
+import com.revenuechaser.v2.ui.OipdUiState
 import com.revenuechaser.v2.ui.REL_RULES
 import com.revenuechaser.v2.ui.RelHeadPart
 import com.revenuechaser.v2.ui.RelUiState
@@ -494,6 +498,74 @@ class ScreenShotsTest {
 
     @Test fun leapsNoSessionYet() {
         shot { Leaps(LeapsPlace(), answer = "nothing") }
+        capture()
+    }
+
+    // Implied Probability, on the web's invented names.
+    private fun oipdShot(key: String = "aldr", problem: Problem? = null, set: OipdUiState.() -> Unit = {}) {
+        val d = oipdAnswer(key)
+        shot {
+            OipdScreen(
+                OipdRead(d.ticker, d, reading = false, snapshot = Snapshot(null, coNow, problem, checked = true)), d, coNow,
+                remember { OipdUiState().apply { ticker = d.ticker; set() } }, listOf(WatchList("c", "Core", listOf("ALDR"))),
+            )
+        }
+    }
+    private fun scrollTo(text: String) = compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text, substring = true))
+
+    @Test fun oipdFan() {
+        oipdShot()
+        capture()
+    }
+
+    @Test fun oipdExpiry() {
+        oipdShot { expiry = "2027-03-20" }
+        scrollTo("P(S < X)")
+        capture()
+    }
+
+    /** The figures of a flagged expiry have no colour, and the reason stands under them. */
+    @Test fun oipdFlaggedToTheEnd() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("density clipped 118.24%: statistics unreliable")
+        scrollTo("What am I looking at?")
+        capture()
+    }
+
+    @Test fun oipdMap() {
+        oipdShot { place = OipdPlace(map = true) }
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdNotFitted() {
+        oipdShot("noquote", Problem.ServerDown)
+        capture()
+    }
+
+    @Test fun oipdPicking() {
+        oipdShot()
+        compose.onNodeWithText("Search ticker or name").performClick()
+        compose.onNodeWithText("Cask Foods · no fittable expiry").assertExists()
+        capture()
+    }
+
+    @Test fun oipdNoAnswer() {
+        shot { OipdScreen(OipdRead("SPY", reading = false, snapshot = Snapshot(null, null, Problem.ServerDown, "HTTP 503", checked = true)), null, coNow) }
+        compose.onNodeWithText("The board did not load (HTTP 503). Press Refresh to try again.").assertExists()
+        capture()
+    }
+
+    /** No expiry could be fitted, but its open interest still has a map. */
+    @Test fun oipdTooThin() {
+        oipdShot("thin")
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdFitting() {
+        shot { OipdScreen(OipdRead("BRIO"), oipdAnswer("aldr"), coNow, remember { OipdUiState().apply { ticker = "BRIO" } }) }
+        compose.onNodeWithText("Fitting the stored chain of BRIO…").assertExists()
         capture()
     }
 
