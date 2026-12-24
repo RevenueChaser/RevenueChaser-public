@@ -17,7 +17,8 @@
     "module_vix",
     "module_credit_report",
     "module_settings",
-    "module_swing_potential"
+    "module_swing_potential",
+    "module_welcome"
   ],
   "boards": {
     "shell": {
@@ -96,7 +97,7 @@
       }
     },
     "module_welcome": {
-      "compared_at": "",
+      "compared_at": "5c2970a543f3ad5bc319cb3393cb5dc88513cbf8",
       "shell": {
         "SH6l": "v2/tests/test_door_proxy.py::test_welcome_is_read_live_and_its_fetch_stays_closed", "SH9a": "v2/web/src/today/today.test.tsx::says who holds a locked store and what to do (SH9a)", "SH9b": "v2/web/src/today/today.test.tsx::says each empty card in words over an empty store, and draws no row (SH9b)", "SH11": "v2/web/src/today/today.test.tsx::keeps v1's sources line and its help under it (WE8, SH11)", "VD1": "v2/web/tests/welcome.spec.ts::the toolbar buttons of Welcome stand on one line (VD1)"
       },
