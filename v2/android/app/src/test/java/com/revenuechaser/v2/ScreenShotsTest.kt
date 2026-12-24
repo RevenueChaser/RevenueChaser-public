@@ -66,6 +66,11 @@ import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
+import com.revenuechaser.v2.ui.NewsNames
+import com.revenuechaser.v2.ui.NewsPlace
+import com.revenuechaser.v2.ui.NewsScreen
+import com.revenuechaser.v2.ui.NewsStock
+import com.revenuechaser.v2.ui.NewsUiState
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -107,6 +112,8 @@ import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -498,6 +505,73 @@ class ScreenShotsTest {
 
     @Test fun leapsNoSessionYet() {
         shot { Leaps(LeapsPlace(), answer = "nothing") }
+        capture()
+    }
+
+    // News, on the web's invented week: Wednesday 10 March 2027, 13:00 in Amsterdam.
+    private val NEWS_NOW = 1_804_680_000_000L
+    private fun newsShot(place: NewsPlace = NewsPlace(), stock: NewsStock? = null, asking: Set<String> = emptySet(), day: String? = null, stopped: String? = null) = shot {
+        NewsScreen(
+            newsAnswer(), Snapshot(null, NEWS_NOW, checked = true), false, null, stopped, { NEWS_NOW }, remember { NewsUiState().apply { this.place = place; this.day = day } },
+            NewsNames(listOf("AAAA" to "Example Corp", "BBBB" to "Sample Industries").map { (t, n) -> factOf(JsonObject(mapOf("ticker" to JsonPrimitive(t), "name" to JsonPrimitive(n)))) }),
+            stock, asking, lists = listOf(WatchList("c", "Core", listOf("AAAA"))),
+        )
+    }
+
+    @Test fun newsToday() {
+        newsShot()
+        compose.onNodeWithText("Coming in 1:30:00 · Made-up price index, Y/Y% 14:30").assertExists()
+        capture()
+    }
+
+    @Test fun newsFda() {
+        newsShot(NewsPlace(tab = "fda"), day = "2027-03-11")
+        capture()
+    }
+
+    @Test fun newsEarnings() {
+        newsShot(NewsPlace(tab = "earn"))
+        capture()
+    }
+
+    @Test fun newsIpos() {
+        newsShot(NewsPlace(tab = "ipo"))
+        compose.onNodeWithText("+ 2 more").assertExists()
+        capture()
+    }
+
+    @Test fun newsHeadlines() {
+        newsShot(NewsPlace("heads"), stopped = "HTTP 503")
+        capture()
+    }
+
+    @Test fun newsOneStock() {
+        newsShot(NewsPlace("heads"), NewsStock("AAAA", newsStored("AAAA"), newsCall("AAAA")))
+        capture()
+    }
+
+    @Test fun newsEarningsCall() {
+        newsShot(NewsPlace("heads"), NewsStock("AAAA", newsStored("AAAA"), newsCall("AAAA")))
+        scrollTo("Earnings call 2026Q4")
+        compose.onNodeWithText("T3").performClick()
+        compose.onNodeWithText("T3: margin in the mid twenties").assertExists()
+        capture()
+    }
+
+    @Test fun newsAsking() {
+        newsShot(NewsPlace("heads"), NewsStock("BBBB", newsStored("BBBB")), asking = setOf("BBBB"))
+        compose.onNodeWithText("Asking IBKR for BBBB, this takes a few seconds.").assertExists()
+        capture()
+    }
+
+    @Test fun newsAskFailed() {
+        newsShot(NewsPlace("heads"), NewsStock("CCCC", newsStored("CCCC")))
+        compose.onNodeWithText("IBKR's historical news server is down, so no headline came back. The last stored headlines are below.").assertExists()
+        capture()
+    }
+
+    @Test fun newsX() {
+        newsShot(NewsPlace("x"))
         capture()
     }
 
