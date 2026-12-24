@@ -229,5 +229,16 @@ def test_the_calendar_is_v1s_and_says_which_days_can_be_opened(served):
     assert r.status_code == 200 and r.get_json()["ok"] is True
 
 
+def test_v1s_pin_state_has_no_source_on_a_chain_day(served):
+    """v1's header says Breakdown, Pin Zone or Acceleration from UW's volume walls. A ThetaData day has none, so v1
+    hides the badge, and v2 has no chip for it (SH8b)."""
+    shell = (Path(dashboard.__file__).resolve().parents[1] / "templates" / "dashboard.html").read_text(encoding="utf-8")
+    assert "spx.hidden = (pv == null || cw == null || spot == null);" in shell
+    walls = {name: [served[day]["levels"].get(k) for k in ("put_wall_vol", "call_wall_vol")]
+             for name, (day, _) in rows.DAYS.items()}
+    assert None not in walls["uw"] and walls["chain"] == [None, None]
+    assert not [c for c in _get(f"?day={rows.DAYS['chain'][0]}")["chips"] if c["t"].startswith("SPX:")]
+
+
 def test_the_sample_of_the_screens_is_what_the_routes_answer():
     assert SAMPLE.read_text(encoding="utf-8") == rows.sample_text(), "write spx_rows.sample_text() to the file"

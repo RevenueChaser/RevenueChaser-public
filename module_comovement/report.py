@@ -667,7 +667,7 @@ def _facts(payload: dict) -> dict:
     if vf:
         alerts.append(f"Significance and out-of-sample verdicts are from the Fetch on prices "
                       f"through <b>{_html.escape(str(vf))}</b>; groups were re-clustered on "
-                      f"newer prices. Run <b>Fetch</b> to recompute them.")
+                      f"newer prices. The next <b>Fetch</b> recomputes them.")
     help_body = (
         "Each group is a set of stocks whose daily returns moved together over the window. "
         "<b>Remove market</b> takes out the move of SPY, DIA or QQQ first, so a group is a shared "
@@ -777,8 +777,8 @@ def _controls_html(controls: list[dict], locked: bool) -> str:
 
 
 # An empty board's one sentence, in place of the groups.
-EMPTY_HTML = ("No clusters yet. The <b>prices build</b> fills the daily prices after each close; run <b>Fetch</b> to "
-              "cluster them.")
+EMPTY_HTML = ("No clusters yet. The <b>prices build</b> fills the daily prices after each close; the next "
+              "<b>Fetch</b> clusters them.")
 
 
 def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:

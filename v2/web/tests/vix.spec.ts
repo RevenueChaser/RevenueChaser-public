@@ -137,6 +137,14 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('the toolbar buttons of VIX stand on one line (VD1)', async ({ page }) => {
+  await open(page, 'light');
+  const middles = await page.locator('.rc-toolbar button:not(.rc-views-list button), .rc-toolbar summary').evaluateAll((all) =>
+    all.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top + r.height / 2));
+  expect(middles.length).toBeGreaterThan(1);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
+});
+
 test('the new expiry says there is no prior session to compare against', async ({ page }) => {
   await open(page, 'light');
   await page.getByRole('button', { name: 'Jan 6 · 19d' }).click();

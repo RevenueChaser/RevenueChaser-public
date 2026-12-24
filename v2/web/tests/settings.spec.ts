@@ -44,6 +44,9 @@ test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top 
 
   const rows = page.locator('[data-rc="board-tabs"] button');
   await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
+  // Settings has no toolbar: its row of buttons is the tabs, on one line (VD1)
+  const tops = await rows.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(0.5);
   // a first visit opens the Grafana frame
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
