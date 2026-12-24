@@ -539,3 +539,10 @@ def test_with_the_hdd_temp_root_set_a_killed_runs_typing_scratch_there_is_remove
     row = _backfill("2026-07-29", "2026-07-31")
     assert not stale.exists() and (tmp_path / "hddtmp" / "13f_sets").is_dir()
     assert "13F data sets: 1 typing folder of a killed run removed" in row["note"]
+
+
+def test_the_first_link_of_a_set_wins():
+    """#2244 xs2-41-I3: the page readers share one rule, ``sec.links``."""
+    page = '<a href="/new/01jun2026_form13f.zip"></a><a href="/old/01jun2026_form13f.zip"></a>'
+    assert sec13f_sets.parse_index(page, "https://sec.test/p") == {
+        "01jun2026_form13f.zip": "https://sec.test/new/01jun2026_form13f.zip"}
