@@ -400,8 +400,10 @@ def test_a_host_printed_with_the_office_of_the_person_they_introduce():
     turns = [turn("Operator", "Welcome, press star one.", "Operator"), turn("Chairman", opening, "Val Kay"),
              turn("CEO", REMARKS, "John Cash"), turn("Analyst", "Why?", "Bob")]
     assert transcript_split.roles(turns)[1] == "ir"
-    turns[1] = turn("Chairman", HARBOR + "I turn the call over to our CFO, Al Numbers.", "John Cash")
-    assert transcript_split.roles(turns)[1] == "management"
+    for said in ("I turn the call over to our CFO, Al Numbers.", "As Chairman I am joined by our CEO, Ann.",
+                 "This is John, the Chairman, and with me is our CFO."):
+        turns[1] = turn("Chairman", HARBOR + said, "John Cash")
+        assert transcript_split.roles(turns)[1] == "management", said
 
 
 def test_a_managers_answer_printed_under_the_analyst_who_asked():
@@ -417,12 +419,13 @@ def test_an_analysts_turn_that_repeats_the_managers_words_is_the_managers():
     """WDC 2024Q2, AMGN 2024Q4."""
     turns = [turn("CEO", REMARKS, "E"), turn("Operator", "Our first question comes from Bob.", "Operator"),
              turn("Analyst", ASKS, "Bob"), turn("CEO", FREIGHT, "E"),
-             turn("Analyst", "So the plants ran full through most of the summer months and we are glad about how that went "
-                  "for all of us.", "Bob"), turn("CEO", "Thank you.", "E")]
+             turn("Analyst", "So the plants ran full through most of the summer months here and we are glad about how that "
+                  "went for all of us.", "Bob"), turn("CEO", "Thank you.", "E")]
     assert transcript_split.roles(turns)[4] == "management"
-    turns[4] = turn("Analyst", "That is very helpful, and it is good to see that the plants are full again after such a "
-                    "long time. Congratulations.", "Bob")
-    assert transcript_split.roles(turns)[4] == "analyst"
+    for said in ("You said the plants ran full through most of the summer months here, and that explains a good part of it.",
+                 "So the plants ran full through most of the summer months here. Got it, that is helpful. I will leave it there."):
+        turns[4] = turn("Analyst", said, "Bob")
+        assert transcript_split.roles(turns)[4] == "analyst", said
 
 
 def test_a_managers_answer_printed_under_the_operator():
@@ -431,8 +434,9 @@ def test_a_managers_answer_printed_under_the_operator():
              turn("Analyst", ASKS, "Bob"), turn("CEO", ANSWER, "E"), turn("Operator", FREIGHT * 3, "Operator"),
              turn("Analyst", ASKS, "Bob")]
     assert transcript_split.roles(turns)[4] == "management"
-    turns[4] = turn("Operator", "Thank you. " + FREIGHT * 2 + "The next question comes from Al.", "Operator")
-    assert transcript_split.roles(turns)[4] == "operator"
+    for said in ("The next question comes from Al.", "Several more people are waiting. Next up we have Small Bank."):
+        turns[4] = turn("Operator", "Thank you. " + FREIGHT * 2 + said, "Operator")
+        assert transcript_split.roles(turns)[4] == "operator", said
 
 
 def test_the_first_caller_announced_under_the_investor_relations_title():
@@ -443,6 +447,9 @@ def test_the_first_caller_announced_under_the_investor_relations_title():
              turn("Operator", "Our next question comes from Al.", "Operator")]
     assert transcript_split.roles(turns)[2] == "operator"
     assert transcript_split.roles(turns[:5])[2] == "ir"            # nobody else announces: the host does it
+    turns[2] = turn("Investor Relations", "Thank you, Jim. That concludes our prepared remarks and we are happy to take your "
+                    "questions. Our first question today comes from Bob at UBS.", "Ann")
+    assert transcript_split.roles(turns)[2] == "ir"
 
 
 def test_a_host_of_another_firm_who_asks_all_the_questions():

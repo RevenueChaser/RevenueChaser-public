@@ -105,7 +105,9 @@ FIGURE, FIGURES = re.compile(r"\$ ?\d|\d ?%|\b(percent|million|billion|basis poi
 #: An analyst's or an operator's turn of this length without a question is read again: it may be an answer.
 STATEMENT, ASIDE = 100, 40
 #: This many words in a row that a manager has just said are no other person's.
-REPEATED = 8
+REPEATED = 10
+#: A call-up begins at once; whoever closes the remarks first is the host.
+COURTESY_WORDS = 12
 #: A management turn longer than this is a speech, not an answer to a question read out.
 SPEECH = 450
 #: The opening is one of the first turns.
@@ -164,6 +166,9 @@ def _titled_host(rows, out) -> None:
 
 
 INTRODUCES = re.compile(r"\bover to\b|\bintroduce\b|\bjoin(ed|ing)\b|\bwith me\b")
+#: "As chairman", "this is Ann, the CEO": the office is the speaker's own.
+OWN_OFFICE = re.compile(r"\b(i am|i'm|this is)\b[^.?!]{0,60}\b(chair|ceo|chief executive)"
+                        r"|\bas (the |your |our )?(executive )?(chair|ceo|chief executive)")
 
 
 def _borrowed_office(turn) -> bool:
@@ -172,7 +177,7 @@ def _borrowed_office(turn) -> bool:
     mine = {next(g for g in m.groups() if g) for m in OFFICE.finditer(str(turn.get("title") or "").lower())}
     mine = {"ceo" if o == "chief executive" else o for o in mine}
     surname = next(iter(_name(turn).split()[-1:]), "")
-    if not mine or not surname or NOBODY.match(_name(turn)):
+    if not mine or not surname or NOBODY.match(_name(turn)) or OWN_OFFICE.search(_said(turn)):
         return False
     for said in SENTENCE.split(_said(turn)):
         named = {next(g for g in m.groups() if g) for m in OFFICE.finditer(said)}
@@ -209,7 +214,7 @@ def _hosts(rows, out) -> None:
         same = [i] if alone or NOBODY.match(name) else [k for k, t in enumerate(rows) if _name(t) == name]
         if out[i] == "operator" and (OURS.search(said) or PRESENTS.search(said)):
             under = [k for k, r in enumerate(out) if r == "operator" and _name(rows[k]) == name]
-            if not any(TELEPHONE.search(_said(rows[k])) or CONFERENCE_CALL.search(_said(rows[k])) for k in under):
+            if not any(TELEPHONE.search(_said(rows[k])) or DISCONNECT.search(_said(rows[k])) for k in under):
                 same = under
         speaks = any(k < asked and _size(rows[k]) >= REMARKS for k in same if k != i)
         # An analyst's closing thank-you is no question, and what follows it is the host's farewell.
@@ -222,7 +227,7 @@ def _hosts(rows, out) -> None:
                 out[k] = "ir"
 
 
-CONFERENCE_CALL = re.compile(r"\bconference call\b|\bdisconnect\b")
+DISCONNECT = re.compile(r"\bdisconnect\b")
 #: Said by whoever runs a telephone conference; looked for only where nothing else shows the telephone.
 CONFERENCE = re.compile(r"\bplease go ahead\b|\bdisconnect\b|\b(go|move|hear|turn) (first|next) (to|from)\b"
                         r"|\b(earnings|conference|webcast) call\b")
@@ -274,6 +279,13 @@ def _glued_question(rows, out, i) -> bool:
             and _asks(" ".join(SENTENCE.split(after)[-3:])))
 
 
+#: An analyst speaks to the company; a manager's words under their name never do.
+TO_COMPANY = re.compile(r"\byou (just )?(said|mentioned|noted|talked|guys)\b")
+COURTESY = re.compile(r"\bthank(s| you)\b|\bgot it\b|\bhelpful\b|\bcongrat")
+#: An operator who fills the time before the next caller.
+WAITING = re.compile(r"\bnext up\b|\bwaiting\b|\bqueue\b|\bquestions?\b|\bkindly\b")
+
+
 def _runs(said: str) -> set[tuple[str, ...]]:
     words = re.findall(r"[a-z0-9']+", said)
     return {tuple(words[k:k + REPEATED]) for k in range(len(words) - REPEATED + 1)}
@@ -288,20 +300,24 @@ def _managers_words(rows, out, i) -> bool:
         return False
     after = out[i + 1] if i + 1 < len(rows) else None
     if out[i] == "analyst":
+        if TO_COMPANY.search(said):
+            return False
         before = [k for k in range(max(0, i - 4), i) if out[k] == "management"]
-        if before and _runs(said) & set().union(*(_runs(_said(rows[k])) for k in before)):
+        if before and not COURTESY.search(said) and _runs(said) & set().union(*(_runs(_said(rows[k])) for k in before)):
             return True
         return (_size(rows[i]) >= STATEMENT and out[i - 1] == "analyst" and "?" in _said(rows[i - 1])
                 and after in ("analyst", "operator"))
     return (out[i] == "operator" and _size(rows[i]) >= ASIDE and out[i - 1] == "management" and after == "analyst"
             and "analyst" in out[:i] and not _calls_next(rows, i)
-            and not any(k.search(said) for k in (ANNOUNCES, QA_CUE, TELEPHONE, CONFERENCE, WRITTEN, DISCLAIMER)))
+            and not any(k.search(said) for k in (ANNOUNCES, QA_CUE, TELEPHONE, CONFERENCE, WRITTEN, DISCLAIMER, WAITING)))
 
 
 def _operators_call(rows, out, i) -> bool:
     """The first caller announced under the investor-relations title, where the operator announces the later ones."""
     said = _said(rows[i])
-    return (out[i] == "ir" and _size(rows[i]) <= LEAD_IN and bool(FIRST_FROM.search(said)) and not PRESENTS.search(said)
+    first = FIRST_FROM.search(said)
+    return (out[i] == "ir" and first is not None and len(said[:first.start()].split()) <= COURTESY_WORDS
+            and _size(rows[i]) <= LEAD_IN and "prepared remarks" not in said
             and i + 1 < len(rows) and out[i + 1] == "analyst"
             and any(out[k] == "operator" and ANNOUNCES.search(_said(rows[k])) for k in range(i + 1, len(rows))))
 
