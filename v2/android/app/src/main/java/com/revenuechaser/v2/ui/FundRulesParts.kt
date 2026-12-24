@@ -163,7 +163,7 @@ private fun Figures(cells: List<String>, tones: List<Color>?, head: Boolean = fa
             Text(
                 text, color = if (head) c.muted else if (i == 0) c.fg else tones?.get(i - 1) ?: c.fg, fontSize = if (head) 11.sp else 12.sp, style = Tabular,
                 fontWeight = if (strong) FontWeight.SemiBold else FontWeight.Normal, textAlign = if (i == 0) TextAlign.Start else TextAlign.End,
-                modifier = Modifier.weight(if (i == 0) 2.2f else if (cells.size > 3 && i < cells.lastIndex) 0.8f else 1.2f),
+                modifier = Modifier.weight(if (i == 0) (if (cells.size > 3) 1.9f else 2.2f) else if (cells.size > 3 && i < 3) 0.65f else 1.2f),
             )
         }
     }
