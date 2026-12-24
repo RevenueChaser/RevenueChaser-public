@@ -2429,6 +2429,10 @@ CLI or Settings):
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
+  The year before its first evening (5 Dec 2025 to 4 Dec 2026, open interest and end-of-day rows of the whole market) is
+  stored under `parquet/thetadata/leaps_history/{oi,eod}/date=<D>/` and read by
+  `rcdata/build/options/thetadata_leaps_history.py` as the same rows. It is not served: `option_far_contract` holds none of
+  it, because the LEAPS test (#746) runs before anybody looks at it (#2016).
   ThetaData writes a share class without its dash (`BRKB`): the three `thetadata/` chain datasets store the spine's ticker
   (`BRK-B`, `spine_names` there) and keep ThetaData's root in the contract symbol and in `raw/` (#2824).
 - `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening

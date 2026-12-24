@@ -30,6 +30,8 @@ Four datasets, all daily and started by hand the first time:
 - ``thetadata/far_contracts`` (``thetadata_far_contracts.py``, avo 10 Dec 2026): every evening the far-dated
   contracts of the whole market from ThetaData, typed as ``ibkr/far_contracts`` types its snapshot; first in
   ``option_far_contract``'s owner order.
+- ``thetadata_leaps_history.py`` (#2016) is no dataset: it reads the stored year before that dataset's first evening
+  (5 Dec 2025 to 4 Dec 2026) as the same rows, for the LEAPS test; none of it is served.
 - ``thetadata/option_chain`` (``thetadata_option_chain.py``, plan v3.2 step 2, #2015, avo's "B" 10 Dec 2026): every
   evening the whole chain of every optionable root (cutoff quote, OI, the end-of-day row with ThetaData's greeks), our
   greeks; Parquet ``thetadata_option_chain``, the Option watch + earnings names projected into ``option_quote`` (first in its owner
