@@ -120,17 +120,30 @@ def _load(now: float) -> tuple[list[dict], list[dict], dict | None, list[dict], 
     return events, undated, hl, heads, (max(stamps) if stamps else None)
 
 
-def dots_html(level) -> str:
+def dots_words(level) -> tuple[str, str]:
+    """An importance as its three dots and the words for them."""
     n = int(level or 1)
-    return (f'<span class="dots" title="{_LEVEL.get(n, "low")} importance" aria-label="{_LEVEL.get(n, "low")} '
-            f'importance">'
-            f'{econ_importance.dots(n)}</span>')
+    return econ_importance.dots(n), f'{_LEVEL.get(n, "low")} importance'
+
+
+def dots_html(level) -> str:
+    dots, words = dots_words(level)
+    return f'<span class="dots" title="{words}" aria-label="{words}">{dots}</span>'
+
+
+def event_values(e: dict) -> tuple[str, str]:
+    """The forecast and the previous value of a release as the board writes them."""
+    return served_value(e.get("forecast")) or "–", served_value(e.get("prev")) or "–"
 
 
 def vals_html(e: dict) -> str:
-    fc, prev = served_value(e.get("forecast")), served_value(e.get("prev"))
-    return (f'<div class="vals"><span>Forecast <b>{esc(fc or "–")}</b></span>'
-            f'<span>Previous <b>{esc(prev or "–")}</b></span></div>')
+    fc, prev = event_values(e)
+    return (f'<div class="vals"><span>Forecast <b>{esc(fc)}</b></span>'
+            f'<span>Previous <b>{esc(prev)}</b></span></div>')
+
+
+def kind_word(e: dict) -> str:
+    return _KIND.get(str(e.get("type") or "").lower(), "Data")
 
 
 def _day_attrs(e: dict, today: date) -> str:
@@ -143,10 +156,9 @@ def _row(e: dict, now: float, hl_key) -> str:
     key = (e["event_ts"], e["event"], e["type"])
     cls = "ev hl" if key == hl_key else "ev"
     past = ' data-past="1"' if float(e["event_ts"]) < now else ""
-    kind = _KIND.get(str(e.get("type") or "").lower(), "Data")
     return (f'<li class="{cls}"{past}{_day_attrs(e, local_day(now))}>'
             f'<span class="t">{hm(e["event_ts"])}</span>'
-            f'<div class="nm"><span class="kind">{kind}</span> {dots_html(e.get("importance"))}'
+            f'<div class="nm"><span class="kind">{kind_word(e)}</span> {dots_html(e.get("importance"))}'
             f'<div class="name">{esc(e["event"])}</div></div>{vals_html(e)}</li>')
 
 
@@ -155,13 +167,18 @@ def _clip(value, chars: int = INDICATION_CHARS) -> str:
     return text if len(text) <= chars else text[:chars - 1].rstrip() + "…"
 
 
-def fda_vals_html(e: dict) -> str:
+def fda_values(e: dict) -> tuple[str, str]:
     """An FDA row's two columns: what the drug is for, and where the application stands (#808's approved mock)."""
-    return (f'<div class="vals"><span>Indication <b>{esc(_clip(e.get("indication")) or "–")}</b></span>'
-            f'<span>Status <b>{esc(e.get("status") or "–")}</b></span></div>')
+    return _clip(e.get("indication")) or "–", str(e.get("status") or "–")
 
 
-def _fda_sub(e: dict) -> str:
+def fda_vals_html(e: dict) -> str:
+    indication, status = fda_values(e)
+    return (f'<div class="vals"><span>Indication <b>{esc(indication)}</b></span>'
+            f'<span>Status <b>{esc(status)}</b></span></div>')
+
+
+def fda_sub(e: dict) -> str:
     """The small line under the name: the source's own target words when it is not a day, and the outcome once there
     is one."""
     parts = []
@@ -169,35 +186,43 @@ def _fda_sub(e: dict) -> str:
         parts.append(f'The source gives this one as {e["target_text"]}, not a day')
     if e.get("outcome"):
         parts.append(f'Outcome: {_clip(e["outcome"])}')
-    return f'<div class="sub">{esc(" · ".join(parts))}</div>' if parts else ""
+    return " · ".join(parts)
+
+
+def fda_when(e: dict) -> str:
+    """The day a catalyst has as ``20 Nov``, or the window it has instead in its own words."""
+    d = local_day(e["event_ts"])
+    return f"{d.day} {MONTHS[d.month - 1][:3]}" if dated(e) else window_label(e.get("target_text"))
 
 
 def _fda_row(e: dict, now: float, strip: bool = True) -> str:
     """One FDA catalyst. A day it really has stands as ``20 Nov``; a window stands as its own words with a
     "no day yet" chip, so a quarter is never read as a day (#807, #808)."""
     today, d = local_day(now), local_day(e["event_ts"])
-    if dated(e):
-        t = f'<span class="t">{d.day} {MONTHS[d.month - 1][:3]}</span>'
-        chip = ""
-    else:
-        t = f'<span class="t na">{esc(window_label(e.get("target_text")))}</span>'
-        chip = ' <span class="pchip">no day yet</span>'
+    t = f'<span class="t{"" if dated(e) else " na"}">{esc(fda_when(e))}</span>'
+    chip = "" if dated(e) else ' <span class="pchip">no day yet</span>'
+    sub = f'<div class="sub">{esc(fda_sub(e))}</div>' if fda_sub(e) else ""
     past = ' data-past="1"' if d < today else ""
     return (f'<li class="ev"{past}{_day_attrs(e, today) if strip else ""}>{t}'
             f'<div class="nm"><span class="kind">FDA</span> {dots_html(e.get("importance"))}{chip}'
-            f'<div class="name">{esc(e["event"])}</div>{_fda_sub(e)}</div>{fda_vals_html(e)}</li>')
+            f'<div class="name">{esc(e["event"])}</div>{sub}</div>{fda_vals_html(e)}</li>')
 
 
-def _strip(events: list[dict], now: float) -> str:
-    """The week's seven days, Monday first: each with its own count of releases and FDA catalysts, today marked.
-    Pressing a day filters both lists to it; without JavaScript the page stands on today (#808)."""
-    today, out = local_day(now), []
+def strip_counts(events: list[dict], now: float) -> dict[date, list[int]]:
+    """The week's seven days, Monday first, each with its number of releases and of FDA catalysts."""
     counts = {d: [0, 0] for d in week_days(now)}
     for e in events:
         row = counts.get(local_day(e["event_ts"]))
         if row is not None:
             row[1 if str(e.get("type") or "") == FDA_TYPE else 0] += 1
-    for d, (n_econ, n_fda) in counts.items():
+    return counts
+
+
+def _strip(events: list[dict], now: float) -> str:
+    """The week strip: each day with its two counts, today marked. Pressing a day filters both lists to it; without
+    JavaScript the page stands on today (#808)."""
+    today, out = local_day(now), []
+    for d, (n_econ, n_fda) in strip_counts(events, now).items():
         cls = "wkd" + (" today" if d == today else "") + ("" if n_econ or n_fda else " empty")
         body = ((f'<i class="e">{n_econ}</i>' if n_econ else "") + (f'<i class="f">{n_fda}</i>' if n_fda else "")
                 ) or "<i>&middot;</i>"
@@ -214,9 +239,13 @@ _WHEN = {"pre-market": ("Before open", "bmo"), "premarket": ("Before open", "bmo
          "post-market": ("After close", "amc"), "afterhours": ("After close", "amc"), "amc": ("After close", "amc")}
 
 
+def when_words(value) -> tuple[str, str]:
+    """The report's time of day and its class: before the open, after the close, or that it is not published."""
+    return _WHEN.get(str(value or "").strip().lower(), ("Time not published", ""))
+
+
 def when_html(value) -> str:
-    """The report's time of day as its chip: before the open, after the close, or that it is not published."""
-    text, cls = _WHEN.get(str(value or "").strip().lower(), ("Time not published", ""))
+    text, cls = when_words(value)
     return f'<span class="when {cls}">{text}</span>' if cls else f'<span class="when">{text}</span>'
 
 
@@ -226,7 +255,7 @@ def _earnings_row(r: dict) -> str:
             f'{when_html(r.get("report_time"))}</li>')
 
 
-def _earnings(rows: list[dict], mark: float | None, now: float) -> str:
+def earnings_words(rows: list[dict], mark: float | None, now: float) -> dict:
     """The tab week's reports of the watch-list names, Monday to Friday (#886, the mock avo approved 20 Nov 2026;
     the running week on weekdays since avo's choice B, 7 Dec 2026, the coming one at the weekend).
 
@@ -239,54 +268,77 @@ def _earnings(rows: list[dict], mark: float | None, now: float) -> str:
             else f"{monday.day} {MONTHS[monday.month - 1]} – {friday.day} {MONTHS[friday.month - 1]}")
     refreshed = (f"last refresh {day_label(local_day(mark))} {hm(mark)}" if mark
                  else "not built yet; the Sunday pass has not run")
-    head = (f'<div class="erh" style="margin-top:0"><h3>{which} · {span}</h3>'
-            f'<span class="n">{len(rows)} name{"" if len(rows) == 1 else "s"} from your watch lists</span></div>'
-            f'<p class="note">Your watch lists only · refreshed with every News Fetch · {refreshed}</p>')
-    if not rows:
-        return head + (f'<p class="empty">No watch-list name reports {which.lower()}. If your watch lists are empty, add '
-                       'a name on any board to see its report day here.</p>')
-    by_day: dict = {}
-    for r in rows:
-        by_day.setdefault(earnings.day_of(r), []).append(r)
-    out = []
-    for i in range(earnings.TRADING_DAYS):
-        day = monday + timedelta(days=i)
-        day_rows = by_day.get(day, [])
-        count = f'{len(day_rows)} name{"" if len(day_rows) == 1 else "s"}' if day_rows else "—"
-        out.append(f'<div class="erh"><h3>{day_label(day)}</h3><span class="n">{count}</span></div>'
-                   + (f'<ul class="list">{"".join(_earnings_row(r) for r in day_rows)}</ul>' if day_rows
-                      else '<p class="empty">No watch-list name reports on this day.</p>'))
-    return head + "".join(out)
+    days = [(monday + timedelta(days=i), [r for r in rows if earnings.day_of(r) == monday + timedelta(days=i)])
+            for i in range(earnings.TRADING_DAYS)]
+    return {"title": f"{which} · {span}",
+            "count": f'{len(rows)} name{"" if len(rows) == 1 else "s"} from your watch lists',
+            "note": f"Your watch lists only · refreshed with every News Fetch · {refreshed}",
+            "empty": "" if rows else (f"No watch-list name reports {which.lower()}. If your watch lists are empty, add "
+                                      "a name on any board to see its report day here."),
+            "days": [{"label": day_label(day), "rows": mine,
+                      "count": f'{len(mine)} name{"" if len(mine) == 1 else "s"}' if mine else "—"}
+                     for day, mine in days] if rows else []}
+
+
+NO_EARNINGS_DAY = "No watch-list name reports on this day."
+
+
+def _earnings(rows: list[dict], mark: float | None, now: float) -> str:
+    w = earnings_words(rows, mark, now)
+    head = (f'<div class="erh" style="margin-top:0"><h3>{w["title"]}</h3><span class="n">{w["count"]}</span></div>'
+            f'<p class="note">{w["note"]}</p>')
+    if w["empty"]:
+        return head + f'<p class="empty">{w["empty"]}</p>'
+    return head + "".join(
+        f'<div class="erh"><h3>{d["label"]}</h3><span class="n">{d["count"]}</span></div>'
+        + (f'<ul class="list">{"".join(_earnings_row(r) for r in d["rows"])}</ul>' if d["rows"]
+           else f'<p class="empty">{NO_EARNINGS_DAY}</p>') for d in w["days"])
 
 
 def _cd(label: str, body: str) -> str:
     return f'<p class="cd" id="cd-{label}">{body}</p>'
 
 
-def _econ_cd(events: list[dict], now: float) -> str:
-    """The next release still to come this week, with a clock the page counts down (#808's approved mock)."""
+NO_RELEASE = "No release left this week."
+NO_FDA_DAY = "No FDA catalyst with a day of its own left this week."
+
+
+def next_release(events: list[dict], now: float) -> dict | None:
+    """The next release still to come this week, for the clock the page counts down (#808's approved mock)."""
     nxt = next((e for e in events if str(e.get("type") or "") != FDA_TYPE and float(e["event_ts"]) > now), None)
     if not nxt:
-        return _cd("econ", "No release left this week.")
-    left = float(nxt["event_ts"]) - now
+        return None
     d = local_day(nxt["event_ts"])
     day = "" if d == local_day(now) else f"{day_label(d)} "           # the day when it is not today (#2383)
-    return _cd("econ", f'Coming in <b data-ts="{float(nxt["event_ts"]):.0f}">{_hms(left)}</b> · '
-                       f'<span class="nm2">{esc(nxt["event"])}</span> {day}{hm(nxt["event_ts"])}')
+    return {"ts": float(nxt["event_ts"]), "event": nxt["event"], "when": f'{day}{hm(nxt["event_ts"])}'}
 
 
-def _fda_cd(rows: list[dict], now: float) -> str:
+def _econ_cd(events: list[dict], now: float) -> str:
+    nxt = next_release(events, now)
+    if not nxt:
+        return _cd("econ", NO_RELEASE)
+    return _cd("econ", f'Coming in <b data-ts="{nxt["ts"]:.0f}">{_hms(nxt["ts"] - now)}</b> · '
+                       f'<span class="nm2">{esc(nxt["event"])}</span> {nxt["when"]}')
+
+
+def next_fda(rows: list[dict], now: float) -> dict | None:
     """The next FDA catalyst with a day of its own. A catalyst has a date and no time, so there is no clock: today
     says so, a later day says how many days away it is."""
     today = local_day(now)
     nxt = next((e for e in rows if dated(e) and local_day(e["event_ts"]) >= today), None)
     if not nxt:
-        return _cd("fda", "No FDA catalyst with a day of its own left this week.")
+        return None
     d = local_day(nxt["event_ts"])
     days = (d - today).days
-    when = "today, no time published" if days == 0 else day_label(d)
-    clock = "—" if days == 0 else f"{days} day{'s' if days != 1 else ''}"
-    return _cd("fda", f'Coming in <b>{clock}</b> · <span class="nm2">{esc(nxt["event"])}</span> {when}')
+    return {"clock": "—" if days == 0 else f"{days} day{'s' if days != 1 else ''}", "event": nxt["event"],
+            "when": "today, no time published" if days == 0 else day_label(d)}
+
+
+def _fda_cd(rows: list[dict], now: float) -> str:
+    nxt = next_fda(rows, now)
+    if not nxt:
+        return _cd("fda", NO_FDA_DAY)
+    return _cd("fda", f'Coming in <b>{nxt["clock"]}</b> · <span class="nm2">{esc(nxt["event"])}</span> {nxt["when"]}')
 
 
 def ipo_rows() -> list[dict]:
@@ -321,39 +373,51 @@ def _usd(value) -> str:
     return f"${v:.0f}"
 
 
-def _ipo_row(r: dict, today: date) -> str:
+def _ipo_words(r: dict, today: date) -> dict:
     d = r["ipo_date"]
     late = "date passed, not priced yet" if r.get("ipo_status") == "expected" and d < today else ""
-    sub = " · ".join(str(x) for x in (r.get("calendar_symbol"), r.get("exchange"), late) if x)
-    return (f'<li class="ev"><span class="t">{d.day} {MONTHS[d.month - 1][:3]}</span>'
-            f'<div class="nm"><span class="kind">IPO</span><div class="name">{esc(r.get("name"))}</div>'
-            + (f'<div class="sub">{esc(sub)}</div>' if sub else "") +
-            f'</div><div class="vals"><span>Price <b>{esc(r.get("price_text") or "–")}</b></span>'
-            f'<span>Deal <b>{esc(_usd(r.get("total_value")))}</b></span></div></li>')
+    return {"t": f"{d.day} {MONTHS[d.month - 1][:3]}", "name": str(r.get("name") or ""),
+            "sub": " · ".join(str(x) for x in (r.get("calendar_symbol"), r.get("exchange"), late) if x),
+            "price": str(r.get("price_text") or "–"), "deal": _usd(r.get("total_value"))}
 
 
-def _ipo_panel(rows: list[dict], now: float) -> tuple[str, int]:
-    """The IPO tab's body and its count (expected and priced). It stands by its own 30 days, as the Earnings tab
-    stands by its own week: the week strip does not filter it, because a listing day is often weeks away or past."""
+def ipo_words(rows: list[dict], now: float) -> dict:
+    """The IPO tab: its groups, its count (expected and priced) and its note. It stands by its own 30 days, as the
+    Earnings tab stands by its own week: the week strip does not filter it, because a listing day is often weeks away
+    or past."""
     if not rows:
-        return '<p class="empty">No IPO calendar yet.</p>', 0
+        return {"count": 0, "groups": [], "empty": "No IPO calendar yet.", "note": ""}
     today = local_day(now)
     groups, out = ipo_groups(rows, today), []
     for status, title in (("expected", "Expected"), ("priced", f"Priced, last {IPO_DAYS} days"),
                           ("filed", f"Filed, last {IPO_DAYS} days")):
         # What is expected reads soonest first, so the fold hides the far ones; what happened, newest first.
-        items = [_ipo_row(r, today) for r in (groups[status][::-1] if status == "expected" else groups[status])]
-        if not items:
-            continue
+        items = [_ipo_words(r, today) for r in (groups[status][::-1] if status == "expected" else groups[status])]
+        if items:
+            out.append({"title": f"{title} · {len(items)}", "rows": items})
+    as_of = max(r["snapshot_date"] for r in rows)
+    return {"count": len(groups["expected"]) + len(groups["priced"]), "groups": out,
+            "empty": "" if out else f"No IPO in the last {IPO_DAYS} days.",
+            "note": f'{len(groups["withdrawn"])} withdrawn not shown · as of {as_of.day} {MONTHS[as_of.month - 1][:3]}'}
+
+
+def _ipo_row(w: dict) -> str:
+    return (f'<li class="ev"><span class="t">{w["t"]}</span>'
+            f'<div class="nm"><span class="kind">IPO</span><div class="name">{esc(w["name"])}</div>'
+            + (f'<div class="sub">{esc(w["sub"])}</div>' if w["sub"] else "") +
+            f'</div><div class="vals"><span>Price <b>{esc(w["price"])}</b></span>'
+            f'<span>Deal <b>{esc(w["deal"])}</b></span></div></li>')
+
+
+def _ipo_panel(w: dict) -> str:
+    out = []
+    for g in w["groups"]:
+        items = [_ipo_row(r) for r in g["rows"]]
         more = (f'<details class="xd"><summary>+ {len(items) - IPO_SHOWN} more</summary><ul class="list">'
                 f'{"".join(items[IPO_SHOWN:])}</ul></details>') if len(items) > IPO_SHOWN else ""
-        out.append(f'<h3 class="day">{title} · {len(items)}</h3><ul class="list">{"".join(items[:IPO_SHOWN])}</ul>'
-                   f'{more}')
-    as_of = max(r["snapshot_date"] for r in rows)
-    note = (f'<p class="muted">{len(groups["withdrawn"])} withdrawn not shown · as of {as_of.day} '
-            f'{MONTHS[as_of.month - 1][:3]}</p>')
-    body = "".join(out) or f'<p class="empty">No IPO in the last {IPO_DAYS} days.</p>'
-    return body + note, len(groups["expected"]) + len(groups["priced"])
+        out.append(f'<h3 class="day">{g["title"]}</h3><ul class="list">{"".join(items[:IPO_SHOWN])}</ul>{more}')
+    return (f'<p class="empty">{w["empty"]}</p>' if w["empty"] else "".join(out)) + (
+        f'<p class="muted">{w["note"]}</p>' if w["note"] else "")
 
 
 def ipo_line(rows: list[dict], today: date) -> str:
@@ -380,6 +444,13 @@ def _list(rows: list[str], shown: int, empty: str) -> str:
             f'<p class="empty dayempty"{" hidden" if shown else ""}>{empty}</p>')
 
 
+EYEBROW = "US · Calendar"
+NO_ECON_DAY = "Nothing on this day’s economic calendar."
+NO_FDA_ON_DAY = "No FDA catalyst on this day."
+LATER = "Later, no day yet"
+NO_HIGHLIGHT = "No highlight today."
+
+
 def _calendar(events: list[dict], undated: list[dict], weeks: tuple[list[dict], float | None], now: float,
               hl_key) -> str:
     """The calendar card: the week strip, then the Economic and FDA lists of the pressed day (#808) and next
@@ -389,8 +460,8 @@ def _calendar(events: list[dict], undated: list[dict], weeks: tuple[list[dict], 
     fda = [e for e in events if str(e.get("type") or "") == FDA_TYPE]
     n_econ = sum(1 for e in econ if local_day(e["event_ts"]) == today)
     n_fda = sum(1 for e in fda if local_day(e["event_ts"]) == today)
-    ipo_html, n_ipo = _ipo_panel(ipo_rows(), now)
-    later = ('<h3 class="day">Later, no day yet</h3><ul class="list">'
+    ipos = ipo_words(ipo_rows(), now)
+    later = (f'<h3 class="day">{LATER}</h3><ul class="list">'
              + "".join(_fda_row(e, now, strip=False) for e in undated) + "</ul>") if undated else ""
     return (f'{_strip(events, now)}'
             f'<div class="tabs" role="tablist" aria-label="Calendar">'
@@ -401,19 +472,19 @@ def _calendar(events: list[dict], undated: list[dict], weeks: tuple[list[dict], 
             f'<button type="button" role="tab" aria-selected="false" aria-controls="cal-earn" '
             f'onclick="newsTab(this)">Earnings <span class="n">{len(weeks[0])}</span></button>'
             f'<button type="button" role="tab" aria-selected="false" aria-controls="cal-ipo" '
-            f'onclick="newsTab(this)">IPO <span class="n">{n_ipo}</span></button></div>'
+            f'onclick="newsTab(this)">IPO <span class="n">{ipos["count"]}</span></button></div>'
             f'<div id="cal-econ" role="tabpanel">{_econ_cd(events, now)}'
-            f'{_list([_row(e, now, hl_key) for e in econ], n_econ, "Nothing on this day’s economic calendar.")}</div>'
+            f'{_list([_row(e, now, hl_key) for e in econ], n_econ, NO_ECON_DAY)}</div>'
             f'<div id="cal-fda" role="tabpanel" hidden>{_fda_cd(fda, now)}'
-            f'{_list([_fda_row(e, now) for e in fda], n_fda, "No FDA catalyst on this day.")}{later}</div>'
+            f'{_list([_fda_row(e, now) for e in fda], n_fda, NO_FDA_ON_DAY)}{later}</div>'
             f'<div id="cal-earn" role="tabpanel" hidden>{_earnings(weeks[0], weeks[1], now)}</div>'
-            f'<div id="cal-ipo" role="tabpanel" hidden>{ipo_html}</div>')
+            f'<div id="cal-ipo" role="tabpanel" hidden>{_ipo_panel(ipos)}</div>')
 
 
 def _highlight(hl: dict | None) -> str:
     if not hl:
         return ('<section class="card feat"><h2 class="lbl">Highlight</h2>'
-                '<p class="empty">No highlight today.</p></section>')
+                f'<p class="empty">{NO_HIGHLIGHT}</p></section>')
     return (f'<section class="card feat"><h2 class="lbl">Highlight</h2>'
             f'<div class="feat-name">{esc(hl["event"])}</div>'
             f'<div class="muted">{hm(hl["event_ts"])} Amsterdam · {dots_html(hl.get("importance"))}</div>'
@@ -594,13 +665,18 @@ def _fresh_html(key: str, fresh: dict, now: float) -> str:
     return f'<p class="fresh">last data {hm(at)} · {_ago(now - at)}</p>'
 
 
+def lane_rows(rows: list[dict], key: str) -> list[dict]:
+    """The rows of one lane as the page opens with them."""
+    mine = [r for r in rows if lane(r) == key]
+    return (_curated(mine) if key == "x" else mine)[:HEADLINE_LIMIT]
+
+
 def _headlines(rows: list[dict], fresh: dict, now: float) -> dict[str, str]:
     """One card a lane: Market (the broad tape), Stocks (per ticker) and X (RC's own reader,
     one group a ticker), each with its row count and its own freshness; the page's poll adds to their lists."""
     out = {}
     for key, (title, empty) in _LANES.items():
-        mine = [r for r in rows if lane(r) == key]
-        mine = (_curated(mine) if key == "x" else mine)[:HEADLINE_LIMIT]
+        mine = lane_rows(rows, key)
         sent = {} if key == "x" else _sentiments(mine)
         body = _x_groups(mine) if key == "x" else "".join(_head_li(r, sent.get(r["headline_id"])) for r in mine)
         out[key] = (f'<section class="card"><h2 class="lbl">{title} · last {HEADLINE_HOURS} h</h2>'
@@ -632,7 +708,7 @@ def _api_headline(r: dict, sentiment: str | None = None) -> dict:
                 [] if lane(r) == "x" else _tickers(r.get("tickers"))),
             "kind": X_KINDS.get(r.get("kind") or "", r.get("kind") or ""),
             "option": x_lines(r)[1] if lane(r) == "x" else "",
-            "badge": list(x_check.badge(_check(r))[:3]) if lane(r) == "x" else None,
+            "badge": list(x_check.badge(_check(r))) if lane(r) == "x" else None,
             "move": x_check.price_move(_check(r), float(r["published_at"])) if lane(r) == "x" else "",
             "group": x_group(r) if lane(r) == "x" else "",
             "url": r["url"] if str(r.get("url") or "").startswith(("https://", "http://")) else "",
@@ -1122,7 +1198,7 @@ function tqDraw(after){
 """
 
 
-HELP = help_html(
+HELP_BODY = (
     "<p>The US economic calendar (today and this week, times in Amsterdam), the Dow Jones headlines of the watch "
     "list and the largest US companies (<b>Stocks</b>), IBKR's market-wide news tape (<b>Market</b>) and the posts "
     "in RC's own X account feed (<b>X</b>; every post's X id is checked "
@@ -1168,6 +1244,21 @@ HELP = help_html(
     "<p><b>Fetch</b> writes the stored calendar into <code>boards/news.duckdb</code> incrementally (new and "
     "changed events; an event that drops off the list is not deleted, it is retired) and asks the IBKR Gateway "
     "for the latest headlines. <b>Refresh</b> only redraws the page from stored data and downloads nothing.</p>")
+HELP = help_html(HELP_BODY)
+FOOT = ("Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal "
+        "Register, earnings days Alpha Vantage, IPO calendar Finnhub, headlines Dow Jones (IBKR), X posts RC's own X "
+        "reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low")
+
+
+def counted(events: list[dict], now: float) -> str:
+    """The header's line: how much stands on today's calendar."""
+    n_today, n_fda = strip_counts(events, now)[local_day(now)]
+    return (f"{n_today} release{'' if n_today == 1 else 's'} and {n_fda} FDA "
+            f"catalyst{'' if n_fda == 1 else 's'} today")
+
+
+def updated(stamp: float | None) -> str:
+    return f"Data updated at {hm(stamp)}" if stamp else "No data built yet"
 
 
 def render_html(now: float | None = None, provider_health: dict | None = None) -> str:
@@ -1178,20 +1269,14 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
     today = local_day(now)
     hl_key = (hl["event_ts"], hl["event"], hl["type"]) if hl else None
     cal_html = _calendar(events, undated, earnings.stored(now), now, hl_key)
-    todays = [e for e in events if local_day(e["event_ts"]) == today]
-    n_today = sum(1 for e in todays if str(e.get("type") or "") != FDA_TYPE)
-    n_fda = len(todays) - n_today
-    counted = (f"{n_today} release{'' if n_today == 1 else 's'} and {n_fda} FDA "
-               f"catalyst{'' if n_fda == 1 else 's'} today")
-    updated = f"Data updated at {hm(stamp)}" if stamp else "No data built yet"
     lanes = _headlines(heads, headlines.lane_freshness(), now)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>News</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{call_card.CSS}</style>{FILTERS_CSS}</head>
 <body><div class="wrap">
-<header class="top"><div><div class="eyebrow">US · Calendar</div><h1>{long_date(today)}</h1>
-<div class="muted">{WEEKDAYS[today.weekday()]} · {counted}</div></div>
-<div class="muted">{updated}</div></header>
+<header class="top"><div><div class="eyebrow">{EYEBROW}</div><h1>{long_date(today)}</h1>
+<div class="muted">{WEEKDAYS[today.weekday()]} · {counted(events, now)}</div></div>
+<div class="muted">{updated(stamp)}</div></header>
 {provider_health_html(provider_health)}
 <nav class="ptabs" role="tablist" aria-label="Sections">
 <button type="button" role="tab" aria-selected="true" aria-controls="pg-cal" onclick="pageTab(this)">Calendar</button>
@@ -1206,7 +1291,7 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
 </div></div>
 <div id="pg-heads" role="tabpanel" hidden>{_ticker_box()}<div class="cols">{lanes["market"]}{lanes["stocks"]}</div></div>
 <div id="pg-x" role="tabpanel" hidden>{lanes["x"]}</div>
-<p class="foot">Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal Register, earnings days Alpha Vantage, IPO calendar Finnhub, headlines Dow Jones (IBKR), X posts RC's own X reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low</p>
+<p class="foot">{FOOT}</p>
 {HELP}
 </div>{watchlist_html("news")}<script>{FILTERS_JS}</script>
 <script>var NEWS_SINCE = {since!r}, HEAD_LIMIT = {HEADLINE_LIMIT}, TQ_PICK = {script_json(_picker())};{_JS}{call_card.JS}{_TQ_JS}</script>

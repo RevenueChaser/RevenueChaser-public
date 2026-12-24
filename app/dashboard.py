@@ -1101,6 +1101,23 @@ def api_news_call(ticker):
     return jsonify({"ok": True, "ticker": ticker, "state": c["state"], "card": call_card.blocks(c)})
 
 
+@app.route("/api/news/v2")
+def api_news_v2():
+    """What v2's News screen opens with: the calendar's week, the highlight and the three lanes, as v1's page draws
+    them. A store read; the screen then follows ``/api/news/headlines?since=`` like v1's page. Starts nothing."""
+    from revenuechaser.module_news import v2_split
+    return jsonify(v2_split.answer())
+
+
+@app.route("/api/news/v2/picker")
+def api_news_v2_picker():
+    """The names of v2's "News for one stock" box (v1 writes them into its page), re-used while no data file changed."""
+    from revenuechaser.module_news import v2_split
+    from revenuechaser.rcdata import ops
+    # The board's stock filter switch lives outside the data files, so it is part of the key.
+    return jsonify(_memo_render("module_news_v2_picker", ops.stock_filter_on("news"), v2_split.picker))
+
+
 @app.route("/api/news/headlines")
 def api_news_headlines():
     """The News page's 2 s poll and the Welcome page's (#673): headlines newer than ``since`` (epoch seconds).
