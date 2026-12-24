@@ -160,6 +160,9 @@ export const hd = (s: string) => {
   return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 };
 export const pct = (a: number, b: number) => (b ? Math.round((a * 1000) / b) / 10 : 0);
+/** v1's " (70.0%)" beside a count: one decimal always; nothing without a whole to divide by. */
+export const shareOf = (n: unknown, whole: unknown) =>
+  typeof n === 'number' && typeof whole === 'number' && whole > 0 ? ` (${((100 * n) / whole).toFixed(1)}%)` : '';
 export const yesterday = (today: string) => key(new Date(D(today).getTime() - DAY));
 
 /** The universe's names: the on sets' counts. */

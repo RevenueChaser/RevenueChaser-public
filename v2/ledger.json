@@ -14,7 +14,10 @@
     "module_financials",
     "module_spx_gamma",
     "module_comovement",
-    "module_vix"
+    "module_vix",
+    "module_credit_report",
+    "module_settings",
+    "module_swing_potential"
   ],
   "boards": {
     "shell": {
@@ -336,7 +339,7 @@
       }
     },
     "module_credit_report": {
-      "compared_at": "",
+      "compared_at": "6b5e14a50f38f32a586d84a7dbc210e28e47e30e",
       "shell": {
         "SH9a": "v2/web/src/credit/CreditScreen.test.tsx::a locked store keeps what was read, says so, and REFRESH reads both again (SH9a)", "SH11": "v2/web/src/credit/CreditScreen.test.tsx::the head: how old the newest report is, and the help in a fold (CR1, SH11)"
       },
@@ -553,7 +556,7 @@
       }
     },
     "module_swing_potential": {
-      "compared_at": "",
+      "compared_at": "6b5e14a50f38f32a586d84a7dbc210e28e47e30e",
       "shell": {
         "SH6f": "v2/web/src/screener/SwingParts.test.tsx::REFRESH presses v1's own job as a redraw, never a Fetch (SW10)",
         "SH9a": "v2/web/src/screener/ScreenerScreen.test.tsx::a job that met a locked store: REFRESH shows who holds it and what to do, and the table stays (SH9a)",
@@ -724,7 +727,7 @@
       }
     },
     "module_settings": {
-      "compared_at": "",
+      "compared_at": "6b5e14a50f38f32a586d84a7dbc210e28e47e30e",
       "shell": {
         "SH9a": "v2/web/src/settings/parts.test.tsx::shows a failed read in its own place, once a part", "SH9b": "v2/web/tests/settings.spec.ts::ticker lookup: the served files for a name, an unknown name, and a dashboard that is down", "SH10": "v2/web/src/settings/parts.test.tsx::reads again while the dashboard builds a newer model, and names a rebuild that failed", "SH11": "v2/web/src/settings/parts.test.tsx::says what time its numbers are from, and offers Refresh once that is an hour ago", "SH16": "v2/web/tests/settings.spec.ts::ticker lookup: the served files for a name, an unknown name, and a dashboard that is down", "VD1": "v2/web/tests/settings.spec.ts::the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top strip"
       },

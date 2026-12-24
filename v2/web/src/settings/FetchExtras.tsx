@@ -25,6 +25,7 @@ import {
   nights,
   offered,
   pct,
+  shareOf,
   periodState,
   pickCell,
   pickFetch,
@@ -229,8 +230,7 @@ function IdentityCard({ f }: { f: Dict | null }) {
         <Row k="Boards read" v={us.reason ? `the spine, no names yet: ${String(us.reason)}` : 'the spine'} />
         {steps.map((st, i) => {
           const out = st.out_of as number | null | undefined;
-          const share = typeof out === 'number' && out > 0 && typeof st.count === 'number' ? ` (${pct(st.count, out)}%)` : '';
-          return <Row key={i} k={String(st.label ?? '')} v={`${num(st.count)}${out !== null && out !== undefined ? ` of ${num(out)}${share}` : ''}`} />;
+          return <Row key={i} k={String(st.label ?? '')} v={`${num(st.count)}${out !== null && out !== undefined ? ` of ${num(out)}${shareOf(st.count, out)}` : ''}`} />;
         })}
         {steps.length === 0 && <Row k="Steps" v={num(f.note ?? 'not measured')} />}
       </div>
