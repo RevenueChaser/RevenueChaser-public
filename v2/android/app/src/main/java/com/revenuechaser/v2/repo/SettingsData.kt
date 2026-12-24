@@ -130,6 +130,8 @@ data class JobRow(
     val phase: String?,
     val cancellable: Boolean,
     val cancelRequested: Boolean,
+    /** The boards the job writes, by their v1 tab. */
+    val produces: List<String> = emptyList(),
 ) {
     val active: Boolean get() = status == "queued" || status == "running"
     val canCancel: Boolean get() = status == "queued" || (status == "running" && cancellable && !cancelRequested)
@@ -153,6 +155,7 @@ fun parseJobs(bytes: ByteArray): List<JobRow>? {
             phase = o.sStr("phase"),
             cancellable = o.sBool("cancellable"),
             cancelRequested = o.sBool("cancel_requested"),
+            produces = o.sArr("produces").mapNotNull { it.textOrNull() },
         )
     }
 }

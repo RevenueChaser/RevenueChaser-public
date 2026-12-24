@@ -1,6 +1,8 @@
 package com.revenuechaser.v2.repo
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -31,6 +33,12 @@ suspend fun runRefresh(
     door: Door, board: String = "module_fundamentals", pollMs: Long = POLL_MS, word: String = "Refresh", onStatus: (String) -> Unit = {},
 ): String? = runJob(door, board, mapOf("no_fetch" to "1"), word, pollMs, onStatus = onStatus).let { if (it.ok) null else it.said }
 
+/** The jobs this app started and a screen still follows: that screen says how they end. */
+val OWN_JOBS: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+/** Grows at every job this app starts, so that the jobs are looked at then and not at the next tick. */
+val JOB_PRESSES = MutableStateFlow(0)
+
 /** How a job ended: whether it is done, and what there is to say (a failure's sentence, or the job's own message). */
 data class JobEnd(val ok: Boolean, val said: String?)
 
@@ -44,6 +52,8 @@ suspend fun runJob(
     val id = started.text("job_id")
     if (code !in 200..299 && !(join && code == 409) || id == null) JobEnd(false, "$word refused: ${started.text("error") ?: started.text("detail") ?: "HTTP $code"}")
     else {
+        OWN_JOBS += id
+        JOB_PRESSES.update { it + 1 }
         val end: JobEnd
         while (true) {
             delay(pollMs)

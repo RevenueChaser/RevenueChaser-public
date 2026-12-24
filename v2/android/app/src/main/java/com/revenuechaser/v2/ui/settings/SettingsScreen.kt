@@ -157,6 +157,7 @@ fun ConfirmDialog(
     title: String,
     text: String,
     confirmLabel: String = "Confirm",
+    dismissLabel: String = "Cancel",
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -165,7 +166,7 @@ fun ConfirmDialog(
         containerColor = LocalRc.current.card,
         title = { Text(title, color = LocalRc.current.bright, fontSize = 14.sp) },
         text = { Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = LocalRc.current.muted) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel, color = LocalRc.current.muted) } },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel, color = LocalRc.current.accent) } },
     )
 }

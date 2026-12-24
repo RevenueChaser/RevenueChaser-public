@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.JobRow
 
 private const val ICON_SEARCH = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M20 20l-4-4"
 
@@ -297,6 +298,7 @@ fun RcBottomBar(
     current: Map<String, String>,
     onSelect: (Int) -> Unit,
     onBoard: (Int, String) -> Unit,
+    jobs: List<JobRow> = emptyList(),
 ) {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().height(56.dp).background(c.sidebar)) {
@@ -330,6 +332,7 @@ fun RcBottomBar(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         V1Icon(b.icon, if (on) c.accent else c.fg, 16.dp)
                                         Text(b.name, color = if (on) c.accent else c.fg, fontSize = 13.sp)
+                                        jobs.firstOrNull { b.key in it.produces }?.let { Text(jobWord(it), color = c.amber, fontSize = 11.sp) }
                                     }
                                 },
                                 onClick = { open = false; onBoard(i, b.key) },

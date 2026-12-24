@@ -147,6 +147,9 @@ import com.revenuechaser.v2.ui.settings.PartAge
 import com.revenuechaser.v2.ui.settings.PartPresses
 import com.revenuechaser.v2.ui.settings.ReadLine
 import com.revenuechaser.v2.ui.settings.Sample
+import com.revenuechaser.v2.ui.JobSaid
+import com.revenuechaser.v2.ui.JobStrip
+import com.revenuechaser.v2.ui.RcStatusLine
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1438,5 +1441,23 @@ class ScreenShotsTest {
         press("Refresh")
         org.junit.Assert.assertEquals(1, reads)
         capture()
+    }
+
+    @Test fun jobStrip() {
+        val cancelled = mutableListOf<String>()
+        val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
+        shot {
+            Column {
+                JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
+                RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
+            }
+        }
+        compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
+        capture()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Cancel this running job?").assertExists()
+        org.junit.Assert.assertEquals(emptyList<String>(), cancelled)
+        compose.onNodeWithText("Cancel the job").performClick()
+        org.junit.Assert.assertEquals(listOf("a"), cancelled)
     }
 }

@@ -70,6 +70,24 @@ import com.revenuechaser.v2.repo.parseVcData
 import com.revenuechaser.v2.repo.parseVcHead
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.runJob
+import com.revenuechaser.v2.repo.JOB_PRESSES
+import com.revenuechaser.v2.repo.OWN_JOBS
+import com.revenuechaser.v2.repo.JobRow
+import com.revenuechaser.v2.repo.cancelJobPath
+import com.revenuechaser.v2.repo.errorText
+import com.revenuechaser.v2.ui.BoardFacts
+import com.revenuechaser.v2.ui.JobSaid
+import com.revenuechaser.v2.ui.JobStrip
+import com.revenuechaser.v2.ui.JobsLane
+import com.revenuechaser.v2.ui.JOBS_BUSY_MS
+import com.revenuechaser.v2.ui.JOBS_IDLE_MS
+import com.revenuechaser.v2.ui.factsPath
+import com.revenuechaser.v2.ui.parseFacts
+import com.revenuechaser.v2.ui.timedWords
+import com.revenuechaser.v2.ui.words
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.watchPost
 import com.revenuechaser.v2.repo.watchPostJson
@@ -638,6 +656,25 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         reread = { viewModelScope.launch { refreshParts() } },
     )
 
+    val jobsLane = JobsLane()
+
+    /** The dashboard's jobs, asked every 2 s while one runs, as v1, every 15 s otherwise, and at once after a press. */
+    suspend fun watchJobs() {
+        while (true) {
+            val presses = JOB_PRESSES.value
+            val list = withContext(Dispatchers.IO) { runCatching { door.getText(SettingsRoutes.JOBS) } }.getOrNull()
+                ?.takeIf { it.first in 200..299 }?.let { withContext(Dispatchers.Default) { parseJobs(it.second.toByteArray()) } }
+            list?.let(jobsLane::take)
+            withTimeoutOrNull(if (list?.any { it.active } == true) JOBS_BUSY_MS else JOBS_IDLE_MS) { JOB_PRESSES.first { it != presses } }
+        }
+    }
+
+    fun cancelJob(job: JobRow) = settingsPress(cancelJobPath(job.id), null, "dashboard", plain = true) { got ->
+        jobsLane.said.value = got.fold({ (code, text) -> if (code in 200..299) null else errorText(text.toByteArray()) ?: "HTTP $code" }, { UNREACHED.message })
+            ?.let { JobSaid(false, "Cannot cancel: $it") }
+        JOB_PRESSES.update { it + 1 }
+    }
+
     private var logsJob: kotlinx.coroutines.Job? = null
     private var logsFrom: String? = null
 
@@ -922,6 +959,28 @@ fun App(vm: RcViewModel) {
     val watchTabSnap by (watchTabLane?.snapshot ?: noSnap).collectAsState()
     val watchTabValues by (watchTabLane?.parsed ?: noValues).collectAsState()
     val settingsFlowSnap by vm.settings.flow.snapshot.collectAsState()
+    val jobs by vm.jobsLane.jobs.collectAsState()
+    val jobSaid by vm.jobsLane.said.collectAsState()
+    val jobsDone by vm.jobsLane.done.collectAsState()
+    var facts by remember { mutableStateOf<BoardFacts?>(null) }
+    val openTab = when (page) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey }
+    LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watchJobs() } }
+    // A job this app started is its own screen's to follow, until the screen is left.
+    LaunchedEffect(openTab) { OWN_JOBS.clear() }
+    LaunchedEffect(openTab, jobsDone) {
+        vm.doorGet(factsPath(openTab), { code, text -> parseFacts(openTab, code, text) }) { got -> got.getOrNull()?.let { facts = it } }
+    }
+    // The boards that are read again every 15 s see a new run by themselves; these are read less often.
+    LaunchedEffect(jobsDone) {
+        if (jobsDone.second.none { openTab in it.produces && it.id !in OWN_JOBS }) return@LaunchedEffect
+        when (openTab) {
+            "module_welcome" -> vm.refreshWelcome(day = true)
+            LEAPS_BOARD -> vm.refreshLeaps()
+            ROTATION_BOARD -> vm.refreshRotation()
+            SPX_BOARD -> vm.refreshSpx()
+            EARN_BOARD -> vm.refreshEarnings()
+        }
+    }
     val boardSnap by screener.board.snapshot.collectAsState()
     val boardBusy by screener.board.refreshing.collectAsState()
     val refresh by screener.refresh.collectAsState()
@@ -1573,7 +1632,9 @@ fun App(vm: RcViewModel) {
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
-                RcStatusLine(statusText)
+                val openFacts = facts?.takeIf { it.board == openTab }
+                JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
+                RcStatusLine(listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 RcBottomBar(
                     DESTS, selected = page, current = currentGroups,
                     onSelect = { i -> scope.launch { pager.animateScrollToPage(i) } },
@@ -1582,6 +1643,7 @@ fun App(vm: RcViewModel) {
                         groupBoard = groupBoard + (g.label to key)
                         scope.launch { pager.animateScrollToPage(i) }
                     },
+                    jobs = jobs,
                 )
             }
         }
