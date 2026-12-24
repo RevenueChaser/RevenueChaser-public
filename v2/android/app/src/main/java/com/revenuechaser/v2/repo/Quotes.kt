@@ -165,8 +165,10 @@ object QuoteHub {
                 if (code == 200) withContext(Dispatchers.Default) { applyFrame(text) } else if (all) applyFailure("door $code")
             } catch (e: IOException) {
                 all = true
-                if (door.tailnetOff(e)) applyFailure("", TAILNET_OFF) else applyFailure("door unreachable")
-                door.awaitVpn()
+                if (door.tailnetOff(e)) {
+                    applyFailure("", TAILNET_OFF)
+                    door.awaitVpn()
+                } else applyFailure("door unreachable")
             }
             delay(if (metered()) 3_000L else 1_000L)
         }
