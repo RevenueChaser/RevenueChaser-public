@@ -114,7 +114,10 @@ def done(h: str) -> bool:
 
 
 def parse_index(html: str, page: str) -> dict[str, str]:
-    """``{half: absolute URL}`` of the zips the fails-to-deliver page links, each resolved against the page."""
+    """``{half: absolute URL}`` of the zips the fails-to-deliver page links, each resolved against the page.
+
+    The last link of a half wins, unlike ``sec.links``: a half can be listed as several ``_N`` files, and which one
+    the page puts first is not measured."""
     return {m[2].lower(): urljoin(page, m[1]) for m in LINK.finditer(html)}
 
 

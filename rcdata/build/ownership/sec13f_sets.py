@@ -50,7 +50,6 @@ import zipfile
 from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import urljoin
 
 import duckdb
 
@@ -88,13 +87,22 @@ def window(name: str, suffix: str = "_form13f") -> tuple[date, date] | None:
     return None
 
 
+def num(col: str, typ: str = "DOUBLE") -> str:
+    """The SQL of a data set's number cell: thousands commas dropped, NULL for text that is no number."""
+    return f"TRY_CAST(TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE) AS {typ})"
+
+
+def flag(col: str) -> str:
+    """The SQL of a data set's yes/no cell: NULL for a blank or an unknown word."""
+    return (f"CASE lower(trim({col})) WHEN '1' THEN true WHEN 'true' THEN true WHEN 'y' THEN true "
+            "WHEN 'yes' THEN true WHEN '0' THEN false WHEN 'false' THEN false WHEN 'n' THEN false "
+            "WHEN 'no' THEN false END")
+
+
 def parse_index(html: str, page: str, suffix: str = "_form13f") -> dict[str, str]:
     """``{zip name: absolute URL}`` of the page's links, each resolved against the page."""
-    out = {}
-    for href in re.findall(rf"""href\s*=\s*["']([^"']*?{re.escape(suffix)}\.zip)["']""", html, flags=re.I):
-        url = urljoin(page, href)
-        out[url.rsplit("/", 1)[1]] = url
-    return out
+    link = re.compile(rf"""href\s*=\s*["']([^"']*?{re.escape(suffix)}\.zip)["']""", re.I)
+    return sec.links(html, page, link, lambda m: m[1].rsplit("/", 1)[-1])
 
 
 def raw_dir(sub: str = "13f_sets") -> Path:
@@ -271,8 +279,7 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
                TRY_CAST(trim(m.TABLEVALUETOTAL) AS DOUBLE) AS value_total,
                CAST(coalesce(k.n, 0) AS INTEGER) AS holdings,
                CASE WHEN s.filed < DATE '{dollars_from}' THEN 1000 ELSE 1 END AS value_scale,
-               CASE upper(trim(m.ISCONFIDENTIALOMITTED)) WHEN 'Y' THEN true WHEN 'N' THEN false END
-                   AS confidential_omitted,
+               {flag('m.ISCONFIDENTIALOMITTED')} AS confidential_omitted,
                CASE WHEN {period} IS NULL THEN 'unparsed'
                     WHEN c.ACCESSION_NUMBER IS NULL AND ends_with(s.form, '/A') THEN 'unparsed'
                     WHEN upper(c.REPORTTYPE) LIKE '%NOTICE%' THEN 'notice'
@@ -316,9 +323,6 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
                nullif(trim(o.CRDNUMBER), '') AS crd_number, nullif(trim(o.SECFILENUMBER), '') AS sec_file_number,
                nullif(trim(o.NAME), '') AS name
         FROM filings f JOIN z_othermanager o ON trim(o.ACCESSION_NUMBER) = f.accession""")
-
-    def num(col: str, typ: str = "DOUBLE") -> str:
-        return f"TRY_CAST(TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE) AS {typ})"
 
     con.execute(f"""CREATE TABLE holdings AS
         SELECT f.accession, f.cik, f.period, f.filed,
