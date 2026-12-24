@@ -724,9 +724,13 @@ class EarningsPipeline:
         year_closes = [float(c["close"]) for c in ohlc_year if c.get("close")]
         # The quarters the card shows: the tape's, else ``earnings_reported``'s. The rules below read ``hist`` (#2819).
         past_closes = (self._past_closes or {}).get(ticker) or (self._ohlc_bars or {}).get(ticker) or []
-        shown_hist = hist or shown.past_reports((self._reported or {}).get(ticker.upper()), report_time_raw, past_closes,
-                                                today_ny())
-        earn_reactions = _compute_earnings_reactions(shown_hist, year_closes, ohlc_year)
+        shown_hist, earn_note = hist, ""
+        if hist:
+            earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
+        else:
+            shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
+            earn_reactions = _compute_earnings_reactions(shown_hist, [c["close"] for c in past_closes if c.get("close")], past_closes)
+            earn_note = shown.since_print_note(shown_hist, past_closes)
         # R3 and R7: the SEC quarters known before the report day, or the reason there are none (#2350).
         fin_records, no_financials = self._financials.get(ticker) or ([], financials.UNREADABLE)
         detail_json = json.dumps(_build_earnings_detail(shown_hist, fin_records))
@@ -769,13 +773,6 @@ class EarningsPipeline:
         }
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
         opt["hist_move_ratio"] = edge_ratio if edge_median is not None else None
-        edge_note = ""
-        if not hist:                        # shown only: R4 has read the line above (#2819)
-            edge_median, edge_ratio = _compute_edge(shown_hist, em_pct)
-            if report_date and report_date < today_ny().isoformat():
-                # The newest evening's straddle is from after the report: not the move the options expected of it.
-                edge_median = edge_ratio = None
-                edge_note = "The report has passed: the stored expected move is from after it."
         r2 = rule2_guidance.score(ticker, r2_hist)
         r3 = _score_financials(ticker, cluster, fin_records, no_financials)
         r4 = rule4_volatility.score(opt) if em_pct else rule4_volatility.score(None)
@@ -1056,7 +1053,7 @@ class EarningsPipeline:
             detail_json=detail_json,
             trade_read=trade_read,
             trade_read_reason=trade_reason,
-            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, edge_note=edge_note,
+            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, earn_note=earn_note,
             edge_median_realized=round(edge_median, 2) if edge_median else 0.0,
             liquidity_label=liquidity,
             badges_json=json.dumps(badges),
@@ -1270,7 +1267,8 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
                 implied = None
 
         actual_move = None
-        am_raw = h.get("post_earnings_move_1d")
+        two_day = h.get("post_earnings_move_1d") is None and h.get("post_earnings_move_2d") is not None      # (#2819)
+        am_raw = h.get("post_earnings_move_2d" if two_day else "post_earnings_move_1d")
         if am_raw is not None:
             try:
                 actual_move = round(float(am_raw) * 100, 2)
@@ -1292,7 +1290,7 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
             "date": rd,
             "implied": implied,
             "actual": actual_move,
-            "assumed": actual_move is not None and bool(h.get("time_assumed")),   # the move's time of day (#2819)
+            "two_day": two_day,
             "eps_actual": actual,
             "eps_est": estimate,
             "surprise_dollar": surprise_dollar,

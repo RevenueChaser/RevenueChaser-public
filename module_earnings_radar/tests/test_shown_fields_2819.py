@@ -11,7 +11,7 @@ from revenuechaser.core import calendar
 from revenuechaser.module_earnings_radar import pipeline, shown, store_reads, stored_inputs
 from revenuechaser.module_earnings_radar.models import TradeCard
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline, nrc_from_card
-from revenuechaser.module_earnings_radar.report import _edge_cell, _gamma_regime_tip, _gex_profile_cell, _price_cell
+from revenuechaser.module_earnings_radar.report import _edge_cell, _er_spark_cell, _gamma_regime_tip, _gex_profile_cell, _price_cell
 from revenuechaser.core.tests.d01_seed import write_d01
 
 LATEST = date(2026, 12, 23)                                        # Wednesday
@@ -79,33 +79,36 @@ def test_no_stored_bar_is_no_price():
     assert (card.current_price, card.price_as_of) == ("", "")
 
 
-@pytest.mark.parametrize(("time", "after_close"), [("AMC", True), ("BMO", False), ("post-market", True), ("pre-market", False)])
-def test_the_past_quarters_and_their_moves_are_worked_out_from_the_store(time, after_close):
+@pytest.mark.parametrize(("time", "after_close"), [("AMC", True), ("BMO", False), ("AMC", False), ("", True)])
+def test_the_past_quarters_and_their_two_day_moves_come_from_the_store(time, after_close):
+    """The time of day of the card's own report plays no part: each past move spans both days its report can move."""
     card = _pipeline(time=time, bars=_bars(after_close))._score("ZQAA")
     quarters = json.loads(card.detail_json)
-    assert [q["date"] for q in quarters] == sorted(REPORTS)
+    assert [q["date"] for q in quarters] == sorted(REPORTS) and all(q["two_day"] for q in quarters)
     assert [q["actual"] for q in quarters] == pytest.approx([REPORTS[d] for d in sorted(REPORTS)])
-    assert all(q["assumed"] for q in quarters) and "is assumed" in _edge_cell(card)
     assert all(q["implied"] is None and (q["eps_actual"], q["eps_est"]) == (1.1, 1.0) for q in quarters)
-    assert card.edge_median_realized == 7.0 and card.edge_ratio == 1.4            # median of 4, 6, 8, 10 over the 5 % implied
-    assert (card.earn_m1_pct, card.earn_m2_pct) == ("+0.0%", "+10.0%")            # since the print: after its own reaction
+    assert (card.earn_m1_pct, card.earn_m2_pct, card.earn_m1_eps, card.earn_note) == ("+0.0%", "+10.0%", "+10.0%", "")      # after its own reaction
+    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "only two-day moves" in _edge_cell(card)
 
 
-def test_without_a_time_of_day_there_is_no_one_day_move_and_the_return_starts_after_the_reaction():
-    card = _pipeline(time="")._score("ZQAA")
-    assert [q["actual"] for q in json.loads(card.detail_json)] == [None] * 4 and '"assumed": true' not in card.detail_json
-    assert card.edge_ratio == 0.0 and "Fewer than three past" in _edge_cell(card)
-    assert card.earn_m1_pct == "+0.0%" and card.earn_m1_eps == "+10.0%"
+def test_no_close_after_the_report_yet_is_said_in_the_cell():
+    own = {**ROWS[0], "report_date": LATEST, "period_end": date(2026, 11, 30)}
+    card = _pipeline(report=LATEST.isoformat(), rows=[*ROWS, own])._score("ZQAA")
+    assert card.earn_m1_pct == "" and card.earn_m2_pct == "+0.0%" and json.loads(card.detail_json)[-1]["actual"] is None
+    assert "The stored prices end on 2026-12-23: no close after the report of 2026-12-23 yet." in _er_spark_cell(card)
+    alone = _pipeline(report=LATEST.isoformat(), rows=[own])._score("ZQAA")
+    assert "The stored prices end on 2026-12-23" in _er_spark_cell(alone) and ">N/A<" in _er_spark_cell(alone)
+    assert "No past report is stored" in _er_spark_cell(_pipeline(rows=[])._score("ZQAA"))
+    assert "No price is stored" in _er_spark_cell(_pipeline(bars=[])._score("ZQAA"))
 
 
-def test_a_report_that_has_passed_has_its_own_move_and_no_edge():
-    """The newest evening's straddle is from after the report, so it is not the move the options expected of it."""
-    own = {**ROWS[0], "report_date": date(2026, 12, 21), "period_end": date(2026, 11, 30)}
-    bars = _bars()
-    bars[-2]["close"], bars[-1]["close"] = bars[-3]["close"] * 1.5, bars[-3]["close"] * 1.5
-    card = _pipeline(report="2026-12-21", rows=[*ROWS, own], bars=bars)._score("ZQAA")
-    assert json.loads(card.detail_json)[-1]["actual"] == 50.0
-    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "report has passed" in _edge_cell(card)
+def test_the_return_reads_the_stored_closes_when_the_rules_bars_are_missing():
+    """A page built before the prices build: the rules refuse the old bars, the shown return ends at the shown price."""
+    p = _pipeline()
+    p._ohlc_bars = {}
+    p._past_closes = {"ZQAA": [{"date": b["date"], "close": b["close"]} for b in _bars(last=date(2026, 12, 22))]}
+    card = p._score("ZQAA")
+    assert (card.earn_m2_pct, card.price_as_of) == ("+10.0%", "2026-12-22")
 
 
 def test_a_past_report_shows_the_evening_before_it_against_that_evenings_close():
@@ -134,7 +137,7 @@ def test_a_name_without_options_says_so_beside_its_price():
 
 # ── no rule reads it ─────────────────────────────────────────────────────────
 
-SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "edge_note", "gex_call_wall",
+SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "earn_note", "gex_call_wall",
          "gex_put_wall", "gex_gamma_flip", "gex_gamma_magnet", "gex_structure", "gex_spot", "gex_as_of", "last_beat"} | {
     f"earn_m{i}_{k}" for i in range(1, 5) for k in ("pct", "eps")}
 
@@ -209,26 +212,22 @@ def test_the_run_log_says_no_provider_is_asked(caplog):
     assert "provider" not in caplog.text and "goes on without it" in caplog.text
 
 
-@pytest.mark.parametrize(("day", "timing", "move"), [
-    ("2026-12-18", "AMC", 0.10), ("2026-12-21", "BMO", 0.10), ("2026-12-21", "AMC", 0.0),     # a Friday report after the close moves Monday
-    ("2026-12-18", "", None), ("2026-12-23", "AMC", None), ("2026-12-17", "BMO", None)])       # no time, no session yet, no close before it
-def test_the_one_day_move(day, timing, move):
-    closes = [{"date": d, "close": c} for d, c in (("2026-12-17", 50.0), ("2026-12-18", 50.0), ("2026-12-21", 55.0), ("2026-12-22", 55.0), ("2026-12-23", 60.0))]
-    assert shown.move_1d(closes, day, timing) == (None if move is None else pytest.approx(move))
+@pytest.mark.parametrize(("day", "move"), [
+    ("2026-12-18", 0.10), ("2026-12-21", 0.12),        # a Friday report: Thursday to Monday; a Monday one: Friday to Tuesday
+    ("2026-12-19", 0.10),                              # a Saturday: Friday to Monday
+    ("2026-12-23", None), ("2026-12-17", None)])       # no session after it yet, no close before it
+def test_the_two_day_move(day, move):
+    closes = [{"date": d, "close": c} for d, c in (("2026-12-17", 50.0), ("2026-12-18", 50.0), ("2026-12-21", 55.0), ("2026-12-22", 56.0), ("2026-12-23", 60.0))]
+    assert shown.move_2d(closes, day) == (None if move is None else pytest.approx(move))
 
 
-@pytest.mark.parametrize("missing", ["2026-12-15", "2026-12-14"])
-def test_a_missing_session_is_no_one_day_move(missing):
-    """The report day's bar, or the one before it: the next stored close would be a two-session move."""
-    closes = [{"date": d, "close": c} for d, c in (("2026-12-11", 50.0), ("2026-12-14", 50.0), ("2026-12-15", 55.0), ("2026-12-16", 55.0)) if d != missing]
-    assert shown.move_1d(closes, "2026-12-15", "BMO") is None
-
-
-def test_a_long_hole_in_the_bars_is_no_one_day_move():
-    closes = [{"date": d, "close": c} for d, c in (("2026-11-02", 50.0), ("2026-12-21", 55.0))]
-    assert shown.move_1d(closes, "2026-12-21", "BMO") is None and shown.move_1d(closes, "2026-11-20", "AMC") is None
+@pytest.mark.parametrize("missing", ["2026-12-14", "2026-12-16"])
+def test_a_missing_session_is_no_move(missing):
+    """The next stored close would span another number of days."""
+    closes = [{"date": d, "close": c} for d, c in (("2026-12-11", 50.0), ("2026-12-14", 50.0), ("2026-12-15", 55.0), ("2026-12-16", 55.0), ("2026-12-17", 55.0)) if d != missing]
+    assert shown.move_2d(closes, "2026-12-15") is None
 
 
 def test_the_empty_cells_say_what_is_missing():
     assert "No stored price" in _price_cell("")
-    assert "No expected move is stored" in _edge_cell(TradeCard())
+    assert "Edge needs three past 1-day moves" in _edge_cell(TradeCard())

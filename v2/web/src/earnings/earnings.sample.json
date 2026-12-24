@@ -800,7 +800,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -821,7 +821,7 @@
          "date": "2025-05-12",
          "implied": 6.75,
          "actual": -7.9,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -842,7 +842,7 @@
          "date": "2025-08-12",
          "implied": 7.0,
          "actual": 9.4,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -863,7 +863,7 @@
          "date": "2025-11-12",
          "implied": 7.25,
          "actual": 0.0,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
          "surprise_dollar": -0.06,
@@ -884,7 +884,7 @@
          "date": "2026-02-12",
          "implied": 7.5,
          "actual": -2.35,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
          "surprise_dollar": 0.08,
@@ -905,7 +905,7 @@
          "date": "2026-05-12",
          "implied": 7.75,
          "actual": 11.05,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.33,
          "eps_est": 1.25,
          "surprise_dollar": 0.08,
@@ -926,7 +926,7 @@
          "date": "2026-08-12",
          "implied": 8.0,
          "actual": 6.0,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.24,
          "eps_est": 1.3,
          "surprise_dollar": -0.06,
@@ -947,7 +947,7 @@
          "date": "2026-11-12",
          "implied": 8.25,
          "actual": -12.5,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.43,
          "eps_est": 1.35,
          "surprise_dollar": 0.08,
@@ -1145,7 +1145,8 @@
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No past report is shown."
        },
        "beatMiss": {
         "t": "+1 +0",
@@ -1353,7 +1354,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -1374,7 +1375,7 @@
          "date": "2025-05-12",
          "implied": 6.75,
          "actual": -7.9,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -1395,7 +1396,7 @@
          "date": "2025-08-12",
          "implied": 7.0,
          "actual": 9.4,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -1416,7 +1417,7 @@
          "date": "2025-11-12",
          "implied": 7.25,
          "actual": 0.0,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
          "surprise_dollar": -0.06,
@@ -1437,7 +1438,7 @@
          "date": "2026-02-12",
          "implied": 7.5,
          "actual": -2.35,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
          "surprise_dollar": 0.08,
@@ -1458,7 +1459,7 @@
          "date": "2026-05-12",
          "implied": 7.75,
          "actual": 11.05,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.33,
          "eps_est": 1.25,
          "surprise_dollar": 0.08,
@@ -1647,11 +1648,12 @@
        "edge": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "No expected move is stored for this report, so past moves have nothing to be compared with."
+        "tip": "Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves are known, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No price is stored for this company."
        },
        "beatMiss": {
         "t": "—",
@@ -1827,11 +1829,12 @@
        "edge": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "Fewer than three past 1-day moves could be worked out from the stored closes."
+        "tip": "Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves are known, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No past report is shown."
        },
        "beatMiss": {
         "t": "—",
@@ -1946,7 +1949,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -1967,7 +1970,7 @@
          "date": "2025-05-12",
          "implied": 6.75,
          "actual": -7.9,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -1988,7 +1991,7 @@
          "date": "2025-08-12",
          "implied": 7.0,
          "actual": 9.4,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -2009,7 +2012,7 @@
          "date": "2025-11-12",
          "implied": 7.25,
          "actual": 0.0,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
          "surprise_dollar": -0.06,
@@ -2030,7 +2033,7 @@
          "date": "2026-02-12",
          "implied": 7.5,
          "actual": -2.35,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
          "surprise_dollar": 0.08,
@@ -2191,11 +2194,12 @@
        "edge": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "Fewer than three past 1-day moves could be worked out from the stored closes."
+        "tip": "Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves are known, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No past report is shown."
        },
        "beatMiss": {
         "t": "—",
@@ -2281,7 +2285,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
-         "assumed": false,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -2472,7 +2476,7 @@
        "edge": {
         "t": "0.74x",
         "tone": "neg",
-        "tip": "0.74x — display only, NOT the R4 vol-edge. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied. The time of day of the past reports is assumed: this report's.",
+        "tip": "0.74x — display only, NOT the R4 vol-edge. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
         "sub": "real 4.7% / imp 6.4%"
        },
        "surprises": {
@@ -2730,7 +2734,7 @@
          "date": "2025-02-12",
          "implied": null,
          "actual": 4.2,
-         "assumed": true,
+         "two_day": true,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -2741,7 +2745,7 @@
           "eps": "$0.94",
           "est": "$1.00",
           "surprise": "-$0.06 (-6.0%)",
-          "actual": "+4.2% (report time assumed)",
+          "actual": "+4.2% (two-day)",
           "implied": "N/A",
           "revenue": "N/A"
          }
@@ -2751,7 +2755,7 @@
          "date": "2025-05-12",
          "implied": null,
          "actual": -7.9,
-         "assumed": true,
+         "two_day": true,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -2762,7 +2766,7 @@
           "eps": "$1.13",
           "est": "$1.05",
           "surprise": "+$0.08 (+7.6%)",
-          "actual": "-7.9% (report time assumed)",
+          "actual": "-7.9% (two-day)",
           "implied": "N/A",
           "revenue": "N/A"
          }
@@ -2772,7 +2776,7 @@
          "date": "2025-08-12",
          "implied": null,
          "actual": 9.4,
-         "assumed": true,
+         "two_day": true,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -2783,7 +2787,7 @@
           "eps": "$1.18",
           "est": "$1.10",
           "surprise": "+$0.08 (+7.3%)",
-          "actual": "+9.4% (report time assumed)",
+          "actual": "+9.4% (two-day)",
           "implied": "N/A",
           "revenue": "N/A"
          }
@@ -2794,7 +2798,7 @@
          "move": [
           [
            "Avg actual move",
-           "7.2% (report time assumed)"
+           "7.2% (two-day)"
           ],
           [
            "Avg implied move",
@@ -2825,7 +2829,7 @@
          "move": [
           [
            "Avg actual move",
-           "7.2% (report time assumed)"
+           "7.2% (two-day)"
           ],
           [
            "Avg implied move",
@@ -3073,9 +3077,10 @@
       "lines": [
        "· Shown only. No rule, score, gate or order reads anything in this list.",
        "· Price: the last stored daily close, with its day when it is older than the latest session.",
-       "· Past 1-day move: worked out from the daily closes. A report before the open moves its own day, one after the close the next session. The time of day of a past report is not stored, so the time of this report is used for all of them; without one there is no 1-day move.",
+       "· Past move, two-day: the first close after the report day against the last close before it. The time of day of a past report is not stored, and these two days hold the reaction either way.",
+       "· Return since print: from the first close after the report day to the last stored close. It is empty until such a close is stored, and the cell says so.",
        "· Past implied move: empty. No option price from before those reports is stored.",
-       "· Edge: the median 1-day move of the last four reports, against the expected move of this one. It needs three past moves and an expected move, and there is none once the report has passed: the stored one is then from after it.",
+       "· Edge: empty. It compares past 1-day moves with the expected move, and a two-day move is not compared with it.",
        "· GEX after the report: the last stored evening before the report day, against that evening's close."
       ]
      },
@@ -3592,9 +3597,10 @@
       "lines": [
        "· Shown only. No rule, score, gate or order reads anything in this list.",
        "· Price: the last stored daily close, with its day when it is older than the latest session.",
-       "· Past 1-day move: worked out from the daily closes. A report before the open moves its own day, one after the close the next session. The time of day of a past report is not stored, so the time of this report is used for all of them; without one there is no 1-day move.",
+       "· Past move, two-day: the first close after the report day against the last close before it. The time of day of a past report is not stored, and these two days hold the reaction either way.",
+       "· Return since print: from the first close after the report day to the last stored close. It is empty until such a close is stored, and the cell says so.",
        "· Past implied move: empty. No option price from before those reports is stored.",
-       "· Edge: the median 1-day move of the last four reports, against the expected move of this one. It needs three past moves and an expected move, and there is none once the report has passed: the stored one is then from after it.",
+       "· Edge: empty. It compares past 1-day moves with the expected move, and a two-day move is not compared with it.",
        "· GEX after the report: the last stored evening before the report day, against that evening's close."
       ]
      },

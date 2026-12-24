@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar
-from revenuechaser.core.reaction_anchor import session_closes, timing_kind
+from revenuechaser.core.reaction_anchor import session_closes
 
 
 def last_close(bars) -> tuple[str, float] | None:
@@ -24,31 +24,24 @@ def close_on(bars, day: str) -> float | None:
     return session_closes(bars)[1].get(day)
 
 
-def move_1d(bars, report_date: str, timing) -> float | None:
-    """The report's one-day move as a ratio: its reaction session's close over the close before it.
-
-    A report before the open moves its own day, one after the close moves the next session. None for an unknown time of
-    day, and when either session has no stored bar."""
-    kind = timing_kind(timing)
-    if kind is None:
-        return None
-    one, day = timedelta(days=1), date.fromisoformat(report_date)
-    session = calendar.next_trading_day(day if kind == "amc" else day - one)
-    closes = session_closes(bars)[1]
-    after, before = closes.get(session.isoformat()), closes.get(calendar.previous_trading_day(session - one).isoformat())
+def move_2d(bars, report_date: str) -> float | None:
+    """The move over both sessions a report can move, as a ratio: the close of the first session after the report day over
+    the close of the last one before it. It holds the reaction whether the report came before the open or after the close.
+    None when either session has no stored bar."""
+    day, closes = date.fromisoformat(report_date), session_closes(bars)[1]
+    after = closes.get(calendar.next_trading_day(day).isoformat())
+    before = closes.get(calendar.previous_trading_day(day - timedelta(days=1)).isoformat())
     return after / before - 1 if after and before else None
 
 
-def past_reports(rows, timing, bars, today: date) -> list[dict]:
+def past_reports(rows, bars, today: date) -> list[dict]:
     """The company's ``earnings_reported`` rows reported by ``today``, newest first, in the field names the card's quarter
-    history, "Return since print" and Edge read.
+    history and "Return since print" read.
 
-    ``timing`` is the time of day of the card's own report. shortcut: the store has no time of day for a past report, so
-    the company's present one stands for all of them (``time_assumed``, which the page says beside the move). Read
-    ``earnings_event``'s own time once its calendar rows go back far enough (they start in December 2026).
-    An unknown time gives no 1-day move, and "Return since print" then starts at the session after the report, whose close
-    holds the reaction either way. ``expected_move_perc`` is absent: no option price from before a past report is stored."""
-    known = timing_kind(timing) is not None
+    The store has no time of day for a past report, and the company's present one was wrong for 7.3 % of 1,491 past reports
+    (24 Dec 2026, against the frozen option tape). So the move is the two-day one, under its own name: the 1-day readers
+    (Edge) do not see it. "Return since print" starts at the first close after the report day, which holds the reaction
+    either way. ``expected_move_perc`` is absent: no option price from before a past report is stored."""
     out = []
     for r in rows or ():
         day = str(r.get("report_date") or "")[:10]
@@ -56,5 +49,15 @@ def past_reports(rows, timing, bars, today: date) -> list[dict]:
             continue
         out.append({"report_date": day, "ending_fiscal_quarter": str(r.get("period_end") or "")[:10],
                     "actual_eps": r["eps_reported"], "street_mean_est": r.get("eps_estimate"),
-                    "report_time": timing if known else "after", "time_assumed": True, "post_earnings_move_1d": move_1d(bars, day, timing)})
+                    "report_time": "after", "post_earnings_move_2d": move_2d(bars, day)})
     return sorted(out, key=lambda h: h["report_date"], reverse=True)
+
+
+def since_print_note(past: list[dict], bars) -> str:
+    """Why the newest report has no "Return since print", "" when it has one."""
+    if not past:
+        return "No past report is stored for this company."
+    newest, last = past[0]["report_date"], last_close(bars)
+    if last is None:
+        return "No price is stored for this company."
+    return f"The stored prices end on {last[0]}: no close after the report of {newest} yet." if last[0] <= newest else ""

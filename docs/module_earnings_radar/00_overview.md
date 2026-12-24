@@ -95,9 +95,10 @@ kept apart from the rules' inputs: R4 still has no price and no past moves, R6 s
 |---|---|---|
 | Price | the last stored daily close, with its day when it is older than the latest session | no stored bar |
 | Past quarters, EPS | `earnings_reported`, the series R2 reads | the company has no row there |
-| Past 1-day move | the reaction session's close over the close before it | the report has no known time of day (the time of the card's own report stands for the past ones), or a session has no bar |
+| Past move, two-day | the first close after the report day over the last close before it: the time of day of a past report is not stored, and the present one was wrong for 7.3 % of 1,491 past reports (24 Dec 2026) | one of the two sessions has no bar |
+| Return since print | the last stored close over the first close after the report day | no close is stored after the report day; the cell says until when prices reach |
 | Past implied move | nothing: no option price from before those reports is stored | always |
-| Edge | median 1-day move of the last four reports, over the expected move of this one | fewer than three moves, no expected move, or the report has passed (the stored one is then from after it) |
+| Edge | nothing: a two-day move is not compared with the expected move | always |
 | GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the chain did not hold the name, or the report is more than two evenings ahead |
 
 ## Sector Classification
