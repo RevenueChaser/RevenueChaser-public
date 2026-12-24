@@ -47,7 +47,8 @@ export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTil
         style={{ width: TILE_PX, height: TILE_PX, color: `var(${monogramTint(ticker)})` }}
       >
         {showMark ? (
-          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
+          // Only the marks near the screen are asked for (#2814). `loading` stands before `src`: some browsers read them in order.
+          <img className="rc-symbol-mark" loading="lazy" decoding="async" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
         ) : (
           <span className="rc-symbol-letters">{monogramLetters(ticker)}</span>
         )}
