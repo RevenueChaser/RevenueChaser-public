@@ -28,7 +28,7 @@ export type Block =
   | WeekChart | MapChart | Tornado | Cumulative
   | { kind: 'note'; text: string; tone: '' | 'foot' }
   | { kind: 'head'; text: string }
-  | { kind: 'pairs'; rows: { k: string; v: string; tone: Mark }[] }
+  | { kind: 'pairs'; rows: { k: string; v: string; tone: Mark; more: string }[] }
   | { kind: 'table'; head: string[]; rows: Cell[][]; note: string }
   | { kind: 'cards'; cards: Card[] }
   | { kind: 'list'; items: string[] }

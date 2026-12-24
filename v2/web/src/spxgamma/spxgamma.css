@@ -1,19 +1,19 @@
-/* The SPX Gamma board: tokens only, never a hex. */
+/* The SPX Gamma board: tokens only, never a hex. `:where` keeps its plain-element rules under the shared parts' classes. */
 
 .rc-spx { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); font-size: var(--fs-sm); --touch: 28px; }
-.rc-spx :is(p, ul, ol, dl, dd, h2, h3, h4) { margin: 0; padding: 0; }
+:where(.rc-spx) :is(p, ul, ol, dl, dd, h2, h3, h4) { margin: 0; padding: 0; }
 .rc-spx :is(ul, ol):not(.rc-spx-list) { list-style: none; }
-.rc-spx h2 { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
-.rc-spx h3 { margin-top: var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
-.rc-spx h4 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
-.rc-spx small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+:where(.rc-spx) h2 { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
+:where(.rc-spx) h3 { margin-top: var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
+:where(.rc-spx) h4 { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--bright); font-size: var(--fs-sm); font-weight: 600; }
+:where(.rc-spx) small { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 .rc-spx svg { display: block; }
 .rc-spx svg text { fill: var(--muted); font-size: 11px; }
 .rc-spx-quiet { color: var(--muted); font-size: var(--fs-xs); }
 .rc-spx-note { max-width: 110ch; color: var(--fg); }
-.rc-spx [data-tone='pos']:not(.rc-badge, .rc-chip, .rc-spx-tile) { color: var(--pos); }
-.rc-spx [data-tone='neg']:not(.rc-badge, .rc-chip, .rc-spx-tile) { color: var(--neg); }
-.rc-spx [data-tone='amber']:not(.rc-badge, .rc-chip, .rc-banner, .rc-spx-tile) { color: var(--amber); }
+:where(.rc-spx) [data-tone='pos']:not(.rc-badge, .rc-chip, .rc-spx-tile) { color: var(--pos); }
+:where(.rc-spx) [data-tone='neg']:not(.rc-badge, .rc-chip, .rc-spx-tile) { color: var(--neg); }
+:where(.rc-spx) [data-tone='amber']:not(.rc-badge, .rc-chip, .rc-banner, .rc-spx-tile) { color: var(--amber); }
 
 .rc-spx-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .rc-spx-top p { flex-basis: 100%; }

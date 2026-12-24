@@ -856,24 +856,28 @@ _SPXGAMMA_MEMO_SIZE = 8
 
 @app.route("/api/spxgamma/v2")
 def api_spxgamma_v2():
-    """What v2's SPX Gamma screen draws: v1's page of ``?day=`` (its newest without one) as data, read from the snapshot
-    v1 drew it from, and re-used while neither that file nor a data file changed. ``?rebuild=1`` builds the day again in
-    memory, as v1's Refresh does. It writes no file and moves no pointer, so v1's page stays on its day. Starts nothing."""
+    """What v2's SPX Gamma screen draws: v1's page of ``?day=`` (its newest without one) as data, re-used while neither
+    the day's snapshot nor a data file changed. ``?rebuild=1`` builds the day again in memory, as v1's Refresh does. It writes no file and moves no pointer, so v1's page stays on its day. Starts nothing."""
     from revenuechaser.module_spx_gamma import v2_split
     if _from_another_site():
         return jsonify(ok=False, error="not requested from this dashboard"), 403
     asked = (request.args.get("day") or "").strip() or None
-    if asked is not None and not _DAY_RE.fullmatch(asked):
+    if asked is not None and not _valid_day(asked):
         return jsonify(ok=False, error="bad day"), 400
     day = asked or v2_split.newest()
     if day is None:
         return jsonify(v2_split.answer())
     key = (day, v2_split.stamp(day), _data_version())
-    answer = _SPXGAMMA_MEMO.pop(key, None)
-    if answer is None or request.args.get("rebuild") is not None:
-        answer = v2_split.answer(day, rebuild=request.args.get("rebuild") is not None)
+    rebuild = request.args.get("rebuild") == "1"
+    answer = None if rebuild else _SPXGAMMA_MEMO.pop(key, None)
+    try:
+        answer = answer or v2_split.answer(day, rebuild=rebuild)
+    except FileNotFoundError as exc:                    # the day is stored and the chain it reads is not
+        return jsonify(ok=False, error=str(exc)), 404
     if answer is None:
         return jsonify(ok=False, error=f"no stored day {day}"), 404
+    if rebuild:
+        return jsonify(answer)
     _SPXGAMMA_MEMO[key] = answer
     while len(_SPXGAMMA_MEMO) > _SPXGAMMA_MEMO_SIZE:
         _SPXGAMMA_MEMO.popitem(last=False)
@@ -884,6 +888,8 @@ def api_spxgamma_v2():
 def api_spxgamma_v2_days():
     """v1's calendar for v2's SPX Gamma: each weekday's gamma sign and whether the day can be opened. Starts nothing."""
     from revenuechaser.module_spx_gamma import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
     return jsonify(_memo_render("module_spx_gamma_v2_days", None, v2_split.days))
 
 
@@ -990,6 +996,13 @@ _TAB_LABELS = {t["key"]: t["label"] for t in TABS if t["type"] == "tab"}
 # would reach file names and the UW client's /stock/{ticker}/ paths (#144).
 _TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,9}")
 _DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _valid_day(day: str) -> bool:
+    try:
+        return _DAY_RE.fullmatch(day) is not None and date.fromisoformat(day) is not None
+    except ValueError:                                  # 2026-02-30
+        return False
 
 
 def _valid_ticker(ticker: str) -> bool:

@@ -3,7 +3,7 @@
 
 The web and the phone both draw a list of ``groups`` (v1's cards) of ``blocks``, so v1's sentences stand once, here:
 ``note``, ``head``, ``pairs``, ``table``, ``cards``, ``list``, ``fold`` and a few that belong to one group. It is read
-live, from the snapshot v1's page of the day was drawn from or, without one, from the stored day. No provider call, no
+live: the newest day from the snapshot v1's page was drawn from, any other from the stored day, as v1 opens it. No provider call, no
 write, no file.
 """
 from __future__ import annotations
@@ -43,7 +43,8 @@ def _table(head: list[str], rows: list[list], note: str = "") -> dict:
 
 
 def _pairs(*rows) -> dict:
-    return {"kind": "pairs", "rows": [{"k": k, "v": v, "tone": tone} for k, v, tone in rows]}
+    """Names and values; ``more`` is what v1 prints after the value without its colour."""
+    return {"kind": "pairs", "rows": [{"k": k, "v": v, "tone": tone, "more": "".join(more)} for k, v, tone, *more in rows]}
 
 
 def _head(text: str) -> dict:
@@ -92,8 +93,8 @@ def _glance(c: dict) -> dict:
         {"kind": "tiles", "tiles": [{"label": x["label"], "value": x["value"], "note": x["note"], "tone": _tone(x.get("tone"))}
                                     for x in g["cells"]]},
         _pairs(("Regime", h["regime"], ""),
-               ("Net GEX (OI, UW units) · 1D / 1W", f"{h['net_gex']} · {h['net_gex_delta_1d']} / {h['net_gex_delta_1w']}",
-                _tone(h["net_gex_tone"])),
+               ("Net GEX (OI, UW units) · 1D / 1W", h["net_gex"], _tone(h["net_gex_tone"]),
+                f" · {h['net_gex_delta_1d']} / {h['net_gex_delta_1w']}"),
                ("Net DEX · net vanna · live charm", f"{h['net_dex']} · {h['net_vanna']} · {h['live_charm']}", ""),
                ("Charm pin · vanna pin", f"{h['charm']} · {h['vanna']}", ""),
                ("VIX", h["vix"], ""))]}
@@ -433,7 +434,8 @@ def _flow(c: dict) -> dict:
                        ["Net Call Premium", str(v.get("net_call_premium"))], ["Net Put Premium", str(v.get("net_put_premium"))]])]
     else:
         blocks.append(_note("Options volume data unavailable."))
-    blocks += [_head("Cross-Signal Synthesis"), _pairs(("Stance:", f"{m['stance']} · {m['summary']}", _tone(m["tone"]))),
+    blocks += [_head("Cross-Signal Synthesis"), _pairs(("Stance:", m["stance"], _tone(m["tone"]) if m["tone"] in ("green", "red") else "",
+                                                               f" · {m['summary']}")),
                _table(["Signal", "Lean"], [[r["title"], _cell(r["label"], _tone(r["tone"]))] for r in m["rows"]]), *_prediction(c)]
     return {"id": "g9", "title": "9 · Flow", "label": "", "fold": True, "blocks": blocks}
 
@@ -561,25 +563,37 @@ def page(snapshot: dict, prev_snapshot: dict | None = None) -> dict:
     }
 
 
+def _drawn(day: str, snapshot: dict) -> dict:
+    return page(snapshot, run._load_prev_snapshot(run.DATA_ROOT, snapshot.get("asof_date") or day))
+
+
 def newest() -> str | None:
     """The day v1's page opens on: the newest built one, else the newest stored."""
     return (store.latest() or {}).get("asof_date") or store.latest_day()
 
 
 def answer(day: str | None = None, rebuild: bool = False) -> dict | None:
-    """The page of ``day`` (the newest without one); None for a day neither the cache nor the store holds."""
+    """The page of ``day`` (the newest without one); None for a day neither the cache nor the store holds.
+
+    As v1 does it: the newest day is drawn from its last snapshot, any other is built from the stored day with today's
+    code and today's stored inputs, because its file can be as old as its Fetch. A snapshot this code cannot read is built
+    again too. ``FileNotFoundError`` when a stored day's chain cannot be read."""
     day = day or newest()
     if day is None:
         return {"ok": True, "day": None, "message": EMPTY}
-    stored = store.has_day(day)
-    snapshot = None if rebuild and stored else _stored_snapshot(day)
-    built = STORED
-    if snapshot is None:
+    stored, body, built = store.has_day(day), None, STORED
+    snapshot = None if (rebuild and stored) or day != newest() else _stored_snapshot(day)
+    if snapshot is not None:
+        try:
+            body = _drawn(day, snapshot)
+        except (KeyError, TypeError, ValueError, AttributeError):       # an older build's snapshot
+            if not stored:
+                raise
+    if body is None:
         if not stored:
             return None
-        snapshot, built = _rebuilt(day), REBUILT
-    before = run._load_prev_snapshot(run.DATA_ROOT, snapshot.get("asof_date") or day)
-    out = {"ok": True, "built_from": built, "newest": newest(), **page(snapshot, before)}
+        body, built = _drawn(day, _rebuilt(day)), REBUILT
+    out = {"ok": True, "built_from": built, "newest": newest(), **body}
     # v1's page is text; a JSON answer that holds a NaN cannot be read at all.
     return json.loads(json.dumps(out, default=str), parse_constant=lambda _: None)
 

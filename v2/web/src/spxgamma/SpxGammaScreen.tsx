@@ -26,7 +26,7 @@ export default function SpxGammaScreen() {
     return DAY.test(day) ? day : null;
   });
   const [turn, setTurn] = useState(0);
-  const built = useRef(0);
+  const pressed = useRef(false);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);
   const [days, setDays] = useState<Day[] | null>(null);
@@ -38,8 +38,8 @@ export default function SpxGammaScreen() {
   useEffect(() => {
     let live = true;
     setLoaded({ status: 'loading' });
-    const again = turn !== built.current;
-    built.current = turn;
+    const again = pressed.current;
+    pressed.current = false;
     const query = [asked === null ? '' : `day=${asked}`, again ? 'rebuild=1' : ''].filter(Boolean).join('&');
     readLive<Answer>(`spxgamma/v2${query === '' ? '' : `?${query}`}`)
       .then((body) => {
@@ -133,8 +133,10 @@ export default function SpxGammaScreen() {
             onRefused={setNote}
             onAction={(action) => {
               setNote(null);
-              if (action === 'REFRESH') setTurn((n) => n + 1);
-              else views.onPress(action);
+              if (action === 'REFRESH') {
+                pressed.current = page !== null;      // with no page open it only asks again
+                setTurn((n) => n + 1);
+              } else views.onPress(action);
             }}
           />
           {views.dialog}

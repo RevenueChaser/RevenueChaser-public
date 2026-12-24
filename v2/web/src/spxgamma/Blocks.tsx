@@ -24,7 +24,10 @@ function Part({ b, day }: { b: Block; day: string }) {
           {b.rows.map((r) => (
             <div key={r.k}>
               <dt>{r.k}</dt>
-              <dd data-tone={r.tone || undefined}>{r.v}</dd>
+              <dd>
+                <span data-tone={r.tone || undefined}>{r.v}</span>
+                {r.more}
+              </dd>
             </div>
           ))}
         </dl>

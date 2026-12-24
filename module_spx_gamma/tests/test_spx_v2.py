@@ -11,11 +11,11 @@ from pathlib import Path
 import pytest
 
 from revenuechaser.app import dashboard
-from revenuechaser.module_spx_gamma import chain_day, render, run, store, v2_split
+from revenuechaser.module_spx_gamma import chain_day, render, run, store, store_reads, v2_split
 from revenuechaser.module_spx_gamma.charts import position_map, tornado
 
 from . import spx_rows as rows
-from .conftest import store_day
+from .conftest import make_candles, store_day
 
 SAMPLE = Path(__file__).resolve().parents[2] / "v2" / "web" / "src" / "spxgamma" / "spxgamma.sample.json"
 #: What the page's words do not include: fields the screen reads and never prints, and the charts' numbers.
@@ -129,9 +129,11 @@ def test_what_v1_never_reaches_is_not_moved(served, monkeypatch):
     for day, snapshot in served.items():
         page = render.render_html(snapshot, chart_html="<i></i>", chart_png="map.png")
         assert "Recorded sessions" not in page and "map.png" not in page
-        assert all(c.get("open") is None for c in snapshot["candles"])
         assert _blocks(_get(f"?day={day}"), "map")
     assert drawn == [False] * len(served)
+    # The stored closes have no open, and a Fetch's own candle file gives way to them.
+    old = {"ohlc": {"source": "yfinance", "data": make_candles()}}
+    assert run.with_store_inputs(old, rows.DAY)["ohlc"] == {**store_reads.read_day(rows.DAY)["ohlc"]} != old["ohlc"]
 
 
 @pytest.fixture
@@ -165,14 +167,32 @@ def test_a_day_without_its_snapshot_is_built_from_the_store_and_nothing_is_writt
     assert _files(tmp_path) == kept
 
 
+def test_only_the_newest_day_is_read_from_its_file_and_a_file_this_code_cannot_read_is_built_again(stored, monkeypatch):
+    run.refresh(stored)
+    whole = v2_split._stored_snapshot
+    monkeypatch.setattr(v2_split, "_stored_snapshot", lambda day: {"asof_date": day})
+    assert _get()["built_from"] == v2_split.REBUILT
+    monkeypatch.setattr(v2_split, "_stored_snapshot", whole)
+    dashboard._SPXGAMMA_MEMO.clear()
+    assert _get()["built_from"] == v2_split.STORED
+    monkeypatch.setattr(v2_split, "newest", lambda: "2026-12-11")       # v1 builds a past day again when it is opened
+    dashboard._SPXGAMMA_MEMO.clear()
+    assert _get(f"?day={stored}")["built_from"] == v2_split.REBUILT
+
+
+def test_a_stored_day_whose_chain_is_gone_says_so(stored, monkeypatch):
+    monkeypatch.setattr(chain_day, "chain", lambda session: [])
+    assert stored in _get(f"?day={stored}", 404)["error"]
+
+
 def test_a_day_is_built_once_while_its_files_stand_and_again_on_refresh(served, monkeypatch):
     built, whole = [], v2_split.answer
     monkeypatch.setattr(v2_split, "answer", lambda day=None, rebuild=False: built.append((day, rebuild)) or whole(day, False))
     monkeypatch.setattr(dashboard, "_data_version", lambda: ("a",))
     _get(), _get(f"?day={rows.DAY}")
     assert built == [(rows.DAY, False)]
-    _get("?rebuild=1")
-    assert built[1:] == [(rows.DAY, True)]
+    _get("?rebuild=1"), _get()
+    assert built[1:] == [(rows.DAY, True)], "the pressed answer is not kept in place of the plain one"
     monkeypatch.setattr(v2_split, "stamp", lambda day: (1, 2))       # v1's Refresh wrote the snapshot again
     _get()
     monkeypatch.setattr(dashboard, "_data_version", lambda: ("b",))
@@ -181,10 +201,11 @@ def test_a_day_is_built_once_while_its_files_stand_and_again_on_refresh(served, 
 
 
 def test_a_bad_day_another_site_and_a_day_that_is_not_stored_are_refused(served):
-    for bad in ("2026-8-14", "../x", "2026-08-14x"):
+    for bad in ("2026-8-14", "../x", "2026-08-14x", "2026-02-30", "20260814"):
         _get(f"?day={bad}", 400)
     _get("?day=2026-08-15", 404)
-    assert _get("", 403, **{"Sec-Fetch-Site": "cross-site"})["ok"] is False
+    for path in ("", "/days"):
+        assert _get(path, 403, **{"Sec-Fetch-Site": "cross-site"})["ok"] is False
 
 
 def test_an_empty_store_says_so(monkeypatch):
