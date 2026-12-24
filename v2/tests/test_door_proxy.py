@@ -173,6 +173,7 @@ def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
 
 
 def test_spx_gamma_is_read_live_and_its_history_pull_stays_closed():
+    assert proxy.classify("/run/spxgamma").klass is proxy.RouteClass.WRITE
     for path in ("/api/spxgamma/v2", "/api/spxgamma/v2/days"):
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
@@ -183,6 +184,7 @@ def test_spx_gamma_is_read_live_and_its_history_pull_stays_closed():
 
 
 def test_earnings_radar_is_read_live_and_v1s_refresh_stays_closed():
+    assert proxy.classify("/run/earnings").klass is proxy.RouteClass.WRITE
     d = proxy.decide("GET", "/api/earnings/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2"
     assert proxy.decide("POST", "/api/earnings/v2", LOGIN).status == 405
