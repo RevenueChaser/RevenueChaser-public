@@ -174,6 +174,8 @@ ROUTES: tuple[Route, ...] = (
         # Refresh write files and move the board's newest day, so their jobs have no row.
         "/api/spxgamma/v2",
         "/api/spxgamma/v2/days",
+        # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. The Fetch (`/run/earnings`) writes that page, so it has no row.
+        "/api/earnings/v2",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
         "/api/welcome/v2",
     ),

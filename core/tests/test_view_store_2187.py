@@ -233,6 +233,11 @@ def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():
     for bad in ({"folds": ["g7", "g7"]}, {"folds": "g7"}, {"folds": ["a b"]}, {"day": "2026-12-22"}):
         with pytest.raises(view_store.ViewError):
             view_store.validate("module_spx_gamma", {"v": 1, "screen": bad})
+    earnings = {"tab": "full", "page": "gex", "sort": {"key": "edge", "direction": "desc"}, "hidden": ["price"], "window": "4", "filters": {"index": "all"}}
+    view_store.validate("module_earnings_radar", {"v": 1, "screen": earnings})
+    for bad in ({"page": "a/b"}, {"window": 4}, {"hidden": ["a b"]}, {"days": ["2026-12-22"]}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_earnings_radar", {"v": 1, "screen": bad})
     # Fundamentals' tab is a title, not a path value: a space is fine.
     view_store.validate(FUND, {"v": 1, "screen": {"tab": "Quality growth"}})
 

@@ -37,6 +37,8 @@ export type ColumnSpec = {
   subSort?: { key: string; label: string; about: string };
   /** Marks this column's cells as partial or stale wherever the row says so. */
   partialKey?: string;
+  /** This column gives up no width: its cells are drawn (bars, a scale, chips), so a narrower one is cut, not shortened. */
+  firm?: boolean;
 };
 
 /** A price cell: the price, then `1D` and `1W` under it, split by the column's centre line (contract §3). */

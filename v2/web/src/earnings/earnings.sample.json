@@ -1,0 +1,3632 @@
+{
+ "page": {
+  "ok": true,
+  "state": "page",
+  "message": "",
+  "hint": "",
+  "sub": "6 events · 2 bullish · 1 bearish · 3 neutral · 2 watchlist",
+  "last_sync": "Last sync: Thursday, December 24, 2026 06:35 ET",
+  "asof": "2026-12-24T11:35:00+00:00",
+  "notices": [],
+  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. The run on weekdays at 12:35 Amsterdam reads the stored calendar for that day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board. REFRESH reads the last written board again; it scores nothing.",
+  "gates": [
+   [
+    {
+     "t": "Filter Gates:",
+     "strong": true
+    },
+    {
+     "t": " 41 tickers → "
+    },
+    {
+     "t": "6 scored",
+     "tone": "pos"
+    },
+    {
+     "t": " ("
+    },
+    {
+     "t": "1 bypassed:",
+     "tone": "amber"
+    },
+    {
+     "t": " Watchlist always pass) · "
+    },
+    {
+     "t": "35 filtered",
+     "tone": "muted"
+    },
+    {
+     "t": " by thresholds: "
+    },
+    {
+     "t": "OptVol:22",
+     "tone": "muted"
+    },
+    {
+     "t": " · "
+    },
+    {
+     "t": "OI:13",
+     "tone": "muted"
+    }
+   ],
+   [
+    {
+     "t": "Not scored:",
+     "tone": "muted",
+     "strong": true
+    },
+    {
+     "t": " ZQXX (OptVol, OI), ZQYY (OI)",
+     "tone": "muted"
+    }
+   ],
+   [
+    {
+     "t": "Gates: OptVol≥500 contracts · OI≥200 · $Vol≥$50K (call + put premium) · Exp.Move 1.5%-25% · Max 500 scored/day",
+     "tone": "muted"
+    }
+   ]
+  ],
+  "columns": [
+   {
+    "id": "datetime",
+    "label": "Date/Time",
+    "group": "identity",
+    "sort": "date",
+    "tip": ""
+   },
+   {
+    "id": "tradeBy",
+    "label": "Trade By",
+    "group": "identity",
+    "sort": "tradeby",
+    "tip": ""
+   },
+   {
+    "id": "ticker",
+    "label": "Ticker",
+    "group": "identity",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "name",
+    "label": "Name",
+    "group": "identity",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "insiderBuys",
+    "label": "Insider buys 90d",
+    "group": "identity",
+    "sort": "insider",
+    "tip": "Open-market buys (Form 4 code P) by officers, directors and 10 % owners in the last 90 days, as on SEC 13F; sales are not counted and no score uses it"
+   },
+   {
+    "id": "sector",
+    "label": "Sector",
+    "group": "identity",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "rotation",
+    "label": "Rotation",
+    "group": "identity",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "cov",
+    "label": "Cov",
+    "group": "decision",
+    "sort": "conf",
+    "tip": ""
+   },
+   {
+    "id": "bias",
+    "label": "Bias",
+    "group": "decision",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "action",
+    "label": "Action",
+    "group": "decision",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "expMove",
+    "label": "Exp. Move",
+    "group": "earnings",
+    "sort": "em",
+    "tip": ""
+   },
+   {
+    "id": "edge",
+    "label": "Edge",
+    "group": "earnings",
+    "sort": "edge",
+    "tip": ""
+   },
+   {
+    "id": "surprises",
+    "label": "Return since print",
+    "group": "earnings",
+    "sort": "m1",
+    "tip": ""
+   },
+   {
+    "id": "beatMiss",
+    "label": "Beat/miss 8Q",
+    "group": "earnings",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "sinceEr",
+    "label": "Since ER",
+    "group": "earnings",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "price",
+    "label": "Price",
+    "group": "market",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "gex",
+    "label": "GEX profile",
+    "group": "gex",
+    "sort": "gex",
+    "tip": ""
+   },
+   {
+    "id": "liquidity",
+    "label": "Liquidity",
+    "group": "gex",
+    "sort": "",
+    "tip": ""
+   },
+   {
+    "id": "mcap",
+    "label": "MCap",
+    "group": "gex",
+    "sort": "mcap",
+    "tip": ""
+   },
+   {
+    "id": "stkVol",
+    "label": "Stk Vol",
+    "group": "gex",
+    "sort": "stkvol",
+    "tip": ""
+   },
+   {
+    "id": "optVol",
+    "label": "Opt Vol",
+    "group": "gex",
+    "sort": "optvol",
+    "tip": ""
+   },
+   {
+    "id": "oi",
+    "label": "OI",
+    "group": "gex",
+    "sort": "oi",
+    "tip": ""
+   },
+   {
+    "id": "score",
+    "label": "Score (0-9)",
+    "group": "hunter",
+    "sort": "agh",
+    "tip": ""
+   },
+   {
+    "id": "acceleration",
+    "label": "Acceleration",
+    "group": "hunter",
+    "sort": "accel",
+    "tip": ""
+   },
+   {
+    "id": "owners",
+    "label": "Owners (AG)",
+    "group": "hunter",
+    "sort": "own",
+    "tip": "13F buy vs sell flow as stored by the Asymmetric Growth board, not this board's 13F period"
+   }
+  ],
+  "groups": {
+   "identity": "Identity",
+   "decision": "Decision",
+   "earnings": "Earnings Setup",
+   "market": "Market",
+   "gex": "GEX & Liquidity",
+   "hunter": "Asymmetric Growth Hunter"
+  },
+  "views": [
+   {
+    "key": "scan",
+    "name": "Scan",
+    "columns": [
+     "ticker",
+     "name",
+     "insiderBuys",
+     "price",
+     "bias",
+     "action",
+     "score",
+     "acceleration",
+     "liquidity",
+     "rotation",
+     "gex"
+    ]
+   },
+   {
+    "key": "earnings",
+    "name": "Earnings",
+    "columns": [
+     "ticker",
+     "name",
+     "insiderBuys",
+     "price",
+     "bias",
+     "action",
+     "expMove",
+     "edge",
+     "surprises",
+     "sinceEr",
+     "score",
+     "cov"
+    ]
+   },
+   {
+    "key": "gex",
+    "name": "GEX",
+    "columns": [
+     "ticker",
+     "name",
+     "price",
+     "gex",
+     "liquidity",
+     "optVol",
+     "oi",
+     "stkVol",
+     "mcap",
+     "acceleration"
+    ]
+   },
+   {
+    "key": "full",
+    "name": "Full",
+    "columns": [
+     "datetime",
+     "tradeBy",
+     "ticker",
+     "name",
+     "insiderBuys",
+     "sector",
+     "rotation",
+     "cov",
+     "bias",
+     "action",
+     "expMove",
+     "edge",
+     "surprises",
+     "beatMiss",
+     "sinceEr",
+     "price",
+     "gex",
+     "liquidity",
+     "mcap",
+     "stkVol",
+     "optVol",
+     "oi",
+     "score",
+     "acceleration",
+     "owners"
+    ]
+   }
+  ],
+  "chips": [
+   {
+    "key": "score6",
+    "label": "Score ≥ 6"
+   },
+   {
+    "key": "accel",
+    "label": "Accelerating"
+   },
+   {
+    "key": "bull",
+    "label": "Bullish lean"
+   },
+   {
+    "key": "liq",
+    "label": "Liquid"
+   },
+   {
+    "key": "wl",
+    "label": "Watchlist"
+   }
+  ],
+  "sections": [
+   {
+    "title": "Tier B — Watchlist — AM",
+    "count": "1",
+    "rows": [
+     {
+      "ticker": "ZQAA",
+      "name": "Aster Forge",
+      "session": "AM",
+      "passes": [
+       "score6",
+       "accel",
+       "bull",
+       "liq",
+       "wl"
+      ],
+      "sort": {
+       "conf": 62.0,
+       "em": 6.4,
+       "edge": 1.27,
+       "m1": 4.0,
+       "gex": 40.1,
+       "mcap": 3400000000.0,
+       "stkvol": 1200000.0,
+       "optvol": 8400.0,
+       "oi": 61000.0,
+       "agh": 8.0,
+       "accel": 1.0,
+       "own": "Accumulating",
+       "date": "2026-12-24",
+       "tradeby": "2026-12-23",
+       "insider": 2450000.0
+      },
+      "cells": {
+       "datetime": {
+        "t": "12/24 AM"
+       },
+       "tradeBy": {
+        "t": "12/23",
+        "tone": "amber",
+        "tip": "AM report: enter before the previous session's close."
+       },
+       "ticker": {
+        "t": "ZQAA",
+        "marks": [
+         {
+          "t": "⚠",
+          "tone": "neg",
+          "tip": "BINARY RISK"
+         }
+        ]
+       },
+       "name": {
+        "t": "Aster Forge"
+       },
+       "insiderBuys": {
+        "t": "$2.45M",
+        "tip": "4 open-market buy(s) by 3 insider(s) in the last 90 days, newest 2026-12-02; cluster: two or more insiders within 30 days; 1 line(s) left out: price far from the stock's close (a filing typo)",
+        "sub": "3 buyers ✱"
+       },
+       "sector": {
+        "t": "Industrials"
+       },
+       "rotation": {
+        "t": "LEADING ↑",
+        "tone": "pos",
+        "tip": "From the map funds that hold this company, weighted by its share of each (SPY-relative RS).",
+        "badge": true
+       },
+       "cov": {
+        "t": "62%",
+        "tone": "pos",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "fill": 62.0
+       },
+       "bias": {
+        "t": "BULLISH_LEAN",
+        "tone": "pos",
+        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "badge": true
+       },
+       "action": {
+        "t": "OPTIONS_BULLISH",
+        "tone": "pos",
+        "tip": "R4 vol-edge 55 ≥ 50 AND |dir| ≥ 25 (R8) -> options vehicle.",
+        "sub": "dir +34 ≥25 · R4 55 ≥50",
+        "badge": true
+       },
+       "expMove": {
+        "t": "6.4%"
+       },
+       "edge": {
+        "t": "1.27x",
+        "tone": "pos",
+        "tip": "1.27x — display only, NOT the R4 vol-edge. Median historical 1-day move (8.1%) is 1.27× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "sub": "real 8.1% / imp 6.4%"
+       },
+       "surprises": {
+        "t": "+18% -6% +31% +4%",
+        "tip": "Return since print (-4E..-1E)",
+        "bars": [
+         {
+          "t": "+18%",
+          "tone": "pos",
+          "tip": "Return since print: +18%",
+          "h": 12.0
+         },
+         {
+          "t": "-6%",
+          "tone": "neg",
+          "tip": "Return since print: -6%",
+          "h": 4.0
+         },
+         {
+          "t": "+31%",
+          "tone": "pos",
+          "tip": "Return since print: +31%",
+          "h": 20.0
+         },
+         {
+          "t": "+4%",
+          "tone": "pos",
+          "tip": "Return since print: +4%",
+          "h": 3.0
+         }
+        ]
+       },
+       "beatMiss": {
+        "t": "+2 — +6 +0 -4 +3 +5 +8",
+        "tip": "EPS surprise %, last 8 quarters (non-GAAP)",
+        "chips": [
+         {
+          "t": "+2",
+          "tone": "pos",
+          "tip": "2025-03-31: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "—",
+          "tone": "muted",
+          "tip": "2025-06-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "+6",
+          "tone": "pos",
+          "tip": "2025-09-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "+0",
+          "tone": "muted",
+          "tip": "2025-12-31: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "-4",
+          "tone": "neg",
+          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "+3",
+          "tone": "pos",
+          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "+5",
+          "tone": "pos",
+          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "+8",
+          "tone": "pos",
+          "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
+         }
+        ],
+        "sub": "3 beat",
+        "tag": "non-GAAP"
+       },
+       "sinceEr": {
+        "t": "+12.4%",
+        "tone": "pos",
+        "line": {
+         "points": [
+          [
+           4.0,
+           35.0
+          ],
+          [
+           12.0,
+           32.2
+          ],
+          [
+           20.0,
+           29.5
+          ],
+          [
+           28.0,
+           26.7
+          ],
+          [
+           36.0,
+           23.9
+          ],
+          [
+           44.0,
+           21.1
+          ],
+          [
+           52.0,
+           18.3
+          ],
+          [
+           60.0,
+           15.5
+          ],
+          [
+           68.0,
+           12.8
+          ],
+          [
+           76.0,
+           10.0
+          ]
+         ],
+         "base": 35.0,
+         "from": "$40.0",
+         "now": "$45.0",
+         "at": "11/05",
+         "to": "12/23"
+        }
+       },
+       "price": {
+        "t": "$41.20"
+       },
+       "gex": {
+        "t": "+2.7% vs flip",
+        "tone": "pos",
+        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $40.10 · Magnet $41.00",
+        "levels": [
+         {
+          "key": "P",
+          "kind": "put",
+          "name": "put wall",
+          "strike": "38.00",
+          "tip": "Put wall — downside support, largest put OI $38.00",
+          "tick": 0.0,
+          "at": 0.0
+         },
+         {
+          "key": "F",
+          "kind": "flip",
+          "name": "flip 0γ",
+          "strike": "40.10",
+          "tip": "Flip 0γ — positive/negative gamma boundary $40.10",
+          "tick": 30.0,
+          "at": 30.0
+         },
+         {
+          "key": "M",
+          "kind": "magnet",
+          "name": "magnet",
+          "strike": "41.00",
+          "tip": "Magnet / pin — gamma pin level $41.00",
+          "tick": 42.9,
+          "at": 46.0
+         },
+         {
+          "key": "S",
+          "kind": "spot",
+          "name": "spot",
+          "strike": "41.20",
+          "tip": "Spot — current price $41.20",
+          "tick": 45.7,
+          "at": 62.0
+         },
+         {
+          "key": "C",
+          "kind": "call",
+          "name": "call wall",
+          "strike": "45.00",
+          "tip": "Call wall — upside resistance, largest call OI $45.00",
+          "tick": 100.0,
+          "at": 100.0
+         }
+        ]
+       },
+       "liquidity": {
+        "t": "Excellent",
+        "tone": "sky",
+        "tip": "Options tradability from OptVol + OI (Excellent / Tradeable / Thin).",
+        "badge": true
+       },
+       "mcap": {
+        "t": "$3.4B"
+       },
+       "stkVol": {
+        "t": "1.2M"
+       },
+       "optVol": {
+        "t": "8.4K"
+       },
+       "oi": {
+        "t": "61.0K"
+       },
+       "score": {
+        "t": "8/9",
+        "tone": "pos",
+        "tip": "Asymmetric Growth Hunter 0–9",
+        "pips": 8,
+        "of": 9,
+        "lit": "pos"
+       },
+       "acceleration": {
+        "t": "▲ Yes",
+        "tone": "pos",
+        "tip": "Revenue growth accelerating YoY",
+        "badge": true
+       },
+       "owners": {
+        "t": "Accumulating",
+        "tone": "pos",
+        "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       }
+      },
+      "card": {
+       "tiles": [
+        {
+         "label": "Action",
+         "value": "OPTIONS_BULLISH",
+         "tone": "pos",
+         "note": "Direction +34 with an options edge"
+        },
+        {
+         "label": "Direction",
+         "value": "BULLISH_LEAN",
+         "tone": "pos",
+         "note": "score +34"
+        },
+        {
+         "label": "Confidence",
+         "value": "62%",
+         "tone": "pos",
+         "note": "Enough rules fired — not a hit rate"
+        }
+       ],
+       "rules": [
+        {
+         "rule": "R2",
+         "role": "EPS surprise history · logged (0%)",
+         "tone": "pos",
+         "why": "EPS beat in 6 of 8 quarters"
+        },
+        {
+         "rule": "R3",
+         "role": "no vote (0%)",
+         "tone": "pos",
+         "why": "GAAP operating margin 14.2%, up 1.1 pts"
+        },
+        {
+         "rule": "R4",
+         "role": "vehicle 0%",
+         "tone": "pos",
+         "why": "Implied move 6.4% vs median realized 8.1%"
+        },
+        {
+         "rule": "R5",
+         "role": "tag (no vote)",
+         "tone": "",
+         "why": "Lean: thin short interest"
+        },
+        {
+         "rule": "R6",
+         "role": "warning 0%",
+         "tone": "neg",
+         "why": "CPI is out the same day"
+        },
+        {
+         "rule": "R7",
+         "role": "no vote (0%)",
+         "tone": "neg",
+         "why": "Accruals 6.1% of assets"
+        },
+        {
+         "rule": "R8",
+         "role": "momentum 10%",
+         "tone": "pos",
+         "why": "Retail call share 71%"
+        }
+       ],
+       "radar": [
+        {
+         "label": "R2 +38",
+         "v": 0.38
+        },
+        {
+         "label": "R3 +12",
+         "v": 0.12
+        },
+        {
+         "label": "R4 +55",
+         "v": 0.55
+        },
+        {
+         "label": "R5 tag",
+         "v": 0
+        },
+        {
+         "label": "R6 -10",
+         "v": 0
+        },
+        {
+         "label": "R7 -30",
+         "v": -0.3
+        },
+        {
+         "label": "R8 +20",
+         "v": 0.2
+        }
+       ],
+       "structure": [
+        {
+         "k": "Regime",
+         "v": "Positive gamma regime — positive gamma — spot above flip $40.10: dealers dampen moves (range-bound) till flip is tested"
+        },
+        {
+         "k": "Flow",
+         "v": "Call lean · +$1.26M net · 14 prints · 5.5h"
+        },
+        {
+         "k": "Price",
+         "v": "1D +1.2% · 1W -3.4% · 2W +5.0% · 4W +9.8%"
+        },
+        {
+         "k": "Last ER",
+         "v": "11/05 PM"
+        }
+       ],
+       "quarters": [
+        {
+         "q": "Q1 25",
+         "date": "2025-02-12",
+         "implied": 6.5,
+         "actual": 4.2,
+         "eps_actual": 0.94,
+         "eps_est": 1.0,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -6.0,
+         "revenue_actual": 1200000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$0.94",
+          "est": "$1.00",
+          "surprise": "-$0.06 (-6.0%)",
+          "actual": "+4.2%",
+          "implied": "±6.5%",
+          "revenue": "$1.20B"
+         }
+        },
+        {
+         "q": "Q2 25",
+         "date": "2025-05-12",
+         "implied": 6.75,
+         "actual": -7.9,
+         "eps_actual": 1.13,
+         "eps_est": 1.05,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.62,
+         "revenue_actual": 1275000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.13",
+          "est": "$1.05",
+          "surprise": "+$0.08 (+7.6%)",
+          "actual": "-7.9%",
+          "implied": "±6.8%",
+          "revenue": "$1.27B"
+         }
+        },
+        {
+         "q": "Q3 25",
+         "date": "2025-08-12",
+         "implied": 7.0,
+         "actual": 9.4,
+         "eps_actual": 1.18,
+         "eps_est": 1.1,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.27,
+         "revenue_actual": 1350000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.18",
+          "est": "$1.10",
+          "surprise": "+$0.08 (+7.3%)",
+          "actual": "+9.4%",
+          "implied": "±7.0%",
+          "revenue": "$1.35B"
+         }
+        },
+        {
+         "q": "Q4 25",
+         "date": "2025-11-12",
+         "implied": 7.25,
+         "actual": 0.0,
+         "eps_actual": 1.09,
+         "eps_est": 1.15,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -5.22,
+         "revenue_actual": 1425000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.09",
+          "est": "$1.15",
+          "surprise": "-$0.06 (-5.2%)",
+          "actual": "+0.0%",
+          "implied": "±7.3%",
+          "revenue": "$1.43B"
+         }
+        },
+        {
+         "q": "Q1 26",
+         "date": "2026-02-12",
+         "implied": 7.5,
+         "actual": -2.35,
+         "eps_actual": 1.28,
+         "eps_est": 1.2,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 6.67,
+         "revenue_actual": 1500000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.28",
+          "est": "$1.20",
+          "surprise": "+$0.08 (+6.7%)",
+          "actual": "-2.4%",
+          "implied": "±7.5%",
+          "revenue": "$1.50B"
+         }
+        },
+        {
+         "q": "Q2 26",
+         "date": "2026-05-12",
+         "implied": 7.75,
+         "actual": 11.05,
+         "eps_actual": 1.33,
+         "eps_est": 1.25,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 6.4,
+         "revenue_actual": 1575000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.33",
+          "est": "$1.25",
+          "surprise": "+$0.08 (+6.4%)",
+          "actual": "+11.1%",
+          "implied": "±7.8%",
+          "revenue": "$1.57B"
+         }
+        },
+        {
+         "q": "Q3 26",
+         "date": "2026-08-12",
+         "implied": 8.0,
+         "actual": 6.0,
+         "eps_actual": 1.24,
+         "eps_est": 1.3,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -4.62,
+         "revenue_actual": 1650000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.24",
+          "est": "$1.30",
+          "surprise": "-$0.06 (-4.6%)",
+          "actual": "+6.0%",
+          "implied": "±8.0%",
+          "revenue": "$1.65B"
+         }
+        },
+        {
+         "q": "Q4 26",
+         "date": "2026-11-12",
+         "implied": 8.25,
+         "actual": -12.5,
+         "eps_actual": 1.43,
+         "eps_est": 1.35,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 5.93,
+         "revenue_actual": 1725000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.43",
+          "est": "$1.35",
+          "surprise": "+$0.08 (+5.9%)",
+          "actual": "-12.5%",
+          "implied": "±8.3%",
+          "revenue": "$1.73B"
+         }
+        }
+       ],
+       "figures": {
+        "4": {
+         "move": [
+          [
+           "Avg actual move",
+           "8.0%"
+          ],
+          [
+           "Avg implied move",
+           "7.9%"
+          ],
+          [
+           "Over-implied rate",
+           "50%"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "75%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+3.6%"
+          ],
+          [
+           "Latest consensus",
+           "$1.35"
+          ]
+         ],
+         "revenue": [
+          [
+           "Latest revenue",
+           "$1.73B"
+          ],
+          [
+           "Growth vs prev Q",
+           "+4.5%"
+          ],
+          [
+           "Consensus",
+           "N/A (Advanced+ feeds est)"
+          ]
+         ]
+        },
+        "8": {
+         "move": [
+          [
+           "Avg actual move",
+           "6.7%"
+          ],
+          [
+           "Avg implied move",
+           "7.4%"
+          ],
+          [
+           "Over-implied rate",
+           "50%"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "63%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+2.3%"
+          ],
+          [
+           "Latest consensus",
+           "$1.35"
+          ]
+         ],
+         "revenue": [
+          [
+           "Latest revenue",
+           "$1.73B"
+          ],
+          [
+           "Growth vs prev Q",
+           "+4.5%"
+          ],
+          [
+           "Consensus",
+           "N/A (Advanced+ feeds est)"
+          ]
+         ]
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "title": "Tier B — Watchlist — PM",
+    "count": "1",
+    "rows": [
+     {
+      "ticker": "ZQDD",
+      "name": "Dunmore Foods",
+      "session": "PM",
+      "passes": [
+       "score6",
+       "accel",
+       "bull",
+       "liq"
+      ],
+      "sort": {
+       "conf": 28.0,
+       "em": 6.4,
+       "edge": 1.0,
+       "gex": 40.1,
+       "mcap": 3400000000.0,
+       "stkvol": 1200000.0,
+       "optvol": 8400.0,
+       "oi": 61000.0,
+       "agh": 6.0,
+       "accel": 1.0,
+       "date": "2026-12-24",
+       "tradeby": "2026-12-24"
+      },
+      "cells": {
+       "datetime": {
+        "t": "12/24 PM"
+       },
+       "tradeBy": {
+        "t": "12/24",
+        "tone": "amber",
+        "tip": "Enter before this day's close."
+       },
+       "ticker": {
+        "t": "ZQDD"
+       },
+       "name": {
+        "t": "Dunmore Foods"
+       },
+       "insiderBuys": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No open-market insider buy (Form 4 code P) in the last 90 days"
+       },
+       "sector": {
+        "t": "Consumer Staples"
+       },
+       "rotation": {
+        "t": "IMPROVING ↑",
+        "tone": "pos",
+        "tip": "From the map funds that hold this company, weighted by its share of each (SPY-relative RS).",
+        "badge": true
+       },
+       "cov": {
+        "t": "28%",
+        "tone": "amber",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "fill": 28.0
+       },
+       "bias": {
+        "t": "BULLISH_LEAN",
+        "tone": "pos",
+        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "badge": true
+       },
+       "action": {
+        "t": "DIRECTIONAL_WATCH",
+        "tone": "amber",
+        "tip": "Directional but |dir| is 12–18 — not yet the options/shares tier.",
+        "sub": "|dir| 14 12–18",
+        "badge": true
+       },
+       "expMove": {
+        "t": "6.4%"
+       },
+       "edge": {
+        "t": "1.00x",
+        "tone": "muted",
+        "tip": "1.00x — display only, NOT the R4 vol-edge. Median historical 1-day move (6.4%) is 1.00× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "sub": "real 6.4% / imp 6.4%"
+       },
+       "surprises": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "beatMiss": {
+        "t": "+1 +0",
+        "tip": "EPS surprise %, last 2 quarters (non-GAAP)",
+        "chips": [
+         {
+          "t": "+1",
+          "tone": "muted",
+          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "+0",
+          "tone": "muted",
+          "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
+         }
+        ],
+        "sub": "2 in line",
+        "tag": "non-GAAP"
+       },
+       "sinceEr": {
+        "t": "+0.4%",
+        "tone": "pos",
+        "line": {
+         "points": [
+          [
+           4.0,
+           35.0
+          ],
+          [
+           12.0,
+           31.9
+          ],
+          [
+           20.0,
+           28.8
+          ],
+          [
+           28.0,
+           27.2
+          ],
+          [
+           36.0,
+           24.1
+          ],
+          [
+           44.0,
+           20.9
+          ],
+          [
+           52.0,
+           17.8
+          ],
+          [
+           60.0,
+           16.2
+          ],
+          [
+           68.0,
+           13.1
+          ],
+          [
+           76.0,
+           10.0
+          ]
+         ],
+         "base": 35.0,
+         "from": "$40.0",
+         "now": "$40.2",
+         "at": "11/05",
+         "to": "12/23"
+        }
+       },
+       "price": {
+        "t": "$41.20"
+       },
+       "gex": {
+        "t": "+2.7% vs flip",
+        "tone": "pos",
+        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $40.10 · Magnet $41.00",
+        "levels": [
+         {
+          "key": "P",
+          "kind": "put",
+          "name": "put wall",
+          "strike": "38.00",
+          "tip": "Put wall — downside support, largest put OI $38.00",
+          "tick": 0.0,
+          "at": 0.0
+         },
+         {
+          "key": "F",
+          "kind": "flip",
+          "name": "flip 0γ",
+          "strike": "40.10",
+          "tip": "Flip 0γ — positive/negative gamma boundary $40.10",
+          "tick": 30.0,
+          "at": 30.0
+         },
+         {
+          "key": "M",
+          "kind": "magnet",
+          "name": "magnet",
+          "strike": "41.00",
+          "tip": "Magnet / pin — gamma pin level $41.00",
+          "tick": 42.9,
+          "at": 46.0
+         },
+         {
+          "key": "S",
+          "kind": "spot",
+          "name": "spot",
+          "strike": "41.20",
+          "tip": "Spot — current price $41.20",
+          "tick": 45.7,
+          "at": 62.0
+         },
+         {
+          "key": "C",
+          "kind": "call",
+          "name": "call wall",
+          "strike": "45.00",
+          "tip": "Call wall — upside resistance, largest call OI $45.00",
+          "tick": 100.0,
+          "at": 100.0
+         }
+        ]
+       },
+       "liquidity": {
+        "t": "Tradeable",
+        "tone": "muted",
+        "tip": "Options tradability from OptVol + OI (Excellent / Tradeable / Thin).",
+        "badge": true
+       },
+       "mcap": {
+        "t": "$3.4B"
+       },
+       "stkVol": {
+        "t": "1.2M"
+       },
+       "optVol": {
+        "t": "8.4K"
+       },
+       "oi": {
+        "t": "61.0K"
+       },
+       "score": {
+        "t": "6/9",
+        "tone": "amber",
+        "tip": "Asymmetric Growth Hunter 0–9",
+        "pips": 6,
+        "of": 9,
+        "lit": "pos"
+       },
+       "acceleration": {
+        "t": "▲ Yes",
+        "tone": "pos",
+        "tip": "Revenue growth accelerating YoY",
+        "badge": true
+       },
+       "owners": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       }
+      },
+      "card": {
+       "tiles": [
+        {
+         "label": "Action",
+         "value": "DIRECTIONAL_WATCH",
+         "tone": "muted",
+         "note": "—"
+        },
+        {
+         "label": "Direction",
+         "value": "BULLISH_LEAN",
+         "tone": "pos",
+         "note": "score +14"
+        },
+        {
+         "label": "Confidence",
+         "value": "28%",
+         "tone": "amber",
+         "note": "Partial coverage — not a hit rate"
+        }
+       ],
+       "rules": [
+        {
+         "rule": "R8",
+         "role": "momentum 10%",
+         "tone": "pos",
+         "why": "Retail call share 66%"
+        }
+       ],
+       "radar": [
+        {
+         "label": "R8 +14",
+         "v": 0.14
+        }
+       ],
+       "structure": [],
+       "quarters": [
+        {
+         "q": "Q1 25",
+         "date": "2025-02-12",
+         "implied": 6.5,
+         "actual": 4.2,
+         "eps_actual": 0.94,
+         "eps_est": 1.0,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -6.0,
+         "revenue_actual": 1200000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$0.94",
+          "est": "$1.00",
+          "surprise": "-$0.06 (-6.0%)",
+          "actual": "+4.2%",
+          "implied": "±6.5%",
+          "revenue": "$1.20B"
+         }
+        },
+        {
+         "q": "Q2 25",
+         "date": "2025-05-12",
+         "implied": 6.75,
+         "actual": -7.9,
+         "eps_actual": 1.13,
+         "eps_est": 1.05,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.62,
+         "revenue_actual": 1275000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.13",
+          "est": "$1.05",
+          "surprise": "+$0.08 (+7.6%)",
+          "actual": "-7.9%",
+          "implied": "±6.8%",
+          "revenue": "$1.27B"
+         }
+        },
+        {
+         "q": "Q3 25",
+         "date": "2025-08-12",
+         "implied": 7.0,
+         "actual": 9.4,
+         "eps_actual": 1.18,
+         "eps_est": 1.1,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.27,
+         "revenue_actual": 1350000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.18",
+          "est": "$1.10",
+          "surprise": "+$0.08 (+7.3%)",
+          "actual": "+9.4%",
+          "implied": "±7.0%",
+          "revenue": "$1.35B"
+         }
+        },
+        {
+         "q": "Q4 25",
+         "date": "2025-11-12",
+         "implied": 7.25,
+         "actual": 0.0,
+         "eps_actual": 1.09,
+         "eps_est": 1.15,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -5.22,
+         "revenue_actual": 1425000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.09",
+          "est": "$1.15",
+          "surprise": "-$0.06 (-5.2%)",
+          "actual": "+0.0%",
+          "implied": "±7.3%",
+          "revenue": "$1.43B"
+         }
+        },
+        {
+         "q": "Q1 26",
+         "date": "2026-02-12",
+         "implied": 7.5,
+         "actual": -2.35,
+         "eps_actual": 1.28,
+         "eps_est": 1.2,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 6.67,
+         "revenue_actual": 1500000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.28",
+          "est": "$1.20",
+          "surprise": "+$0.08 (+6.7%)",
+          "actual": "-2.4%",
+          "implied": "±7.5%",
+          "revenue": "$1.50B"
+         }
+        },
+        {
+         "q": "Q2 26",
+         "date": "2026-05-12",
+         "implied": 7.75,
+         "actual": 11.05,
+         "eps_actual": 1.33,
+         "eps_est": 1.25,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 6.4,
+         "revenue_actual": null,
+         "revenue_est": 1900000000.0,
+         "words": {
+          "eps": "$1.33",
+          "est": "$1.25",
+          "surprise": "+$0.08 (+6.4%)",
+          "actual": "+11.1%",
+          "implied": "±7.8%",
+          "revenue": "N/A"
+         }
+        }
+       ],
+       "figures": {
+        "4": {
+         "move": [
+          [
+           "Avg actual move",
+           "5.7%"
+          ],
+          [
+           "Avg implied move",
+           "7.4%"
+          ],
+          [
+           "Over-implied rate",
+           "50%"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "75%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+3.8%"
+          ],
+          [
+           "Latest consensus",
+           "$1.25"
+          ]
+         ],
+         "revenue": [
+          [
+           "Latest revenue",
+           "N/A"
+          ],
+          [
+           "Growth vs prev Q",
+           "N/A"
+          ],
+          [
+           "Consensus",
+           "$1.90B"
+          ]
+         ]
+        },
+        "8": {
+         "move": [
+          [
+           "Avg actual move",
+           "5.8%"
+          ],
+          [
+           "Avg implied move",
+           "7.1%"
+          ],
+          [
+           "Over-implied rate",
+           "50%"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "67%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+2.8%"
+          ],
+          [
+           "Latest consensus",
+           "$1.25"
+          ]
+         ],
+         "revenue": [
+          [
+           "Latest revenue",
+           "N/A"
+          ],
+          [
+           "Growth vs prev Q",
+           "N/A"
+          ],
+          [
+           "Consensus",
+           "$1.90B"
+          ]
+         ]
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "title": "Tier C — Emerging — AM",
+    "count": "1",
+    "rows": [
+     {
+      "ticker": "ZQCC",
+      "name": "Copperleaf Logist…",
+      "session": "AM",
+      "passes": [],
+      "sort": {
+       "conf": 0.0,
+       "em": 0.0,
+       "edge": 0.0,
+       "own": "Mixed",
+       "date": "2026-12-24",
+       "tradeby": "2026-12-23"
+      },
+      "cells": {
+       "datetime": {
+        "t": "12/24 AM"
+       },
+       "tradeBy": {
+        "t": "12/23",
+        "tone": "amber",
+        "tip": "AM report: enter before the previous session's close."
+       },
+       "ticker": {
+        "t": "ZQCC",
+        "marks": [
+         {
+          "t": "⛔",
+          "tone": "neg",
+          "tip": "Filtered out: no screener row"
+         }
+        ]
+       },
+       "name": {
+        "t": "Copperleaf Logist…"
+       },
+       "insiderBuys": {
+        "t": "N/A",
+        "tone": "muted",
+        "tip": "Insider buys could not be read from the store in this Fetch"
+       },
+       "sector": {
+        "t": "Industrials"
+       },
+       "rotation": {
+        "t": "WEAKENING ↓",
+        "tone": "amber",
+        "tip": "From the map funds that hold this company, weighted by its share of each (SPY-relative RS).",
+        "badge": true
+       },
+       "cov": {
+        "t": "0%",
+        "tone": "neg",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "fill": 0.0
+       },
+       "bias": {
+        "t": "NEUTRAL",
+        "tone": "amber",
+        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "badge": true
+       },
+       "action": {
+        "t": "WATCH",
+        "tone": "amber",
+        "tip": "Composite direction |dir| < 12 (R8) — no edge.",
+        "sub": "|dir| < 12",
+        "badge": true
+       },
+       "expMove": {
+        "t": "—"
+       },
+       "edge": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "surprises": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "beatMiss": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No reported-EPS history"
+       },
+       "sinceEr": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "price": {
+        "t": "—",
+        "tone": "muted"
+       },
+       "gex": {
+        "t": "N/A",
+        "tone": "muted",
+        "tip": "waiting for ThetaData (#2015 GEX)"
+       },
+       "liquidity": {
+        "t": "N/A",
+        "tone": "muted",
+        "tip": "No stored options liquidity row for this name in this run: liquidity unknown, not scored as thin.",
+        "badge": true
+       },
+       "mcap": {
+        "t": "—"
+       },
+       "stkVol": {
+        "t": "—"
+       },
+       "optVol": {
+        "t": "—"
+       },
+       "oi": {
+        "t": "—"
+       },
+       "score": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No Asymmetric Growth scan in ticker_scores"
+       },
+       "acceleration": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No AGH accel flag"
+       },
+       "owners": {
+        "t": "Mixed",
+        "tone": "amber",
+        "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       }
+      },
+      "card": {
+       "tiles": [
+        {
+         "label": "Action",
+         "value": "WATCH",
+         "tone": "amber",
+         "note": "—"
+        },
+        {
+         "label": "Direction",
+         "value": "NEUTRAL",
+         "tone": "muted",
+         "note": "score +0"
+        },
+        {
+         "label": "Confidence",
+         "value": "0%",
+         "tone": "neg",
+         "note": "Thin coverage — not a hit rate"
+        }
+       ],
+       "rules": [
+        {
+         "rule": "R3",
+         "role": "no vote (0%)",
+         "tone": "",
+         "why": "No SEC statement filed before the report day"
+        },
+        {
+         "rule": "R7",
+         "role": "no vote (0%)",
+         "tone": "",
+         "why": "No SEC statement filed before the report day"
+        }
+       ],
+       "radar": [],
+       "structure": [],
+       "quarters": [],
+       "figures": {}
+      }
+     }
+    ]
+   },
+   {
+    "title": "Tier C — Emerging — PM",
+    "count": "1",
+    "rows": [
+     {
+      "ticker": "ZQEE",
+      "name": "Eastmere Bank",
+      "session": "PM",
+      "passes": [
+       "liq",
+       "wl"
+      ],
+      "sort": {
+       "conf": 22.2,
+       "em": 6.4,
+       "edge": 0.0,
+       "mcap": 3400000000.0,
+       "stkvol": 1200000.0,
+       "optvol": 8400.0,
+       "oi": 61000.0,
+       "agh": 5.0,
+       "date": "2026-12-24",
+       "tradeby": "2026-12-24"
+      },
+      "cells": {
+       "datetime": {
+        "t": "12/24 PM"
+       },
+       "tradeBy": {
+        "t": "12/24",
+        "tone": "amber",
+        "tip": "Enter before this day's close."
+       },
+       "ticker": {
+        "t": "ZQEE"
+       },
+       "name": {
+        "t": "Eastmere Bank"
+       },
+       "insiderBuys": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No open-market insider buy (Form 4 code P) in the last 90 days"
+       },
+       "sector": {
+        "t": "Financials"
+       },
+       "rotation": {
+        "t": "N/A",
+        "tone": "sky",
+        "tip": "No map fund holds it, and its sector has no fund.",
+        "badge": true
+       },
+       "cov": {
+        "t": "22%",
+        "tone": "neg",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "fill": 22.0
+       },
+       "bias": {
+        "t": "NEUTRAL",
+        "tone": "amber",
+        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "badge": true
+       },
+       "action": {
+        "t": "WATCH_LOW_COVERAGE",
+        "tone": "amber",
+        "tip": "Weighted rule coverage < 50% (only R8 votes). Coverage is not a hit rate.",
+        "sub": "coverage 22 <50",
+        "badge": true
+       },
+       "expMove": {
+        "t": "6.4%"
+       },
+       "edge": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "surprises": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "beatMiss": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No reported-EPS history"
+       },
+       "sinceEr": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "price": {
+        "t": "$41.20"
+       },
+       "gex": {
+        "t": "flip N/A",
+        "tone": "muted",
+        "tip": "Call wall — · Put wall — · Flip — · Magnet —",
+        "levels": [
+         {
+          "key": "S",
+          "kind": "spot",
+          "name": "spot",
+          "strike": "41.20",
+          "tip": "Spot — current price $41.20",
+          "tick": 0.0,
+          "at": 0.0
+         }
+        ]
+       },
+       "liquidity": {
+        "t": "Tradeable",
+        "tone": "muted",
+        "tip": "Options tradability from OptVol + OI (Excellent / Tradeable / Thin).",
+        "badge": true
+       },
+       "mcap": {
+        "t": "$3.4B"
+       },
+       "stkVol": {
+        "t": "1.2M"
+       },
+       "optVol": {
+        "t": "8.4K"
+       },
+       "oi": {
+        "t": "61.0K"
+       },
+       "score": {
+        "t": "5/9",
+        "tone": "amber",
+        "tip": "Asymmetric Growth Hunter 0–9",
+        "pips": 5,
+        "of": 9,
+        "lit": "amber"
+       },
+       "acceleration": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No AGH accel flag"
+       },
+       "owners": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       }
+      },
+      "card": {
+       "tiles": [
+        {
+         "label": "Action",
+         "value": "WATCH_LOW_COVERAGE",
+         "tone": "amber",
+         "note": "—"
+        },
+        {
+         "label": "Direction",
+         "value": "NEUTRAL",
+         "tone": "muted",
+         "note": "score +2"
+        },
+        {
+         "label": "Confidence",
+         "value": "22%",
+         "tone": "neg",
+         "note": "Thin coverage — not a hit rate"
+        }
+       ],
+       "rules": [
+        {
+         "rule": "R3",
+         "role": "no vote (0%)",
+         "tone": "",
+         "why": "No SEC statement filed before the report day"
+        },
+        {
+         "rule": "R7",
+         "role": "no vote (0%)",
+         "tone": "",
+         "why": "No SEC statement filed before the report day"
+        },
+        {
+         "rule": "R8",
+         "role": "momentum 10%",
+         "tone": "pos",
+         "why": "Retail call share 52%"
+        }
+       ],
+       "radar": [
+        {
+         "label": "R8 +2",
+         "v": 0.02
+        }
+       ],
+       "structure": [
+        {
+         "k": "Flow",
+         "v": "No flow data, waiting for ThetaData (#2018 flow)"
+        }
+       ],
+       "quarters": [
+        {
+         "q": "Q1 25",
+         "date": "2025-02-12",
+         "implied": 6.5,
+         "actual": 4.2,
+         "eps_actual": 0.94,
+         "eps_est": 1.0,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -6.0,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$0.94",
+          "est": "$1.00",
+          "surprise": "-$0.06 (-6.0%)",
+          "actual": "+4.2%",
+          "implied": "±6.5%",
+          "revenue": "N/A"
+         }
+        },
+        {
+         "q": "Q2 25",
+         "date": "2025-05-12",
+         "implied": 6.75,
+         "actual": -7.9,
+         "eps_actual": 1.13,
+         "eps_est": 1.05,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.62,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.13",
+          "est": "$1.05",
+          "surprise": "+$0.08 (+7.6%)",
+          "actual": "-7.9%",
+          "implied": "±6.8%",
+          "revenue": "N/A"
+         }
+        },
+        {
+         "q": "Q3 25",
+         "date": "2025-08-12",
+         "implied": 7.0,
+         "actual": 9.4,
+         "eps_actual": 1.18,
+         "eps_est": 1.1,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.27,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.18",
+          "est": "$1.10",
+          "surprise": "+$0.08 (+7.3%)",
+          "actual": "+9.4%",
+          "implied": "±7.0%",
+          "revenue": "N/A"
+         }
+        },
+        {
+         "q": "Q4 25",
+         "date": "2025-11-12",
+         "implied": 7.25,
+         "actual": 0.0,
+         "eps_actual": 1.09,
+         "eps_est": 1.15,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -5.22,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.09",
+          "est": "$1.15",
+          "surprise": "-$0.06 (-5.2%)",
+          "actual": "+0.0%",
+          "implied": "±7.3%",
+          "revenue": "N/A"
+         }
+        },
+        {
+         "q": "Q1 26",
+         "date": "2026-02-12",
+         "implied": 7.5,
+         "actual": -2.35,
+         "eps_actual": 1.28,
+         "eps_est": 1.2,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 6.67,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.28",
+          "est": "$1.20",
+          "surprise": "+$0.08 (+6.7%)",
+          "actual": "-2.4%",
+          "implied": "±7.5%",
+          "revenue": "N/A"
+         }
+        }
+       ],
+       "figures": {
+        "4": {
+         "move": [
+          [
+           "Avg actual move",
+           "4.9%"
+          ],
+          [
+           "Avg implied move",
+           "7.1%"
+          ],
+          [
+           "Over-implied rate",
+           "50%"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "75%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+4.1%"
+          ],
+          [
+           "Latest consensus",
+           "$1.20"
+          ]
+         ],
+         "revenue": []
+        },
+        "8": {
+         "move": [
+          [
+           "Avg actual move",
+           "4.8%"
+          ],
+          [
+           "Avg implied move",
+           "7.0%"
+          ],
+          [
+           "Over-implied rate",
+           "40%"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "60%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+2.1%"
+          ],
+          [
+           "Latest consensus",
+           "$1.20"
+          ]
+         ],
+         "revenue": []
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "title": "Tier C — Emerging — Other",
+    "count": "1",
+    "rows": [
+     {
+      "ticker": "ZQFF",
+      "name": "Fennel <Labs>",
+      "session": "Other",
+      "passes": [
+       "liq"
+      ],
+      "sort": {
+       "conf": 0.0,
+       "em": 6.4,
+       "edge": 0.0,
+       "mcap": 212500000.0,
+       "stkvol": 1200000.0,
+       "optvol": 8400.0,
+       "oi": 61000.0,
+       "agh": 2.0,
+       "date": "2026-12-28"
+      },
+      "cells": {
+       "datetime": {
+        "t": "12/28 —"
+       },
+       "tradeBy": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "Trade-by unavailable (unknown report time or NYSE calendar gap)"
+       },
+       "ticker": {
+        "t": "ZQFF"
+       },
+       "name": {
+        "t": "Fennel <Labs>"
+       },
+       "insiderBuys": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No open-market insider buy (Form 4 code P) in the last 90 days"
+       },
+       "sector": {
+        "t": "Health Care"
+       },
+       "rotation": {
+        "t": "N/A",
+        "tone": "sky",
+        "tip": "No map fund holds it, and its sector has no fund.",
+        "badge": true
+       },
+       "cov": {
+        "t": "0%",
+        "tone": "neg",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "fill": 0.0
+       },
+       "bias": {
+        "t": "NEUTRAL",
+        "tone": "amber",
+        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "badge": true
+       },
+       "action": {
+        "t": "WATCH",
+        "tone": "amber",
+        "tip": "Composite direction |dir| < 12 (R8) — no edge.",
+        "sub": "|dir| < 12",
+        "badge": true
+       },
+       "expMove": {
+        "t": "6.4%"
+       },
+       "edge": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "surprises": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "beatMiss": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No reported-EPS history"
+       },
+       "sinceEr": {
+        "t": "N/A",
+        "tone": "muted"
+       },
+       "price": {
+        "t": "$41.20"
+       },
+       "gex": {
+        "t": "flip N/A",
+        "tone": "muted",
+        "tip": "Call wall — · Put wall — · Flip — · Magnet —",
+        "levels": [
+         {
+          "key": "S",
+          "kind": "spot",
+          "name": "spot",
+          "strike": "41.20",
+          "tip": "Spot — current price $41.20",
+          "tick": 0.0,
+          "at": 0.0
+         }
+        ]
+       },
+       "liquidity": {
+        "t": "Tradeable",
+        "tone": "muted",
+        "tip": "Options tradability from OptVol + OI (Excellent / Tradeable / Thin).",
+        "badge": true
+       },
+       "mcap": {
+        "t": "$212.5M"
+       },
+       "stkVol": {
+        "t": "1.2M"
+       },
+       "optVol": {
+        "t": "8.4K"
+       },
+       "oi": {
+        "t": "61.0K"
+       },
+       "score": {
+        "t": "2/9",
+        "tone": "muted",
+        "tip": "Asymmetric Growth Hunter 0–9",
+        "pips": 2,
+        "of": 9,
+        "lit": "muted"
+       },
+       "acceleration": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "No AGH accel flag"
+       },
+       "owners": {
+        "t": "—",
+        "tone": "muted",
+        "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store"
+       }
+      },
+      "card": {
+       "tiles": [
+        {
+         "label": "Action",
+         "value": "WATCH",
+         "tone": "amber",
+         "note": "—"
+        },
+        {
+         "label": "Direction",
+         "value": "NEUTRAL",
+         "tone": "muted",
+         "note": "score +0"
+        },
+        {
+         "label": "Confidence",
+         "value": "0%",
+         "tone": "neg",
+         "note": "Thin coverage — not a hit rate"
+        }
+       ],
+       "rules": [],
+       "radar": [],
+       "structure": [],
+       "quarters": [
+        {
+         "q": "Q1 25",
+         "date": "2025-02-12",
+         "implied": 6.5,
+         "actual": 4.2,
+         "eps_actual": 0.94,
+         "eps_est": 1.0,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -6.0,
+         "revenue_actual": 1200000000.0,
+         "revenue_est": null,
+         "words": {
+          "eps": "$0.94",
+          "est": "$1.00",
+          "surprise": "-$0.06 (-6.0%)",
+          "actual": "+4.2%",
+          "implied": "±6.5%",
+          "revenue": "$1.20B"
+         }
+        }
+       ],
+       "figures": {
+        "4": {
+         "move": [
+          [
+           "Avg actual move",
+           "4.2%"
+          ],
+          [
+           "Avg implied move",
+           "6.5%"
+          ],
+          [
+           "Over-implied rate",
+           "Insufficient history"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "0%"
+          ],
+          [
+           "Avg EPS surprise",
+           "-6.0%"
+          ],
+          [
+           "Latest consensus",
+           "$1.00"
+          ]
+         ],
+         "revenue": [
+          [
+           "Latest revenue",
+           "$1.20B"
+          ],
+          [
+           "Growth vs prev Q",
+           "N/A"
+          ],
+          [
+           "Consensus",
+           "N/A (Advanced+ feeds est)"
+          ]
+         ]
+        },
+        "8": {
+         "move": [
+          [
+           "Avg actual move",
+           "4.2%"
+          ],
+          [
+           "Avg implied move",
+           "6.5%"
+          ],
+          [
+           "Over-implied rate",
+           "Insufficient history"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "0%"
+          ],
+          [
+           "Avg EPS surprise",
+           "-6.0%"
+          ],
+          [
+           "Latest consensus",
+           "$1.00"
+          ]
+         ],
+         "revenue": [
+          [
+           "Latest revenue",
+           "$1.20B"
+          ],
+          [
+           "Growth vs prev Q",
+           "N/A"
+          ],
+          [
+           "Consensus",
+           "N/A (Advanced+ feeds est)"
+          ]
+         ]
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "title": "Ignore — AM",
+    "count": "1",
+    "rows": [
+     {
+      "ticker": "ZQBB",
+      "name": "Bramble & Co",
+      "session": "AM",
+      "passes": [],
+      "sort": {
+       "conf": 33.0,
+       "em": 6.4,
+       "edge": 0.74,
+       "m1": -2.0,
+       "gex": 44.0,
+       "mcap": 3400000000.0,
+       "stkvol": 1200000.0,
+       "optvol": 8400.0,
+       "oi": 61000.0,
+       "agh": 3.0,
+       "accel": 0.0,
+       "own": "Distributing",
+       "date": "2026-12-24",
+       "tradeby": "2026-12-23",
+       "insider": 84300.0
+      },
+      "cells": {
+       "datetime": {
+        "t": "12/24 AM"
+       },
+       "tradeBy": {
+        "t": "12/23",
+        "tone": "amber",
+        "tip": "AM report: enter before the previous session's close."
+       },
+       "ticker": {
+        "t": "ZQBB"
+       },
+       "name": {
+        "t": "Bramble & Co"
+       },
+       "insiderBuys": {
+        "t": "$84.3K",
+        "tip": "1 open-market buy(s) by 1 insider(s) in the last 90 days, newest 2026-11-19",
+        "sub": "1 buyer"
+       },
+       "sector": {
+        "t": "Industrials"
+       },
+       "rotation": {
+        "t": "LAGGING ↓ ·sec",
+        "tone": "neg",
+        "tip": "From its sector fund XLI: no map fund holds this company.",
+        "badge": true
+       },
+       "cov": {
+        "t": "33%",
+        "tone": "amber",
+        "tip": "Coverage = the weight of the voting rules that returned data (each × its own coverage) ÷ a fixed 0.45. Only R8 votes now, so it cannot pass 22%. NOT a hit rate.",
+        "fill": 33.0
+       },
+       "bias": {
+        "t": "BEARISH_LEAN",
+        "tone": "neg",
+        "tip": "Direction lean from the R8 vote (R2, R3, R5 and R7 do not vote).",
+        "badge": true
+       },
+       "action": {
+        "t": "SHARES_BEARISH",
+        "tone": "neg",
+        "tip": "|dir| ≥ 18 but R4 vol-edge 31 < 50 (small EM / long gamma / no edge) -> shares or defined risk.",
+        "sub": "dir -21 ≥18 · R4 31 <50",
+        "badge": true
+       },
+       "expMove": {
+        "t": "6.4%"
+       },
+       "edge": {
+        "t": "0.74x",
+        "tone": "neg",
+        "tip": "0.74x — display only, NOT the R4 vol-edge. Median historical 1-day move (4.7%) is 0.74× the current implied move (6.4%). >1.0x means realized typically exceeds implied.",
+        "sub": "real 4.7% / imp 6.4%"
+       },
+       "surprises": {
+        "t": "-9% -14% — -2%",
+        "tip": "Return since print (-4E..-1E)",
+        "bars": [
+         {
+          "t": "-9%",
+          "tone": "neg",
+          "tip": "Return since print: -9%",
+          "h": 13.0
+         },
+         {
+          "t": "-14%",
+          "tone": "neg",
+          "tip": "Return since print: -14%",
+          "h": 20.0
+         },
+         {
+          "t": "—",
+          "tone": "muted",
+          "tip": "N/A",
+          "h": 3.0
+         },
+         {
+          "t": "-2%",
+          "tone": "neg",
+          "tip": "Return since print: -2%",
+          "h": 3.0
+         }
+        ]
+       },
+       "beatMiss": {
+        "t": "+4 -2 -6",
+        "tip": "EPS surprise %, last 3 quarters (non-GAAP)",
+        "chips": [
+         {
+          "t": "+4",
+          "tone": "pos",
+          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "-2",
+          "tone": "neg",
+          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
+         },
+         {
+          "t": "-6",
+          "tone": "neg",
+          "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
+         }
+        ],
+        "sub": "2 miss",
+        "tag": "non-GAAP"
+       },
+       "sinceEr": {
+        "t": "-8.6%",
+        "tone": "neg",
+        "line": {
+         "points": [
+          [
+           4.0,
+           10.0
+          ],
+          [
+           12.0,
+           12.8
+          ],
+          [
+           20.0,
+           15.5
+          ],
+          [
+           28.0,
+           18.4
+          ],
+          [
+           36.0,
+           21.1
+          ],
+          [
+           44.0,
+           23.9
+          ],
+          [
+           52.0,
+           26.6
+          ],
+          [
+           60.0,
+           29.5
+          ],
+          [
+           68.0,
+           32.2
+          ],
+          [
+           76.0,
+           35.0
+          ]
+         ],
+         "base": 10.0,
+         "from": "$40.0",
+         "now": "$36.6",
+         "at": "11/05",
+         "to": "12/23"
+        }
+       },
+       "price": {
+        "t": "$41.20"
+       },
+       "gex": {
+        "t": "-6.4% vs flip",
+        "tone": "neg",
+        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $44.00 · Magnet —",
+        "levels": [
+         {
+          "key": "P",
+          "kind": "put",
+          "name": "put wall",
+          "strike": "38.00",
+          "tip": "Put wall — downside support, largest put OI $38.00",
+          "tick": 0.0,
+          "at": 0.0
+         },
+         {
+          "key": "S",
+          "kind": "spot",
+          "name": "spot",
+          "strike": "41.20",
+          "tip": "Spot — current price $41.20",
+          "tick": 45.7,
+          "at": 45.7
+         },
+         {
+          "key": "F",
+          "kind": "flip",
+          "name": "flip 0γ",
+          "strike": "44.00",
+          "tip": "Flip 0γ — positive/negative gamma boundary $44.00",
+          "tick": 85.7,
+          "at": 84.0
+         },
+         {
+          "key": "C",
+          "kind": "call",
+          "name": "call wall",
+          "strike": "45.00",
+          "tip": "Call wall — upside resistance, largest call OI $45.00",
+          "tick": 100.0,
+          "at": 100.0
+         }
+        ]
+       },
+       "liquidity": {
+        "t": "Thin",
+        "tone": "neg",
+        "tip": "Options tradability from OptVol + OI (Excellent / Tradeable / Thin).",
+        "badge": true
+       },
+       "mcap": {
+        "t": "$3.4B"
+       },
+       "stkVol": {
+        "t": "1.2M"
+       },
+       "optVol": {
+        "t": "8.4K"
+       },
+       "oi": {
+        "t": "61.0K"
+       },
+       "score": {
+        "t": "3/9",
+        "tone": "muted",
+        "tip": "Asymmetric Growth Hunter 0–9",
+        "pips": 3,
+        "of": 9,
+        "lit": "amber"
+       },
+       "acceleration": {
+        "t": "▼ No",
+        "tone": "neg",
+        "tip": "Revenue growth not accelerating",
+        "badge": true
+       },
+       "owners": {
+        "t": "Distributing",
+        "tone": "neg",
+        "tip": "SEC 13F buy vs sell flow from Asymmetric Growth store",
+        "marks": [
+         {
+          "t": "DIL",
+          "tone": "neg",
+          "tip": "YoY share count up >20%"
+         }
+        ]
+       }
+      },
+      "card": {
+       "tiles": [
+        {
+         "label": "Action",
+         "value": "SHARES_BEARISH",
+         "tone": "neg",
+         "note": "Defined risk only"
+        },
+        {
+         "label": "Direction",
+         "value": "BEARISH_LEAN",
+         "tone": "neg",
+         "note": "score -21"
+        },
+        {
+         "label": "Confidence",
+         "value": "33%",
+         "tone": "amber",
+         "note": "Partial coverage — not a hit rate"
+        }
+       ],
+       "rules": [
+        {
+         "rule": "R8",
+         "role": "momentum 10%",
+         "tone": "neg",
+         "why": "Put demand"
+        }
+       ],
+       "radar": [
+        {
+         "label": "R8 -21",
+         "v": -0.21
+        }
+       ],
+       "structure": [
+        {
+         "k": "Regime",
+         "v": "Negative gamma regime — negative gamma — spot below flip $44.00: dealers amplify moves (more volatility) till flip is reclaimed"
+        },
+        {
+         "k": "Flow",
+         "v": "Flow unavailable (provider failure)",
+         "tone": "amber"
+        },
+        {
+         "k": "Price",
+         "v": "1D -0.4%"
+        }
+       ],
+       "quarters": [
+        {
+         "q": "Q1 25",
+         "date": "2025-02-12",
+         "implied": null,
+         "actual": 4.2,
+         "eps_actual": 0.94,
+         "eps_est": 1.0,
+         "surprise_dollar": -0.06,
+         "surprise_pct": -6.0,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$0.94",
+          "est": "$1.00",
+          "surprise": "-$0.06 (-6.0%)",
+          "actual": "+4.2%",
+          "implied": "N/A",
+          "revenue": "N/A"
+         }
+        },
+        {
+         "q": "Q2 25",
+         "date": "2025-05-12",
+         "implied": null,
+         "actual": -7.9,
+         "eps_actual": 1.13,
+         "eps_est": 1.05,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.62,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.13",
+          "est": "$1.05",
+          "surprise": "+$0.08 (+7.6%)",
+          "actual": "-7.9%",
+          "implied": "N/A",
+          "revenue": "N/A"
+         }
+        },
+        {
+         "q": "Q3 25",
+         "date": "2025-08-12",
+         "implied": null,
+         "actual": 9.4,
+         "eps_actual": 1.18,
+         "eps_est": 1.1,
+         "surprise_dollar": 0.08,
+         "surprise_pct": 7.27,
+         "revenue_actual": null,
+         "revenue_est": null,
+         "words": {
+          "eps": "$1.18",
+          "est": "$1.10",
+          "surprise": "+$0.08 (+7.3%)",
+          "actual": "+9.4%",
+          "implied": "N/A",
+          "revenue": "N/A"
+         }
+        }
+       ],
+       "figures": {
+        "4": {
+         "move": [
+          [
+           "Avg actual move",
+           "7.2%"
+          ],
+          [
+           "Avg implied move",
+           "N/A"
+          ],
+          [
+           "Over-implied rate",
+           "Insufficient history"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "67%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+3.0%"
+          ],
+          [
+           "Latest consensus",
+           "$1.10"
+          ]
+         ],
+         "revenue": []
+        },
+        "8": {
+         "move": [
+          [
+           "Avg actual move",
+           "7.2%"
+          ],
+          [
+           "Avg implied move",
+           "N/A"
+          ],
+          [
+           "Over-implied rate",
+           "Insufficient history"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "67%"
+          ],
+          [
+           "Avg EPS surprise",
+           "+3.0%"
+          ],
+          [
+           "Latest consensus",
+           "$1.10"
+          ]
+         ],
+         "revenue": []
+        }
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "folds": [
+   {
+    "title": "Scoring formulas (Rotation + NRC)",
+    "blocks": [
+     {
+      "kind": "note",
+      "lines": [
+       "Rotation Mapping: Weekly candles vs SPY · C1 SaaS→IGV/WCLD/SKYY · C2 Hardware→SMH/SOXX/XLK · C3 Fintech→XLF/KRE/XHB · C4 Crypto→IWM/BLOK/XLK · C5 Consumer→XLY/JETS/XRT · C6 Energy→XLE/XOP/XLU · C7 Healthcare→IHI/IBB/XBI"
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "NRC: live slots only (growth · accel · event), weights renormalized. No 50-fills.",
+       "Tier A (≥70) · Tier B (55–69) · Tier C (40–54) · Ignore (<40)"
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Methodology",
+    "blocks": [
+     {
+      "kind": "head",
+      "text": "Filter Gates — Why These Thresholds?"
+     },
+     {
+      "kind": "table",
+      "head": [
+       "Parameter",
+       "Threshold",
+       "What It Filters",
+       "Why"
+      ],
+      "rows": [
+       [
+        "OptVol",
+        "≥ 500 contracts",
+        "Dead options",
+        "Ensures at least minimal option activity — removes stocks nobody is trading options on. Earnings plays need option liquidity."
+       ],
+       [
+        "OI (Open Interest)",
+        "≥ 200",
+        "No options chain",
+        "Even a thin chain has 200+ OI. Without it, there is no options market to trade the earnings reaction."
+       ],
+       [
+        "$Vol (call + put premium)",
+        "≥ $50K",
+        "Penny options / dead tickers",
+        "The day's call plus put premium from the stored options chain; a name without it fails this gate."
+       ],
+       [
+        "Exp. Move Min",
+        "≥ 1.5%",
+        "Dull / no-reaction stocks",
+        "If the market expects less than 1.5% move, there is no edge to capture. The stock is too stable."
+       ],
+       [
+        "Exp. Move Max",
+        "≤ 25%",
+        "Binary / biotech events",
+        "Above 25% expected move, directional signals break down. These are lottery-ticket events, not systematic trades."
+       ],
+       [
+        "Watchlist ★",
+        "Always pass",
+        "Your selected tickers",
+        "Tick from watchlist_tickers.json always get scored regardless of filters."
+       ]
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "NRC Scoring — What Each Component Measures"
+     },
+     {
+      "kind": "table",
+      "head": [
+       "Component",
+       "Weight",
+       "Measures",
+       "Data Source"
+      ],
+      "rows": [
+       [
+        "R0 · Composite lean",
+        "25%",
+        "Mapped from v1 direction score (not raw revenue growth)",
+        "50 + 0.5 × direction"
+       ],
+       [
+        "R0 · Growth Acceleration",
+        "20%",
+        "AGH: revenue growth accelerating YoY",
+        "ticker_scores; skipped if unknown"
+       ],
+       [
+        "R0 · Accounting quality",
+        "15%",
+        "Signed Sloan (R7) mapped 0–100",
+        "Skipped while R7 has no vote (since 23 Dec 2026)"
+       ],
+       [
+        "R0 · Event Beat Rate",
+        "10%",
+        "R2's own read: strong beat 60, beat 45, miss 30, neither 50",
+        "card.rule_audit (R2)"
+       ],
+       [
+        "R0 · Rotation Bonus",
+        "±",
+        "Sector/theme quadrant adjustment",
+        "LEADING +10, IMPROVING +5, LAGGING −10"
+       ]
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Live slots only — revision/corroboration dropped. A missing accel skips its weight (no 50-fill), and R7 quality is skipped while R7 has no vote. Tiers: A ≥70, B 55–69, C 40–54, Ignore <40."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Active Scoring Rules — Composite Inputs"
+     },
+     {
+      "kind": "table",
+      "head": [
+       "Rule",
+       "Role",
+       "What It Scores",
+       "Data Source"
+      ],
+      "rows": [
+       [
+        "R1 · Drivers",
+        "reserved 0%",
+        "Demand drivers before the print — not yet wired",
+        "Future: street revenue revisions / alt-data"
+       ],
+       [
+        "R2 · EPS surprise history",
+        "logged (0%)",
+        "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)",
+        "earnings_reported (EPS vs consensus)"
+       ],
+       [
+        "R3 · Financials",
+        "no vote (0%)",
+        "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge",
+        "SEC statements filed before the report day (stored); without them the drawer says why"
+       ],
+       [
+        "R4 · Volatility",
+        "vehicle 0%",
+        "Expected-move box, volume-book GEX regime, last-4 straddle",
+        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"
+       ],
+       [
+        "R5 · Positioning",
+        "tag 0% (no vote)",
+        "Lean / Thin / package-risk / squeeze read",
+        "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"
+       ],
+       [
+        "R6 · Macro",
+        "warning 0%",
+        "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks",
+        "FRED DGS10 (stored)"
+       ],
+       [
+        "R7 · Accounting",
+        "no vote (0%)",
+        "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge",
+        "SEC statements filed before the report day (stored); without them the drawer says why"
+       ],
+       [
+        "R8 · Sentiment",
+        "momentum 10%",
+        "Retail call share > 65% → +20; no call premium → unavailable",
+        "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"
+       ]
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "What Is Coverage %?"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Coverage = 100 × (Σ weight × rule coverage) / 0.45",
+       "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
+       "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
+       "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Rotation — where a company's quadrant comes from"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "· The funds that hold it. Every sector, theme and industry fund of the Sector Rotation map that holds the company, weighted by the company's share of that fund's newest holdings. The quadrant with the most weight wins.",
+       "· Else its own sector fund, marked ·sec: when no map fund with a quadrant holds it.",
+       "· No pair of company and fund is typed by hand."
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Quadrants from the Sector Rotation board: each of the 1 ETFs against its own history vs SPY, completed weeks, total return. The quadrant adds nothing to the score or the attention rank (held at 0 until a backtest shows it helps)."
+      ]
+     }
+    ]
+   }
+  ],
+  "kit": {
+   "rows": [
+    {
+     "ticker": "ZQAA",
+     "name": "Aster Forge",
+     "sector": "Industrials",
+     "industry": "",
+     "market_cap": 3400000000.0,
+     "gics": [
+      "Industrials"
+     ],
+     "index": [
+      "SP500"
+     ],
+     "theme_ids": [
+      "C0001",
+      "M0011"
+     ],
+     "earnings_date": null
+    },
+    {
+     "ticker": "ZQBB",
+     "name": "Bramble & Co",
+     "sector": "Industrials",
+     "industry": "",
+     "market_cap": 3400000000.0,
+     "gics": [
+      "Industrials"
+     ],
+     "index": [],
+     "theme_ids": [],
+     "earnings_date": null
+    },
+    {
+     "ticker": "ZQCC",
+     "name": "Copperleaf Logistics International",
+     "sector": "Industrials",
+     "industry": "",
+     "market_cap": null,
+     "gics": [
+      "Industrials"
+     ],
+     "index": [],
+     "theme_ids": [],
+     "earnings_date": null
+    },
+    {
+     "ticker": "ZQDD",
+     "name": "Dunmore Foods",
+     "sector": "Consumer Staples",
+     "industry": "",
+     "market_cap": 610000000.0,
+     "gics": [
+      "Consumer Staples"
+     ],
+     "index": [],
+     "theme_ids": [],
+     "earnings_date": null
+    },
+    {
+     "ticker": "ZQEE",
+     "name": "Eastmere Bank",
+     "sector": "Financials",
+     "industry": "",
+     "market_cap": 260000000000.0,
+     "gics": [
+      "Financials"
+     ],
+     "index": [
+      "SP500"
+     ],
+     "theme_ids": [],
+     "earnings_date": null
+    },
+    {
+     "ticker": "ZQFF",
+     "name": "Fennel <Labs>"
+    }
+   ],
+   "meta": {
+    "facets": [
+     "index",
+     "mc",
+     "gics",
+     "theme"
+    ],
+    "themes": {
+     "C0001": {
+      "label": "Machines",
+      "level": "coarse",
+      "parent": null
+     },
+     "M0011": {
+      "label": "Robot arms",
+      "level": "medium",
+      "parent": "C0001"
+     }
+    },
+    "board": "earnings",
+    "indexes": [
+     "SP500"
+    ],
+    "index_labels": {
+     "SP500": "S&P 500"
+    }
+   }
+  }
+ },
+ "empty": {
+  "ok": true,
+  "state": "empty",
+  "message": "No earnings events scheduled for 2026-12-24.",
+  "hint": "The stored calendar (Finnhub, then Alpha Vantage) has no report in this range. Try a wider range, or check that the weekly calendar fetch ran.",
+  "last_sync": "Generated 2026-12-24T11:35:00+00:00",
+  "asof": "2026-12-24T11:35:00+00:00"
+ },
+ "bare": {
+  "ok": true,
+  "state": "empty",
+  "message": "No card in this Fetch: none of the 41 calendar names passed the filter gates. The thresholds were not met; that does not mean no company reports.",
+  "hint": "",
+  "sub": "0 events · 0 bullish · 0 bearish · 0 neutral · 0 watchlist",
+  "last_sync": "Last sync: Thursday, December 24, 2026 06:35 ET",
+  "asof": "2026-12-24T11:35:00+00:00",
+  "notices": [],
+  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. The run on weekdays at 12:35 Amsterdam reads the stored calendar for that day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board. REFRESH reads the last written board again; it scores nothing.",
+  "gates": [
+   [
+    {
+     "t": "Filter Gates:",
+     "strong": true
+    },
+    {
+     "t": " 41 tickers → "
+    },
+    {
+     "t": "0 scored",
+     "tone": "pos"
+    },
+    {
+     "t": " · "
+    },
+    {
+     "t": "41 filtered",
+     "tone": "muted"
+    },
+    {
+     "t": " by thresholds: "
+    },
+    {
+     "t": "OptVol:22",
+     "tone": "muted"
+    },
+    {
+     "t": " · "
+    },
+    {
+     "t": "OI:13",
+     "tone": "muted"
+    }
+   ],
+   [
+    {
+     "t": "Gates: OptVol≥500 contracts · OI≥200 · $Vol≥$50K (call + put premium) · Exp.Move 1.5%-25% · Max 500 scored/day",
+     "tone": "muted"
+    }
+   ]
+  ],
+  "columns": [],
+  "groups": {},
+  "views": [
+   {
+    "key": "scan",
+    "name": "Scan",
+    "columns": [
+     "ticker",
+     "name",
+     "insiderBuys",
+     "price",
+     "bias",
+     "action",
+     "score",
+     "acceleration",
+     "liquidity",
+     "rotation",
+     "gex"
+    ]
+   },
+   {
+    "key": "earnings",
+    "name": "Earnings",
+    "columns": [
+     "ticker",
+     "name",
+     "insiderBuys",
+     "price",
+     "bias",
+     "action",
+     "expMove",
+     "edge",
+     "surprises",
+     "sinceEr",
+     "score",
+     "cov"
+    ]
+   },
+   {
+    "key": "gex",
+    "name": "GEX",
+    "columns": [
+     "ticker",
+     "name",
+     "price",
+     "gex",
+     "liquidity",
+     "optVol",
+     "oi",
+     "stkVol",
+     "mcap",
+     "acceleration"
+    ]
+   },
+   {
+    "key": "full",
+    "name": "Full",
+    "columns": [
+     "datetime",
+     "tradeBy",
+     "ticker",
+     "name",
+     "insiderBuys",
+     "sector",
+     "rotation",
+     "cov",
+     "bias",
+     "action",
+     "expMove",
+     "edge",
+     "surprises",
+     "beatMiss",
+     "sinceEr",
+     "price",
+     "gex",
+     "liquidity",
+     "mcap",
+     "stkVol",
+     "optVol",
+     "oi",
+     "score",
+     "acceleration",
+     "owners"
+    ]
+   }
+  ],
+  "chips": [
+   {
+    "key": "score6",
+    "label": "Score ≥ 6"
+   },
+   {
+    "key": "accel",
+    "label": "Accelerating"
+   },
+   {
+    "key": "bull",
+    "label": "Bullish lean"
+   },
+   {
+    "key": "liq",
+    "label": "Liquid"
+   },
+   {
+    "key": "wl",
+    "label": "Watchlist"
+   }
+  ],
+  "sections": [],
+  "folds": [
+   {
+    "title": "Scoring formulas (Rotation + NRC)",
+    "blocks": [
+     {
+      "kind": "note",
+      "lines": [
+       "Rotation Mapping: Weekly candles vs SPY · C1 SaaS→IGV/WCLD/SKYY · C2 Hardware→SMH/SOXX/XLK · C3 Fintech→XLF/KRE/XHB · C4 Crypto→IWM/BLOK/XLK · C5 Consumer→XLY/JETS/XRT · C6 Energy→XLE/XOP/XLU · C7 Healthcare→IHI/IBB/XBI"
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "NRC: live slots only (growth · accel · event), weights renormalized. No 50-fills.",
+       "Tier A (≥70) · Tier B (55–69) · Tier C (40–54) · Ignore (<40)"
+      ]
+     }
+    ]
+   },
+   {
+    "title": "Methodology",
+    "blocks": [
+     {
+      "kind": "head",
+      "text": "Filter Gates — Why These Thresholds?"
+     },
+     {
+      "kind": "table",
+      "head": [
+       "Parameter",
+       "Threshold",
+       "What It Filters",
+       "Why"
+      ],
+      "rows": [
+       [
+        "OptVol",
+        "≥ 500 contracts",
+        "Dead options",
+        "Ensures at least minimal option activity — removes stocks nobody is trading options on. Earnings plays need option liquidity."
+       ],
+       [
+        "OI (Open Interest)",
+        "≥ 200",
+        "No options chain",
+        "Even a thin chain has 200+ OI. Without it, there is no options market to trade the earnings reaction."
+       ],
+       [
+        "$Vol (call + put premium)",
+        "≥ $50K",
+        "Penny options / dead tickers",
+        "The day's call plus put premium from the stored options chain; a name without it fails this gate."
+       ],
+       [
+        "Exp. Move Min",
+        "≥ 1.5%",
+        "Dull / no-reaction stocks",
+        "If the market expects less than 1.5% move, there is no edge to capture. The stock is too stable."
+       ],
+       [
+        "Exp. Move Max",
+        "≤ 25%",
+        "Binary / biotech events",
+        "Above 25% expected move, directional signals break down. These are lottery-ticket events, not systematic trades."
+       ],
+       [
+        "Watchlist ★",
+        "Always pass",
+        "Your selected tickers",
+        "Tick from watchlist_tickers.json always get scored regardless of filters."
+       ]
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "NRC Scoring — What Each Component Measures"
+     },
+     {
+      "kind": "table",
+      "head": [
+       "Component",
+       "Weight",
+       "Measures",
+       "Data Source"
+      ],
+      "rows": [
+       [
+        "R0 · Composite lean",
+        "25%",
+        "Mapped from v1 direction score (not raw revenue growth)",
+        "50 + 0.5 × direction"
+       ],
+       [
+        "R0 · Growth Acceleration",
+        "20%",
+        "AGH: revenue growth accelerating YoY",
+        "ticker_scores; skipped if unknown"
+       ],
+       [
+        "R0 · Accounting quality",
+        "15%",
+        "Signed Sloan (R7) mapped 0–100",
+        "Skipped while R7 has no vote (since 23 Dec 2026)"
+       ],
+       [
+        "R0 · Event Beat Rate",
+        "10%",
+        "R2's own read: strong beat 60, beat 45, miss 30, neither 50",
+        "card.rule_audit (R2)"
+       ],
+       [
+        "R0 · Rotation Bonus",
+        "±",
+        "Sector/theme quadrant adjustment",
+        "LEADING +10, IMPROVING +5, LAGGING −10"
+       ]
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Live slots only — revision/corroboration dropped. A missing accel skips its weight (no 50-fill), and R7 quality is skipped while R7 has no vote. Tiers: A ≥70, B 55–69, C 40–54, Ignore <40."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Active Scoring Rules — Composite Inputs"
+     },
+     {
+      "kind": "table",
+      "head": [
+       "Rule",
+       "Role",
+       "What It Scores",
+       "Data Source"
+      ],
+      "rows": [
+       [
+        "R1 · Drivers",
+        "reserved 0%",
+        "Demand drivers before the print — not yet wired",
+        "Future: street revenue revisions / alt-data"
+       ],
+       [
+        "R2 · EPS surprise history",
+        "logged (0%)",
+        "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)",
+        "earnings_reported (EPS vs consensus)"
+       ],
+       [
+        "R3 · Financials",
+        "no vote (0%)",
+        "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge",
+        "SEC statements filed before the report day (stored); without them the drawer says why"
+       ],
+       [
+        "R4 · Volatility",
+        "vehicle 0%",
+        "Expected-move box, volume-book GEX regime, last-4 straddle",
+        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"
+       ],
+       [
+        "R5 · Positioning",
+        "tag 0% (no vote)",
+        "Lean / Thin / package-risk / squeeze read",
+        "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"
+       ],
+       [
+        "R6 · Macro",
+        "warning 0%",
+        "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks",
+        "FRED DGS10 (stored)"
+       ],
+       [
+        "R7 · Accounting",
+        "no vote (0%)",
+        "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge",
+        "SEC statements filed before the report day (stored); without them the drawer says why"
+       ],
+       [
+        "R8 · Sentiment",
+        "momentum 10%",
+        "Retail call share > 65% → +20; no call premium → unavailable",
+        "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"
+       ]
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Direction comes from the R8 retail-call momentum alone; R2, R3 and R7 have no vote (0%), R5 is a tag (never a vote), R4 picks the vehicle and R6 only warns. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "What Is Coverage %?"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Coverage = 100 × (Σ weight × rule coverage) / 0.45",
+       "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
+       "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
+       "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Rotation — where a company's quadrant comes from"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "· The funds that hold it. Every sector, theme and industry fund of the Sector Rotation map that holds the company, weighted by the company's share of that fund's newest holdings. The quadrant with the most weight wins.",
+       "· Else its own sector fund, marked ·sec: when no map fund with a quadrant holds it.",
+       "· No pair of company and fund is typed by hand."
+      ]
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "Quadrants from the Sector Rotation board: each of the 1 ETFs against its own history vs SPY, completed weeks, total return. The quadrant adds nothing to the score or the attention rank (held at 0 until a backtest shows it helps)."
+      ]
+     }
+    ]
+   }
+  ],
+  "kit": {
+   "rows": [],
+   "meta": {
+    "facets": [
+     "index",
+     "mc",
+     "gics",
+     "theme"
+    ],
+    "themes": {
+     "C0001": {
+      "label": "Machines",
+      "level": "coarse",
+      "parent": null
+     },
+     "M0011": {
+      "label": "Robot arms",
+      "level": "medium",
+      "parent": "C0001"
+     }
+    },
+    "board": "earnings",
+    "indexes": [
+     "SP500"
+    ],
+    "index_labels": {
+     "SP500": "S&P 500"
+    }
+   }
+  }
+ },
+ "none": {
+  "ok": true,
+  "state": "none",
+  "message": "No Earnings Radar page is written yet.",
+  "hint": "The run on weekdays at 12:35 Amsterdam scores the day's reporters and writes it.",
+  "last_sync": "",
+  "asof": null
+ },
+ "old": {
+  "ok": true,
+  "state": "old",
+  "message": "The stored Earnings Radar page was written by another version of the board, so it cannot be read here.",
+  "hint": "The run on weekdays at 12:35 Amsterdam writes the next one.",
+  "last_sync": "",
+  "asof": null
+ }
+}
