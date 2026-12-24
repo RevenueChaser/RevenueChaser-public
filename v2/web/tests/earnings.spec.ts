@@ -32,7 +32,7 @@ async function open(page: Page, view: string) {
 /** The drawn cells whose content does not fit their box; a company's name alone may end in dots. */
 const cut = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.rc-er .rc-td-figure, .rc-er-cell, .rc-er-rail p, .rc-er-rail dd, .rc-er-rail td')]
+    [...document.querySelectorAll<HTMLElement>('.rc-er .rc-td-figure, .rc-er-cell, .rc-er-beats > i, .rc-er-levels small, .rc-er-rail p, .rc-er-rail dd, .rc-er-rail td')]
       .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1)
       .map((e) => `${e.className}: ${e.textContent}`),
   );

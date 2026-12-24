@@ -8,7 +8,7 @@
   "last_sync": "Last sync: Thursday, December 24, 2026 06:35 ET",
   "asof": "2026-12-24T11:35:00+00:00",
   "notices": [],
-  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. The run on weekdays at 12:35 Amsterdam reads the stored calendar for that day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board. REFRESH reads the last written board again; it scores nothing.",
+  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. A run started by hand reads the stored calendar for its day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the last written board again; it scores nothing.",
   "gates": [
    [
     {
@@ -488,7 +488,7 @@
         ]
        },
        "beatMiss": {
-        "t": "+2 — +6 +0 -4 +3 +5 +8",
+        "t": "+2 — +6 +0 -125 +3 +5 +480",
         "tip": "EPS surprise %, last 8 quarters (non-GAAP)",
         "chips": [
          {
@@ -512,7 +512,7 @@
           "tip": "2025-12-31: 1.1 vs 1.0 (finnhub)"
          },
          {
-          "t": "-4",
+          "t": "-125",
           "tone": "neg",
           "tip": "2026-03-31: 1.1 vs 1.0 (finnhub)"
          },
@@ -527,7 +527,7 @@
           "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
          },
          {
-          "t": "+8",
+          "t": "+480",
           "tone": "pos",
           "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
          }
@@ -1728,7 +1728,70 @@
        "radar": [],
        "structure": [],
        "quarters": [],
-       "figures": {}
+       "figures": {
+        "4": {
+         "move": [
+          [
+           "Avg actual move",
+           "N/A"
+          ],
+          [
+           "Avg implied move",
+           "N/A"
+          ],
+          [
+           "Over-implied rate",
+           "Insufficient history"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "N/A"
+          ],
+          [
+           "Avg EPS surprise",
+           "N/A"
+          ],
+          [
+           "Latest consensus",
+           "N/A"
+          ]
+         ],
+         "revenue": []
+        },
+        "8": {
+         "move": [
+          [
+           "Avg actual move",
+           "N/A"
+          ],
+          [
+           "Avg implied move",
+           "N/A"
+          ],
+          [
+           "Over-implied rate",
+           "Insufficient history"
+          ]
+         ],
+         "eps": [
+          [
+           "EPS beat rate",
+           "N/A"
+          ],
+          [
+           "Avg EPS surprise",
+           "N/A"
+          ],
+          [
+           "Latest consensus",
+           "N/A"
+          ]
+         ],
+         "revenue": []
+        }
+       }
       }
      }
     ]
@@ -3203,7 +3266,7 @@
   "last_sync": "Last sync: Thursday, December 24, 2026 06:35 ET",
   "asof": "2026-12-24T11:35:00+00:00",
   "notices": [],
-  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. The run on weekdays at 12:35 Amsterdam reads the stored calendar for that day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board. REFRESH reads the last written board again; it scores nothing.",
+  "help": "One row per company reporting earnings in the chosen dates, with a trade card: direction (bullish, bearish or neutral), the NRC score and its tier, sector rotation and the options-implied move. The Scoring formulas box below spells out the scores. A run started by hand reads the stored calendar for its day (Finnhub, or Alpha Vantage where Finnhub has no day), scores the names from the stored data and writes this board; the page says when. REFRESH reads the last written board again; it scores nothing.",
   "gates": [
    [
     {
@@ -3617,7 +3680,7 @@
   "ok": true,
   "state": "none",
   "message": "No Earnings Radar page is written yet.",
-  "hint": "The run on weekdays at 12:35 Amsterdam scores the day's reporters and writes it.",
+  "hint": "A run started by hand scores the day's reporters and writes it.",
   "last_sync": "",
   "asof": null
  },
@@ -3625,7 +3688,7 @@
   "ok": true,
   "state": "old",
   "message": "The stored Earnings Radar page was written by another version of the board, so it cannot be read here.",
-  "hint": "The run on weekdays at 12:35 Amsterdam writes the next one.",
+  "hint": "The next run, started by hand, writes a new one.",
   "last_sync": "",
   "asof": null
  }
