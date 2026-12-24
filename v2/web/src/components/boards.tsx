@@ -42,6 +42,7 @@ const SEC_13F = 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6';
 const LEAPS = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
 const NEWS = 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5';
 const OIPD = 'M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12';
+const FINANCIALS = 'M5 20V10M10 20V4M15 20v-8M20 20v-5';
 const SECTOR_ROTATION = 'M20 12a8 8 0 0 1-14 5M4 12a8 8 0 0 1 14-5M18 3v4h-4M6 21v-4h4';
 const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
@@ -52,6 +53,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
   { key: 'module_news', name: 'News', group: 'Research', href: '?view=board&board=module_news', icon: <V1Icon d={NEWS} /> },
   { key: 'module_oipd', name: 'Implied Probability', group: 'Research', href: '?view=board&board=module_oipd', icon: <V1Icon d={OIPD} /> },
+  { key: 'module_financials', name: 'Financials', group: 'Research', href: '?view=board&board=module_financials', icon: <V1Icon d={FINANCIALS} /> },
   { key: 'module_vix', name: 'VIX', group: 'Research', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
   { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
@@ -93,6 +95,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_leaps') return 'module_leaps';
   if (view === 'board' && q.get('board') === 'module_news') return 'module_news';
   if (view === 'board' && q.get('board') === 'module_oipd') return 'module_oipd';
+  if (view === 'board' && q.get('board') === 'module_financials') return 'module_financials';
   if (view === 'board' && q.get('board') === 'module_sector_rotation') return 'module_sector_rotation';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   return view === null || view === 'board' ? boardFrom(search) : '';

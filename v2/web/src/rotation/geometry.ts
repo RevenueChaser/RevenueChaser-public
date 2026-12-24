@@ -60,6 +60,32 @@ export function frame(paths: readonly Pick<Path, 'points'>[], view: View, side =
 /** How far a dot of a trail has faded, `age` weeks before the newest (v1 `TRAIL_MAX_R`, `TRAIL_DECAY`, `TRAIL_FLOOR_R`). */
 export const faded = (age: number) => ({ r: Math.max(1.2, 6 * 0.55 ** age), opacity: Math.max(0.15, 0.9 * 0.55 ** age) });
 
+export type Plate = { x: number; y: number; anchor: 'start' | 'middle' | 'end' };
+/** Where each dot's name stands: at its right as in v1, else at the first side where it is whole and covers no other name
+ * or dot. A name with no such side keeps the first one where it is whole. */
+export function plates(heads: readonly { key: string; x: number; y: number; text: string }[], side: number): Map<string, Plate> {
+  type Area = [x0: number, y0: number, x1: number, y1: number];
+  const meets = (a: Area, b: Area) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  const taken: { key: string; area: Area }[] = heads.map((h) => ({ key: h.key, area: [h.x - 6, h.y - 6, h.x + 6, h.y + 6] }));
+  const out = new Map<string, Plate>();
+  for (const h of heads) {
+    const wide = h.text.length * 7;             // a little over the widest names at 12 px, bold
+    const spots: Plate[] = [
+      ...[4, 16, -8].flatMap((dy): Plate[] => [{ x: h.x + 10, y: h.y + dy, anchor: 'start' }, { x: h.x - 10, y: h.y + dy, anchor: 'end' }]),
+      { x: h.x, y: h.y + 22, anchor: 'middle' }, { x: h.x, y: h.y - 14, anchor: 'middle' },
+    ];
+    const area = (p: Plate): Area => {
+      const x0 = p.anchor === 'start' ? p.x : p.anchor === 'end' ? p.x - wide : p.x - wide / 2;
+      return [x0, p.y - 11, x0 + wide, p.y + 3];
+    };
+    const whole = spots.filter((p) => ((a) => a[0] >= PAD && a[2] <= side - PAD && a[1] >= PAD && a[3] <= side - PAD)(area(p)));
+    const spot = whole.find((p) => taken.every((t) => t.key === h.key || !meets(area(p), t.area))) ?? whole[0] ?? spots[0];
+    out.set(h.key, spot);
+    taken.push({ key: '', area: area(spot) });
+  }
+  return out;
+}
+
 export type Box = { x: number; y: number; w: number; h: number };
 /** The squarified treemap: each item's box in `r`, its area its share of the whole; the largest first. */
 export function squarify<T extends { v: number }>(all: readonly T[], r: Box): (T & Box)[] {

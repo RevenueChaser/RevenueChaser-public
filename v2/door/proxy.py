@@ -151,6 +151,10 @@ ROUTES: tuple[Route, ...] = (
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
+        # Financials (step 12): the models of one ticker, computed when it is asked for, and the names of its Ticker box.
+        # Its Fetch writes v1's one report file, so the job (`/run/quick`) has no row.
+        "/api/financials/v2",
+        "/api/financials/v2/names",
         # News (the same plan): the page as it opens, the names of its stock box, v1's own 2 s poll, and one stock's
         # stored headlines and earnings call. All read the store. The windowed reads (`/api/news/events`,
         # `/api/news/reading`) have no screen and no row; the board's Fetch and its passes belong to the timers.

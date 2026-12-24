@@ -92,6 +92,20 @@ export function Panel({
   );
 }
 
+/** A list of names with their values, one to a line; a `strong` line is the list's result. */
+export function PairList({ rows, muted = false }: { rows: ReadonlyArray<readonly [label: string, value: ReactNode, strong?: boolean]>; muted?: boolean }) {
+  return (
+    <dl className="rc-pairs" data-muted={muted || undefined}>
+      {rows.map(([label, value, strong]) => (
+        <div key={label} data-strong={strong || undefined}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export type TileProps = {
   label: string;
   value: string;

@@ -208,7 +208,7 @@ IDS = {
     "module_earnings_radar": "ER1-13",
     "module_spx_gamma": "SP1-12",
     "module_oipd": "IP1-11",
-    "module_financials": "FI1-9",
+    "module_financials": "FI1-22",
     "module_credit_report": "CR1-10",
     "module_comovement": "CO1-11",
     "module_value_chain": "VC1-7 VD9 KVC1-3",
@@ -244,7 +244,7 @@ USES = {
     "module_vix": "VD1",
 }
 # The items that name a tooltip, so a case has to show it.
-TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FU5 FU8 OF2h SH8d SR4e SR5 SR15 SR22-23 WL4-5"
+TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FI13 FI15 FU5 FU8 OF2h SH8d SR4e SR5 SR15 SR22-23 WL4-5"
 # The items whose text the v1 to v2 comparison can read in a table cell, so ``diff`` may prove them.
 CELLS = "SH18a WL3 WL7 ER6abcdefghijklmnopqrstuvwx ER13 FI5 CR2 CR9 RE5 SR5 AG8 FU12 OF2abcdefg OF5 SE2"
 # The last letter of every id that is split.
@@ -266,6 +266,8 @@ SPLIT = {
     "SP8": "h",
     "SP10": "e",
     "SP11": "j",
+    "FI1": "e",
+    "FI9": "b",
     "CO2": "e",
     "SR4": "f",
     "SR5": "m",

@@ -10,6 +10,7 @@ import {
 } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useFocal } from '../components/focal';
+import { PairList } from '../components/panel';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { footerLine } from '../format/format';
@@ -361,29 +362,16 @@ function OneExpiry({ e, d }: { e: Expiry; d: Answer }) {
       <div className="rc-op-halves">
         <div>
           <h3>Quantiles</h3>
-          <Pairs rows={quantiles(e)} muted={e.density_flag} />
+          <PairList rows={quantiles(e)} muted={e.density_flag} />
           {flagged !== null && <p className="rc-op-quiet">{flagged}</p>}
         </div>
         <div>
           <h3>ATM Greeks (Black-76)</h3>
-          {flat === null ? <p className="rc-op-quiet">No ATM Greeks.</p> : <Pairs rows={flat} />}
+          {flat === null ? <p className="rc-op-quiet">No ATM Greeks.</p> : <PairList rows={flat} />}
         </div>
       </div>
       <p className="rc-op-quiet" data-rc="oipd-disclaimer">{d.disclaimer}</p>
     </section>
-  );
-}
-
-function Pairs({ rows, muted = false }: { rows: ReadonlyArray<[string, string]>; muted?: boolean }) {
-  return (
-    <dl className="rc-op-pairs" data-muted={muted || undefined}>
-      {rows.map(([name, value]) => (
-        <div key={name}>
-          <dt>{name}</dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -409,7 +397,7 @@ function ExpiryMap({ m }: { m: Measure }) {
       <div className="rc-tile-strip">
         {m.tiles.map((t) => <Tile key={t.label} label={t.label} value={t.value} comparison={t.lines} />)}
       </div>
-      <table className="rc-op-map">
+      <table className="rc-op-map rc-steps">
         <caption>{m.caption}</caption>
         <thead>
           <tr>

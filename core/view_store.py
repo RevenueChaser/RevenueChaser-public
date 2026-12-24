@@ -27,6 +27,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type",
                                  "etf", "etfQuarter", "congressQuery"}),
     "module_oipd": frozenset({"filters", "query", "focal", "tab", "measure"}),
+    "module_financials": frozenset({"filters", "query", "focal"}),
     "module_news": frozenset({"page", "tab"}),
     "module_sector_rotation": frozenset({"page", "group", "theme", "weeks", "tab", "sort", "universe", "period", "scale", "look",
                                          "start", "end"}),

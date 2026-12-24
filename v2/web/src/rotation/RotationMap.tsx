@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as Moved, type 
 
 import { useWidth } from '../components/width';
 import { title, type Path } from './data';
-import { faded, frame, PAD, WHOLE, zoom, type Frame, type View } from './geometry';
+import { faded, frame, PAD, plates, WHOLE, zoom, type Frame, type Plate, type View } from './geometry';
 
 /** The corner each field's name stands in. */
 const CORNER: Record<string, { right: boolean; bottom: boolean }> = {
@@ -32,6 +32,13 @@ export function RotationMap({ paths, focus, lit = null, onFocus, trail = false, 
   const [tip, setTip] = useState<Tip | null>(null);
   const drag = useRef<{ x: number; y: number; view: View } | null>(null);
   const f = useMemo(() => frame(paths, view, side), [paths, view, side]);
+  const names = useMemo(() => {
+    const heads = paths.flatMap((p) => {
+      const at = p.points.filter((q) => q !== null).at(-1);
+      return at === undefined ? [] : [{ key: p.ticker, x: f.x(at[0]), y: f.y(at[1]), text: p.label }];
+    });
+    return plates(heads.filter((h) => h.x >= PAD && h.x <= side - PAD && h.y >= PAD && h.y <= side - PAD), side);
+  }, [paths, f, side]);
   const now = useRef(f);
   now.current = f;
 
@@ -96,6 +103,7 @@ export function RotationMap({ paths, focus, lit = null, onFocus, trail = false, 
             <Trace
               key={p.ticker}
               path={p}
+              name={names.get(p.ticker)}
               f={f}
               on={p.ticker === shown}
               dim={shown !== null && p.ticker !== shown}
@@ -156,11 +164,11 @@ function Grid({ f, side }: { f: Frame; side: number }) {
 }
 
 type TraceProps = {
-  path: Path; f: Frame; on: boolean; dim: boolean; chosen: boolean; trail: boolean;
+  path: Path; name: Plate | undefined; f: Frame; on: boolean; dim: boolean; chosen: boolean; trail: boolean;
   onPress: () => void; onOver: (ticker: string | null) => void; say: (lines: readonly string[] | null | undefined) => (e: { clientX: number; clientY: number }) => void; onLeave: () => void;
 };
 /** One fund: its path, the dots of the weeks behind, the newest dot with its name. */
-function Trace({ path, f, on, dim, chosen, trail, onPress, onOver, say, onLeave }: TraceProps) {
+function Trace({ path, name, f, on, dim, chosen, trail, onPress, onOver, say, onLeave }: TraceProps) {
   const at = path.points.flatMap((p, i) => (p === null ? [] : [{ x: f.x(p[0]), y: f.y(p[1]), week: p[2], i }]));
   const head = at[at.length - 1];
   if (head === undefined) return null;
@@ -201,7 +209,7 @@ function Trace({ path, f, on, dim, chosen, trail, onPress, onOver, say, onLeave 
         <circle className="rc-ro-hit" cx={head.x} cy={head.y} r={14} />
         <circle cx={head.x} cy={head.y} r={on ? 8 : 6.5} />
         {path.differs !== '' && <circle className="rc-ro-ring" cx={head.x} cy={head.y} r={on ? 12 : 10.5} />}
-        <text x={head.x + 10} y={head.y + 4}>{path.label}</text>
+        <text x={name?.x ?? head.x + 10} y={name?.y ?? head.y + 4} textAnchor={name?.anchor}>{path.label}</text>
       </g>
     </g>
   );

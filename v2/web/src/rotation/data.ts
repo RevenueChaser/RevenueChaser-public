@@ -143,7 +143,7 @@ export function trailPaths(t: Trail, d: Pick<Board, 'themes' | 'industry'>, p: P
 
 /** v1's thirteen columns; the name stands under its ticker. */
 const COLUMNS: readonly ColumnSpec[] = [
-  { key: 'ticker', label: 'Ticker', kind: 'text', detailKey: 'name', subSort: { key: 'name', label: 'Name', about: 'Sort by name' } },
+  { key: 'ticker', label: 'Ticker', kind: 'text', detailKey: 'name', subSort: { key: 'name', label: 'Name', about: 'name' } },
   { key: 'quadrant', label: 'Quadrant', kind: 'text' },
   { key: 'rs_1w', label: 'RS 1W', kind: 'number' },
   { key: 'rs_1m', label: 'RS 1M', kind: 'number' },

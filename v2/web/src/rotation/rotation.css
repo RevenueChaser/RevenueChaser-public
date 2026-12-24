@@ -102,6 +102,7 @@
 :is(.rc-ro-macro, .rc-ro-holdings) .rc-ro-industry { color: var(--muted); font-size: var(--fs-xs); }
 .rc-ro-holdings caption { padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); text-align: left; }
 .rc-ro-holdings { font-size: var(--fs-xs); }
+.rc-ro-quiet a { color: var(--accent); }
 .rc-ro-holdings th > span { display: flex; align-items: center; gap: var(--sp-1); }
 .rc-ro-holdings th .rc-ro-quiet { display: block; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 .rc-ro-holdings .rc-ro-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
