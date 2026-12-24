@@ -4,6 +4,7 @@
  * when a name is opened: no job draws the board, and REFRESH fits it again. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { readLive } from '../board/live';
 import {
   AppBar, Banner, ChartBlock, CommandBox, FilterBar, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine, SymbolTile, Tile,
 } from '../components';
@@ -31,13 +32,9 @@ type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { sta
 /** What the dashboard takes for a ticker (`app/dashboard.py` `_TICKER_RE`). */
 const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,9}$/i;
 /** `again` fits the chain anew, where the dashboard would give the answer it kept. */
-async function read(ticker: string | null, again: boolean): Promise<Answer> {
+function read(ticker: string | null, again: boolean): Promise<Answer> {
   const asked = new URLSearchParams({ ...(ticker === null ? {} : { ticker }), ...(again ? { refresh: '1' } : {}) }).toString();
-  const r = await fetch(new URL(`/api/v1/proxy/api/oipd/v2${asked && `?${asked}`}`, window.location.href).href);
-  const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-  const why = [body.message ?? body.error, body.remedy].filter((part) => typeof part === 'string').join(' ').replace(/\.$/, '');
-  if (!r.ok || body.ok !== true) throw new Error(why || `HTTP ${r.status}`);
-  return body as unknown as Answer;
+  return readLive<Answer>(`oipd/v2${asked && `?${asked}`}`);
 }
 
 export default function OipdScreen() {

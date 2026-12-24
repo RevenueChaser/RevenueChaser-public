@@ -151,6 +151,14 @@ ROUTES: tuple[Route, ...] = (
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
+        # News (the same plan): the page as it opens, the names of its stock box, v1's own 2 s poll, and one stock's
+        # stored headlines and earnings call. All read the store. The windowed reads (`/api/news/events`,
+        # `/api/news/reading`) have no screen and no row; the board's Fetch and its passes belong to the timers.
+        "/api/news/v2",
+        "/api/news/v2/picker",
+        "/api/news/headlines",
+        "/api/news/ticker/{ticker}",
+        "/api/news/call/{ticker}",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
@@ -172,6 +180,8 @@ ROUTES: tuple[Route, ...] = (
         "/run/swing",
         # The Asymmetric Growth board's REFRESH, the same press again.
         "/run/module_asymmetric_growth",
+        # "Get headlines" on the News board: one request to IBKR for the one stock named, v1's own press.
+        "/run/news_ticker",
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
         # the dashboard's own tick route.
         "/api/watchlists/{list_id}/tick/{ticker}",
@@ -223,6 +233,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/build/timer",
         "/run/module_value_chain",
         "/run/module_relatedness",
+        # The News passes that ask a language model, or X with avo's own login.
+        "/run/news_reading",
+        "/run/news_sentiment",
+        "/run/news_x_follow",
         "/api/watchlist/{kind}/remove/{ticker}",
     ),
 )
