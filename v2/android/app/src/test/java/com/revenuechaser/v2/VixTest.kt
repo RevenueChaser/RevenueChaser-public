@@ -1,7 +1,11 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.ui.F13Across
+import com.revenuechaser.v2.ui.F13Panel
 import com.revenuechaser.v2.ui.VixPanel
+import com.revenuechaser.v2.ui.nearest
 import com.revenuechaser.v2.ui.parseVix
+import com.revenuechaser.v2.ui.placesOf
 import com.revenuechaser.v2.ui.vixExpiryLabel
 import com.revenuechaser.v2.ui.vixHeadline
 import com.revenuechaser.v2.ui.vixIndex
@@ -88,6 +92,35 @@ class VixTest {
         val term = vixTerm(parseVix(text.toByteArray())!!)
         assertEquals("Front expiry Dec 23: ATM IV 81.2% · farthest expiry with an IV Feb 17: 74.1%.", term[0].says)
         assertEquals("Last close: VIX 15.55 on 2026-12-17.", term[3].says)
+    }
+
+    @Test fun `a chart's places are shares of the width, or values`() {
+        val strikes = placesOf(panels(1)[0].chart!!, 1200f)
+        assertEquals(12, strikes.size)
+        assertEquals(50f, strikes[0], 0.01f)
+        assertEquals(150f, strikes[1], 0.01f)
+        assertEquals(1, nearest(strikes, 120f))
+        // 5 days at the left end and 89 at the right: 47 days would stand in the middle, so 33 days stand left of it.
+        val days = placesOf(vixTerm(run)[0].chart!!, 1000f)
+        assertEquals(listOf(20f, 980f), listOf(days.first(), days.last()))
+        assertEquals(340f, days[3], 0.01f)
+        assertEquals(3, nearest(days, 400f))
+        // One expiry alone.
+        val one = F13Panel("t", "n", false, listOf("a"), listOf(1.0), null, 0, "", across = F13Across(at = listOf(5.0)))
+        assertEquals(1, placesOf(one, 1000f).size)
+    }
+
+    @Test fun `a strike without a number takes its figures with it`() {
+        val e = parseVix("""{"data":{"positioning":{"expiries":[{"expiry":"2026-12-23","strikes":[12,null,14],"call_oi":[1,2,3],"put_oi":[4,5]}]}}}""".toByteArray())!!.expiries[0]
+        assertEquals(listOf(12.0, 14.0), e.strikes)
+        assertEquals(listOf(1.0, 3.0), e.calls)
+        assertEquals(listOf(4.0, null), e.puts)
+    }
+
+    @Test fun `the year stands on its dates`() {
+        val across = vixTerm(run)[3].chart!!.across!!
+        assertEquals(run.sessions.size, across.at!!.size)
+        assertEquals(run.sessions.last(), across.ticks!!.last())
     }
 
     @Test fun `an envelope without a session is empty, not an error`() {

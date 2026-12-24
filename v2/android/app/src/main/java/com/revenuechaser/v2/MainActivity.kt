@@ -108,6 +108,7 @@ import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.Sec13fScreen
 import com.revenuechaser.v2.ui.VIX_BOARD
 import com.revenuechaser.v2.ui.VixScreen
+import com.revenuechaser.v2.ui.VixUiState
 import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.Sec13fState
 import com.revenuechaser.v2.ui.RelState
@@ -657,6 +658,7 @@ fun App(vm: RcViewModel) {
     val leapsRead by vm.leaps.board.refreshing.collectAsState()
     val leapsBusy = leapsRead || leapsPicked?.reading == true
     val leapsUi = remember { LeapsUiState() }
+    val vixUi = remember { VixUiState() }
     val onLeaps = page == 3 && moreKey == LEAPS_BOARD
     val leapsSeen = remember { booleanArrayOf(false) }
     if (moreKey == LEAPS_BOARD) leapsSeen[0] = true
@@ -913,7 +915,7 @@ fun App(vm: RcViewModel) {
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
-                VIX_BOARD -> vixRun?.session?.let { "session of $it" }
+                VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 LEAPS_BOARD -> if (leapsBusy) "Refreshing…" else (leapsPicked?.session ?: leapsAnswer?.session)?.let { "session of ${it.date}" }
                 else -> null
             }
@@ -922,7 +924,7 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (moreKey == VIX_BOARD) vixRun?.expiries?.size else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
@@ -1064,7 +1066,7 @@ fun App(vm: RcViewModel) {
                                 viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
                                 asks = f13Asks,
                             )
-                            VIX_BOARD -> VixScreen(vixSnap, vixRun, now)
+                            VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
                             LEAPS_BOARD -> LeapsScreen(
                                 snapshot = leapsSnap,
                                 answer = leapsAnswer,

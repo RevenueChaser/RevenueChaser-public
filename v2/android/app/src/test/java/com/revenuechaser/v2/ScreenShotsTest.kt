@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -77,7 +79,10 @@ import com.revenuechaser.v2.ui.gicsNodes
 import com.revenuechaser.v2.ui.passAll
 import com.revenuechaser.v2.ui.themeNodes
 import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.VixRun
 import com.revenuechaser.v2.ui.VixScreen
+import com.revenuechaser.v2.ui.VixUiState
 import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
@@ -449,34 +454,46 @@ class ScreenShotsTest {
     // VIX, on the web's invented envelope.
     private val vix = parseVix(VIX_SAMPLE)!!
 
+    private fun vixShot(run: VixRun = vix, set: VixUiState.() -> Unit = {}) = shot { VixScreen(Snapshot(VIX_SAMPLE, null), run, coNow, remember { VixUiState().apply(set) }) }
+
     @Test fun vixPositioning() {
-        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow) }
+        vixShot()
         capture()
     }
 
     /** A press on a chart says the figures of that strike. */
     @Test fun vixPressedStrike() {
-        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow) }
+        vixShot()
         compose.onNodeWithText("Dec 30 · 12d").performClick()
-        compose.onNodeWithContentDescription("Open interest by strike", substring = true).performClick()
-        compose.onNodeWithText("Strike ", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Open interest by strike", substring = true).performTouchInput { click(percentOffset(0.12f, 0.5f)) }
+        // The second of twelve strikes; the puts below the line are said without a sign.
+        listOf("Strike 15", "Calls: 2,600", "Puts: 2,300").forEach { compose.onNodeWithText(it).assertExists() }
         capture()
     }
 
     @Test fun vixNewExpiry() {
-        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow) }
+        vixShot()
         compose.onNodeWithText("Jan 6 · 19d").performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("New expiry: no prior session to compare."))
         capture()
     }
 
+    @Test fun vixWithoutExpiries() {
+        val none = parseVix("""{"run_id":"r","data":{"session":"2026-12-18"}}""".toByteArray())!!
+        val ui = VixUiState()
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), none, coNow, ui) }
+        compose.onNodeWithText("No positioning expiries are served for this session.").assertExists()
+        compose.onNodeWithText(VIX_TERM).performClick()
+        compose.onNodeWithText("No term structure is served for this session.").assertExists()
+    }
+
     @Test fun vixTerm() {
-        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow, start = "Term structure") }
+        vixShot { tab = VIX_TERM }
         capture()
     }
 
     @Test fun vixYear() {
-        shot { VixScreen(Snapshot(VIX_SAMPLE, null), vix, coNow, start = "Term structure") }
+        vixShot { tab = VIX_TERM }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
     }

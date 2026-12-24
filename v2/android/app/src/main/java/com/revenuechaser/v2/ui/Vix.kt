@@ -21,11 +21,15 @@ class VixExpiry(o: JsonObject) {
     val new = o.truthy("new_expiry")
     val callTotal = o.num("call_oi_total")
     val putTotal = o.num("put_oi_total")
-    val strikes = o.arr("strikes").mapNotNull(::numOf)
-    val calls = o.arr("call_oi").map(::numOf)
-    val puts = o.arr("put_oi").map(::numOf)
-    val callChange = o.arr("call_oi_change").map(::numOf)
-    val putChange = o.arr("put_oi_change").map(::numOf)
+    private val every = o.arr("strikes").map(::numOf)
+    val strikes = every.filterNotNull()
+    val calls = beside(o, "call_oi")
+    val puts = beside(o, "put_oi")
+    val callChange = beside(o, "call_oi_change")
+    val putChange = beside(o, "put_oi_change")
+
+    /** The figures of the strikes that can be drawn, one for each. */
+    private fun beside(o: JsonObject, key: String) = o.arr(key).map(::numOf).let { all -> every.indices.filter { every[it] != null }.map(all::getOrNull) }
 }
 class VixTerm(o: JsonObject) {
     val expiry = o.str("expiry") ?: ""
@@ -137,14 +141,17 @@ fun vixTerm(r: VixRun): List<VixPanel> {
     if (r.sessions.isEmpty()) return byExpiry
     val front = "Front-month call open interest, 1 year"
     val close = "VIX close, 1 year"
+    // A session stands at its date, as on the web: a holiday week is a wider step.
+    val days = r.sessions.map { runCatching { LocalDate.parse(it).toEpochDay().toDouble() }.getOrNull() }
+    val dated = if (null in days) null else F13Across(at = days.filterNotNull(), ticks = listOf(days.first()!!, (days.first()!! + days.last()!!) / 2, days.last()!!).distinct().map { "${LocalDate.ofEpochDay(it.toLong())}" })
     return byExpiry + listOf(
         VixPanel(
             front, "Front-month call open interest at each close over the last year.",
-            F13Panel(front, "Front-month call OI", false, r.sessions, r.frontCalls, null, 0, "Front monthly expiry only, one point per session (ThetaData reports it as of the trading day before; weeklies left out: their open interest restarts every week)."),
+            F13Panel(front, "Front-month call OI", false, r.sessions, r.frontCalls, null, 0, "Front monthly expiry only, one point per session (ThetaData reports it as of the trading day before; weeklies left out: their open interest restarts every week).", across = dated),
             null, "Session ${r.sessions.last()}: front-month Calls ${count(r.frontCalls.getOrNull(r.sessions.lastIndex))} contracts.",
         ),
         VixPanel(
-            close, "The VIX close at each session over the last year.", F13Panel(close, "VIX close", false, r.sessions, r.closes, null, 2, "One point per session; gaps where no close was stored."),
+            close, "The VIX close at each session over the last year.", F13Panel(close, "VIX close", false, r.sessions, r.closes, null, 2, "One point per session; gaps where no close was stored.", across = dated),
             null, "Last close: VIX ${price(r.closes.getOrNull(lastClose))} on ${r.sessions.getOrNull(lastClose) ?: DASH}.",
         ),
     )

@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -24,17 +23,22 @@ import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.Snapshot
 
 private const val POSITIONING = "Positioning"
-private const val TERM = "Term structure"
+const val VIX_TERM = "Term structure"
+
+/** The chosen view and expiry, which outlive a visit to another board. */
+class VixUiState {
+    var tab by mutableStateOf(POSITIONING)
+    var expiry by mutableStateOf<String?>(null)
+}
 
 /** VIX on the phone: the web's two views, a card for each panel. A press on a chart says its figures there. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun VixScreen(snapshot: Snapshot?, run: VixRun?, nowMs: Long, start: String = POSITIONING) {
+fun VixScreen(snapshot: Snapshot?, run: VixRun?, nowMs: Long, ui: VixUiState) {
     val c = LocalRc.current
-    var tab by rememberSaveable { mutableStateOf(start) }
-    var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    val expiry = run?.expiries?.let { all -> all.firstOrNull { it.expiry == picked } ?: all.firstOrNull() }
-    val panels = remember(run, expiry, tab) { if (run?.session == null) emptyList() else if (tab == TERM) vixTerm(run) else expiry?.let { vixPositioning(run, it) }.orEmpty() }
+    val tab = ui.tab
+    val expiry = run?.expiries?.let { all -> all.firstOrNull { it.expiry == ui.expiry } ?: all.firstOrNull() }
+    val panels = remember(run, expiry, tab) { if (run?.session == null) emptyList() else if (tab == VIX_TERM) vixTerm(run) else expiry?.let { vixPositioning(run, it) }.orEmpty() }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
         snapshot?.problem?.takeIf { it != Problem.NoEnvelope }?.let { item { RcBanner(it.sentence, c.amber, c.amberSoft) } }
@@ -49,13 +53,13 @@ fun VixScreen(snapshot: Snapshot?, run: VixRun?, nowMs: Long, start: String = PO
         item {
             CoPanel {
                 Text(vixHeadline(run), color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp, style = Tabular)
-                RcSegmented(listOf(POSITIONING to POSITIONING, TERM to TERM), tab, Modifier) { tab = it }
+                RcSegmented(listOf(POSITIONING to POSITIONING, VIX_TERM to VIX_TERM), tab, Modifier) { ui.tab = it }
                 if (tab == POSITIONING && run.expiries.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    run.expiries.forEach { e -> RcToggle(vixExpiryLabel(e.expiry, e.dte), e === expiry) { picked = e.expiry } }
+                    run.expiries.forEach { e -> RcToggle(vixExpiryLabel(e.expiry, e.dte), e === expiry) { ui.expiry = e.expiry } }
                 }
             }
         }
-        if (panels.isEmpty()) item { RcNotice(if (tab == TERM) "No term structure is served for this session." else "No positioning expiries are served for this session.") }
+        if (panels.isEmpty()) item { RcNotice(if (tab == VIX_TERM) "No term structure is served for this session." else "No positioning expiries are served for this session.") }
         items(panels, key = { it.title }) { p ->
             CoPanel {
                 if (p.chart != null) F13Chart(p.chart, 160.dp)
