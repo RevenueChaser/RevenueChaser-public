@@ -114,7 +114,7 @@ def _web_case(text: str, name: str) -> bool:
 def _kotlin_case(text: str, name: str) -> bool:
     """A JUnit test of that name in the phone's tests, not in a comment; an ``@Ignore`` anywhere refuses its file."""
     text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
-    return "@Ignore" not in text and re.search(rf"@Test(?:\([^)]*\))?\s+fun {re.escape(name)}\(", text) is not None
+    return "@Ignore" not in text and re.search(rf"@Test(?:\([^)]*\))?\s+fun (`?){re.escape(name)}\1\(", text) is not None
 
 
 def _case_exists(proof: str) -> bool:
@@ -346,7 +346,7 @@ def _small() -> dict:
 def test_a_complete_board_with_every_mark_in_place_passes():
     assert problems(_small()) == []
     # A phone test is a proof too; one in a comment, ignored or without its mark is not.
-    for line in ("    @Test fun aB() = runTest {", "    @Test\n    fun aB() {", "    @Test(timeout = 5) fun aB() {"):
+    for line in ("    @Test fun aB() = runTest {", "    @Test\n    fun aB() {", "    @Test(timeout = 5) fun aB() {", "    @Test fun `aB`() {"):
         assert _kotlin_case(line, "aB"), line
     for line in ("    fun aB() {", "    @Test fun aBc() {", "    // @Test fun aB() {", "    /* @Test fun aB() { */", "    @Ignore @Test fun aB() {"):
         assert not _kotlin_case(line, "aB"), line
