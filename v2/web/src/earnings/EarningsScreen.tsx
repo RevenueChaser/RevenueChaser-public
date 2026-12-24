@@ -2,7 +2,7 @@
  * earnings-radar-plan.md`). v1 (`module_earnings_radar/report.py`) is the input: the companies that report on a day, each
  * with a trade card. The Fetch scores them and writes v1's page; this screen reads that page as data, and REFRESH reads it
  * again and scores nothing. */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import type { ColumnSpec, Row } from '../board/envelope';
 import { readLive } from '../board/live';
@@ -113,7 +113,8 @@ export default function EarningsScreen() {
   );
 
   // v1's keys: j and k walk the rows on screen, Enter opens the first, Escape closes, 1 to 4 pick the view, / goes to the search.
-  useEffect(() => {
+  // Set in the same step as the rows are drawn: a passive effect would leave a moment where a key meets the old, empty list.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || at?.closest?.('input, textarea, select, [role="dialog"], [role="menu"], .rc-toolbar details[open]')) return;
