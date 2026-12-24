@@ -177,7 +177,24 @@ def _rate(fx: dict, cur: str, start: str | None, end: str) -> float | None:
     return (sums[hi] - sums[lo]) / (hi - lo)
 
 
-def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
+def _reports_in_usd(facts: dict) -> bool:
+    """True when most money facts of the filer's newest annual report are in USD (#2840): NBIS, KMDA and ARGX moved
+    to USD, so a USD figure of a later report is their own restated one. SAP and TSM still report in another currency:
+    their USD figures are translations, however late they are filed."""
+    reports: dict[tuple[str, str], dict[str, int]] = {}
+    for taxonomy in ("us-gaap", "ifrs-full"):
+        for body in ((facts.get("facts") or {}).get(taxonomy) or {}).values():
+            for unit, items in ((body or {}).get("units") or {}).items():
+                cur = _money_unit(unit)
+                for f in (items or []) if cur else []:
+                    if _annual_report_fact(f):
+                        counts = reports.setdefault((f.get("filed") or "", f.get("accn") or ""), {})
+                        counts[cur] = counts.get(cur, 0) + 1
+    newest = reports[max(reports)] if reports else {}
+    return newest.get("USD", 0) * 2 > sum(newest.values())
+
+
+def _in_usd(body: dict, fx: dict, only: str | None = None, usd_filer: bool = False) -> dict:
     """``body`` with its first convertible currency's facts converted and served under ``USD`` (#105). Per period
     the reporting currency wins: a USD fact is kept only for a span no converted fact covers, because an IFRS filer's
     USD figures are a single year (SAP 2017) or a convenience translation at the year-end rate (TSM). A per-share
@@ -187,7 +204,12 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
 
     ``only`` names the one currency to convert -- the filer's reporting currency (``reporting_currency``), for the
     us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Either way EVERY unit of the currency
-    is converted, money and per-share alike: UBS tags one EPS concept in both ``CHF`` and ``CHF/shares`` (#2432)."""
+    is converted, money and per-share alike: UBS tags one EPS concept in both ``CHF`` and ``CHF/shares`` (#2432).
+
+    ``usd_filer`` (``_reports_in_usd``): the filer reports in USD now, so a USD figure filed later than the span's last
+    converted one stays beside it, and the reader takes the newer filing (#2840: KMDA's 2024 revenue, tagged in ILS by
+    mistake, was served as 2.7 bn beside the 161 m of its next report). An annual report's converted figure gives way
+    only to an annual report's."""
     units = body.get("units") or {}
     out = dict(units)
     changed = False
@@ -203,14 +225,20 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
         if conv:
             usd = "USD" + (f"/{per}" if per else "")
             spans = {(f.get("start"), f.get("end")) for f in conv}
-            kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans]
+            last: dict[tuple, str] = {}
+            for f in conv:
+                k = (f.get("start"), f.get("end"), _annual_report_fact(f))
+                last[k] = max(last.get(k, ""), f.get("filed") or "")
+            kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans
+                    or usd_filer and (f.get("filed") or "") > last.get(
+                        (f.get("start"), f.get("end"), _annual_report_fact(f)), "")]
             out[usd] = conv + kept
             changed = True
             only = cur                          # the IFRS path's rule: the body's first convertible currency alone
     return {**body, "units": out} if changed else body
 
 
-def _bank_top_line(ifrs: dict, fx: dict) -> dict:
+def _bank_top_line(ifrs: dict, fx: dict, usd_filer: bool = False) -> dict:
     """The IFRS bank top line bodies for ``as_gaap`` (#2210, avo 17 Dec 2026): a bank's top line is net interest
     income plus net fee income, served in the two existing bank fields, never in ``revenue``. Applies ONLY when the
     filer tags both ``InterestRevenueExpense`` and ``FeeAndCommissionIncomeExpense`` (miners and biotechs tag
@@ -224,8 +252,8 @@ def _bank_top_line(ifrs: dict, fx: dict) -> dict:
     target is touched."""
     if "InterestRevenueExpense" not in ifrs or "FeeAndCommissionIncomeExpense" not in ifrs:
         return {}
-    net = _in_usd(ifrs["InterestRevenueExpense"], fx)
-    fee = _in_usd(ifrs["FeeAndCommissionIncomeExpense"], fx)
+    net = _in_usd(ifrs["InterestRevenueExpense"], fx, usd_filer=usd_filer)
+    fee = _in_usd(ifrs["FeeAndCommissionIncomeExpense"], fx, usd_filer=usd_filer)
     fees = {(f.get("start"), f.get("end"), f.get("accn")): f
             for f in (fee.get("units") or {}).get("USD") or []}
     items = []
@@ -241,7 +269,7 @@ def _bank_top_line(ifrs: dict, fx: dict) -> dict:
     if items:
         out["RevenuesNetOfInterestExpense"] = {**net, "units": {"USD": items}}
     if "RevenueFromInterest" in ifrs:
-        out["InterestAndDividendIncomeOperating"] = _in_usd(ifrs["RevenueFromInterest"], fx)
+        out["InterestAndDividendIncomeOperating"] = _in_usd(ifrs["RevenueFromInterest"], fx, usd_filer=usd_filer)
     return out
 
 
@@ -287,8 +315,9 @@ def as_gaap(facts: dict, fx: dict | None = None) -> dict:
     if not reads_ifrs(facts):
         return facts
     mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY, **IFRS_COLLECT}
-    gaap = {mapped[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in mapped}
-    top = _bank_top_line(ifrs, fx or {})
+    usd = _reports_in_usd(facts)
+    gaap = {mapped[c]: _in_usd(body, fx or {}, usd_filer=usd) for c, body in ifrs.items() if c in mapped}
+    top = _bank_top_line(ifrs, fx or {}, usd)
     gaap.update(top)
     # the summed top line is no reported fact: ``fact_rows`` marks it derived, with no first-reported columns
     return {**facts, "facts": {"us-gaap": gaap}, **({"bank_top_line_summed": True}
@@ -350,7 +379,8 @@ def gaap_in_usd(facts: dict, fx: dict | None = None) -> dict:
     if cur is None or cur not in (fx or {}):
         return facts
     branches = facts.get("facts") or {}
-    gaap = {c: _in_usd(body, fx or {}, only=cur) for c, body in (branches.get("us-gaap") or {}).items()}
+    usd = _reports_in_usd(facts)
+    gaap = {c: _in_usd(body, fx or {}, only=cur, usd_filer=usd) for c, body in (branches.get("us-gaap") or {}).items()}
     return {**facts, "facts": {**branches, "us-gaap": gaap}}
 
 
@@ -672,8 +702,8 @@ def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
     the part of a contradicted sheet within 400 days was right on 170 of 310.
 
     A line filed before the total must also be above the total as first reported: a debt line restated since then is
-    not contradicted by the old report's figure. No total below 0 is compared as such, so the combined amount that
-    stands in is positive and is itself checked once."""
+    not contradicted by the old report's figure. A total below 0 is no debt (#2758: MGLD 2011, ESE 2014): the sheet's
+    positive combined amount stands in, itself checked once, or the total stays unknown."""
     total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
     # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
     first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
@@ -685,7 +715,7 @@ def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
     if above(COMBINED_DEBT):
         return _not_a_part([out[COMBINED_DEBT]], out)
-    return [] if any(above(f) for f in PROOF_LINES) else terms
+    return [] if total < 0 or any(above(f) for f in PROOF_LINES) else terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:

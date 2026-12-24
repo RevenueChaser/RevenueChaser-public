@@ -2823,6 +2823,11 @@ states no reporting currency and nothing is converted. The reason is the per-per
 currency win: converting a currency a domestic filer merely mentions would let that one figure take the span of a
 real USD fact.
 
+A filer that **moved to USD** is the other side of that rule (#2840). When most money facts of its newest annual report
+are in USD, a USD figure filed later than the converted one is its own restated figure and wins; KMDA's 2024 revenue,
+tagged in ILS by mistake, was served as 2.7 bn beside the 161 m of its next report. A filer that still reports in
+another currency keeps the rule above, however late its USD figure is filed.
+
 ### Setting a dataset's start time can silently drop its hold
 
 The one surface that sets a start time is `POST /api/build/schedule/<dataset>/cadence`. It is not a slot-only route:

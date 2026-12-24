@@ -258,11 +258,11 @@ def test_a_line_of_an_older_report_does_not_contradict_a_debt_restated_since_265
     assert (row and row["value"]) == total, why
 
 
-@pytest.mark.parametrize("combined, total", [(-10, -100), (0, -100), (50, 50)])
-def test_a_debt_filed_below_zero_is_only_replaced_by_a_positive_amount_2658(combined, total):
+@pytest.mark.parametrize("combined, total", [(-10, None), (0, None), (50, 50)])
+def test_a_debt_filed_below_zero_is_unknown_unless_a_positive_amount_replaces_it_2758(combined, total):
     sheet = _balance_sheet(LongTermDebt=-100, DebtLongtermAndShorttermCombinedAmount=combined)
-    row = _by_key(facts.fact_rows(sheet, "1")[0])[("total_debt", "annual", date(2025, 12, 31))]
-    assert row["value"] == total
+    row = _by_key(facts.fact_rows(sheet, "1")[0]).get(("total_debt", "annual", date(2025, 12, 31)))
+    assert (row and row["value"]) == total
 
 
 def test_the_fallback_tags_are_balances_and_never_a_schedule_or_a_contra_item():
@@ -930,6 +930,26 @@ def test_the_reporting_currency_wins_per_period_over_a_few_usd_facts_105():
            if ("revenue", "annual", date(y, 12, 31)) in by}
     assert rev[2024] == pytest.approx(1_100) and rev[2025] == pytest.approx(1_200)    # EUR at the year's mean rate
     assert rev[2023] == 999                                                            # no EUR fact: the USD one
+
+
+@pytest.mark.parametrize("newest_unit, usd_filed, usd_form, revenue, why", [
+    ("USD", "2026-03-01", "20-F", 161, "KMDA: the company's own later USD figure"),
+    ("USD", "2025-03-01", "20-F", 2_700, "filed with the converted one: a translation"),
+    ("USD", "2026-03-01", "6-K", 2_700, "an annual report's figure gives way only to an annual report's"),
+    ("EUR", "2026-03-01", "20-F", 2_700, "TSM: the filer still reports in its own currency"),
+])
+def test_a_later_usd_figure_of_a_filer_that_moved_to_usd_wins_2840(newest_unit, usd_filed, usd_form, revenue, why):
+    filer = _ifrs_filer(newest_unit)                                    # its newest report, filed 2026-03-01
+    span = ("2024-12-31", "0000000002-25-000001")
+    filer["facts"]["ifrs-full"]["Revenue"]["units"].setdefault("EUR", []).append(
+        fx._fact(2_700, *span, "2025-03-01", "20-F", "FY", 2024, "2024-01-01"))
+    accn = span[1] if usd_filed == "2025-03-01" else "0000000002-26-00000" + ("1" if usd_form == "20-F" else "2")
+    filer["facts"]["ifrs-full"]["Revenue"]["units"].setdefault("USD", []).append(
+        fx._fact(161, span[0], accn, usd_filed, usd_form, "FY" if usd_form == "20-F" else "Q4", 2025, "2024-01-01"))
+    rates = fx_rates.index_rates([("EUR", d, 1.0) for d in ("2024-01-01", "2024-12-31", "2025-01-01", "2025-12-31")])
+    row = _by_key(facts.fact_rows(filer, "2", rates)[0])[("revenue", "annual", date(2024, 12, 31))]
+    assert row["value"] == pytest.approx(revenue), why
+    assert row["first_value"] == pytest.approx(2_700)                   # what the first report said stays readable
 
 
 # Fundamentals plan step 4 (avo, 16 Nov 2026: "Yes, all of step 4").

@@ -545,7 +545,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 9: two more cash tags where the mapped ones report nothing (``_fill_cash``, #2063 T13).
 # 10: a total_debt that a larger debt line of its own sheet contradicts is the filer's combined amount or unknown
 #    (facts._not_a_part, #2658), and both units of an IFRS concept in one currency are converted (facts._in_usd, #2432).
-EXTRACT_VERSION = 10
+# 11: a filer that reports in USD now keeps its own later USD figure beside the converted older one, and the newer filing
+#    wins (facts._in_usd, #2840); a total_debt below zero is unknown (facts._not_a_part, #2758).
+EXTRACT_VERSION = 11
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
