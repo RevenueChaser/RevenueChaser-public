@@ -31,6 +31,9 @@ WINDOWS: dict[str, tuple[int, float]] = {
     "alpaca": (200, 60.0),  # Basic plan historical calls: https://docs.alpaca.markets/us/docs/about-market-data-api
     "openfigi": (250, 60.0),  # /v3/mapping with a key: https://www.openfigi.com/api/documentation
     "finra": (1_200, 60.0),  # synchronous, per IP: https://developer.finra.org/docs
+    # One under the published 15 a minute without a key (120 with one): at 15, 66 of 1,167 requests got a 429, the 16th
+    # inside 60 s by the server's clock (23 Dec 2026).
+    "lda": (14, 60.0),  # https://lda.gov/api/tos/
     "finnhub": (60, 60.0),  # free plan, X-Ratelimit-Limit: 60: https://finnhub.io/docs/api/rate-limit
 }
 

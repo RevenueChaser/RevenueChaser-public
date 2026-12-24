@@ -73,6 +73,7 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "mf_holdings_nport": "sec/nport",
                          "mf_ticker_ownership": "sec/nport",
                          "etf_passive_ownership": "tickerinside/ownership", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "lobbying_filing": "lda/lobbying",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
@@ -90,7 +91,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "fund_private_holding", "fund_debt_holding", "mf_holdings_nport",
                                                "mf_ticker_ownership",
                                                "etf_passive_ownership",
-                                               "house_ptr", "senate_ptr",
+                                               "house_ptr", "senate_ptr", "lobbying_filing",
                                                "gleif_isin_lei")})
 
 
@@ -759,6 +760,15 @@ def identity(tickers: Iterable[str] | None = None) -> list[dict]:
         return []
     return _rows("security", f"SELECT * FROM security WHERE ticker IN ({', '.join('?' * len(wanted))}) "
                              "ORDER BY ticker", wanted)
+
+
+def company_tickers(ticker: str) -> list[str]:
+    """Every ticker of the company ``ticker`` belongs to (its share classes, by CIK); ``ticker`` alone when the spine
+    gives it no CIK."""
+    t = str(ticker or "").strip().upper()
+    rows = _rows("security", "SELECT ticker FROM security WHERE cik = (SELECT cik FROM security WHERE ticker = ?) "
+                 "ORDER BY ticker", [t])
+    return [r["ticker"] for r in rows] or [t]
 
 
 def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
@@ -1506,6 +1516,23 @@ def congress_reports(since: date) -> list[dict]:
                      f"transaction_date, amount_range, amount_min, amount_max, url FROM {table} "
                      "WHERE status IN ('ok', 'paper', 'no_text') AND filing_date >= ?", [_day(since)], missing_table_ok=True)
     return out
+
+
+def lobbying_filings(tickers: Iterable[str]) -> list[dict]:
+    """``lobbying_filing`` rows that count (``effective``) for ``tickers`` (#1864), by quarter, largest amount first."""
+    wanted = sorted({str(t).strip().upper() for t in tickers})
+    if not wanted:
+        return []
+    return _rows("lobbying_filing", f"SELECT * FROM lobbying_filing WHERE effective AND ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY quarter, coalesce(expenses, income) DESC NULLS LAST, "
+                 "registrant_name", wanted, missing_table_ok=True)
+
+
+def lobbying_whole_quarters() -> set[str]:
+    """The quarters of ``lobbying_filing`` whose list was read to its end (``whole``): in any other, a company with no
+    report may only not be fetched yet (#1864)."""
+    return {r["quarter"] for r in _rows("lobbying_filing", "SELECT DISTINCT quarter FROM lobbying_filing "
+                                        "WHERE whole", [], missing_table_ok=True)}
 
 
 def periods_13f() -> list[dict]:

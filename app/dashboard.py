@@ -3086,7 +3086,7 @@ def api_sec13f_extras(ticker: str):
     """A ticker's 13F lines beside the long book, for the row's detail (#1447, #1450): its option holders and its
     issuer's convertible notes, each in its newest quarter. 400 for a ticker ``_valid_ticker`` refuses."""
     from revenuechaser.core import ownership
-    from revenuechaser.module_sec_13f.report import (options_view, owners_view, prn_view, short_pressure_view,
+    from revenuechaser.module_sec_13f.report import (lobbying_view, options_view, owners_view, prn_view, short_pressure_view,
                                                      swaps_view)
     t = ticker.strip().upper()
     if not _valid_ticker(t):
@@ -3095,7 +3095,8 @@ def api_sec13f_extras(ticker: str):
     return jsonify({"ok": True, "ticker": t, "options": options_view(data["options"]), "prn": prn_view(data["prn"]),
                     "owners": owners_view(data.get("owners") or []),
                     "pressure": short_pressure_view(ownership.short_pressure(t)),
-                    "swaps": swaps_view(data.get("swaps") or [])})
+                    "swaps": swaps_view(data.get("swaps") or []),
+                    "lobbying": lobbying_view(ownership.lobbying(t), whole=ownership.lobbying_whole_quarters())})
 
 
 @app.route("/api/sec_13f/reported_by")
