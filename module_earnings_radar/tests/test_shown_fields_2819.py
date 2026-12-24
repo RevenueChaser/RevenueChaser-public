@@ -102,13 +102,12 @@ def test_no_close_after_the_report_yet_is_said_in_the_cell():
     assert "No price is stored" in _er_spark_cell(_pipeline(bars=[])._score("ZQAA"))
 
 
-def test_the_return_reads_the_stored_closes_when_the_rules_bars_are_missing():
-    """A page built before the prices build: the rules refuse the old bars, the shown return ends at the shown price."""
-    p = _pipeline()
-    p._ohlc_bars = {}
-    p._past_closes = {"ZQAA": [{"date": b["date"], "close": b["close"]} for b in _bars(last=date(2026, 12, 22))]}
-    card = p._score("ZQAA")
-    assert (card.earn_m2_pct, card.price_as_of) == ("+10.0%", "2026-12-22")
+def test_no_return_is_measured_to_an_old_close():
+    """A page built before the prices build: the price keeps its day, the return is empty and names it."""
+    card = _pipeline(bars=_bars(last=date(2026, 12, 22)))._score("ZQAA")
+    assert card.price_as_of == "2026-12-22" and not (card.earn_m1_pct or card.earn_m2_pct)
+    assert "The stored prices end on 2026-12-22, before the latest session" in _er_spark_cell(card)
+    assert json.loads(card.detail_json)[-1]["actual"] == 10.0             # the past quarters stay
 
 
 def test_a_past_report_shows_the_evening_before_it_against_that_evenings_close():

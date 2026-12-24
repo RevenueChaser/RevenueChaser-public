@@ -1781,7 +1781,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. The time '
           'of day of a past report is not stored, and these two days hold the reaction either way.<br>')
     h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. It is empty '
-          'until such a close is stored, and the cell says so.<br>')
+          'until such a close is stored and while the stored prices are older than the latest session, and the cell says so.<br>')
     h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
     h += ('· <b style="color:#c9d1d9">Edge</b>: empty. It compares past 1-day moves with the expected move, and a two-day move is not '
           'compared with it.<br>')

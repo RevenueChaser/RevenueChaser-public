@@ -729,7 +729,9 @@ class EarningsPipeline:
             earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
         else:
             shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
-            earn_reactions = _compute_earnings_reactions(shown_hist, [c["close"] for c in past_closes if c.get("close")], past_closes)
+            last = shown.last_close(past_closes)          # an old close measures no return (#1860); the cell says so
+            current = last is not None and last[0] >= calendar.latest_complete_session().isoformat()
+            earn_reactions = _compute_earnings_reactions(shown_hist, [last[1]] if current else [], past_closes)
             earn_note = shown.since_print_note(shown_hist, past_closes)
         # R3 and R7: the SEC quarters known before the report day, or the reason there are none (#2350).
         fin_records, no_financials = self._financials.get(ticker) or ([], financials.UNREADABLE)

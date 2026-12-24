@@ -60,4 +60,6 @@ def since_print_note(past: list[dict], bars) -> str:
     newest, last = past[0]["report_date"], last_close(bars)
     if last is None:
         return "No price is stored for this company."
+    if last[0] < calendar.latest_complete_session().isoformat():
+        return f"The stored prices end on {last[0]}, before the latest session: no return is measured to an old close."
     return f"The stored prices end on {last[0]}: no close after the report of {newest} yet." if last[0] <= newest else ""
