@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from revenuechaser.module_news import call_card
 from revenuechaser.rcdata import against_read as ar, call_read as cr
 
@@ -25,22 +23,33 @@ def _against(quote: str, value: float) -> dict:
     return ar.check(ar.parse(json.dumps({"against": [item]})), MESSAGE)
 
 
-@pytest.mark.parametrize("quote, value, kept", [
-    ("Adjusted EBITDA was $ 76", 76, False), ("Adjusted EBITDA was $ 76,", 76, False),
-    ("155 and margin", 155, False), ("5%", 5, False), ("margin was 12", 12, False),
-    ("Adjusted EBITDA was $ 76,155", 76155, True), ("margin was 12.5%", 12.5, True),
-    ("76", 76, True),                                       # cut in "76,155", whole in "76 more"
-    ("Per note [R12] churn was 3 %", 3, True)])             # the source's own tag-like text
-def test_a_quote_never_cuts_a_number(quote, value, kept):
-    assert bool(_kpi(quote, value)["segment_kpis"]) is kept
-    assert bool(_against(quote, value)["against"]) is kept
+def test_a_quote_never_cuts_a_number():
+    for quote, value, kept in (
+            ("Adjusted EBITDA was $ 76", 76, False), ("Adjusted EBITDA was $ 76,", 76, False),
+            ("155 and margin", 155, False), ("5%", 5, False), ("margin was 12", 12, False),
+            ("Adjusted EBITDA was $ 76,155", 76155, True), ("margin was 12.5%", 12.5, True),
+            ("76", 76, True)):                              # cut in "76,155", whole in "76 more"
+        assert bool(_kpi(quote, value)["segment_kpis"]) is kept, quote
+        assert bool(_against(quote, value)["against"]) is kept, quote
 
 
-def test_a_row_over_two_lines_does_not_cut_its_figure():
+def test_a_tag_like_text_of_the_source_does_not_lose_a_quote():
+    assert _kpi("Per note [R12] churn was 3 %", 3)["segment_kpis"]
+    assert _against("Per note [R12] churn was 3 %", 3)["against"]
+
+
+def test_a_row_over_two_lines_does_not_cut_its_figure_and_its_list_is_not_on_the_page():
     def rows(quote, amount):
         item = {"label": "Net debt", "amount": amount, "source": "R1", "quote": quote}
         return cr.check(cr.parse(json.dumps({"reconciliation": [item]})), MESSAGE)["reconciliation"]
     assert rows("Net debt $ 91,300", 91300) and not rows("Net debt $ 91", 91)
+    # a stacked table can pair a label with another row's figure there (#2786)
+    row = {"item": "Secretrow", "label": "Secretrow", "amount": 1, "unit": "", "source": "R1", "quote": "Secretrow 1"}
+    hidden = call_card.HIDDEN_PARTS[cr.PROMPT_VERSION]
+    answer = {field: [row] for field in cr.OVER_LINES if field not in hidden}
+    shown = call_card.blocks({"ticker": "ACME", "state": "shown", "quarter": "2026Q2", "peers": [], "hidden": True,
+                              "prompt_version": cr.PROMPT_VERSION, "answer": answer, "against": None})
+    assert "Secretrow" not in json.dumps(shown)
 
 
 def test_a_quote_too_long_to_keep_does_not_end_inside_a_number():
@@ -52,13 +61,3 @@ def test_a_quote_too_long_to_keep_does_not_end_inside_a_number():
 def test_an_answer_names_the_rules_that_checked_it():
     assert _kpi("margin was 12.5%", 12.5)["checked"]["rules"] == cr.CHECK_VERSION
     assert _against("margin was 12.5%", 12.5)["checked"]["rules"] == cr.CHECK_VERSION
-
-
-def test_a_list_quoted_over_two_lines_is_not_on_the_page():
-    """A stacked table can pair a label with another row's figure there (#2786)."""
-    row = {"item": "Secretrow", "label": "Secretrow", "amount": 1, "unit": "", "source": "R1", "quote": "Secretrow 1"}
-    hidden = call_card.HIDDEN_PARTS[cr.PROMPT_VERSION]
-    answer = {field: [row] for field in cr.OVER_LINES if field not in hidden}
-    shown = call_card.blocks({"ticker": "ACME", "state": "shown", "quarter": "2026Q2", "peers": [], "hidden": True,
-                              "prompt_version": cr.PROMPT_VERSION, "answer": answer, "against": None})
-    assert "Secretrow" not in json.dumps(shown)
