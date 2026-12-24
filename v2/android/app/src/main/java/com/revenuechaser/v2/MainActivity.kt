@@ -101,6 +101,10 @@ import com.revenuechaser.v2.ui.F13Kept
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_BOARD
 import com.revenuechaser.v2.ui.REL_BOARD
+import com.revenuechaser.v2.ui.LEAPS_BOARD
+import com.revenuechaser.v2.ui.LeapsScreen
+import com.revenuechaser.v2.ui.LeapsState
+import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.Sec13fScreen
 import com.revenuechaser.v2.ui.Sec13fState
 import com.revenuechaser.v2.ui.RelState
@@ -153,6 +157,8 @@ import java.util.concurrent.TimeUnit
 
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
 private const val RECHECK_MS = 15_000L
+/** LEAPS is read whole from the store and moves twice a day at most: every 40th check, some ten minutes. */
+private const val LEAPS_EVERY = 40
 
 /** One screener board's lanes: its envelope, head part, detail parts and REFRESH state. */
 class ScreenerState {
@@ -216,6 +222,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val comovement = CoState(door, repo)
     val related = RelState(door, repo)
     val sec13f = Sec13fState(door, repo)
+    val leaps = LeapsState(door, repo)
     val settings = SettingsLanes()
 
     private suspend fun readValueChain() {
@@ -261,6 +268,13 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** The company on the Relatedness page, or the same one once more. */
     fun openRelated(ticker: String?) = viewModelScope.launch { related.open(ticker) }
     fun rereadRelated() = viewModelScope.launch { related.again() }
+
+    /** LEAPS has no job: Refresh reads the store again. */
+    fun refreshLeaps() = viewModelScope.launch { leaps.read() }
+    fun pressLeapsRefresh() {
+        refreshLeaps()
+    }
+    fun pickLeaps(day: String?) = viewModelScope.launch { leaps.pick(day) }
 
     fun refreshSec13f() = viewModelScope.launch { sec13f.read() }
 
@@ -629,6 +643,22 @@ fun App(vm: RcViewModel) {
         get = { path, done -> vm.doorGet(path, done) },
         post = { path, body, done -> vm.doorPost(path, body, done) },
     ) else null
+    val leapsSnap by vm.leaps.board.snapshot.collectAsState()
+    val leapsAnswer by vm.leaps.board.parsed.collectAsState()
+    val leapsPicked by vm.leaps.picked.collectAsState()
+    val leapsRead by vm.leaps.board.refreshing.collectAsState()
+    val leapsBusy = leapsRead || leapsPicked?.reading == true
+    val leapsUi = remember { LeapsUiState() }
+    val onLeaps = page == 3 && moreKey == LEAPS_BOARD
+    val leapsSeen = remember { booleanArrayOf(false) }
+    if (moreKey == LEAPS_BOARD) leapsSeen[0] = true
+    val leapsViews: ViewsUi? = if (leapsSeen[0]) rememberViewsUi(
+        screen = LEAPS_BOARD,
+        capture = leapsUi::capture,
+        apply = leapsUi::show,
+        get = { path, done -> vm.doorGet(path, done) },
+        post = { path, body, done -> vm.doorPost(path, body, done) },
+    ) else null
     val watchLane = remember(watchList) { vm.watchBoard(watchList) }
     val watchSnap by watchLane.snapshot.collectAsState()
     val watchParsed by watchLane.parsed.collectAsState()
@@ -757,6 +787,20 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // LEAPS is read when its page opens and now and then after; stopped on ON_STOP.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != LEAPS_BOARD) return@LaunchedEffect
+        vm.refreshLists()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var turn = 0
+            while (true) {
+                if (turn++ % LEAPS_EVERY == 0) vm.refreshLeaps().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     // The Live page's watch lists and its 1 s clock; stopped on ON_STOP.
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != "live") return@LaunchedEffect
@@ -800,7 +844,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -823,6 +867,7 @@ fun App(vm: RcViewModel) {
                 onCo -> coSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRel -> relSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onF13 -> f13Snap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onLeaps -> leapsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 else -> "—"
             }
@@ -847,6 +892,7 @@ fun App(vm: RcViewModel) {
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
+                LEAPS_BOARD -> if (leapsBusy) "Refreshing…" else (leapsPicked?.session ?: leapsAnswer?.session)?.let { "session of ${it.date}" }
                 else -> null
             }
             else -> null
@@ -854,12 +900,12 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running)
-        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy)
+        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
@@ -867,7 +913,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -884,7 +930,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else null,
+                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
@@ -995,6 +1041,17 @@ fun App(vm: RcViewModel) {
                                 onAgain = { vm.rereadSec13f() },
                                 viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
                                 asks = f13Asks,
+                            )
+                            LEAPS_BOARD -> LeapsScreen(
+                                snapshot = leapsSnap,
+                                answer = leapsAnswer,
+                                picked = leapsPicked,
+                                nowMs = now,
+                                ui = leapsUi,
+                                lists = listsParsed,
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                onDay = { vm.pickLeaps(it) },
+                                viewsNote = leapsViews?.down?.let { "Saved views are not reachable: $it" },
                             )
                             "live" -> LiveScreen(
                                 lists = listsParsed,

@@ -11,6 +11,7 @@ import { compareValues } from '../format/format';
 import type { Sort } from '../state/url';
 import { ANY, barOf, columnsOf, flagsOf, HOME, int, listed, money, pct, PRODUCTS, share, signed, sortOf, tableRow, textOf, whys, whyOf, type Contract, type Place, type Print, type Session } from './data';
 import sample from './leaps.sample.json';
+import cardsOfV1 from './leaps.v1.json';
 
 const py = readFileSync(join(import.meta.dirname, '../../../../module_leaps/board.py'), 'utf8');
 const script = py.slice(py.indexOf('_JS = r"""') + 10, py.indexOf('function lpDraw(){'));
@@ -56,6 +57,19 @@ describe("v1's number forms", () => {
     expect(share(v)).toBe(lpShare(v));
     expect(`left:${barOf(v).left}%;width:${barOf(v).width}%`).toBe(lpBar(v));
   });
+});
+
+it("the phone's test reads v1's own cards: print leaps.v1.json again when v1's page or the sample changes", () => {
+  for (const { session, pick, cards } of cardsOfV1.picks as Array<{ session: 'newest' | 'uw'; pick: { tab?: string; product?: string; side?: string; list?: string; leveraged?: boolean; query?: string; floor?: number; sort?: string }; cards: string[] }>) {
+    const d = sample[session] as Session;
+    const old = v1(d);
+    const { tab = 'contracts', product = 'stocks', side = 'all', list = '', leveraged: lev = false, query: q = '', floor: min = d.print_default } = pick;
+    const sort = pick.sort === 'chg' ? 'change' : pick.sort === 'vol' || session !== 'uw' ? 'volume' : 'premium';
+    Object.assign(old.LP, { view: tab, product, side, list, lev, q, min, sort });
+    const rows = old.lpVisible();
+    const drawn = old.lpSorted(tab === 'names' ? old.lpNames(rows) : rows).map(tab === 'names' ? old.lpNameCard : tab === 'prints' ? old.lpPrintCard : old.lpCard);
+    expect(drawn.map((html) => words(html).trim()), JSON.stringify([session, pick])).toEqual(cards);
+  }
 });
 
 describe.each(SESSIONS)('a session of %s', (_, d) => {

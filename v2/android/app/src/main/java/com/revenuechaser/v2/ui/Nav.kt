@@ -25,6 +25,7 @@ private const val ICON_SWING = "M3 14l4-6 4 8 4-10 4 6 2-2"
 private const val ICON_ASYMMETRIC = "M3 17l6-6 4 4 8-8M15 7h6v6"
 private const val ICON_COMOVEMENT = "M3 16l5-5 4 3 9-8M3 20l5-4 4 2 9-6"
 private const val ICON_SEC_13F = "M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"
+private const val ICON_LEAPS = "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"
 private const val ICON_RELATEDNESS =
     "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8l4 8M17 8l-4 8M8 6h8"
 private const val ICON_VALUE_CHAIN = "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0"
@@ -89,6 +90,7 @@ val DESTS: List<Dest> = listOf(
             BoardRef(CO_BOARD, "Co-movement", ICON_COMOVEMENT, native = true),
             BoardRef(REL_BOARD, "Relatedness", ICON_RELATEDNESS, native = true),
             BoardRef(F13_BOARD, "SEC 13F", ICON_SEC_13F, native = true),
+            BoardRef(LEAPS_BOARD, "LEAPS", ICON_LEAPS, native = true),
             BoardRef("live", "Live", ICON_LIVE, native = true),
             BoardRef("module_settings", "Settings", ICON_SETTINGS, native = true),
         ),

@@ -46,6 +46,10 @@ import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
+import com.revenuechaser.v2.ui.LeapsPicked
+import com.revenuechaser.v2.ui.LeapsPlace
+import com.revenuechaser.v2.ui.LeapsScreen
+import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.REL_RULES
 import com.revenuechaser.v2.ui.RelHeadPart
@@ -395,6 +399,47 @@ class ScreenShotsTest {
 
     @Test fun relatednessNoHead() {
         shot { Relatedness(head = null, note = relHeadNote(rel, null, "run-1", Problem.NoEnvelope)) }
+        capture()
+    }
+
+    // LEAPS, on the web's invented sessions.
+    @Composable
+    private fun Leaps(place: LeapsPlace, older: Boolean = false, answer: String = "newest") = LeapsScreen(
+        Snapshot("{}".toByteArray(), null), leapsAnswer(answer), if (older) LeapsPicked("2026-11-30", leapsAnswer("uw").session) else null, coNow,
+        remember { LeapsUiState().apply { this.place = place } }, listOf(WatchList("c", "Core", listOf("AAPL", "SPY"))),
+    )
+
+    @Test fun leapsContracts() {
+        shot { Leaps(LeapsPlace()) }
+        capture()
+    }
+
+    /** Why a contract has no share, and the whole sentence after a press. */
+    @Test fun leapsWhyNoShare() {
+        shot { Leaps(LeapsPlace(query = "MSFT")) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Stale: not read in time"))
+        compose.onNodeWithText("Stale: not read in time").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("What am I looking at?", substring = true))
+        capture()
+    }
+
+    @Test fun leapsUnusualWhales() {
+        shot { Leaps(LeapsPlace(), older = true) }
+        capture()
+    }
+
+    @Test fun leapsNames() {
+        shot { Leaps(LeapsPlace("Names")) }
+        capture()
+    }
+
+    @Test fun leapsPrints() {
+        shot { Leaps(LeapsPlace("Prints", floor = 100_000), older = true) }
+        capture()
+    }
+
+    @Test fun leapsNoSessionYet() {
+        shot { Leaps(LeapsPlace(), answer = "nothing") }
         capture()
     }
 
