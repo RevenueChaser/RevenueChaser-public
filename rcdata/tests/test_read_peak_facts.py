@@ -92,9 +92,9 @@ def test_a_one_day_print_is_neither_peak_nor_trough(closes, peak, trough, odd):
 def test_shares_listed_again_after_a_long_hole_start_a_new_history():
     late = _sessions(DAYS[2] + timedelta(days=120), 3)
     _put("AAA", [500, 400, 5])
-    _put("AAA", [30, 20, 25], days=late)
+    _put("AAA", [30, 19, 25], days=late)       # 30 is far over both 5 and 19, but 5 is another share
     f = _one("AAA", late[2])
-    assert (f["peak"], f["trough"], f["bars"], f["relisted"]) == (30, 20, 3, late[0])
+    assert (f["peak"], f["trough"], f["bars"], f["relisted"]) == (30, 19, 3, late[0])
     assert _one("AAA", late[2], relisted_days=400)["peak"] == 500
 
 
@@ -113,6 +113,12 @@ def test_averages_and_the_year_high_end_on_the_session():
     assert f["sma200"] == pytest.approx(sum(closes[-200:]) / 200)
     assert f["sma200_before"] == pytest.approx(sum(closes[-221:-21]) / 200)
     assert f["high252"] == closes[-252]
+
+
+def test_the_year_high_passes_over_a_bad_print_too():
+    _put("AAA", [50] * 5 + [10] * 245 + [100] + [10] * 9)
+    f = _one("AAA", DAYS[259])
+    assert (f["peak"], f["high252"], f["spikes"]) == (50, 10, 1)
 
 
 def test_a_spin_off_after_the_peak_is_named():

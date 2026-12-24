@@ -19,7 +19,7 @@ CONFIRMED, YOUNG, NOT_IGNITED, NO_DATA = "confirmed", "young", "not_ignited", "n
 STAGES = (CONFIRMED, YOUNG, NOT_IGNITED, NO_DATA)
 
 SHARE_KEYS = ("diluted_shares", "basic_shares")
-_TTM_FLOWS = ("revenue", "net_income")
+_TTM_FLOWS = ("revenue", "net_income")       # ``trailing_year`` finds its quarter by the revenue
 
 
 def months_before(day: date, months: int) -> date:
@@ -113,7 +113,7 @@ def business(annual: list[dict], quarterly: list[dict], splits, as_of: date) -> 
     if income <= 0:
         stage = NOT_IGNITED
     else:
-        stage = CONFIRMED if change is not None and change < config.SHARES_SHRINK else YOUNG
+        stage = CONFIRMED if change is not None and round(change, 9) < config.SHARES_SHRINK else YOUNG
     filed = _filed(cur, "net_income")
     return {"stage": stage, "net_income": income, "fy_end": end.isoformat(),
             "filed": filed.isoformat() if filed else None, "share_change": change, "share_note": note,

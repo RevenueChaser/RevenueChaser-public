@@ -154,8 +154,7 @@ def run_scan(now=None) -> dict:
 
     facts: dict[str, dict] = {}
     for i in range(0, len(asked), config.CHUNK):
-        if job_control.stop_requested():
-            job_control.stop_pool([])
+        job_control.checkpoint()
         facts.update(read.peak_facts([r["ticker"] for r in asked[i:i + config.CHUNK]], as_of))
     fallen = []
     for row in asked:

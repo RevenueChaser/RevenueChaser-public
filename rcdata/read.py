@@ -1179,7 +1179,7 @@ def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
       security id are no peak.
     - ``peak``, ``peak_session``: the highest close (of equals the latest). ``trough``, ``trough_session``: the lowest close after
       it, None when the peak is the newest bar. A one-day print more than ``spike`` times both neighbours, or under
-      both by the same factor, is passed over; ``spikes`` counts them.
+      both by the same factor, is passed over, in ``high252`` too; ``spikes`` counts them. The first bar has one neighbour and stands.
     - ``tr_ratio``: the newest close over the peak day's, dividends counted (``total_return`` basis).
     - ``sma150``, ``sma200``, ``sma200_before`` (the same average 21 bars earlier), ``high252`` (highest close of 252 bars): None
       while there are too few bars.
@@ -1203,17 +1203,18 @@ def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
                    FROM b0 WINDOW o AS (PARTITION BY ticker ORDER BY d)),
              cut AS (SELECT ticker, max(d) FILTER (WHERE date_diff('day', pd, d) > {hole}) AS relisted
                      FROM w GROUP BY ticker),
-             s AS (SELECT w.*, cut.relisted, coalesce(close > {k} * pc AND close > {k} * nc, false) AS high_print,
-                          coalesce(close * {k} < pc AND close * {k} < nc, false) AS low_print
+             s AS (SELECT w.*, cut.relisted, w.d IS DISTINCT FROM cut.relisted AS inside,
+                          coalesce(inside AND close > {k} * pc AND close > {k} * nc, false) AS high_print,
+                          coalesce(inside AND close * {k} < pc AND close * {k} < nc, false) AS low_print
                    FROM w JOIN cut USING (ticker) WHERE cut.relisted IS NULL OR w.d >= cut.relisted),
              top AS (SELECT ticker, max(close) AS peak FROM s WHERE NOT high_print GROUP BY ticker),
              pk AS (SELECT s.ticker, top.peak, max(s.d) AS peak_session, arg_max(s.tr, s.d) AS peak_tr
-                    FROM s JOIN top ON top.ticker = s.ticker AND top.peak = s.close
+                    FROM s JOIN top ON top.ticker = s.ticker AND s.close >= top.peak * (1 - 1e-9)
                     WHERE NOT s.high_print GROUP BY ALL),
              low AS (SELECT s.ticker, min(s.close) AS trough FROM s JOIN pk USING (ticker)
                      WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
              tr AS (SELECT s.ticker, low.trough, max(s.d) AS trough_session
-                    FROM s JOIN pk USING (ticker) JOIN low ON low.ticker = s.ticker AND low.trough = s.close
+                    FROM s JOIN pk USING (ticker) JOIN low ON low.ticker = s.ticker AND s.close <= low.trough * (1 + 1e-9)
                     WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
              f AS (SELECT ticker, any_value(security_id) AS security_id, count(*) AS bars, min(d) AS first_session,
                           max(d) AS session_date, any_value(relisted) AS relisted,
@@ -1225,7 +1226,7 @@ def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
                           CASE WHEN count(*) >= 200 THEN avg(close) FILTER (WHERE rn <= 200) END AS sma200,
                           CASE WHEN count(*) >= 221 THEN avg(close) FILTER (WHERE rn BETWEEN 22 AND 221) END
                               AS sma200_before,
-                          CASE WHEN count(*) >= 252 THEN max(close) FILTER (WHERE rn <= 252) END AS high252
+                          CASE WHEN count(*) >= 252 THEN max(close) FILTER (WHERE rn <= 252 AND NOT high_print) END AS high252
                    FROM s GROUP BY ticker),
              spin AS (SELECT pk.ticker, max(c.ex_date) AS spin_off
                       FROM pk JOIN now USING (ticker) JOIN corporate_action c USING (security_id)
