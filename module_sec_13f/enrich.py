@@ -81,25 +81,28 @@ def _etf_13f(tickers) -> dict[str, dict]:
         return {}
 
 
-def load_inputs(totals: dict) -> dict[str, dict]:
+def load_inputs(totals: dict, breaks: dict | None = None) -> dict[str, dict]:
     """The board's snapshot inputs of every ticker in ``totals`` (``{ticker: {period: cell}}``): see the module
-    docstring. Store reads only, zero network."""
+    docstring. Store reads only, zero network. ``breaks`` are the filer breaks the caller has read already (None: read
+    here), so one draw reads nothing twice (#2694). Every quarter from ``START_QUARTER`` is priced: v2's charts show them
+    all."""
     from revenuechaser.module_sec_13f import engine
     tickers = [t for t in totals if t]
     quarters = sorted({q for periods in totals.values() for q in periods if q >= engine.START_QUARTER})
+    misdated = ownership.misdated_splits_of(tickers)
     out: dict[str, dict] = {}
     # An ETF gets no shares outstanding, so no % Out, Short% or flow % (avo S5, 2 Dec 2026: its units change daily).
     etfs = _etf_13f(tickers)
     for ticker, row in etfs.items():
         out[ticker] = {"etf_13f": row}
-    for ticker, so in ownership.shares_outstanding([t for t in tickers if t not in etfs]).items():
+    for ticker, so in ownership.shares_outstanding([t for t in tickers if t not in etfs], misdated=misdated).items():
         out[ticker] = {"shares_outstanding": so["shares"], "shares_source": so["source"],
                        "shares_as_of": so["as_of"], "shares_note": so["note"]}
     shorts = {t: r for t, r in _short_interest(tickers).items()
               if r.get("current_short") is not None and out.get(t, {}).get("shares_outstanding")}
     # The count is on today's share basis whatever its day (``shares_outstanding``, #2399), so its basis day is today.
     for ticker, pct in ownership.short_pct({t: (r["current_short"], r["settlement_date"], out[t]["shares_outstanding"],
-                                                date.today()) for t, r in shorts.items()}).items():
+                                                date.today()) for t, r in shorts.items()}, misdated).items():
         out[ticker].update(short_pct=pct, short_pct_as_of=shorts[ticker]["settlement_date"].isoformat())
     closes = quarter_end_closes(tickers, quarters)
     for ticker, px in closes.items():
@@ -107,9 +110,12 @@ def load_inputs(totals: dict) -> dict[str, dict]:
     for ticker, row in _insider_buys(tickers, closes).items():
         out.setdefault(ticker, {})["insider_buys"] = row
     wanted = {t: [q for q in periods if q >= engine.START_QUARTER] for t, periods in totals.items() if t}
-    for ticker, factors in ownership.split_factors_13f(wanted).items():
+    for ticker, factors in ownership.split_factors_13f(wanted, misdated).items():
         out.setdefault(ticker, {})["split_factor"] = factors
-    from revenuechaser.module_sec_13f import store
-    for ticker, breaks in store.read_breaks(tickers).items():
-        out.setdefault(ticker, {})["breaks"] = breaks
+    if breaks is None:
+        from revenuechaser.module_sec_13f import store
+        breaks = store.read_breaks(tickers)
+    for ticker in tickers:
+        if ticker in breaks:
+            out.setdefault(ticker, {})["breaks"] = breaks[ticker]
     return out

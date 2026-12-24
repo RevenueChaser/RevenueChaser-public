@@ -440,6 +440,17 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
     return out
 
 
+def misdated_splits_of(tickers) -> dict[str, list[tuple]]:
+    """``misdated_splits`` of ``tickers``. A caller of more than one of ``split_factors_13f``, ``shares_outstanding``
+    and ``short_pct`` hands it to each as ``misdated``: without it each reads the closes again (#2694)."""
+    from revenuechaser.rcdata import read
+    try:
+        return misdated_splits(read._split_factors(set(read.security_ids(tickers).values())))
+    except Exception as exc:  # noqa: BLE001 - the recorded splits then stand, never a failed board
+        logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
+        return {}
+
+
 def _split_correction(when: date, splits: list[tuple] | None) -> float:
     """What a recorded split factor of the day ``when`` is multiplied by, for ``splits`` of ``misdated_splits``."""
     out = 1.0
@@ -454,7 +465,7 @@ def _split_correction(when: date, splits: list[tuple] | None) -> float:
 SPLIT_LOOKBACK_DAYS = 10    # a quarter end on a weekend or a holiday still finds the session before it
 
 
-def split_factors_13f(periods: dict) -> dict[str, dict[str, float]]:
+def split_factors_13f(periods: dict, misdated: dict | None = None) -> dict[str, dict[str, float]]:
     """``{ticker: {period: split_factor}}`` for ``periods`` (``{ticker: [ISO period, ...]}``): the prices store's
     factor that turns a share count of that quarter end into today's share basis (shares ÷ factor; a 1-for-25 reverse
     split after it serves 25, a 2-for-1 split serves 0.5); a split counts from the day the closes show it
@@ -488,7 +499,8 @@ def split_factors_13f(periods: dict) -> dict[str, dict[str, float]]:
         logger.warning("13F split factors unread, shares stay as filed: %s: %s", type(exc).__name__, exc)
         return {}
     try:
-        misdated = misdated_splits(read._split_factors({ids[t] for t in out}))
+        if misdated is None:
+            misdated = misdated_splits(read._split_factors({ids[t] for t in out}))
     except Exception as exc:  # noqa: BLE001 - the recorded splits then stand
         logger.warning("13F splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         misdated = {}
@@ -510,7 +522,7 @@ SHARES_MAX_AGE_DAYS = 365
 ESTIMATE_TYPES = ("common", "reit")
 
 
-def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
+def shares_outstanding(tickers, today: date | None = None, misdated: dict | None = None) -> dict[str, dict]:
     """``{ticker: {"shares", "as_of", "source", "note"}}``: the shares outstanding the 13F board's ``% Out`` and
     Asymmetric Growth's institutional share divide by. The one reader of it (#646): both screens used to carry a
     rule of their own.
@@ -553,7 +565,10 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
     except Exception as exc:  # noqa: BLE001 - no factors is "counts as filed", never a failed board
         logger.warning("shares outstanding split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
         periods = {}
-    misdated = misdated_splits(periods)
+    if not periods:
+        misdated = {}                         # no factors read: no split to correct either
+    elif misdated is None:
+        misdated = misdated_splits(periods)
     for t in wanted:
         m = market.get(t) or {}
         cap, price = m.get("market_cap"), m.get("price")
@@ -695,7 +710,7 @@ def insider_buys_checked(tickers, closes: dict[str, dict[str, float]]) -> dict[s
     return insider_buys(tickers, ref_price=ref, splits=splits, receipts=receipts)
 
 
-def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
+def short_pct(rows: dict[str, tuple], misdated: dict | None = None) -> dict[str, float]:
     """``{ticker: shares short as a percent of a share count}`` for ``{ticker: (short, settlement, count, as_of)}``,
     both counts put on one split basis first (a split counts from the day the closes show it): FINRA's count is of
     its settlement day, so a reverse split between the two days showed BLNK (1-for-30, 11 Dec 2026) at 333 % of its
@@ -706,11 +721,12 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
     new stock has such a count, and carrying it over the splits made RUBI 1,621,952 % (22 Dec 2026). A
     ``shares_outstanding`` count is on today's basis already, so its caller passes today as ``as_of`` (#2399)."""
     from revenuechaser.rcdata import read
-    ids, periods, misdated = {}, {}, {}
+    ids, periods = {}, {}
     try:
         ids = read.security_ids(rows)
         periods = read._split_factors(set(ids.values()))
-        misdated = misdated_splits(periods)
+        if misdated is None:
+            misdated = misdated_splits(periods)
     except Exception as exc:  # noqa: BLE001 - no prices store is "no factor", never a failed board
         logger.warning("short interest split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
     out = {}
@@ -718,7 +734,7 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
         known = periods.get(ids.get(t), []) if as_of and as_of > settled else []
         a, b = read._adjust(1.0, settled, known), read._adjust(1.0, as_of, known) if known else 1.0
         if a and b and known:
-            splits = misdated.get(ids[t])
+            splits = (misdated or {}).get(ids[t])
             a, b = a / _split_correction(settled, splits), b / _split_correction(as_of, splits)
         out[t] = 100.0 * float(short) / float(count) * (a / b if a and b else 1.0)
     return out

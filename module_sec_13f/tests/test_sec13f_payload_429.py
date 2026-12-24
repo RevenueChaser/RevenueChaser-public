@@ -183,10 +183,10 @@ def test_a_refresh_with_no_totals_drops_the_old_payload(tmp_path, monkeypatch):
     import pytest
     from revenuechaser.app import runners
     from revenuechaser.app.jobs import JobMessage
-    from revenuechaser.module_sec_13f import engine
+    from revenuechaser.module_sec_13f import store
     page = tmp_path / "sec_13f_latest.html"
     monkeypatch.setattr(runners, "SEC_13F_LATEST", page)
-    monkeypatch.setattr(engine, "load_totals", lambda: {})
+    monkeypatch.setattr(store, "sync", lambda: ({}, {}, False))
     payload_path(page).write_bytes(gzip.compress(b'{"cols": [], "rows": [["OLD", "", "", []]]}'))
     with pytest.raises(JobMessage):
         runners.run_sec_13f_latest(None)

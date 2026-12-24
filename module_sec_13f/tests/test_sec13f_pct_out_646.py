@@ -116,10 +116,9 @@ def test_a_store_only_refresh_keeps_the_unmapped_cusip_note(monkeypatch):
     from revenuechaser.app import runners
     from revenuechaser.module_sec_13f import engine, enrich, store
     seen = {}
-    monkeypatch.setattr(store, "sync", lambda: (None, None, False))
-    monkeypatch.setattr(engine, "load_totals", lambda: {"AAA": {"2026-06-30": {"shares": 1.0}}})
-    monkeypatch.setattr(engine, "load_sec13f_meta", lambda: {})
-    monkeypatch.setattr(enrich, "load_inputs", lambda totals: {})
+    monkeypatch.setattr(store, "sync", lambda: ({"AAA": {"2026-06-30": {"shares": 1.0}}}, {}, False))
+    monkeypatch.setattr(engine, "load_sec13f_meta", lambda tickers: {})
+    monkeypatch.setattr(enrich, "load_inputs", lambda *a: {})
     monkeypatch.setattr(runners, "_13f_coverage_note", lambda: "13F 2026-06-30: 9 CUSIP(s) have no ticker.")
     monkeypatch.setattr(report, "export_sec13f_dashboard",
                         lambda *a, **kw: seen.setdefault("notice", kw.get("notice")))
