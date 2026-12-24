@@ -1110,6 +1110,8 @@ function startClock() {
   setInterval(tick, 30000);
 }
 var SORT_STATE = {};
+// A number only when the whole text is one: parseFloat reads the day 2026-12-16 as 2026 (#2852).
+function sortValue(v) { return v === null || v === '' ? null : isNaN(v) ? v : Number(v); }
 function sortColumn(key, th) {
   closeDetail();
   var tbody = th.closest('table').querySelector('tbody');
@@ -1122,8 +1124,7 @@ function sortColumn(key, th) {
   rows.sort(function(a, b) {
     if (next === 'none') return parseInt(a.getAttribute('data-idx')) - parseInt(b.getAttribute('data-idx'));
     var av = a.getAttribute('data-sort-' + key), bv = b.getAttribute('data-sort-' + key);
-    var an = (av === null || av === '') ? null : (isNaN(parseFloat(av)) ? av : parseFloat(av));
-    var bn = (bv === null || bv === '') ? null : (isNaN(parseFloat(bv)) ? bv : parseFloat(bv));
+    var an = sortValue(av), bn = sortValue(bv);
     if (an === null && bn === null) return 0;
     if (an === null) return 1;
     if (bn === null) return -1;
