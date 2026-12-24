@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Answer as Financials } from '../financials/data';
 import financials from '../financials/financials.sample.json';
 import { boardHref, chartOf, drawnOf, priced, rangeFrom, reportsOn, tickerFrom, valuationOf, type Answer, type Drawn, type Price } from './data';
+import wanted from './ticker.drawn.json';
 import text from './ticker.sample.json';
 
 /** `ticker.sample.json` is what the route itself answers (`app/tests/company_rows.py` `web_sample`; a pytest compares). */
@@ -115,6 +116,23 @@ it('the valuation is the Financials board’s own figures', () => {
   const found = valuationOf(financials.nord as unknown as Financials);
   expect(found.values.map((l) => `${l.label}: ${l.value}`).slice(0, 2)).toEqual(['DCF · WACC: 9.1%', 'DCF · Per Share (Gordon): $64.48']);
   expect(found.credit[0]).toEqual({ label: 'Gross Debt/EBITDA', value: '1.60x · healthy', tone: 'pos' });
+});
+
+/** `ticker.drawn.json` is every card of the sample as this page draws it. The phone's twin is held to the same file
+ * (`CompanyTest.kt`), so the two cannot say different figures. A changed text is changed there by hand. */
+it('each card of the sample is drawn as the phone draws it', () => {
+  const line = (l: Drawn['lines'][number]) => [l.label, l.value, l.tone ?? '', l.ticker ?? ''];
+  const { valuation, ...cards } = wanted as unknown as Record<string, unknown>;
+  const found = Object.entries(sample).map(([key, a]) => [
+    key,
+    Object.fromEntries(a.cards.filter((c) => c.state === 'data').map((c) => {
+      const d = drawnOf(c, a.ticker, NOW);
+      return [c.board, { scope: d.scope ?? '', lines: d.lines.map(line), notes: d.notes }];
+    })),
+  ] as const);
+  expect(Object.fromEntries(found.filter(([, boards]) => Object.keys(boards).length > 0))).toEqual(cards);
+  const { values, credit } = valuationOf(financials.nord as unknown as Financials);
+  expect([...values, ...credit].map(line)).toEqual(valuation);
 });
 
 it('a price that could not be read is no price', () => {

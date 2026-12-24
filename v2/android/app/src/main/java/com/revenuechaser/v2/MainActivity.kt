@@ -31,7 +31,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -119,6 +121,10 @@ import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.CO_BOARD
+import com.revenuechaser.v2.ui.CompanyAsks
+import com.revenuechaser.v2.ui.CompanyPage
+import com.revenuechaser.v2.ui.CompanyScreen
+import com.revenuechaser.v2.ui.CompanyState
 import com.revenuechaser.v2.ui.F13Asks
 import com.revenuechaser.v2.ui.F13Kept
 import com.revenuechaser.v2.ui.F13UiState
@@ -326,6 +332,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val oipd = OipdState(door, repo)
     val financials = FinState(door, repo)
     val news = NewsState(door, repo)
+    val company = CompanyState(door)
     val rotation = RotationState(door, repo)
     val spx = SpxState(door, repo)
     val earnings = Lane(::parseEarnings)
@@ -419,6 +426,16 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun askNews(ticker: String) {
         viewModelScope.launch { news.ask(ticker) }
+    }
+
+    /** The ticker page: read from the store when it opens; [again] reads it past what the door kept. */
+    fun openCompany(ticker: String, again: Boolean = false) {
+        viewModelScope.launch { company.open(ticker, again) }
+        refreshLists()
+    }
+    /** Every known name, for the search at the top: read once, when it is first opened. */
+    fun readTickers() {
+        if (settings.tickers.parsed.value == null) viewModelScope.launch { settings.tickers.run(repo, "settings.tickers", SettingsRoutes.TICKERS) }
     }
 
     /** Implied Probability is fitted when a name is opened; [again] fits it once more. */
@@ -1062,8 +1079,39 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.updates.check() }
     }
 
+    // The ticker page stands over the boards. A board opened from it covers it, and Back uncovers it; any other way to a
+    // board leaves it.
+    var companies by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var companyCovered by rememberSaveable { mutableStateOf(false) }
+    val company = companies.lastOrNull()?.takeIf { !companyCovered }
+    val companyPage by vm.company.page.collectAsState()
+    val tickerNames by vm.settings.tickers.parsed.collectAsState()
+    val vcPicked = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(company) { company?.let { vm.openCompany(it) } }
+    LaunchedEffect(search) { if (search) vm.readTickers() }
+    val openCompany: (String) -> Unit = { ticker ->
+        companies = (if (companyCovered) emptyList() else companies).let { if (it.lastOrNull() == ticker) it else it + ticker }
+        companyCovered = false
+    }
+    val goToBoard: (String) -> Unit = { key ->
+        companies = emptyList()
+        openBoard(key)
+    }
+    val openOn: (String, String) -> Unit = { key, ticker ->
+        when (key) {
+            FIN_BOARD -> finUi.pick(ticker)
+            OIPD_BOARD -> oipdUi.pick(ticker)
+            REL_BOARD -> relUi.picked = ticker
+            "module_value_chain" -> vcPicked.value = ticker
+            "live" -> liveUi.open(ticker)
+        }
+        companyCovered = true
+        openBoard(key)
+    }
+
     // Back goes to the first destination (Welcome); back from it closes the app (contract §5.2).
     BackHandler(enabled = page != 0) { scope.launch { pager.animateScrollToPage(0) } }
+    BackHandler(enabled = companies.isNotEmpty()) { if (companyCovered) companyCovered = false else companies = companies.dropLast(1) }
 
     // Re-check only while the app is on screen: the board on the current page, stopped on ON_STOP.
     LaunchedEffect(page, screenersKey) {
@@ -1477,16 +1525,18 @@ fun App(vm: RcViewModel) {
                     onTheme = { theme = ThemePref.next(theme).also { ThemePref.set(context, it) } },
                     onAbout = { about = true; checkNote = null },
                 )
-                RcScreenToolbar(
+                if (company == null) RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
                     views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onCredit) creditViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else if (onSpx) spxViews else if (onEarn) earnViews else null,
                 )
-                if (page == 2 && canRefresh) {
+                if (page == 2 && canRefresh && company == null) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
                 }
-                HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { p ->
+                Box(Modifier.weight(1f)) {
+                // Under the ticker page the boards keep their place and are not there for a reader or a finger.
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(if (company == null) Modifier else Modifier.clearAndSetSemantics {})) { p ->
                     when (p) {
-                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now, day = TodayState(todayParsed, todaySnap), onOpen = openBoard)
+                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now, day = TodayState(todayParsed, todaySnap), onOpen = goToBoard)
                         1 -> WatchListScreen(
                             snapshot = watchSnap,
                             board = watchParsed,
@@ -1556,6 +1606,7 @@ fun App(vm: RcViewModel) {
                                 nowMs = now,
                                 reload = vcReload,
                                 onPart = { path, parse, done -> vm.doorGet(path, parse, done) },
+                                picked = vcPicked,
                             )
                             CO_BOARD -> ComovementScreen(
                                 snapshot = coSnap,
@@ -1705,17 +1756,35 @@ fun App(vm: RcViewModel) {
                         }
                     }
                 }
+                company?.let { ticker ->
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+                        CompanyScreen(
+                            page = companyPage?.takeIf { it.ticker == ticker } ?: CompanyPage(ticker),
+                            nowMs = now,
+                            asks = CompanyAsks(
+                                back = { companies = companies.dropLast(1) },
+                                refresh = { vm.openCompany(ticker, again = true) },
+                                company = openCompany,
+                                board = { openOn(it, ticker) },
+                            ),
+                            lists = listsParsed,
+                            onTick = { id, name, on, done -> vm.watchTick(id, name, on, done) },
+                        )
+                    }
+                }
+                }
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
                 val openFacts = facts?.takeIf { it.board == openTab }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
-                RcStatusLine(listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
+                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 RcBottomBar(
                     DESTS, selected = page, current = currentGroups,
-                    onSelect = { i -> scope.launch { pager.animateScrollToPage(i) } },
+                    onSelect = { i -> companies = emptyList(); scope.launch { pager.animateScrollToPage(i) } },
                     onBoard = { i, key ->
                         val g = DESTS[i] as Dest.Group
+                        companies = emptyList()
                         groupBoard = groupBoard + (g.label to key)
                         scope.launch { pager.animateScrollToPage(i) }
                     },
@@ -1731,17 +1800,16 @@ fun App(vm: RcViewModel) {
                     is Dest.Group -> d.boards.filter { it.native }
                 }
             }
-            val tickers = listsParsed.orEmpty().flatMap { it.tickers }.distinct()
             RcCommandSheet(
                 boards = nativeBoards,
-                tickers = tickers,
+                names = tickerNames.orEmpty(),
                 onBoard = { key ->
                     search = false
-                    openBoard(key)
+                    goToBoard(key)
                 },
                 onTicker = {
                     search = false
-                    scope.launch { pager.animateScrollToPage(1) }
+                    openCompany(it)
                 },
                 onDismiss = { search = false },
             )

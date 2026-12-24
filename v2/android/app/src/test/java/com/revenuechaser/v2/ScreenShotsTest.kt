@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -88,6 +89,10 @@ import com.revenuechaser.v2.ui.NewsUiState
 import com.revenuechaser.v2.ui.FinRead
 import com.revenuechaser.v2.ui.FinUiState
 import com.revenuechaser.v2.ui.FinancialsScreen
+import com.revenuechaser.v2.ui.CompanyAsks
+import com.revenuechaser.v2.ui.CompanyPage
+import com.revenuechaser.v2.ui.CompanyRead
+import com.revenuechaser.v2.ui.CompanyScreen
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -141,6 +146,7 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
 import com.revenuechaser.v2.ui.settings.ControlParts
@@ -894,6 +900,57 @@ class ScreenShotsTest {
         shot { FinancialsScreen(FinRead("BNKX"), finNames(), null, coNow, remember { FinUiState().apply { ticker = "BNKX" } }) }
         compose.onNodeWithText("Computing the models of BNKX…").assertExists()
         capture()
+    }
+
+    // The ticker page, on the web's invented companies.
+    private fun companyShot(key: String, page: CompanyPage = companyPage(key)) = shot { CompanyScreen(page, companyNow, lists = listOf(WatchList("c", "Core", listOf("NWND", "BRIO")))) }
+
+    @Test fun companyTop() {
+        companyShot("full")
+        capture()
+    }
+
+    @Test fun companyChartAndValuation() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Quick remarks"))
+        capture()
+    }
+
+    @Test fun companyCards() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Co-movement"))
+        capture()
+    }
+
+    @Test fun companyFoot() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Open Implied Probability"))
+        capture()
+    }
+
+    @Test fun companyOnNoBoard() {
+        companyShot("alone")
+        capture()
+    }
+
+    @Test fun companyBoardsUnread() {
+        companyShot("broken")
+        capture()
+    }
+
+    @Test fun companyDidNotLoad() {
+        companyShot("full", CompanyPage("NWND", reading = false, answer = CompanyRead(trouble = "the door did not answer")))
+        compose.onNodeWithText("The page did not load (the door did not answer). Press Refresh to try again.").assertExists()
+    }
+
+    @Test fun companyLinesOpenTheirPages() {
+        val opened = mutableListOf<String>()
+        shot { CompanyScreen(companyPage("full"), companyNow, CompanyAsks(back = { opened += "back" }, company = { opened += it }, board = { opened += it })) }
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Live chart").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("BRIO · Brio Payments Holdings"))
+        compose.onNodeWithText("BRIO · Brio Payments Holdings").performClick()
+        assertEquals(listOf("back", "live", "BRIO"), opened)
     }
 
     // SPX Gamma, on the web's invented days: "uw" from Unusual Whales, "chain" from ThetaData's evening chain.

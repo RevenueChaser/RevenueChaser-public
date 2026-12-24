@@ -1,0 +1,210 @@
+{
+ "full": {
+  "module_earnings_radar": {
+   "scope": "Tier B — Watchlist — AM",
+   "lines": [
+    ["Reports", "12/24 AM", "", ""],
+    ["Action", "OPTIONS_BULLISH", "pos", ""],
+    ["Direction", "BULLISH_LEAN", "pos", ""],
+    ["Confidence", "62%", "pos", ""],
+    ["Expected move", "6.4%", "", ""]
+   ],
+   "notes": []
+  },
+  "module_comovement": {
+   "scope": "",
+   "lines": [
+    ["Coarse", "Semiconductors 75%, ×4.1 · r 0.55 · 4 names", "", ""],
+    ["Medium", "Semiconductors 100%, ×4.6 · r 0.61 · 3 names", "", ""],
+    ["Fine", "Cluster 1 · r 0.61 · 2 names", "", ""]
+   ],
+   "notes": [
+    "Moves with (r ≥ 0.35, up to 10): FBKM 0.61 · LTWR 0.45 · CNTS 0.35"
+   ]
+  },
+  "module_value_chain": {
+   "scope": "",
+   "lines": [
+    ["Suppliers", "1: FBKM", "", ""],
+    ["Customers", "2: CNTS, ADVW", "", ""]
+   ],
+   "notes": [
+    "10-K · filed 2026-02-20 · text: ok"
+   ]
+  },
+  "module_relatedness": {
+   "scope": "closest 5 of 12, by score",
+   "lines": [
+    ["Brio Payments Holdings", "0.83", "", "BRIO"],
+    ["Castell Industrial Software and Automation Group", "0.79", "", "CSTL"],
+    ["Dune Analytics", "0.76", "", "DUNE"],
+    ["Evra Freight", "0.72", "", "EVRA"],
+    ["Fenn & Lowe", "0.68", "", "FENN"]
+   ],
+   "notes": []
+  },
+  "module_asymmetric_growth": {
+   "scope": "",
+   "lines": [
+    ["Points", "8/8", "", ""],
+    ["Tier", "Balanced", "", ""],
+    ["Rev. growth", "65.4%", "", ""],
+    ["Gross margin", "70.1%", "", ""],
+    ["FCF", "$60.85B", "", ""],
+    ["Runway", "self-funded", "", ""],
+    ["Accelerated Growth", "3/3", "pos", ""],
+    ["Survival / Runway", "2/2", "pos", ""],
+    ["Momentum / Volume", "3/3", "pos", ""]
+   ],
+   "notes": [
+    "At the scan's thresholds."
+   ]
+  },
+  "module_swing_potential": {
+   "scope": "",
+   "lines": [
+    ["Quality", "100", "", ""],
+    ["1M", "+19.0%", "", ""],
+    ["RS", "+99", "", ""],
+    ["Stop · Entry · Target", "$37.16 · $40.42 · $46.94", "", ""],
+    ["R:R", "2.0", "", ""],
+    ["Minervini Trend", "8/8", "pos", ""],
+    ["Weinstein Stage", "5/5", "pos", ""],
+    ["Qullamaggie", "7/7", "pos", ""]
+   ],
+   "notes": []
+  },
+  "module_fundamentals": {
+   "scope": "",
+   "lines": [
+    ["Period", "TTM Q3 2026", "", ""],
+    ["Growth", "21.8%", "", ""],
+    ["FCF margin", "23.1%", "", ""],
+    ["ROIC", "30.1%", "", ""],
+    ["Rule of 40", "44.9", "pos", ""],
+    ["Quality", "3/3", "pos", ""],
+    ["Momentum", "1/3", "neg", ""]
+   ],
+   "notes": []
+  },
+  "module_sec_13f": {
+   "scope": "as of 2026 Q3",
+   "lines": [
+    ["Shares, 2026 Q3", "1,050,000,000 shares", "", ""],
+    ["Change on the quarter", "+4.0%", "pos", ""],
+    ["Value ($)", "$220.50B", "", ""],
+    ["% Out", "75.0%", "", ""],
+    ["Holders", "3400", "", ""],
+    ["Net flow", "+2.86%", "pos", ""],
+    ["Insider buys 90d", "—", "", ""]
+   ],
+   "notes": []
+  },
+  "module_leaps": {
+   "scope": "",
+   "lines": [
+    ["Contracts", "3", "", ""],
+    ["Volume", "7,855", "", ""],
+    ["Calls · puts, volume", "7,800 · 55", "", ""],
+    ["Open interest change", "0 (1 of 3 read)", "", ""],
+    ["Largest by volume", "Call 250 · 15 Dec 2028", "", ""]
+   ],
+   "notes": []
+  }
+ },
+ "turnaround": {
+  "module_fundamentals": {
+   "scope": "Turnaround",
+   "lines": [
+    ["FCF turns +", "✓", "", ""],
+    ["Margin +3 pts", "✓", "", ""],
+    ["Ro40 +10", "—", "", ""]
+   ],
+   "notes": []
+  }
+ },
+ "broken": {
+  "module_earnings_radar": {
+   "scope": "Tier B — Watchlist — AM",
+   "lines": [
+    ["Reports", "12/24 AM", "", ""],
+    ["Action", "OPTIONS_BULLISH", "pos", ""],
+    ["Direction", "BULLISH_LEAN", "pos", ""],
+    ["Confidence", "62%", "pos", ""],
+    ["Expected move", "6.4%", "", ""]
+   ],
+   "notes": []
+  },
+  "module_comovement": {
+   "scope": "",
+   "lines": [
+    ["Coarse", "Semiconductors 75%, ×4.1 · r 0.55 · 4 names", "", ""],
+    ["Medium", "Semiconductors 100%, ×4.6 · r 0.61 · 3 names", "", ""],
+    ["Fine", "Cluster 1 · r 0.61 · 2 names", "", ""]
+   ],
+   "notes": [
+    "Moves with (r ≥ 0.35, up to 10): FBKM 0.61 · LTWR 0.45 · CNTS 0.35"
+   ]
+  },
+  "module_relatedness": {
+   "scope": "closest 5 of 12, by score",
+   "lines": [
+    ["Brio Payments Holdings", "0.83", "", "BRIO"],
+    ["Castell Industrial Software and Automation Group", "0.79", "", "CSTL"],
+    ["Dune Analytics", "0.76", "", "DUNE"],
+    ["Evra Freight", "0.72", "", "EVRA"],
+    ["Fenn & Lowe", "0.68", "", "FENN"]
+   ],
+   "notes": []
+  },
+  "module_swing_potential": {
+   "scope": "",
+   "lines": [
+    ["Quality", "100", "", ""],
+    ["1M", "+19.0%", "", ""],
+    ["RS", "+99", "", ""],
+    ["Stop · Entry · Target", "$37.16 · $40.42 · $46.94", "", ""],
+    ["R:R", "2.0", "", ""],
+    ["Minervini Trend", "8/8", "pos", ""],
+    ["Weinstein Stage", "5/5", "pos", ""],
+    ["Qullamaggie", "7/7", "pos", ""]
+   ],
+   "notes": []
+  },
+  "module_fundamentals": {
+   "scope": "",
+   "lines": [
+    ["Period", "TTM Q3 2026", "", ""],
+    ["Growth", "21.8%", "", ""],
+    ["FCF margin", "23.1%", "", ""],
+    ["ROIC", "30.1%", "", ""],
+    ["Rule of 40", "44.9", "pos", ""],
+    ["Quality", "3/3", "pos", ""],
+    ["Momentum", "1/3", "neg", ""]
+   ],
+   "notes": []
+  },
+  "module_leaps": {
+   "scope": "",
+   "lines": [
+    ["Contracts", "3", "", ""],
+    ["Volume", "7,855", "", ""],
+    ["Calls · puts, volume", "7,800 · 55", "", ""],
+    ["Open interest change", "0 (1 of 3 read)", "", ""],
+    ["Largest by volume", "Call 250 · 15 Dec 2028", "", ""]
+   ],
+   "notes": []
+  }
+ },
+ "valuation": [
+  ["DCF · WACC", "9.1%", "", ""],
+  ["DCF · Per Share (Gordon)", "$64.48", "", ""],
+  ["DCF · Per Share (Exit)", "$80.17", "", ""],
+  ["Peers · Per Share (EV/EBITDA)", "$103.00", "", ""],
+  ["Peers · Per Share (EV/Revenue)", "$90.73", "", ""],
+  ["Peers · Per Share (P/E)", "$98.20", "", ""],
+  ["Gross Debt/EBITDA", "1.60x · healthy", "pos", ""],
+  ["Net Debt/EBITDA", "0.42x · healthy", "pos", ""],
+  ["Interest Coverage (EBITDA)", "15.43x · healthy", "pos", ""]
+ ]
+}
