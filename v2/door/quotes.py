@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import threading
 import time
 from datetime import datetime, timezone
 from typing import NamedTuple
@@ -132,20 +133,22 @@ class Chart(NamedTuple):
 
 
 _CHARTS: dict[tuple, Chart] = {}         # (prefix, ticker, bar size, indicators) -> its last answer
+_CHARTS_LOCK = threading.Lock()          # the routes run in a thread pool
 
 
 def chart(raw: str, slot: tuple, minutes: int, chosen: list) -> Chart:
     """The stored bars folded, with the indicators; calculated once for every reader of the same bars and choice."""
-    held = _CHARTS.get(slot)
-    if held is None or held.raw != raw:
-        doc = json.loads(raw)
-        got = chart_indicators.answer(doc, minutes, chosen, full=len(doc["t"]) >= MAX_BARS)
-        held = Chart(raw, doc["ts"], json.dumps(got, separators=(",", ":"), allow_nan=False).encode())
-        _CHARTS.pop(slot, None)
-        _CHARTS[slot] = held
-        while len(_CHARTS) > KEPT_CHARTS:
-            _CHARTS.pop(next(iter(_CHARTS)), None)
-    return held
+    with _CHARTS_LOCK:
+        held = _CHARTS.get(slot)
+        if held is None or held.raw != raw:
+            doc = json.loads(raw)
+            got = chart_indicators.answer(doc, minutes, chosen, full=len(doc["t"]) >= MAX_BARS)
+            held = Chart(raw, doc["ts"], json.dumps(got, separators=(",", ":"), allow_nan=False).encode())
+            _CHARTS.pop(slot, None)
+            _CHARTS[slot] = held
+            while len(_CHARTS) > KEPT_CHARTS:
+                _CHARTS.pop(next(iter(_CHARTS)))
+        return held
 
 
 def register(app, api: str) -> None:

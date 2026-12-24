@@ -63,7 +63,8 @@ def test_each_function_equals_talipp(closes, key, oracle):
 
 @pytest.mark.parametrize("key, first, settled", [
     ("sma:20", 19, 19), ("bb:20:2", 19, 19), ("vwap", 0, 0),
-    ("ema:20", 19, 66), ("ema:200", 199, 660), ("rsi:14", 14, 77), ("macd:12:26:9", 25, 106)])
+    ("ema:20", 19, 66), ("ema:200", 199, 660), ("rsi:14", 14, 77), ("macd:12:26:9", 25, 106),
+    ("macd:2:3:100", 2, 332)])
 def test_a_line_starts_when_it_can_and_says_from_where_it_is_settled(key, first, settled):
     got = answer(session(at(*DAY, 9, 30), WAVE), key)
     assert [x is not None for x in line(got)].index(True) == first
@@ -125,6 +126,14 @@ def test_a_first_day_that_lost_its_start_has_no_vwap_and_no_part_of_a_candle():
     assert [x is None for x in line(got)] == [True] * 4 + [False] * 2
 
 
+@pytest.mark.parametrize("minutes", [1, 5, 15])
+def test_the_day_after_a_cut_day_without_a_whole_candle_keeps_its_vwap(minutes):
+    rows = session(at(2026, 12, 21, 15, 57), [10.0, 11.0, 12.0]) + session(at(*DAY, 9, 30), WAVE)
+    got = answer(rows, "vwap", minutes, full=True)
+    whole = [x for t, x in zip(got["t"], line(got)) if t >= at(*DAY, 9, 30)]
+    assert len(whole) == 390 // minutes and None not in whole
+
+
 def test_a_first_day_that_only_traded_late_keeps_both():
     got = answer(cut_day(), "vwap", 5, full=False)
     assert got["t"][0] == at(2026, 12, 21, 9, 40) and got["o"][0] == 10.0
@@ -172,7 +181,8 @@ def test_a_half_day_ends_its_candles_early():
 
 @pytest.mark.parametrize("day, minutes, last, end", [
     (DAY, 1, (10, 7), (10, 8)), (DAY, 5, (10, 7), (10, 10)), (DAY, 60, (15, 40), (16, 0)),
-    (HALF, 60, (12, 40), (13, 0)), ((2031, 3, 4), 60, (15, 40), (16, 30))])
+    (HALF, 60, (12, 40), (13, 0)), ((2031, 3, 4), 60, (15, 40), (16, 30)),
+    (HALF, 5, (13, 7), (13, 10))])
 def test_the_answer_says_when_its_last_candle_ends(day, minutes, last, end):
     """The session's end comes first; in a year the calendar does not hold, only the candle's own length counts."""
     assert answer(session(at(*day, *last), [1.0]), minutes=minutes)["end"] == at(*day, *end)

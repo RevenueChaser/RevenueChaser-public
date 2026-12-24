@@ -39,5 +39,5 @@ Swing board's own EMA and ATR (`module_swing_potential/indicators.py`) follow ot
 The Pine text itself is never committed. A row draws lines, dashed lines or a histogram; a script that draws shapes,
 fills or labels needs a change in both clients first.
 
-`v2/web/src/live/bars.sample.json` is one document with the door's answer for it. The web's and the phone's tests read
-it, and a test fails when the calculator no longer gives that answer.
+`v2/web/src/live/bars.sample.json` is one document with the door's answer for it, for the tests of the web and the
+phone. A test fails when the calculator no longer gives that answer.

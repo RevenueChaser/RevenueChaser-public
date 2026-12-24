@@ -82,9 +82,10 @@ def _end(t: int, minutes: int) -> int:
     """When the candle that starts at ``t`` ends: a last one ends with the session, at 13:00 on a half day."""
     end = t + minutes * 60
     try:
-        return min(end, int(calendar.market_close(datetime.fromtimestamp(t, calendar.NY).date()).timestamp()))
+        close = int(calendar.market_close(datetime.fromtimestamp(t, calendar.NY).date()).timestamp())
     except ValueError:              # a day the calendar does not know: no guess
         return end
+    return min(end, close) if t < close else end
 
 
 # ── Formulas: each takes the candles, whether the first day is cut, and its parameters; it returns its lines and the
@@ -152,7 +153,8 @@ def _macd(bars: Bars, cut: bool, fast: int, slow: int, signal: int) -> tuple[lis
     line = [None if b is None else a - b for a, b in zip(*(_ema(bars, cut, n)[0][0] for n in (fast, slow)))]
     known = [x for x in line if x is not None]
     average = [None] * (len(line) - len(known)) + _smooth(known, signal, 2 / (signal + 1))
-    settled = slow - 1 + _settle(2 / (slow + 1)) + _settle(2 / (signal + 1))
+    # the signal starts its own settling once the line has settled, or at its first value where that comes later
+    settled = slow - 1 + max(_settle(2 / (slow + 1)), signal - 1) + _settle(2 / (signal + 1))
     return [line, average, [None if b is None else a - b for a, b in zip(line, average)]], settled
 
 
@@ -224,7 +226,7 @@ def parse(text: str) -> list[Choice]:
             wants = ":".join([name, *(p.name for p in row.params)])
             raise ValueError(f"{key}: written as {wants}")
         for part, p in zip(parts, row.params):
-            if not re.fullmatch(r"(0|[1-9][0-9]{0,3})(\.[1-9])?", part, re.ASCII) or not p.min <= float(part) <= p.max \
+            if not re.fullmatch(r"(0|[1-9][0-9]{0,3})(\.[1-9])?", part) or not p.min <= float(part) <= p.max \
                     or float(part) % p.step:
                 raise ValueError(f"{key}: {p.name} is {p.min:g} to {p.max:g} in steps of {p.step:g}")
         values = tuple(float(x) if "." in x else int(x) for x in parts)
@@ -251,6 +253,8 @@ def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict
     stored = read(doc)
     cut = full and bool(stored.t) and stored.t[0] != _opens(stored.t[:1])[0]
     bars = fold(stored, minutes, cut=cut)
+    # a cut day whose only candle was dropped is gone, and the day after it is whole
+    cut = cut and bool(bars.t) and _opens(bars.t[:1]) == _opens(stored.t[:1])
     out = {**doc, **bars._asdict(), "tf": minutes, "end": _end(bars.t[-1], minutes) if bars.t else None, "ind": []}
     for key, row, values in chosen:
         lines, settled = row.calculate(bars, cut, *values)
