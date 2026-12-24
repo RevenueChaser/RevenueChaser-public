@@ -119,7 +119,9 @@ import com.revenuechaser.v2.ui.ComovementScreen
 import com.revenuechaser.v2.ui.coSettingFrom
 import com.revenuechaser.v2.ui.coViewState
 import com.revenuechaser.v2.ui.ViewsUi
+import com.revenuechaser.v2.ui.FUND_MATRIX
 import com.revenuechaser.v2.ui.applyScreenerView
+import com.revenuechaser.v2.ui.parseFundMatrix
 import com.revenuechaser.v2.ui.captureScreenerView
 import com.revenuechaser.v2.ui.rememberViewsUi
 import com.revenuechaser.v2.ui.sortFor
@@ -168,6 +170,9 @@ class ScreenerState {
     val openPart = MutableStateFlow<String?>(null)
     private val details = mutableMapOf<String, Lane<DetailPart>>()
     fun detail(part: String): Lane<DetailPart> = details.getOrPut(part) { Lane(::parseDetail) }
+    /** Fundamentals: every scanned name's rule inputs, asked for once a threshold is opened or moved. */
+    val matrix = Lane(::parseFundMatrix)
+    val wantMatrix = MutableStateFlow(false)
     val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
 }
 
@@ -394,6 +399,15 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         s.board.run(repo, key, "api/v1/boards/$key")
         s.board.parsed.value?.head?.let { s.head.run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
         s.openPart.value?.let { s.detail(it).run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
+        if (s.wantMatrix.value) s.matrix.run(repo, "$key.$FUND_MATRIX", "api/v1/boards/$key/part/$FUND_MATRIX")
+    }
+
+    /** From here on the board's re-reads carry the scanned names too (a 304 while they are unchanged). */
+    fun wantMatrix(key: String) {
+        val s = screener(key)
+        if (s.wantMatrix.value) return
+        s.wantMatrix.value = true
+        viewModelScope.launch { s.matrix.run(repo, "$key.$FUND_MATRIX", "api/v1/boards/$key/part/$FUND_MATRIX") }
     }
 
     /** The open row's detail part, read when it is not here yet or belongs to another run (plan step 2b), then kept on
@@ -967,6 +981,9 @@ fun App(vm: RcViewModel) {
                             val detail by remember(s, openPart) {
                                 openPart?.let { s.detail(it).parsed } ?: MutableStateFlow<DetailPart?>(null)
                             }.collectAsState()
+                            val matrix by s.matrix.parsed.collectAsState()
+                            val matrixSnap by s.matrix.snapshot.collectAsState()
+                            val matrixBusy by s.matrix.refreshing.collectAsState()
                             BoardScreen(
                                 screenersKey, snap, parsed, head, detail?.of(parsed?.runId), now, busy,
                                 { vm.refreshBoard(screenersKey) },
@@ -979,6 +996,9 @@ fun App(vm: RcViewModel) {
                                 } else null,
                                 onScanPress = { path, body, done -> vm.doorPost(path, body, done) },
                                 viewsNote = viewsUi?.down?.let { "Saved views are not reachable: $it" },
+                                matrix = matrix?.takeIf { it.runId == null || it.runId == parsed?.runId },
+                                matrixAnswered = matrixSnap?.checked == true && !matrixBusy,
+                                onWantMatrix = { vm.wantMatrix(screenersKey) },
                             )
                         }
                         else -> when (moreBoard.key) {
