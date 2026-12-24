@@ -256,6 +256,19 @@ def test_a_retake_from_a_build_without_breaks_leaves_the_file_as_it_was_2860(bui
     assert store.stored_stamp(key=store.RETAKE_KEY) is None
 
 
+def test_a_retake_that_loses_breaks_is_rolled_back_2860(builder, monkeypatch):
+    """DuckDB 1.1 dropped a key that was deleted and inserted again in one transaction, without an error."""
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(Q1, 40.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True)}}
+    monkeypatch.setattr(rawstore._Tx, "insert_new", lambda self, name, rows: 0)
+    with pytest.raises(RuntimeError, match="0 of 1 breaks"):
+        store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_breaks() == {"SPY": [_brk(Q1, 40.0)]}
+
+
 def test_a_retake_that_breaks_off_is_done_again_2860(builder, monkeypatch):
     builder["totals"] = {"SPY": {P1: _cell(20.0, closed=True), Q1: _cell(200.0, closed=True)}}
     builder["breaks"] = {"SPY": [_brk(P1, 4.0), _brk(Q1, 40.0)]}
