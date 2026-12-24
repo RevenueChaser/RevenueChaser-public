@@ -374,7 +374,7 @@ class Sec13fStateTest {
     @Test fun anOpenedRowComesWithItsExtras() = runTest {
         val s = state().apply { read(); open("CASK") }
         assertEquals("Cask Therapeutics", s.opened.value!!.detail!!.name)
-        assertEquals(5, s.beside.value!!.sections!!.size)
+        assertEquals(6, s.beside.value!!.sections!!.size)
         s.open("ALDR")
         assertEquals("ALDR", s.opened.value!!.ticker)
         assertNull("no answer is said, not an empty list", s.beside.value!!.sections)
