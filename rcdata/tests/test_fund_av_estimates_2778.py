@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import time
 
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import av_earnings, av_estimates, common, transcripts
@@ -46,18 +48,24 @@ def test_estimates_go_after_the_newest_calls_and_before_the_older_quarters(av, m
 def test_the_answer_is_kept_whole_and_an_empty_one_too_but_never_a_refusal(av):  # noqa: F811
     def answer(request):
         t = request.url.params.get("symbol")
-        body = {"TM": ANSWER, "NONE": "{}", "BAD": '{"Error Message": "Invalid API call"}'}.get(t, MEASURED)
+        body = {"TM": ANSWER, "NONE": "{}", "BAD": '{"Error Message": "Invalid API call"}',
+                "SLOW": '{"Note": "Please spread out your requests."}'}.get(t, MEASURED)
         return 200, body.encode(), {}
     av.add("av.test/query", answer)
-    _list("TM", "NONE", "BAD")
+    _list("TM", "NONE", "BAD", "SLOW")
     check = fx.run(transcripts.NAME, "2026-10-28")
     folder = common.raw_dir(av_estimates.FOLDER)
     assert base.read_raw(folder / "TM" / "2026-10-28.json.gz") == ANSWER.encode()
     meta = _meta("TM")
     assert meta["rows"] == 1 and meta["sha256"] == hashlib.sha256(ANSWER.encode()).hexdigest() and meta["fetched_at"]
     assert _meta("NONE")["rows"] == 0
-    assert not list((folder / "BAD").glob("*.json.gz")) and av_estimates.waiting() == []   # asked again a day later
-    assert "1 answered, 1 empty, 1 refused, 0 left" in check["note"], check["note"]
+    assert not [*(folder / "BAD").glob("*.json.gz"), *(folder / "SLOW").glob("*.json.gz")]
+    assert "1 answered, 1 empty, 1 unknown, 1 refused, 0 left" in check["note"], check["note"]
+    assert av_estimates.waiting() == []
+    day_ago = time.time() - 24.1 * 3600
+    os.utime(folder / "SLOW" / "refused", (day_ago, day_ago))
+    os.utime(folder / "BAD" / "unknown", (day_ago, day_ago))
+    assert av_estimates.waiting() == ["SLOW"]                      # a refusal is asked again a day later
     assert KEY.encode() not in b"".join(p.read_bytes() for p in folder.rglob("*") if p.is_file())
 
 
@@ -67,7 +75,8 @@ def test_an_endpoint_that_refuses_everything_does_not_eat_the_day(av):  # noqa: 
         return 200, (b'{"Information": "premium endpoint"}' if refused else MEASURED.encode()), {}
     av.add("av.test/query", answer)
     _list(*(f"T{n}" for n in range(30)))
-    fx.run(transcripts.NAME, "2026-10-28")
+    for _ in range(2):                                             # the rotation starts a run every two minutes
+        fx.run(transcripts.NAME, "2026-10-28")
     assert sum(f == E for f, _, _ in _asked(av)) == av_estimates.REFUSED_IN_A_ROW
 
 

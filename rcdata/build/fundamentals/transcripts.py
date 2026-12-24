@@ -145,8 +145,8 @@ def label_asked_path(ticker: str, as_of: date) -> Path:
     return common.raw_dir(NAME) / str(ticker) / f"label-{as_of.isoformat()}.asked"
 
 
-#: A company whose stored ``EARNINGS`` answer is younger than this many days is not asked for its label again. Asked daily, 470 companies cost 14 % of
-#: every day of 20-23 Dec 2026 and 459 of them still had no newer label.
+#: A company whose stored ``EARNINGS`` answer is younger than this many days is not asked for its label again. Asked
+#: daily, 470 companies cost 14 % of every day of 20-23 Dec 2026 and 459 of them still had no newer label.
 LABEL_DAYS = 7
 #: A company that reports within this many days, or reported in the last ``av_earnings.RECENT_DAYS``, is asked daily.
 LABEL_SOON_DAYS = 3

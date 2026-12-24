@@ -7,7 +7,9 @@ every company's newest call and before the older quarters, through the same keys
 
 Kept per ticker: the whole answer as sent (``<ticker>/<day>.json.gz``) and its ``.meta.json`` with the fetch time, the
 sha256 of the answer and its number of rows. A company that answered is never asked again, an empty answer (``rows`` 0)
-included. A refusal is never kept as an answer: ``<ticker>/refused`` marks it and the ticker is asked again a day later.
+included. A refusal is never kept as an answer: ``<ticker>/refused`` marks it and the ticker is asked again a day later,
+``<ticker>/unknown`` marks an ``Error Message`` (no such symbol there) and the ticker is left alone. Removing
+``companies.txt`` ends the pull.
 """
 from __future__ import annotations
 
@@ -24,7 +26,8 @@ from . import av_keys, common
 
 FOLDER = "alphavantage/earnings_estimates"
 FUNCTION = "EARNINGS_ESTIMATES"
-#: This many refusals in a row end the lane for the run: the endpoint is refused, not one ticker.
+#: This many refusals in a row stop the lane for 24 hours (``refused`` beside the list): the endpoint is refused, not one
+#: ticker, and the rotation starts a run every two minutes.
 REFUSED_IN_A_ROW = 10
 
 
@@ -46,13 +49,17 @@ def write_list(left: Iterable[str] = ()) -> int:
     return len(names)
 
 
+def _lately(mark: Path) -> bool:
+    return mark.exists() and time.time() - mark.stat().st_mtime < av_keys.REST_S
+
+
 def waiting() -> list[str]:
     """The listed tickers with no answer on disk and no refusal in the last 24 hours, in the list's order."""
-    if not list_path().exists():
-        return []
     folder = common.raw_dir(FOLDER)
-    out = {p.parent.name for p in folder.glob("*/*.json.gz")}
-    out |= {p.parent.name for p in folder.glob("*/refused") if time.time() - p.stat().st_mtime < av_keys.REST_S}
+    if not list_path().exists() or _lately(folder / "refused"):
+        return []
+    out = {p.parent.name for pattern in ("*/*.json.gz", "*/unknown") for p in folder.glob(pattern)}
+    out |= {p.parent.name for p in folder.glob("*/refused") if _lately(p)}
     return [t for t in list_path().read_text(encoding="utf-8").split() if t not in out]
 
 
@@ -74,7 +81,8 @@ def parse(text: str) -> list:
 
 
 def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int | None:
-    """One request for ``ticker``: the rows kept, or None when it was refused. A key's own "per day" refusal goes up."""
+    """One request for ``ticker``: the rows kept, None when it was refused, -1 when Alpha Vantage does not know it. A
+    key's own "per day" refusal goes up."""
     from . import transcripts
     url = f"{transcripts.base_url()}/query"
     r = common.get(ctx, key.counter, url, keyed=True, spacing=transcripts.av_pacer(ctx, key.counter),
@@ -88,8 +96,9 @@ def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int
     except base.SourceError as exc:
         ctx.notes.append(f"{ticker}: {exc}")
         raw.parent.mkdir(parents=True, exist_ok=True)
-        (raw.parent / "refused").touch()
-        return None
+        unknown = "Error Message" in str(exc)
+        (raw.parent / ("unknown" if unknown else "refused")).touch()
+        return -1 if unknown else None
     base.write_raw_json(common.meta_path(raw), {
         "ticker": ticker, "as_of": as_of.isoformat(), "fetched_at": time.time(), "run_id": ctx.run_id, "url": url,
         "rows": len(rows), "sha256": hashlib.sha256(r.content).hexdigest()})
@@ -99,7 +108,7 @@ def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int
 
 def pull(ctx: base.RunContext, with_key: Callable, as_of: date) -> bool:
     """Ask the waiting companies through ``with_key``; True when the keys ran out before the list did."""
-    todo, kept, empty, refused, in_a_row, capped = waiting(), 0, 0, 0, 0, False
+    todo, kept, empty, unknown, refused, in_a_row, capped = waiting(), 0, 0, 0, 0, 0, False
     for ticker in todo:
         done, rows = with_key(lambda k: ask(ctx, ticker, k, as_of))
         if not done:
@@ -107,11 +116,13 @@ def pull(ctx: base.RunContext, with_key: Callable, as_of: date) -> bool:
             break
         in_a_row = in_a_row + 1 if rows is None else 0
         refused += rows is None
+        unknown += rows == -1
         empty += rows == 0
-        kept += bool(rows)
+        kept += (rows or 0) > 0
         if in_a_row == REFUSED_IN_A_ROW:
+            (common.raw_dir(FOLDER) / "refused").touch()
             break
     if todo:
-        ctx.notes.append(f"earnings estimates: {kept} answered, {empty} empty, {refused} refused, "
-                         f"{len(todo) - kept - empty - refused} left")
+        ctx.notes.append(f"earnings estimates: {kept} answered, {empty} empty, {unknown} unknown, {refused} refused, "
+                         f"{len(todo) - kept - empty - unknown - refused} left")
     return capped
