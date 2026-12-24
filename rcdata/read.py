@@ -1882,12 +1882,12 @@ def estimates(tickers: Iterable[str]) -> list[dict]:
 
 def filing_items(ciks: Iterable, form: str, since=None) -> list[dict]:
     """The listed filings of several companies, one row per filing and 8-K item (``item`` NULL for a filing without
-    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``item``, of ``form`` only and filed on or after ``since``
-    (when given), by company, filing date and item."""
+    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``report_date`` (the end of the period a periodic report is
+    about), ``item``, of ``form`` only and filed on or after ``since`` (when given), by company, filing date and item."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    sql = ("SELECT cik, accession, form, filing_date, item FROM filing_item WHERE kind = 'item' AND form = ? "
+    sql = ("SELECT cik, accession, form, filing_date, report_date, item FROM filing_item WHERE kind = 'item' AND form = ? "
            f"AND cik IN ({', '.join('?' * len(wanted))})")
     params: list = [str(form), *wanted]
     if since is not None:
