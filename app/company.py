@@ -168,7 +168,7 @@ def _sec_13f(ticker: str) -> dict:
     part = _part(runners.SEC_13F_LATEST, sec13f_split.bucket_key(ticker), envelope)
     entry = ((part or {}).get("data") or {}).get("rows", {}).get(ticker)
     found = _found(envelope, entry and {
-        "data": {"rows": part["data"]["rows"], "series": {ticker: part["data"]["series"].get(ticker)}},
+        "data": {"rows": {ticker: entry}, "series": {ticker: part["data"]["series"].get(ticker)}},
         "cols": data["parts"]["detail"]["cols"], "head": {k: head[k] for k in ("stats", "quarters", "arriving_mark")}})
     # The board's file carries no day of its own: its newest settled quarter, the one it sorts by, is what it is of.
     sort = str(head.get("default_sort") or "")
