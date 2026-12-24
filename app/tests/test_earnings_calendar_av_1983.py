@@ -158,26 +158,25 @@ def test_a_report_whose_filing_is_out_stands_on_the_filing_day(monkeypatch):
     assert (raw["AAA"]["calendar_date"], raw["AAA"]["filed_form"], raw["BBB"]["calendar_date"]) == ("2026-12-18", "10-K", "")
 
 
-@pytest.mark.parametrize("why, filed, today", [
-    ("a late report of the quarter before", ("10-Q", DAY, date(2026, 6, 30)), date(2026, 12, 16)),
-    ("filed eleven days before the calendar's day", ("10-Q", date(2026, 12, 7), date(2026, 9, 30)), date(2026, 12, 16)),
-    ("filed on the calendar's own day", ("10-Q", LATER, date(2026, 9, 30)), LATER),
-    ("a results 8-K alone", ("8-K", DAY, DAY), date(2026, 12, 16)),
-    ("not filed yet on the day of the run", ("10-Q", DAY, date(2026, 9, 30)), date(2026, 12, 8)),
-])
-def test_the_calendars_day_stands(monkeypatch, why, filed, today):
-    _filings(monkeypatch, filed)
-    assert _where([DAY, LATER], today)["AAA"] == LATER, why
-
-
-@pytest.mark.parametrize("awaited, stands", [(date(2026, 9, 30), DAY), (date(2026, 12, 31), LATER)])
-def test_a_period_the_calendar_names_decides(monkeypatch, awaited, stands):
-    _filings(monkeypatch, ("10-Q", DAY, date(2026, 9, 27)))
-    monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda **_: [{**_av("AAA", LATER), "fiscal_period_end": awaited}])
-    assert _where([DAY, LATER]) == {"AAA": stands}
-
-
-def test_an_unreadable_filing_list_moves_nothing(monkeypatch):
-    _filings(monkeypatch)
+def test_only_the_awaited_report_moves_the_day(monkeypatch):
+    run_day = date(2026, 12, 16)
+    _filings(monkeypatch, ("10-Q", date(2026, 12, 8), date(2026, 9, 30)))
+    assert _where([date(2026, 12, 8), LATER])["AAA"] == date(2026, 12, 8), "ten days before the calendar's day still counts"
+    for why, filed, today in [
+            ("a late report of the quarter before", ("10-Q", DAY, date(2026, 6, 30)), run_day),
+            ("filed eleven days before the calendar's day", ("10-Q", date(2026, 12, 7), date(2026, 9, 30)), run_day),
+            ("filed on the calendar's own day", ("10-Q", LATER, date(2026, 9, 30)), LATER),
+            ("a results 8-K alone", ("8-K", DAY, DAY), run_day),
+            ("not filed yet on the day of the run", ("10-Q", DAY, date(2026, 9, 30)), date(2026, 12, 8))]:
+        _filings(monkeypatch, filed)
+        assert _where([filed[1], DAY, LATER], today)["AAA"] == LATER, why
     monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a: 1 / 0)
-    assert _where([DAY, LATER]) == {"AAA": LATER, "BBB": LATER}
+    assert _where([DAY, LATER]) == {"AAA": LATER, "BBB": LATER}, "an unreadable filing list moves nothing"
+
+
+def test_a_period_the_calendar_names_decides(monkeypatch):
+    _filings(monkeypatch, ("10-Q", DAY, date(2026, 9, 27)))
+    for awaited, stands in [(date(2026, 9, 30), DAY), (date(2026, 12, 31), LATER)]:
+        monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda awaited=awaited, **_: [
+            {**_av("AAA", LATER), "fiscal_period_end": awaited}])
+        assert _where([DAY, LATER]) == {"AAA": stands}
