@@ -47,13 +47,24 @@ export type AddMenuProps = {
  * outside it or when the focus moves elsewhere. */
 export function AddMenu({ label, items, hidden, onToggle }: AddMenuProps) {
   const menu = useRef<HTMLDetailsElement>(null);
-  // Safari gives a pressed button no focus, so the focus alone does not tell a press outside.
+  // On the document: Safari gives a pressed button no focus, and a press on the menu's own padding leaves the focus
+  // nowhere, so the menu itself hears neither a press outside nor Escape. `pointerdown`, because iOS sends no
+  // `mousedown` for a tap on what is not a control.
   useEffect(() => {
-    const outside = (event: MouseEvent) => {
+    const outside = (event: PointerEvent) => {
       if (menu.current !== null && !menu.current.contains(event.target as Node)) menu.current.open = false;
     };
-    document.addEventListener('mousedown', outside);
-    return () => document.removeEventListener('mousedown', outside);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !menu.current?.open) return;
+      menu.current.open = false;
+      menu.current.querySelector('summary')?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
   }, []);
   return (
     <details
@@ -64,11 +75,6 @@ export function AddMenu({ label, items, hidden, onToggle }: AddMenuProps) {
       onBlur={(event) => {
         // No related target: the press was on the menu's own padding, or the window lost the focus.
         if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !event.currentTarget.open) return;
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector('summary')?.focus();
       }}
     >
       <summary className="rc-button">ADD</summary>

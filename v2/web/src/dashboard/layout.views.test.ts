@@ -8,8 +8,8 @@ import { DEFAULT_LAYOUT, layoutFrom } from './DashboardScreen';
 describe('a saved Dashboard view', () => {
   it('moves the panels it names and keeps the default for the rest', () => {
     const first = DEFAULT_LAYOUT[0];
-    const out = layoutFrom([{ i: first.i, x: 6, y: 40, w: 6, h: 9 }]);
-    expect(out[0]).toMatchObject({ i: first.i, x: 6, y: 40, w: 6, h: 9 });
+    const out = layoutFrom([{ i: first.i, x: 6, y: 200, w: 6, h: 9 }]); // under the default's last panel: it takes no other's place
+    expect(out[0]).toMatchObject({ i: first.i, x: 6, y: 200, w: 6, h: 9 });
     expect(out.slice(1)).toEqual(DEFAULT_LAYOUT.slice(1));
   });
 
@@ -45,6 +45,29 @@ describe('a layout saved before the risk score (#1820 step 6)', () => {
   it('keeps a curve he moved himself where he put it', () => {
     const moved = before.map((item) => (item.i === 'macro-curve' ? { ...item, x: 0, y: 120, w: 12 } : item));
     expect(layoutFrom(moved).find((item) => item.i === 'macro-curve')).toMatchObject({ x: 0, y: 120 + TODAY_H, w: 12, h: 8 });
+  });
+});
+
+const overlaps = (layout: typeof DEFAULT_LAYOUT) => layout.flatMap((a, i) => layout.slice(i + 1)
+  .filter((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).map((b) => `${a.i} ${b.i}`));
+
+describe('a panel added since the layout was saved (#2689)', () => {
+  it('leaves the top row he changed as it is and stands right under it, and the rest goes down in its order', () => {
+    // The curve moved up beside the VIX panel and made taller: the risk score's default place is taken.
+    const vix = DEFAULT_LAYOUT.find((item) => item.i === 'macro-vix')!;
+    const saved = DEFAULT_LAYOUT.filter((item) => item.i !== 'macro-risk').map(({ i, x, y, w, h }) => (i === 'macro-curve' ? { i, x: 6, y: vix.y, w: 6, h: 10 } : { i, x, y, w, h }));
+    const out = layoutFrom(saved);
+    const at = Object.fromEntries(out.map((item) => [item.i, item]));
+    expect(overlaps(out)).toEqual([]);
+    expect([at['macro-vix'], at['macro-curve']]).toMatchObject([{ x: 0, y: vix.y, w: 6, h: 8 }, { x: 6, y: vix.y, w: 6, h: 10 }]);
+    expect(at['macro-risk']).toMatchObject({ x: 6, y: vix.y + 10 });
+    for (const item of saved) expect(at[item.i].y - item.y, item.i).toBe(item.y < vix.y + 10 ? 0 : 8);
+  });
+
+  it('stands beside a panel he made narrower when there is room', () => {
+    const saved = DEFAULT_LAYOUT.filter((item) => item.i !== 'macro-risk').map(({ i, x, y, w, h }) => (i === 'macro-vix' ? { i, x: 6, y, w, h } : { i, x, y, w, h }));
+    const out = Object.fromEntries(layoutFrom(saved).map((item) => [item.i, item]));
+    expect(out['macro-risk']).toMatchObject({ x: 0, y: out['macro-vix'].y });
   });
 });
 

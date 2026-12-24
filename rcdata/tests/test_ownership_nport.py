@@ -119,6 +119,14 @@ def test_an_answer_that_is_not_a_zip_is_not_kept(sets):
     assert not (nport.raw_dir() / NEW).exists() and not (nport.raw_dir() / (NEW + ".tmp")).exists()
 
 
+def test_a_refused_download_says_its_status(sets):
+    """#2244 xs2-41-I2: a caller that branches on ``status`` reads an N-PORT failure like any other one."""
+    sets.routes.insert(0, (FOLDER + NEW, b"busy", 503, {}))
+    with pytest.raises(base.SourceError) as e:
+        _run()
+    assert e.value.status == 503
+
+
 def test_a_set_without_an_optional_column_still_types(sets):
     tables = {**TABLES, "FUND_REPORTED_HOLDING": tuple(c for c in TABLES["FUND_REPORTED_HOLDING"] if c != "PERCENTAGE")}
     rows = {**ROWS, "FUND_REPORTED_HOLDING": [r[:10] + r[11:] for r in ROWS["FUND_REPORTED_HOLDING"]]}
