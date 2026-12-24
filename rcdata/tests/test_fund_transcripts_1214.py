@@ -632,21 +632,26 @@ def test_a_companys_earnings_answer_is_asked_once_a_day(av, monkeypatch):
     assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 2
 
 
-@pytest.mark.parametrize("reported, calendar, days", [
-    (date(2026, 8, 1), None, 2),                      # nothing near: 28 Oct, then a week later
-    (date(2026, 10, 27), None, 5),                    # just reported: every day
-    (date(2026, 8, 1), date(2026, 11, 6), 4)])        # reports on 6 Nov: weekly, then daily from 3 Nov
-def test_a_label_that_did_not_move_is_asked_weekly_and_daily_around_a_report(av, monkeypatch, reported, calendar, days):
+def test_a_label_that_did_not_move_is_asked_weekly_and_daily_around_a_report(av, monkeypatch):
     """20-23 Dec 2026: 470 companies' labels were asked every day, 14 % of each day, and 459 did not move."""
     from revenuechaser.rcdata import read
-    monkeypatch.setattr(read, "earnings_report_history", lambda **kw: [{"cik": "789019", "report_date": reported}])
+    monkeypatch.setattr(read, "earnings_report_history", lambda **kw: [
+        {"cik": "789019", "report_date": date(2026, 8, 1)},               # MSFT: nothing near
+        {"cik": "46619", "report_date": date(2026, 10, 27)},              # HEI: just reported
+        {"cik": "1094517", "report_date": date(2026, 8, 1)},              # TM: reports on 6 Nov
+        {"cik": "1341439", "report_date": date(2026, 8, 1)}])             # ORCL: refused, no answer on disk
     monkeypatch.setattr(read, "earnings_events", lambda **kw: [
-        {"cik": "789019", "ticker": "MSFT", "report_date": calendar}] if calendar else [])
+        {"cik": "1094517", "ticker": "TM", "report_date": date(2026, 11, 6)}])
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: None)
+    av.add("symbol=ORCL", '{"Note": "Please spread out your requests."}')      # not the day's refusal: no week's wait
     av.add("function=EARNINGS&", EARNINGS)
+    asked = {}
     for day in ("2026-10-28", "2026-10-29", "2026-11-03", "2026-11-04", "2026-11-05"):
+        av.requests.clear()
         fx.run(transcripts.NAME, day)
-    assert len(av.requests) == days, [str(r.url) for r in av.requests]
+        asked[day[5:]] = sorted(t for _, t, _ in _asked(av))
+    assert asked == {"10-28": ["HEI", "MSFT", "ORCL", "TM"], "10-29": ["HEI", "ORCL"], "11-03": ["HEI", "ORCL", "TM"],
+                     "11-04": ["HEI", "MSFT", "ORCL", "TM"], "11-05": ["HEI", "ORCL", "TM"]}, asked
 
 
 def test_quarters_from_before_the_first_price_bar_are_asked_last_not_never(av, monkeypatch):

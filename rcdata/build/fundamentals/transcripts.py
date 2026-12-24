@@ -49,7 +49,7 @@ from ....core.identity.sources import norm_ticker
 from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
-from . import KIND, av_keys, common
+from . import KIND, av_estimates, av_keys, common
 
 NAME = "alphavantage/earnings_transcripts"
 PROVIDER = "alphavantage"
@@ -145,18 +145,18 @@ def label_asked_path(ticker: str, as_of: date) -> Path:
     return common.raw_dir(NAME) / str(ticker) / f"label-{as_of.isoformat()}.asked"
 
 
-#: An ``EARNINGS`` label that did not move is asked again after this many days. Asked daily, 470 companies cost 14 % of
+#: A company whose stored ``EARNINGS`` answer is younger than this many days is not asked for its label again. Asked daily, 470 companies cost 14 % of
 #: every day of 20-23 Dec 2026 and 459 of them still had no newer label.
 LABEL_DAYS = 7
 #: A company that reports within this many days, or reported in the last ``av_earnings.RECENT_DAYS``, is asked daily.
 LABEL_SOON_DAYS = 3
 
 
-def label_asked(ticker: str, as_of: date, days: int = 1) -> bool:
-    """Whether this ticker's ``EARNINGS`` answer was asked in the ``days`` days up to ``as_of``. Its label is read from
-    the served fundamentals file, which a fetch-only run does not rebuild, so without this mark every run of the day asked
+def label_asked(ticker: str, as_of: date) -> bool:
+    """Whether this ticker's ``EARNINGS`` answer was asked already for ``as_of``. Its label is read from the served
+    fundamentals file, which a fetch-only run does not rebuild, so without this mark every run of the day asked
     the same answers again (10 Dec 2026: 3 of each 2-minute run's 5 calls)."""
-    return any(label_asked_path(ticker, as_of - timedelta(days=n)).exists() for n in range(days))
+    return label_asked_path(ticker, as_of).exists()
 
 
 class KeyRefused(base.CapReached):
@@ -315,9 +315,11 @@ class EarningsTranscripts:
         return calendar.today_ny()
 
     def _due(self, ctx: base.RunContext, as_of: date) -> tuple[list[tuple[str, str]], list[tuple[str, str]],
-                                                                list[tuple[str, str]], list[tuple[str, str]]]:
-        """``(due, ask, rest_due, rest_ask)``: ``[(ticker, label)]`` missing and ``[(cik, ticker)]`` whose EARNINGS
-        answer is asked first, soonest report first; the watch lists' pair, then the rest of the universe's."""
+                                                                list[tuple[str, str]], list[tuple[str, str]],
+                                                                list[tuple[str, str]]]:
+        """``(due, ask, rest_newest, rest_ask, rest_panel)``: ``[(ticker, label)]`` missing and ``[(cik, ticker)]`` whose
+        EARNINGS answer is asked first, soonest report first; the watch lists' pair, then the rest of the universe's,
+        whose older quarters are a list of their own."""
         from ... import read                  # the live serving copy, as ``common.universe`` reads it
         from . import av_earnings
         rows = read.earnings_report_history(start=as_of - timedelta(days=HISTORY_DAYS), end=as_of)
@@ -382,11 +384,12 @@ class EarningsTranscripts:
         labels = by_next_report([(t, "") for t in ask if t in cik_of], events)
         rest_labels = by_next_report([(t, "") for t in rest_ask if t in cik_of], events)
         return (newest + (ctx.pending.get("_transcript_panel") or []) + previous, [(cik_of[t], t) for t, _ in labels],
-                rest_newest + rest_panel, [(cik_of[t], t) for t, _ in rest_labels])
+                rest_newest, [(cik_of[t], t) for t, _ in rest_labels], rest_panel)
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        due, ask, rest_due, rest_ask = self._due(ctx, as_of)
-        if not due and not ask and not rest_due and not rest_ask:
+        due, ask, rest_newest, rest_ask, rest_panel = self._due(ctx, as_of)
+        estimates = not (ctx.scope and ctx.scope.names) and bool(av_estimates.waiting())
+        if not (due or ask or rest_newest or rest_ask or rest_panel or estimates):
             return []
         if not credentials.key_for(KEY):
             ctx.issue("missing_key", KEY, credentials.missing_message(KEY))
@@ -401,9 +404,15 @@ class EarningsTranscripts:
         out: list[Path] = []
         missing = 0
         try:
-            # The watch lists' labels and calls first, whole; the rest of the universe gets what the day cap leaves.
-            for part, (p_due, p_ask) in (("watch lists", (due, ask)), ("rest of the universe", (rest_due, rest_ask))):
-                left, capped = self._part(ctx, keys, turn, out, p_due, p_ask, as_of, part)
+            # The watch lists' labels and calls first, whole; the rest of the universe gets what the day cap leaves: each
+            # company's newest call, R1's earnings estimates (avo, 24 Dec 2026), then the older quarters.
+            for part, p_due, p_ask in (("watch lists", due, ask), ("rest of the universe", rest_newest, rest_ask),
+                                       ("estimates", [], []), ("older quarters", rest_panel, [])):
+                if part == "estimates":
+                    left, capped = 0, estimates and av_estimates.pull(
+                        ctx, lambda call: self._with_key(ctx, keys, turn, call), as_of)
+                else:
+                    left, capped = self._part(ctx, keys, turn, out, p_due, p_ask, as_of, part)
                 missing += left
                 if capped:
                     # Still due today: home-server's life-av-rotate opens the next 8 keys as these reach 25, and only
@@ -425,7 +434,9 @@ class EarningsTranscripts:
         answers, asked = [], 0
         daily = ctx.pending.get("_transcript_label_daily") or set()
         named = bool(ctx.scope and ctx.scope.names)      # a name asked for by hand does not wait a week
-        ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of, 1 if named or cik in daily else LABEL_DAYS)]
+        week_ago = as_of - timedelta(days=LABEL_DAYS)
+        ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of) and (
+            named or cik in daily or (av_earnings._newest(t) or date.min) <= week_ago)]
         for cik, ticker in ask:
             done, raw = self._with_key(ctx, keys, turn,
                                        lambda k: av_earnings.DATASET.ask(ctx, cik, ticker, k, as_of))

@@ -1,0 +1,85 @@
+"""The ``EARNINGS_ESTIMATES`` lane of the transcripts run (#2778): one answer per company, kept whole, for R1."""
+from __future__ import annotations
+
+import hashlib
+import json
+
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.fundamentals import av_earnings, av_estimates, common, transcripts
+
+from . import fund_fixture as fx
+from .test_fund_transcripts_1214 import KEY, MEASURED, _asked, av  # noqa: F401 - av is a fixture
+
+#: IBM's answer of 24 Dec 2026 (Alpha Vantage's own demo), one row and fewer fields: a missing count is null.
+ANSWER = json.dumps({"symbol": "MSFT", "estimates": [
+    {"date": "2027-12-31", "horizon": "fiscal year", "eps_estimate_average": "13.2588",
+     "eps_estimate_average_30_days_ago": "13.2386", "eps_estimate_revision_up_trailing_30_days": "17.0000",
+     "eps_estimate_revision_down_trailing_30_days": None}]}, indent=4)
+E = av_estimates.FUNCTION
+
+
+def _list(*names: str) -> None:
+    base.write_raw(av_estimates.list_path(), "\n".join(names).encode())
+
+
+def _meta(ticker: str) -> dict:
+    return base.read_raw_json(common.meta_path(common.raw_dir(av_estimates.FOLDER) / ticker / "2026-10-28.json.gz"))
+
+
+def test_estimates_go_after_the_newest_calls_and_before_the_older_quarters(av, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)
+    monkeypatch.setattr(transcripts, "PANEL_SKIP", frozenset())
+    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"] if t == "HEI" else [])
+    av.add(f"function={E}", ANSWER)
+    av.add("av.test/query", MEASURED)
+    _list("TM", "GONEQ")
+    fx.run(transcripts.NAME, "2026-10-28")
+    F = transcripts.FUNCTION
+    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "HEI", "2024Q4"), (E, "TM", None), (E, "GONEQ", None),
+                          (F, "HEI", "2024Q2")], _asked(av)
+    av.requests.clear()
+    fx.run(transcripts.NAME, "2026-10-29")
+    assert av.requests == []                                       # one answer is enough: never asked again
+
+
+def test_the_answer_is_kept_whole_and_an_empty_one_too_but_never_a_refusal(av):  # noqa: F811
+    def answer(request):
+        t = request.url.params.get("symbol")
+        body = {"TM": ANSWER, "NONE": "{}", "BAD": '{"Error Message": "Invalid API call"}'}.get(t, MEASURED)
+        return 200, body.encode(), {}
+    av.add("av.test/query", answer)
+    _list("TM", "NONE", "BAD")
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    folder = common.raw_dir(av_estimates.FOLDER)
+    assert base.read_raw(folder / "TM" / "2026-10-28.json.gz") == ANSWER.encode()
+    meta = _meta("TM")
+    assert meta["rows"] == 1 and meta["sha256"] == hashlib.sha256(ANSWER.encode()).hexdigest() and meta["fetched_at"]
+    assert _meta("NONE")["rows"] == 0
+    assert not list((folder / "BAD").glob("*.json.gz")) and av_estimates.waiting() == []   # asked again a day later
+    assert "1 answered, 1 empty, 1 refused, 0 left" in check["note"], check["note"]
+    assert KEY.encode() not in b"".join(p.read_bytes() for p in folder.rglob("*") if p.is_file())
+
+
+def test_an_endpoint_that_refuses_everything_does_not_eat_the_day(av):  # noqa: F811
+    def answer(request):
+        refused = request.url.params.get("function") == E
+        return 200, (b'{"Information": "premium endpoint"}' if refused else MEASURED.encode()), {}
+    av.add("av.test/query", answer)
+    _list(*(f"T{n}" for n in range(30)))
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert sum(f == E for f, _, _ in _asked(av)) == av_estimates.REFUSED_IN_A_ROW
+
+
+def test_without_a_list_and_for_a_named_ticker_no_estimate_is_asked(av):  # noqa: F811
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    _list("TM")
+    fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])
+    assert E not in {f for f, _, _ in _asked(av)}
+
+
+def test_the_list_is_the_watch_lists_then_the_universe_then_the_companies_that_left(av, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"TM", "HEI-A"})
+    assert av_estimates.write_list(["GONEQ", "MSFT"]) == 5
+    assert av_estimates.waiting() == ["HEI-A", "TM", "MSFT", "ORCL", "GONEQ"]
