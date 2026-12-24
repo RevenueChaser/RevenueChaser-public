@@ -86,6 +86,11 @@ And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It 
 the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
 v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
+And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
+two-second poll), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
+`/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
+model) and `/run/news_x_follow` (X, with the owner's own login) are class Guarded; the board's Fetch (`/run/module_news`)
+and its passes belong to the timers and are 404 here.
 
 Class **Write**, the presses Settings makes:
 

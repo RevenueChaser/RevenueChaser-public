@@ -1,0 +1,926 @@
+{
+ "board": {
+  "ok": true,
+  "now": 1804680000.0,
+  "today": "2027-03-10",
+  "title": "10 March 2027",
+  "sub": "Wednesday · 2 releases and 0 FDA catalysts today",
+  "updated": "Data updated at 12:57",
+  "stamp": 1804679825.0,
+  "since": 1804679825.0,
+  "limit": 30,
+  "health": [
+   {
+    "provider": "ibkr",
+    "calls": 10,
+    "failed": 2,
+    "failures": [
+     {
+      "endpoint": "historicalNews",
+      "error": "timeout"
+     }
+    ]
+   }
+  ],
+  "calendar": {
+   "week": [
+    {
+     "day": "2027-03-08",
+     "wd": "Mon",
+     "dn": 8,
+     "label": "Monday 8 March",
+     "econ": 1,
+     "fda": 0
+    },
+    {
+     "day": "2027-03-09",
+     "wd": "Tue",
+     "dn": 9,
+     "label": "Tuesday 9 March",
+     "econ": 0,
+     "fda": 1
+    },
+    {
+     "day": "2027-03-10",
+     "wd": "Wed",
+     "dn": 10,
+     "label": "Wednesday 10 March",
+     "econ": 2,
+     "fda": 0
+    },
+    {
+     "day": "2027-03-11",
+     "wd": "Thu",
+     "dn": 11,
+     "label": "Thursday 11 March",
+     "econ": 0,
+     "fda": 1
+    },
+    {
+     "day": "2027-03-12",
+     "wd": "Fri",
+     "dn": 12,
+     "label": "Friday 12 March",
+     "econ": 1,
+     "fda": 0
+    },
+    {
+     "day": "2027-03-13",
+     "wd": "Sat",
+     "dn": 13,
+     "label": "Saturday 13 March",
+     "econ": 0,
+     "fda": 0
+    },
+    {
+     "day": "2027-03-14",
+     "wd": "Sun",
+     "dn": 14,
+     "label": "Sunday 14 March",
+     "econ": 0,
+     "fda": 0
+    }
+   ],
+   "econ": {
+    "rows": [
+     {
+      "day": "2027-03-08",
+      "t": "16:00",
+      "kind": "Data",
+      "dots": "●●○",
+      "dots_label": "medium importance",
+      "event": "Invented factory orders",
+      "forecast": "0.4%",
+      "prev": "-0.2%",
+      "past": true,
+      "highlight": false
+     },
+     {
+      "day": "2027-03-10",
+      "t": "09:00",
+      "kind": "Fed",
+      "dots": "●○○",
+      "dots_label": "low importance",
+      "event": "Sample governor speaks",
+      "forecast": "–",
+      "prev": "–",
+      "past": true,
+      "highlight": false
+     },
+     {
+      "day": "2027-03-10",
+      "t": "14:30",
+      "kind": "Data",
+      "dots": "●●●",
+      "dots_label": "high importance",
+      "event": "Made-up price index, Y/Y%",
+      "forecast": "3.6%",
+      "prev": "3.7%",
+      "past": false,
+      "highlight": true
+     },
+     {
+      "day": "2027-03-12",
+      "t": "20:00",
+      "kind": "FOMC",
+      "dots": "●●●",
+      "dots_label": "high importance",
+      "event": "Example rate decision",
+      "forecast": "–",
+      "prev": "4.25%",
+      "past": false,
+      "highlight": false
+     }
+    ],
+    "next": {
+     "ts": 1804685400.0,
+     "event": "Made-up price index, Y/Y%",
+     "when": "14:30"
+    },
+    "none_left": "No release left this week.",
+    "empty": "Nothing on this day’s economic calendar."
+   },
+   "fda": {
+    "rows": [
+     {
+      "day": "2027-03-09",
+      "t": "9 Mar",
+      "dated": true,
+      "dots": "●●○",
+      "dots_label": "medium importance",
+      "event": "AAAA Samplimab: PDUFA date",
+      "sub": "Outcome: Approved",
+      "indication": "Invented rash",
+      "status": "BLA",
+      "past": true
+     },
+     {
+      "day": "2027-03-11",
+      "t": "11 Mar",
+      "dated": true,
+      "dots": "●●○",
+      "dots_label": "medium importance",
+      "event": "BBBB Examplinib: PDUFA date",
+      "sub": "",
+      "indication": "A made-up disease with a description that is far longer than the sevent…",
+      "status": "–",
+      "past": false
+     }
+    ],
+    "next": {
+     "clock": "1 day",
+     "event": "BBBB Examplinib: PDUFA date",
+     "when": "Thursday 11 March"
+    },
+    "none_left": "No FDA catalyst with a day of its own left this week.",
+    "empty": "No FDA catalyst on this day.",
+    "later": "Later, no day yet",
+    "undated": [
+     {
+      "day": "2027-04-01",
+      "t": "Q2 2027",
+      "dated": false,
+      "dots": "●●○",
+      "dots_label": "medium importance",
+      "event": "CCCC Placebix: PDUFA date",
+      "sub": "The source gives this one as 2027-Q2, not a day",
+      "indication": "Sample fever",
+      "status": "NDA",
+      "past": false
+     }
+    ]
+   },
+   "earnings": {
+    "title": "This week · 8–12 March",
+    "count": "3 names from your watch lists",
+    "note": "Your watch lists only · refreshed with every News Fetch · last refresh Wednesday 10 March 12:30",
+    "empty": "",
+    "days": [
+     {
+      "label": "Monday 8 March",
+      "rows": [],
+      "count": "—"
+     },
+     {
+      "label": "Tuesday 9 March",
+      "rows": [
+       {
+        "ticker": "AAAA",
+        "company": "Example Corp",
+        "when": "Before open"
+       }
+      ],
+      "count": "1 name"
+     },
+     {
+      "label": "Wednesday 10 March",
+      "rows": [],
+      "count": "—"
+     },
+     {
+      "label": "Thursday 11 March",
+      "rows": [
+       {
+        "ticker": "BBBB",
+        "company": "Sample Industries",
+        "when": "After close"
+       },
+       {
+        "ticker": "CCCC",
+        "company": "CCCC",
+        "when": "Time not published"
+       }
+      ],
+      "count": "2 names"
+     },
+     {
+      "label": "Friday 12 March",
+      "rows": [],
+      "count": "—"
+     }
+    ],
+    "names": 3,
+    "empty_day": "No watch-list name reports on this day."
+   },
+   "ipo": {
+    "count": 11,
+    "groups": [
+     {
+      "title": "Expected · 10",
+      "rows": [
+       {
+        "t": "2 Mar",
+        "name": "Late Listing Ltd",
+        "sub": "LATE · NYSE · date passed, not priced yet",
+        "price": "9.00",
+        "deal": "$45M"
+       },
+       {
+        "t": "12 Mar",
+        "name": "Example Holdings 1",
+        "sub": "EXH1 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "13 Mar",
+        "name": "Example Holdings 2",
+        "sub": "EXH2 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "14 Mar",
+        "name": "Example Holdings 3",
+        "sub": "EXH3 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "15 Mar",
+        "name": "Example Holdings 4",
+        "sub": "EXH4 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "16 Mar",
+        "name": "Example Holdings 5",
+        "sub": "EXH5 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "17 Mar",
+        "name": "Example Holdings 6",
+        "sub": "EXH6 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "18 Mar",
+        "name": "Example Holdings 7",
+        "sub": "EXH7 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "19 Mar",
+        "name": "Example Holdings 8",
+        "sub": "EXH8 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       },
+       {
+        "t": "20 Mar",
+        "name": "Example Holdings 9",
+        "sub": "EXH9 · NASDAQ Global",
+        "price": "14.00-16.00",
+        "deal": "$150M"
+       }
+      ]
+     },
+     {
+      "title": "Priced, last 30 days · 1",
+      "rows": [
+       {
+        "t": "10 Mar",
+        "name": "Sample Biotech Inc",
+        "sub": "SMPB · NASDAQ Capital",
+        "price": "17.00",
+        "deal": "$81.3B"
+       }
+      ]
+     },
+     {
+      "title": "Filed, last 30 days · 1",
+      "rows": [
+       {
+        "t": "1 Mar",
+        "name": "Invented Software Inc",
+        "sub": "",
+        "price": "–",
+        "deal": "$172.5M"
+       }
+      ]
+     }
+    ],
+    "empty": "",
+    "note": "1 withdrawn not shown · as of 10 Mar",
+    "shown": 8
+   }
+  },
+  "highlight": {
+   "event": "Made-up price index, Y/Y%",
+   "at": "14:30 Amsterdam",
+   "dots": "●●●",
+   "dots_label": "high importance",
+   "forecast": "3.6%",
+   "prev": "3.7%",
+   "text": "Prices of invented goods. The market reads it first."
+  },
+  "no_highlight": "No highlight today.",
+  "lanes": {
+   "market": {
+    "title": "Market · last 24 h",
+    "empty": "No headline from the market tape yet.",
+    "fresh_at": 1804679825.0,
+    "rows": [
+     {
+      "sentiment": "positive",
+      "headline_id": "m1",
+      "published_at": 1804679820.0,
+      "hm": "12:57",
+      "headline": "Invented index rises",
+      "source": "Dow Jones",
+      "tickers": [],
+      "kind": "",
+      "option": "",
+      "badge": null,
+      "move": "",
+      "group": "",
+      "url": "",
+      "lane": "market",
+      "run_at": 1804679825.0
+     },
+     {
+      "sentiment": "",
+      "headline_id": "m2",
+      "published_at": 1804674600.0,
+      "hm": "11:30",
+      "headline": "Sample bank keeps its rate",
+      "source": "Briefing",
+      "tickers": [],
+      "kind": "",
+      "option": "",
+      "badge": null,
+      "move": "",
+      "group": "",
+      "url": "https://example.com/m2",
+      "lane": "market",
+      "run_at": 1804674605.0
+     }
+    ]
+   },
+   "stocks": {
+    "title": "Stocks · last 24 h",
+    "empty": "No headline yet.",
+    "fresh_at": 1804679525.0,
+    "rows": [
+     {
+      "sentiment": "neutral",
+      "headline_id": "s1",
+      "published_at": 1804679520.0,
+      "hm": "12:52",
+      "headline": "Example Corp opens a second plant",
+      "source": "Dow Jones",
+      "tickers": [
+       "AAAA",
+       "BBBB"
+      ],
+      "kind": "",
+      "option": "",
+      "badge": null,
+      "move": "",
+      "group": "",
+      "url": "https://example.com/s1",
+      "lane": "stocks",
+      "run_at": 1804679525.0
+     },
+     {
+      "sentiment": "negative",
+      "headline_id": "s2",
+      "published_at": 1804668000.0,
+      "hm": "09:40",
+      "headline": "Placeholder Mining cuts its forecast",
+      "source": "Dow Jones",
+      "tickers": [
+       "CCCC"
+      ],
+      "kind": "",
+      "option": "",
+      "badge": null,
+      "move": "",
+      "group": "",
+      "url": "",
+      "lane": "stocks",
+      "run_at": 1804668005.0
+     }
+    ]
+   },
+   "x": {
+    "title": "X · last 24 h",
+    "empty": "No post from the X summaries yet.",
+    "fresh_at": 1804679405.0,
+    "rows": [
+     {
+      "sentiment": "",
+      "headline_id": "x4",
+      "published_at": 1804679400.0,
+      "hm": "12:50",
+      "headline": "A sample macro post",
+      "source": "@sample_two",
+      "tickers": [],
+      "kind": "macro",
+      "option": "",
+      "badge": [
+       "id",
+       "✓",
+       "X id"
+      ],
+      "move": "",
+      "group": "",
+      "url": "",
+      "lane": "x",
+      "run_at": 1804679405.0
+     },
+     {
+      "sentiment": "",
+      "headline_id": "x1",
+      "published_at": 1804678200.0,
+      "hm": "12:30",
+      "headline": "$AAAA first sample post",
+      "source": "@sample_one",
+      "tickers": [],
+      "kind": "news",
+      "option": "",
+      "badge": [
+       "id",
+       "✓",
+       "X id"
+      ],
+      "move": "",
+      "group": "AAAA",
+      "url": "",
+      "lane": "x",
+      "run_at": 1804678205.0
+     },
+     {
+      "sentiment": "",
+      "headline_id": "x5",
+      "published_at": 1804677000.0,
+      "hm": "12:10",
+      "headline": "$BBBB sample level",
+      "source": "@sample_one",
+      "tickers": [],
+      "kind": "level",
+      "option": "",
+      "badge": [
+       "id",
+       "✓",
+       "X id"
+      ],
+      "move": "",
+      "group": "BBBB",
+      "url": "",
+      "lane": "x",
+      "run_at": 1804677005.0
+     },
+     {
+      "sentiment": "",
+      "headline_id": "x2",
+      "published_at": 1804675200.0,
+      "hm": "11:40",
+      "headline": "AAAA 100C 03/19 $450k",
+      "source": "@sample_two, @sample_one",
+      "tickers": [
+       "AAAA 100C 19.03"
+      ],
+      "kind": "option",
+      "option": "UW confirmed: 3 trades · 1,200 contracts · $450k · 75% ask (buy) · 11:30–11:31 · next-day OI +800 (opening)",
+      "badge": [
+       "ok",
+       "✓",
+       "UW confirmed"
+      ],
+      "move": "price 101.00 → 102.00 (+0.99%)",
+      "group": "AAAA",
+      "url": "",
+      "lane": "x",
+      "run_at": 1804675205.0
+     }
+    ]
+   }
+  },
+  "foot": "Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal Register, earnings days Alpha Vantage, IPO calendar Finnhub, headlines Dow Jones (IBKR), X posts RC's own X reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low",
+  "help": [
+   "The US economic calendar (today and this week, times in Amsterdam), the Dow Jones headlines of the watch list and the largest US companies (Stocks), IBKR's market-wide news tape (Market) and the posts in RC's own X account feed (X; every post's X id is checked against its own time, the \"other\" kind and repeats of the same contract are dropped). An option post's contract was looked up in Unusual Whales until its subscription ended on 6 Dec 2026 (badge: ✓ UW confirmed, ✗ not in UW, ◷ waiting); a post checked since then carries ✓ X id and the posts are grouped by stock. The actual value is not shown: forecast and previous value.",
+   "The dot before a Market or Stocks headline's time is its sentiment as a language model read it (green positive, red negative, hollow neutral); the hourly sentiment pass labels new headlines, so a headline not read yet has no dot. X posts carry none.",
+   "The week strip stands above the calendar: one button a day, Monday to Sunday, with that day's number of economic releases and of FDA catalysts, and today marked. Pressing a day shows that day under both the Economic and the FDA tab; the line above each list is the next one still to come.",
+   "FDA is the FDA calendar read from companies' 8-K filings at the SEC (PDUFA dates) and from the Federal Register (advisory committee meetings), with where an application stands when the filing says. A filing does not give every catalyst a day — some are served as a quarter, a half year, \"mid\" or \"late\" in a year. Those carry a no day yet chip and stand together under Later, no day yet, never snapped onto a day they do not have. An FDA catalyst has a date and no time of day, so it shows no clock.",
+   "IPO is the IPO calendar as Finnhub lists it, read once a day: the listings it expects, and the ones priced or filed in the last 30 days, with the price or range and the deal's size when the source gives them. A filed listing's date is the day it filed. Withdrawn listings are counted, not shown. The week strip does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.",
+   "Earnings is this week, Monday to Friday (on Saturday and Sunday the coming week): the report day of every name on your watch lists, from the Alpha Vantage earnings calendar the market store already holds. It is your watch lists only, and it is refreshed with every News Fetch (hourly) and by the Sunday 09:00 pass; the line under the heading says when it last ran. Before open and After close are the calendar's own words; a company whose time is not published says so.",
+   "Market headlines land on the page within seconds of arriving; stock headlines come every 5 minutes. Under each lane's heading stands that lane's own last data time: the clock at the top of the page is the newest write to any lane of the board, so on its own it cannot show a lane that has died.",
+   "News for one stock: pick a stock from My Universe and press Get headlines to ask IBKR for that name's Dow Jones and Briefing headlines of the last 7 days (at most 300) and store them; if IBKR does not answer, the last stored headlines are shown. Under them stands the name's newest earnings call read: the guide and its direction, what the guide leaves out, one-offs, segment and KPI results, questions left unanswered, analyst figures, capital actions, management changes and dated promises. Every item carries its source chip (R = a release paragraph, T = a call turn); tap it for the exact quote. A guide stated only on the call is marked call only; a range is shown whole, in the quote's own words when only one number was kept; a KPI's beat or miss is shown only when the quote says what it is compared with. Only reads whose prompt passed the audit (at most 5 % wrong numbers) are shown. The same-industry line is a note, never a score."
+  ]
+ },
+ "stock": {
+  "AAAA": {
+   "ticker": "AAAA",
+   "rows": [
+    {
+     "headline_id": "s1",
+     "published_at": 1804679520.0,
+     "headline": "Example Corp opens a second plant",
+     "source": "Dow Jones",
+     "tickers": "[\"AAAA\", \"BBBB\"]",
+     "url": "https://example.com/s1"
+    },
+    {
+     "headline_id": "s3",
+     "published_at": 1804590000.0,
+     "headline": "Example Corp names a sample chief",
+     "source": "Briefing",
+     "tickers": "[\"AAAA\"]",
+     "url": null
+    },
+    {
+     "headline_id": "s4",
+     "published_at": 1804334400.0,
+     "headline": "Example Corp sets its report day",
+     "source": "Dow Jones",
+     "tickers": "[\"AAAA\"]",
+     "url": "https://example.com/s4"
+    }
+   ],
+   "ask": {
+    "at": 1804672800.0,
+    "stored": 1,
+    "found": 1,
+    "error": null
+   }
+  },
+  "BBBB": {
+   "ticker": "BBBB",
+   "rows": [
+    {
+     "headline_id": "s1",
+     "published_at": 1804679520.0,
+     "headline": "Example Corp opens a second plant",
+     "source": "Dow Jones",
+     "tickers": "[\"AAAA\", \"BBBB\"]",
+     "url": "https://example.com/s1"
+    }
+   ],
+   "ask": null
+  },
+  "CCCC": {
+   "ticker": "CCCC",
+   "rows": [
+    {
+     "headline_id": "s2",
+     "published_at": 1804668000.0,
+     "headline": "Placeholder Mining cuts its forecast",
+     "source": "Dow Jones",
+     "tickers": "[\"CCCC\"]",
+     "url": "javascript:alert(1)"
+    }
+   ],
+   "ask": {
+    "at": 1804672800.0,
+    "stored": 1,
+    "found": 1,
+    "error": "the historical data farm is down"
+   }
+  },
+  "DDDD": {
+   "ticker": "DDDD",
+   "rows": [],
+   "ask": {
+    "at": 1804672800.0,
+    "stored": 1,
+    "found": 1,
+    "error": "IBKR does not know DDDD"
+   }
+  }
+ },
+ "call": {
+  "AAAA": {
+   "title": "Earnings call 2026Q4",
+   "tags": [
+    {
+     "t": "Raised",
+     "c": "dir"
+    }
+   ],
+   "cites": [
+    {
+     "src": "R1",
+     "quote": "we now expect more",
+     "kind": "release"
+    }
+   ],
+   "sections": [
+    {
+     "title": "Guide",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "Revenue",
+         "c": "b"
+        },
+        {
+         "t": "FY2027",
+         "c": "muted"
+        },
+        {
+         "t": "4.1–4.3 USD billion",
+         "c": "val"
+        }
+       ],
+       "tags": [
+        {
+         "t": "GAAP",
+         "c": ""
+        }
+       ],
+       "cites": [
+        {
+         "src": "R2",
+         "quote": "revenue of $4.1 billion to $4.3 billion",
+         "kind": "release"
+        }
+       ]
+      },
+      {
+       "parts": [
+        {
+         "t": "Margin",
+         "c": "b"
+        },
+        {
+         "t": "Q1",
+         "c": "muted"
+        },
+        {
+         "t": "mid twenties",
+         "c": "said"
+        }
+       ],
+       "tags": [
+        {
+         "t": "call only",
+         "c": "warn"
+        },
+        {
+         "t": "release says otherwise",
+         "c": "bad"
+        }
+       ],
+       "cites": [
+        {
+         "src": "T3",
+         "quote": "margin in the mid twenties",
+         "kind": "call"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Left out of the guide",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "The second plant",
+         "c": ""
+        }
+       ],
+       "tags": [],
+       "cites": [
+        {
+         "src": "T4",
+         "quote": "excludes the plant",
+         "kind": "call"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Segments and KPIs",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "Sample units",
+         "c": "b"
+        },
+        {
+         "t": "5 million",
+         "c": "val"
+        }
+       ],
+       "tags": [
+        {
+         "t": "up",
+         "c": "good"
+        }
+       ],
+       "cites": [
+        {
+         "src": "R5",
+         "quote": "up from 3",
+         "kind": "release"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Not answered",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "Price of the plant",
+         "c": ""
+        }
+       ],
+       "tags": [
+        {
+         "t": "no number given",
+         "c": "warn"
+        }
+       ],
+       "cites": [
+        {
+         "src": "T6",
+         "quote": "how much?",
+         "kind": "call"
+        },
+        {
+         "src": "T7",
+         "quote": "we will say later",
+         "kind": "call"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Management",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "A. Sample CFO",
+         "c": ""
+        },
+        {
+         "t": "1 April",
+         "c": "muted"
+        }
+       ],
+       "tags": [
+        {
+         "t": "leaves",
+         "c": ""
+        },
+        {
+         "t": "8-K 5.02",
+         "c": "good"
+        }
+       ],
+       "cites": [
+        {
+         "src": "R8",
+         "quote": "will leave",
+         "kind": "release"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Promises",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "Open the second plant",
+         "c": ""
+        },
+        {
+         "t": "by June 2027",
+         "c": "muted"
+        }
+       ],
+       "tags": [],
+       "cites": [
+        {
+         "src": "T8",
+         "quote": "open by June",
+         "kind": "call"
+        }
+       ]
+      },
+      {
+       "parts": [
+        {
+         "t": "Last call's promise P1",
+         "c": ""
+        }
+       ],
+       "tags": [
+        {
+         "t": "kept",
+         "c": "good"
+        }
+       ],
+       "cites": [
+        {
+         "src": "T8",
+         "quote": "it is open",
+         "kind": "call"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Against the quarter",
+     "rows": [
+      {
+       "parts": [
+        {
+         "t": "Orders slowed",
+         "c": ""
+        }
+       ],
+       "tags": [
+        {
+         "t": "analyst pushback",
+         "c": "bad"
+        }
+       ],
+       "cites": [
+        {
+         "src": "T9",
+         "quote": "why did orders slow?",
+         "kind": "call"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "peer": "Same industry, a note only: BBBB cut (2026Q4).",
+   "note": "",
+   "foot": "9 items, each checked against its source; 2 the text did not support were left out. Analyst figures, capital actions and one-offs of this read are not shown. Tap a source chip for its quote. R = release, T = call turn."
+  },
+  "BBBB": null,
+  "CCCC": {
+   "title": "Earnings call 2026Q4",
+   "tags": [],
+   "cites": [],
+   "sections": [],
+   "peer": "",
+   "note": "Read under earnings.call-9, which is waiting for its audit, so nothing is shown yet.",
+   "foot": ""
+  },
+  "DDDD": null
+ }
+}

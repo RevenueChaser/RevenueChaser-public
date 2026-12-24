@@ -154,6 +154,25 @@ def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
+    for path in ("/api/news/v2", "/api/news/v2/picker", "/api/news/headlines", "/api/news/ticker/BRK.B", "/api/news/call/NVDA"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    d = proxy.decide("POST", "/run/news_ticker", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/news_ticker"
+    assert proxy.decide("POST", "/run/news_ticker", {}).status == 403 and proxy.decide("GET", "/run/news_ticker", LOGIN).status == 405
+    # A language model, or X with avo's own login: in the table, and shut.
+    for path in ("/run/news_reading", "/run/news_sentiment", "/run/news_x_follow"):
+        d = proxy.decide("POST", path, LOGIN)
+        assert d.status == 403 and d.klass is proxy.RouteClass.GUARDED, path
+    # The board's Fetch, its passes and the windowed reads belong to the timers and to v1.
+    for path in ("/run/module_news", "/run/module_news/refresh", "/run/news_headlines", "/run/news_earnings", "/api/news/events",
+                 "/api/news/reading", "/api/news/ticker", "/api/news/ticker/A/B"):
+        for method in ("GET", "POST"):
+            assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
 def test_leaps_is_one_live_read_and_its_old_scan_stays_closed():
     d = proxy.decide("GET", "/api/leaps/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/leaps/v2"
