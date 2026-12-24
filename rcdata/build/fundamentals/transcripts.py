@@ -341,7 +341,7 @@ class EarningsTranscripts:
                      if norm_ticker(t) not in PANEL_SKIP and (t, q) not in taken and not held(t, q)}
             # Newest quarter first, so a run the day cap cuts short still holds whole recent quarters.
             ctx.pending["_transcript_panel"] = sorted(panel, key=lambda p: (p[1], p[0]), reverse=True)
-        # avo, 16 Dec 2026 23:33 Amsterdam, "AV tum myuniverse i ceksin": after the watch lists, every other company
+        # avo, 16 Dec 2026 23:33 Amsterdam, "AV tum myuniverse i ceksin": beside the watch lists, every other company
         # of the universe too -- its newest call, then every quarter since ``PANEL_FROM``, newest quarter first.
         # By CIK, so a company with one share class on a list is not bought again under another. With no readable
         # watch list ``by_cik`` is already everyone: nothing is left over and the run asks as before.

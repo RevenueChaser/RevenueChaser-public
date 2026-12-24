@@ -449,8 +449,7 @@ def test_the_rest_of_the_universe_gets_only_what_the_day_cap_leaves_after_the_li
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
     F = transcripts.FUNCTION
-    asked = _asked(av)
-    assert asked[0] == (F, "MSFT", "2025Q1") and [t for _, t, _ in asked] == ["MSFT", "HEI"], asked
+    assert _asked(av) == [(F, "MSFT", "2025Q1"), (av_earnings.FUNCTION, "HEI", None)], _asked(av)
 
 
 def test_every_newest_call_goes_before_any_older_quarter_and_the_watch_lists_lead_both(av, monkeypatch):
