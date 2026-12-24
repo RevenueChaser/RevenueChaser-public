@@ -47,7 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
@@ -169,7 +171,7 @@ internal fun SpxDaySheet(days: List<SpxDay>, open: String?, onPick: (String) -> 
                     Box(
                         Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(6.dp)).background(soft)
                             .then(if (d.day == open) Modifier.border(1.5.dp, c.accent, RoundedCornerShape(6.dp)) else Modifier)
-                            .clickable(enabled = d.stored) { onPick(d.day) }.semantics { contentDescription = if (d.stored) d.title else "${d.day}, not stored" },
+                            .clickable(enabled = d.stored) { onPick(d.day) }.semantics { contentDescription = if (d.stored) d.title else "${d.day}, not stored"; selected = d.day == open },
                         contentAlignment = Alignment.Center,
                     ) { Text(d.day.drop(8).trimStart('0'), color = ink, fontSize = 12.5.sp, style = Tabular) }
                 }
@@ -181,10 +183,12 @@ internal fun SpxDaySheet(days: List<SpxDay>, open: String?, onPick: (String) -> 
     CoQuiet("A day without a tile is not stored. The nightly run stores each new session.")
 }
 
+private fun Modifier.opens(open: Boolean, onOpen: () -> Unit) = fillMaxWidth().heightIn(min = 28.dp).clickable(role = Role.Button, onClick = onOpen).semantics { stateDescription = if (open) "open" else "closed" }.padding(vertical = 5.dp)
+
 @Composable
 private fun Group(g: SpxGroup, day: String, open: Boolean, onOpen: () -> Unit) = CoPanel {
     val c = LocalRc.current
-    if (g.fold) Text("${if (open) "▾" else "▸"}  ${g.title}", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 4.dp))
+    if (g.fold) Text("${if (open) "▾" else "▸"}  ${g.title}", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.opens(open, onOpen))
     else Column {
         Text(g.title, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         if (g.label.isNotEmpty()) CoQuiet(g.label)
@@ -194,17 +198,18 @@ private fun Group(g: SpxGroup, day: String, open: Boolean, onOpen: () -> Unit) =
 
 private fun RcColors.ink(tone: String): Color = when (tone) { "spot" -> data1; "flip" -> data2; "" -> muted; else -> of(tone) }
 
+/** [narrow]: inside a card. */
 @Composable
-private fun Blocks(blocks: List<SpxBlock>, day: String): Unit = blocks.forEach { b ->
+private fun Blocks(blocks: List<SpxBlock>, day: String, narrow: Boolean = false): Unit = blocks.forEach { b ->
     val c = LocalRc.current
     when (b) {
         is SpxBlock.Note -> if (b.foot) CoQuiet(b.text) else Said(b.text)
         is SpxBlock.Head -> Heading(b.text)
         is SpxBlock.Pairs -> Column { b.rows.forEach { PairLine(it.label, it.value, it.more) } }
-        is SpxBlock.Table -> TableRows(b)
+        is SpxBlock.Table -> TableRows(b, narrow)
         is SpxBlock.Cards -> b.cards.forEach { CardBox(it, day) }
         is SpxBlock.Items -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { b.items.forEach { Said("• $it") } }
-        is SpxBlock.Fold -> Fold(b, day)
+        is SpxBlock.Fold -> Fold(b, day, narrow)
         is SpxBlock.Steps -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { b.rows.forEach { Step(it) } }
         is SpxBlock.Big -> Column {
             CoQuiet(b.label)
@@ -294,14 +299,14 @@ private fun PairLine(label: String, value: SpxText, more: String) {
 
 /** v1's tables with a row under its first cell: figures beside each other, and what is a sentence in a line of its own. */
 @Composable
-private fun TableRows(t: SpxBlock.Table) = Column {
+private fun TableRows(t: SpxBlock.Table, narrow: Boolean) = Column {
     val c = LocalRc.current
-    val by = remember(t) { spxColumns(t) }
+    val by = remember(t) { spxColumns(t, narrow) }
     fun of(row: List<SpxText>, i: Int) = row.getOrNull(i) ?: SpxText("")
     when {
         // v1's small tables without a head: a name, its value and a word on it.
-        t.head.isEmpty() -> t.rows.forEach { r -> PairLine(of(r, 0).text, of(r, 1), of(r, 2).text.let { if (it.isEmpty()) "" else " · $it" }) }
-        t.head.size == 2 -> {
+        t.head.isEmpty() -> t.rows.forEach { r -> PairLine(of(r, 0).text, of(r, 1), r.drop(2).filter { it.text.isNotEmpty() }.joinToString("") { " · ${it.text}" }) }
+        t.head.size == 2 && t.rows.all { it.size <= 2 } -> {
             Row(Modifier.fillMaxWidth()) {
                 Text(t.head[0], color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                 Text(t.head[1], color = c.muted, fontSize = 11.sp)
@@ -314,10 +319,10 @@ private fun TableRows(t: SpxBlock.Table) = Column {
                     Text(t.head[0], color = c.muted, fontSize = 11.sp, modifier = Modifier.alignByBaseline())
                     Text(of(r, 0).text, color = if (of(r, 0).tone.isEmpty()) c.bright else c.of(of(r, 0).tone), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).alignByBaseline())
                 }
-                by.beside.chunked(by.perLine).forEach { line -> F13Columns(by.perLine, line) { i -> F13Figure(t.head[i], of(r, i).text, of(r, i).tone, null) } }
+                by.beside.chunked(by.perLine).forEach { line -> F13Columns(by.perLine, line) { i -> F13Figure(t.head.getOrNull(i).orEmpty(), of(r, i).text, of(r, i).tone, null) } }
                 by.under.filter { of(r, it).text.isNotEmpty() }.forEach { i ->
                     Column {
-                        Text(t.head[i], color = c.muted, fontSize = 11.sp)
+                        Text(t.head.getOrNull(i).orEmpty(), color = c.muted, fontSize = 11.sp)
                         Text(of(r, i).text, color = c.of(of(r, i).tone), fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
                     }
                 }
@@ -334,16 +339,17 @@ private fun CardBox(card: SpxCard, day: String): Unit = Inner {
         Strong(card.title)
         if (card.tag.isNotEmpty()) CoQuiet(card.tag)
     }
-    if (card.badges.isNotEmpty()) Chips(card.badges)
+    if (card.badges.isNotEmpty()) Chips(card.badges.map { it.first })
+    card.badges.mapNotNull { (_, about) -> about.ifEmpty { null } }.distinct().forEach { CoQuiet(it) }
     if (card.legs.isNotEmpty()) Chips(card.legs)
-    Blocks(card.blocks, day)
+    Blocks(card.blocks, day, narrow = true)
 }
 
 @Composable
-private fun Fold(b: SpxBlock.Fold, day: String) {
+private fun Fold(b: SpxBlock.Fold, day: String, narrow: Boolean) {
     var open by rememberSaveable(b.title) { mutableStateOf(false) }
-    Text("${if (open) "▾" else "▸"}  ${b.title}", color = LocalRc.current.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).clickable { open = !open }.padding(vertical = 6.dp))
-    if (open) Blocks(b.blocks, day)
+    Text("${if (open) "▾" else "▸"}  ${b.title}", color = LocalRc.current.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.opens(open) { open = !open })
+    if (open) Blocks(b.blocks, day, narrow)
 }
 
 /** The step the check stands at is framed. */
@@ -449,7 +455,7 @@ private fun LevelMap(m: SpxBlock.Map) = Column(verticalArrangement = Arrangement
         fun y(v: Double) = (8 + (m.high - v) / (m.high - m.low) * (MAP_HEIGHT - 28)).toFloat()
         Canvas(
             Modifier.fillMaxWidth().height(MAP_HEIGHT.dp).semantics { contentDescription = "${m.title}: ${m.levels.joinToString(transform = ::spxLevel)}" }
-                .pointerInput(m) { detectTapGestures { at -> pressed = nearest(drawn.map { x(it.first).dp.toPx() }, at.x)?.let { drawn[it].first }.takeIf { it != pressed } } },
+                .pointerInput(m, x1) { detectTapGestures { at -> pressed = nearest(drawn.map { x(it.first).dp.toPx() }, at.x)?.let { drawn[it].first }.takeIf { it != pressed } } },
         ) {
             fun at(x: Float, y: Float) = Offset(x.dp.toPx(), y.dp.toPx())
             m.zones.forEach { z ->
@@ -509,6 +515,7 @@ private fun Tornado(t: SpxBlock.Tornado) = Column(verticalArrangement = Arrangem
             }
         }
     }
+    spxOutside(t, bars).takeIf { it.isNotEmpty() }?.let { CoQuiet("Outside these strikes: ${it.joinToString(" · ", transform = ::spxLevel)}") }
     if (t.strikes.size > SPX_NEAREST) RcButton(if (all) "Show the $SPX_NEAREST nearest spot" else "Show all ${t.strikes.size} strikes", { all = !all })
     CoQuiet("Net GEX by strike, in notional, for the strikes within 12% of spot. Fixed cuts the scale near the 95th percentile: a bar with a gap before its tip runs past it. Fit takes the longest bar shown.")
 }

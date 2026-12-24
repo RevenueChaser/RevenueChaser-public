@@ -22,6 +22,7 @@ import com.revenuechaser.v2.ui.spxBetween
 import com.revenuechaser.v2.ui.spxColumns
 import com.revenuechaser.v2.ui.spxLayer
 import com.revenuechaser.v2.ui.spxMonths
+import com.revenuechaser.v2.ui.spxOutside
 import com.revenuechaser.v2.ui.spxPath
 import com.revenuechaser.v2.ui.spxRound
 import com.revenuechaser.v2.ui.spxScale
@@ -98,8 +99,8 @@ class SpxGammaTest {
         assertEquals(Triple(listOf(1, 2, 3), 3, emptyList<Int>()), columns(listOf("Expiry", "DTE", "IV", "Implied move"), "2026-08-21", "7.0", "11.8%", "+1.31%"))
         assertEquals("A longer name takes two to a line", Triple(listOf(1, 2), 2, emptyList<Int>()), columns(listOf("DTE Band", "Put Wall", "Put Wall Net GEX"), "0-30", "7,775", "+14"))
         assertEquals(Triple(listOf(1), 3, listOf(2)), columns(listOf("Method", "Flip", "Note"), "UW flip", "7,821", "UW gex-levels source=oi, the one that decides"))
-        val levels = uw.first<SpxBlock.Table>("g11")
-        assertEquals("Every column is said once", (1 until levels.head.size).toList(), spxColumns(levels).let { it.beside + it.under }.sorted())
+        val short = SpxBlock.Table(listOf("Expiry", "DTE", "IV"), listOf(listOf("2026-08-21", "7.0", "11.8%", "more").map { SpxText(it) }), "")
+        assertEquals("A card has room for two, and a cell without a name is kept", 2 to listOf(1, 2, 3), spxColumns(short, narrow = true).let { it.perLine to it.beside })
     }
 
     // ── the drawings ──
@@ -113,9 +114,11 @@ class SpxGammaTest {
         assertTrue(strikes.first().strike > 7784 && strikes.last().strike < 7784)
         val spot = near.indexOfFirst { it is SpxBar.Mark && "Spot 7,784" in it.text }
         assertEquals(listOf(7800.0, 7775.0), listOf(near[spot - 1], near[spot + 1]).map { (it as SpxBar.Strike).strike })
+        assertEquals("What stands at none of them is said under them", listOf("Put Support", "Charm Peak"), spxOutside(t, near).map { it.label })
         val whole = spxBars(t, all = true)
+        assertTrue(spxOutside(t, whole).isEmpty())
         assertEquals(t.strikes.size, whole.filterIsInstance<SpxBar.Strike>().size)
-        assertEquals("Every level once", t.levels.size, whole.filterIsInstance<SpxBar.Mark>().sumOf { it.text.split(" · ").size })
+        assertEquals("Every level once", t.levels.size, whole.filterIsInstance<SpxBar.Mark>().sumOf { it.levels.size })
         val wall = whole.indexOfFirst { it is SpxBar.Mark && "Call Wall 7,900" in it.text }
         assertEquals("A level on a strike stands right above it", 7900.0, (whole[wall + 1] as SpxBar.Strike).strike, 0.0)
     }
@@ -178,7 +181,7 @@ class SpxGammaTest {
     private val server = MockWebServer()
     private val served = mutableMapOf<String, Pair<Int, String>>()
     private val asked = mutableListOf<String>()
-    private var hold: CountDownLatch? = null
+    @Volatile private var hold: CountDownLatch? = null
 
     @Before fun start() {
         served[spxPath()] = 200 to body("uw")
@@ -238,6 +241,8 @@ class SpxGammaTest {
         s.pick("2026-08-12")
         val p = s.picked.value!!
         assertEquals(Triple("2026-08-14", false, "This day is not stored"), Triple(p.page!!.day, p.reading, p.failed))
+        s.read(again = true)
+        assertEquals("A press asks for that day again", spxPath("2026-08-12", rebuild = true), asked.last())
     }
 
     @Test fun aLateDayIsDroppedWhenAnotherWasPicked() = runTest {

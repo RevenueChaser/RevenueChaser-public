@@ -41,7 +41,8 @@ data class SpxLevel(val label: String, val value: Double)
 private fun levels(o: JsonObject) = o.objects("levels").map { SpxLevel(it.txt("label"), it.real("value")) }
 
 class SpxPair(val label: String, val value: SpxText, val more: String)
-class SpxCard(val title: String, val tag: String, val badges: List<SpxText>, val legs: List<SpxText>, val blocks: List<SpxBlock>)
+/** [badges] with what the web says under the pointer. */
+class SpxCard(val title: String, val tag: String, val badges: List<Pair<SpxText, String>>, val legs: List<SpxText>, val blocks: List<SpxBlock>)
 class SpxStep(val n: String, val step: String, val reading: String, val state: SpxText, val on: Boolean)
 class SpxTile(val tile: RelTile, val tone: String)
 class SpxOdds(val name: SpxText, val share: String, val text: String, val hourly: String) {
@@ -113,7 +114,7 @@ private fun block(o: JsonObject): SpxBlock? = when (o.txt("kind")) {
     "head" -> SpxBlock.Head(o.txt("text"))
     "pairs" -> SpxBlock.Pairs(o.objects("rows").map { SpxPair(it.txt("k"), SpxText(it.txt("v"), it.txt("tone")), it.txt("more")) })
     "table" -> SpxBlock.Table(o.texts("head"), o.arr("rows").map { row -> (row as? JsonArray).orEmpty().map(::cell) }, o.txt("note"))
-    "cards" -> SpxBlock.Cards(o.objects("cards").map { SpxCard(it.txt("title"), it.txt("tag"), it.arr("badges").map(::cell), it.arr("legs").map(::cell), blocks(it)) })
+    "cards" -> SpxBlock.Cards(o.objects("cards").map { SpxCard(it.txt("title"), it.txt("tag"), it.objects("badges").map { b -> SpxText(b.txt("t"), b.txt("tone")) to b.txt("title") }, it.arr("legs").map(::cell), blocks(it)) })
     "list" -> SpxBlock.Items(o.texts("items"))
     "fold" -> SpxBlock.Fold(o.txt("title"), blocks(o))
     "steps" -> SpxBlock.Steps(o.objects("rows").map { SpxStep(it.txt("n"), it.txt("step"), it.txt("reading"), SpxText(it.txt("state"), it.txt("tone")), it.truthy("on")) })
@@ -152,7 +153,7 @@ class SpxPage(o: JsonObject) {
     val chips = o.arr("chips").map(::cell)
     val line = o.txt("line")
     val help = o.texts("help")
-    val groups = o.objects("groups").map(::SpxGroup)
+    val groups = o.objects("groups").map(::SpxGroup).distinctBy { it.id }
     val footer = o.txt("footer")
     val source = o.txt("source")
 }
@@ -186,12 +187,13 @@ fun spxMonths(days: List<SpxDay>): List<Pair<String, List<List<SpxDay?>>>> = day
 
 /** Which columns stand beside each other as figures, how many to a line, and which are said in a line of their own. */
 class SpxColumns(val beside: List<Int>, val perLine: Int, val under: List<Int>)
-fun spxColumns(t: SpxBlock.Table): SpxColumns {
+/** [narrow]: the table stands in a card, where a line has room for two. */
+fun spxColumns(t: SpxBlock.Table, narrow: Boolean = false): SpxColumns {
     val columns = 1 until maxOf(t.head.size, t.rows.maxOfOrNull { it.size } ?: 0)
     fun longest(i: Int) = t.rows.maxOfOrNull { it.getOrNull(i)?.text?.length ?: 0 } ?: 0
     fun name(i: Int) = t.head.getOrNull(i).orEmpty().length
     val (beside, under) = columns.partition { longest(it) <= 20 && name(it) <= 26 }
-    return SpxColumns(beside, if (beside.all { longest(it) <= 12 && name(it) <= 15 }) 3 else 2, under)
+    return SpxColumns(beside, if (!narrow && beside.all { longest(it) <= 12 && name(it) <= 15 }) 3 else 2, under)
 }
 
 // ── the drawings ──
@@ -204,21 +206,26 @@ const val SPX_NEAREST = 15
 /** A line of the tornado, from the highest strike down: a strike with its bar, or the levels that stand above it. */
 sealed interface SpxBar {
     class Strike(val strike: Double, val value: Double, val text: String) : SpxBar
-    class Mark(val text: String) : SpxBar
+    class Mark(val levels: List<SpxLevel>) : SpxBar { val text = levels.joinToString(" · ", transform = ::spxLevel) }
 }
 /** The [SPX_NEAREST] strikes nearest spot, or [all], and the levels among them. A level on a strike stands right above it. */
 fun spxBars(t: SpxBlock.Tornado, all: Boolean): List<SpxBar> {
     val spot = t.spot ?: t.strikes.getOrNull(t.strikes.size / 2) ?: return emptyList()
     val shown = t.strikes.indices.sortedBy { abs(t.strikes[it] - spot) }.take(if (all) t.strikes.size else SPX_NEAREST).sortedByDescending { t.strikes[it] }
     if (shown.isEmpty()) return emptyList()
-    val (high, low) = t.strikes[shown.first()] to t.strikes[shown.last()]
-    val waiting = t.levels.filter { all || it.value in low..high }.sortedByDescending { it.value }.toMutableList()
+    val range = t.strikes[shown.last()]..t.strikes[shown.first()]
+    val waiting = t.levels.filter { all || it.value in range }.sortedByDescending { it.value }.toMutableList()
     fun marks(over: Double?): List<SpxBar> {
         val here = waiting.filter { over == null || it.value >= over }
         waiting -= here
-        return if (here.isEmpty()) emptyList() else listOf(SpxBar.Mark(here.joinToString(" · ", transform = ::spxLevel)))
+        return if (here.isEmpty()) emptyList() else listOf(SpxBar.Mark(here))
     }
     return shown.flatMap { i -> marks(t.strikes[i]) + SpxBar.Strike(t.strikes[i], t.values.getOrElse(i) { 0.0 }, t.texts.getOrElse(i) { DASH }) } + marks(null)
+}
+/** The levels that stand at none of the [bars]: they are said under them. */
+fun spxOutside(t: SpxBlock.Tornado, bars: List<SpxBar>): List<SpxLevel> {
+    val said = bars.filterIsInstance<SpxBar.Mark>().flatMap { it.levels }
+    return t.levels.filter { it !in said }
 }
 /** What a bar's full length stands for: v1's 95th percentile, or the longest of the [bars]. */
 fun spxScale(t: SpxBlock.Tornado, bars: List<SpxBar>, fit: Boolean): Double {
@@ -286,7 +293,7 @@ class SpxState(private val door: Door, private val repo: Repository) {
             unread.value = null
         }.onFailure { unread.value = it.message ?: "no answer" }
         // A day already on screen is not read again on its own: only a press, or a failure before, asks for it.
-        if (older != null && picked.value === older && (again || older.failed != null)) pick(older.day, again && older.page?.day == older.day)
+        if (older != null && picked.value === older && (again || older.failed != null)) pick(older.day, again)
     }
 
     /** Null, or the newest day: the newest day. */
@@ -298,6 +305,7 @@ class SpxState(private val door: Door, private val repo: Repository) {
         val asked = SpxPicked(day, picked.value?.page ?: board.parsed.value?.page)
         picked.value = asked
         val got = newsRead(door, spxPath(day, rebuild)).mapCatching { o ->
+            if (o.str("day") == null) error(o.str("message") ?: "it is not stored")
             withContext(Dispatchers.Default) { runCatching { SpxPage(o) }.getOrNull() }?.takeIf { it.day == day } ?: error("the answer is not readable")
         }
         // Another day was picked meanwhile: that one reads its own.
