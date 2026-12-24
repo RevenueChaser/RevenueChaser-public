@@ -1,0 +1,155 @@
+"""What v2's Earnings Radar screens read (``/api/earnings/v2``): v1's written page as data, every cell and tooltip in v1's
+words, and no file of its own."""
+from __future__ import annotations
+
+import html
+import json
+import re
+
+import pytest
+
+from revenuechaser.app import dashboard, runners
+from revenuechaser.module_earnings_radar import v2_split
+
+from . import radar_rows as rows
+
+
+@pytest.fixture
+def page(tmp_path):
+    return rows.write_page(tmp_path / "page.html", rows.cards(), rows.STATS)
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    path = tmp_path / "earnings_radar_latest.html"
+    monkeypatch.setattr(runners, "EARNINGS_LATEST", path)
+    dashboard._EARNINGS_MEMO.clear()
+    yield path
+    dashboard._EARNINGS_MEMO.clear()
+
+
+def _get(query: str = "", status: int = 200, **headers) -> dict:
+    r = dashboard.app.test_client().get("/api/earnings/v2" + query, headers=headers)
+    assert r.status_code == status
+    return r.get_json()
+
+
+def _tight(text: str) -> str:
+    return re.sub(r"\s+", "", text)
+
+
+def _bare(markup: str) -> str:
+    return _tight(html.unescape(re.sub(r"<[^>]+>", "", markup)))
+
+
+def _cells_of_v1(page: str) -> dict[tuple[str, str], str]:
+    """``{(ticker, column): the cell's markup}`` cut out of v1's page, without the reader under test."""
+    out = {}
+    for ticker, body in re.findall(r'(?s)<tr class="[^"]*" data-ticker="([^"]+)".*?>(<td.*?)</tr>', page):
+        for column, cell in re.findall(r'(?s)<td class="[^"]*" data-col="(\w+)"[^>]*>(.*?)</td>', body):
+            out[html.unescape(ticker), column] = cell
+    return out
+
+
+def _words(cell: dict) -> str:
+    """A cell's words in the order v1 prints them."""
+    if "line" in cell:
+        line = cell["line"]
+        return line["from"] + line["now"] + cell["t"] + line["at"] + line["to"]
+    drawn = [x["t"] for x in cell.get("bars", [])]
+    levels = [x["key"] + x["strike"] + x["name"] for x in cell.get("levels", [])]
+    return "".join([cell["t"]] if not drawn else drawn) + "".join(levels) + cell.get("sub", "") + cell.get("tag", "") + "".join(m["t"] for m in cell.get("marks", []))
+
+
+def _tips(cell: dict) -> set[str]:
+    parts = [cell, *(x for key in ("bars", "chips", "levels", "marks") for x in cell.get(key, []))]
+    return {p["tip"] for p in parts if p.get("tip")}
+
+
+def _rows(answer: dict) -> list[dict]:
+    return [row for section in answer["sections"] for row in section["rows"]]
+
+
+def test_every_cell_of_v1s_table_is_the_answers_cell_tooltips_included(page):
+    v1, seen = _cells_of_v1(page), set()
+    for row in _rows(v2_split.read_page(page)):
+        assert len(row["cells"]) == 25
+        for column, cell in row["cells"].items():
+            markup = v1[row["ticker"], column]
+            seen.add((row["ticker"], column))
+            assert _tight(_words(cell)) == _bare(markup), (row["ticker"], column)
+            assert _tips(cell) == {html.unescape(t) for t in re.findall(r'title="([^"]*)"', markup)}, (row["ticker"], column)
+    assert seen == set(v1) and len(v1) == 6 * 25
+
+
+def test_the_sections_the_gates_and_the_folds_say_what_v1s_say(page):
+    answer = v2_split.read_page(page)
+    titles = re.findall(r'<div class="section-title [^"]*">\S+ (.*?) <span class="n"[^>]*>\((\d+)\)', page)
+    assert [(s["title"], s["count"]) for s in answer["sections"]] == [(html.unescape(t), n) for t, n in titles]
+    assert [row["ticker"] for row in _rows(answer)] == re.findall(r'<tr class="[^"]*" data-ticker="([^"]+)"', page)
+    assert {s["title"].rsplit(" ", 1)[1] for s in answer["sections"]} == {"AM", "PM", "Other"}
+    gates = page.split('<div class="formula" style="line-height:1.7">')[1].split("</div>")[0]
+    assert _tight("".join(p["t"] for line in answer["gates"] for p in line)) == _bare(gates)
+    folds = "".join(m for m in re.findall(r'(?s)<details class="section methodology".*?</details>', page))
+    said = "".join(f["title"] + "".join(b.get("text", "") + "".join(b.get("lines", [])) + "".join(b.get("head", [])) + "".join(c for r in b.get("rows", []) for c in r)
+                                       for b in f["blocks"]) for f in answer["folds"])
+    assert _tight(said) == _bare(folds)
+    assert "This is not a hit rate" in " ".join(line for b in answer["folds"][1]["blocks"] for line in b.get("lines", []))
+
+
+def test_every_colour_and_class_of_the_table_has_a_tone(page):
+    root = v2_split.tree(page)
+    names = {name for td in root.all("td", has="data-col") for node in td.walk() for name in v2_split.names_of(node)}
+    strokes = {n.get("stroke") for td in root.all("td", has="data-col") for n in td.all("polyline")}
+    assert names - set(v2_split.TONES) - v2_split.SHAPES == set() and strokes <= set(v2_split.TONES)
+    assert {"tone-bull", "tone-bear", "tone-neutral", "tone-info", "tone-muted", "bm-x", "gex-cap"} <= names
+
+
+def test_a_row_sorts_by_v1s_values_and_a_chip_keeps_the_rows_v1s_rule_keeps(page):
+    by = {row["ticker"]: row for row in _rows(v2_split.read_page(page))}
+    assert by["ZQAA"]["passes"] == ["score6", "accel", "bull", "liq", "wl"] and by["ZQEE"]["passes"] == ["liq", "wl"]
+    assert by["ZQAA"]["sort"]["insider"] == 2_450_000 and by["ZQAA"]["sort"]["date"] == "2026-12-24" and "insider" not in by["ZQCC"]["sort"]
+
+
+@pytest.mark.parametrize(("value", "digits", "said"), [(0.5, 0, "1"), (2.5, 0, "3"), (-2.5, 0, "-3"), (1.005, 2, "1.00"), (0.125, 2, "0.13")])
+def test_a_half_is_rounded_as_the_browser_rounds_it(value, digits, said):
+    assert v2_split._fixed(value, digits) == said
+
+
+def test_the_sample_file_is_the_answer(tmp_path):
+    assert rows.SAMPLE.read_text(encoding="utf-8") == rows.text(tmp_path), "run python -m revenuechaser.module_earnings_radar.tests.radar_rows"
+    assert rows.V1.read_text(encoding="utf-8") == rows.v1_text(tmp_path)
+
+
+def test_no_events_no_card_no_page_and_another_versions_page_each_say_so(tmp_path):
+    said = rows.answers(tmp_path)
+    assert {name: a["state"] for name, a in said.items()} == {"page": "page", "empty": "empty", "bare": "empty", "none": "none", "old": "old"}
+    assert said["bare"]["message"].startswith("No card in this Fetch: none of the 41 calendar names") and said["bare"]["gates"]
+    assert {a["asof"] for name, a in said.items() if name in ("page", "bare", "empty")} == {"2026-12-24T11:35:00+00:00"}
+    assert all(a["message"] and (a["hint"] or name == "bare") for name, a in said.items() if name != "page")
+
+
+def test_the_route_reads_the_written_page_again_only_when_it_changed_and_writes_nothing(served, monkeypatch):
+    assert _get()["state"] == "none"
+    rows.write_page(served, rows.cards(), rows.STATS)
+    before = {p: p.stat().st_mtime_ns for p in served.parent.rglob("*")}
+    reads = []
+    real = v2_split.answer
+    monkeypatch.setattr(v2_split, "answer", lambda path: reads.append(path) or real(path))
+    assert _get() == _get() == json.loads(json.dumps(real(served))) and len(reads) == 1
+    _get("?refresh=1")
+    assert len(reads) == 2 and {p: p.stat().st_mtime_ns for p in served.parent.rglob("*")} == before
+    rows.write_page(served, rows.cards()[:2])
+    assert len(_rows(_get())) == 2 and len(reads) == 3
+
+
+def test_another_site_gets_nothing(served):
+    assert _get(status=403, **{"Sec-Fetch-Site": "cross-site"})["ok"] is False
+
+
+def test_a_name_the_filters_excluded_stands_in_v1s_last_section(tmp_path):
+    """A run scores no excluded name today, so v1 draws this section on no page; if it does, v2 shows it too."""
+    cards = rows.cards()[:2]
+    cards[1].filter_status = "excluded"
+    sections = v2_split.read_page(rows.write_page(tmp_path / "page.html", cards))["sections"]
+    assert [(s["title"], [r["ticker"] for r in s["rows"]]) for s in sections][-1] == ("Excluded by Filters", ["ZQBB"])

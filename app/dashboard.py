@@ -884,6 +884,31 @@ def api_spxgamma_v2():
     return jsonify(answer)
 
 
+#: The page of ``/api/earnings/v2`` last read, by the written file's own time and size.
+_EARNINGS_MEMO: dict[tuple, dict] = {}
+
+
+@app.route("/api/earnings/v2")
+def api_earnings_v2():
+    """What v2's Earnings Radar draws: the page v1's last Fetch wrote, read back as data, and re-used while that file is
+    the same. ``?refresh=1`` reads it again. Starts nothing and writes nothing."""
+    from revenuechaser.module_earnings_radar import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    path = runners.EARNINGS_LATEST
+    try:
+        kept = path.stat()
+        key = (str(path), kept.st_mtime_ns, kept.st_size)
+    except OSError:
+        return jsonify(v2_split.answer(path))
+    if key not in _EARNINGS_MEMO or request.args.get("refresh") == "1":
+        answer = v2_split.answer(path)
+        _EARNINGS_MEMO.clear()
+        _EARNINGS_MEMO[key] = answer
+        return jsonify(answer)
+    return jsonify(_EARNINGS_MEMO[key])
+
+
 @app.route("/api/spxgamma/v2/days")
 def api_spxgamma_v2_days():
     """v1's calendar for v2's SPX Gamma: each weekday's gamma sign and whether the day can be opened. Starts nothing."""
