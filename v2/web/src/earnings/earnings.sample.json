@@ -1632,7 +1632,8 @@
        },
        "edge": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No expected move is stored for this report, so past moves have nothing to be compared with."
        },
        "surprises": {
         "t": "N/A",
@@ -1649,12 +1650,13 @@
        },
        "price": {
         "t": "—",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No stored price for this name"
        },
        "gex": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "waiting for ThetaData (#2015 GEX)"
+        "tip": "No stored options for this name"
        },
        "liquidity": {
         "t": "N/A",
@@ -1810,7 +1812,8 @@
        },
        "edge": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "Fewer than three past 1-day moves could be worked out from the stored closes."
        },
        "surprises": {
         "t": "N/A",
@@ -1829,20 +1832,9 @@
         "t": "$41.20"
        },
        "gex": {
-        "t": "flip N/A",
+        "t": "N/A",
         "tone": "muted",
-        "tip": "Call wall — · Put wall — · Flip — · Magnet —",
-        "levels": [
-         {
-          "key": "S",
-          "kind": "spot",
-          "name": "spot",
-          "strike": "41.20",
-          "tip": "Spot — current price $41.20",
-          "tick": 0.0,
-          "at": 0.0
-         }
-        ]
+        "tip": "No stored options for this name"
        },
        "liquidity": {
         "t": "Tradeable",
@@ -2179,7 +2171,8 @@
        },
        "edge": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "Fewer than three past 1-day moves could be worked out from the stored closes."
        },
        "surprises": {
         "t": "N/A",
@@ -2198,20 +2191,9 @@
         "t": "$41.20"
        },
        "gex": {
-        "t": "flip N/A",
+        "t": "N/A",
         "tone": "muted",
-        "tip": "Call wall — · Put wall — · Flip — · Magnet —",
-        "levels": [
-         {
-          "key": "S",
-          "kind": "spot",
-          "name": "spot",
-          "strike": "41.20",
-          "tip": "Spot — current price $41.20",
-          "tick": 0.0,
-          "at": 0.0
-         }
-        ]
+        "tip": "No stored options for this name"
        },
        "liquidity": {
         "t": "Tradeable",
@@ -2580,12 +2562,14 @@
         }
        },
        "price": {
-        "t": "$41.20"
+        "t": "$41.20",
+        "tip": "The last stored close, of 2026-12-04",
+        "sub": "close 12/04"
        },
        "gex": {
-        "t": "-6.4% vs flip",
+        "t": "-3.2% vs flip · 12/21",
         "tone": "neg",
-        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $44.00 · Magnet —",
+        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $44.00 · Magnet — · stored evening of 2026-12-21, spot is that day's close",
         "levels": [
          {
           "key": "P",
@@ -2600,10 +2584,10 @@
           "key": "S",
           "kind": "spot",
           "name": "spot",
-          "strike": "41.20",
-          "tip": "Spot — current price $41.20",
-          "tick": 45.7,
-          "at": 45.7
+          "strike": "42.60",
+          "tip": "Spot — close of 2026-12-21 $42.60",
+          "tick": 65.7,
+          "at": 65.7
          },
          {
           "key": "F",
@@ -2791,7 +2775,7 @@
           ],
           [
            "Avg implied move",
-           "N/A"
+           "not stored"
           ],
           [
            "Over-implied rate",
@@ -2822,7 +2806,7 @@
           ],
           [
            "Avg implied move",
-           "N/A"
+           "not stored"
           ],
           [
            "Over-implied rate",
@@ -3010,7 +2994,7 @@
         "R4 · Volatility",
         "vehicle 0%",
         "Expected-move box, volume-book GEX regime, last-4 straddle",
-        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"
+        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
         "R5 · Positioning",
@@ -3055,6 +3039,21 @@
        "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
        "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
        "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Price, past quarters and GEX — where they come from"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "· Shown only. No rule, score, gate or order reads anything in this list.",
+       "· Price: the last stored daily close, with its day when it is older than the latest session.",
+       "· Past 1-day move: worked out from the daily closes. A report before the open moves its own day, one after the close the next session. The time of day of a past report is not stored, so the time of this report is used for all of them; without one there is no 1-day move.",
+       "· Past implied move: empty. No option price from before those reports is stored.",
+       "· Edge: the median 1-day move of the last four reports before this one, against the expected move. It needs three past moves and an expected move.",
+       "· GEX after the report: the last stored evening before the report day, against that evening's close."
       ]
      },
      {
@@ -3514,7 +3513,7 @@
         "R4 · Volatility",
         "vehicle 0%",
         "Expected-move box, volume-book GEX regime, last-4 straddle",
-        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"
+        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
         "R5 · Positioning",
@@ -3559,6 +3558,21 @@
        "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
        "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
        "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Price, past quarters and GEX — where they come from"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "· Shown only. No rule, score, gate or order reads anything in this list.",
+       "· Price: the last stored daily close, with its day when it is older than the latest session.",
+       "· Past 1-day move: worked out from the daily closes. A report before the open moves its own day, one after the close the next session. The time of day of a past report is not stored, so the time of this report is used for all of them; without one there is no 1-day move.",
+       "· Past implied move: empty. No option price from before those reports is stored.",
+       "· Edge: the median 1-day move of the last four reports before this one, against the expected move. It needs three past moves and an expected move.",
+       "· GEX after the report: the last stored evening before the report day, against that evening's close."
       ]
      },
      {

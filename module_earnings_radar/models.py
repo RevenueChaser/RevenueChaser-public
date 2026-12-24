@@ -217,6 +217,9 @@ class TradeCard:
     rotation_quadrant: str = ""
     rotation_score: float = 0.0
     current_price: str = ""
+    price_as_of: str = ""           # ISO day of a price older than the latest complete session, else "" (#2819)
+    gex_spot: str = ""              # the price the GEX levels are compared with: the close of their own evening
+    gex_as_of: str = ""             # ISO day of GEX levels older than the latest complete session, else ""
     gex_call_wall: str = ""
     gex_put_wall: str = ""
     gex_gamma_flip: str = ""

@@ -883,7 +883,7 @@ function renderPriceMetrics(qs) {
   var avgI = im.length ? (im.reduce(function(s,q){return s+q.implied;},0)/im.length) : null;
   var overRate = both.length >= 2 ? (over.length/both.length*100).toFixed(0)+'%' : 'Insufficient history';
   return '<span><b>Avg actual move:</b> ' + (avgA != null ? avgA.toFixed(1)+'%' : 'N/A') + '</span>'
-    + '<span><b>Avg implied move:</b> ' + (avgI != null ? avgI.toFixed(1)+'%' : 'N/A') + '</span>'
+    + '<span><b>Avg implied move:</b> ' + (avgI != null ? avgI.toFixed(1)+'%' : 'not stored') + '</span>'
     + '<span><b>Over-implied rate:</b> ' + overRate + '</span>';
 }
 function renderEpsMetrics(qs) {
@@ -1471,7 +1471,9 @@ def _action_tip(card) -> str:
 
 def _edge_cell(card) -> str:
     if not card.edge_ratio or not card.edge_median_realized:
-        return '<span style="color:#484f58">N/A</span>'
+        why = ("No expected move is stored for this report, so past moves have nothing to be compared with."
+               if not card.expected_move_pct else "Fewer than three past 1-day moves could be worked out from the stored closes.")
+        return f'<span style="color:#484f58" title="{why}">N/A</span>'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")
     tip = (f"{ratio:.2f}x — display only, NOT the R4 vol-edge. Median historical 1-day "
@@ -1481,10 +1483,18 @@ def _edge_cell(card) -> str:
             f'<span class="tw-pct" style="color:#8b949e">real {card.edge_median_realized:.1f}% / imp {card.expected_move_pct:.1f}%</span>')
 
 
-def _price_cell(price: str) -> str:
+def _short_day(iso: str) -> str:
+    """``2026-12-04`` as the table's other dates read: ``12/04``."""
+    return f"{iso[5:7]}/{iso[8:10]}"
+
+
+def _price_cell(price: str, as_of: str = "") -> str:
+    """The price, and under it the day of a close older than the latest session (``as_of``, ISO)."""
     if not price:
-        return '<span style="color:#484f58">—</span>'
-    return f'<span style="color:#a5d6ff;font-size:11px;font-weight:600">{esc(price)}</span>'
+        return '<span style="color:#484f58" title="No stored price for this name">—</span>'
+    tip = f' title="The last stored close, of {esc(as_of)}"' if as_of else ""
+    old = f' <span class="tw-pct" style="color:#8b949e">close {_short_day(as_of)}</span>' if as_of else ""
+    return f'<span style="color:#a5d6ff;font-size:11px;font-weight:600"{tip}>{esc(price)}</span>{old}'
 
 
 def _trade_by_iso(card) -> str:
@@ -1634,15 +1644,19 @@ def _gex_nudge(positions: list, gap: float = 16.0) -> list:
 def _gex_profile_cell(card) -> str:
     """Horizontal GEX track: raw ticks on the true price scale, plus labelled
     level keys (P/M/S/F/C) anchored to their ticks and nudged apart."""
+    # Levels of an older evening are compared with that evening's own close, never with today's price (#2819).
+    spot_text = card.gex_spot or ("" if card.gex_as_of else card.current_price)
     levels = []
     for attr, letter, cls, short, full in _GEX_LEVELS:
-        val = _gex_num(getattr(card, attr, ""))
+        val = _gex_num(spot_text if cls == "spot" else getattr(card, attr, ""))
         if val is None:
             continue
+        if cls == "spot" and card.gex_as_of:
+            full = f"Spot — close of {card.gex_as_of}"
         levels.append({"letter": letter, "cls": cls, "short": short,
                        "full": full, "value": val})
-    if not levels:
-        return '<span style="color:#484f58" title="waiting for ThetaData (#2015 GEX)">N/A</span>'
+    if all(l["cls"] == "spot" for l in levels):     # a price alone is no GEX profile
+        return '<span style="color:#484f58" title="No stored options for this name">N/A</span>'
 
     xs = [l["value"] for l in levels]
     lo, hi = min(xs), max(xs)
@@ -1678,8 +1692,12 @@ def _gex_profile_cell(card) -> str:
     else:
         tone = "bull" if vs >= 0 else "bear"
         cap = f"{'+' if vs >= 0 else ''}{vs * 100:.1f}% vs flip"
+    if card.gex_as_of:
+        cap += f" · {_short_day(card.gex_as_of)}"
     tip = (f"Call wall {card.gex_call_wall or '—'} · Put wall {card.gex_put_wall or '—'} · "
            f"Flip {card.gex_gamma_flip or '—'} · Magnet {card.gex_gamma_magnet or '—'}")
+    if card.gex_as_of:
+        tip += f" · stored evening of {card.gex_as_of}, spot is that day's close"
     return (f'<div class="gex-track-wrap" title="{esc(tip)}">'
             f'<div class="gex-cap {tone}">{cap}</div>'
             f'<div class="gex-track">{markers}</div>'
@@ -1732,7 +1750,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "no vote (0%)", "GAAP operating margin + opex/franchise tag; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
-        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
+        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
         ("R6 · Macro", "warning 0%", "Warning on extreme 10Y rate beta; names an FOMC/CPI day beside the report, never blocks", "FRED DGS10 (stored)"),
         ("R7 · Accounting", "no vote (0%)", "Signed Sloan accruals, last filed quarter; no vote until a forward test shows an edge", "SEC statements filed before the report day (stored); without them the drawer says why"),
@@ -1751,6 +1769,19 @@ def _methodology_tables(filter_stats: dict = None) -> str:
           f'0.10 / {COVERAGE_WEIGHT_TOTAL:.2f} = {_R8_MAX_COVERAGE:.1f}%, never 100%, and one rule alone calls no trade.<br><br>')
     h += 'This is <b>not a hit rate</b>. A 22 does not mean “right 22% of the time.” It means R8 returned data.<br>'
     h += 'A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE.<br>'
+    h += '</div>'
+
+    h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">Price, past quarters and GEX — where they come from</h3>'
+    h += '<div style="color:#8b949e;font-size:11px;line-height:1.7">'
+    h += '· <b style="color:#c9d1d9">Shown only.</b> No rule, score, gate or order reads anything in this list.<br>'
+    h += '· <b style="color:#c9d1d9">Price</b>: the last stored daily close, with its day when it is older than the latest session.<br>'
+    h += ('· <b style="color:#c9d1d9">Past 1-day move</b>: worked out from the daily closes. A report before the open moves its own day, one '
+          'after the close the next session. The time of day of a past report is not stored, so the time of this report is used for all of '
+          'them; without one there is no 1-day move.<br>')
+    h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'
+    h += ('· <b style="color:#c9d1d9">Edge</b>: the median 1-day move of the last four reports before this one, against the expected move. It needs '
+          'three past moves and an expected move.<br>')
+    h += '· <b style="color:#c9d1d9">GEX after the report</b>: the last stored evening before the report day, against that evening\'s close.<br>'
     h += '</div>'
 
     # Rotation: the rule as built (plan v5 7e). The typed cluster-to-ETF table that stood here named pairs nothing reads.
@@ -1927,7 +1958,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                 "surprises": _er_spark_cell(card),
                 "beatMiss": _beat_miss_cell(card),
                 "sinceEr": _render_since_er_chart(card.since_er_chart),
-                "price": _price_cell(card.current_price),
+                "price": _price_cell(card.current_price, card.price_as_of),
                 "gex": _gex_profile_cell(card),
                 "liquidity": _liquidity_cell(card),
                 "mcap": esc(card.market_cap or "—"),

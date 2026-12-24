@@ -424,7 +424,7 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     consensus = next((q["eps_est"] for q in reversed(quarters) if q["eps_est"] is not None), None)
     out = {
         "move": [["Avg actual move", "N/A" if moved is None else f"{_fixed(moved, 1)}%"],
-                 ["Avg implied move", "N/A" if implied is None else f"{_fixed(implied, 1)}%"],
+                 ["Avg implied move", "not stored" if implied is None else f"{_fixed(implied, 1)}%"],
                  ["Over-implied rate", f"{_fixed(over / len(both) * 100, 0)}%" if len(both) >= 2 else "Insufficient history"]],
         "eps": [["EPS beat rate", f"{_fixed(beats / len(known) * 100, 0)}%" if known else "N/A"],
                 ["Avg EPS surprise", _pct(surprise)],

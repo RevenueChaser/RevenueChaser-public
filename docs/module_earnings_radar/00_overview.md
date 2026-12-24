@@ -86,6 +86,20 @@ confidence_score = 100 × Σ(weight_i × coverage_i) / 0.45 × (1 − disagreeme
 | Screener | `/api/screener/stocks` | Liquidity filters, OI, volume |
 | Rotation | ETF OHLC weekly vs SPY | Rotation quadrant per ticker |
 
+### Shown, and read by no rule (#2819)
+
+Since Unusual Whales ended (#1860) these card fields come from the store, through `module_earnings_radar/shown.py`. They are
+kept apart from the rules' inputs: R4 still has no price and no past moves, R6 still knows no past report day.
+
+| Field | From | Empty when |
+|---|---|---|
+| Price | the last stored daily close, with its day when it is older than the latest session | no stored bar |
+| Past quarters, EPS | `earnings_reported`, the series R2 reads | the company has no row there |
+| Past 1-day move | the reaction session's close over the close before it | the report has no known time of day (the time of the card's own report stands for the past ones), or a session has no bar |
+| Past implied move | nothing: no option price from before those reports is stored | always |
+| Edge | median 1-day move of the last four reports before this one, over the expected move | fewer than three moves, or no expected move |
+| GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the nightly option chain did not hold the name |
+
 ## Sector Classification
 
 Tick are classified into 6 clusters via GICS sector → cluster routing:
