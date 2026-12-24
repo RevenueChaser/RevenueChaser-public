@@ -46,21 +46,13 @@ fun watchSorted(rows: List<JsonObject>, sort: Sort?, values: Map<String, JsonObj
         val merged = mergedRow(row, values)
         val now = last(row.str("t") ?: "")
         if (now != null && sort.key == "last") return now
-        if (now != null && (sort.key == "chgp" || sort.key == "chg")) liveMove(merged, sort.key, now)?.let { return it }
+        if (now != null && sort.key == "chgp") return liveChgp(merged.num("last"), merged.num("chgp"), now)
         val p = merged[sort.key] as? JsonPrimitive ?: return null
         if (p is JsonNull) return null
         // A long date or text stands by its first part, as the web's cell holds it.
         return if (p.isString) p.content.substringBefore(" · ").substringBefore(", ").ifEmpty { null } else p.doubleOrNull
     }
     return rows.map { it to value(it) }.sortedWith { a, b -> compareValues(a.second, b.second, sort.desc) }.map { it.first }
-}
-
-private fun liveMove(row: JsonObject, key: String, now: Double): Double? {
-    val last = (row["last"] as? JsonPrimitive)?.doubleOrNull
-    val chgp = (row["chgp"] as? JsonPrimitive)?.doubleOrNull
-    if (key == "chgp") return liveChgp(last, chgp, now)
-    val before = (row["chg"] as? JsonPrimitive)?.doubleOrNull?.let { last?.minus(it) } ?: return null
-    return now - before
 }
 
 /** The 3-month line of a row, from the `trend` part. */

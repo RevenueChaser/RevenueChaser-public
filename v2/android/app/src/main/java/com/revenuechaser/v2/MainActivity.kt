@@ -82,7 +82,6 @@ import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.LiveUiState
 import com.revenuechaser.v2.ui.parseBars
 import com.revenuechaser.v2.ui.parseLiveFlow
-import com.revenuechaser.v2.ui.storedAt
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
@@ -344,7 +343,10 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
                 val current = lane.parsed.value
                 lane.parsed.value = current?.copy(payload = payload) ?: WatchBoard(payload, emptyMap())
                 // The derived tabs were read against the old payload; the next view reads them again.
-                watchTabs.filterKeys { it.startsWith("${payload.listId}.") }.forEach { it.value.parsed.value = null }
+                // The 3-month lines stay up meanwhile, so that an edit does not blank or re-sort the rows.
+                val trend = "${payload.listId}.trend"
+                watchTabs.filterKeys { it.startsWith("${payload.listId}.") && it != trend }.forEach { it.value.parsed.value = null }
+                if (trend in watchTabs) refreshWatchTab(payload.listId, "trend")
                 watchTabsVersion.value += 1
             }
             done(res)
@@ -395,11 +397,11 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The opened ticker's one-minute bars, every 5 s. The ingest streams them only while [pollQuotes] names the ticker. */
     suspend fun pollBars(ui: LiveUiState, sym: String) = pollStored(door, "bars", sym, 5_000L, { cm.isActiveNetworkMetered }) { text ->
-        withContext(Dispatchers.Default) { parseBars(text) }?.let { if (ui.sym == sym) ui.bars = it; storedAt(text) }
+        withContext(Dispatchers.Default) { parseBars(text) }?.let { if (ui.sym == sym) ui.bars = it; it.ts }
     }
 
     suspend fun pollFlow(ui: LiveUiState, sym: String) = pollStored(door, "flow", sym, 1_000L, { cm.isActiveNetworkMetered }) { text ->
-        withContext(Dispatchers.Default) { parseLiveFlow(text) }?.let { if (ui.sym == sym) ui.table = take(ui.table, it); storedAt(text) }
+        withContext(Dispatchers.Default) { parseLiveFlow(text) }?.let { if (ui.sym == sym) ui.table = take(ui.table, it); it.ts }
     }
 
     /** The envelope, then its head part (`fund-head`: the footer's statements source). The open row's detail part is
@@ -664,7 +666,7 @@ fun App(vm: RcViewModel) {
     val leapsRead by vm.leaps.board.refreshing.collectAsState()
     val leapsBusy = leapsRead || leapsPicked?.reading == true
     val leapsUi = remember { LeapsUiState() }
-    val liveUi = remember { LiveUiState() }
+    val liveUi = rememberSaveable(saver = LiveUiState.Saver) { LiveUiState() }
     val onLeaps = page == 3 && moreKey == LEAPS_BOARD
     val leapsSeen = remember { booleanArrayOf(false) }
     if (moreKey == LEAPS_BOARD) leapsSeen[0] = true
@@ -970,9 +972,13 @@ fun App(vm: RcViewModel) {
                             nowMs = now,
                             refreshing = watchBusy,
                             shownTab = watchShownTab,
-                            onRefresh = { vm.refreshWatch(watchList) },
+                            onRefresh = {
+                                vm.refreshWatch(watchList)
+                                if (actualWatchId.isNotEmpty()) vm.refreshWatchTab(actualWatchId, watchPart)
+                            },
                             onChoose = { id -> watchList = id.ifEmpty { "first" }; watchTab = null },
-                            onTab = { watchTab = it },
+                            // A tab whose numbers could not be read is asked for again when it is pressed again.
+                            onTab = { if (it == watchShownTab && watchTabSnap?.problem != null) vm.refreshWatchTab(actualWatchId, watchPart); watchTab = it },
                             onRefreshLists = { vm.refreshLists() },
                             onPress = { listId, path, body, done -> vm.watchPress(watchList, listId, path, body, done) },
                             onNewList = { name, done -> vm.watchNew(name, done) },

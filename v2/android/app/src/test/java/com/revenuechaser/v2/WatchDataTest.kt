@@ -131,7 +131,8 @@ class WatchDataTest {
         // BRIO trades at 60 now: 17.6% over its last close of 51.02, where the store says -2%.
         assertEquals(listOf("BRIO", "ALDR", "DUNE", "CASK"), order("chgp", true) { if (it == "BRIO") 60.0 else null })
         assertEquals(listOf("ALDR", "DUNE", "BRIO", "CASK"), order("chgp", true))
-        assertEquals(listOf("ALDR", "BRIO", "DUNE", "CASK"), order("chg", true) { if (it == "BRIO") 60.0 else null })
+        // The row prints the dollar change as stored, so it stands by that.
+        assertEquals(listOf("ALDR", "DUNE", "BRIO", "CASK"), order("chg", true) { if (it == "BRIO") 60.0 else null })
         val trend = mapOf("NASDAQ:CASK" to JsonObject(mapOf("p3M" to JsonPrimitive(4.0))), "DUNE" to JsonObject(mapOf("p3M" to JsonPrimitive(6.0))))
         assertEquals(listOf("DUNE", "CASK", "ALDR", "BRIO"), order("p3M", true, trend))
     }

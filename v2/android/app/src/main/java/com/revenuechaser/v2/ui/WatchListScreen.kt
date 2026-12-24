@@ -142,7 +142,7 @@ internal fun RcInput(value: String, placeholder: String, onChange: (String) -> U
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = if (onDone == null) KeyboardOptions.Default else KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),
         keyboardActions = KeyboardActions(onGo = { onDone?.invoke() }),
-        modifier = modifier.height(28.dp),
+        modifier = modifier.height(28.dp).semantics { contentDescription = placeholder },
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(6.dp))
@@ -509,7 +509,7 @@ fun WatchListScreen(
                                     tabValues == null && p.symbols > 0 ->
                                         RcSkeletonRows(listOf(1f, 0.8f, 0.6f), 4)
                                 }
-                            } else if (tabSnapshot?.problem != null && tabValues == null) RcNotice("The 3M lines could not be read: ${tabSnapshot.problem.sentence}")
+                            } else if (tabSnapshot?.problem != null && tabValues == null) RcNotice("The 3M lines could not be read: ${tabSnapshot.problem.sentence} Press the Price tab to try again.")
                             if (p.symbols == 0) RcNotice("This list has no symbols yet.")
                         }
                     }

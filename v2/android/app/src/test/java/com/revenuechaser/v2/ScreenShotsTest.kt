@@ -98,6 +98,7 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import org.junit.Before
 import org.junit.Rule
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -123,6 +124,9 @@ class ScreenShotsTest {
     @get:Rule val compose = createComposeRule()
 
     private val now = Instant.parse("2026-12-10T09:00:00Z").toEpochMilli()
+
+    @Before fun emptyHub() = QuoteHub.reset()
+
     private val body = fixture("fundamentals.json")
     private val board = parseScreener(body, now)!!
     private val head = parsePart(fixture("fund-head.json"))
@@ -637,7 +641,7 @@ class ScreenShotsTest {
 
     private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
         liveFrame()
-        val ui = LiveUiState().apply { open("ALDR"); flowOn = flow; bars = liveBars(); set() }
+        val ui = LiveUiState().apply { open("ALDR"); showFlow(flow); bars = liveBars(); set() }
         shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
     }
 
@@ -660,7 +664,7 @@ class ScreenShotsTest {
         val step = Json.parseToJsonElement(java.io.File("../../web/src/live/flow.sample.json").readText()).jsonObject["steps"]!!.jsonArray[0].jsonObject
         val flow = parseLiveFlow(step["flow"].toString().replace("1797604318", "${liveNow / 1000 - 1}").replace("1797604200", "${liveNow / 1000 - 119}"))!!
         livePane(true) { table = take(null, flow) }
-        compose.onNodeWithText("Puts $", substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Strike 100. Calls: since 19:27 480K 1.2K · 100% ask, today 95.0K 900.", substring = true).assertExists()
         compose.onNodeWithText("102.50").performScrollTo()
         capture()
     }

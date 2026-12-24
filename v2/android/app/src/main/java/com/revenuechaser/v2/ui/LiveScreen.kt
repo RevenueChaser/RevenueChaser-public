@@ -34,6 +34,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,12 +121,24 @@ class LiveUiState {
     var sym by mutableStateOf<String?>(null)
         private set
     var flowOn by mutableStateOf(false)
+        private set
     var bars by mutableStateOf<Bars?>(null)
     var table by mutableStateOf<FlowTable?>(null)
     /** The option flow stays chosen for the next ticker, as on the web. */
     fun open(ticker: String?) {
         if (ticker != sym) { bars = null; table = null }
         sym = ticker
+    }
+
+    /** Switched off, its figures go: the server's sums start again with the next look. */
+    fun showFlow(on: Boolean) {
+        if (!on) table = null
+        flowOn = on
+    }
+
+    companion object {
+        /** What is open outlives a turn of the phone; its figures come with the next answer. */
+        val Saver = listSaver<LiveUiState, Any?>({ listOf(it.sym, it.flowOn) }) { (sym, flow) -> LiveUiState().apply { open(sym as String?); showFlow(flow == true) } }
     }
 }
 
@@ -282,7 +295,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
             Text(sym, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(q?.last?.let { priceText(it, "$", null) } ?: DASH, color = c.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
             Box(Modifier.weight(1f)) { QuoteMark(q, feed.notLive[sym], nowMs, live) }
-            RcToggle("Options flow", ui.flowOn) { ui.flowOn = !ui.flowOn }
+            RcToggle("Options flow", ui.flowOn) { ui.showFlow(!ui.flowOn) }
         }
         CoQuiet("Trades minute by minute, as IBKR streams them. Up to four tickers are charted at once.")
         RcSegmented(listOf(COMPACT to COMPACT, EXPANDED to EXPANDED), size, Modifier) { size = it }
@@ -368,9 +381,9 @@ private fun CandleChart(sym: String, b: Bars, height: Dp) {
                 }
                 Column(Modifier.width(44.dp).fillMaxHeight()) {
                     Column(Modifier.weight(0.74f), verticalArrangement = Arrangement.SpaceBetween) {
-                        listOf(high, (high + low) / 2, low).forEach { Text(priceText(it, "", null), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+                        listOf(high, (high + low) / 2, low).distinct().forEach { Text(priceText(it, "", null), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
                     }
-                    Box(Modifier.weight(0.26f), contentAlignment = Alignment.BottomStart) { Text(fmtCompact(most), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+                    Box(Modifier.weight(0.26f), contentAlignment = Alignment.TopStart) { Text(count(most), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(end = 50.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -400,13 +413,15 @@ private fun FlowPanel(sym: String, table: FlowTable?, feed: Feed, feedOff: Boole
             if (days.size > 1) RcSegmented(days.map { it to expiryDay(it) }, exp, Modifier) { picked = it }
             else Text("Expiry ${expiryDay(exp)}", color = c.fg, fontSize = 12.sp)
             val five = fiveLabel(table, exp)
-            FlowLine({ FlowText("Calls $", five, it, true) }, { FlowText("Calls $", "today", it, true) }, { FlowText("Strike", "", it, true) }, { FlowText("Puts $", "today", it, true) }, { FlowText("Puts $", five, it, true) })
+            FlowLine("Calls and puts in dollars: the last five minutes ($five), then today", { FlowText("Calls $", five, it, true) }, { FlowText("Calls $", "today", it, true) }, { FlowText("Strike", "", it, true) }, { FlowText("Puts $", "today", it, true) }, { FlowText("Puts $", five, it, true) })
             remember(flow, exp) { strikes(flow, exp) }.forEach { row ->
                 HorizontalDivider(color = c.border)
+                val strike = fixed(row.strike, if (row.strike == Math.rint(row.strike)) 0 else 2, grouped = true)
+                val cells = listOf(lastFive(row.call), wholeDay(row.call), wholeDay(row.put), lastFive(row.put))
+                val said = cells.map { if (it.figure == DASH) "none" else "${it.figure} ${it.detail}".trim() }
                 FlowLine(
-                    { FlowText(lastFive(row.call), it) }, { FlowText(wholeDay(row.call), it) },
-                    { FlowText(fixed(row.strike, if (row.strike == Math.rint(row.strike)) 0 else 2, grouped = true), "", it, bold = true) },
-                    { FlowText(wholeDay(row.put), it) }, { FlowText(lastFive(row.put), it) },
+                    "Strike $strike. Calls: $five ${said[0]}, today ${said[1]}. Puts: today ${said[2]}, $five ${said[3]}",
+                    { FlowText(cells[0], it) }, { FlowText(cells[1], it) }, { FlowText(strike, "", it, bold = true) }, { FlowText(cells[2], it) }, { FlowText(cells[3], it) },
                 )
             }
         }
@@ -420,7 +435,7 @@ private fun FlowPanel(sym: String, table: FlowTable?, feed: Feed, feedOff: Boole
 }
 
 @Composable
-private fun FlowLine(vararg cells: @Composable (Alignment.Horizontal) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun FlowLine(said: String, vararg cells: @Composable (Alignment.Horizontal) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).semantics(mergeDescendants = true) { contentDescription = said }, verticalAlignment = Alignment.CenterVertically) {
     cells.forEachIndexed { i, cell ->
         val side = if (i == 0) Alignment.Start else if (i == cells.lastIndex) Alignment.End else Alignment.CenterHorizontally
         Box(Modifier.weight(if (i == 2) 0.7f else if (side == Alignment.CenterHorizontally) 0.9f else 1.25f), contentAlignment = BiasAlignment(if (i == 0) -1f else if (i == cells.lastIndex) 1f else 0f, 0f)) { cell(side) }

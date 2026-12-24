@@ -142,7 +142,7 @@ fun RcSymbolTile(ticker: String, etf: Boolean = false, onList: Boolean = false, 
     val tint = tints[(hashTicker(ticker) % tints.size).toInt()]
     val shape = RoundedCornerShape(if (etf) 13.dp else 6.dp)
     Box(
-        Modifier.then(if (onOpen != null) Modifier.height(36.dp).clickable(enabled = true, onClick = onOpen) else Modifier),
+        Modifier.then(if (onOpen != null) Modifier.height(36.dp).clickable(onClickLabel = "Watch lists of $ticker", onClick = onOpen) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Box(

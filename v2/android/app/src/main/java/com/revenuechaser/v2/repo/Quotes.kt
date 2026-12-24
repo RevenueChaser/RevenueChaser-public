@@ -18,6 +18,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.io.IOException
+import java.math.BigDecimal
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
@@ -71,6 +72,14 @@ object QuoteHub {
 
     /** The flow a row observes for one symbol. */
     fun quote(sym: String): StateFlow<Quote?> = quotes.getOrPut(sym) { MutableStateFlow(null) }
+
+    /** As a phone that has just started; for the tests, which share one hub. */
+    internal fun reset() {
+        _seq.value = 0
+        _feed.value = Feed("down", "", "", "", emptyMap())
+        reached.value = false
+        quotes.clear()
+    }
 
     fun currentQuote(sym: String): Quote? = quotes[sym]?.value
 
@@ -134,11 +143,12 @@ object QuoteHub {
     /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next. */
     /** [sym] is the one ticker the screen opened, which also gets its bars, and [flow] that ticker again while its option flow is on screen. */
     suspend fun poll(door: Door, list: String?, board: String?, sym: String? = null, flow: String? = null, metered: () -> Boolean) {
-        // The last feed the door itself sent: a 204 after a down feed of ours puts it back (as the web, #2352 F3).
-        var doorFeed: Feed? = null
+        // Everything is asked for at the start, because another list may hold quotes that do not move, and after a failure:
+        // a 204 would leave the down feed made up here on screen (as the web, #2352 F3).
+        var all = true
         while (currentCoroutineContext().isActive) {
             val url = buildString {
-                append("api/v1/quotes?since=${_seq.value}")
+                append("api/v1/quotes?since=${if (all) 0 else _seq.value}")
                 if (!list.isNullOrEmpty()) append("&list=${enc(list)}")
                 if (!board.isNullOrEmpty()) append("&board=${enc(board)}")
                 if (!sym.isNullOrEmpty()) append("&sym=${enc(sym)}")
@@ -146,13 +156,10 @@ object QuoteHub {
             }
             try {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
-                if (code == 200) {
-                    // Only a frame that was taken becomes the door's feed: a rejected 200 must not pin a "down" line.
-                    if (withContext(Dispatchers.Default) { applyFrame(text) }) doorFeed = _feed.value
-                } else if (code == 204) {
-                    doorFeed?.let { if (_feed.value !== it) _feed.value = it }
-                } else applyFailure("door $code")
+                all = code != 200 && code != 204
+                if (code == 200) withContext(Dispatchers.Default) { applyFrame(text) } else if (all) applyFailure("door $code")
             } catch (_: IOException) {
+                all = true
                 applyFailure("door unreachable")
             }
             delay(if (metered()) 3_000L else 1_000L)
@@ -166,15 +173,15 @@ private const val FIRST_MS = 1_000L
 private const val FIRST_TRIES = 10
 
 /** Poll what the ingest stored for one ticker, `bars` or `flow`, until cancelled (`bars.ts` `startStored`). [onNew] hears
- * every new answer and gives its time back, as written; a failed read keeps the last one on screen. */
-suspend fun pollStored(door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, onNew: suspend (String) -> String?) {
+ * every new answer and gives its time back, null for one that could not be read; a failed read keeps the last one on screen. */
+suspend fun pollStored(door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, onNew: suspend (String) -> Double?) {
     var since = "0"
     var tries = 0
     while (currentCoroutineContext().isActive) {
         tries += 1
         try {
             val (code, text) = withContext(Dispatchers.IO) { door.getText("api/v1/$kind/${enc(sym)}?since=$since") }
-            if (code == 200) onNew(text)?.let { since = it }
+            if (code == 200) onNew(text)?.let { since = BigDecimal.valueOf(it).toPlainString() }
         } catch (_: IOException) {
             // The feed line above the table already says that the door is away.
         }

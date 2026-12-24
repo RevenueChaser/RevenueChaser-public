@@ -100,9 +100,6 @@ class Flow(
     val contracts: List<Contract>, val refused: Int, val delayed: Int, val error: String?,
 )
 
-/** An answer's own time as the door wrote it, which the next question sends back. */
-fun storedAt(body: String): String? = runCatching { Json.parseToJsonElement(body).jsonObject.text("ts") }.getOrNull()
-
 fun parseLiveFlow(body: String): Flow? = runCatching { parseLiveFlow(Json.parseToJsonElement(body).jsonObject) }.getOrNull()
 
 internal fun parseLiveFlow(o: JsonObject) = Flow(
@@ -173,7 +170,8 @@ fun fiveLabel(table: FlowTable, exp: String?): String {
     return if (f.since == null || f.ts - f.since >= 300) "5 min" else "since ${at((f.since * 1000).toLong(), CLOCK)}"
 }
 
-private fun count(v: Double) = if (v < 1_000) fixed(v, 0) else fmtCompact(v)
+/** A number of shares or contracts. */
+internal fun count(v: Double) = if (v < 1_000) fixed(v, 0) else fmtCompact(v)
 
 /** A cell: the premium, and the small line under it. */
 data class FlowCell(val figure: String, val detail: String)

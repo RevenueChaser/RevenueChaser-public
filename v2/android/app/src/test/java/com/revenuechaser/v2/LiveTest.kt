@@ -5,6 +5,7 @@ import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.ui.Flow
 import com.revenuechaser.v2.ui.FlowTable
+import com.revenuechaser.v2.ui.LiveUiState
 import com.revenuechaser.v2.ui.barSaid
 import com.revenuechaser.v2.ui.barTicks
 import com.revenuechaser.v2.ui.barsShown
@@ -22,7 +23,6 @@ import com.revenuechaser.v2.ui.parseBars
 import com.revenuechaser.v2.ui.parseLiveFlow
 import com.revenuechaser.v2.ui.quoteTime
 import com.revenuechaser.v2.ui.sameSession
-import com.revenuechaser.v2.ui.storedAt
 import com.revenuechaser.v2.ui.strikes
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.typedTicker
@@ -37,6 +37,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.time.Instant
@@ -44,6 +46,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class LiveTest {
+    @Before @After fun emptyHub() = QuoteHub.reset()
+
     private fun ny(y: Int, m: Int, d: Int, h: Int, min: Int): Long =
         ZonedDateTime.of(y, m, d, h, min, 0, 0, ZoneId.of("America/New_York")).toInstant().toEpochMilli()
 
@@ -131,6 +135,21 @@ class LiveTest {
         assertEquals(11.0, QuoteHub.currentQuote("RSET")!!.last!!, 0.0)
     }
 
+    @Test fun `the option figures go with the switch and with the ticker`() {
+        val ui = LiveUiState().apply { open("ALDR"); showFlow(true) }
+        val drawn = FlowTable(Flow(1.0, null, true, emptyList(), 0, 0, null), emptyMap())
+        ui.table = drawn
+        ui.open("ALDR")
+        assertEquals(drawn, ui.table)
+        ui.showFlow(false)
+        assertNull(ui.table)
+        ui.table = drawn
+        ui.bars = bars(2)
+        ui.open("BRIO")
+        assertNull(ui.table)
+        assertNull(ui.bars)
+    }
+
     // ── the one-minute bars ──
 
     private fun bars(n: Int, late: Double = 0.0) = Bars(
@@ -145,7 +164,6 @@ class LiveTest {
         assertFalse(bars(2).forming)
         assertNull(parseBars("""{"t":[60,120],"o":[1],"h":[3,4],"l":[0.5,1],"c":[2,3],"v":[10,20],"ts":1}"""))
         assertEquals("no security definition", parseBars("""{"t":[],"o":[],"h":[],"l":[],"c":[],"v":[],"ts":1.25,"error":"no security definition"}""")!!.error)
-        assertEquals("1797604260.25", storedAt("""{"ts":1797604260.25}"""))
     }
 
     @Test fun `the chart follows the newest bar until it is dragged`() {
