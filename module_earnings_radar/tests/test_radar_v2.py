@@ -39,7 +39,8 @@ def _tight(text: str) -> str:
 
 
 def _bare(markup: str) -> str:
-    return _tight(html.unescape(re.sub(r"<[^>]+>", "", markup)))
+    """The markup's words, read as a browser reads them: a bare ``>`` in a tooltip ends no tag, and "<50" starts none."""
+    return _tight(html.unescape(re.sub(r'</?[a-zA-Z](?:"[^"]*"|[^">])*>', "", markup)))
 
 
 def _cells_of_v1(page: str) -> dict[tuple[str, str], str]:
@@ -71,14 +72,17 @@ def _rows(answer: dict) -> list[dict]:
 
 
 def test_every_cell_of_v1s_table_is_the_answers_cell_tooltips_included(page):
-    v1, seen = _cells_of_v1(page), set()
+    v1, seen, wrong = _cells_of_v1(page), set(), []
     for row in _rows(v2_split.read_page(page)):
         assert len(row["cells"]) == 25
         for column, cell in row["cells"].items():
             markup = v1[row["ticker"], column]
             seen.add((row["ticker"], column))
-            assert _tight(_words(cell)) == _bare(markup), (row["ticker"], column)
-            assert _tips(cell) == {html.unescape(t) for t in re.findall(r'title="([^"]*)"', markup)}, (row["ticker"], column)
+            v2_says = _tight(_words(cell)), _tips(cell)
+            v1_says = _bare(markup), {html.unescape(t) for t in re.findall(r'title="([^"]*)"', markup)}
+            if v2_says != v1_says:
+                wrong.append((row["ticker"], column, v2_says, v1_says))
+    assert wrong == []
     assert seen == set(v1) and len(v1) == 6 * 25
 
 
