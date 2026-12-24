@@ -153,7 +153,7 @@ fun parseNews(body: ByteArray): NewsAnswer {
         NewsCalendar(o.obj("calendar")!!), o.obj("highlight")?.let(::NewsHighlight), o.str("no_highlight") ?: "",
         listOf("market", "stocks", "x").associateWith { key ->
             val l = o.obj("lanes")?.obj(key) ?: JsonObject(emptyMap())
-            NewsLane(l.str("title") ?: "", l.str("empty") ?: "", l.num("fresh_at"), l.objects("rows").map(::Headline))
+            NewsLane(l.str("title") ?: "", l.str("empty") ?: "", l.num("fresh_at"), l.objects("rows").map(::Headline).distinctBy { it.id })
         },
         o.str("foot") ?: "", o.texts("help").joinToString("\n\n"),
     )
@@ -268,20 +268,22 @@ suspend fun newsRead(door: Door, path: String): Result<JsonObject> = withContext
 }
 
 /** "Get headlines" (v1 `tqAsk`, `tqWait`): asks IBKR for one stock's headlines and follows the ask to its end. When another
- * stock's ask is running (409) it follows that one, then asks once for this one. Null when the ask ended: what IBKR said is
+ * stock's ask is running (409) it follows that one, then asks once for this one, unless [answered] says that the ask it followed was
+ * this stock's own. Null when the ask ended: what IBKR said is
  * stored with the headlines; else the sentence for the box. */
-suspend fun askNews(door: Door, ticker: String, pauseMs: Long = 1000, again: Boolean = false): String? = withContext(Dispatchers.IO) {
+suspend fun askNews(door: Door, ticker: String, pauseMs: Long = 1000, again: Boolean = false, answered: suspend () -> Boolean = { false }): String? = withContext(Dispatchers.IO) {
     fun read(body: String) = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
     val (code, started) = try {
         door.postJson(NEWS_ASK_PATH, JsonObject(mapOf("ticker" to JsonPrimitive(ticker))).toString(), "news").let { (code, body) -> code to read(body) }
     } catch (e: IOException) {
         return@withContext "Could not reach the dashboard."
     }
-    val id = started.str("job_id") ?: return@withContext started.str("message") ?: started.str("error") ?: started.str("detail") ?: "The request did not start."
+    val id = started.str("job_id")?.takeIf(JOB::matches) ?: return@withContext started.str("message") ?: started.str("error") ?: started.str("detail") ?: "The request did not start."
     repeat(LOOKS) {
         val job = try { read(door.send(JOB_PATH + id).second).obj("job") } catch (e: IOException) { null }
         val status = job?.str("status")
         if (status == "done" || status == "error" || status == "cancelled") return@withContext when {
+            code == 409 && status == "done" && answered() -> null
             code == 409 -> if (again) "IBKR was busy with another stock: press 'Get headlines' again." else askNews(door, ticker, pauseMs, again = true)
             status == "done" -> null
             else -> "The request failed: ${job.str("error") ?: status}"
@@ -291,6 +293,7 @@ suspend fun askNews(door: Door, ticker: String, pauseMs: Long = 1000, again: Boo
     "IBKR has not answered yet: press 'Get headlines' again later."
 }
 private const val LOOKS = 121
+private val JOB = Regex("^[A-Za-z0-9_-]+$")
 
 // ── the saved view: the web's keys; never the day or the stock ──
 

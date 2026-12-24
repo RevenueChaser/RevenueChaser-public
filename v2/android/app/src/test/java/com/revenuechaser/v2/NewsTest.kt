@@ -222,6 +222,10 @@ class NewsTest {
         assertEquals("HTTP 503", s.stopped.value)
         assertEquals("The page keeps what it has", 3, s.answer.value!!.lane("market").rows.size)
         serve(newsSincePath(now), 200 to """{"ok":true,"rows":[]}""")
+        val questions = asked.size
+        s.poll()
+        assertEquals("With no answer the next question waits ten seconds", questions, asked.size)
+        clock = 10_000
         s.poll()
         assertNull(s.stopped.value)
     }
@@ -274,6 +278,30 @@ class NewsTest {
         assertEquals("Example Corp", s.names.value!!.rows.single().name)
     }
 
+    @Test fun anAskOfThisVeryStockByTheWebIsNotRepeated() = runTest {
+        val s = state()
+        s.pick("AAAA")
+        val answer = SAMPLE.obj("stock")!!.obj("AAAA")!!
+        serve(NEWS_ASK_PATH, 409 to """{"job_id":"webs"}""")
+        serve(JOB_PATH + "webs", 200 to """{"job":{"status":"done"}}""")
+        serve(newsStockPath("AAAA"), 200 to JsonObject(answer + mapOf("ok" to JsonPrimitive(true), "ask" to buildJsonObject { put("at", now) })).toString())
+        s.ask("AAAA")
+        assertEquals(1, asked.count { it.startsWith("POST") })
+        assertEquals("last 7 days · 3 headlines · asked at 13:00", s.stock.value!!.stored!!.meta)
+        assertNull(s.stock.value!!.trouble)
+    }
+
+    @Test fun anAnswerOfTheStockBeforeIsDropped() = runTest {
+        val s = state()
+        s.pick("AAAA")
+        serve(NEWS_ASK_PATH, 200 to """{"job_id":"mine"}""")
+        serve(JOB_PATH + "mine", 200 to """{"job":{"status":"error","error":"late"}}""")
+        s.pick("BBBB")
+        s.ask("AAAA")
+        assertEquals("BBBB" to null, s.stock.value!!.let { it.ticker to it.trouble })
+        assertEquals("Nothing is read for a stock that is not on screen", 1, asked.count { it == "GET ${newsStockPath("AAAA")}" })
+    }
+
     @Test fun getHeadlinesAsksOnceAndABusyOneIsFollowedFirst() = runTest {
         val s = state()
         s.pick("BBBB")
@@ -283,7 +311,7 @@ class NewsTest {
         s.ask("BBBB")
         assertEquals(List(2) { """POST $NEWS_ASK_PATH news {"ticker":"BBBB"}""" }, asked.filter { it.startsWith("POST") })
         assertEquals("GET ${newsStockPath("BBBB")}", asked.last())
-        assertEquals(null to null, s.asking.value to s.stock.value!!.trouble)
+        assertEquals(emptySet<String>() to null, s.asking.value to s.stock.value!!.trouble)
         serve(NEWS_ASK_PATH, 409 to """{"job_id":"mine"}""")
         s.ask("BBBB")
         assertEquals("IBKR was busy with another stock: press 'Get headlines' again.", s.stock.value!!.trouble)

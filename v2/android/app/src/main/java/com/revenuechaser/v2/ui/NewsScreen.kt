@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -87,9 +88,11 @@ class NewsState(private val door: Door, private val repo: Repository, private va
     /** Why the board could not be read, beside what [snapshot] says; and why new headlines do not come in. */
     val reason = MutableStateFlow<String?>(null)
     val stopped = MutableStateFlow<String?>(null)
+    private var nextPollMs = 0L
     val names = MutableStateFlow<NewsNames?>(null)
     val stock = MutableStateFlow<NewsStock?>(null)
-    val asking = MutableStateFlow<String?>(null)
+    /** The stocks whose ask still runs: one goes on while another is picked. */
+    val asking = MutableStateFlow<Set<String>>(emptySet())
     private val lock = Mutex()
     /** When the page is read again by itself. */
     private var dueMs = 0L
@@ -119,19 +122,25 @@ class NewsState(private val door: Door, private val repo: Repository, private va
     /** What was written after the newest row here (v1 `newsPoll`); past the release the page counts down to, and past midnight, the whole page. */
     suspend fun poll() {
         if (clock() >= dueMs) return read()
+        if (stopped.value != null && clock() < nextPollMs) return
         lock.withLock {
             val d = answer.value ?: return
             newsRead(door, newsSincePath(d.since)).onSuccess { o ->
                 answer.value = newsPolled(d, o.objects("rows").map(::Headline))
                 stopped.value = null
-            }.onFailure { stopped.value = it.message }
+            }.onFailure {
+                stopped.value = it.message
+                nextPollMs = clock() + BACK_OFF_MS
+            }
         }
     }
 
     suspend fun readNames() {
         if (names.value?.rows?.isNotEmpty() == true) return
-        val rows = newsRead(door, NEWS_NAMES_PATH).getOrNull()?.objects("names")?.map { factOf(it) }.orEmpty()
-        names.value = NewsNames(rows, unread = rows.isEmpty())
+        val got = newsRead(door, NEWS_NAMES_PATH)
+        val rows = withContext(Dispatchers.Default) { got.getOrNull()?.objects("names")?.filter { newsTicker(it.str("ticker") ?: "") != null }?.map { factOf(it) }.orEmpty() }
+        // Two looks can be on their way: a failed one never takes the list that the other brought.
+        names.update { if (it?.rows?.isNotEmpty() == true) it else NewsNames(rows, unread = rows.isEmpty()) }
     }
 
     /** A pick reads what is stored; it asks IBKR for nothing. */
@@ -153,16 +162,25 @@ class NewsState(private val door: Door, private val repo: Repository, private va
     private fun put(ticker: String, change: NewsStock.() -> NewsStock) = stock.update { if (it?.ticker == ticker) it.change() else it }
 
     suspend fun ask(ticker: String) {
-        if (asking.value == ticker) return
-        asking.value = ticker
+        if (ticker in asking.value) return
+        asking.update { it + ticker }
         put(ticker) { copy(trouble = null) }
-        val why = askNews(door, ticker, askPauseMs)
-        asking.update { if (it == ticker) null else it }
+        val before = stock.value?.takeIf { it.ticker == ticker }?.stored
+        val why = try {
+            // The web may be asking for this very stock: then its answer is stored with a newer time, and one ask is enough.
+            askNews(door, ticker, askPauseMs) { before != null && newsRead(door, newsStockPath(ticker)).getOrNull()?.let { StoredNews(it).askedAt != before.askedAt } == true }
+        } finally {
+            asking.update { it - ticker }
+        }
         put(ticker) { copy(trouble = why) }
-        load(ticker)
+        if (stock.value?.ticker == ticker) load(ticker)
     }
 
-    private companion object { const val RETRY_MS = 60_000L }
+    private companion object {
+        const val RETRY_MS = 60_000L
+        /** With no answer the next question waits this long, not two seconds. */
+        const val BACK_OFF_MS = 10_000L
+    }
 }
 
 /** The screen's working copy: kept by the caller, so the toolbar's saved views read and set it. */
@@ -197,7 +215,7 @@ fun NewsScreen(
     ui: NewsUiState = remember { NewsUiState() },
     names: NewsNames? = null,
     stock: NewsStock? = null,
-    asking: String? = null,
+    asking: Set<String> = emptySet(),
     asks: NewsAsks = remember { NewsAsks() },
     lists: List<WatchList> = emptyList(),
     onTick: (String, String, Boolean, (Result<Boolean>) -> Unit) -> Unit = { _, _, _, _ -> },
@@ -259,7 +277,7 @@ fun NewsScreen(
                         CoPanel {
                             Heading(g.name)
                             CoQuiet(g.line)
-                            g.rows.forEachIndexed { i, r -> HeadlineRow(r, first = i == 0) }
+                            g.rows.forEachIndexed { i, r -> key(r.id) { HeadlineRow(r, first = i == 0) } }
                         }
                     }
                 }
@@ -332,11 +350,12 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
         }
         else -> {
             cal.ipoEmpty?.let { CoQuiet(it) }
-            cal.ipoGroups.forEach { (title, rows) ->
-                var open by rememberSaveable(title) { mutableStateOf(false) }
+            // By place: a title carries its count, and a new one must not close the group.
+            var open by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+            cal.ipoGroups.forEachIndexed { i, (title, rows) ->
                 Heading(title)
-                Events(if (open) rows else rows.take(cal.ipoShown))
-                if (!open && rows.size > cal.ipoShown) RcButton("+ ${rows.size - cal.ipoShown} more", { open = true })
+                Events(if (i in open) rows else rows.take(cal.ipoShown))
+                if (rows.size > cal.ipoShown) RcButton(if (i in open) "Show fewer" else "+ ${rows.size - cal.ipoShown} more", { open = if (i in open) open - i else open + i })
             }
             cal.ipoNote?.let { CoQuiet(it) }
         }
@@ -389,7 +408,7 @@ private fun Next(next: Triple<() -> String, String, String>?, none: String) {
 
 @Composable
 private fun Dots(dots: String, say: String) {
-    if (dots.isNotEmpty()) Text(dots, color = LocalRc.current.muted, fontSize = 11.sp, letterSpacing = 1.sp, modifier = Modifier.semantics { contentDescription = say })
+    if (dots.isNotEmpty()) Text(dots, color = LocalRc.current.muted, fontSize = 11.sp, letterSpacing = 1.sp, modifier = Modifier.semantics { if (say.isNotEmpty()) contentDescription = say })
 }
 
 /** The rows of a day: the time, what it is and how much it weighs, its name, and its two values under it. */
@@ -472,7 +491,7 @@ private fun Story(text: String, url: String?) {
     Text(buildAnnotatedString {
         append(text)
         if (url != null) withStyle(SpanStyle(color = c.accent)) { append(" ↗") }
-    }, color = c.fg, fontSize = 13.sp, modifier = open)
+    }, color = c.fg, fontSize = 13.sp, modifier = open.semantics { contentDescription = text })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -506,13 +525,14 @@ private fun HeadlineRow(r: Headline, first: Boolean = true) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StockBox(names: NewsNames?, stock: NewsStock?, asking: String?, asks: NewsAsks, onList: Boolean, onWatch: () -> Unit) = CoPanel {
+private fun StockBox(names: NewsNames?, stock: NewsStock?, asking: Set<String>, asks: NewsAsks, onList: Boolean, onWatch: () -> Unit) = CoPanel {
     val c = LocalRc.current
     var typed by rememberSaveable { mutableStateOf("") }
     var picking by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val pick = { ticker: String ->
-        if (ticker != stock?.ticker) asks.pick(ticker)
+        // The same one again reads again only where its headlines could not be read.
+        if (ticker != stock?.ticker || stock.stored == null) asks.pick(ticker)
         typed = ""
         focus.clearFocus()
     }
@@ -536,12 +556,12 @@ private fun StockBox(names: NewsNames?, stock: NewsStock?, asking: String?, asks
             Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             rows.firstOrNull { it.ticker == ticker }?.name?.takeIf { it.isNotEmpty() && it != ticker }?.let { CoQuiet(it) }
         }
-        RcButton("Get headlines", { asks.ask(ticker) }, enabled = asking != ticker)
+        RcButton("Get headlines", { asks.ask(ticker) }, enabled = ticker !in asking)
     }
     if (stock.stored != null || stock.trouble == null) CoQuiet(stock.stored?.meta ?: "Reading the stored headlines…")
-    if (asking == ticker) CoQuiet("Asking IBKR for $ticker, this takes a few seconds.", c.fg)
+    if (ticker in asking) CoQuiet("Asking IBKR for $ticker, this takes a few seconds.", c.fg)
     stock.trouble?.let { CoQuiet(it, c.neg) }
-    if (asking != ticker) stock.stored?.state?.let { (bad, text) -> CoQuiet(text, if (bad) c.neg else c.fg) }
+    if (ticker !in asking) stock.stored?.state?.let { (bad, text) -> CoQuiet(text, if (bad) c.neg else c.fg) }
 }
 
 private const val STORED_SHOWN = 10

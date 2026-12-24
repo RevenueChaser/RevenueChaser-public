@@ -510,7 +510,7 @@ class ScreenShotsTest {
 
     // News, on the web's invented week: Wednesday 10 March 2027, 13:00 in Amsterdam.
     private val NEWS_NOW = 1_804_680_000_000L
-    private fun newsShot(place: NewsPlace = NewsPlace(), stock: NewsStock? = null, asking: String? = null, day: String? = null, stopped: String? = null) = shot {
+    private fun newsShot(place: NewsPlace = NewsPlace(), stock: NewsStock? = null, asking: Set<String> = emptySet(), day: String? = null, stopped: String? = null) = shot {
         NewsScreen(
             newsAnswer(), Snapshot(null, NEWS_NOW, checked = true), false, null, stopped, { NEWS_NOW }, remember { NewsUiState().apply { this.place = place; this.day = day } },
             NewsNames(listOf("AAAA" to "Example Corp", "BBBB" to "Sample Industries").map { (t, n) -> factOf(JsonObject(mapOf("ticker" to JsonPrimitive(t), "name" to JsonPrimitive(n)))) }),
@@ -558,7 +558,13 @@ class ScreenShotsTest {
         capture()
     }
 
-    @Test fun newsAskingAfterAFailure() {
+    @Test fun newsAsking() {
+        newsShot(NewsPlace("heads"), NewsStock("BBBB", newsStored("BBBB")), asking = setOf("BBBB"))
+        compose.onNodeWithText("Asking IBKR for BBBB, this takes a few seconds.").assertExists()
+        capture()
+    }
+
+    @Test fun newsAskFailed() {
         newsShot(NewsPlace("heads"), NewsStock("CCCC", newsStored("CCCC")))
         compose.onNodeWithText("IBKR's historical news server is down, so no headline came back. The last stored headlines are below.").assertExists()
         capture()
