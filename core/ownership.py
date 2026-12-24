@@ -90,13 +90,14 @@ def etf_13f_text(row: dict | None) -> tuple[str, str]:
     return holders, money + ("" if row.get("value_chg_pct") is None else f" ({row['value_chg_pct']:+.1f}%)")
 
 
-def sec13f_filer_breaks(tickers, strict: bool = False) -> dict[str, list[dict]]:
+def sec13f_filer_breaks(tickers, strict: bool = False, periods=None, kind: str | None = None) -> dict[str, list[dict]]:
     """``{ticker: [{"period", "kind", "shares", "cik", "filer_name"}]}``: where each ticker's 13F flow breaks, the
     filers that started (``started``) or stopped (``stopped``) reporting it in a settled quarter (#732). The flows
     leave these filers out, so the board marks the ticker and lists them. Kind ``reportable`` (#2664) has no filer: the
-    ticker's share entered the 13(f) list in the quarter, so its flow is unknown. A store that cannot be read gives
-    ``{}`` and a warning, never a failed board; with ``strict`` (the 13F board file's write, #2180) it raises instead,
-    so a failed read is never written as "no breaks"."""
+    ticker's share entered the 13(f) list in the quarter, so its flow is unknown. ``periods`` and ``kind`` read only
+    those (None: every one). A store that cannot be read gives ``{}`` and a warning, never a failed board; with
+    ``strict`` (the 13F board file's write, #2180) it raises instead, so a failed read is never written as "no
+    breaks"."""
     from revenuechaser.rcdata import read as rcread
 
     wanted = sorted({str(t).strip().upper() for t in tickers if t})
@@ -104,7 +105,7 @@ def sec13f_filer_breaks(tickers, strict: bool = False) -> dict[str, list[dict]]:
         return {}
     out: dict[str, list[dict]] = {}
     try:
-        rows = rcread.filer_breaks_13f(wanted)
+        rows = rcread.filer_breaks_13f(wanted, periods, kind)
     except Exception as exc:                      # noqa: BLE001 - a missing mark, never a failed board
         if strict:
             raise
