@@ -96,6 +96,7 @@ it('product, side, leveraged funds, my lists and the search narrow the rows and 
   await waitFor(() => expect(lines()).toHaveLength(3));
   pick('My lists', 'core');
   await waitFor(() => expect(lines()).toHaveLength(2));
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('list')).toBe('core'));
   const q = new URLSearchParams(window.location.search);
   expect([q.get('product'), q.get('leveraged'), q.get('list'), q.get('side')]).toEqual(['etfs', 'true', 'core', null]);
   pick('My lists', '');
@@ -109,7 +110,7 @@ it('product, side, leveraged funds, my lists and the search narrow the rows and 
   press(/^Stocks/);
   press('Sort by the change in open interest, the largest rise first');
   await waitFor(() => expect(lines()[0]).toContain('+8,920'));
-  expect(window.location.search).toContain('sort=chg');
+  await waitFor(() => expect(window.location.search).toContain('sort=chg'));
 });
 
 it("no row, the index button and v1's help (LE5, SH11)", async () => {

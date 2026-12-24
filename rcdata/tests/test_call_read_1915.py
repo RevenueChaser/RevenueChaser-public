@@ -303,7 +303,8 @@ def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in cik_of])
     monkeypatch.setattr(read, "fundamental_companies", lambda ts: [{"cik": cik_of[t], "ticker": t} for t in ts])
     rows("earnings_transcript", lambda t: turns.get(t, []))
-    rows("fiscal_calendar", lambda t: [{**CAL, "ticker": t}] if t != "CC" else [])      # CC: no calendar, call alone
+    calendar = {**{t: CAL for t in cik_of}, "DD": {**CAL, "latest_label": "2026Q1"}}   # DD: its calendar is behind
+    rows("fiscal_calendar", lambda t: [{**calendar[t], "ticker": t}] if t != "CC" else [])    # CC: no calendar
     rows("form_release", lambda c: [{**RELEASE, "cik": c, "accession": f"rel-{c}"}] if c != "4" else [])
     rows("sec_reads", lambda c: [{"cik": c, "accession": f"{companies[c][-1]}:2026Q1", "answer": {
         "promises": [{"promise": f"Plant {c}", "due": "2026", "quote": "q"}]}}] if c != "5" else [])
@@ -319,7 +320,7 @@ def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_
     assert {c: i.accession for c, i in got.items()} == {
         "1": "AA:2026Q2+rel-1", "2": "BB-B:2026Q2+rel-2", "3": "CC:2026Q2", "4": "DD:2026Q2", "5": "EE:2026Q2+rel-5"}
     assert "Plant 2" in got["2"].messages[0] and "off-2" in got["2"].messages[0]
-    assert "off-3" not in got["3"].messages[0], "no report day, so no officer filings"
+    assert [c for c in got if f"off-{c}" in got[c].messages[0]] == ["1", "2", "5"], "CC and DD have no report day"
     assert "Plant" not in got["5"].messages[0]
     for cik in companies:
         assert earnings_call.inputs([cik]) == ({cik: got[cik]} if cik in got else {},
