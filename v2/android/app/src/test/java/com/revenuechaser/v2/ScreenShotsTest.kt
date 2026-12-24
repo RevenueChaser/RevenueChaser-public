@@ -1,5 +1,21 @@
 package com.revenuechaser.v2
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.Json
+import com.revenuechaser.v2.ui.take
+import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.WatchListScreen
+import com.revenuechaser.v2.ui.LiveUiState
+import com.revenuechaser.v2.ui.LivePane
+import com.revenuechaser.v2.ui.Bars
+import com.revenuechaser.v2.repo.parseWatchBoard
+import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -51,6 +68,25 @@ import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
+import com.revenuechaser.v2.ui.NewsNames
+import com.revenuechaser.v2.ui.RotFundSheet
+import com.revenuechaser.v2.ui.RotOpened
+import com.revenuechaser.v2.ui.RotPlace
+import com.revenuechaser.v2.ui.RotRun
+import com.revenuechaser.v2.ui.RotTrailRead
+import com.revenuechaser.v2.ui.RotationScreen
+import com.revenuechaser.v2.ui.RotationUiState
+import com.revenuechaser.v2.ui.NewsPlace
+import com.revenuechaser.v2.ui.NewsScreen
+import com.revenuechaser.v2.ui.NewsStock
+import com.revenuechaser.v2.ui.NewsUiState
+import com.revenuechaser.v2.ui.FinRead
+import com.revenuechaser.v2.ui.FinUiState
+import com.revenuechaser.v2.ui.FinancialsScreen
+import com.revenuechaser.v2.ui.OipdPlace
+import com.revenuechaser.v2.ui.OipdRead
+import com.revenuechaser.v2.ui.OipdScreen
+import com.revenuechaser.v2.ui.OipdUiState
 import com.revenuechaser.v2.ui.REL_RULES
 import com.revenuechaser.v2.ui.RelHeadPart
 import com.revenuechaser.v2.ui.RelUiState
@@ -75,17 +111,37 @@ import com.revenuechaser.v2.ui.filterMeta
 import com.revenuechaser.v2.ui.gicsNodes
 import com.revenuechaser.v2.ui.passAll
 import com.revenuechaser.v2.ui.themeNodes
+import com.revenuechaser.v2.ui.FundMatrix
+import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.VixRun
+import com.revenuechaser.v2.ui.VixScreen
+import com.revenuechaser.v2.ui.VixUiState
+import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
+import com.revenuechaser.v2.ui.EarningsNameSheet
+import com.revenuechaser.v2.ui.EarningsScreen
+import com.revenuechaser.v2.ui.EarningsFetchSheet
+import com.revenuechaser.v2.ui.EarningsUiState
+import com.revenuechaser.v2.ui.FetchNow
+import com.revenuechaser.v2.ui.SpxAnswer
+import com.revenuechaser.v2.ui.SpxDaySheet
+import com.revenuechaser.v2.ui.SpxGammaScreen
+import com.revenuechaser.v2.ui.SpxPicked
+import com.revenuechaser.v2.ui.SpxUiState
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
@@ -108,6 +164,9 @@ class ScreenShotsTest {
     @get:Rule val compose = createComposeRule()
 
     private val now = Instant.parse("2026-12-10T09:00:00Z").toEpochMilli()
+
+    @Before fun emptyHub() = QuoteHub.reset()
+
     private val body = fixture("fundamentals.json")
     private val board = parseScreener(body, now)!!
     private val head = parsePart(fixture("fund-head.json"))
@@ -188,6 +247,35 @@ class ScreenShotsTest {
 
     @Test fun fundamentalsScanAndProblems() {
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(head) } }
+        capture()
+    }
+
+    // The sliders over the scanned names: the sample's matrix, with this fixture's four tickers in it.
+    private val matrix = FundMatrix(null, Json.parseToJsonElement(
+        listOf("CARD" to "ALFA", "NETC" to "BRVO", "EDGE" to "CHRL", "NONE" to "DLTX").fold(FUND_RULES_SAMPLE.obj("matrix").toString()) { all, (from, to) -> all.replace(from, to) },
+    ).jsonObject)
+
+    private fun thresholds(ui: ScreenerUiState = ScreenerUiState()) =
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ui, matrix = matrix, matrixAnswered = true) }
+
+    @Test fun fundamentalsThresholds() {
+        thresholds()
+        compose.onNodeWithText("list 4 of 4").performClick()
+        capture()
+    }
+
+    /** Two moved sliders: the list is what the scan would keep there, and the funnel says what changed. */
+    @Test fun fundamentalsThresholdsMoved() {
+        thresholds(ScreenerUiState().apply { thresholds = SLIDER_START + mapOf("growth" to 0.35, "roic" to 0.18) })
+        compose.onNodeWithText("list 2 of 4").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ALFA"))
+        compose.onNodeWithText("BRVO").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun fundamentalsRulesTable() {
+        thresholds()
+        compose.onNodeWithText("Rules and their data").performClick()
         capture()
     }
 
@@ -443,6 +531,561 @@ class ScreenShotsTest {
         capture()
     }
 
+    // Sector Rotation, on the web's invented week.
+    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true) {
+        shot {
+            RotationScreen(
+                RotRun(
+                    Snapshot("{}".toByteArray(), null), rotAnswer(), if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
+                    if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
+                ),
+                coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
+            )
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(at)
+    }
+
+    @Test fun rotationCards() {
+        rotationShot()
+        capture()
+    }
+
+    @Test fun rotationMap() {
+        rotationShot(focus = "SEBB", at = 6)
+        compose.onNodeWithText("position in leading, held by the band").assertExists()
+        capture()
+    }
+
+    @Test fun rotationMapTwoFundsOfATheme() {
+        rotationShot(RotPlace(theme = "Machines & Robots", weeks = 13), at = 5)
+        compose.onNodeWithText("+").performClick()
+        capture()
+    }
+
+    @Test fun rotationRows() {
+        rotationShot(at = 7)
+        capture()
+    }
+
+    @Test fun rotationFlows() {
+        rotationShot(RotPlace(tab = "flows"), at = 7)
+        capture()
+    }
+
+    /** The narrowest phone with large letters: no figure is cut. */
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun rotationFlowsNarrowAndLarge() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        rotationShot(RotPlace(tab = "flows", group = "industry"), at = 7)
+        capture()
+    }
+
+    @Test fun rotationHeatmap() {
+        rotationShot(at = 17)
+        capture()
+    }
+
+    /** One sector alone, its stocks by industry, one of them picked. */
+    @Test fun rotationHeatmapSector() {
+        rotationShot(RotPlace(period = "1M", scale = "by-spread"), at = 17)
+        compose.onNodeWithContentDescription("Technology, 12 names", substring = true).performClick()
+        compose.onNodeWithContentDescription("HMAA Heat Sample 0", substring = true).performClick()
+        compose.onNodeWithText("Technology › Chips · $900B").assertExists()
+        capture()
+    }
+
+    @Test fun rotationHeatmapList() {
+        rotationShot(RotPlace(look = "list"), at = 17)
+        capture()
+    }
+
+    @Test fun rotationMacro() {
+        rotationShot(at = 18)
+        capture()
+    }
+
+    @Test fun rotationTrail() {
+        rotationShot(RotPlace(page = "trail"), at = 5)
+        capture()
+    }
+
+    @Test fun rotationWaitsForItsSlowParts() {
+        rotationShot(RotPlace(tab = "flows"), at = 7, whole = false)
+        capture()
+    }
+
+    @Test fun rotationSectorSheet() {
+        shot { Box(Modifier.fillMaxSize().background(LocalRc.current.card)) { RotFundSheet(rotAnswer().board!!.byTicker.getValue("SEAA"), rotExtras().funds.getValue("SEAA"), RotOpened("SEAA", rotHoldings("SEAA")), { it == "DRAA" }, {}) } }
+        capture()
+    }
+
+    @Test fun rotationThemeSheet() {
+        shot { Box(Modifier.fillMaxSize().background(LocalRc.current.card)) { RotFundSheet(rotAnswer().board!!.byTicker.getValue("THAA"), rotExtras().funds.getValue("THAA"), RotOpened("THAA", rotHoldings("THAA")), { false }, {}) } }
+        capture()
+    }
+
+    // News, on the web's invented week: Wednesday 10 March 2027, 13:00 in Amsterdam.
+    private val NEWS_NOW = 1_804_680_000_000L
+    private fun newsShot(place: NewsPlace = NewsPlace(), stock: NewsStock? = null, asking: Set<String> = emptySet(), day: String? = null, stopped: String? = null) = shot {
+        NewsScreen(
+            newsAnswer(), Snapshot(null, NEWS_NOW, checked = true), false, null, stopped, { NEWS_NOW }, remember { NewsUiState().apply { this.place = place; this.day = day } },
+            NewsNames(listOf("AAAA" to "Example Corp", "BBBB" to "Sample Industries").map { (t, n) -> factOf(JsonObject(mapOf("ticker" to JsonPrimitive(t), "name" to JsonPrimitive(n)))) }),
+            stock, asking, lists = listOf(WatchList("c", "Core", listOf("AAAA"))),
+        )
+    }
+
+    @Test fun newsToday() {
+        newsShot()
+        compose.onNodeWithText("Coming in 1:30:00 · Made-up price index, Y/Y% 14:30").assertExists()
+        capture()
+    }
+
+    @Test fun newsFda() {
+        newsShot(NewsPlace(tab = "fda"), day = "2027-03-11")
+        capture()
+    }
+
+    @Test fun newsEarnings() {
+        newsShot(NewsPlace(tab = "earn"))
+        capture()
+    }
+
+    @Test fun newsIpos() {
+        newsShot(NewsPlace(tab = "ipo"))
+        compose.onNodeWithText("+ 2 more").assertExists()
+        capture()
+    }
+
+    @Test fun newsHeadlines() {
+        newsShot(NewsPlace("heads"), stopped = "HTTP 503")
+        capture()
+    }
+
+    @Test fun newsOneStock() {
+        newsShot(NewsPlace("heads"), NewsStock("AAAA", newsStored("AAAA"), newsCall("AAAA")))
+        capture()
+    }
+
+    @Test fun newsEarningsCall() {
+        newsShot(NewsPlace("heads"), NewsStock("AAAA", newsStored("AAAA"), newsCall("AAAA")))
+        scrollTo("Earnings call 2026Q4")
+        compose.onNodeWithText("T3").performClick()
+        compose.onNodeWithText("T3: margin in the mid twenties").assertExists()
+        capture()
+    }
+
+    @Test fun newsAsking() {
+        newsShot(NewsPlace("heads"), NewsStock("BBBB", newsStored("BBBB")), asking = setOf("BBBB"))
+        compose.onNodeWithText("Asking IBKR for BBBB, this takes a few seconds.").assertExists()
+        capture()
+    }
+
+    @Test fun newsAskFailed() {
+        newsShot(NewsPlace("heads"), NewsStock("CCCC", newsStored("CCCC")))
+        compose.onNodeWithText("IBKR's historical news server is down, so no headline came back. The last stored headlines are below.").assertExists()
+        capture()
+    }
+
+    @Test fun newsX() {
+        newsShot(NewsPlace("x"))
+        capture()
+    }
+
+    // Implied Probability, on the web's invented names.
+    private fun oipdShot(key: String = "aldr", problem: Problem? = null, set: OipdUiState.() -> Unit = {}) {
+        val d = oipdAnswer(key)
+        shot {
+            OipdScreen(
+                OipdRead(d.ticker, d, reading = false, snapshot = Snapshot(null, coNow, problem, checked = true)), d, coNow,
+                remember { OipdUiState().apply { ticker = d.ticker; set() } }, listOf(WatchList("c", "Core", listOf("ALDR"))),
+            )
+        }
+    }
+    private fun scrollTo(text: String) = compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text, substring = true))
+
+    @Test fun oipdFan() {
+        oipdShot()
+        capture()
+    }
+
+    @Test fun oipdExpiry() {
+        oipdShot { expiry = "2027-03-20" }
+        scrollTo("P(S < X)")
+        capture()
+    }
+
+    /** The figures of a flagged expiry have no colour, and the reason stands under them. */
+    @Test fun oipdFlaggedToTheEnd() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("density clipped 118.24%: statistics unreliable")
+        scrollTo("What am I looking at?")
+        capture()
+    }
+
+    @Test fun oipdMap() {
+        oipdShot { place = OipdPlace(map = true) }
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdNotFitted() {
+        oipdShot("noquote", Problem.ServerDown)
+        capture()
+    }
+
+    @Test fun oipdPicking() {
+        oipdShot()
+        compose.onNodeWithText("Search ticker or name").performClick()
+        compose.onNodeWithText("Cask Foods · no fittable expiry").assertExists()
+        capture()
+    }
+
+    @Test fun oipdNoAnswer() {
+        shot { OipdScreen(OipdRead("SPY", reading = false, snapshot = Snapshot(null, null, Problem.ServerDown, "HTTP 503", checked = true)), null, coNow) }
+        compose.onNodeWithText("The board did not load (HTTP 503). Press Refresh to try again.").assertExists()
+        capture()
+    }
+
+    /** No expiry could be fitted, but its open interest still has a map. */
+    @Test fun oipdTooThin() {
+        oipdShot("thin")
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdFitting() {
+        shot { OipdScreen(OipdRead("BRIO"), oipdAnswer("aldr"), coNow, remember { OipdUiState().apply { ticker = "BRIO" } }) }
+        compose.onNodeWithText("Fitting the stored chain of BRIO…").assertExists()
+        capture()
+    }
+
+    // Financials, on the web's invented companies.
+    private fun finShot(key: String = "nord", problem: Problem? = null, set: FinUiState.() -> Unit = {}) {
+        val d = finAnswer(key)
+        shot {
+            FinancialsScreen(
+                FinRead(d.ticker, d, reading = false, snapshot = Snapshot(null, coNow, problem, checked = true)), finNames(), null, coNow,
+                remember { FinUiState().apply { ticker = d.ticker; set() } }, listOf(WatchList("c", "Core", listOf("NORD", "BRIK"))),
+            )
+        }
+    }
+
+    @Test fun finTop() {
+        finShot()
+        capture()
+    }
+
+    @Test fun finDcf() {
+        finShot()
+        scrollTo("DCF Valuation")
+        capture()
+    }
+
+    @Test fun finThreeStatements() {
+        finShot()
+        scrollTo("Three Statement Model")
+        capture()
+    }
+
+    @Test fun finComps() {
+        finShot { sort = Sort("3", desc = true) }
+        scrollTo("Credit Capacity") // the peers stand over it
+        capture()
+    }
+
+    @Test fun finSensitivityToTheEnd() {
+        finShot()
+        scrollTo("This report is for informational purposes only")
+        capture()
+    }
+
+    /** Losses: the longest figures, a value that is not defined with its reason, and a grid without a base. */
+    @Test fun finLosses() {
+        finShot("loss")
+        scrollTo("DCF Valuation")
+        capture()
+    }
+
+    @Test fun finLossesToTheEnd() {
+        finShot("loss")
+        scrollTo("This report is for informational purposes only")
+        capture()
+    }
+
+    @Test fun finBank() {
+        finShot("bnkx")
+        scrollTo("DCF Valuation")
+        capture()
+    }
+
+    @Test fun finThin() {
+        finShot("thnq", Problem.ServerDown)
+        capture()
+    }
+
+    @Test fun finNoStatements() {
+        finShot("nosc")
+        capture()
+    }
+
+    @Test fun finPicking() {
+        finShot()
+        compose.onNodeWithText("Search ticker or name").performClick()
+        compose.onNodeWithText("Thinquist Works Ltd").assertExists()
+        capture()
+    }
+
+    @Test fun finNoAnswer() {
+        shot { FinancialsScreen(FinRead("AAPL", reading = false, snapshot = Snapshot(null, null, Problem.ServerDown, "HTTP 503", checked = true)), null, "HTTP 503", coNow) }
+        compose.onNodeWithText("The board did not load (HTTP 503). Press Refresh to try again.").assertExists()
+        capture()
+    }
+
+    @Test fun finComputing() {
+        shot { FinancialsScreen(FinRead("BNKX"), finNames(), null, coNow, remember { FinUiState().apply { ticker = "BNKX" } }) }
+        compose.onNodeWithText("Computing the models of BNKX…").assertExists()
+        capture()
+    }
+
+    // SPX Gamma, on the web's invented days: "uw" from Unusual Whales, "chain" from ThetaData's evening chain.
+    private val spxFresh = Snapshot(null, coNow, null, checked = true)
+    private fun spxShot(key: String = "uw", vararg folds: String) = shot { SpxGammaScreen(spxFresh, spxAnswer(key), null, spxDays(), null, coNow, remember { SpxUiState().apply { this.folds = folds.toSet() } }) }
+
+    @Test fun spxTop() {
+        spxShot()
+        capture()
+    }
+
+    @Test fun spxScenarios() {
+        spxShot()
+        scrollTo("Week gamma map") // the scenarios stand over it
+        capture()
+    }
+
+    @Test fun spxWeekMap() {
+        spxShot()
+        scrollTo("Trade structures (2026-08-21)")
+        capture()
+    }
+
+    @Test fun spxTrades() {
+        spxShot()
+        scrollTo("Position map and strike profile")
+        capture()
+    }
+
+    @Test fun spxPositionMap() {
+        spxShot("uw", "g6b")
+        scrollTo("SPX Option Position Map")
+        capture()
+    }
+
+    @Test fun spxTornado() {
+        spxShot("uw", "g6b")
+        scrollTo("Liquidity Layer — Dealer Flow") // the tornado stands over it
+        capture()
+    }
+
+    @Test fun spxLiquidityAndGreeks() {
+        spxShot("uw", "g6b", "g7")
+        scrollTo("7 · Greeks and the dealer book")
+        capture()
+    }
+
+    @Test fun spxVolatility() {
+        spxShot("uw", "g8")
+        scrollTo("Vol Term Structure")
+        capture()
+    }
+
+    @Test fun spxFlow() {
+        spxShot("uw", "g9")
+        scrollTo("Session hedge flow")
+        capture()
+    }
+
+    @Test fun spxPositioning() {
+        spxShot("uw", "g10")
+        scrollTo("Level Migration vs Prior Snapshot")
+        capture()
+    }
+
+    @Test fun spxReferenceOpen() {
+        spxShot("uw", "g11")
+        scrollTo("Volatility calendar to the target Friday")
+        compose.onNodeWithText("How to read this map (Gamma)", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun spxChainDay() {
+        spxShot("chain")
+        capture()
+    }
+
+    @Test fun spxChainMapAndTornado() {
+        spxShot("chain", "g6b")
+        scrollTo("Liquidity Layer — Dealer Flow")
+        capture()
+    }
+
+    @Test fun spxOlderDayFailed() {
+        shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), SpxPicked("2026-08-12", spxAnswer("later").page, reading = false, failed = "HTTP 503"), spxDays(), null, coNow) }
+        compose.onNodeWithText("2026-08-12 could not be read (HTTP 503). 2026-08-13 stays open.").assertExists()
+        capture()
+    }
+
+    @Test fun spxCalendar() {
+        shot { SpxDaySheet(spxDays(), "2026-08-14") {} }
+        capture()
+    }
+
+    @Test fun spxCalendarFetch() {
+        shot { SpxDaySheet(spxDays(), "2026-08-14", start = spxDays().first { !it.stored }.day) {} }
+        capture()
+    }
+
+    @Test fun spxFetching() {
+        shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), null, spxDays(), null, coNow, fetch = FetchNow("Fetch of 2026-08-14: running…")) }
+        compose.onNodeWithText("Fetching…").assertIsNotEnabled()
+        capture()
+    }
+
+    @Test fun spxNoDay() {
+        shot { SpxGammaScreen(spxFresh, SpxAnswer(null, "No SPX Gamma day is stored yet. The nightly run stores the first one."), null, spxDays(), null, coNow) }
+        capture()
+    }
+
+    // Earnings Radar, on the web's invented page.
+    private fun earnShot(key: String = "page", set: EarningsUiState.() -> Unit = {}) = shot { EarningsScreen(spxFresh, earningsAnswer(key), coNow, remember { EarningsUiState().apply(set) }) }
+    private fun earnSheet(ticker: String, window: Int = 8) = earningsAnswer("page").page!!.let { p -> shot { EarningsNameSheet(p, p.names.first { it.ticker == ticker }, window, {}) } }
+
+    @Test fun earningsFetchDays() {
+        shot { EarningsFetchSheet(LocalDate.parse("2026-12-24"), setOf(LocalDate.parse("2026-12-28"), LocalDate.parse("2026-12-29"))) {} }
+        capture()
+    }
+
+    @Test fun earningsFetchRefused() {
+        shot { EarningsScreen(spxFresh, earningsAnswer("page"), coNow, fetch = FetchNow(null, "Fetch refused: The prices build starts at 12:25. Press Fetch again when it has ended.", ok = false)) }
+        capture()
+    }
+
+    @Test fun earningsScan() {
+        earnShot()
+        capture()
+    }
+
+    @Test fun earningsSetup() {
+        earnShot { tab = "earnings" }
+        scrollTo("Dunmore Foods")
+        capture()
+    }
+
+    @Test fun earningsGex() {
+        earnShot { tab = "gex" }
+        scrollTo("Bramble & Co")
+        capture()
+    }
+
+    @Test fun earningsFull() {
+        earnShot { tab = "full" }
+        scrollTo("Aster Forge")
+        capture()
+    }
+
+    @Test fun earningsFiltered() {
+        earnShot { filters = FilterState(rules = setOf("score6")); sort = Sort("score", desc = true) }
+        compose.onNodeWithText("2 of 6 names; 1 filter is on — Show Score ≥ 6.").assertExists()
+        capture()
+    }
+
+    @Test fun earningsMethodology() {
+        earnShot()
+        scrollTo("Methodology")
+        compose.onNodeWithText("Methodology", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun earningsName() {
+        earnSheet("ZQAA")
+        compose.onNodeWithText("Show radar", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun earningsNameCharts() {
+        earnSheet("ZQDD")
+        compose.onNodeWithText("Avg actual move", substring = true).performScrollTo()
+        capture()
+    }
+
+    @Test fun earningsNameColumns() {
+        earnSheet("ZQAA")
+        compose.onNodeWithText("GEX & Liquidity").performScrollTo()
+        capture()
+    }
+
+    @Test fun earningsNameWithoutHistory() {
+        earnSheet("ZQCC")
+        compose.onNodeWithText("No structure data.").assertExists()
+        capture()
+    }
+
+    @Test fun earningsNoEvents() {
+        earnShot("empty")
+        capture()
+    }
+
+    @Test fun earningsNoPage() {
+        earnShot("none")
+        capture()
+    }
+
+    // VIX, on the web's invented envelope.
+    private val vix = parseVix(VIX_SAMPLE)!!
+
+    private fun vixShot(run: VixRun = vix, set: VixUiState.() -> Unit = {}) = shot { VixScreen(Snapshot(VIX_SAMPLE, null), run, coNow, remember { VixUiState().apply(set) }) }
+
+    @Test fun vixPositioning() {
+        vixShot()
+        capture()
+    }
+
+    /** A press on a chart says the figures of that strike. */
+    @Test fun vixPressedStrike() {
+        vixShot()
+        compose.onNodeWithText("Dec 30 · 12d").performClick()
+        compose.onNodeWithContentDescription("Open interest by strike", substring = true).performTouchInput { click(percentOffset(0.12f, 0.5f)) }
+        // The second of twelve strikes; the puts below the line are said without a sign.
+        listOf("Strike 15", "Calls: 2,600", "Puts: 2,300").forEach { compose.onNodeWithText(it).assertExists() }
+        capture()
+    }
+
+    @Test fun vixNewExpiry() {
+        vixShot()
+        compose.onNodeWithText("Jan 6 · 19d").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("New expiry: no prior session to compare."))
+        capture()
+    }
+
+    @Test fun vixWithoutExpiries() {
+        val none = parseVix("""{"run_id":"r","data":{"session":"2026-12-18"}}""".toByteArray())!!
+        val ui = VixUiState()
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), none, coNow, ui) }
+        compose.onNodeWithText("No positioning expiries are served for this session.").assertExists()
+        compose.onNodeWithText(VIX_TERM).performClick()
+        compose.onNodeWithText("No term structure is served for this session.").assertExists()
+    }
+
+    @Test fun vixTerm() {
+        vixShot { tab = VIX_TERM }
+        capture()
+    }
+
+    @Test fun vixYear() {
+        vixShot { tab = VIX_TERM }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
+        capture()
+    }
+
     // SEC 13F (its plan, section 5), on the web's invented run.
     private val f13 = f13Run()
 
@@ -587,5 +1230,146 @@ class ScreenShotsTest {
         )
         shot { LiveScreen(emptyList(), null, now) {} }
         capture()
+    }
+
+    // ── Live's opened ticker, and the watch list's order ──
+
+    private val opening = Instant.parse("2026-12-09T14:30:00Z").epochSecond
+
+    /** Two sessions of invented minutes: a slow wave with a spike of volume every half hour; the last minute still runs. */
+    private fun liveBars(): Bars {
+        val t = (0 until 240).map { opening + 60L * it }
+        fun close(i: Int) = 100 + 4 * kotlin.math.sin(i / 17.0) + 1.1 * kotlin.math.sin(i / 3.0)
+        return Bars(
+            t, t.indices.map { close(it - 1) }, t.indices.map { maxOf(close(it), close(it - 1)) + 0.3 }, t.indices.map { minOf(close(it), close(it - 1)) - 0.25 },
+            t.indices.map(::close), t.indices.map { if (it % 30 == 0) 48_000.0 else 9_000.0 + 70 * (it % 13) }, t.last() + 20.0, null,
+        )
+    }
+
+    private val liveNow = (opening + 60 * 239 + 22) * 1000
+
+    private fun liveFrame() {
+        val ts = opening + 60 * 239 + 20
+        QuoteHub.applyFrame(
+            """{"seq":50,"feed":{"state":"live","since":"","lines_used":"4","last_error":"","not_live":{"DUNE":"its line went to the options flow"},"trading_day":true},
+               "quotes":{"ALDR":{"last":103.42,"bid":103.4,"ask":103.45,"vol":1284300,"ts":$ts,"seq":50},"BRIO":{"last":0.8421,"bid":0.84,"ask":0.8444,"vol":90210,"ts":${ts - 86_400},"seq":49}}}""",
+        )
+    }
+
+    @Test fun liveList() {
+        liveFrame()
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
+        compose.onNodeWithText("not live (options flow)").assertExists()
+        capture()
+    }
+
+    private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
+        liveFrame()
+        val ui = LiveUiState().apply { open("ALDR"); showFlow(flow); bars = liveBars(); set() }
+        shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
+    }
+
+    @Test fun liveChart() {
+        livePane(false)
+        capture()
+    }
+
+    @Test fun liveChartDragged() {
+        livePane(false)
+        val chart = compose.onNodeWithContentDescription("ALDR, one-minute candles", substring = true)
+        chart.performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
+        chart.performTouchInput { click(center) }
+        compose.onNodeWithText("To the newest minute").assertExists()
+        compose.onNodeWithText("Minute 9 Dec", substring = true).assertExists()
+        capture()
+    }
+
+    @Test fun liveFlow() {
+        val step = Json.parseToJsonElement(java.io.File("../../web/src/live/flow.sample.json").readText()).jsonObject["steps"]!!.jsonArray[0].jsonObject
+        val flow = parseLiveFlow(step["flow"].toString().replace("1797604318", "${liveNow / 1000 - 1}").replace("1797604200", "${liveNow / 1000 - 119}"))!!
+        livePane(true) { table = take(null, flow) }
+        compose.onNodeWithContentDescription("Strike 100. Calls: since 19:27 480K 1.2K · 100% ask, today 95.0K 900.", substring = true).assertExists()
+        compose.onNodeWithText("102.50").performScrollTo()
+        capture()
+    }
+
+    private val watchBody = """
+        {"ok":true,"payload":{"lists":[{"id":"mine","name":"Mine","symbols":4,"job":false,"fed":""}],
+          "list":{"id":"mine","name":"Mine","description":"Invented names","job":"","fed":"","map":false,"served":null},
+          "sections":[{"id":"a","name":"Ideas","rows":[
+             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
+             {"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000},
+             {"sym":"NYSE:DUNE","t":"DUNE","nm":"Dune Energy","cov":"us_equity","last":61.75,"chgp":4.1,"chg":2.43,"cap":12000000000},
+             {"sym":"XETR:ECHO","t":"ECHO","why":"no source for a foreign listing","cov":"foreign"}]}],
+          "counts":{"symbols":4,"sections":1,"unsupported":1},"session":"2026-12-09",
+          "tabs":[{"key":"price","label":"Price"},{"key":"performance","label":"Performance"}],"tab":"price","asked":null},
+         "columns":{"price":[["t","Symbol",null,"sym"],["last","Last","$","num"],["chgp","Chg%",null,"pct"],["chg","Chg","$","signed"],["cap","Mkt cap","$","big"]]}}
+    """.trimIndent().toByteArray()
+
+    // Welcome: v1's page of the day on the web's invented answer, then the panels of the macro parts.
+    private val dayNow = 1794297600_000L
+    private val opened = mutableListOf<String>()
+    private val lost = Snapshot(null, dayNow, com.revenuechaser.v2.repo.Problem.ServerDown, "HTTP 503", checked = true, said = "The store is locked. Wait for the build.")
+    private fun welcome(key: String? = "day", snapshot: Snapshot = Snapshot(null, dayNow, null, checked = true), panels: Boolean = false) {
+        val macro = kotlinx.serialization.json.Json.parseToJsonElement(java.io.File("../../web/src/hub/macro.fixture.json").readText()) as kotlinx.serialization.json.JsonObject
+        val shown = if (!panels) emptyList() else com.revenuechaser.v2.ui.MACRO_WIDGETS.filter { it.part in macro }.map { w ->
+            w to com.revenuechaser.v2.ui.PanelState(w.select(macro.getValue(w.part)), snapshot, "2026-11-09", null)
+        }
+        shot { com.revenuechaser.v2.ui.WelcomeScreen(shown, dayNow, com.revenuechaser.v2.ui.TodayState(key?.let(::todayAnswer), snapshot)) { opened += it } }
+    }
+
+    @Test fun welcomeDay() { welcome(); capture() }
+    @Test fun welcomeHeadlines() { welcome(); scrollTo("Boreal Quarry and Cinder Quay"); capture() }
+    @Test fun welcomeEarnings() { welcome(); scrollTo("± = the move the options price in"); capture() }
+    @Test fun welcomeFiles() { welcome(); scrollTo("Built from stored data"); compose.onNodeWithText("Built from stored data", substring = true).performClick(); scrollTo("The day in short"); capture() }
+    @Test fun welcomeNothingStored() { welcome("none"); capture() }
+    @Test fun welcomeFailedRead() { welcome(snapshot = lost); capture() }
+    @Test fun welcomeNeverRead() {
+        welcome(null, lost)
+        compose.onNodeWithText("The dashboard did not answer. The store is locked. Wait for the build. HTTP 503").assertExists()
+        capture()
+    }
+
+    @Test fun everyCardOfTheDayIsDrawnAndOpensItsBoard() {
+        welcome()
+        for (said in listOf("10 November 2026", "US market closed · opens Tuesday 15:30", "S&P 500", "CPI, Y/Y%", "IPOs · 1 today", "Zentara Quill", "ZQAF", "HTTP 503 from the provider")) {
+            scrollTo(said)
+            org.junit.Assert.assertTrue(said, compose.onAllNodes(hasText(said, substring = true)).fetchSemanticsNodes().isNotEmpty())
+        }
+        for (press in listOf("News board →", "Earnings Radar →", "Settings →")) {
+            scrollTo(press)
+            compose.onNodeWithText(press).performClick()
+        }
+        org.junit.Assert.assertEquals(listOf("module_news", "module_earnings_radar", "module_settings"), opened)
+    }
+
+    @Test fun welcomeCurve() { welcome(panels = true); scrollTo("one step per maturity"); capture() }
+    @Test fun welcomeWeek() { welcome(panels = true); scrollTo("Governor Lisa D. Cook"); capture() }
+
+    private fun watchList() {
+        val lines = parseTabValues(
+            """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),
+        )
+        shot {
+            WatchListScreen(
+                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, "price",
+                {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
+            )
+        }
+    }
+
+    /** Each row with its 3-month line, in avo's own order. */
+    @Test fun watchListPrice() {
+        watchList()
+        capture()
+    }
+
+    @Test fun `a watch list sorted by the day's change ends with the name without figures`() {
+        watchList()
+        compose.onNodeWithText("Sort").performClick()
+        compose.onNodeWithText("Chg%").performClick()
+        compose.onNodeWithText("Sort: Chg% ↓").assertExists()
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().positionInRoot.y
+        org.junit.Assert.assertEquals(listOf("DUNE", "ALDR", "CASK", "ECHO"), listOf("ALDR", "CASK", "DUNE", "ECHO").sortedBy(::top))
     }
 }

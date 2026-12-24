@@ -286,9 +286,9 @@ export function DataTable({
   // `minmax(0,max-content)` per column: the grid never grows past its pane, so a table narrows and its cells
   // clip rather than the page scrolling sideways (contract §11). The symbol column is the tile's fixed width.
   // A price column gives up no width: half a pixel short cut its moves ("+17.7…", Dell measure, 23 Dec 2026).
-  // The grips have their own column.
+  // A `firm` column gives up none either: what it draws would be cut. The grips have their own column.
   const withGrip = grouped && onMove !== undefined;
-  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((column, index) => `minmax(${column.kind === 'price' ? 'max-content' : '0'},${fill && index > 0 ? 'auto' : 'max-content'})`).join(' ')}`;
+  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((column, index) => `minmax(${column.kind === 'price' || column.firm ? 'max-content' : '0'},${fill && index > 0 ? 'auto' : 'max-content'})`).join(' ')}`;
 
   return (
     <div className="rc-table" data-rc="table" data-windowed={windowed}>
@@ -503,7 +503,7 @@ export function DataTable({
     const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
     const code = column.codeKey === undefined ? undefined : row.cells[column.codeKey];
     const text = isPriceCell(raw) ? '' : formatCell(column, raw);
-    const shown = clampPart(text);
+    const shown = column.whole === true ? text : clampPart(text);
     return (
       <div
         className="rc-td"
@@ -517,7 +517,7 @@ export function DataTable({
         ) : (
           <>
             {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
-            <span className="rc-td-figure" title={titleOf(row, column.key) ?? (shown === text ? undefined : text)}>
+            <span className="rc-td-figure" title={titleOf(row, column.key) ?? (shown === text && column.whole !== true ? undefined : text)}>
               {renderCell?.(column, row, shown) ?? shown}
               {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
             </span>

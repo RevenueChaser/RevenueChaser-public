@@ -29,26 +29,34 @@ private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive
  * [word], the press's own name. [onStatus] hears the job's state at every poll. */
 suspend fun runRefresh(
     door: Door, board: String = "module_fundamentals", pollMs: Long = POLL_MS, word: String = "Refresh", onStatus: (String) -> Unit = {},
-): String? = try {
-    val (code, body) = door.send(runPath(board), mapOf("no_fetch" to "1"))
+): String? = runJob(door, board, mapOf("no_fetch" to "1"), word, pollMs, onStatus).let { if (it.ok) null else it.said }
+
+/** How a job ended: whether it is done, and what there is to say (a failure's sentence, or the job's own message). */
+data class JobEnd(val ok: Boolean, val said: String?)
+
+/** Starts the job of [route] with [form] and follows it to its end. */
+suspend fun runJob(
+    door: Door, route: String, form: Map<String, String>, word: String, pollMs: Long = POLL_MS, onStatus: (String) -> Unit = {},
+): JobEnd = try {
+    val (code, body) = door.send(runPath(route), form)
     val started = answer(body)
     val id = started.text("job_id")
-    if (code !in 200..299 || id == null) "$word refused: ${started.text("error") ?: "HTTP $code"}"
+    if (code !in 200..299 || id == null) JobEnd(false, "$word refused: ${started.text("error") ?: started.text("detail") ?: "HTTP $code"}")
     else {
-        var result: String? = null
+        val end: JobEnd
         while (true) {
             delay(pollMs)
             val (pollCode, pollBody) = door.send(JOB_PATH + id)
             val poll = answer(pollBody)
-            if (pollCode !in 200..299) { result = "$word failed: ${poll.text("error") ?: "HTTP $pollCode"}"; break }
+            if (pollCode !in 200..299) { end = JobEnd(false, "$word failed: ${poll.text("error") ?: "HTTP $pollCode"}"); break }
             val job = poll["job"] as? JsonObject
             val status = job?.text("status")
-            if (status == "done") break
+            if (status == "done") { end = JobEnd(true, job.text("message")); break }
             status?.let(onStatus)
-            if (status == "error" || status == "cancelled") { result = "$word failed: ${job?.text("error") ?: status}"; break }
+            if (status == "error" || status == "cancelled") { end = JobEnd(false, "$word failed: ${job?.text("error") ?: status}"); break }
         }
-        result
+        end
     }
 } catch (e: IOException) {
-    "$word failed: ${e.javaClass.simpleName}"
+    JobEnd(false, "$word failed: ${e.javaClass.simpleName}")
 }

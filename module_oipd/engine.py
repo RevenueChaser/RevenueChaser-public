@@ -105,7 +105,8 @@ def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
         return None, f"{expiry}: only {len(ks)} usable strikes (< {config.MIN_CONTRACTS})"
 
     params = opd_math.fit_svi(ks, ws, g_floor=config.G_FLOOR,
-                              penalty_weight=config.PENALTY_WEIGHT)
+                              penalty_weight=config.PENALTY_WEIGHT, guard_n=config.GUARD_N, min_bend=config.MIN_BEND,
+                              **{key: config.GRID[key] for key in ("min_half_width", "sd_mult", "half_cap")})
     if params is None:
         return None, f"{expiry}: SVI fit failed"
     if svi is not None:                        # the fitted parameters, for the result history (#382)
@@ -137,10 +138,12 @@ def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
         "g_min": round(params["g_min"], 5),
         "g_min_window": round(curve.g_min_window, 5),
         "clipped_pct": round(100.0 * curve.clipped_mass, 3),
+        "cut_pct": round(100.0 * curve.cut_mass, 3),
         "min_var": round(curve.min_var, 6),
         **{f"density_{k}": v for k, v in opd_math.density_check(
             params["g_min"], curve.g_min_window, 100.0 * curve.clipped_mass, curve.min_var,
-            config.CLIP_FLAG_PCT, tail_ratio, config.TAIL_FLAG_RATIO, config.G_FLAG_TOL).items()},
+            config.CLIP_FLAG_PCT, tail_ratio, config.TAIL_FLAG_RATIO, config.G_FLAG_TOL,
+            100.0 * curve.cut_mass, config.CUT_FLAG_PCT).items()},
         "tail_ratio": round(tail_ratio, 3) if tail_ratio is not None else None,
         "rmse": round(params["rmse"], 6),
         "mean": round(st["mean"], 4),

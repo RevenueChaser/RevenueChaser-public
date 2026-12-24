@@ -1,0 +1,50 @@
+/* The Financials board: tokens only, never a hex. */
+
+.rc-fin { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
+.rc-fin :is(p, ul) { margin: 0; padding: 0; }
+.rc-fin h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
+.rc-fin h3 { margin: 0 0 var(--sp-2); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; }
+.rc-fin-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.rc-fin-sub b { color: var(--bright); font-size: var(--fs-md); }
+.rc-fin-quiet { color: var(--muted); font-size: var(--fs-xs); }
+.rc-fin-warning { display: block; }
+.rc-fin-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-fin-pick > span:first-child { color: var(--muted); }
+.rc-fin-pick .rc-suggest { flex: 0 1 300px; }
+
+.rc-fin-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-fin-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.rc-fin-blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.rc-fin-blocks > [data-wide] { grid-column: 1 / -1; min-width: 0; }
+.rc-fin-blocks .rc-fin-quiet:not([data-wide]) { margin-top: var(--sp-2); }
+.rc-fin .rc-pairs > div { align-items: center; gap: var(--sp-3); }
+.rc-fin .rc-pairs dt { flex: none; }
+.rc-fin .rc-pairs dd { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); }
+
+.rc-fin-score { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-fin-score b { color: var(--bright); font-size: var(--fs-lg); }
+.rc-fin-score progress { appearance: none; width: 160px; height: 6px; overflow: hidden; border: 0; border-radius: var(--r-pill); background: var(--grid); }
+.rc-fin-score progress::-webkit-progress-bar { background: var(--grid); }
+.rc-fin-score progress::-webkit-progress-value { background: var(--accent); }
+.rc-fin-score progress::-moz-progress-bar { background: var(--accent); }
+.rc-fin-facts, .rc-fin-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.rc-fin-signals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
+.rc-fin-signals h3 { display: flex; justify-content: space-between; }
+.rc-fin-signals h3 span { color: var(--muted); }
+.rc-fin-signals ul { list-style: none; font-size: var(--fs-sm); }
+.rc-fin-signals li { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-1); padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rc-fin-signals li > :nth-child(2), .rc-fin-signals b { color: var(--fg); font-weight: 400; }
+.rc-fin-signals [data-tone='pos'] { color: var(--pos); }
+.rc-fin-signals [data-tone='neg'] { color: var(--neg); }
+
+.rc-fin-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-fin-table caption { padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); text-align: left; }
+.rc-fin-table :is(th, td) { height: 28px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--grid); color: var(--fg); font-weight: 400; text-align: right; white-space: nowrap; }
+.rc-fin-table thead th, .rc-fin-table small { color: var(--muted); }
+.rc-fin-table :is(th, td):first-child { text-align: left; }
+.rc-fin-table [data-base] { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 600; }
+.rc-fin-peer { display: inline-flex; align-items: center; gap: var(--sp-2); }
+
+.rc-fin-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-fin-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-fin-help p { margin: var(--sp-2) 0; max-width: 100ch; }

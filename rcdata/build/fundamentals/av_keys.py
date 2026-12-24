@@ -7,17 +7,26 @@ on 127.0.0.1:8889-8897). A key whose proxy does not answer is left out of the ru
 
 Each key has its own day counter (``ops.provider_calls_daily`` under ``alphavantage``, ``alphavantage-2`` ...) with the
 free tier's 25 a day (``caps.KEY_COUNTERS``), and its own pacer (``transcripts.AV_PACE``, one call every 2 s).
+
+**A proxied key rests a full 24 hours after its last call** (``ready``). On 22 Dec 2026 most keys, opened again 22.9 to
+23.99 hours after the day before, were refused, and the day brought 230 transcripts; on 23 Dec they had rested 24 hours
+and the day was full. The marks ``raw/alphavantage/keys/<counter>.called`` and ``.refused`` hold the two times, so the
+day counter holds only requests that were sent.
 """
 from __future__ import annotations
 
 import os
 import socket
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
+from ... import caps, ops
 from .. import base
+from . import common
 
 #: ``(day counter, environment name, proxy)``. The first is the original key and counter, unchanged.
 #: Key n (2-10) goes through ``life-vpn-av<n>`` on port 8887 + n (8889 ... 8897); keys 11-60 (avo, 7 Dec 2026 17:13,
@@ -47,9 +56,48 @@ def proxy_up(url: str) -> bool:
         return False
 
 
+#: How long a key rests after its last call, and after a refusal. Alpha Vantage publishes "25 API requests per day" and
+#: no reset time (its support page, read 24 Dec 2026); 24 hours is what the refusals of 21-23 Dec 2026 fit.
+REST_S = 24 * 3600
+
+
+def _mark_path(counter: str, what: str) -> Path:
+    return common.raw_dir("alphavantage/keys") / f"{counter}.{what}"
+
+
+def mark(counter: str, what: str) -> None:
+    """Note that ``counter``'s key was ``called`` or ``refused`` now."""
+    path = _mark_path(counter, what)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+
+
+def _rested(counter: str, what: str) -> bool:
+    try:
+        return time.time() - _mark_path(counter, what).stat().st_mtime >= REST_S
+    except OSError:
+        return True                              # no mark: never called, or never refused
+
+
+def ready(counter: str) -> bool:
+    """Whether the key may be asked now: not refused in the last 24 hours, today's 25 not used up, and either in the
+    middle of them or 24 hours past its last call."""
+    # Mark before count: a run writes the count first, so a call landing between the two reads never looks like rest.
+    rested = _rested(counter, "called")
+    spent, calls, _ = caps.at_cap(counter)
+    return _rested(counter, "refused") and not spent and (rested or calls > 0)
+
+
+def rotation() -> dict[int, dict]:
+    """``{n: {calls, ready, refused}}`` of keys 2-138, for home-server's ``life-av-rotate``: today's requests, whether
+    the key may be open now, and whether Alpha Vantage refused it in the last 24 hours."""
+    return {n: {"calls": ops.calls_today(c), "ready": ready(c), "refused": not _rested(c, "refused")}
+            for n, (c, _, _) in enumerate(KEYS[1:], start=2)}
+
+
 def pool(ctx: base.RunContext) -> list[Key]:
-    """The keys this run may use: set in the environment and, for a proxied key, its proxy up."""
-    out = []
+    """The keys this run may use: set in the environment and, for a proxied key, its proxy up and its rest over."""
+    out, resting = [], 0
     for counter, env, proxy in KEYS:
         value = (os.getenv(env) or "").strip()
         if not value:
@@ -57,7 +105,12 @@ def pool(ctx: base.RunContext) -> list[Key]:
         if proxy is not None and not proxy_up(proxy):
             ctx.notes.append(f"{counter}: its proxy {proxy} is down, the key is not used today")
             continue
+        if proxy is not None and not ready(counter):
+            resting += 1
+            continue
         out.append(Key(counter, value, proxy))
+    if resting:
+        ctx.notes.append(f"{resting} open key(s) not used: today's calls used up, or under 24 hours of rest")
     return out
 
 

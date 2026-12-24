@@ -36,8 +36,73 @@ class TestSviFit:
     def test_too_few_points_returns_none(self):
         assert opd_math.fit_svi([0.0, 0.1], [0.04, 0.05]) is None
 
+    @pytest.mark.parametrize("days", [1, 2, 7, 14, 30, 90, 180])
+    @pytest.mark.parametrize("vol", [0.08, 0.12, 0.20, 0.45])
+    def test_a_clean_skewed_smile_fits_at_every_expiry(self, days, vol):
+        # #2752: at 7 days the solver ran out of steps on smiles without any noise and the board showed no result
+        sd = vol * math.sqrt(days / 365.0)
+        x = np.linspace(-4.0, 2.5, 21)
+        w = sd * sd * opd_math.svi_w(x, 0.74, 0.35, -0.55, 0.1, 0.8)
+        fit = opd_math.fit_svi(x * sd, w)
+        assert fit is not None
+        assert fit["rmse"] / (sd * sd) < 1e-4
+        assert fit["g_min"] >= 0.0
+
+    def test_a_few_quotes_with_a_sharp_corner_give_a_range_the_grid_can_read(self):
+        # the closest curve was a spike between two points of the density: the range was up to 25 % of its width off
+        k = np.array([-0.14, -0.08, -0.02, 0.01, 0.05, 0.09])
+        fit = opd_math.fit_svi(k, 0.0064 + 0.05 * np.abs(k + 0.02))
+        shown, exact = (opd_math.ProbCurve("x", 0.1, 100.0, fit, grid_n=n) for n in (801, 20001))
+        for q in (0.05, 0.95):
+            assert shown.quantile(q) == pytest.approx(exact.quantile(q), rel=5e-4)
+
+    def test_quotes_rounded_to_the_tick_are_not_thrown_away(self):
+        F, T, vol = 6000.0, 90 / 365.0, 0.23     # the solver reaches its step limit, the curve fits to 0.01 %
+        sd = vol * math.sqrt(T)
+        k, w = [], []
+        for K in np.unique(np.round(F * np.exp(np.linspace(-0.5, 0.5, 20) * sd) / 5.0) * 5.0):
+            x, cp = math.log(K / F) / sd, "C" if K >= F else "P"
+            price = opd_math.black76_price(F, K, T, 0.0, vol * math.sqrt(1.0 + 0.15 * x + 0.03 * x * x), cp)
+            iv = opd_math.implied_vol_black76(F, K, T, 0.0, round(price / 0.025) * 0.025, cp)
+            k.append(x * sd)
+            w.append(iv * iv * T)
+        fit = opd_math.fit_svi(k, w)
+        assert fit is not None and fit["rmse"] / (sd * sd) < 5e-4
+
+    def test_a_very_volatile_year_is_not_capped(self):
+        k = np.linspace(-2.0, 1.5, 21)
+        fit = opd_math.fit_svi(k, np.full_like(k, 1.5 ** 2))
+        assert opd_math.atm_iv(fit, 1.0) == pytest.approx(1.5, rel=1e-3)
+
+    def test_the_guard_still_holds_a_smile_with_arbitrage(self):
+        steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598)
+        k = np.linspace(-1.5, 0.8, 41)
+        assert float(np.min(opd_math.gatheral_g(k, **steep))) < -0.1
+        assert opd_math.fit_svi(k, opd_math.svi_w(k, **steep))["g_min"] > -0.01
+
+    @pytest.mark.parametrize("days,vol", [(30, 0.25), (90, 0.12), (90, 0.25), (360, 0.12), (360, 0.25)])
+    def test_a_curved_put_wing_does_not_buy_a_negative_density(self, days, vol):
+        # #2752, found on the live chains: the closest fit put up to 0.46 % negative mass into the density
+        sd = vol * math.sqrt(days / 365.0)
+        x = np.linspace(-5.0, 2.5, 31)
+        fit = opd_math.fit_svi(x * sd, ((1.0 - 0.12 * x + 0.02 * x * x) * sd) ** 2)
+        curve = opd_math.ProbCurve("x", days / 365.0, 100.0, fit)
+        assert curve.g_min_window > -5e-4 and curve.clipped_mass < 1e-5
+        assert curve.min_var > 0.0
+        assert opd_math.atm_iv(fit, days / 365.0) / vol == pytest.approx(1.0, abs=0.005)
+
 
 class TestDensity:
+    @pytest.mark.parametrize("days", [1, 7, 30, 365])
+    @pytest.mark.parametrize("vol", [0.06, 0.10, 0.25, 0.80])
+    def test_the_90_percent_band_of_a_flat_smile_holds_90_percent(self, days, vol):
+        # #2752: 93.2 % at 7 days and 6 % volatility on an evenly spaced grid
+        T = days / 365.0
+        sd = vol * math.sqrt(T)
+        curve = opd_math.ProbCurve("x", T, 100.0, dict(a=sd * sd, b=1e-9, rho=0.0, m=0.0, sigma=0.1))
+        lo, hi = ((math.log(curve.quantile(q) / 100.0) + sd * sd / 2.0) / sd for q in (0.05, 0.95))
+        assert 100.0 * (norm.cdf(hi) - norm.cdf(lo)) == pytest.approx(90.0, abs=0.1)
+
     def test_flat_smile_matches_black_scholes_quantiles(self):
         F, T, r, vol = 100.0, 0.25, 0.04, 0.25
         k, w = _flat_smile(vol=vol, T=T)
@@ -146,13 +211,20 @@ class TestHonestDensityChecks:
         assert curve.g_min_window >= -1e-9
         assert curve.min_var > 0
 
-    def test_passes_the_fit_grid_but_clips_in_the_density_window(self):
-        # g >= 0 on the +-0.5 fit grid (0.190) but negative on the density window (-0.137): the #172 M3 case
+    def test_clean_near_the_forward_but_clips_in_the_density_window(self):
+        # g >= 0 within +-0.5 of the forward (0.190) but negative on the density window (-0.137): the #172 M3 case
         steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598)
         assert float(np.min(opd_math.gatheral_g(np.linspace(-0.5, 0.5, 61), **steep))) > 0.18
         curve = opd_math.ProbCurve("x", 0.25, 100.0, steep)
         assert curve.g_min_window == pytest.approx(-0.1365, abs=1e-3)
         assert 100.0 * curve.clipped_mass == pytest.approx(4.32, abs=0.02)
+
+    def test_reports_the_probability_past_the_window(self):
+        # 200 % volatility for a year: the window ends at +-6 in log price, two standard deviations below the mean
+        wild = opd_math.ProbCurve("x", 1.0, 100.0, dict(a=4.0, b=1e-9, rho=0.0, m=0.0, sigma=0.1))
+        assert wild.cut_mass == pytest.approx(norm.cdf(-2.0) + norm.sf(4.0), abs=1e-4)
+        calm = opd_math.ProbCurve("x", 0.25, 100.0, dict(a=0.01, b=1e-9, rho=0.0, m=0.0, sigma=0.1))
+        assert abs(calm.cut_mass) < 1e-4
 
     def test_negative_min_variance_is_reported(self):
         bad = dict(a=-0.5, b=0.1, rho=0.0, m=0.0, sigma=0.1)
@@ -180,6 +252,11 @@ class TestDensityCheck:
         r = self.check(clip=0.0101)
         assert r["flag"] and r["note"] == "density clipped 0.01%"
         assert self.check(clip=5.0, thr=5.0)["flag"] is False
+
+    def test_a_curve_cut_off_at_the_edges_flags(self):
+        assert not opd_math.density_check(0.2, 0.2, 0.0, 0.01, 0.01, cut_pct=0.5, cut_flag_pct=0.5)["flag"]
+        r = opd_math.density_check(0.2, 0.2, 0.0, 0.01, 0.01, cut_pct=7.4, cut_flag_pct=0.5)
+        assert r["flag"] and r["note"] == "7.4% of the curve cut off at the edges"
 
     def test_window_g_min_flags_even_when_the_fit_grid_is_clean(self):
         r = self.check(g=0.19, gw=-0.137)

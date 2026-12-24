@@ -98,6 +98,13 @@ def _cik_of(ticker: str) -> str | None:
     return str(rows[0]["cik"]) if rows and rows[0].get("cik") else None
 
 
+def _direction(answer: dict) -> str:
+    """The guide's direction, or "". ``none`` beside guide rows is no "No guide": the model also writes it for a guide
+    that is not compared with the last one (#2816)."""
+    value = (answer.get("guide_direction") or {}).get("value") or ""
+    return "" if value == "none" and answer.get("guide") else value
+
+
 def peers(ticker: str) -> list[dict]:
     """Other names of ``ticker``'s industry with a read call: their guide direction (a note, never a score)."""
     from revenuechaser.core import universe
@@ -118,7 +125,7 @@ def peers(ticker: str) -> list[dict]:
     for row in read.sec_reads(list(ciks), QUESTION):
         if row.get("prompt_version") not in AUDITED or not row.get("answer"):
             continue
-        d = (row["answer"].get("guide_direction") or {}).get("value") or ""
+        d = _direction(row["answer"])
         if d:
             out.append({"ticker": ciks.get(str(row["cik"]), ""), "quarter": _quarter(row.get("accession")),
                         "direction": d})
@@ -141,7 +148,9 @@ def card(ticker: str) -> dict:
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
     if hidden and answer.get("checked"):
-        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden]
+        # an item cut by its list's cap is not in the count of dropped ones (``call_read.OVER``)
+        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden
+                                               and d.get("why") != "over MAX_ITEMS"]
         answer["checked"] = {**checked, "dropped": int(checked.get("dropped") or 0) - len(dropped),
                              "kept": int(checked.get("kept") or 0) - sum(len(row["answer"].get(k) or [])
                                                                          for k in hidden)}
@@ -280,7 +289,7 @@ def blocks(c: dict) -> dict | None:
         peer = "Same industry, a note only: " + ", ".join(
             f"{p['ticker']} {_DIRECTION_WORD.get(p['direction'], p['direction']).lower()} ({p['quarter']})"
             for p in c["peers"]) + "."
-    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(d.get("value") or "", ""), "dir")),
+    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(_direction(a), ""), "dir")),
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
             "note": "" if sections else ("Nothing to show from this read." if left else
                                         "The read found nothing the text supports."),

@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 13
+    contract_version: 15
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -73,6 +73,9 @@ live candle chart reads the live lane, and a candle's colour is its direction. N
 240 px sidebar, and lists the boards in v1's groups, opened and closed by a click. No token or state changed.
 `contract_version 13` (23 Dec 2026, v1's SEC 13F carried over whole): §10 names a second chart that is not drawn from an
 envelope, one 13F filer's holdings over time. No token, state or component row changed.
+`contract_version 14` (24 Dec 2026, v1's Implied Probability carried over whole): §10 names a third chart that is not
+drawn from an envelope, one name's fitted option chain, and gained ranges around a line, points beside a fitted line and
+a legend of names alone. No token, state or component row changed. `contract_version 15` (24 Dec 2026, v1's Welcome carried over): §10 gained an axis whose steps double, for one price over decades, and §11 lets a name in a list of Welcome stand whole. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -433,9 +436,9 @@ both surfaces.
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
   candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
-  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer.
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`).
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
-  comparable; use **two stacked panels on one x-axis** instead.
+  comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
   is a colour key with no names is incomplete.
 - **The as-of is on the chart**, not only in the panel footer: a vertical as-of rule where the x-axis is time,
@@ -454,7 +457,7 @@ both surfaces.
 - A line chart with a fixed axis offers a **`Fixed | Fit`** choice (avo, Energy canvas, 21 Nov 2026).
 - **Candles.** Up is `--pos`, down is `--neg`: the colour is the direction, not a series. Volume stands in its own
   pane under the price, and the minute still running is `--muted`.
-- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; reference markers (`markers`) are vertical rules with their label. Android: `RcChartBlock` draws the same input in its bar mode (planned with the chart block, §9).
+- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; reference markers (`markers`) are vertical rules with their label. Android: `RcChartBlock` draws the same input in its bar mode (planned with the chart block, §9). **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
 
 ## 11. Tables, cells and order
 
@@ -477,7 +480,7 @@ These are the rules a dense board breaks first. They hold on both surfaces.
   shows "—"**; it is never dropped so the rows below move up. A value never wraps in one box and not in its
   neighbour: shorten the format instead.
 - **Cells never overlap the next column.** A long value is written `figure · detail` — the figure on line 1 (at
-  most 15 characters per part), the detail on a small muted second line that wraps. Short columns (time, result,
+  most 15 characters per part; a name in one of Welcome's lists stands whole while its table has the width), the detail on a small muted second line that wraps. Short columns (time, result,
   counts) never wrap and are sized to their widest value plus padding.
 - **Row actions before the label.** The watch-list control stands **left of the ticker**, as the rule has always said — in v2 it *is* the symbol tile (§9.1), not a box beside it.
 - **Every column a reader would rank by is sortable** (avo, 21 Nov 2026 16:52: *"ayrica stunlari siralama

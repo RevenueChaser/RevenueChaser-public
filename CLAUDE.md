@@ -39,7 +39,10 @@ Index, Market cap, Sector, Theme, Earnings), its threshold and scan-floor settin
 feature, control or look change goes into these; it is built in `v2/web/` instead. Still allowed: a fix that keeps v1
 working as it is today; changes to the scan itself (`module_fundamentals` scoring, payload, envelope parts), which v1
 and v2 share; and a change to the shared `core/static/rc_filters.js` that a board without a v2 screen needs, as long as
-it adds nothing to Fundamentals' v1 page. Other boards' v1 pages are not frozen until avo says so for that board. Decision log: claude-coordinator `repos/revenuechaser/decisions/boards-and-llm-jobs.md` C14.
+it adds nothing to Fundamentals' v1 page. SPX Gamma's v1 page is frozen too since 24 Dec 2026 (avo, on v2's board:
+"SPX Gamma oldu"), and so are those of Implied Probability, News, Sector Rotation, Financials, LEAPS and SEC 13F (avo,
+the same day: "hepsi ok"); their open faults may still be fixed. Other boards' v1 pages are not frozen until avo says so
+for that board. Decision log: claude-coordinator `repos/revenuechaser/decisions/boards-and-llm-jobs.md` C14.
 
 ## Language
 

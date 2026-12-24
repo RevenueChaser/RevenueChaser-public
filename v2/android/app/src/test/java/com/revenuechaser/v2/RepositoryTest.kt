@@ -70,6 +70,14 @@ class RepositoryTest {
         assertEquals("old", store.read("b")!!.body.decodeToString())   // a failed read never touches the copy
     }
 
+    @Test fun aRefusalKeepsItsCodeApartFromItsWords() = runTest {
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"ok":false,"message":"The store is locked.","remedy":"Wait for the build."}"""))
+        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>"))
+        val store = FileStore(tmp.newFolder())
+        assertEquals("HTTP 503" to "The store is locked. Wait for the build.", repo(store).load("b", "x").toList().last().let { it.detail to it.said })
+        assertEquals("HTTP 502" to null, repo(store).load("b", "x").toList().last().let { it.detail to it.said })
+    }
+
     @Test fun missingEnvelopeIsNotAnOutage() = runTest {
         server.enqueue(MockResponse().setResponseCode(404))
         assertEquals(Problem.NoEnvelope, repo(FileStore(tmp.newFolder())).load("b", "x").toList().last().problem)

@@ -21,9 +21,9 @@ describe('the rail in v1 groups (SH2)', () => {
     expect(groups.map((group) => group.name)).toEqual(['Home', 'Research', 'Classification', 'Screeners', 'Ownership', 'Ops']);
     expect(groups.map((group) => group.boards.map((board) => board.name))).toEqual([
       ['Welcome', 'Watch lists'],
-      ['VIX'],
+      ['News', 'Earnings Radar', 'SPX Gamma', 'Implied Probability', 'Financials', 'VIX'],
       ['Co-movement', 'Value Chain', 'Relatedness'],
-      ['Asymmetric Growth', 'Swing Potential', 'Fundamentals'],
+      ['Sector Rotation', 'Asymmetric Growth', 'Swing Potential', 'Fundamentals'],
       ['SEC 13F', 'LEAPS'],
       ['Settings'],
     ]);

@@ -255,17 +255,37 @@ fun f13Quarters(d: F13Detail, head: F13Head): List<F13QuarterLine> = head.quarte
 // ── the charts ──
 
 enum class F13Unit { Number, Percent, Money }
+/** An axis that is not a row of quarters (VIX): where each point stands ([at], in its own unit; without it they stand side by
+ * side), what is written under it, a [marker] at an index, bars that show calls above and puts below ([mirrored]: both are said
+ * without a sign), and the [unit] said before a label. */
+class F13Across(
+    val at: List<Double>? = null, val ticks: List<String>? = null, val marker: Pair<Double, String>? = null, val mirrored: Boolean = false, val unit: String = "",
+    /** The last point is only the end of the axis, not the newest: the legend then holds the names alone until a press. */
+    val names: Boolean = false,
+)
+/** A range drawn pale behind the lines, in the first line's colour. */
+class F13Band(val name: String, val low: List<Double?>, val high: List<Double?>)
 /** One of v1's panels. From [partialFrom] on a quarter is still arriving: a line goes on dashed into it, a bar is drawn pale. */
 class F13Panel(
     val title: String, val name: String, val bars: Boolean, val labels: List<String>, val values: List<Double?>, val partialFrom: Int?, val decimals: Int, val method: String,
     /** The other series on the same axis. */
     more: List<Pair<String, List<Double?>>> = emptyList(),
     /** The axis from zero to this, where charts share one scale. */
-    val top: Double? = null, val unit: F13Unit = F13Unit.Number,
+    val top: Double? = null, val unit: F13Unit = F13Unit.Number, val across: F13Across? = null,
+    val bands: List<F13Band> = emptyList(),
+    /** The series drawn as points, without a line. */
+    val points: Set<String> = emptySet(),
+    /** A line goes on over a place where it has no value. */
+    val joined: Boolean = false,
+    /** What the server says of a series' values, by its name; without it the phone writes the number. */
+    val words: Map<String, List<String>> = emptyMap(),
 ) {
     val series = listOf(name to values) + more
+    /** A series at a place in words; null is its last known one. */
+    fun saidAt(name: String, of: List<Double?>, i: Int?): String = (i ?: of.indexOfLast { it != null }).let { words[name]?.getOrNull(it) ?: said(of.getOrNull(it)) }
     fun said(v: Double?): String = when {
         v == null -> DASH
+        across?.mirrored == true -> fixed(abs(v), decimals, grouped = true)
         unit == F13Unit.Money -> f13Money(v)
         else -> fixed(v, decimals, grouped = true) + if (unit == F13Unit.Percent) "%" else ""
     }

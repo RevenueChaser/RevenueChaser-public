@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections import OrderedDict
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -747,6 +748,15 @@ def _memo_render(board: str, args, render):
     return page
 
 
+def _memo_whole(name: str, args, render, whole):
+    """:func:`_memo_render` for a render that hides a failed read: an answer ``whole`` refuses is given once and not kept,
+    so the next REFRESH reads again."""
+    answer = _memo_render(name, args, render)
+    if not whole(answer):
+        _RENDER_MEMO.pop(name, None)
+    return answer
+
+
 def _view_leaps() -> str:
     """The LEAPS board (#746), or its "no data yet" page while ``option_far_contract`` holds no session.
 
@@ -779,6 +789,138 @@ def api_leaps_v2():
     session = request.args.get("session")
     return jsonify(_memo_render("module_leaps_v2", session,
                                 lambda: leaps_board.v2_answer(leaps_board.parse_session(session))))
+
+
+#: The last used answers of ``/api/oipd/v2``, newest last: a fit takes seconds, and a person goes back and forth between names.
+_OIPD_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_OIPD_MEMO_SIZE = 8
+
+
+@app.route("/api/oipd/v2")
+def api_oipd_v2():
+    """What v2's Implied Probability screen draws: the stored chain of ``?ticker=`` (v1's default without one), fitted
+    as v1's page does it on ``?refresh=1``, and re-used while no data file changed, unless ``?refresh=1`` asks for
+    a new fit. It writes no file, so v1's page keeps the name it showed last. Starts nothing."""
+    from revenuechaser.module_oipd import config as oipd_config, v2_split
+    if _from_another_site():                     # a fit takes seconds: an <img> on another page must not start one
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper() or None
+    if ticker is not None and not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    key = (ticker or oipd_config.DEFAULT_TICKER, _data_version())
+    answer = _OIPD_MEMO.pop(key, None)
+    if answer is None or request.args.get("refresh") is not None:
+        answer = v2_split.answer(ticker)
+    if answer["universe"] is not None:           # an unreadable option list is a moment's fault: ask again next time
+        _OIPD_MEMO[key] = answer
+        while len(_OIPD_MEMO) > _OIPD_MEMO_SIZE:
+            _OIPD_MEMO.popitem(last=False)
+    return jsonify(answer)
+
+
+#: The last used answers of ``/api/financials/v2``, newest last, as ``_OIPD_MEMO``.
+_FINANCIALS_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_FINANCIALS_MEMO_SIZE = 8
+
+
+@app.route("/api/financials/v2")
+def api_financials_v2():
+    """What v2's Financials screens draw: the models of ``?ticker=`` computed from the stores, as v1's Fetch does, and
+    re-used while no data file changed, unless ``?refresh=1`` asks for them again. It writes no file, so v1's page keeps
+    the company it showed last. Starts nothing, calls no provider."""
+    from revenuechaser.module_financials import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or v2_split.DEFAULT_TICKER).strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    key = (ticker, _data_version())
+    answer = _FINANCIALS_MEMO.pop(key, None)
+    if answer is None or request.args.get("refresh") is not None:
+        answer = v2_split.answer(ticker)
+    if answer["priced"]:           # a failed read of the prices looks like "not stored": ask again next time
+        _FINANCIALS_MEMO[key] = answer
+        while len(_FINANCIALS_MEMO) > _FINANCIALS_MEMO_SIZE:
+            _FINANCIALS_MEMO.popitem(last=False)
+    return jsonify(answer)
+
+
+@app.route("/api/financials/v2/names")
+def api_financials_v2_names():
+    """The names of the Ticker box of v2's Financials (v1 writes them into its page), re-used while no data file changed."""
+    from revenuechaser.module_financials import v2_split
+    from revenuechaser.rcdata import ops
+    # The board's stock filter switch lives outside the data files, so it is part of the key.
+    return jsonify(_memo_render("module_financials_v2_names", ops.stock_filter_on("financials"), v2_split.names))
+
+
+#: The last used days of ``/api/spxgamma/v2``, newest last, as ``_OIPD_MEMO``.
+_SPXGAMMA_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_SPXGAMMA_MEMO_SIZE = 8
+
+
+@app.route("/api/spxgamma/v2")
+def api_spxgamma_v2():
+    """What v2's SPX Gamma screen draws: v1's page of ``?day=`` (its newest without one) as data, re-used while neither
+    the day's snapshot nor a data file changed. ``?rebuild=1`` builds the day again in memory, as v1's Refresh does. It writes no file and moves no pointer, so v1's page stays on its day. Starts nothing."""
+    from revenuechaser.module_spx_gamma import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    asked = (request.args.get("day") or "").strip() or None
+    if asked is not None and not _valid_day(asked):
+        return jsonify(ok=False, error="bad day"), 400
+    day = asked or v2_split.newest()
+    if day is None:
+        return jsonify(v2_split.answer())
+    key = (day, v2_split.stamp(day), _data_version())
+    rebuild = request.args.get("rebuild") == "1"
+    answer = None if rebuild else _SPXGAMMA_MEMO.pop(key, None)
+    try:
+        answer = answer or v2_split.answer(day, rebuild=rebuild)
+    except FileNotFoundError as exc:                    # the day is stored and the chain it reads is not
+        return jsonify(ok=False, error=str(exc)), 404
+    if answer is None:
+        return jsonify(ok=False, error=f"no stored day {day}"), 404
+    if rebuild:
+        return jsonify(answer)
+    _SPXGAMMA_MEMO[key] = answer
+    while len(_SPXGAMMA_MEMO) > _SPXGAMMA_MEMO_SIZE:
+        _SPXGAMMA_MEMO.popitem(last=False)
+    return jsonify(answer)
+
+
+#: The page of ``/api/earnings/v2`` last read, by the written file's own time and size.
+_EARNINGS_MEMO: dict[tuple, dict] = {}
+
+
+@app.route("/api/earnings/v2")
+def api_earnings_v2():
+    """What v2's Earnings Radar draws: the page v1's last Fetch wrote, read back as data, and re-used while that file is
+    the same. ``?refresh=1`` reads it again. Starts nothing and writes nothing."""
+    from revenuechaser.module_earnings_radar import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    path = runners.EARNINGS_LATEST
+    try:
+        kept = path.stat()
+        key = (str(path), kept.st_mtime_ns, kept.st_size)
+    except OSError:
+        return jsonify(v2_split.answer(path))
+    answer = None if request.args.get("refresh") == "1" else _EARNINGS_MEMO.get(key)
+    if answer is None:
+        answer = v2_split.answer(path)
+        _EARNINGS_MEMO.clear()
+        _EARNINGS_MEMO[key] = answer
+    return jsonify(answer)
+
+
+@app.route("/api/spxgamma/v2/days")
+def api_spxgamma_v2_days():
+    """v1's calendar for v2's SPX Gamma: each weekday's gamma sign and whether the day can be opened. Starts nothing."""
+    from revenuechaser.module_spx_gamma import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    return jsonify(_memo_render("module_spx_gamma_v2_days", None, v2_split.days))
 
 
 def _view_credit_report() -> str:
@@ -883,6 +1025,14 @@ _TAB_LABELS = {t["key"]: t["label"] for t in TABS if t["type"] == "tab"}
 # Starts alphanumeric: a punctuation-only "." / ".." / "-" is never a symbol and
 # would reach file names and the UW client's /stock/{ticker}/ paths (#144).
 _TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,9}")
+_DAY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _valid_day(day: str) -> bool:
+    try:
+        return _DAY_RE.fullmatch(day) is not None and date.fromisoformat(day) is not None
+    except ValueError:                                  # 2026-02-30
+        return False
 
 
 def _valid_ticker(ticker: str) -> bool:
@@ -943,12 +1093,50 @@ def _earnings_job_params():
     return {"start": s, "end": e}, None
 
 
+#: Held from a v2 Fetch's checks to its submit, so the second of two quick presses finds the first one queued.
+_V2_FETCH_LOCK = threading.Lock()
+#: A v2 Fetch is refused this long before the day's prices build, so it cannot still run when the build starts.
+_BEFORE_PRICES_MIN = 15
+
+
+def _minutes_now() -> int:
+    """Minutes since midnight on this box's clock, the one the timers go by."""
+    now = time.localtime()
+    return now.tm_hour * 60 + now.tm_min
+
+
+def _v2_fetch(modules: tuple[str, ...], submit):
+    """``submit()`` for a board's Fetch. One pressed in v2 (``X-RC-Panel: v2``: the web and the phone) is a 409 while
+    any job is queued or running, while anything else writes the stores (``jobs.idle``, the deploy gate's question), or
+    just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+    button and the timers queue behind a running job, as before."""
+    if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
+        return submit()
+    from revenuechaser.core.automations import STORE_BUILD_TIMES
+
+    with _V2_FETCH_LOCK:
+        refused = _busy(modules, "This board's Fetch is already queued or running.")
+        if refused:
+            return refused
+        idle, reasons = jobs.idle()
+        if not idle:
+            logger.info("v2 Fetch refused: %s", "; ".join(reasons))
+            return jsonify({"ok": False, "error": "Another job or a store build is running. Press Fetch again when it "
+                                                  "has ended."}), 409
+        at = STORE_BUILD_TIMES["prices"]
+        hours, minutes = at.split(":")
+        if 0 <= int(hours) * 60 + int(minutes) - _minutes_now() <= _BEFORE_PRICES_MIN:
+            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press Fetch again when it has "
+                                                  "ended."}), 409
+        return submit()
+
+
 @app.route("/run/earnings", methods=["POST"])
 def run_earnings():
     params, err = _earnings_job_params()
     if err:
         return err
-    return _submit("earnings", params)
+    return _v2_fetch(("earnings",), lambda: _submit("earnings", params))
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
@@ -1078,6 +1266,23 @@ def api_news_call(ticker):
     return jsonify({"ok": True, "ticker": ticker, "state": c["state"], "card": call_card.blocks(c)})
 
 
+@app.route("/api/news/v2")
+def api_news_v2():
+    """What v2's News screen opens with: the calendar's week, the highlight and the three lanes, as v1's page draws
+    them. A store read; the screen then follows ``/api/news/headlines?since=`` like v1's page. Starts nothing."""
+    from revenuechaser.module_news import v2_split
+    return jsonify(v2_split.answer())
+
+
+@app.route("/api/news/v2/picker")
+def api_news_v2_picker():
+    """The names of v2's "News for one stock" box (v1 writes them into its page), re-used while no data file changed."""
+    from revenuechaser.module_news import v2_split
+    from revenuechaser.rcdata import ops
+    # The board's stock filter switch lives outside the data files, so it is part of the key.
+    return jsonify(_memo_render("module_news_v2_picker", ops.stock_filter_on("news"), v2_split.picker))
+
+
 @app.route("/api/news/headlines")
 def api_news_headlines():
     """The News page's 2 s poll and the Welcome page's (#673): headlines newer than ``since`` (epoch seconds).
@@ -1125,6 +1330,14 @@ def api_news_events():
     types = tuple(t for t in (request.args.get("types") or "").split(",") if t.strip()) or None
     return jsonify({"ok": True, "days": min(days, news_report.API_MAX_DAYS),
                     "rows": news_report.event_rows(days=days, types=types)})
+
+
+@app.route("/api/welcome/v2")
+def api_welcome_v2():
+    """The header and the five cards of v1's Welcome page as data (``module_welcome/v2_split.py``), read live from the
+    stores as v1's Refresh reads them. Starts nothing and writes nothing."""
+    from revenuechaser.module_welcome import v2_split
+    return jsonify(v2_split.answer(_import_runners()._load_watchlist()))
 
 
 @app.route("/run/module_welcome", methods=["POST"])
@@ -1196,6 +1409,10 @@ def run_spxgamma():
         params["force"] = True
     elif serves_from_disk(asof):
         module = "spxgamma_stored"
+    return _v2_fetch(_SPX_JOBS, lambda: _submit_spx(module, params))
+
+
+def _submit_spx(module: str, params: dict):
     # Never beside the history pull (#194 review): it stages and promotes the same raw day folders. Only the
     # pull blocks; a second board Fetch still queues behind the first, as before. The check and the submit are
     # one step under _SPX_SUBMIT_LOCK, or a pull posted during this Fetch's key probe would be let in as well.
@@ -2715,6 +2932,54 @@ def view_rotation_holdings():
         return ('<td colspan="11" style="color:#8b949e;padding:10px 14px">'
                 'No stored holdings for this ETF yet — the spine holds no list for it.</td>')
     return render_holdings_fragment(rows)
+
+
+@app.route("/api/rotation/v2")
+def api_rotation_v2():
+    """What v2's Sector Rotation screen draws: v1's map, cards, table and notes from the newest stored snapshot, as v1's
+    Refresh reads them, re-used while no data file changed. The up-volume board is a file of its job, so it is read anew
+    each time. Starts nothing."""
+    from revenuechaser.module_sector_rotation import v2_split
+    answer = _memo_whole("module_sector_rotation_v2", None, v2_split.answer, lambda a: a.get("macro") is not None)
+    return jsonify({**answer, "up_volume": v2_split.up_volume(api_moneyflow().get_json())})
+
+
+@app.route("/api/rotation/v2/extras")
+def api_rotation_v2_extras():
+    """The slow parts of the same page: each fund's net creations and 13F holders, and the early-turn rule's record."""
+    from revenuechaser.module_sector_rotation import v2_split
+    return jsonify(_memo_whole("module_sector_rotation_v2_extras", None, v2_split.extras, v2_split.extras_whole))
+
+
+@app.route("/api/rotation/v2/heatmap")
+def api_rotation_v2_heatmap():
+    """The stock heatmap's own payload (``heatmap.payload``); ``map`` is None when there is nothing to draw."""
+    from revenuechaser.module_sector_rotation import heatmap
+    # Its stocks pass the board's stock filter, a switch no data file shows (``core.universe.load_cached_universe``).
+    from revenuechaser.core.universe import _stock_filter_active
+    return jsonify(ok=True, map=_memo_whole("module_sector_rotation_v2_heatmap", _stock_filter_active("sector_rotation"),
+                                            heatmap.payload, lambda m: m is not None))
+
+
+@app.route("/api/rotation/v2/holdings")
+def api_rotation_v2_holdings():
+    """What stands under one fund's row in v1: a sector's industries or the fund's top holdings, with the list's source."""
+    from revenuechaser.module_sector_rotation import v2_split
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    return jsonify(v2_split.holdings(ticker, _load_holdings_bulk_cache))
+
+
+@app.route("/api/rotation/v2/trail")
+def api_rotation_v2_trail():
+    """The trail page's paths between two stored weeks (``?start=&end=``, the last eight without them)."""
+    from revenuechaser.module_sector_rotation import v2_split
+    try:
+        start, end = (date.fromisoformat(raw) if (raw := request.args.get(key)) else None for key in ("start", "end"))
+    except ValueError:
+        return jsonify(ok=False, error="bad date"), 400
+    return jsonify(_memo_render("module_sector_rotation_v2_trail", (start, end), lambda: v2_split.trail(start, end)))
 
 
 def _load_holdings_bulk_cache(ticker: str):

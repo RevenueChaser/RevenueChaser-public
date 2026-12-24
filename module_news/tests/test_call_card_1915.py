@@ -70,7 +70,8 @@ def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store):
         analyst_figures=[{"figure": "Street margin", "value": 9, "unit": "%", "source": "T7", "quote": "9%"}],
         capital_actions=[{"item": "Credit facility", "kind": "debt", "amount": 1, "source": "T2", "quote": "1"}],
         one_offs=[{"item": "Tariff refund", "amount": 12, "source": "T4", "quote": "12"}],
-        dropped=[{"field": "one_offs", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"}],
+        dropped=[{"field": "one_offs", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"},
+                 {"field": "one_offs", "index": 12, "why": "over MAX_ITEMS"}],      # cut, not unsupported (#2780)
         checked={"kept": 4, "dropped": 2, "release": True})
     for version, hidden in (("earnings.call-4", True), ("earnings.call-2", False)):
         store["reads"]["1"] = _row("1", answer, version=version)
@@ -154,6 +155,19 @@ def test_peers_are_a_note_of_the_same_industry_only(store):
     c = call_card.card("ACME")
     assert c["peers"] == [{"ticker": "PEER", "quarter": "2026Q3", "direction": "cut"}]
     assert "a note only: PEER cut (2026Q3)" in call_card.blocks(c)["peer"]
+
+
+def test_no_guide_is_not_said_of_a_company_with_a_guide(store):
+    """#2816: LEN's card said "No guide" above its guide rows, and a peer's card would have repeated it."""
+    guide = [{"metric": "Gross margin", "period": "Q1 2027", "low": 17, "high": 17, "unit": "%", "source": "T2",
+              "quote": "about 17%"}]
+    none = {"value": "none", "source": "", "quote": ""}
+    store["reads"]["1"] = _row("1", _answer(guide=guide, guide_direction=none))
+    store["reads"]["2"] = _row("2", _answer(guide=guide, guide_direction=none), acc="PEER:2026Q3")
+    c = call_card.card("ACME")
+    assert c["peers"] == [] and "Gross margin" in _page() and "No guide" not in _page()
+    store["reads"]["1"] = _row("1", _answer(guide_direction=none))
+    assert "No guide" in _page(), "a company without a guide still says so"
 
 
 def test_a_peer_read_under_an_unaudited_prompt_is_left_out(store):

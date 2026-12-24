@@ -66,3 +66,22 @@ def test_a_caller_cannot_change_the_kept_rows(opens):
     rows.append({"ticker": "EXTRA"})
     again = spine_reads.universe(("A", "B"))
     assert "CHANGED" not in {r["ticker"] for r in again} and "EXTRA" not in {r["ticker"] for r in again}
+
+
+def test_a_name_of_an_earlier_wider_market_read_is_not_read_again(monkeypatch):
+    """One read scans the whole prices table whatever it is asked for (24 Dec 2026: Financials read it twice a company)."""
+    from revenuechaser.rcdata import read
+    spine_reads.clear()
+    stamp, asked = [1], []
+    monkeypatch.setattr(spine_reads, "_file_key", lambda kind="spine": (kind, 0, stamp[0], 0))
+    monkeypatch.setattr(read, "latest_market", lambda ts: asked.append(sorted(ts)) or {t: {"ticker": t, "price": 1.0} for t in ts if t != "NOPE"})
+    spine_reads.latest_market(["AAA", "BBB", "NOPE"])
+    one = spine_reads.latest_market(["bbb", "NOPE"])
+    assert one == {"BBB": {"ticker": "BBB", "price": 1.0}} and asked == [["AAA", "BBB", "NOPE"]]
+    one["BBB"]["price"] = 2.0                                    # a copy, as every answer here
+    assert spine_reads.latest_market(["BBB"])["BBB"]["price"] == 1.0
+    spine_reads.latest_market(["BBB", "CCC"])                    # CCC was not asked for before
+    stamp[0] = 2
+    spine_reads.latest_market(["BBB"])                           # a new file is read again
+    assert asked[1:] == [["BBB", "CCC"], ["BBB"]]
+    spine_reads.clear()

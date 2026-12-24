@@ -55,7 +55,8 @@ it('the head: how far the collecting is, each session with its size and source, 
   pick('Session', '2026-11-30');
   await waitFor(() => expect(heads().join()).toContain('At ask'));
   expect(calls.filter((c) => c.url.startsWith('/api/leaps/')).map((c) => c.url)).toEqual(['/api/leaps/v2', '/api/leaps/v2?session=2026-11-30']);
-  expect(window.location.search).toContain('session=2026-11-30');
+  // The address is written in an effect after that render, so it may come a moment later.
+  await waitFor(() => expect(window.location.search).toContain('session=2026-11-30'));
   // The whole of v1's answer to a finished but untested collecting.
   cleanup();
   open('', [[/\/api\/leaps\//, { ...sample.newest, collecting: false, stored: 21 }]]);
@@ -95,6 +96,7 @@ it('product, side, leveraged funds, my lists and the search narrow the rows and 
   await waitFor(() => expect(lines()).toHaveLength(3));
   pick('My lists', 'core');
   await waitFor(() => expect(lines()).toHaveLength(2));
+  await waitFor(() => expect(new URLSearchParams(window.location.search).get('list')).toBe('core'));
   const q = new URLSearchParams(window.location.search);
   expect([q.get('product'), q.get('leveraged'), q.get('list'), q.get('side')]).toEqual(['etfs', 'true', 'core', null]);
   pick('My lists', '');
@@ -108,7 +110,7 @@ it('product, side, leveraged funds, my lists and the search narrow the rows and 
   press(/^Stocks/);
   press('Sort by the change in open interest, the largest rise first');
   await waitFor(() => expect(lines()[0]).toContain('+8,920'));
-  expect(window.location.search).toContain('sort=chg');
+  await waitFor(() => expect(window.location.search).toContain('sort=chg'));
 });
 
 it("no row, the index button and v1's help (LE5, SH11)", async () => {

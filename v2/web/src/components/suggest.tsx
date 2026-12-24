@@ -6,7 +6,7 @@
  */
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react';
 
-export type Suggestion = { id: string; label: string; detail?: string };
+export type Suggestion = { id: string; label: string; detail?: string; /** Stands behind the detail and is never cut. */ why?: string };
 
 export type SuggestBoxProps = {
   value: string;
@@ -117,7 +117,13 @@ export function SuggestBox({
                 }}
               >
                 <span>{item.label}</span>
-                {item.detail !== undefined && <span className="rc-command-group">{item.detail}</span>}
+                {item.detail !== undefined && item.why === undefined && <span className="rc-command-group">{item.detail}</span>}
+                {item.why !== undefined && (
+                  <span className="rc-command-group rc-command-why">
+                    <span>{item.detail}</span>
+                    <span>{` · ${item.why}`}</span>
+                  </span>
+                )}
               </button>
             </li>
           ))}

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, Value } from '../board/envelope';
+import { readLive } from '../board/live';
 import { AppBar, Chip, CommandBox, DataTable, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
@@ -21,14 +22,8 @@ const BOARD = 'module_leaps';
 const LEVERAGED = ['Leveraged funds hidden', 'Leveraged funds shown'] as const;
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'no data'; message: string; hint: string } | { status: 'ready' };
 
-/** The board's answer; a locked store says its reason and what to do about it (`app/dashboard.py` `_store_locked`). */
-async function read(session: string | null): Promise<Answer> {
-  const r = await fetch(new URL(`/api/v1/proxy/api/leaps/v2${session === null ? '' : `?session=${encodeURIComponent(session)}`}`, window.location.href).href);
-  const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-  const why = [body.message ?? body.error, body.remedy].filter((part) => typeof part === 'string').join(' ').replace(/\.$/, '');
-  if (!r.ok || body.ok !== true) throw new Error(why || `HTTP ${r.status}`);
-  return body as unknown as Answer;
-}
+/** v1's own payload for one session, the newest without one. */
+const read = (session: string | null) => readLive<Answer>(`leaps/v2${session === null ? '' : `?session=${encodeURIComponent(session)}`}`);
 
 export default function LeapsScreen() {
   const address = useSearch();

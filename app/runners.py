@@ -1373,6 +1373,7 @@ def _news_headlines_pass(rid: str) -> dict | None:
                       "failures": [{"endpoint": "headlines", "error": p} for p in problems],
                       "message": f"{GAPS}: {len(problems)} of {got['tickers'] + len(unread)} Interactive Brokers reads "
                                  f"failed ({'; '.join(problems[:3])}). The board may be incomplete."}
+    headlines.keep_health("stocks", health)
     return health
 
 
@@ -1406,15 +1407,17 @@ def run_news_x_follow(uw=None) -> dict | None:
         got = x_reader.run(run_id=run_id())
     except x_reader.ReadFailed as e:
         ledger.add_note(f"News X reader: nothing read ({e})")
-        report.render(provider_health={
-            "provider": "X", "calls": 1, "failed": 1, "auth_error": None,
-            "failures": [{"endpoint": "following", "error": str(e)}],
-            "message": f"{GAPS}: RC's X reader could not read the Following timeline ({e})."})
+        health = {"provider": "X", "calls": 1, "failed": 1, "auth_error": None,
+                  "failures": [{"endpoint": "following", "error": str(e)}],
+                  "message": f"{GAPS}: RC's X reader could not read the Following timeline ({e})."}
+        headlines.keep_health("x", health)
+        report.render(provider_health=health)
         return {"counts": {"read": 0, "stored": 0, "refused": 1}}
     if got["skipped"]:
         return None
     ledger.add_note(f"News X reader: {got['stored']} new posts stored of {got['read']} read")
     headlines.mark_lane_ok("x")
+    headlines.keep_health("x", None)
     report.render()
     return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 

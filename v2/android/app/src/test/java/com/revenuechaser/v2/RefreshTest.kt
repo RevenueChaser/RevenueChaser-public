@@ -1,7 +1,11 @@
 package com.revenuechaser.v2
 
 import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.repo.JobEnd
+import com.revenuechaser.v2.repo.runJob
 import com.revenuechaser.v2.repo.runRefresh
+import com.revenuechaser.v2.ui.BoardFetch
+import com.revenuechaser.v2.ui.FetchNow
 import com.revenuechaser.v2.ui.SCREEN_KITS
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
@@ -67,5 +71,27 @@ class RefreshTest {
         val states = mutableListOf<String>()
         assertEquals("Compute failed: no prices", runRefresh(door(), "x/variant", word = "Compute") { states += it })
         assertEquals(listOf("queued", "running", "error"), states)
+    }
+
+    @Test fun aFetchPostsItsDaysAndHandsBackTheJobsMessage() = runTest {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"ok":true,"job_id":"j5"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"done","message":"No earnings events on 2026-12-25."}}"""))
+        val fetch = BoardFetch(door(), "earnings", "dates")
+        assertEquals(true, fetch.run(listOf("2026-12-24", "2026-12-25"), pollMs = 1))
+        assertEquals(FetchNow(null, "No earnings events on 2026-12-25."), fetch.state.value)
+        val press = server.takeRequest()
+        assertEquals("/api/v1/proxy/run/earnings", press.path)
+        assertEquals("v2", press.getHeader("X-RC-Panel"))
+        assertEquals("dates=2026-12-24%2C2026-12-25", press.body.readUtf8())
+    }
+
+    @Test fun aFetchThatIsRefusedStartsNothingAndSaysWhy() = runTest {
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"ok":false,"error":"This board's Fetch is already queued or running.","job_id":"j5"}"""))
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"detail":"login required"}"""))
+        val fetch = BoardFetch(door(), "spxgamma", "date")
+        assertEquals(false, fetch.run(listOf("2026-12-22"), pollMs = 1))
+        assertEquals(FetchNow(null, "Fetch refused: This board's Fetch is already queued or running.", ok = false), fetch.state.value)
+        assertEquals(JobEnd(false, "Fetch refused: login required"), runJob(door(), "spxgamma", mapOf("date" to "2026-12-22"), "Fetch", 1L) {})
+        assertEquals("A refused press follows no job", 2, server.requestCount)
     }
 }

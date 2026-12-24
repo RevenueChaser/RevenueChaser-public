@@ -26,6 +26,13 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
     "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type",
                                  "etf", "etfQuarter", "congressQuery"}),
+    "module_oipd": frozenset({"filters", "query", "focal", "tab", "measure"}),
+    "module_financials": frozenset({"filters", "query", "focal"}),
+    "module_news": frozenset({"page", "tab"}),
+    "module_sector_rotation": frozenset({"page", "group", "theme", "weeks", "tab", "sort", "universe", "period", "scale", "look",
+                                         "start", "end"}),
+    "module_spx_gamma": frozenset({"folds"}),
+    "module_earnings_radar": frozenset({"tab", "page", "sort", "filters", "hidden", "window"}),
     "module_leaps": frozenset({"tab", "product", "side", "leveraged", "list", "floor", "query", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
@@ -175,11 +182,11 @@ def _sort(v, errors: list[str]) -> None:
         errors.append('sort must be null or {key, direction: "asc"|"desc"}')
 
 
-def _hidden(v, pattern: re.Pattern, errors: list[str]) -> None:
-    """The panels or columns the ADD menu took off the screen (#2198): ids, each once."""
+def _hidden(v, pattern: re.Pattern, errors: list[str], name: str = "hidden") -> None:
+    """The panels or columns the ADD menu took off the screen (#2198), or the folds that stand open: ids, each once."""
     if (not isinstance(v, list) or len(v) > HIDDEN_MAX or not all(isinstance(k, str) and pattern.match(k) for k in v)
             or len(set(v)) != len(v)):
-        errors.append(f"hidden must be a list of at most {HIDDEN_MAX} ids, each once")
+        errors.append(f"{name} must be a list of at most {HIDDEN_MAX} ids, each once")
 
 
 def _setting(v, errors: list[str]) -> None:
@@ -211,7 +218,10 @@ def validate(screen: str, view) -> dict:
     checks = {
         "layout": lambda v: _layout(v, errors),
         "tab": lambda v: _text(v, "tab", errors,
-                               segment=screen in ("module_watchlists", "module_sec_13f", "module_leaps")),
+                               segment=screen in ("module_watchlists", "module_sec_13f", "module_leaps",
+                                                  "module_oipd", "module_news", "module_sector_rotation")),
+        "page": lambda v: _text(v, "page", errors, segment=True),
+        "measure": lambda v: _text(v, "measure", errors, segment=True),
         "list": lambda v: _text(v, "list", errors, segment=True),
         "product": lambda v: _text(v, "product", errors, segment=True),
         "side": lambda v: _text(v, "side", errors, segment=True),
@@ -226,8 +236,18 @@ def validate(screen: str, view) -> dict:
         "type": lambda v: _text(v, "type", errors, segment=True, allow_none=True),
         "etf": lambda v: _text(v, "etf", errors, segment=True, allow_none=True),
         "etfQuarter": lambda v: _text(v, "etfQuarter", errors, segment=True, allow_none=True),
+        "group": lambda v: _text(v, "group", errors, segment=True),
+        "theme": lambda v: _text(v, "theme", errors),          # a theme's own name, spaces and all
+        "weeks": lambda v: None if _int_in(v, 1, 99) else errors.append("weeks must be 1-99"),
+        "universe": lambda v: _text(v, "universe", errors, segment=True),
+        "period": lambda v: _text(v, "period", errors, segment=True),
+        "scale": lambda v: _text(v, "scale", errors, segment=True),
+        "look": lambda v: _text(v, "look", errors, segment=True),
+        "start": lambda v: _text(v, "start", errors, segment=True),
+        "end": lambda v: _text(v, "end", errors, segment=True),
         "sort": lambda v: _sort(v, errors),
         "hidden": lambda v: _hidden(v, _ID if screen == "dashboard" else _KEY, errors),
+        "folds": lambda v: _hidden(v, _KEY, errors, "folds"),
         "filters": lambda v: _filters(v, errors),
         "thresholds": lambda v: _thresholds(v, errors),
         "allEvidence": lambda v: None if isinstance(v, bool) else errors.append("allEvidence must be true or false"),
