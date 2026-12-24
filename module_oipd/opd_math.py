@@ -119,13 +119,39 @@ def rnd_log_density(k, a: float, b: float, rho: float, m: float, sigma: float):
     return g / np.sqrt(2.0 * math.pi * w) * np.exp(-d2 * d2 / 2.0)
 
 
-def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
-            min_points: int = 5) -> dict | None:
+def stretched_grid(lo: float, hi: float, width: float, n: int) -> np.ndarray:
+    """``n`` points from ``lo`` to ``hi``: evenly spaced within about ``width`` of zero, wider and wider beyond it.
+
+    ``k = width * sinh(u)`` with ``u`` evenly spaced. An evenly spaced ``k`` puts most of its points where a one-week
+    smile has no mass: 0.00625 apart, 7 of 801 points stood inside the 0.5-99.5 % range at 6 % volatility (#2752).
+    """
+    return width * np.sinh(np.linspace(math.asinh(lo / width), math.asinh(hi / width), n))
+
+
+def half_width(w_atm: float, min_half_width: float = 2.5, sd_mult: float = 8.0, half_cap: float = 6.0) -> float:
+    """Half the log-moneyness window a density stands on: wide enough to hold the tails, so it integrates to ~1."""
+    return min(max(min_half_width, sd_mult * math.sqrt(max(w_atm, 1e-9))), half_cap)
+
+
+def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0, min_points: int = 5,
+            guard_n: int = 801, min_bend: float = 0.03, min_half_width: float = 2.5, sd_mult: float = 8.0,
+            half_cap: float = 6.0) -> dict | None:
     """Least-squares fit of raw SVI to ``(k, w)`` total variance.
 
     Returns ``{a, b, rho, m, sigma, g_min, rmse}`` or ``None`` when there is not
     enough data or the optimiser fails. A penalty term pushes ``g(k)`` above
-    ``g_floor`` on a dense grid so the fitted smile stays butterfly-arbitrage-free.
+    ``g_floor`` so the fitted smile stays butterfly-arbitrage-free.
+
+    How it is solved (#2752):
+
+    - In the smile's own units: ``k`` over the at-the-money standard deviation, ``w`` over the at-the-money variance.
+      In raw units a one-week variance sat far below the start values and tolerances, and clean smiles did not converge.
+    - The guard stands on the whole window the density is drawn on, from the first step. On the quotes only, or added
+      after a free fit, a closer fit was bought with a negative density just outside and did not find its way back.
+    - The solver moves the smile's lowest variance, not ``a``, so the variance cannot turn negative. A bend is at least
+      ``min_bend`` standard deviations wide: a sharper one is a spike the density's grid cannot read.
+    - From two start shapes, the better fit wins: from one, 1 live smile in 30 stopped more than 1 % off its best fit.
+      A curve reached at the step limit counts too: many smiles fit alike there and the solver keeps creeping.
     """
     k = np.asarray(k, dtype=float)
     w = np.asarray(w, dtype=float)
@@ -135,29 +161,43 @@ def fit_svi(k, w, g_floor: float = 0.0, penalty_weight: float = 25.0,
         return None
 
     k_min, k_max = float(k.min()), float(k.max())
-    lo = np.array([-1.0, 1e-6, -0.999, k_min - 1.0, 1e-4])
-    hi = np.array([2.0, 5.0, 0.999, k_max + 1.0, 2.0])
-    x0 = np.array([max(1e-4, float(w.min()) * 0.5), 0.1, -0.3, 0.0, 0.1])
-    x0 = np.clip(x0, lo + 1e-9, hi - 1e-9)
+    order = np.argsort(k)
+    w_atm = float(np.interp(0.0, k[order], w[order]))
+    sd = math.sqrt(w_atm)
+    x, y = k / sd, w / w_atm
+    unit = np.array([w_atm, sd, 1.0, sd, sd])
+    lo = np.array([1e-4 * w_atm, 1e-6, -0.999, k_min - 1.0, max(1e-4, min_bend * sd)]) / unit
+    hi = np.array([2.0 * float(w.max()), 5.0, 0.999, k_max + 1.0, 2.0]) / unit
 
-    k_grid = np.linspace(min(k_min, -0.5), max(k_max, 0.5), 61)
+    def raw(p):                      # the solver's (lowest variance, b, rho, m, sigma) to SVI's (a, b, rho, m, sigma)
+        v_min, b, rho, m, sigma = p
+        return np.array([v_min - b * sigma * math.sqrt(1.0 - rho * rho), b, rho, m, sigma])
 
-    def resid(x):
-        a, b, rho, m, sigma = x
-        r = svi_w(k, a, b, rho, m, sigma) - w
-        g = gatheral_g(k_grid, a, b, rho, m, sigma)
-        pen = math.sqrt(penalty_weight) * np.clip(g_floor - g, 0.0, None)
-        return np.concatenate([r, pen])
+    half = half_width(w_atm, min_half_width, sd_mult, half_cap)
+    k_grid = stretched_grid(min(k_min, -half), max(k_max, half), sd, guard_n)
 
-    try:
-        res = least_squares(resid, x0, bounds=(lo, hi), max_nfev=4000,
-                            method="trf")
-    except (ValueError, np.linalg.LinAlgError):
+    def shortfall(p):
+        return np.clip(g_floor - gatheral_g(k_grid, *(raw(p) * unit)), 0.0, None)
+
+    guard = math.sqrt(penalty_weight)
+    fits = []
+    for bend in (1.0, 0.1):                                         # start round, and start with a sharp bend
+        p = np.array([0.5 * float(y.min()), 0.35, -0.3, 0.0, bend])
+        try:
+            for weight in (guard, guard / sd, guard / w_atm):       # the last one is ``penalty_weight`` in raw units
+                p = least_squares(lambda q: np.concatenate([svi_w(x, *raw(q)) - y, weight * shortfall(q)]),
+                                  np.clip(p, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), max_nfev=300, method="trf",
+                                  x_scale="jac", ftol=1e-6).x
+                if not shortfall(p).any():
+                    break
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+        fits.append((float(np.sum((svi_w(x, *raw(p)) - y) ** 2) + np.sum((guard / w_atm * shortfall(p)) ** 2)), p))
+    if not fits:
         return None
-    if not res.success or not np.all(np.isfinite(res.x)):
-        return None
+    p = min(fits, key=lambda f: f[0])[1]
 
-    a, b, rho, m, sigma = (float(v) for v in res.x)
+    a, b, rho, m, sigma = (float(v) for v in raw(p) * unit)
     w_fit = svi_w(k, a, b, rho, m, sigma)
     rmse = float(np.sqrt(np.mean((w_fit - w) ** 2)))
     g_min = float(np.min(gatheral_g(k_grid, a, b, rho, m, sigma)))
@@ -202,14 +242,15 @@ def atm_greeks(params: dict, T: float, r: float, forward: float,
 
 def density_check(g_min: float, g_min_window: float, clipped_pct: float, min_var: float,
                   clip_flag_pct: float, tail_ratio: float | None = None, tail_flag: float | None = None,
-                  g_tol: float = 0.0) -> dict:
+                  g_tol: float = 0.0, cut_pct: float = 0.0, cut_flag_pct: float | None = None) -> dict:
     """Is the fitted density trustworthy over the whole density window? (#172 D2)
 
     ``flag`` is true when mass was clipped beyond ``clip_flag_pct`` (percent), g is negative anywhere in the
     window, or the SVI minimum variance is negative; ``note`` is the board label and ``g_min_shown`` the
     smaller of the fit-grid and window g-min. ``tail_ratio`` (the 5-95 % width over the width ATM IV alone implies)
     above ``tail_flag`` flags a wing the smile extrapolates far beyond its quotes (#1060: an SPY 60-day p95 near 3x
-    spot).
+    spot). ``cut_pct`` (percent of the probability past the window's edges) above ``cut_flag_pct`` flags a range
+    read off what is left of the curve (#2752).
     """
     g_shown = round(min(g_min, g_min_window), 5)
     if clipped_pct > clip_flag_pct:
@@ -220,6 +261,8 @@ def density_check(g_min: float, g_min_window: float, clipped_pct: float, min_var
         note = "min variance < 0"
     elif tail_ratio is not None and tail_flag is not None and tail_ratio > tail_flag:
         note = f"tails {tail_ratio:.1f}x the ATM-IV width"
+    elif cut_flag_pct is not None and cut_pct > cut_flag_pct:
+        note = f"{cut_pct:.1f}% of the curve cut off at the edges"
     else:
         return {"flag": False, "note": "butterfly ok", "g_min_shown": g_shown}
     return {"flag": True, "note": note, "g_min_shown": g_shown}
@@ -231,7 +274,7 @@ class ProbCurve:
     def __init__(self, expiry: str, T: float, forward: float, params: dict,
                  r: float = 0.0, min_half_width: float = 2.5,
                  sd_mult: float = 8.0, half_cap: float = 6.0,
-                 grid_n: int = 801):
+                 grid_n: int = 801, core_sd: float = 1.0):
         self.expiry = expiry
         self.T = float(T)
         self.forward = float(forward)
@@ -245,13 +288,14 @@ class ProbCurve:
         # heavily-skewed smiles and biases the mean away from the forward).
         w0 = float(svi_w(0.0, **self.params))
         sd = math.sqrt(max(w0, 1e-9))
-        half = min(max(min_half_width, sd_mult * sd), half_cap)
-        k = np.linspace(-half, half, grid_n)
+        half = half_width(w0, min_half_width, sd_mult, half_cap)
+        # Dense around the forward, on the smile's own scale: the quantiles interpolate the CDF between grid points,
+        # and points wider apart than the smile itself pushed the 5-95 % band outward (#2752).
+        k = stretched_grid(-half, half, core_sd * sd, grid_n)
         p = rnd_log_density(k, **self.params)
-        # Honest checks over the *density window* (the fit only checks g on
-        # +-0.5): the negative mass the clip below throws away, g over the
-        # whole window, and the SVI minimum-variance condition.
+        # Honest checks over the density window: the negative mass clipped below, the lowest g, the minimum variance.
         self.clipped_mass = float(_trapz(np.clip(-p, 0.0, None), k))
+        self.cut_mass = 1.0 - float(_trapz(p, k))      # probability past the window's edges; the rest is scaled up
         self.g_min_window = float(np.min(gatheral_g(k, **self.params)))
         self.min_var = (self.params["a"] + self.params["b"] * self.params["sigma"]
                         * math.sqrt(1.0 - self.params["rho"] ** 2))
