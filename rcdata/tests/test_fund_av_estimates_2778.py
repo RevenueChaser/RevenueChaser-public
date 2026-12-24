@@ -37,14 +37,14 @@ def test_estimates_go_after_the_newest_calls_and_before_the_older_quarters(av, m
     monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
     monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)
     monkeypatch.setattr(transcripts, "PANEL_SKIP", frozenset())
-    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"] if t == "HEI" else [])
+    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"])
     av.add(f"function={E}", ANSWER)
     av.add("av.test/query", MEASURED)
     _list(monkeypatch, "TM", "GONEQ")
     fx.run(transcripts.NAME, "2026-10-28")
     F = transcripts.FUNCTION
     assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "HEI", "2024Q4"), (E, "TM", None), (E, "GONEQ", None),
-                          (F, "HEI", "2024Q2")], _asked(av)
+                          (F, "MSFT", "2024Q2"), (F, "HEI", "2024Q2")], _asked(av)   # the watch lists' too
     av.requests.clear()
     fx.run(transcripts.NAME, "2026-10-29")
     assert av.requests == []                                       # one answer is enough: never asked again
