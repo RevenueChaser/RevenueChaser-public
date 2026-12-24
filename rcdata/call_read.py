@@ -140,7 +140,7 @@ _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
 #: What makes a release line words or a figure (:func:`_one_row`).
-_WORDS = re.compile(r"[^\W\d_]{2}")
+_WORDS = re.compile(r"[^\W\d_]&?[^\W\d_]")          # "R&D" too
 _DIGIT = re.compile(r"\d")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
@@ -446,17 +446,19 @@ def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
 
     A release's table cell can be a line of its own, so a row's label and its figure stand in two numbered lines and
     no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run of lines counts
-    there, with ``sid`` in it and inside one table row: an ellipsis, or a label after a figure, could pair one row's
-    label with another row's figure."""
+    there, inside one table row, each line touched by the quote and ``sid`` one of them: an ellipsis, or a label after
+    a figure, could pair one row's label with another row's figure."""
     if quoted(quote, src[sid][1]):
         return True
-    if src[sid][0] != "release":
+    want = _fold(quote)
+    if src[sid][0] != "release" or not re.search(r"\w", want):
         return False
     n = int(sid[1:])
     above, below = ([_fold(src[k][1]) for i in span if (k := f"R{i}") in src]
                     for span in (range(n - NEAR_LINES, n), range(n, n + NEAR_LINES + 1)))
     runs = (above[a:] + below[:b] for a in range(len(above) + 1) for b in range(1, len(below) + 1))
-    return any(_fold(quote) in " ".join(run) and _one_row(run) for run in runs)
+    return any(want in " ".join(run) and want not in " ".join(run[1:]) and want not in " ".join(run[:-1])
+               and _one_row(run) for run in runs)
 
 
 def numbers_in(text: str) -> list[float]:
