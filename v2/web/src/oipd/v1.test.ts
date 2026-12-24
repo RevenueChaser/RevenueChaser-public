@@ -126,8 +126,9 @@ describe('a curve past the quoted strikes (#2773)', () => {
     for (const c of [densityChart, cumulativeChart]) expect(c({ ...e, quoted: [3, 5] }).method).toContain(said);
   });
 
-  it('is one line where the quotes hold all of it', () => {
+  it('is one line where the quotes hold all of it, or an older server names none', () => {
     expect(drawn([1, 6])).toEqual([['PDF', false, e.curve.pdf]]);
+    expect(densityChart({ ...e, quoted: undefined }).series).toHaveLength(1);
     expect(densityChart({ ...e, quoted: [1, 6] }).method).not.toContain('Dashed');
   });
 });

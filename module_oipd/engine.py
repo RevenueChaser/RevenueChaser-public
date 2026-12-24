@@ -88,10 +88,10 @@ def _past_quotes(p05: float, p95: float, lo: float, hi: float) -> str | None:
     if not past:
         return None
     if len(past) == 2:
-        where = f"The 5% and 95% points lie outside the quoted strikes used ({lo:,g} to {hi:,g})"
+        where = f"The 5% and 95% points lie outside the quoted strikes used ({lo:g} to {hi:g})"
     else:
         name, x = past[0]
-        side = f"below the lowest quoted strike used ({lo:,g})" if x < lo else f"above the highest quoted strike used ({hi:,g})"
+        side = f"below the lowest quoted strike used ({lo:g})" if x < lo else f"above the highest quoted strike used ({hi:g})"
         where = f"The {name} point lies {side}"
     return where + ": an estimate of the curve, not something the quotes say."
 

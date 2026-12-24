@@ -349,7 +349,7 @@ function OneExpiry({ e, d }: { e: Expiry; d: Answer }) {
           </div>
         ))}
       </dl>
-      {e.past_quotes !== null && <p className="rc-op-quiet" data-rc="oipd-past-quotes">{e.past_quotes}</p>}
+      {e.past_quotes && <p className="rc-op-quiet" data-rc="oipd-past-quotes">{e.past_quotes}</p>}
       <div className="rc-op-halves">
         <div>
           <h3>Risk-neutral distribution</h3>

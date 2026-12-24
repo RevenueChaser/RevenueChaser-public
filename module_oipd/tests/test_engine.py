@@ -198,8 +198,8 @@ class TestPastTheQuotes:
         whole = said and said + ": an estimate of the curve, not something the quotes say."
         assert engine._past_quotes(p05, p95, 90.0, 130.0) == whole
 
-    def test_a_long_strike_is_written_whole(self):
-        assert "(5,212.5)" in engine._past_quotes(5000.0, 5300.0, 5212.5, 6000.0)
+    def test_a_long_strike_is_written_whole_as_the_chart_writes_it(self):
+        assert "(21012.5)" in engine._past_quotes(20000.0, 21300.0, 21012.5, 22000.0)
 
     def test_the_payload_carries_the_strikes_of_the_fit_and_the_sentence(self, fixed_today):
         rows = [c for e in _expiries() for c in _chain_for(e)]

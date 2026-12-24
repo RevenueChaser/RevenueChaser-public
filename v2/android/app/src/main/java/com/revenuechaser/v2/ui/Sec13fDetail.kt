@@ -197,7 +197,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
                 fun top(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
                 if (name in p.levels) values.forEachIndexed { at, v -> if (v != null) drawLine(colors[i % colors.size], Offset(xs[at] - 7.dp.toPx(), top(v)), Offset(xs[at] + 7.dp.toPx(), top(v)), 2.5.dp.toPx()) }
                 else if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], top(v))) }
-                else series(values, xs, colors[i % colors.size], p.bars, if (name in p.dashed) 0 else p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined)
+                else series(values, xs, colors[i % colors.size], p.bars, if (name in p.dashed) 0 else p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined, parted = p.dashed.isNotEmpty())
             }
             p.across?.marker?.let { (at, _) -> ((at + 0.5) * size.width / p.labels.size).toFloat().let { x -> drawLine(c.amber, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }
             pressed?.let { drawLine(c.muted, Offset(xs[it], 0f), Offset(xs[it], size.height), 1.dp.toPx()) }
@@ -248,7 +248,7 @@ private fun DrawScope.band(b: F13Band, xs: List<Float>, color: Color, low: Doubl
     }, color)
 }
 
-private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double, nth: Int, beside: Int, joined: Boolean = false) {
+private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double, nth: Int, beside: Int, joined: Boolean = false, parted: Boolean = false) {
     val step = size.width / values.size
     val stroke = 2.dp.toPx()
     fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
@@ -261,8 +261,10 @@ private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Colo
         if (bars) {
             val top = y(maxOf(v, 0.0))
             drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f + step * 0.72f / beside * nth, top), Size(step * 0.72f / beside, y(minOf(v, 0.0)) - top))
-        } else if (before == null) drawCircle(color, stroke, Offset(x, y(v)))
-        else drawLine(color, Offset(xs[from], y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
+        } else if (before == null) {
+            // A line parted into a solid and a dashed series starts where the other ends: no dot marks that place.
+            if (!parted || values.getOrNull(i + 1) == null) drawCircle(color, stroke, Offset(x, y(v)))
+        } else drawLine(color, Offset(xs[from], y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
     }
 }
 

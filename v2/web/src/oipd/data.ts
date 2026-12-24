@@ -6,8 +6,9 @@ import type { FilterMeta, FilterRow } from '../screener/filters';
 
 export type Expiry = {
   date: string; dte: number; forward: number; n: number; mean: number | null; atm_iv: number | null;
-  /** The lowest and the highest strike of the fit, and the server's sentence where the 5 % or 95 % point lies outside them. */
-  quoted: [low: number, high: number]; past_quotes: string | null;
+  /** The lowest and the highest strike of the fit, and the server's sentence where the 5 % or 95 % point lies outside them; an older server sends
+   * neither. */
+  quoted?: [low: number, high: number]; past_quotes?: string | null;
   density_flag: boolean; density_note: string; density_g_min_shown: number | null;
   prob_below_spot: number | null; prob_above_spot: number | null; p_up10: number | null; p_down10: number | null;
   quantiles: Record<'p05' | 'p10' | 'p25' | 'median' | 'p75' | 'p90' | 'p95', number | null>;
@@ -116,7 +117,7 @@ export function fanChart(fan: Fan, spot: number | null): ChartBody {
 
 /** A curve over the prices, its parts past the quoted strikes as a dashed series of their own: no quote holds them (#2773). */
 function byQuotes(e: Expiry, name: string, values: number[]): { series: SeriesSpec[]; note: string } {
-  const [low, high] = e.quoted;
+  const [low, high] = e.quoted ?? [-Infinity, Infinity];
   const past = e.curve.S.map((s) => s < low || s > high);
   if (!past.includes(true)) return { series: [{ name, c: values }], note: '' };
   return {

@@ -211,7 +211,7 @@ fun oipdCharts(e: OipdExpiry): List<F13Panel> {
         val note = e.quoted?.takeIf { more.isNotEmpty() }?.let { " Dashed: outside the quoted strikes used, ${jsString(JsonPrimitive(it.start))} to ${jsString(JsonPrimitive(it.endInclusive))}, where the curve is an estimate." } ?: ""
         return F13Panel(
             title, name, false, e.prices.map { fixed(it, 2) }, known(values).mapIndexed { i, v -> v.takeIf { !past[i] } }, null, digits, method + note, more,
-            across = F13Across(at = e.prices, ticks = ends(e.prices) { fixed(it, 0) }, unit = "Price ", names = true), dashed = setOf(outside),
+            across = F13Across(at = e.prices, ticks = ends(e.prices) { fixed(it, 0) }, unit = "Price ", names = true), dashed = more.map { it.first }.toSet(),
         )
     }
     val ks = (e.market + e.fit).map { it.first }.filter { it.isFinite() }.distinct().sorted()
