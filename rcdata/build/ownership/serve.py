@@ -146,9 +146,10 @@ as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consen
 ``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on the SEC's data set
 flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is touched or it moved.
 Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter and, by the
-rule for a returning share, the one after it, once filings for it are held: until then a share
-that became reportable reads as a buy (#2664). What those quarters read goes two quarters further back and one further on. Measured on the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40
-report periods (amendments and late filers), so a usual day derives 9 of 54 quarters and reads 11. It derives
+rule for a returning share, the one after it, once filings for it are held: until then a share that became reportable
+reads as a buy (#2664). What those quarters read goes two quarters further back and one further on. Measured on the
+live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a usual
+day derives 9 of 54 quarters and reads 11. It derives
 everything instead when the live file has no 13F tables of this shape or no family map, the spine Parquet it reads
 changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is read yet, the first
 served quarter moved, or a filer family changed in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole
