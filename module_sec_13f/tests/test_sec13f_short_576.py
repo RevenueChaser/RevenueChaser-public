@@ -118,7 +118,7 @@ def test_one_price_move_shows_one_split(monkeypatch):
         for d, c in [(-15, 1.0), (-14, 1.0), (-1, 1.0), (0, 30.0)]])
     got = ownership.misdated_splits({"s": [
         {"valid_from": None, "valid_to": date(2026, 12, 1), "split_factor": 900.0},
-        {"valid_from": date(2026, 12, 1), "valid_to": day, "split_factor": 30.0}]}, today=date(2026, 12, 22))
+        {"valid_from": date(2026, 12, 1), "valid_to": day, "split_factor": 30.0}]})
     assert got == {"s": [(date(2026, 12, 1), 30.0, None)]}
 
 
@@ -139,8 +139,7 @@ def test_a_split_is_judged_only_on_closes_from_both_sides(monkeypatch, closes, w
     monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
         {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
         for d, c in closes if start <= ex + timedelta(days=d) <= end])
-    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 50.0}]},
-                                    today=date(2026, 12, 22))
+    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 50.0}]})
     assert got == {s: [(ex, 50.0, d and ex + timedelta(days=d))] for s, d in want.items()}
 
 
@@ -186,6 +185,7 @@ def test_a_split_recorded_twice_divides_the_count_once(monkeypatch):
     (3.0, 20.75, 19.20, 45.0, "stands"),       # a dividend over the whole close, per new share (NVRI, 2 Jun 2026)
     (30.0, 2.66, 0.43, 2.25, None),            # the dividend came off, the split did not trade (BOLD)
     (3.0, 1.00, 1.70, None, "stands"),         # a real split on a day the stock fell 43 %
+    (3.0, 1.00, 1.25, None, "stands"),         # ... or 58 %, as the prices build judges it (OIO, 24 Apr 2026)
     (0.1, 100.0, 10.2, None, "stands"),        # a 10-for-1 split that traded
     (0.1, 100.0, 99.0, None, None),            # ... and one that did not
 ])
@@ -199,6 +199,5 @@ def test_a_dividend_or_a_bad_day_does_not_hide_a_split(monkeypatch, factor, befo
         for d, c in [(-1, before), (0, after)]])
     monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
         {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": cash, "applied": False}])
-    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": factor}]},
-                                    today=date(2026, 12, 22))
+    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": factor}]})
     assert got == ({} if want else {"s": [(ex, factor, None)]})
