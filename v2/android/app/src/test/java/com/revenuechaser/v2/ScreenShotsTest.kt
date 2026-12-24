@@ -90,7 +90,14 @@ import com.revenuechaser.v2.ui.filterMeta
 import com.revenuechaser.v2.ui.gicsNodes
 import com.revenuechaser.v2.ui.passAll
 import com.revenuechaser.v2.ui.themeNodes
+import com.revenuechaser.v2.ui.FundMatrix
+import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.VixRun
+import com.revenuechaser.v2.ui.VixScreen
+import com.revenuechaser.v2.ui.VixUiState
+import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.obj
@@ -98,7 +105,6 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -207,6 +213,35 @@ class ScreenShotsTest {
 
     @Test fun fundamentalsScanAndProblems() {
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(head) } }
+        capture()
+    }
+
+    // The sliders over the scanned names: the sample's matrix, with this fixture's four tickers in it.
+    private val matrix = FundMatrix(null, Json.parseToJsonElement(
+        listOf("CARD" to "ALFA", "NETC" to "BRVO", "EDGE" to "CHRL", "NONE" to "DLTX").fold(FUND_RULES_SAMPLE.obj("matrix").toString()) { all, (from, to) -> all.replace(from, to) },
+    ).jsonObject)
+
+    private fun thresholds(ui: ScreenerUiState = ScreenerUiState()) =
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ui, matrix = matrix, matrixAnswered = true) }
+
+    @Test fun fundamentalsThresholds() {
+        thresholds()
+        compose.onNodeWithText("list 4 of 4").performClick()
+        capture()
+    }
+
+    /** Two moved sliders: the list is what the scan would keep there, and the funnel says what changed. */
+    @Test fun fundamentalsThresholdsMoved() {
+        thresholds(ScreenerUiState().apply { thresholds = SLIDER_START + mapOf("growth" to 0.35, "roic" to 0.18) })
+        compose.onNodeWithText("list 2 of 4").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ALFA"))
+        compose.onNodeWithText("BRVO").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun fundamentalsRulesTable() {
+        thresholds()
+        compose.onNodeWithText("Rules and their data").performClick()
         capture()
     }
 
@@ -459,6 +494,53 @@ class ScreenShotsTest {
 
     @Test fun leapsNoSessionYet() {
         shot { Leaps(LeapsPlace(), answer = "nothing") }
+        capture()
+    }
+
+    // VIX, on the web's invented envelope.
+    private val vix = parseVix(VIX_SAMPLE)!!
+
+    private fun vixShot(run: VixRun = vix, set: VixUiState.() -> Unit = {}) = shot { VixScreen(Snapshot(VIX_SAMPLE, null), run, coNow, remember { VixUiState().apply(set) }) }
+
+    @Test fun vixPositioning() {
+        vixShot()
+        capture()
+    }
+
+    /** A press on a chart says the figures of that strike. */
+    @Test fun vixPressedStrike() {
+        vixShot()
+        compose.onNodeWithText("Dec 30 · 12d").performClick()
+        compose.onNodeWithContentDescription("Open interest by strike", substring = true).performTouchInput { click(percentOffset(0.12f, 0.5f)) }
+        // The second of twelve strikes; the puts below the line are said without a sign.
+        listOf("Strike 15", "Calls: 2,600", "Puts: 2,300").forEach { compose.onNodeWithText(it).assertExists() }
+        capture()
+    }
+
+    @Test fun vixNewExpiry() {
+        vixShot()
+        compose.onNodeWithText("Jan 6 · 19d").performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("New expiry: no prior session to compare."))
+        capture()
+    }
+
+    @Test fun vixWithoutExpiries() {
+        val none = parseVix("""{"run_id":"r","data":{"session":"2026-12-18"}}""".toByteArray())!!
+        val ui = VixUiState()
+        shot { VixScreen(Snapshot(VIX_SAMPLE, null), none, coNow, ui) }
+        compose.onNodeWithText("No positioning expiries are served for this session.").assertExists()
+        compose.onNodeWithText(VIX_TERM).performClick()
+        compose.onNodeWithText("No term structure is served for this session.").assertExists()
+    }
+
+    @Test fun vixTerm() {
+        vixShot { tab = VIX_TERM }
+        capture()
+    }
+
+    @Test fun vixYear() {
+        vixShot { tab = VIX_TERM }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
     }
 

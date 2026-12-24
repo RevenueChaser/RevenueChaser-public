@@ -2,6 +2,7 @@ package com.revenuechaser.v2.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,14 +29,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -130,49 +136,89 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     SheetTitle(p.title)
     if (known.isEmpty()) return CoQuiet("No series data.")
     val colors = if (p.series.size <= 2) listOf(c.data1, c.data2) else listOf(c.c1, c.c2, c.c3, c.c4, c.c5, c.c6)
+    // A press says the figures there; before it the last known one stands, as in the web's legend, where the axis has a newest.
+    var pressed by remember(p) { mutableStateOf<Int?>(null) }
+    val newest = p.across == null || p.across.at != null
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         p.series.forEachIndexed { i, (name, values) ->
+            val v = pressed.let { if (it == null) values.lastKnown() else values.getOrNull(it) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (p.series.size > 1) Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i % colors.size]))
-                Text(if (name == p.title) p.said(values.lastOrNull()) else "$name: ${p.said(values.lastOrNull())}", color = c.fg, fontSize = 12.sp, style = Tabular)
+                Text(if (pressed == null && !newest) name else if (name == p.title) p.said(v) else "$name: ${p.said(v)}", color = c.fg, fontSize = 12.sp, style = Tabular)
             }
         }
     }
     // A bar's length is its number, so its axis starts at zero.
     // A line that never moves stands in the middle of its own.
     val flat = if (known.min() == known.max()) (abs(known.max()) * 0.05).takeIf { it > 0 } ?: 1.0 else 0.0
-    val low = if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
-    val high = p.top ?: (known.max() + if (p.bars && known.max() > 0) 0.0 else flat)
-    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}, newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastOrNull())}" }}"
+    // Calls above and puts below share one scale, and so do gains and losses per strike, so that zero is the middle line.
+    val far = if (p.across?.mirrored == true || p.across != null && p.bars && known.min() < 0) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
+    val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
+    val high = far ?: p.top ?: if (!p.bars) known.max() + flat else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
+    val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${p.series.joinToString { (name, v) -> "$name ${p.said(v.lastKnown())}" }}" else ""
+    fun label(i: Int) = "${p.across?.unit ?: ""}${p.labels[i]}"
+    fun move(by: Int): Boolean { pressed = ((pressed ?: if (by > 0) -1 else p.labels.size) + by).coerceIn(p.labels.indices); return true }
     Row(Modifier.fillMaxWidth().height(height).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = about }) {
+        Canvas(
+            Modifier.weight(1f).fillMaxHeight().clipToBounds().semantics {
+                contentDescription = about
+                pressed?.let { i -> stateDescription = "${label(i)}, " + p.series.joinToString { (name, v) -> "$name ${p.said(v.getOrNull(i))}" } }
+                customActions = listOf(CustomAccessibilityAction("Next point") { move(1) }, CustomAccessibilityAction("Previous point") { move(-1) })
+            }.pointerInput(p) {
+                detectTapGestures { at -> pressed = nearest(placesOf(p, size.width.toFloat()), at.x).takeIf { it != pressed } }
+            },
+        ) {
+            val xs = placesOf(p, size.width)
             for (i in 0..2) drawLine(c.border, Offset(0f, size.height * i / 2), Offset(size.width, size.height * i / 2), 1f)
-            p.series.forEachIndexed { i, (_, values) -> series(values, colors[i % colors.size], p.bars, p.partialFrom, low, high) }
+            if (low < 0 && high > 0) (size.height * high / (high - low)).toFloat().let { y -> drawLine(c.muted, Offset(0f, y), Offset(size.width, y), 1f) }
+            // Bars of one place stand side by side, but for a mirrored pair: one is above the line and the other below.
+            val beside = if (p.bars && p.across?.mirrored == false) p.series.size else 1
+            p.series.forEachIndexed { i, (_, values) -> series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside) }
+            p.across?.marker?.let { (at, _) -> ((at + 0.5) * size.width / p.labels.size).toFloat().let { x -> drawLine(c.amber, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }
+            pressed?.let { drawLine(c.muted, Offset(xs[it], 0f), Offset(xs[it], size.height), 1.dp.toPx()) }
         }
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            listOf(high, (high + low) / 2, low).forEach { Text(compact(it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+            listOf(high, (high + low) / 2, low).forEach { Text(compact(if (p.across?.mirrored == true) abs(it) else it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
         }
     }
+    // The pressed place stands between the ends of the axis, so that the chart does not move under the finger.
     Row(Modifier.fillMaxWidth().padding(end = 50.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        listOf(0, p.labels.size / 2, p.labels.size - 1).distinct().forEach { Text(p.labels[it], color = c.muted, fontSize = 11.sp, style = Tabular) }
+        val ticks = p.across?.ticks ?: listOf(0, p.labels.size / 2, p.labels.size - 1).distinct().map { p.labels[it] }
+        val said = pressed?.let(::label)
+        (if (said == null) ticks else listOf(ticks.first(), said, ticks.last())).forEachIndexed { i, tick ->
+            val on = said != null && i == 1
+            Text(tick, color = if (on) c.bright else c.muted, fontSize = 11.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, style = Tabular)
+        }
     }
+    p.across?.marker?.let { (_, said) -> CoQuiet("▏$said", c.amber) }
     if (p.method.isNotEmpty()) CoQuiet(p.method)
 }
 
-private fun DrawScope.series(values: List<Double?>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double) {
+/** Where each point stands across [width]: in the middle of its own share, or by its value on an axis of numbers. */
+internal fun placesOf(p: F13Panel, width: Float): List<Float> {
+    val at = p.across?.at ?: return p.labels.indices.map { width / p.labels.size * (it + 0.5f) }
+    val span = (at.last() - at.first()).takeIf { it > 0 } ?: 1.0
+    // The first and the last point stand a little inside, so that their dots are whole.
+    return at.map { (width * (0.02 + 0.96 * (it - at.first()) / span)).toFloat() }
+}
+
+internal fun nearest(places: List<Float>, x: Float): Int? = places.indices.minByOrNull { abs(places[it] - x) }
+private fun List<Double?>.lastKnown() = lastOrNull { it != null }
+
+private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double, nth: Int, beside: Int) {
     val step = size.width / values.size
     val stroke = 2.dp.toPx()
     fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
     values.forEachIndexed { i, v ->
         if (v == null) return@forEachIndexed
         val arriving = partialFrom != null && i >= partialFrom
-        val x = step * (i + 0.5f)
+        val x = xs.getOrNull(i) ?: return@forEachIndexed
         val before = values.getOrNull(i - 1)
         if (bars) {
             val top = y(maxOf(v, 0.0))
-            drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f, top), Size(step * 0.72f, y(minOf(v, 0.0)) - top))
+            drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f + step * 0.72f / beside * nth, top), Size(step * 0.72f / beside, y(minOf(v, 0.0)) - top))
         } else if (before == null) drawCircle(color, stroke, Offset(x, y(v)))
-        else drawLine(color, Offset(x - step, y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
+        else drawLine(color, Offset(xs[i - 1], y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
     }
 }
 
