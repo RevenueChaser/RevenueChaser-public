@@ -345,6 +345,11 @@ def _small() -> dict:
 
 def test_a_complete_board_with_every_mark_in_place_passes():
     assert problems(_small()) == []
+    # A phone test is a proof too; one in a comment, ignored or without its mark is not.
+    for line in ("    @Test fun aB() = runTest {", "    @Test\n    fun aB() {", "    @Test(timeout = 5) fun aB() {"):
+        assert _kotlin_case(line, "aB"), line
+    for line in ("    fun aB() {", "    @Test fun aBc() {", "    // @Test fun aB() {", "    /* @Test fun aB() { */", "    @Ignore @Test fun aB() {"):
+        assert not _kotlin_case(line, "aB"), line
 
 
 @pytest.mark.parametrize("id_, change, said", [
@@ -450,20 +455,6 @@ def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
 ])
 def test_a_skipped_or_commented_web_case_proves_nothing(source, there):
     assert _web_case(source, "a b") is there
-
-
-@pytest.mark.parametrize("source, there", [
-    ("    @Test fun aB() = runTest {", True),
-    ("    @Test\n    fun aB() {", True),
-    ("    @Test(timeout = 5) fun aB() {", True),
-    ("    fun aB() {", False),
-    ("    @Test fun aBc() {", False),
-    ("    // @Test fun aB() {", False),
-    ("    /* @Test fun aB() { */", False),
-    ("    @Ignore @Test fun aB() {", False),
-])
-def test_an_ignored_or_commented_phone_case_proves_nothing(source, there):
-    assert _kotlin_case(source, "aB") is there
 
 
 @pytest.mark.parametrize("change, said", [
