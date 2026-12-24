@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from .config import to_float
 from .gex_profile import cumulative_crossings, nearest_crossing
 
@@ -49,7 +51,13 @@ def zero_gamma(book: list[tuple[float, float, float, float]], spot: float) -> li
     if not book or not spot:
         return []
     grid = [spot * (1 - FLIP_RANGE + 2 * FLIP_RANGE * i / FLIP_STEPS) for i in range(FLIP_STEPS + 1)]
-    prof = [(s, sum(w * bs_gamma(s, k, t, iv) for k, t, iv, w in book) * s * s) for s in grid]
+    k, t, iv, w = np.array(book, dtype=float).T
+    sd = iv * np.sqrt(t)
+    prof = []
+    for s in grid:                                                     # ``bs_gamma`` over the whole book at once
+        d1 = np.log(s / k) / sd + 0.5 * sd
+        gamma = np.exp(-0.5 * d1 * d1) / sd
+        prof.append((s, float((w * gamma).sum()) / math.sqrt(2.0 * math.pi) * s))
     if all(g == 0 for _, g in prof):
         return []                     # gamma underflowed everywhere (strikes far off): no level, not spot
     out = []
