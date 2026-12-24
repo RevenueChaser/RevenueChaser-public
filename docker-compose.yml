@@ -15,12 +15,14 @@ services:
     # the last second). A memory limit with noeviction: at the limit Redis refuses writes (the builder then sees a
     # busy store) instead of dropping ops rows or growing until the host's OOM killer stops it. The ops state is tens
     # of MB (25,796 open issues on 3 Nov 2026); RC_REDIS_MAXMEMORY raises the 1 GB default.
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
+    # scripts/redis-start.sh first cuts the damage of a power cut off the AOF's end (#2843), then starts redis-server.
+    command: ["sh", "/redis-start.sh", "--appendonly", "yes", "--appendfsync", "everysec",
               "--maxmemory", "${RC_REDIS_MAXMEMORY:-1gb}", "--maxmemory-policy", "noeviction"]
     ports:
       - "127.0.0.1:${RC_REDIS_PORT:-6379}:6379"
     volumes:
       - "${RC_REDIS_DATA_DIR:?set RC_REDIS_DATA_DIR to the folder that keeps Redis's AOF and snapshot}:/data"
+      - "./scripts/redis-start.sh:/redis-start.sh:ro"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -31,7 +33,7 @@ services:
   # The v2 door (v2/door/, run plan step 6): the read-only /api/v1 over the v2 envelopes, and the static v2 web
   # files. Not the dashboard: app/dashboard.py keeps port 8000 and is not touched until run plan step 21.
   #
-  #   RC_BUILD_SHA=$(git rev-parse HEAD) RC_CACHE_DIR=/path/to/.cache docker compose up -d --build door
+  #   RC_BUILD_SHA=$(git rev-parse HEAD) RC_CACHE_DIR=/path/to/.cache docker compose up -d --build --no-deps door
   #
   door:
     build:
