@@ -73,7 +73,7 @@ class CompanyTest {
     @Test fun everyCardSaysWhatTheWebSaysOfTheSameAnswer() {
         val seen = mutableSetOf<String>()
         for ((key, boards) in DRAWN) {
-            if (key == "valuation") continue
+            if (key == "valuation" || key == "analysts") continue
             val answer = companyAnswer(key)
             assertEquals(key, boards.jsonObject.keys, answer.cards.filter { it.state == "data" }.map { it.board }.toSet())
             for (card in answer.cards.filter { it.state == "data" }) {
@@ -86,6 +86,9 @@ class CompanyTest {
             }
         }
         assertEquals("Every board of the page is compared", full.cards.map { it.board }.toSet(), seen)
+        val rated = full.ratings!!.drawn!!
+        assertEquals(DRAWN.obj("analysts")!!.str("scope"), rated.scope)
+        assertEquals(words(DRAWN.obj("analysts")!!["lines"]), words(rated.lines))
         assertEquals(words(DRAWN["valuation"]), words(companyValuation(finAnswer("nord"))))
     }
 
@@ -121,6 +124,7 @@ class CompanyTest {
         assertEquals(0, alone.holding)
         assertEquals(alone.cards.size, alone.absent.size)
         assertEquals("No daily bars stored for LONE." to false, alone.noPrice)
+        assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
         assertTrue(companyAnswer("unknown").unknown)
         val broken = companyAnswer("broken")
         assertEquals(true, broken.noPrice?.second)

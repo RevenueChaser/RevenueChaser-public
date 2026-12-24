@@ -141,6 +141,13 @@ fun CompanyScreen(
                 if (board == NEWS_BOARD) item { Headlines(page, nowMs) { asks.board(NEWS_BOARD) } }
                 else cards[board]?.let { card -> item { BoardCard(card, drawn[board], nowMs, asks) } }
             }
+            d.ratings?.takeIf { it.state != "absent" }?.let { r ->
+                item {
+                    Card("Analyst ratings", r.drawn?.scope, null, { Foot(r.source.ifEmpty { "Finnhub, analyst rating counts" }, r.asof, null, nowMs) }) {
+                        if (r.drawn == null) CoQuiet(r.words, c.neg) else Lines(r.drawn.lines, asks.company)
+                    }
+                }
+            }
             item {
                 Card("Watch lists", null, { asks.board("module_watchlists") }, { Foot("Your watch lists", null, null, nowMs) }) {
                     if (lists == null) CoQuiet("Reading the lists…")
@@ -197,16 +204,16 @@ private fun Head(d: CompanyAnswer, onList: Boolean, nowMs: Long, onLists: () -> 
     }
 }
 
-/** A board's card: its name, what it says, a way to the board, and where the figures come from. */
+/** A board's card: its name, what it says, a way to the board where there is one, and where the figures come from. */
 @Composable
-private fun Card(name: String, scope: String?, onOpen: () -> Unit, foot: @Composable () -> Unit, body: @Composable () -> Unit) = CoPanel {
+private fun Card(name: String, scope: String?, onOpen: (() -> Unit)?, foot: @Composable () -> Unit, body: @Composable () -> Unit) = CoPanel {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(name, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             scope?.let { CoQuiet(it) }
         }
-        RcButton("Open", onOpen)
+        onOpen?.let { RcButton("Open", it) }
     }
     body()
     foot()
@@ -294,6 +301,7 @@ private fun Headlines(page: CompanyPage, nowMs: Long, onOpen: () -> Unit) {
 @Composable
 private fun Rest(d: CompanyAnswer, asks: CompanyAsks) = Column(Modifier.fillMaxWidth().padding(4.dp, 0.dp, 4.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (d.absent.isNotEmpty()) CoQuiet("Not on: ${d.absent.joinToString("; ") { "${it.name} (${it.words})" }}")
+    d.ratings?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     CoQuiet("Implied Probability is fitted from the stored option chain when it opens.")
     RcButton("Open Implied Probability", { asks.board(OIPD_BOARD) })
     CoQuiet("No company view: Sector Rotation, SPX Gamma, VIX, Credit Report, Welcome.")

@@ -53,9 +53,11 @@ it('one company on one page: who it is, its price, the valuation and a card per 
   // the menu's order, News among the boards that the page's own read brings
   expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual([
     'module_news', 'module_earnings_radar', 'module_comovement', 'module_value_chain', 'module_relatedness', 'module_asymmetric_growth',
-    'module_swing_potential', 'module_fundamentals', 'module_sec_13f', 'module_leaps', 'module_watchlists',
+    'module_swing_potential', 'module_fundamentals', 'module_sec_13f', 'module_leaps', 'analysts', 'module_watchlists',
   ]);
   expect(part('ticker-absent')).toBeNull();
+  expect(card('analysts')?.textContent).toMatch(/December 2026, 41 ratings.*Strong buy11.*Buy23.*Hold6.*Sell1.*Strong sell0/);
+  expect(card('analysts')?.querySelector('a')).toBeNull();
   expect(card('module_watchlists')?.textContent).toContain('Core1 name');
   expect(own(calls).sort()).toEqual(['/api/company/v2?ticker=NWND', '/api/financials/v2?ticker=NWND', '/api/news/call/NWND', '/api/news/ticker/NWND', '/api/watchlists']);
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
@@ -81,6 +83,7 @@ it('a company on no board: no empty cards, one line that says why for each', asy
   expect(document.body.textContent).toContain('No company view: Welcome, SPX Gamma, Credit Report, VIX, Sector Rotation.');
   expect(part('ticker-absent')?.textContent).toContain('LEAPS (no far-dated contract in the newest session)');
   expect(document.body.textContent).toContain('No daily bars stored for LONE.');
+  expect(document.body.textContent).toContain('No analyst rating counts stored.');
   expect(part('ticker-chart')).toBeNull();
 });
 
@@ -92,6 +95,7 @@ it('each board that could not be read says why on its own card, and the others s
   expect(card('module_value_chain')?.textContent).toContain('No data yet');
   expect(card('module_fundamentals')?.textContent).toContain('44.9');
   expect(document.body.textContent).toContain('the prices file is being replaced');
+  expect(card('analysts')?.textContent).toContain('Could not be read');
 });
 
 it('a slice its reader cannot read is that card’s fault alone', async () => {

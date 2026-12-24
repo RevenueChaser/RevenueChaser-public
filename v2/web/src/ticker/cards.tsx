@@ -8,7 +8,7 @@ import { goTo, tickerHref } from '../components/boards';
 import { PairList } from '../components/panel';
 import type { Answer as Financials } from '../financials/data';
 import { linkOf, metaLine, stateOf, timeOf, dayOf, type Card as CallCard, type Stored } from '../news/data';
-import { boardHref, drawnOf, valuationOf, type Board, type Drawn, type Line } from './data';
+import { boardHref, drawnOf, ratingsOf, valuationOf, type Analysts, type Answer, type Board, type Drawn, type Line } from './data';
 
 /** A link into this app: a plain press stays in the page, a middle press opens a tab. */
 export function Go({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
@@ -32,6 +32,7 @@ const ABOUT: Record<string, string> = {
   module_fundamentals: 'The figures and the three rules of the last scan.',
   module_sec_13f: 'What the 13F filers hold, in the newest quarter that is not still arriving.',
   module_leaps: 'The far-dated option contracts of the newest session.',
+  analysts: 'How many analysts rate the company a buy, a hold or a sell, in the newest month stored.',
   module_watchlists: 'Your lists that hold the company.',
   module_financials: 'What a share is worth by each model, computed when this page opens, as on the Financials board.',
 };
@@ -48,13 +49,13 @@ export function Lines({ lines }: { lines: readonly Line[] }) {
   );
 }
 
-export type ShellProps = { board: string; name: string; scope?: string; footer: FooterSpec; href: string; children: ReactNode };
+export type ShellProps = { board: string; name: string; scope?: string; footer: FooterSpec; /** Without one there is no board to open. */ href?: string; children: ReactNode };
 export function CardShell({ board, name, scope, footer, href, children }: ShellProps) {
   return (
     <div className="rc-tk-card" data-board={board}>
       <Panel title={name} scope={scope} description={ABOUT[board] ?? name} honestScope={board === 'module_financials' ? 'Computed from the stored statements and prices; no provider is asked.' : SCOPE} footer={footer}>
         {children}
-        <Go href={href} className="rc-tk-open">{`Open ${name}`}</Go>
+        {href !== undefined && <Go href={href} className="rc-tk-open">{`Open ${name}`}</Go>}
       </Panel>
     </div>
   );
@@ -72,7 +73,9 @@ class Guard extends Component<{ children: ReactNode; name: string }, { failed: s
 }
 
 function Body({ card, ticker, nowMs }: { card: Board; ticker: string; nowMs: number }) {
-  const { lines, notes, scope }: Drawn = drawnOf(card, ticker, nowMs);
+  return <Said {...drawnOf(card, ticker, nowMs)} />;
+}
+function Said({ lines, notes, scope }: Drawn) {
   return (
     <>
       {scope !== undefined && <p className="rc-tk-scope">{scope}</p>}
@@ -93,6 +96,17 @@ export function BoardCard({ card, ticker, nowMs }: { card: Board; ticker: string
       ) : (
         <Notice tone={card.state === 'unread' ? 'neg' : 'neutral'}>{card.words}</Notice>
       )}
+    </CardShell>
+  );
+}
+
+/** The analyst rating counts; a company without any is one line at the foot of the page. */
+export function AnalystCard({ a, nowMs }: { a: Exclude<Answer['analysts'], null>; nowMs: number }) {
+  if (a.state === 'absent') return null;
+  const d = a.state === 'data' ? (a as Analysts) : null;
+  return (
+    <CardShell board="analysts" name="Analyst ratings" footer={{ source: d?.source ?? 'Finnhub, analyst rating counts', asof: d?.as_of ?? null, nowMs, build: 'live read' }}>
+      {d === null ? <Notice tone="neg">{a.words}</Notice> : <Said {...ratingsOf(d)} />}
     </CardShell>
   );
 }

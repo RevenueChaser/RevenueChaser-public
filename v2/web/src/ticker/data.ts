@@ -36,11 +36,17 @@ export type Price = {
   closes: { days: string[]; values: number[] };
   source: string;
 };
+/** The five counts of the newest stored month, from the best to the worst (`company.RATINGS`). */
+export const RATINGS = [['strong_buy', 'Strong buy'], ['buy', 'Buy'], ['hold', 'Hold'], ['sell', 'Sell'], ['strong_sell', 'Strong sell']] as const;
+export type Analysts = {
+  state: State; words: string | null; month: string; as_of: string | null; source: string; counts: Record<(typeof RATINGS)[number][0], number>;
+};
 export type Answer = {
   ok: boolean; ticker: string; name: string; etf: boolean;
   /** False: nobody by this ticker. Null: the ticker list itself is missing, `words` says so. */
   known: boolean | null; words: string | null;
-  identity: Identity | null; price: Price | { state: 'absent' | 'unread'; words: string } | null; cards: Board[];
+  identity: Identity | null; price: Price | { state: 'absent' | 'unread'; words: string } | null;
+  analysts: Analysts | { state: 'absent' | 'unread'; words: string } | null; cards: Board[];
 };
 export const priced = (p: Answer['price']): p is Price => p !== null && p.state === 'data';
 
@@ -248,6 +254,13 @@ export function drawnOf(card: Board, ticker: string, nowMs: number): Drawn {
     case 'module_leaps': return leaps(card.slice);
     default: return { lines: [], notes: ['This page does not know how to draw this board yet.'] };
   }
+}
+
+/** How many analysts say what. The month is said, because the newest stored one may be an old one. */
+export function ratingsOf(a: Analysts): Drawn {
+  const month = new Date(`${a.month}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const all = RATINGS.reduce((n, [key]) => n + a.counts[key], 0);
+  return { scope: `${month}, ${plural(all, 'rating')}`, lines: RATINGS.map(([key, label]) => ({ label, value: String(a.counts[key]) })), notes: [] };
 }
 
 /** The day a company reports, from its Earnings Radar card. */

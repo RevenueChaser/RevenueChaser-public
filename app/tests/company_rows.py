@@ -101,6 +101,12 @@ def caps(security_ids, start=None, end=None) -> list[dict]:
                              (date(2026, 12, 23), 9.9e11))]
 
 
+def ratings(ticker: str) -> dict | None:
+    """NWND's newest month of analyst counts; nobody else has any."""
+    return {"cik": "1", "ticker": TICKER, "period": date(2026, 12, 1), "strong_buy": 11, "buy": 23, "hold": 6, "sell": 1, "strong_sell": 0,
+            "source_as_of": date(2026, 12, 9)} if ticker == TICKER else None
+
+
 def install(folder: Path, monkeypatch) -> None:
     """Every board's run in ``folder``, the two companies on the spine, and NWND's bars."""
     for name in (*LATEST.values(), "EARNINGS_LATEST"):
@@ -120,6 +126,7 @@ def install(folder: Path, monkeypatch) -> None:
     monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: leaps(tickers))
     monkeypatch.setattr(read, "ticker_bars", bars)
     monkeypatch.setattr(read, "market_cap", caps)
+    monkeypatch.setattr(read, "recommendation", ratings)
 
 
 def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
@@ -145,6 +152,7 @@ def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
     def broken(*a, **k):
         raise RuntimeError("the prices file is being replaced")
     monkeypatch.setattr(read, "ticker_bars", broken)
+    monkeypatch.setattr(read, "recommendation", broken)
     return {**out, "broken": get(TICKER)}
 
 

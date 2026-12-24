@@ -196,6 +196,17 @@
    "notes": []
   }
  },
+ "analysts": {
+  "scope": "December 2026, 41 ratings",
+  "lines": [
+   ["Strong buy", "11", "", ""],
+   ["Buy", "23", "", ""],
+   ["Hold", "6", "", ""],
+   ["Sell", "1", "", ""],
+   ["Strong sell", "0", "", ""]
+  ],
+  "notes": []
+ },
  "valuation": [
   ["DCF · WACC", "9.1%", "", ""],
   ["DCF · Per Share (Gordon)", "$64.48", "", ""],

@@ -1676,6 +1676,14 @@ def _cik(cik) -> str:
     return str(int(text)) if text.isdigit() else text
 
 
+def recommendation(ticker: str) -> dict | None:
+    """The newest month of ``recommendation_trend`` of the company ``ticker`` belongs to: its five analyst rating counts,
+    under whichever of its share classes they were asked. ``period`` is the month they are of, and may be an old one."""
+    wanted = company_tickers(ticker)
+    return next(iter(_rows("recommendation_trend", f"SELECT * FROM recommendation_trend WHERE ticker IN "
+                           f"({', '.join('?' * len(wanted))}) ORDER BY period DESC, ticker LIMIT 1", wanted)), None)
+
+
 def statements(cik, period_type: str = "quarterly", n: int = 8, fields: Iterable[str] | None = None) -> list[dict]:
     """``fundamental_fact`` rows of company ``cik``: its ``n`` newest period ends of ``period_type`` (``annual`` or
     ``quarterly``), one row per field (``fields`` only, when given), newest first. Every SEC row carries its

@@ -12,7 +12,7 @@ import type { Answer as Financials } from '../financials/data';
 import { asofText, compact, pct, price as money, signTone } from '../format/format';
 import type { Card as CallCard, Stored } from '../news/data';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
-import { BoardCard, CardShell, Go, NewsCard, Valuation, type Read } from './cards';
+import { AnalystCard, BoardCard, CardShell, Go, NewsCard, Valuation, type Read } from './cards';
 import { boardHref, chartOf, priced, RANGES, rangeFrom, reportsOn, RETURNS, tickerFrom, type Answer, type Price, type Range } from './data';
 import './ticker.css';
 
@@ -132,6 +132,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
                 const card = shown.find((c) => c.board === key);
                 return card === undefined ? null : <BoardCard key={key} card={card} ticker={ticker} nowMs={nowMs} />;
               })}
+              {d.analysts !== null && <AnalystCard a={d.analysts} nowMs={nowMs} />}
               <WatchCard ticker={ticker} watch={watch} nowMs={nowMs} onLists={() => setWatchOpen(true)} />
             </div>
             <footer className="rc-tk-foot">
@@ -148,6 +149,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
               <p data-rc="ticker-fitted">
                 <Go href={boardHref('module_oipd', ticker)}>Implied Probability</Go> is fitted from the stored option chain when it opens.
               </p>
+              {d.analysts?.state === 'absent' && <p>{d.analysts.words}</p>}
               <p>{`No company view: ${noCompany(d)}.`}</p>
             </footer>
           </>

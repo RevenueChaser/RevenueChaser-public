@@ -14,6 +14,9 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /*
  * The ticker page as pure functions, the twin of the web's `v2/web/src/ticker/data.ts` (#1238 step 10): what
@@ -103,6 +106,21 @@ data class CompanyTrail(
     }
 }
 
+/** The five counts of the newest stored month, from the best to the worst. */
+private val RATINGS = listOf("strong_buy" to "Strong buy", "buy" to "Buy", "hold" to "Hold", "sell" to "Sell", "strong_sell" to "Strong sell")
+private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.UK)
+class CompanyRatings(o: JsonObject) {
+    val state = o.str("state") ?: "unread"
+    val words = o.str("words") ?: ""
+    val asof = o.str("as_of")
+    val source = o.str("source") ?: ""
+    /** Null when there are none. The month is said, because the newest stored one may be an old one. */
+    val drawn = o.str("month")?.takeIf { state == "data" }?.let { month ->
+        val counts = RATINGS.map { (key, label) -> label to (o.obj("counts")?.num(key)?.toInt() ?: 0) }
+        CompanyDrawn(counts.map { (label, n) -> CompanyLine(label, "$n") }, "${runCatching { LocalDate.parse(month).format(MONTH) }.getOrDefault(month)}, ${coPlural(counts.sumOf { it.second }, "rating")}")
+    }
+}
+
 class CompanyAnswer(o: JsonObject) {
     val ticker = o.str("ticker") ?: ""
     val name = o.str("name") ?: ticker
@@ -117,6 +135,7 @@ class CompanyAnswer(o: JsonObject) {
     val price = o.obj("price")?.takeIf { it.str("state") == "data" }?.let(::CompanyPrice)
     /** Why there is no price, and whether that is a failure. */
     val noPrice = if (price != null) null else o.obj("price")?.let { (it.str("words") ?: "") to (it.str("state") == "unread") }
+    val ratings = o.obj("analysts")?.let(::CompanyRatings)
     val cards = o.objects("cards").map(::CompanyCard)
     val shown = cards.filter { it.state != "absent" }
     val absent = cards.filter { it.state == "absent" }
