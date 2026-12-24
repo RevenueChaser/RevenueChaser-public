@@ -176,7 +176,6 @@ fun OipdScreen(
             Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
                 read?.snapshot?.problem?.takeIf { d != null }?.let { RcBanner(read.reason ?: it.sentence, c.amber, c.amberSoft) }
-                if (d?.error == null) d?.warnings?.forEach { RcBanner(it, c.amber, c.amberSoft) }
             }
         }
         if (d != null) item {
@@ -186,6 +185,8 @@ fun OipdScreen(
             }
         }
         if (from != null && from.names.isNotEmpty()) item { Pick(from, d, ui, now, lists.any { ui.ticker in it.tickers }, { filtersOpen = true }) { watchFor = ui.ticker } }
+        // Under the box: with a few warnings over it, a phone opened on nothing else.
+        if (d != null && d.error == null && d.warnings.isNotEmpty()) item { Column { d.warnings.forEach { RcBanner(it, c.amber, c.amberSoft) } } }
         ui.away?.let { item { RcBanner("${oipdAway(it, from)} ${ui.ticker} stays open.", c.amber, c.amberSoft) } }
         if (d == null) {
             item {
@@ -207,7 +208,8 @@ fun OipdScreen(
         if (onMap) expiryMap(d, measure!!, ui)
         else if (d.error == null && expiry != null) probability(d, expiry, ui)
         item { RelAbout(d.help, aboutOpen) { aboutOpen = !aboutOpen } }
-        item { RcFooter("${d.source} · as of ${d.asof ?: DASH} · live read${read.snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
+        item { CoQuiet(d.source) }
+        item { RcFooter("As of ${d.asof ?: DASH} · live read${read.snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
     }
 
     if (filtersOpen && from != null) {
@@ -315,8 +317,8 @@ private fun Pairs(rows: List<Pair<String, String>>) {
     Column {
         rows.forEach { (name, value) ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Text(name, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                Text(value, color = c.fg, fontSize = 12.5.sp, style = Tabular)
+                Text(name, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f).alignByBaseline())
+                Text(value, color = c.fg, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.alignByBaseline())
             }
             HorizontalDivider(color = c.border)
         }
@@ -332,7 +334,7 @@ private fun LazyListScope.expiryMap(d: OipdAnswer, m: OipdMeasure, ui: OipdUiSta
             CoQuiet(d.mapNote)
         }
     }
-    items(m.tiles) { Tiles(listOf(it)) }
+    items(m.tiles) { RelTileCard(it, Modifier.fillMaxWidth()) }
     item {
         val c = LocalRc.current
         // A day of the map has no year when it is this one's, so the place in the list is what is kept.
