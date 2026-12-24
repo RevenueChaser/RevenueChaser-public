@@ -2,11 +2,12 @@
 from revenuechaser.core import universe
 from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, filters_bar_html, filters_meta, help_html,
                                                  notice_html, provider_health_html, watchlist_html, write_artifact)
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 import json
 from revenuechaser.rcdata import read
 from .composite import classify_bias
+from .shown import OWN_REPORT_DAYS
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
@@ -1276,7 +1277,11 @@ def _er_spark_cell(card) -> str:
         cols.append(f'<span class="spark-col"><span class="spark-track">'
                     f'<span class="{cls}" style="height:{h}px" title="{since}: {v:+.0f}%"></span></span>'
                     f'<span class="spark-pct {cls}">{v:+.0f}%</span></span>')
-    return f'<span class="spark" title="Return since print (-4E..-1E)">{ "".join(cols) }</span>'
+    # The card's own report on another day than the page's: the day is on the page, not only in the tooltip (#2819).
+    own = card.earn_days[0] if card.earn_days and vals[3] is not None else ""
+    other = own and 0 < abs((date.fromisoformat(own) - card.earnings_date).days) <= OWN_REPORT_DAYS
+    since = f'<span class="tw-pct" style="color:#8b949e">-1E from {_short_day(own)}</span>' if other else ""
+    return f'<span class="spark" title="Return since print (-4E..-1E)">{ "".join(cols) }</span>{since}'
 
 
 def _beat_miss_cell(card) -> str:

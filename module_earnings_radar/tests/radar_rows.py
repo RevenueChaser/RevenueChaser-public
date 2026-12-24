@@ -81,7 +81,7 @@ def cards() -> list[TradeCard]:
         card("ZQBB", "Bramble & Co", "AM", bias_label="BEARISH_LEAN", direction_score=-21.0, volatility_edge_score=31.0, confidence_score=33.0,
              final_action="SHARES_BEARISH", trade_read="Defined risk only", rule_audit={"rule8_sentiment": rule(-21, "Put demand")}, agh_points=3, agh_accel=False,
              agh_owners="Distributing", agh_dilution=True, liquidity_label="Thin", rotation_quadrant="LAGGING", rotation_basis="sector XLI", edge_ratio=0.74,
-             edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", earn_days=["2026-12-04", "2025-08-12", "2025-05-12", "2025-02-12"], beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
+             edge_median_realized=4.7, earn_m4_pct="-9%", earn_m3_pct="-14%", earn_m1_pct="-2%", earn_days=["2026-12-16", "2025-08-12", "2025-05-12", "2025-02-12"], beat_history=beats(-6.0, -2.2, 4.0), since_er_chart=since(-8.6),
              insider_buys={"usd": 84_300.0, "buys": 1, "buyers": 1, "cluster": False, "newest": "2026-11-19", "dropped": 0},
              gex_structure="Negative gamma regime", inst_flow_label="Flow unavailable (provider failure)", flow_source="failed", past_1d="-0.4%",
              gex_put_wall="$38.00", gex_gamma_flip="$44.00", gex_call_wall="$45.00", gex_spot="$42.60", gex_as_of="2026-12-21",

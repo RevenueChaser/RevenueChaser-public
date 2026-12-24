@@ -255,7 +255,10 @@ private fun Labelled(label: String, content: @Composable () -> Unit) = Column(ve
 private fun CellView(cell: ErCell) {
     val c = LocalRc.current
     when {
-        cell.bars.isNotEmpty() -> PrintBars(cell.bars)
+        cell.bars.isNotEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            PrintBars(cell.bars)
+            if (cell.sub.isNotEmpty()) CoQuiet(cell.sub)
+        }
         cell.chips.isNotEmpty() -> Beats(cell)
         cell.line != null -> Since(cell, cell.line)
         cell.levels.isNotEmpty() -> GexTrack(cell)

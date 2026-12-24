@@ -141,6 +141,13 @@ def test_an_8k_filed_the_session_after_confirms_the_cards_day():
     assert _passed(confirmed=["2026-12-22"]).earn_days[0] == "2026-12-22"
 
 
+def test_the_start_day_stands_in_the_cell_when_it_is_not_the_cards():
+    assert ">-1E from 12/16</span>" in _er_spark_cell(_passed(confirmed=["2026-12-16"]))
+    assert "-1E from" not in _er_spark_cell(_passed(confirmed=["2026-12-18"]))     # the card's own day
+    assert "-1E from" not in _er_spark_cell(_passed())                             # empty, with its reason
+    assert "-1E from" not in _er_spark_cell(_pipeline()._score("ZQAA"))            # a coming report: -1E is the one before it
+
+
 def test_no_result_and_old_prices_are_both_said():
     card = _pipeline(report="2026-12-18", bars=_bars(last=date(2026, 12, 21)))._score("ZQAA")
     assert "no result of it is stored yet. The stored prices end on 2026-12-21, before" in _er_spark_cell(card)

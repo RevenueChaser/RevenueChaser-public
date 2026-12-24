@@ -196,7 +196,8 @@ def _prints(td: Node) -> dict:
     for col in box.all(cls="spark-col"):
         bar, label = col.one(cls="spark-track").one("span"), col.one(cls="spark-pct")
         bars.append({"t": label.text(), "tone": tone_of(label), "tip": bar.get("title"), "h": _percent(bar.get("style"), "height")})
-    return {"t": " ".join(b["t"] for b in bars), "tip": box.get("title"), "bars": bars}
+    day = td.one(cls="tw-pct")
+    return {"t": " ".join(b["t"] for b in bars), "tip": box.get("title"), "bars": bars, **({"sub": day.text()} if day else {})}
 
 
 def _beats(td: Node) -> dict:

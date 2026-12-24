@@ -2567,10 +2567,11 @@
          {
           "t": "-2%",
           "tone": "neg",
-          "tip": "Return since the report of 2026-12-04: -2%",
+          "tip": "Return since the report of 2026-12-16: -2%",
           "h": 3.0
          }
-        ]
+        ],
+        "sub": "-1E from 12/16"
        },
        "beatMiss": {
         "t": "+4 -2 -6",
