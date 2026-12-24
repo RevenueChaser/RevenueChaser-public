@@ -207,6 +207,102 @@ def test_bars_answer_200_then_204_and_404_without_any(door, monkeypatch):
     assert c.get("/api/v1/bars/NVDA").status_code == 503
 
 
+@pytest.fixture
+def charted(door):
+    """NVDA's chart: 30 bars from the open of a full day."""
+    c, (r, p, src, ing, lists) = door
+    lists[:] = ["NVDA"]
+    ing.charts = lambda: ["NVDA"]
+    ing.step(T0)
+    first = int(datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc).timestamp())
+    src.push(("bars", "NVDA", [(first + 60 * i, 10.0 + i, 11.0 + i, 9.0 + i, 10.5 + i, 100.0) for i in range(30)]))
+    ing.step(T0 + 1)
+    yield c, door[1], first
+    quotes._CHARTS.clear()
+
+
+def test_bars_without_a_choice_are_the_stored_bytes(charted):
+    """The app from before the indicators reads these."""
+    c, (r, p, *_), _ = charted
+    got = c.get("/api/v1/bars/NVDA")
+    assert got.text == r.get(f"{p}:bars:NVDA") and "content-encoding" not in got.headers
+
+
+def test_bars_fold_and_carry_the_indicators_asked_for(charted):
+    c, _, first = charted
+    stored = c.get("/api/v1/bars/NVDA").json()
+    got = c.get("/api/v1/bars/nvda", params={"tf": 5, "ind": "sma:2,vwap"})
+    assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
+    body = got.json()
+    assert body["tf"] == 5 and body["ts"] == stored["ts"] and body["end"] == first + 1800
+    assert body["t"] == [first + 300 * i for i in range(6)] and body["v"] == [500.0] * 6
+    assert [i["key"] for i in body["ind"]] == ["sma:2", "vwap"]
+    assert body["ind"][0]["series"][0]["v"][:2] == [None, 17.0]          # closes 14.5 and 19.5
+    alone = c.get("/api/v1/bars/NVDA", params={"ind": "sma:2"}).json()
+    assert alone["tf"] == 1 and alone["t"] == stored["t"]
+
+
+def test_a_chosen_chart_answers_204_until_its_bars_change(charted):
+    c, (r, p, src, ing, lists), first = charted
+    ask = {"tf": 5, "ind": "ema:9"}
+    ts = c.get("/api/v1/bars/NVDA", params=ask).json()["ts"]
+    assert c.get("/api/v1/bars/NVDA", params={**ask, "since": ts}).status_code == 204
+    src.push(("bars", "NVDA", [(first + 60 * 29, 39.0, 90.0, 38.0, 80.0, 700.0)]))
+    ing.step(T0 + 6)
+    again = c.get("/api/v1/bars/NVDA", params={**ask, "since": ts})
+    assert again.status_code == 200 and again.json()["c"][-1] == 80.0
+
+
+def test_two_readers_of_one_chart_calculate_once(charted, monkeypatch):
+    c, *_ = charted
+    calls = []
+    real = quotes.chart_indicators.answer
+    monkeypatch.setattr(quotes.chart_indicators, "answer", lambda *a, **k: calls.append(1) or real(*a, **k))
+    ask = {"tf": 5, "ind": "ema:9"}
+    assert c.get("/api/v1/bars/NVDA", params=ask).json() == c.get("/api/v1/bars/NVDA", params=ask).json()
+    assert len(calls) == 1
+    assert c.get("/api/v1/bars/NVDA", params={**ask, "tf": 15}).json()["tf"] == 15 and len(calls) == 2
+    for n in range(2, 2 + 2 * quotes.KEPT_CHARTS):
+        assert c.get("/api/v1/bars/NVDA", params={"ind": f"sma:{n}"}).status_code == 200
+    assert len(quotes._CHARTS) == quotes.KEPT_CHARTS
+
+
+def test_a_calculated_chart_is_gzipped_for_a_client_that_takes_it(charted):
+    c, *_ = charted
+    ask = {"tf": 5, "ind": "ema:9"}
+    packed, plain = (c.get("/api/v1/bars/NVDA", params=ask, headers={"Accept-Encoding": e}) for e in ("gzip", "identity"))
+    assert packed.headers["content-encoding"] == "gzip" and "content-encoding" not in plain.headers
+    assert packed.json() == plain.json() and packed.headers["vary"] == plain.headers["vary"] == "Accept-Encoding"
+
+
+def test_a_bad_choice_is_refused_before_the_204(charted):
+    c, *_ = charted
+    late = {"since": T0 + 1000}
+    bad = c.get("/api/v1/bars/NVDA", params={**late, "ind": "ema:1"})
+    assert bad.status_code == 400 and "2 to 400" in bad.json()["detail"]
+    assert c.get("/api/v1/bars/NVDA", params={**late, "tf": 7}).status_code == 422
+    assert c.get("/api/v1/bars/NVDA", params={**late, "ind": "ema:9"}).status_code == 204
+    assert c.get("/api/v1/bars/AMD", params={"ind": "ema:9"}).status_code == 404
+
+
+def test_a_full_store_counts_as_cut(charted, monkeypatch):
+    """The ingest drops the oldest bars at its cap, so a first day that then starts late has lost its start."""
+    c, (r, p, src, ing, lists), first = charted
+    monkeypatch.setattr(ingest, "MAX_BARS", 20)
+    monkeypatch.setattr(quotes, "MAX_BARS", 20)
+    src.push(("bars", "NVDA", [(first + 60 * 30, 40.0, 41.0, 39.0, 40.5, 100.0)]))
+    ing.step(T0 + 6)
+    got = c.get("/api/v1/bars/NVDA", params={"tf": 5, "ind": "vwap"}).json()
+    assert got["t"][0] == first + 60 * 15 and set(got["ind"][0]["series"][0]["v"]) == {None}
+
+
+def test_the_indicators_are_listed_without_a_live_lane(door, monkeypatch):
+    c, _ = door
+    monkeypatch.delenv("RC_REDIS_URL")
+    got = c.get("/api/v1/indicators")
+    assert got.status_code == 200 and [i["id"] for i in got.json()["indicators"]] == ["sma", "ema", "vwap", "bb", "rsi", "macd"]
+
+
 def sent(body: str) -> list[dict]:
     """The frames of a stream's body, each checked against its event id."""
     out = []

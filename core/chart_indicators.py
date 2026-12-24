@@ -1,0 +1,266 @@
+"""The indicators of the v2 live chart (#1684, part three): bar sizes, formulas and the one registry of both.
+
+The door (``v2/door/quotes.py``) calculates here and the web and the phone draw the numbers, so no client holds a
+formula. The door's image has no pandas: this module needs the standard library and ``core.calendar`` only.
+The rules in words, and how a Pine script becomes a row here: ``docs/v2/indicators.md``.
+
+A bar document is what the ingest stores: columns ``t`` (the bar's start, epoch seconds), ``o h l c v``, plus ``ts``.
+"""
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import NamedTuple
+
+from revenuechaser.core import calendar
+
+SIZES = (1, 5, 15)                  # minutes a candle, folded from the stored 1-minute bars
+MAX_PER_PANE = {"price": 4, "own": 2}   # lines over the candles, and indicators in a pane of their own
+SETTLED = 0.01                      # a recursive line is settled once its seed weighs less than this
+
+Line = list[float | None]
+
+
+class Bars(NamedTuple):
+    t: list[int]
+    o: list[float]
+    h: list[float]
+    l: list[float]
+    c: list[float]
+    v: list[float]
+
+
+# ── Bars ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+def read(doc: dict) -> Bars:
+    """The document's bars. One with a number that is not finite is left out, like a minute that is not there."""
+    rows = zip(*(doc[k] for k in "tohlcv"))
+    kept = [row for row in rows if all(x is not None and math.isfinite(x) for x in row)]
+    return Bars(*map(list, zip(*kept))) if kept else Bars([], [], [], [], [], [])
+
+
+def _opens(ts: list[int]) -> list[int]:
+    """For each bar the 09:30 of its own New York day, so a clock change moves nothing."""
+    out, start, end, opens = [], 0, 0, 0
+    for t in ts:
+        if not start <= t < end:
+            day = datetime.fromtimestamp(t, calendar.NY).date()
+            start, end, opens = (int(datetime.combine(d, at, tzinfo=calendar.NY).timestamp()) for d, at in (
+                (day, datetime.min.time()), (day + timedelta(days=1), datetime.min.time()), (day, calendar.SESSION_OPEN)))
+        out.append(opens)
+    return out
+
+
+def fold(bars: Bars, minutes: int, *, cut: bool = False) -> Bars:
+    """Candles of ``minutes``, counted from 09:30; ``t`` is where a candle starts, also when its first minute is absent.
+
+    ``cut``: the first day lost its first minutes, so a first candle that does not start with its own minute is dropped.
+    """
+    if minutes == 1:
+        return bars
+    size, out = minutes * 60, Bars([], [], [], [], [], [])
+    for i, (t, opens) in enumerate(zip(bars.t, _opens(bars.t))):
+        start = opens + (t - opens) // size * size
+        if out.t and out.t[-1] == start:
+            out.h[-1] = max(out.h[-1], bars.h[i])
+            out.l[-1] = min(out.l[-1], bars.l[i])
+            out.c[-1] = bars.c[i]
+            out.v[-1] += bars.v[i]
+        else:
+            for column, value in zip(out, (start, *(column[i] for column in bars[1:]))):
+                column.append(value)
+    if cut and bars.t and bars.t[0] != out.t[0]:
+        for column in out:
+            del column[0]
+    return out
+
+
+def _end(t: int, minutes: int) -> int:
+    """When the candle that starts at ``t`` ends: a last one ends with the session, at 13:00 on a half day."""
+    end = t + minutes * 60
+    try:
+        return min(end, int(calendar.market_close(datetime.fromtimestamp(t, calendar.NY).date()).timestamp()))
+    except ValueError:              # a day the calendar does not know: no guess
+        return end
+
+
+# ── Formulas: each takes the candles, whether the first day is cut, and its parameters; it returns its lines and the
+# index from which they are settled ───────────────────────────────────────────────────────────────────────────
+
+def _settle(alpha: float) -> int:
+    """Bars after the seed until the seed weighs less than ``SETTLED``."""
+    return math.ceil(math.log(SETTLED) / math.log(1 - alpha))
+
+
+def _mean(values: list[float], n: int) -> Line:
+    return [None] * min(n - 1, len(values)) + [sum(values[i - n:i]) / n for i in range(n, len(values) + 1)]
+
+
+def _smooth(values: list[float], n: int, alpha: float) -> Line:
+    """Exponential: the first value is the mean of the first ``n``, then each step moves ``alpha`` of the way."""
+    if len(values) < n:
+        return [None] * len(values)
+    last = sum(values[:n]) / n
+    out: Line = [None] * (n - 1) + [last]
+    for x in values[n:]:
+        last += alpha * (x - last)
+        out.append(last)
+    return out
+
+
+def _sma(bars: Bars, cut: bool, n: int) -> tuple[list[Line], int]:
+    return [_mean(bars.c, n)], n - 1
+
+
+def _ema(bars: Bars, cut: bool, n: int) -> tuple[list[Line], int]:
+    alpha = 2 / (n + 1)
+    return [_smooth(bars.c, n, alpha)], n - 1 + _settle(alpha)
+
+
+def _vwap(bars: Bars, cut: bool) -> tuple[list[Line], int]:
+    opens = _opens(bars.t)
+    out, day, money, volume = [], 0, 0.0, 0.0
+    for opened, h, l, c, v in zip(opens, bars.h, bars.l, bars.c, bars.v):
+        if opened != day:
+            day, money, volume = opened, 0.0, 0.0
+        money += (h + l + c) / 3 * v
+        volume += v
+        out.append(money / volume if volume > 0 and not (cut and opened == opens[0]) else None)
+    return [out], 0
+
+
+def _bollinger(bars: Bars, cut: bool, n: int, k: float) -> tuple[list[Line], int]:
+    basis = _mean(bars.c, n)
+    # math.dist is the root of the summed squares, in C and without the cancellation of a running sum
+    half = [None if m is None else k * math.dist(bars.c[i - n + 1:i + 1], [m] * n) / math.sqrt(n)
+            for i, m in enumerate(basis)]
+    return [basis, [None if m is None else m + d for m, d in zip(basis, half)],
+            [None if m is None else m - d for m, d in zip(basis, half)]], n - 1
+
+
+def _rsi(bars: Bars, cut: bool, n: int) -> tuple[list[Line], int]:
+    moves = [b - a for a, b in zip(bars.c, bars.c[1:])]
+    gains, losses = (_smooth([max(sign * m, 0.0) for m in moves], n, 1 / n) for sign in (1, -1))
+    line = [None if g is None else 100.0 if x == 0 else 100 - 100 / (1 + g / x) for g, x in zip(gains, losses)]
+    return [([None] + line)[:len(bars.c)]], n + _settle(1 / n)
+
+
+def _macd(bars: Bars, cut: bool, fast: int, slow: int, signal: int) -> tuple[list[Line], int]:
+    line = [None if b is None else a - b for a, b in zip(*(_ema(bars, cut, n)[0][0] for n in (fast, slow)))]
+    known = [x for x in line if x is not None]
+    average = [None] * (len(line) - len(known)) + _smooth(known, signal, 2 / (signal + 1))
+    settled = slow - 1 + _settle(2 / (slow + 1)) + _settle(2 / (signal + 1))
+    return [line, average, [None if b is None else a - b for a, b in zip(line, average)]], settled
+
+
+# ── Registry ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class Param:
+    name: str
+    min: float
+    max: float
+    step: float = 1
+
+
+@dataclass(frozen=True)
+class Indicator:
+    id: str
+    label: str
+    rule: str                                   # one sentence for the reader, shown under the chart
+    calculate: Callable[..., tuple[list[Line], int]]
+    presets: tuple[tuple[float, ...], ...]
+    params: tuple[Param, ...] = ()
+    pane: str = "price"                         # or "own"
+    series: tuple[tuple[str, str], ...] = (("", "line"),)   # name, and "line", "dashed" or "hist"
+    scale: tuple[float, float] | None = None    # a fixed range of its own pane
+    guides: tuple[float, ...] = ()
+    decimals: int = 4
+
+
+_LENGTH = Param("length", 2, 400)
+INDICATORS = {row.id: row for row in (
+    Indicator("sma", "SMA", "mean of the last closes", _sma, ((20,), (50,), (200,)), (_LENGTH,)),
+    Indicator("ema", "EMA", "exponential mean of the closes, seeded with their first mean", _ema,
+              ((20,), (50,), (200,), (9,)), (_LENGTH,)),
+    Indicator("vwap", "VWAP", "(high + low + close) / 3 weighted by volume, from the start of each day", _vwap, ((),)),
+    Indicator("bb", "Bollinger", "mean of the last closes, and the deviation of the same closes above and below it",
+              _bollinger, ((20, 2),), (_LENGTH, Param("deviations", 0.5, 4, 0.5)),
+              series=(("basis", "dashed"), ("upper", "line"), ("lower", "line"))),
+    Indicator("rsi", "RSI", "Wilder's mean gain against his mean loss, 0 to 100", _rsi, ((14,),),
+              (Param("length", 2, 100),), pane="own", scale=(0, 100), guides=(30, 70)),
+    Indicator("macd", "MACD", "fast EMA minus slow EMA, its own EMA as the signal, and their difference", _macd,
+              ((12, 26, 9),), (Param("fast", 2, 200), Param("slow", 2, 200), Param("signal", 2, 200)), pane="own",
+              series=(("MACD", "line"), ("signal", "dashed"), ("histogram", "hist")), guides=(0,), decimals=6),
+)}
+
+
+def registry() -> dict:
+    """What a client builds its picker from, so a new row here needs no new client."""
+    return {"sizes": list(SIZES), "limits": MAX_PER_PANE, "indicators": [
+        {"id": i.id, "label": i.label, "rule": i.rule, "pane": i.pane, "presets": [list(p) for p in i.presets],
+         "params": [{"name": p.name, "min": p.min, "max": p.max, "step": p.step} for p in i.params],
+         "series": [{"name": name, "kind": kind} for name, kind in i.series]} for i in INDICATORS.values()]}
+
+
+class Choice(NamedTuple):
+    key: str                    # as asked: "ema:20", "bb:20:2.5", "vwap"
+    indicator: Indicator
+    values: tuple[float, ...]
+
+
+def parse(text: str) -> list[Choice]:
+    """``ema:20,vwap,rsi:14``. Raises ``ValueError`` with the limit in words; never adjusts what was asked."""
+    chosen: list[Choice] = []
+    for key in filter(None, text.split(",")):
+        name, *parts = key.split(":")
+        row = INDICATORS.get(name)
+        if row is None:
+            raise ValueError(f"no indicator {name!r}: it is one of {', '.join(INDICATORS)}")
+        if len(parts) != len(row.params):
+            wants = ":".join([name, *(p.name for p in row.params)])
+            raise ValueError(f"{key}: written as {wants}")
+        for part, p in zip(parts, row.params):
+            if not re.fullmatch(r"(0|[1-9][0-9]{0,3})(\.[1-9])?", part, re.ASCII) or not p.min <= float(part) <= p.max \
+                    or float(part) % p.step:
+                raise ValueError(f"{key}: {p.name} is {p.min:g} to {p.max:g} in steps of {p.step:g}")
+        values = tuple(float(x) if "." in x else int(x) for x in parts)
+        if name == "macd" and values[0] >= values[1]:
+            raise ValueError(f"{key}: fast must be under slow")
+        if any(c.key == key for c in chosen):
+            raise ValueError(f"{key} is asked twice")
+        chosen.append(Choice(key, row, values))
+    for pane, most in MAX_PER_PANE.items():
+        if sum(c.indicator.pane == pane for c in chosen) > most:
+            raise ValueError(f"at most {most} indicators in the {pane} pane" if pane == "price"
+                             else f"at most {most} indicators with a pane of their own")
+    return chosen
+
+
+# ── The answer ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def answer(doc: dict, minutes: int, chosen: list[Choice], *, full: bool) -> dict:
+    """The document with its bars folded to ``minutes`` and one entry per choice under ``ind``.
+
+    ``full``: the ingest holds as many bars as it keeps, so older ones were dropped. Then a first day that does not
+    start at 09:30 is a cut one: it has no VWAP and no part of a candle. Without it that day only traded late.
+    """
+    stored = read(doc)
+    cut = full and bool(stored.t) and stored.t[0] != _opens(stored.t[:1])[0]
+    bars = fold(stored, minutes, cut=cut)
+    out = {**doc, **bars._asdict(), "tf": minutes, "end": _end(bars.t[-1], minutes) if bars.t else None, "ind": []}
+    for key, row, values in chosen:
+        lines, settled = row.calculate(bars, cut, *values)
+        entry = {"key": key, "label": " ".join([row.label, ", ".join(f"{v:g}" for v in values)]).strip(),
+                 "pane": row.pane, "from": settled, "series": [
+                     {"name": name, "kind": kind, "v": [None if x is None else round(x, row.decimals) for x in line]}
+                     for (name, kind), line in zip(row.series, lines)]}
+        if row.scale:
+            entry["range"] = list(row.scale)
+        if row.guides:
+            entry["guides"] = list(row.guides)
+        out["ind"].append(entry)
+    return out
