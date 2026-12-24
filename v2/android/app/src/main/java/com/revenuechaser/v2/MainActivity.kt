@@ -116,6 +116,10 @@ import com.revenuechaser.v2.ui.NewsAsks
 import com.revenuechaser.v2.ui.NewsScreen
 import com.revenuechaser.v2.ui.NewsState
 import com.revenuechaser.v2.ui.NewsUiState
+import com.revenuechaser.v2.ui.FIN_BOARD
+import com.revenuechaser.v2.ui.FinState
+import com.revenuechaser.v2.ui.FinUiState
+import com.revenuechaser.v2.ui.FinancialsScreen
 import com.revenuechaser.v2.ui.OIPD_BOARD
 import com.revenuechaser.v2.ui.OipdScreen
 import com.revenuechaser.v2.ui.OipdState
@@ -257,6 +261,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val sec13f = Sec13fState(door, repo)
     val leaps = LeapsState(door, repo)
     val oipd = OipdState(door, repo)
+    val financials = FinState(door, repo)
     val news = NewsState(door, repo)
     val rotation = RotationState(door, repo)
     val vix = Lane(::parseVix)
@@ -343,6 +348,12 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** Implied Probability is fitted when a name is opened; [again] fits it once more. */
     fun openOipd(ticker: String, again: Boolean = false) {
         viewModelScope.launch { oipd.open(ticker, again) }
+    }
+
+    /** Financials: the models of a company are computed when it is opened; [again] computes them, and reads the names, once more. */
+    fun openFinancials(ticker: String, again: Boolean = false) {
+        viewModelScope.launch { financials.open(ticker, again) }
+        viewModelScope.launch { financials.readNames(again) }
     }
 
     fun refreshSec13f() = viewModelScope.launch { sec13f.read() }
@@ -766,6 +777,20 @@ fun App(vm: RcViewModel) {
         get = { path, done -> vm.doorGet(path, done) },
         post = { path, body, done -> vm.doorPost(path, body, done) },
     ) else null
+    val finRead by vm.financials.read.collectAsState()
+    val finNames by vm.financials.names.collectAsState()
+    val finUnread by vm.financials.unread.collectAsState()
+    val finUi = remember { FinUiState() }
+    val onFin = page == 3 && moreKey == FIN_BOARD
+    val finSeen = remember { booleanArrayOf(false) }
+    if (moreKey == FIN_BOARD) finSeen[0] = true
+    val finViews: ViewsUi? = if (finSeen[0]) rememberViewsUi(
+        screen = FIN_BOARD,
+        capture = finUi::capture,
+        apply = finUi::show,
+        get = { path, done -> vm.doorGet(path, done) },
+        post = { path, body, done -> vm.doorPost(path, body, done) },
+    ) else null
     val newsAnswer by vm.news.answer.collectAsState()
     val newsSnap by vm.news.snapshot.collectAsState()
     val newsReading by vm.news.reading.collectAsState()
@@ -945,8 +970,12 @@ fun App(vm: RcViewModel) {
         if (page != 3 || moreKey != OIPD_BOARD) return@LaunchedEffect
         vm.openOipd(oipdUi.ticker)
     }
+    LaunchedEffect(page, moreKey, finUi.ticker) {
+        if (page != 3 || moreKey != FIN_BOARD) return@LaunchedEffect
+        vm.openFinancials(finUi.ticker)
+    }
     LaunchedEffect(page, moreKey) {
-        if (page != 3 || moreKey != OIPD_BOARD) return@LaunchedEffect
+        if (page != 3 || moreKey !in setOf(OIPD_BOARD, FIN_BOARD)) return@LaunchedEffect
         vm.refreshLists()
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
@@ -1055,7 +1084,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (onOipd) oipdRead?.snapshot else if (onNews) newsSnap else if (onRot) rotSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (onOipd) oipdRead?.snapshot else if (onFin) finRead?.snapshot else if (onNews) newsSnap else if (onRot) rotSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -1080,6 +1109,7 @@ fun App(vm: RcViewModel) {
                 onF13 -> f13Snap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onLeaps -> leapsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onOipd -> oipdRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onFin -> finRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onNews -> newsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRot -> rotSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == VIX_BOARD -> vixSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
@@ -1111,6 +1141,7 @@ fun App(vm: RcViewModel) {
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
                 ROTATION_BOARD -> if (rotBusy) "Refreshing…" else rotAnswer?.board?.asOf
                 OIPD_BOARD -> if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
+                FIN_BOARD -> if (finRead?.reading == true) "Computing…" else finRead?.answer?.asOf?.let { "as of $it" }
                 LEAPS_BOARD -> if (leapsBusy) "Refreshing…" else (leapsPicked?.session ?: leapsAnswer?.session)?.let { "session of ${it.date}" }
                 else -> null
             }
@@ -1119,12 +1150,12 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onOipd) oipdUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onOipd && oipdRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy)
-        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onOipd || onNews || onRot
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy)
+        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onOipd || onFin || onNews || onRot
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
@@ -1132,7 +1163,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -1149,7 +1180,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onOipd) oipdViews else if (onNews) newsViews else if (onRot) rotViews else null,
+                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
@@ -1306,6 +1337,16 @@ fun App(vm: RcViewModel) {
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
                                 viewsNote = oipdViews?.down?.let { "Saved views are not reachable: $it" },
+                            )
+                            FIN_BOARD -> FinancialsScreen(
+                                read = finRead,
+                                names = finNames,
+                                unread = finUnread,
+                                nowMs = now,
+                                ui = finUi,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                viewsNote = finViews?.down?.let { "Saved views are not reachable: $it" },
                             )
                             LEAPS_BOARD -> LeapsScreen(
                                 snapshot = leapsSnap,
