@@ -104,6 +104,8 @@ def test_a_question_the_host_reads_out_starts_the_questions():
     _, qa, meta = halves(turns)
     assert (meta["boundary"], meta["split"]) == (4, "read")
     assert qa.count(ANSWER) == 2
+    turns[4] = turn("Investor Relations", "Operator, could we have the first question, please?")
+    assert halves(turns)[2]["boundary"] == 7                        # moving the call along is no question
 
 
 def test_an_unnamed_role_that_opens_the_call_is_the_host_everywhere():
@@ -179,19 +181,6 @@ def test_an_answer_that_ends_without_a_question_stays_management():
     assert transcript_split.roles(turns)[2] == "management"
 
 
-def test_the_hosts_agenda_before_more_remarks_is_no_hand_over():
-    turns = [turn("CEO", REMARKS), turn("Investor Relations", "After Luca we will open the line for questions."),
-             turn("CFO", REMARKS), turn("Operator", "Please go ahead."), turn("Analyst", "Why?"), turn("CEO", ANSWER)]
-    prepared, _, meta = halves(turns)
-    assert meta["boundary"] == 4 and prepared.count(REMARKS) == 2
-
-
-def test_a_host_who_only_moves_the_call_along_reads_no_question():
-    turns = [turn("CEO", REMARKS), turn("Investor Relations", "Operator, could we have the first question, please?"),
-             turn("CFO", REMARKS), turn("Analyst", "Why?"), turn("CEO", ANSWER)]
-    assert halves(turns)[2]["boundary"] == 3
-
-
 def test_a_manager_who_reads_a_shareholders_question_to_a_colleague_starts_the_questions():
     read_out = "Our first question comes from a shareholder. When do you expect the first satellite to be in orbit?"
     turns = [turn("CEO", REMARKS, "E"), turn("Vice President, Strategy", read_out, "S"), turn("CEO", ANSWER, "E")]
@@ -228,6 +217,8 @@ def test_a_question_that_leads_over_to_a_speech_starts_no_questions():
     assert halves(turns)[2]["boundary"] == 4
     turns[2] = turn("CFO", ANSWER)                                 # an answer, not a speech: the question was one
     assert halves(turns)[2]["boundary"] == 1
+    turns[1] = turn("Investor Relations", "After Luca we will open the line for questions.")
+    assert halves(turns)[2]["boundary"] == 4                        # an agenda is no hand-over
 
 
 def test_a_manager_who_passes_the_word_to_a_colleague_by_name_is_no_analyst():
