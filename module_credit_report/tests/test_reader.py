@@ -437,3 +437,32 @@ def test_an_other_layout_reading_of_the_current_prompt_is_not_read_again(rawstor
     ingest.ingest(read_pages=_pages)
     fake = _use(monkeypatch, [])
     assert reader.run(read_pages=_pages)["written"] == 0 and fake.calls == []
+
+
+def _machine(prompt):
+    return {"schema": 1, "report": {"layout": "other"}, "cells": [], "reader": {"job": reader.JOB, "prompt_version": prompt}}
+
+
+@pytest.mark.parametrize("status, reading, failures, does", [
+    (ingest.WAITING, None, 0, "read"),
+    (ingest.WAITING, None, 1, "read"),
+    (ingest.WAITING, None, reader.MAX_TRIES, "left"),
+    (ingest.WAITING, {"cells": []}, 0, "check"),                             # a hand reading arrived since the last pass
+    (ingest.UNREADABLE, {"cells": []}, 0, "check"),
+    (ingest.OTHER_LAYOUT, _machine(reader.PROMPT_VERSION), 0, "nothing"),
+    (ingest.OTHER_LAYOUT, _machine("credit-reading-v0"), 0, "read"),
+    (ingest.OTHER_LAYOUT, _machine("credit-reading-v0"), reader.MAX_TRIES, "nothing"),
+])
+def test_the_next_try_of_a_skipped_report_is_what_the_pass_would_do(tmp_path, status, reading, failures, does):
+    sha = _drop(tmp_path)
+    if reading is not None:
+        (tmp_path / f"{sha}.extract.json").write_text(json.dumps(reading), encoding="utf-8")
+    if failures:
+        (tmp_path / f"{sha}.reader.json").write_text(json.dumps(
+            {"prompt_version": reader.PROMPT_VERSION, "failures": failures, "error": "no cells"}), encoding="utf-8")
+    got = reader.next_try({"sha256": sha, "file_name": "R1.pdf", "status": status}, tmp_path)
+    assert got == {"does": does, "failures": failures, "error": "no cells" if failures else None}
+
+
+def test_a_report_whose_pdf_left_the_inbox_has_no_next_try(tmp_path):
+    assert reader.next_try({"sha256": "a" * 64, "file_name": "R1.pdf", "status": ingest.WAITING}, tmp_path)["does"] == "gone"

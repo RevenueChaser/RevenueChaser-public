@@ -140,6 +140,7 @@ fun CreditScreen(
                 CoPanel {
                     CoQuiet(r.sub)
                     Text(r.age, color = if (r.late) c.amber else c.fg, fontSize = 12.5.sp)
+                    r.skipped.forEach { Text(it, color = c.amber, fontSize = 12.sp, lineHeight = 16.sp) }
                     if (r.weeks.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CoQuiet("Report week")
                         F13Menu(r.weeks.map { Triple(it.date, it.label, true) }, picked?.week ?: r.shown ?: "", onWeek)

@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 import pytest
 
 from revenuechaser.core import calendar
-from revenuechaser.module_credit_report import board, ingest
+from revenuechaser.module_credit_report import board, ingest, reader
 
 PAGES = {"2026-01-03": ["Kapak\nRapor tarihi 3 Ocak 2026\n", "Yüksek getirili risk primi   301 bp\n"],
          "2026-01-10": ["Kapak\nRapor tarihi 10 Ocak 2026\n", "Yüksek getirili risk primi   288 bp\n"],
@@ -198,3 +198,23 @@ def test_the_view_route_passes_the_week_to_the_board(rawstore_tmp_db):
     _two_weeks()
     page = dashboard.app.test_client().get("/view/module_credit_report?week=2026-01-03").get_data(as_text=True)
     assert '<option value="2026-01-03" selected>' in page
+
+
+def test_a_skipped_report_says_why_and_when_it_is_tried_again_and_a_read_one_says_neither(rawstore_tmp_db):
+    """#1834 N5: the line comes from the stored row and the inbox; a failed try alone changes the page."""
+    _store_one([_cell("301")])
+    assert "not shown. A reading pass" not in board.render_html(board.payload(), today=date(2026, 1, 5))
+    folder = ingest.inbox()
+    (folder / "R2.pdf").write_bytes(b"%PDF-1.4 invented, no reading")
+    ingest.ingest(read_pages=lambda _pdf: PAGES["2026-01-03"])
+    page = board.render_html(board.payload(), today=date(2026, 1, 5))
+    assert "1 report not shown. A reading pass is started by hand and reads up to 4 reports." in page
+    assert "R2.pdf: waiting for its reading · next try: the next reading pass" in page
+    assert "R1.pdf: read, every cell checked · " not in page
+    before = ingest.inbox_stamp()
+    (folder / f"{ingest._sha256(folder / 'R2.pdf')}.reader.json").write_text(json.dumps(
+        {"prompt_version": reader.PROMPT_VERSION, "failures": 2, "error": "the reading has no cells"}), encoding="utf-8")
+    assert ingest.inbox_stamp() != before
+    page = board.render_html(board.payload(), today=date(2026, 1, 5))
+    assert ("R2.pdf: waiting for its reading (2 of 2 tries failed, the last: the reading has no cells) · "
+            "no next try: it waits for a reading by hand or a new version of the reader") in page

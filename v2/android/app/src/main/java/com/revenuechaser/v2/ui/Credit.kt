@@ -49,6 +49,8 @@ class CreditReport(o: JsonObject) {
     val trendWeeks = trend?.objects("weeks").orEmpty().map { CreditWeek(it.txt("date"), it.txt("label"), it.truthy("shown")) }
     val levels = trend?.objects("rows").orEmpty().map { r -> CreditLevel(r.txt("name"), r.txt("unit"), r.arr("cells").map { (it as? JsonObject)?.let(::CreditCell) }) }
     val sections = o.objects("sections").map { s -> CreditSection(s.txt("title"), s.objects("rows").map(::CreditRow), s.txt("empty")) }
+    /** The reports that show no values: a head, then each with its reason and its next try. */
+    val skipped = o.obj("skipped")?.let { s -> s.texts("lines").takeIf { it.isNotEmpty() }?.let { listOf(s.txt("head")) + it } }.orEmpty()
     val files = o.texts("files")
 
     /** The weeks a closed level has room for: the shown one and those before it, else the newest. */

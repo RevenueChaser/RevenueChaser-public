@@ -237,6 +237,26 @@ def _stale(reading: Path, status: str | None) -> bool:
     return isinstance(meta, dict) and meta.get("job") == JOB and meta.get("prompt_version") != PROMPT_VERSION
 
 
+def next_try(report: dict, folder: Path | None = None) -> dict:
+    """What the next pass does with a stored report that shows no values, from the files :func:`run` and
+    ``ingest.ingest`` decide on: ``does`` is ``read`` (a new reading), ``check`` (the reading beside it is checked),
+    ``nothing`` (the same reading gives the same answer), ``left`` (its tries are used up) or ``gone`` (no PDF of its
+    name in the inbox); ``failures`` counts the tries used under this PROMPT_VERSION, ``error`` is the last one's."""
+    folder = Path(folder) if folder is not None else ingest.inbox()
+    reading, tries = (folder / f"{report['sha256']}.{kind}.json" for kind in ("extract", "reader"))
+    failures = _tries(tries)
+    error = json.loads(tries.read_text(encoding="utf-8")).get("error") if failures else None
+    if not (folder / report["file_name"]).is_file():
+        does = "gone"
+    elif (not reading.is_file() or _stale(reading, report["status"])) and failures < MAX_TRIES:
+        does = "read"
+    elif not reading.is_file():
+        does = "left"
+    else:
+        does = "nothing" if report["status"] == ingest.OTHER_LAYOUT else "check"
+    return {"does": does, "failures": failures, "error": error}
+
+
 def _passed(reading: dict, pages: list[str]) -> int:
     """Cells of a reading the firewall lets through; 0 for a reading it refuses whole or another layout."""
     try:

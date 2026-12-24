@@ -1,4 +1,5 @@
 """The Credit report board's page (#63): one weekly report's three sections as stored, and the weeks side by side.
+A report with no values on the board says why under the head, and when it is tried again (#1834 N5).
 
 The newest report is shown unless ``week`` (``?week=yyyy-mm-dd``) names another read one.
 
@@ -15,7 +16,7 @@ from datetime import date
 from revenuechaser.core import calendar, rawstore
 from revenuechaser.core.html_safe import esc
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
-from revenuechaser.module_credit_report import ai_debt, extract, ingest, numbers, own_debt
+from revenuechaser.module_credit_report import ai_debt, extract, ingest, numbers, own_debt, reader
 
 TITLE = "Credit Report"
 # The page's own words are English (core/tests/test_board_text_is_english.py); the report's section numbers stay.
@@ -23,6 +24,7 @@ SUB = "The weekly US credit report, each value checked against the\nreport's own
 SECTION_TITLES = {"credit_spreads": "Credit spreads (section 1)", "treasury_curve": "Treasury and curve (sections 2-3)",
                   "week_diff": "Changes from last week"}
 STALE_DAYS = 8   # a weekly report older than this is overdue
+SKIPPED = (ingest.WAITING, ingest.UNREADABLE, ingest.OTHER_LAYOUT)   # stored, with no value on the board
 TREND_WEEKS = 12   # shortcut: the newest weeks that fit 1187 px; older ones stay in the picker
 
 # What a row label is about, by general credit words: each report words its labels its own way.
@@ -103,7 +105,8 @@ def report(week: str | None = None) -> dict:
             f"SELECT section, item, col, printed, value, text, unit, asof_date, page, status, reason "
             f"FROM {ingest.FIELDS} "
             "WHERE sha256 = ? ORDER BY seq", [shown["sha256"]], db=ingest.DB)
-    return {"reports": reports, "latest": read[0] if read else None, "shown": shown,
+    skipped = [{"report": r, **reader.next_try(r)} for r in reports if r["status"] in SKIPPED]
+    return {"reports": reports, "skipped": skipped, "latest": read[0] if read else None, "shown": shown,
             "weeks": list(weeks.values()), "trend_weeks": newest, "trend": _trend(newest), "cells": cells}
 
 
@@ -233,6 +236,35 @@ def status_words(reports: list[dict]) -> list[str]:
     return items
 
 
+#: What the next reading pass does with a skipped report (``reader.next_try``).
+_NEXT = {"read": "next try: the next reading pass", "check": "next try: the next reading pass checks its stored reading",
+         "nothing": "no next try while its reading stays the same",
+         "left": "no next try: it waits for a reading by hand or a new version of the reader",
+         "gone": "no next try: no PDF of this name is in the inbox"}
+
+
+def skipped_words(skipped: list[dict]) -> dict:
+    """The reports that show no values (#1834 N5): a ``head``, and a line each with the reason and the next try. Both are
+    empty when every report is read. No day is named, because no timer starts the pass."""
+    if not skipped:
+        return {"head": "", "lines": []}
+    lines = []
+    for s in skipped:
+        line = status_words([s["report"]])[0]
+        if s["failures"]:
+            line += f' ({s["failures"]} of {reader.MAX_TRIES} tries failed, the last: {s["error"] or "no reason stored"})'
+        lines.append(f'{line} · {_NEXT[s["does"]]}')
+    count = f'{len(lines)} report{"" if len(lines) == 1 else "s"} not shown'
+    return {"head": f"{count}. A reading pass is started by hand and reads up to {reader.MAX_REPORTS} reports.", "lines": lines}
+
+
+def _skipped_html(skipped: list[dict]) -> str:
+    w = skipped_words(skipped)
+    if not w["lines"]:
+        return ""
+    return f'<div class="cr-wait">{esc(w["head"])}<ul>{"".join(f"<li>{esc(line)}</li>" for line in w["lines"])}</ul></div>'
+
+
 def _status_list(reports: list[dict]) -> str:
     if not reports:
         return ""
@@ -248,6 +280,7 @@ def render_html(data: dict, today: date | None = None) -> str:
 <title>{TITLE}</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{ai_debt.CSS}</style></head>
 <body><main class="cr">
 <header><h1>{TITLE}</h1><span class="sub">{SUB}</span>{_age_line(data["latest"], today)}</header>
+{_skipped_html(data.get("skipped") or [])}
 {_HELP}
 {_trend_html(data.get("trend") or [], data.get("trend_weeks") or [], data.get("shown"))}
 {_picker(data.get("weeks") or [], data.get("shown"))}
