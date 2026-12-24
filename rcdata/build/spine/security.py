@@ -708,25 +708,40 @@ class SpineSecurity:
         names = "FROM stg_wrds_idhist WHERE upper(item) = 'TIC' AND itemvalue IS NOT NULL AND"
         former = {(gk, ii, compustat_ticker(tic)) for gk, ii, tic in con.execute(
             f"SELECT gvkey, iid, itemvalue {names} NOT {still_open}").fetchall()}
-        newest = con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom), FALSE, NULL {names} {still_open} "
-                             "GROUP BY gvkey, iid").fetchall()
-        newest += [(gk, ii, t, True, ex) for t, (gk, ii, ex) in etf.daily_tickers(
-            [r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of).items()]
         renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
-        for gk, ii, tic, daily, exchg in newest:
-            new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
-            for s in securities.get(gk, []):
-                old, listed = compustat_ticker(s.get("tic")), sec_tickers_of_cik.get(cik, ())
-                if (s["iid"] == ii and new != old and new in listed
-                        and not (daily and old in listed and (gk, ii, new) in former)):
-                    s["tic"] = tic
-                    if daily:
-                        s["exchg"] = exchg      # the name file's is of before the rename (RITR: still OTC)
-                        for o in (o for g in gvkeys_of_cik[cik] for o in securities.get(g, []) if o is not s):
-                            if compustat_ticker(o.get("tic")) == new:
-                                o["tic"] = None  # the company's older line on this ticker: ``link`` would take either
-                    if old in listed:
-                        renamed[old] = (cik, gk, ii, new)
+        line_of = {(gk, s["iid"]): s for gk, ss in securities.items() for s in ss}
+        for gk, ii, tic in con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom) {names} {still_open} "
+                                       "GROUP BY gvkey, iid").fetchall():
+            new, cik, s = compustat_ticker(tic), cik_of_gvkey.get(gk), line_of.get((gk, ii))
+            listed = sec_tickers_of_cik.get(cik, ())
+            if s and new in listed and (old := compustat_ticker(s.get("tic"))) != new:
+                s["tic"] = tic
+                if old in listed:
+                    renamed[old] = (cik, gk, ii, new)
+        # All the day's holders are read against the name file before any ticker moves, so their order says nothing.
+        holds = []
+        for new, (gk, ii, exchg) in etf.daily_tickers(
+                [r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of).items():
+            cik, s = cik_of_gvkey.get(gk), line_of.get((gk, ii))
+            listed = sec_tickers_of_cik.get(cik, ())
+            old = compustat_ticker(s.get("tic")) if s else None
+            if s and new in listed and (old == new or old not in listed or (gk, ii, new) not in former):
+                # The company's other lines the name file has on this ticker: ``link`` would take any of them.
+                stale = [o for g in gvkeys_of_cik[cik] for o in securities.get(g, [])
+                         if o is not s and compustat_ticker(o.get("tic")) == new]
+                holds.append((s, new, exchg, stale))
+                if old != new and old in listed:
+                    renamed[old] = (cik, gk, ii, new)
+        for _, _, _, stale in holds:
+            for o in stale:
+                o["tic"] = None
+        for s, new, exchg, stale in holds:
+            # Only for a link that moves: a kept one stays on the name file's code (#2789 is the owner's to decide).
+            moved = compustat_ticker(s.get("tic")) != new
+            if exchg is not None and (moved or stale):
+                s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
+            if moved:
+                s["tic"] = new
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
         # The ticker lane: the answer for a name with no CUSIP, so no ``ID_CUSIP`` job could ever answer for it
         # (``openfigi_map``, the our-universe plan of 2026-11-04 item 1).

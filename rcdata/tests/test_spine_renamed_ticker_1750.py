@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.spine import openfigi_map, security
+from revenuechaser.rcdata.build.spine import etf, openfigi_map, security
 
 from . import spine_fixture as fx
 from .test_spine_etf_adv import put_secd, series
@@ -57,19 +57,23 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
            [4000043, "KEPT CORP", "KEPT", "Nasdaq"], [4000044, "OTHER INC", "OTHR", "Nasdaq"],
            [4000045, "HALTED CORP", "HLTO", "Nasdaq"], [4000045, "HALTED CORP", "HLTN", "Nasdaq"],
            [4000046, "COUNTER CORP", "CNTR", "Nasdaq"], [4000046, "COUNTER CORP", "CNTRD", "OTC"],
-           [4000047, "FELL CORP", "FELO", "Nasdaq"], [4000047, "FELL CORP", "FELN", "Nasdaq"]],
+           [4000047, "FELL CORP", "FELO", "Nasdaq"], [4000047, "FELL CORP", "FELN", "Nasdaq"],
+           [4000049, "NOCODE CORP", "NOCN", "Nasdaq"]],
           [_co("050041", "DAILY BIO", "0004000041"), _co("050042", "REITER", "0004000042"),
            _co("050043", "KEPT", "0004000043"), _co("050045", "HALTED", "0004000045"),
-           _co("050046", "COUNTER", "0004000046"), _co("050047", "FELL", "0004000047")],
+           _co("050046", "COUNTER", "0004000046"), _co("050047", "FELL", "0004000047"),
+           _co("050049", "NOCODE", "0004000049")],
           [_security("050041", "DAYO", "75500X201"), _security("050042", "REITD", "75500X202", exchg=19),
            _security("050043", "KEPT", "75500X203"), _security("050045", "HLTN", "75500X205"),
-           _security("050046", "CNTR", "75500X206"), _security("050047", "FELO", "75500X207")])
+           _security("050046", "CNTR", "75500X206"), _security("050047", "FELO", "75500X207"),
+           _security("050049", "NOCO", "75500X210", exchg=19)])
     monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
         _tic("050041", "DAYO", "2021-07-29", None), _tic("050042", "REITD", "2026-11-12", None),
         _tic("050042", "REIT", "2024-08-23", "2026-11-11"), _tic("050043", "KEPT", "2020-01-01", None),
         _tic("050045", "HLTO", "2020-01-01", "2026-11-19"), _tic("050045", "HLTN", "2026-11-20", None)])
     put_secd([r for g, t, ex in (("050041", "DAYN", 14), ("050042", "REIT", 14), ("050043", "OTHR", 14),
-                                   ("050045", "HLTO", 14), ("050046", "CNTRD", 19), ("050047", "FELN", 19))
+                                   ("050045", "HLTO", 14), ("050046", "CNTRD", 19), ("050047", "FELN", 19),
+                                   ("050049", "NOCN", None))
               for r in series(g, "01", t, 3, 1e6, last=date(2026, 11, 20), exchg=ex)])
     _wrds_snapshot(ARMED_DAY)
 
@@ -80,6 +84,7 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
     assert _sec("CNTR")["gvkey"] == "050046" and _sec("CNTRD")["gvkey"] is None
     assert (_sec("FELN")["gvkey"], _sec("FELN")["tier"]) == ("050047", "C")
+    assert (_sec("NOCN")["gvkey"], _sec("NOCN")["tier"]) == ("050049", "C")     # no code that day: the name file's
 
     # OMEX and TGL: OpenFIGI answers the old ticker too, which kept it a common stock of the universe beside the new one
     monkeypatch.setitem(fx.TICKER_FIGI, "DAYO", {"figi": "BBG0000DAYO1", "ticker": "DAYO", "exchCode": "US",
@@ -92,15 +97,35 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     assert _sec("DAYN")["gvkey"] == "050041"
 
 
-def test_of_two_securities_on_one_ticker_the_one_priced_last_holds_it(built, monkeypatch):
-    """Compustat can write a ticker back over the days before a rename, and its name file still has it on the older line,
-    which sorts first: the older line stays out."""
+@pytest.mark.parametrize("named", ["TWLB", "TWLN"])          # the newer line in the name file: old, or caught up
+def test_of_two_securities_on_one_ticker_the_one_priced_last_holds_it(built, monkeypatch, named):
+    """Compustat can write a ticker back over the days before a rename, and its name file has it on the older line, which
+    sorts first: the older line stays out, also once the name file has the ticker on both."""
     _with(monkeypatch,
           [[4000048, "TWOLINE CORP", "TWLB", "Nasdaq"], [4000048, "TWOLINE CORP", "TWLN", "Nasdaq"]],
           [_co("050048", "TWOLINE", "0004000048")],
           [_security("050048", "TWLN", "75500X208"),
-           {**_security("050048", "TWLB", "75500X209"), "iid": "02"}])
+           {**_security("050048", named, "75500X209"), "iid": "02"}])
     put_secd(series("050048", "01", "TWLN", 3, 9e6, last=date(2026, 11, 17))
              + series("050048", "02", "TWLN", 3, 1e6, last=date(2026, 11, 20)))
     _wrds_snapshot(ARMED_DAY)
     assert (_sec("TWLN")["gvkey"], _sec("TWLN")["iid"]) == ("050048", "02")
+
+
+@pytest.mark.parametrize("last_first", [False, True])
+def test_two_lines_of_one_company_move_whatever_the_order_of_the_daily_file(built, monkeypatch, last_first):
+    """Line 01 takes ORDB from line 02, whose own last priced day has its former ORDD: 02 stays off it."""
+    daily = etf.daily_tickers
+    monkeypatch.setattr(etf, "daily_tickers", lambda *a: dict(sorted(daily(*a).items(), reverse=last_first)))
+    _with(monkeypatch,
+          [[4000050, "ORDER CORP", t, "Nasdaq"] for t in ("ORDA", "ORDB", "ORDD")],
+          [_co("050050", "ORDER", "0004000050")],
+          [_security("050050", "ORDA", "75500X211"), {**_security("050050", "ORDB", "75500X212"), "iid": "02"}])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        {**_tic("050050", "ORDD", "2020-01-01", "2026-11-10"), "iid": "02"},
+        {**_tic("050050", "ORDB", "2026-11-11", None), "iid": "02"}])
+    put_secd(series("050050", "01", "ORDB", 3, 1e6, last=date(2026, 11, 20))
+             + series("050050", "02", "ORDD", 3, 1e6, last=date(2026, 11, 17)))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("ORDB")["gvkey"], _sec("ORDB")["iid"]) == ("050050", "01")
+    assert _sec("ORDD")["gvkey"] is None
