@@ -1179,7 +1179,8 @@ def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
       security id are no peak.
     - ``peak``, ``peak_session``: the highest close (of equals the latest). ``trough``, ``trough_session``: the lowest close after
       it, None when the peak is the newest bar. A one-day print more than ``spike`` times both neighbours, or under
-      both by the same factor, is passed over, in ``high252`` too; ``spikes`` counts them. The first bar has one neighbour and stands.
+      both by the same factor, is passed over, in the averages and ``high252`` too; ``spikes`` counts them. The first bar has one neighbour
+      and stands.
     - ``tr_ratio``: the newest close over the peak day's, dividends counted (``total_return`` basis).
     - ``sma150``, ``sma200``, ``sma200_before`` (the same average 21 bars earlier), ``high252`` (highest close of 252 bars): None
       while there are too few bars.
@@ -1205,7 +1206,8 @@ def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
                      FROM w GROUP BY ticker),
              s AS (SELECT w.*, cut.relisted, w.d IS DISTINCT FROM cut.relisted AS inside,
                           coalesce(inside AND close > {k} * pc AND close > {k} * nc, false) AS high_print,
-                          coalesce(inside AND close * {k} < pc AND close * {k} < nc, false) AS low_print
+                          coalesce(inside AND close * {k} < pc AND close * {k} < nc, false) AS low_print,
+                          high_print OR low_print AS odd
                    FROM w JOIN cut USING (ticker) WHERE cut.relisted IS NULL OR w.d >= cut.relisted),
              top AS (SELECT ticker, max(close) AS peak FROM s WHERE NOT high_print GROUP BY ticker),
              pk AS (SELECT s.ticker, top.peak, max(s.d) AS peak_session, arg_max(s.tr, s.d) AS peak_tr
@@ -1218,15 +1220,15 @@ def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
                     WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
              f AS (SELECT ticker, any_value(security_id) AS security_id, count(*) AS bars, min(d) AS first_session,
                           max(d) AS session_date, any_value(relisted) AS relisted,
-                          count(*) FILTER (WHERE high_print OR low_print) AS spikes,
+                          count(*) FILTER (WHERE odd) AS spikes,
                           max(close) FILTER (WHERE rn = 1) AS close, max(tr) FILTER (WHERE rn = 1) AS close_tr,
                           max(close) FILTER (WHERE rn = 2) AS close_1d, max(close) FILTER (WHERE rn = 6) AS close_1w,
                           avg(traded) FILTER (WHERE rn <= 20) AS dollar_volume,
-                          CASE WHEN count(*) >= 150 THEN avg(close) FILTER (WHERE rn <= 150) END AS sma150,
-                          CASE WHEN count(*) >= 200 THEN avg(close) FILTER (WHERE rn <= 200) END AS sma200,
-                          CASE WHEN count(*) >= 221 THEN avg(close) FILTER (WHERE rn BETWEEN 22 AND 221) END
+                          CASE WHEN count(*) >= 150 THEN avg(close) FILTER (WHERE rn <= 150 AND NOT odd) END AS sma150,
+                          CASE WHEN count(*) >= 200 THEN avg(close) FILTER (WHERE rn <= 200 AND NOT odd) END AS sma200,
+                          CASE WHEN count(*) >= 221 THEN avg(close) FILTER (WHERE rn BETWEEN 22 AND 221 AND NOT odd) END
                               AS sma200_before,
-                          CASE WHEN count(*) >= 252 THEN max(close) FILTER (WHERE rn <= 252 AND NOT high_print) END AS high252
+                          CASE WHEN count(*) >= 252 THEN max(close) FILTER (WHERE rn <= 252 AND NOT odd) END AS high252
                    FROM s GROUP BY ticker),
              spin AS (SELECT pk.ticker, max(c.ex_date) AS spin_off
                       FROM pk JOIN now USING (ticker) JOIN corporate_action c USING (security_id)

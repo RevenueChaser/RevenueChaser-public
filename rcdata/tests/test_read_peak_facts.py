@@ -115,10 +115,15 @@ def test_averages_and_the_year_high_end_on_the_session():
     assert f["high252"] == closes[-252]
 
 
-def test_the_year_high_passes_over_a_bad_print_too():
-    _put("AAA", [50] * 5 + [10] * 245 + [100] + [10] * 9)
+@pytest.mark.parametrize("odd", [1200, 1])
+@pytest.mark.parametrize("at", [250, 200])          # in the last 21 days, or in all three averages
+def test_the_averages_and_the_year_high_pass_over_a_bad_print_too(odd, at):
+    closes = [100] * 5 + [10] * 5 + [12] * 250
+    closes[at] = odd
+    _put("AAA", closes)
     f = _one("AAA", DAYS[259])
-    assert (f["peak"], f["high252"], f["spikes"]) == (50, 10, 1)
+    assert (f["sma150"], f["sma200"], f["sma200_before"], f["high252"]) == (12, 12, 12, 12)
+    assert (f["peak"], f["trough"], f["spikes"]) == (100, 10, 1)
 
 
 def test_a_spin_off_after_the_peak_is_named():
