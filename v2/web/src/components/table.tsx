@@ -286,9 +286,9 @@ export function DataTable({
   // `minmax(0,max-content)` per column: the grid never grows past its pane, so a table narrows and its cells
   // clip rather than the page scrolling sideways (contract §11). The symbol column is the tile's fixed width.
   // A price column gives up no width: half a pixel short cut its moves ("+17.7…", Dell measure, 23 Dec 2026).
-  // The grips have their own column.
+  // A `firm` column gives up none either: what it draws would be cut. The grips have their own column.
   const withGrip = grouped && onMove !== undefined;
-  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((column, index) => `minmax(${column.kind === 'price' ? 'max-content' : '0'},${fill && index > 0 ? 'auto' : 'max-content'})`).join(' ')}`;
+  const tracks = `${withGrip ? 'max-content ' : ''}${withSymbol ? 'max-content ' : ''}${columns.map((column, index) => `minmax(${column.kind === 'price' || column.firm ? 'max-content' : '0'},${fill && index > 0 ? 'auto' : 'max-content'})`).join(' ')}`;
 
   return (
     <div className="rc-table" data-rc="table" data-windowed={windowed}>
