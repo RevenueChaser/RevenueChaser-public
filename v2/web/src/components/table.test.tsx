@@ -114,6 +114,13 @@ describe('the data table', () => {
     expect(whole?.hasAttribute('title')).toBe(false);
   });
 
+  it('prints a name whole where its column says so, and keeps it as the title for a narrow pane (VD2)', () => {
+    const columns = COLUMNS.map((column) => (column.key === 'name' ? { ...column, whole: true } : column));
+    const { container } = render(<DataTable columns={columns} rows={ROWS} caption="Quotes" />);
+    const name = ([...container.querySelectorAll('.rc-td-figure')] as HTMLElement[]).find((figure) => figure.textContent?.trim() === 'Intuitive Surgical');
+    expect(name?.getAttribute('title')).toBe('Intuitive Surgical');
+  });
+
   it('gives a caret to the active column only', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
     fireEvent.click(screen.getByRole('button', { name: 'Sort by Volume' }));
