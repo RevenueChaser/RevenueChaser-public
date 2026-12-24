@@ -115,7 +115,7 @@ it('the earnings of the week by day with their note, and the IPOs by group with 
   expect(text()).toContain('Priced, last 30 days · 1');
   expect(text()).toContain('Deal $81.3B');
   expect(text()).toContain('1 withdrawn not shown · as of 10 Mar');
-  expect(window.location.search).toContain('tab=ipo');
+  await waitFor(() => expect(window.location.search).toContain('tab=ipo'));
 });
 
 it('says each empty part in v1 words (NE2, NE3, NE11, SH9b)', async () => {
@@ -248,7 +248,7 @@ it('a pick reads the stored headlines of one stock and asks IBKR for nothing (NE
   expect(stored.textContent).toBe('Today12:52 · Dow JonesBBBBExample Corp opens a second plantYesterday12:00 · BriefingExample Corp names a sample chief6 March13:00 · Dow JonesExample Corp sets its report day');
   press('Briefing 1');
   expect(lines(stored)).toEqual(['12:00 · BriefingExample Corp names a sample chief']);
-  expect(window.location.search).toContain('ticker=AAAA');
+  await waitFor(() => expect(window.location.search).toContain('ticker=AAAA'));
   expect(posts(calls)).toEqual([]);
   choose('cccc');
   await waitFor(() => expect(notices()).toContain("IBKR's historical news server is down, so no headline came back. The last stored headlines are below."));

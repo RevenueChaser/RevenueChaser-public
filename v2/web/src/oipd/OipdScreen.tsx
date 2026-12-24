@@ -112,7 +112,7 @@ export default function OipdScreen() {
   }, [focal, open]);
 
   const thin = useMemo(() => new Set(names.filter((n) => n.dim === true).map((n) => n.ticker)), [names]);
-  const box = { ...picker.box, suggestions: picker.box.suggestions.map((s) => (thin.has(s.id) ? { ...s, detail: `${s.detail} · ${THIN}` } : s)) };
+  const box = { ...picker.box, suggestions: picker.box.suggestions.map((s) => (thin.has(s.id) ? { ...s, why: THIN } : s)) };
 
   // Only the open name's own numbers are drawn; a failed read keeps the last ones of the same name.
   const shown = d !== null && d.ticker === open ? d : null;

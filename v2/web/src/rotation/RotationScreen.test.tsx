@@ -91,9 +91,9 @@ it('a group and a theme show their own funds on the map and in the table, the in
   expect([...tickers()].sort()).toEqual([...board.industry].sort());
   fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), { target: { value: 'Machines & Robots' } });
   expect([...tickers()].sort()).toEqual([...board.themes['Machines & Robots']].sort());
-  expect(query().get('theme')).toBe('Machines & Robots');
+  await waitFor(() => expect(query().get('theme')).toBe('Machines & Robots'));
   press('sector');
-  expect([query().get('theme'), query().get('group')]).toEqual([null, null]);
+  await waitFor(() => expect([query().get('theme'), query().get('group')]).toEqual([null, null]));
   press('yield');
   expect(dots()).toEqual([]);
   expect(part('rotation-map').textContent).toContain('0 ETFs');
@@ -112,7 +112,7 @@ it('the map: the trail length, the count, the band ring, the four fields; a dot 
   expect(drawn()).toBeLessThan(eight);
   press('13w');
   expect(drawn()).toBeGreaterThan(eight);
-  expect(query().get('weeks')).toBe('13');
+  await waitFor(() => expect(query().get('weeks')).toBe('13'));
   press('4w');
   fireEvent.click(dot('SEDD'));
   const weeks = board.rows.find((f) => f.ticker === 'SEDD')?.points?.slice(-4, -1).map((p) => p?.[2].slice(5));
@@ -177,7 +177,7 @@ it("the table: v1's thirteen columns in two views, each cell with its tooltip, t
   expect(within(row('SEAA')).getByText('Sample Energy').getAttribute('title')).toBe('Sample Energy, by holdings: US stocks');
   press('Price, flows, owners');
   expect(heads()).toHaveLength(6);
-  expect(query().get('tab')).toBe('flows');
+  await waitFor(() => expect(query().get('tab')).toBe('flows'));
   const seaa = board.rows.find((f) => f.ticker === 'SEAA') as Board['rows'][number];
   for (const [text, title] of [[seaa.price, 'Total-return close'], [seaa.flow_1w.text, seaa.flow_1w.title], [seaa.flow_4w.text, seaa.flow_4w.title], [seaa.holders.text, seaa.owners_title], [seaa.held.text, seaa.owners_title]])
     expect(within(row('SEAA')).getByText(text).getAttribute('title')).toContain(title);
@@ -259,7 +259,7 @@ it('the heatmap: universe, period, colour scale; a sector opens alone and a tile
   expect(heat.textContent).toContain('±12% for 1M');
   press('By spread');
   expect(heat.textContent).toContain('90 % of the names shown moved less over 1M');
-  expect([query().get('period'), query().get('scale')]).toEqual(['1M', 'by-spread']);
+  await waitFor(() => expect([query().get('period'), query().get('scale')]).toEqual(['1M', 'by-spread']));
   fireEvent.click(within(heat).getByRole('button', { name: /^Energy ›/ }));
   expect(heat.textContent).toContain('‹ All sectors Energy · grouped by industry');
   const tile = heat.querySelector('.rc-ro-tile') as HTMLElement;
@@ -271,7 +271,7 @@ it('the heatmap: universe, period, colour scale; a sector opens alone and a tile
   press('‹ All sectors');
   fireEvent.change(within(heat).getByRole('combobox', { name: 'Universe' }), { target: { value: 'wl:sample' } });
   expect(heat.textContent).toContain('All sectors · 3 names');
-  expect(query().get('universe')).toBe('wl:sample');
+  await waitFor(() => expect(query().get('universe')).toBe('wl:sample'));
 });
 
 it('the heatmap as a list: six names a sector, the rest behind "Show all" (SR7e, SR22)', async () => {
@@ -332,7 +332,7 @@ it('the trail page: the weeks between two picks, a dot a week, tickers left out 
   await waitFor(() => expect(reads(calls).at(-1)).toBe(`/api/rotation/v2/trail?start=${weeks[2]}&end=${sample.trail.end}`));
   fireEvent.change(screen.getByRole('combobox', { name: 'To' }), { target: { value: weeks[1] } });
   await waitFor(() => expect(reads(calls).at(-1)).toBe(`/api/rotation/v2/trail?start=${weeks[1]}&end=${weeks[1]}`));
-  expect([query().get('start'), query().get('end')]).toEqual([weeks[1], weeks[1]]);
+  await waitFor(() => expect([query().get('start'), query().get('end')]).toEqual([weeks[1], weeks[1]]));
   press('Map');
   expect(part('rotation-map')).toBeTruthy();
 });
