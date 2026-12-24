@@ -76,6 +76,16 @@
   that crossed the reporting threshold read as a new holder and a buy of its whole position. Each such filer, per
   ticker and settled quarter, is a row of ``sec13f_filer_breaks`` (kind ``started`` or ``stopped``, its shares), so
   the board can list where the series broke.
+- *A share that becomes reportable is not a buy* (#2664): a share first enters the SEC's 13(f) list in a quarter
+  (AstraZeneca's ordinary share, 2026 Q1, once it was listed in New York), and holders of years report it for the
+  first time. ``_reportable`` names such a ticker and quarter: one of its CUSIPs is on the quarter's list and on no
+  earlier one, ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
+  unlike a listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
+  ``LINE_MOVES`` line does not count), the CUSIP's filers grew ``REPORTABLE_GROWTH`` times or more, and the buy that
+  reads out of it is ``REPORTABLE_BUY`` or more of the ticker's shares. An old CUSIP no source names then counts as
+  none, so its new CUSIP is marked: that flow is as false. Its flow is unknown: new and exited holders, buy, sell and
+  ``breadth_chg`` are NULL, the type flows leave the ticker out, and once the quarter is settled
+  ``sec13f_filer_breaks`` has one row of kind ``reportable`` for it (no filer, the ticker's shares).
 - *Split-adjusted flows* (#253, owner 16 Nov 2026, decision E): a filer's shares of the quarter before are put on the
   quarter's own share basis before the buy or sell is taken, with the prices store's ``split_factor`` at each quarter
   end (``adj_factor`` read as ``rcdata.read.bars`` reads it, the ticker's security as ``read.security_ids`` finds it).
@@ -124,24 +134,25 @@ interest published before it and that session's IBKR borrow fee, rebate and shar
 
 **When it derives.** A run of any ownership dataset builds the whole kind. The 13F tables are derived on a run of
 ``sec/13f`` or of this dataset (a spine change reaches them through this dataset's own daily run), or on any run
-whose pass brought a ``sec/13f`` file (#1573: the pass is led by its first request), or on any run after this
+whose pass brought a ``sec/13f`` or ``sec/13f_list`` file (#1573: the pass is led by its first request), or on any run after this
 dataset's own build code changed since the live file was built (``_recoded``: a deploy of this file reaches the
 store on the next pass, whoever leads it), and carried over from the live file otherwise, so a FINRA or IBKR run
 does not read millions of holdings again.
 
-**Per quarter** (avo, 23 Nov 2026: the whole derive spilled 57 GB and filled the SSD): a ``sec/13f`` run on the
-live copy derives again only the quarters its changed filing days reach (``_quarters``) and keeps every other
-quarter's rows as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are
-checked against Q's, ``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on
-the SEC's data set flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is
-touched or it moved. What those quarters read goes two quarters further back and one further on. Measured on the
-live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a
-usual day derives 9 of 54 quarters and reads 11. It derives everything instead when the live file has no 13F
-tables of this shape or no family map, the spine Parquet it reads changed, this dataset's build code changed, UW
-has a new snapshot, no SEC data-set listing is read yet, the first served quarter moved, or a filer family changed
-in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole derive only. shortcut: a kept quarter keeps
-the spine's names, the prices store's split factors and the 13(f) list of its last derive until this dataset's own
-run derives everything; upgrade when a spine change must reach the 13F board within the hour.
+**Per quarter** (avo, 23 Nov 2026: the whole derive spilled 57 GB and filled the SSD): a ``sec/13f`` run on the live
+copy derives again only the quarters its changed filing days reach (``_quarters``) and keeps every other quarter's rows
+as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are checked against Q's,
+``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on the SEC's data set
+flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is touched or it moved.
+Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter, once filings
+for it are held: until then a share that became reportable reads as a buy (#2664). What those quarters read goes two
+quarters further back and one further on. Measured on the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40
+report periods (amendments and late filers), so a usual day derives 9 of 54 quarters and reads 11. It derives
+everything instead when the live file has no 13F tables of this shape or no family map, the spine Parquet it reads
+changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is read yet, the first
+served quarter moved, or a filer family changed in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole
+derive only. shortcut: a kept quarter keeps the spine's names and the prices store's split factors of its last derive
+until this dataset's own run derives everything; upgrade when a spine change must reach the 13F board within the hour.
 
 **Build issues** (``ISSUE_KINDS``), written once the file is live: ``spine_missing``, ``cusip_owner_differs``,
 ``cusip_unmapped_large`` (the ``UNMAPPED_TOP`` largest CUSIPs no source names, of the newest complete quarter, as
@@ -280,6 +291,16 @@ FAMILY_HOPS = 5                          # parent links followed to a family's r
 # been measured on the live store and written into the issue.
 FAMILY_FIRMS = frozenset({"VANGUARD"})
 STARTED, STOPPED = "started", "stopped"
+REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list (#2664)
+REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters before; one can be a mistyped CUSIP
+# ... and the buy that reads out of it is at least this share of the ticker's 13F shares. A CUSIP change whose holders
+# carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie
+# at 0.41-1.0 (AZN 0.60).
+REPORTABLE_BUY = 0.4
+# ... and the CUSIP's holders at least tripled. A CUSIP listed a quarter late keeps its holders, and what they bought is
+# real (SEAT 2025 Q4: 69 to 78). Measured on the live file, 23 Dec 2026: four such names at 1.05-1.5, the other 58 at 3.7
+# or more.
+REPORTABLE_GROWTH = 3
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
@@ -599,6 +620,34 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
         WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.bare = u.pre AND k.period = u.period)""")
 
 
+def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
+    """``_reportable(ticker, period)`` (TEMP): the tickers whose share became reportable on Form 13F in the quarter
+    (module doc, #2664). Empty without the 13(f) list; a quarter is judged only when the list of the quarter before
+    is held, so the first list marks nothing. Reads ``_flow`` and ``_tot``."""
+    _empty(con, "_reportable", [("ticker", "TEXT"), ("period", "DATE")])
+    if not sec13f_list.parquet_path().exists():
+        return
+    before = "CAST(date_trunc('quarter', {}) - INTERVAL 1 DAY AS DATE)"
+    con.execute(f"""INSERT INTO _reportable
+        WITH l AS MATERIALIZED (
+                 SELECT DISTINCT cusip, last_day(make_date(CAST(left(quarter, 4) AS INTEGER),
+                                                           3 * CAST(right(quarter, 1) AS INTEGER), 1)) AS period
+                 FROM read_parquet({base.sql_path(sec13f_list.parquet_path())})),
+             f AS (SELECT cusip, min(period) AS period FROM l GROUP BY cusip),
+             n AS (SELECT cusip, period, {before.format('period')} AS prev FROM f
+                   WHERE {before.format('period')} IN (SELECT period FROM l))
+        SELECT DISTINCT m.ticker, m.period
+        FROM n JOIN sec13f_cusip_map m ON m.cusip = n.cusip AND m.period = n.period
+        JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}
+                               AND m.holders >= {REPORTABLE_GROWTH} * a.holders
+        JOIN sec13f_cusip_map b ON b.cusip = n.cusip AND b.period = {before.format('n.prev')}
+                               AND b.holders >= {REPORTABLE_HOLDERS}
+        JOIN _tot t ON t.ticker = m.ticker AND t.period = m.period
+        JOIN _flow fl ON fl.ticker = m.ticker AND fl.period = m.period AND fl.buy >= {REPORTABLE_BUY} * t.shares
+        WHERE NOT EXISTS (SELECT 1 FROM sec13f_cusip_map o JOIN l ON l.cusip = o.cusip AND l.period = o.period
+                        WHERE o.ticker = m.ticker AND o.period = n.prev AND o.map_source <> '{MOVED}')""")
+
+
 def _one_per_key(con: duckdb.DuckDBPyConnection) -> None:
     """#2273 item 1: a second map row for a CUSIP doubles every holding of it in every table after the map."""
     dup = con.execute("SELECT count(*), min(cusip), arg_min(period, cusip) FROM (SELECT cusip, period FROM sec13f_cusip_map "
@@ -792,7 +841,7 @@ TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers
          "_pxfix", "_fac", "_rowfix", "_moved", "_held", "_succ",
          "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_deadline", "_tot", "_pos", "_shape",
          "_family",
-         "_pairs", "_flow", "_tag", *sec13f_extras.TEMPS)
+         "_pairs", "_flow", "_reportable", "_tag", *sec13f_extras.TEMPS)
 
 
 class OwnershipServe:
@@ -875,10 +924,10 @@ class OwnershipServe:
 
     @staticmethod
     def _filed(ctx: base.RunContext) -> bool:
-        """A ``sec/13f`` Parquet file changed since the live file was built. shortcut: an unknown change set reads as
+        """A ``sec/13f`` or ``sec/13f_list`` Parquet file changed since the live file was built. shortcut: an unknown change set reads as
         none, as before; that build is whole and led by hand, upgrade if a scheduled one ever is."""
-        root, own = base.parquet_root(), tuple(sec13f.NAME.split("/"))
-        return any(p.relative_to(root).parts[:2] == own for p in (getattr(ctx, "changed", None) or ()))
+        root, own = base.parquet_root(), (sec13f.NAME, sec13f_list.NAME)
+        return any("/".join(p.relative_to(root).parts[:2]) in own for p in (getattr(ctx, "changed", None) or ()))
 
     @staticmethod
     def _kept(con: duckdb.DuckDBPyConnection) -> dict[str, int] | None:
@@ -923,11 +972,12 @@ class OwnershipServe:
         if self._kept(con) is None or not common.has_table(con, FAMILY_TABLE):
             return None, "the live file holds no 13F tables of this shape, or no family map"
         root, own = base.parquet_root(), tuple(sec13f.NAME.split("/"))
-        days = set()
+        days, listed = set(), False
         for p in plan.changed:
             parts = p.relative_to(root).parts
             if "/".join(parts[:2]) in self.parquet_reads:
                 return None, f"{'/'.join(parts[:2])} changed"
+            listed |= "/".join(parts[:2]) == sec13f_list.NAME
             if parts[:2] == own and len(parts) > 3 and parts[3].startswith("day="):
                 days.add(date.fromisoformat(parts[3][4:]))
         con.execute(f"ATTACH {base.sql_path(serving.live_path(KIND))} AS own_live (READ_ONLY)")
@@ -958,6 +1008,9 @@ class OwnershipServe:
                 SELECT c.period FROM _closed c JOIN own_live.sec13f_periods p USING (period)
                 WHERE c.closed IS DISTINCT FROM p.closed OR c.data_set IS DISTINCT FROM p.data_set
                    OR c.data_set_seen IS DISTINCT FROM p.data_set_seen""").fetchall()}
+            if listed:
+                was = (dirty.live_manifest(KIND) or {}).get(sec13f_list.parquet_path().relative_to(root).as_posix())
+                changed |= set(sec13f_list.arrived_after(was[1] if was else 0.0)) & set(periods)
             keep = {shift(q, n) for q in changed if q >= start for n in (-1, 0, 1, 2)}
             as_of = ctx.as_of or self.default_as_of()
             window = [r[0] for r in con.execute("""
@@ -1354,21 +1407,23 @@ class OwnershipServe:
                        AS started_shares,
                    coalesce(sum(p.prev_s) FILTER (WHERE p.now_s IS NULL AND NOT p.reported), 0) AS stopped_shares
             FROM ({_PAIRS}) p GROUP BY ALL""")
+        _newly_reportable(con)
         return common.create_table(con, "sec13f_ticker_period", TICKER, f"""
             SELECT t.ticker, t.period, t.shares, t.value, t.holders,
                    CASE WHEN t.shares > 0 THEN round(s.top10 / t.shares * 100, 2) END AS top10_pct,
                    CASE WHEN t.shares > 0 THEN round(s.h * 10000, 1) END AS hhi,
-                   CASE WHEN pf.filers IS NOT NULL THEN fl.new_holders END AS new_holders,
-                   CASE WHEN pf.filers IS NOT NULL THEN fl.exited_holders END AS exited_holders,
+                   CASE WHEN pf.filers IS NOT NULL AND nr.ticker IS NULL THEN fl.new_holders END AS new_holders,
+                   CASE WHEN pf.filers IS NOT NULL AND nr.ticker IS NULL THEN fl.exited_holders END AS exited_holders,
                    CASE WHEN pf.filers IS NOT NULL THEN fl.exited_confidential END AS exited_confidential,
                    CASE WHEN pf.filers IS NOT NULL THEN fl.exited_no_filing END AS exited_no_filing,
-                   CASE WHEN pf.filers IS NOT NULL THEN round(fl.buy, 1) END AS buy_flow,
-                   CASE WHEN pf.filers IS NOT NULL THEN round(fl.sell, 1) END AS sell_flow,
+                   CASE WHEN pf.filers IS NOT NULL AND nr.ticker IS NULL THEN round(fl.buy, 1) END AS buy_flow,
+                   CASE WHEN pf.filers IS NOT NULL AND nr.ticker IS NULL THEN round(fl.sell, 1) END AS sell_flow,
                    CASE WHEN pf.filers IS NOT NULL THEN fl.started_filers END AS started_filers,
                    CASE WHEN pf.filers IS NOT NULL THEN round(fl.started_shares, 1) END AS started_shares,
                    CASE WHEN pf.filers IS NOT NULL THEN round(fl.stopped_shares, 1) END AS stopped_shares,
                    round(t.holders * 100.0 / f.filers, 4) AS breadth,
-                   CASE WHEN pf.filers IS NOT NULL THEN round(round(t.holders * 100.0 / f.filers, 4)
+                   CASE WHEN pf.filers IS NOT NULL AND nr.ticker IS NULL
+                        THEN round(round(t.holders * 100.0 / f.filers, 4)
                         - round(coalesce(pt.holders, 0) * 100.0 / pf.filers, 4), 4) END AS breadth_chg,
                    t.prev_period, f.filers, t.cusips, d.deadline AS filing_deadline, fd.filed_through,
                    cl.closed, '{NAME}' AS source
@@ -1378,6 +1433,7 @@ class OwnershipServe:
             LEFT JOIN _filers pf ON pf.period = t.prev_period
             LEFT JOIN _tot pt ON pt.ticker = t.ticker AND pt.period = t.prev_period
             LEFT JOIN _flow fl ON fl.ticker = t.ticker AND fl.period = t.period
+            LEFT JOIN _reportable nr ON nr.ticker = t.ticker AND nr.period = t.period
             LEFT JOIN _deadline d ON d.period = t.period
             LEFT JOIN _filed fd ON fd.period = t.period
             LEFT JOIN _closed cl ON cl.period = t.period
@@ -1455,17 +1511,20 @@ class OwnershipServe:
         Per filer and ticker the change in shares against the quarter before, split-adjusted as the ticker flows
         are (``_PAIRS``), times the quarter's 13F price of the ticker (value over shares); a name every holder left
         takes the quarter before's price, put on the quarter's basis. Only filers that reported both quarters trade
-        (#732); ``filers`` counts them. A quarter whose quarter before the store does not hold has no row."""
+        (#732); ``filers`` counts them. A ticker that became reportable in the quarter adds no dollars
+        (#2664). A quarter whose quarter before the store does not hold has no row."""
         common.create_table(con, "sec13f_type_flow", TYPE_FLOW)
         _by_period(con, _periods_of(con, "_pairs"), "sec13f_type_flow", f"""
             WITH d AS MATERIALIZED (
-                     SELECT p.period, p.cik, (coalesce(p.now_s, 0) - coalesce(p.prev_adj, 0))
+                     SELECT p.period, p.cik, CASE WHEN nr.ticker IS NULL THEN
+                                   (coalesce(p.now_s, 0) - coalesce(p.prev_adj, 0))
                                    * coalesce(t.value / nullif(t.shares, 0),
                                               pt.value / nullif(pt.shares, 0) / p.split_ratio)
-                                   AS usd
+                                   END AS usd
                      FROM ({_PAIRS}) p
                      LEFT JOIN _tot t ON t.ticker = p.ticker AND t.period = p.period
                      LEFT JOIN _tot pt ON pt.ticker = p.ticker AND pt.period = {PREV}
+                     LEFT JOIN _reportable nr ON nr.ticker = p.ticker AND nr.period = p.period
                      WHERE p.period = ? AND p.reported AND p.reported_before),
                  tg AS (SELECT cik, tag FROM _tag UNION ALL SELECT DISTINCT cik, '{ALL_TYPE}' FROM d)
             SELECT tg.tag, d.period, round(coalesce(sum(d.usd) FILTER (WHERE d.usd > 0), 0), 1),
@@ -1561,7 +1620,8 @@ class OwnershipServe:
         is listed, ``_closed``; where no listing is read yet, its deadline is before ``as_of``. The one rule the
         reader's ``complete`` follows, #732 F3. A quarter still arriving has every filer not yet filed in it), each filer holding the ticker that started reporting (no
         holdings report in the quarter before, one now) or stopped (one before, none now), with its shares. Only a
-        quarter whose quarter before is in the store: before the store's first quarter nothing is known (#732)."""
+        quarter whose quarter before is in the store: before the store's first quarter nothing is known (#732).
+        A ticker of ``_reportable`` has one row more, of kind ``reportable`` with no filer (#2664)."""
         common.create_table(con, "sec13f_filer_breaks", BREAKS)
         con.execute(f"""INSERT INTO sec13f_filer_breaks
             SELECT p.ticker, p.period, p.cik, coalesce(fn.filer_name, fb.filer_name),
@@ -1579,7 +1639,13 @@ class OwnershipServe:
             LEFT JOIN sec13f_filer_period fb ON fb.cik = p.cik AND fb.period = {PREV}
             WHERE coalesce(cl.closed, d.deadline < ?)
               AND ((p.prev_s IS NULL AND cp.cik IS NULL) OR (p.now_s IS NULL AND c.cik IS NULL))
-            ORDER BY p.ticker, p.period, 5, 6 DESC, p.cik""", [as_of])
+            UNION ALL
+            SELECT r.ticker, r.period, '', NULL, '{REPORTABLE}', t.shares
+            FROM _reportable r JOIN _tot t ON t.ticker = r.ticker AND t.period = r.period
+            JOIN _deadline d ON d.period = r.period
+            LEFT JOIN _closed cl ON cl.period = r.period
+            WHERE coalesce(cl.closed, d.deadline < ?)
+            ORDER BY 1, 2, 5, 6 DESC, 3""", [as_of, as_of])
         return common.count(con, "sec13f_filer_breaks")
 
     @staticmethod
