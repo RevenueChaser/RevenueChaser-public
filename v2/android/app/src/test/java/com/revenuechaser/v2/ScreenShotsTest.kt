@@ -79,6 +79,9 @@ import com.revenuechaser.v2.ui.NewsPlace
 import com.revenuechaser.v2.ui.NewsScreen
 import com.revenuechaser.v2.ui.NewsStock
 import com.revenuechaser.v2.ui.NewsUiState
+import com.revenuechaser.v2.ui.FinRead
+import com.revenuechaser.v2.ui.FinUiState
+import com.revenuechaser.v2.ui.FinancialsScreen
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -742,6 +745,94 @@ class ScreenShotsTest {
     @Test fun oipdFitting() {
         shot { OipdScreen(OipdRead("BRIO"), oipdAnswer("aldr"), coNow, remember { OipdUiState().apply { ticker = "BRIO" } }) }
         compose.onNodeWithText("Fitting the stored chain of BRIO…").assertExists()
+        capture()
+    }
+
+    // Financials, on the web's invented companies.
+    private fun finShot(key: String = "nord", problem: Problem? = null, set: FinUiState.() -> Unit = {}) {
+        val d = finAnswer(key)
+        shot {
+            FinancialsScreen(
+                FinRead(d.ticker, d, reading = false, snapshot = Snapshot(null, coNow, problem, checked = true)), finNames(), null, coNow,
+                remember { FinUiState().apply { ticker = d.ticker; set() } }, listOf(WatchList("c", "Core", listOf("NORD", "BRIK"))),
+            )
+        }
+    }
+
+    @Test fun finTop() {
+        finShot()
+        capture()
+    }
+
+    @Test fun finDcf() {
+        finShot()
+        scrollTo("DCF Valuation")
+        capture()
+    }
+
+    @Test fun finThreeStatements() {
+        finShot()
+        scrollTo("Three Statement Model")
+        capture()
+    }
+
+    @Test fun finComps() {
+        finShot { sort = Sort("3", desc = true) }
+        scrollTo("Comps Analysis")
+        capture()
+    }
+
+    @Test fun finSensitivityToTheEnd() {
+        finShot()
+        scrollTo("This report is for informational purposes only")
+        capture()
+    }
+
+    /** Losses: the longest figures, a value that is not defined with its reason, and a grid without a base. */
+    @Test fun finLosses() {
+        finShot("loss")
+        scrollTo("DCF Valuation")
+        capture()
+    }
+
+    @Test fun finLossesToTheEnd() {
+        finShot("loss")
+        scrollTo("This report is for informational purposes only")
+        capture()
+    }
+
+    @Test fun finBank() {
+        finShot("bnkx")
+        scrollTo("DCF Valuation")
+        capture()
+    }
+
+    @Test fun finThin() {
+        finShot("thnq", Problem.ServerDown)
+        capture()
+    }
+
+    @Test fun finNoStatements() {
+        finShot("nosc")
+        capture()
+    }
+
+    @Test fun finPicking() {
+        finShot()
+        compose.onNodeWithText("Search ticker or name").performClick()
+        compose.onNodeWithText("Thinquist Works Ltd").assertExists()
+        capture()
+    }
+
+    @Test fun finNoAnswer() {
+        shot { FinancialsScreen(FinRead("AAPL", reading = false, snapshot = Snapshot(null, null, Problem.ServerDown, "HTTP 503", checked = true)), null, "HTTP 503", coNow) }
+        compose.onNodeWithText("The board did not load (HTTP 503). Press Refresh to try again.").assertExists()
+        capture()
+    }
+
+    @Test fun finComputing() {
+        shot { FinancialsScreen(FinRead("BNKX"), finNames(), null, coNow, remember { FinUiState().apply { ticker = "BNKX" } }) }
+        compose.onNodeWithText("Computing the models of BNKX…").assertExists()
         capture()
     }
 

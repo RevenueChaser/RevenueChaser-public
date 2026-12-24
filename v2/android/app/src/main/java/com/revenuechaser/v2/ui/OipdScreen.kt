@@ -302,27 +302,13 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
     item {
         CoPanel {
             SheetTitle("Quantiles")
-            Pairs(oipdQuantiles(e))
+            RcPairs(oipdQuantiles(e).map { (name, value) -> RcPair(name, value) })
             oipdUnreliable(e)?.let { CoQuiet(it) }
             SheetTitle("ATM Greeks (Black-76)")
-            oipdGreeks(e)?.let { Pairs(it) } ?: CoQuiet("No ATM Greeks.")
+            oipdGreeks(e)?.let { RcPairs(it.map { (name, value) -> RcPair(name, value) }) } ?: CoQuiet("No ATM Greeks.")
         }
     }
     item { CoQuiet(d.disclaimer) }
-}
-
-@Composable
-private fun Pairs(rows: List<Pair<String, String>>) {
-    val c = LocalRc.current
-    Column {
-        rows.forEach { (name, value) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Text(name, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f).alignByBaseline())
-                Text(value, color = c.fg, fontSize = 12.5.sp, style = Tabular, modifier = Modifier.alignByBaseline())
-            }
-            HorizontalDivider(color = c.border)
-        }
-    }
 }
 
 /** v1's map holds an expiry in each column; a phone holds one at a time, and its strikes go down the screen. */

@@ -171,3 +171,27 @@ fun RcFooter(text: String) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }
+
+/** A line of [RcPairs]: [note] says why the value is missing, [grade] is a judgement on it in one word. */
+data class RcPair(val label: String, val value: String, val strong: Boolean = false, val note: String? = null, val grade: String? = null)
+
+/** Names and their figures, a line each (the web's `PairList`). */
+@Composable
+internal fun RcPairs(rows: List<RcPair>) {
+    val c = LocalRc.current
+    Column {
+        rows.forEach { r ->
+            val weight = if (r.strong) FontWeight.SemiBold else FontWeight.Normal
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(r.label, color = if (r.strong) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f).alignByBaseline())
+                Text(r.value, color = if (r.strong) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, modifier = Modifier.alignByBaseline())
+                r.grade?.let { g ->
+                    val tone = when (g) { "healthy" -> c.pos; "moderate" -> c.amber; "stressed" -> c.neg; else -> c.muted }
+                    Text(g, color = tone, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).alignByBaseline())
+                }
+            }
+            r.note?.let { Text(it, color = c.muted, fontSize = 11.5.sp, lineHeight = 15.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+            HorizontalDivider(color = c.border)
+        }
+    }
+}
