@@ -110,6 +110,8 @@ export function idsOf(d: Page, { tab, page }: Place): string[] {
   const ids = tab === 'full' ? ['ticker', 'price', ...all.filter((c) => (set.groups as readonly string[]).includes(c.group)).map((c) => c.id)] : inView;
   return [...new Set(ids)].filter((id) => id !== 'name' && all.some((c) => c.id === id));
 }
+/** The report's day and session, and the last day to trade before it (v1's Trade By) with v1's reason. */
+export const reportOf = ({ cells: { datetime, tradeBy } }: Name) => ({ day: datetime.t, by: `trade by ${tradeBy.t}`, why: tradeBy.tip });
 export function columnsOf(d: Page, place: Place, hidden: readonly string[], beside: boolean): ColumnSpec[] {
   const shown = beside ? BESIDE : idsOf(d, place).filter((id) => id === 'ticker' || !hidden.includes(id));
   return shown.flatMap((id) => {

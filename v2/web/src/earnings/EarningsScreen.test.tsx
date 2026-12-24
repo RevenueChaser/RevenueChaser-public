@@ -91,6 +91,24 @@ it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 
   }
 });
 
+it.each(['scan', 'earnings', 'gex', 'full&page=gex'])("%s: the report's day stands under the ticker, the last day to trade before it in the tip and the open name (#2383)", async (tab) => {
+  open(`&tab=${tab}`);
+  await settled();
+  for (const n of names) {
+    const cell = rowOf(n.ticker).querySelector('.rc-er-cell') as HTMLElement;
+    expect(cell.querySelector('small')?.textContent, n.ticker).toBe(n.cells.datetime.t);
+    expect(cell.title, n.ticker).toBe(`trade by ${n.cells.tradeBy.t}. ${n.cells.tradeBy.tip}`);
+  }
+  fireEvent.click(rowOf('ZQFF'));
+  expect(rail().querySelector('header')?.textContent).toContain('12/28 — · trade by —');
+});
+
+it('the set of Full that has the day as a column does not say it twice (#2383)', async () => {
+  open('&tab=full&page=decision');
+  await settled();
+  for (const n of names) expect(rowOf(n.ticker).textContent?.split(n.cells.datetime.t)).toHaveLength(2);
+});
+
 it('the four views and the three sets of Full are picked by a press and stand in the address (ER3, SH14)', async () => {
   open();
   await settled();
@@ -252,7 +270,7 @@ it('an old close stands with its day in the panel too (#2819)', async () => {
   open();
   await settled();
   fireEvent.click(rowOf('ZQBB'));
-  expect(rail().textContent).toContain('$41.20 close 12/04 · AM');
+  expect(rail().textContent).toContain('$41.20 close 12/04 · 12/24 AM');
 });
 
 it('a name without quarters lists its averages in the words of v1, and draws no empty chart (ER8)', async () => {

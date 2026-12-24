@@ -19,7 +19,7 @@ import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { CellView } from './Cells';
 import {
-  CHIPS, columnsOf, filtering, foldedOf, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, SETS, step, TABS,
+  CHIPS, columnsOf, filtering, foldedOf, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, reportOf, SETS, step, TABS,
   type Answer, type Block, type Name, type Page, type Part, type Place,
 } from './data';
 import { FetchDays } from './FetchDays';
@@ -157,7 +157,12 @@ export default function EarningsScreen() {
   const scope = `${shown.length} of ${items.length} names`;
   const cell = (column: ColumnSpec, row: Row) => {
     const n = byTicker.get(row.id) as Name;
-    return <span data-open={column.key === 'ticker' && row.id === open ? true : undefined}><CellView cell={n.cells[column.key]} /></span>;
+    if (column.key !== 'ticker') return <CellView cell={n.cells[column.key]} />;
+    // A Fetch of several days mixes them under one tier, and v1 has the day in Full only: it stands under the ticker, because
+    // no view has room for one more column at 1187 px (#2383).
+    const { day, by, why } = reportOf(n);
+    const dated = columns.some((c) => c.key === 'datetime') ? {} : { sub: day, tip: `${by}. ${why}` };
+    return <span data-open={row.id === open ? true : undefined}><CellView cell={{ ...n.cells.ticker, ...dated }} /></span>;
   };
 
   return (
