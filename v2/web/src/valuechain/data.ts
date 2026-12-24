@@ -126,7 +126,7 @@ export function unnamedNote(c: Company | undefined): string {
 
 /** Which screen draws `?view=board&board=<key>`: a board with its own screen, else the generic screener. The
  * envelope still says `renderer: "generic"` for Value Chain (no job change in #1796), so the key decides. */
-export function screenFor(search: string): 'valuechain' | 'comovement' | 'relatedness' | 'sec13f' | 'leaps' | 'news' | 'oipd' | 'financials' | 'rotation' | 'vix' | 'screener' {
+export function screenFor(search: string): 'valuechain' | 'comovement' | 'relatedness' | 'sec13f' | 'leaps' | 'news' | 'oipd' | 'financials' | 'spxgamma' | 'rotation' | 'vix' | 'screener' {
   const board = new URLSearchParams(search).get('board');
   if (board === 'module_vix') return 'vix';
   if (board === 'module_comovement') return 'comovement';
@@ -136,6 +136,7 @@ export function screenFor(search: string): 'valuechain' | 'comovement' | 'relate
   if (board === 'module_news') return 'news';
   if (board === 'module_oipd') return 'oipd';
   if (board === 'module_financials') return 'financials';
+  if (board === 'module_spx_gamma') return 'spxgamma';
   if (board === 'module_sector_rotation') return 'rotation';
   return board === 'module_value_chain' ? 'valuechain' : 'screener';
 }

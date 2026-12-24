@@ -243,7 +243,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
 
   const legend = body.series.map((series, index) => {
     const column = shape.data[index + 1] ?? [];
-    if (isBars && body.legend !== 'last') {
+    if (isBars && body.legend !== 'last' && body.legend !== 'names') {
       const sum = seriesSum(column, body.mirrored === true);
       return { name: series.name, token: tokens.names[index], value: sum === null ? undefined : num(sum, 0) };
     }

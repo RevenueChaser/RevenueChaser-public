@@ -65,6 +65,8 @@ const NewsScreen = lazy(() => import('./news/NewsScreen'));
 // The Implied Probability board is fitted when it is opened; its screen arrives with its view.
 const OipdScreen = lazy(() => import('./oipd/OipdScreen'));
 const FinancialsScreen = lazy(() => import('./financials/FinancialsScreen'));
+// The SPX Gamma board draws one stored day with maps of its own; its screen arrives with its view.
+const SpxGammaScreen = lazy(() => import('./spxgamma/SpxGammaScreen'));
 // The Sector Rotation board draws a map and a treemap of its own; its screen arrives with its view.
 const RotationScreen = lazy(() => import('./rotation/RotationScreen'));
 // The LEAPS board is a live read; its screen arrives with its view.
@@ -161,6 +163,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Financials board…</p>}>
         <FinancialsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'spxgamma') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the SPX Gamma board…</p>}>
+        <SpxGammaScreen />
       </Suspense>
     );
   }

@@ -31,6 +31,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_news": frozenset({"page", "tab"}),
     "module_sector_rotation": frozenset({"page", "group", "theme", "weeks", "tab", "sort", "universe", "period", "scale", "look",
                                          "start", "end"}),
+    "module_spx_gamma": frozenset({"folds"}),
     "module_leaps": frozenset({"tab", "product", "side", "leveraged", "list", "floor", "query", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
@@ -180,11 +181,11 @@ def _sort(v, errors: list[str]) -> None:
         errors.append('sort must be null or {key, direction: "asc"|"desc"}')
 
 
-def _hidden(v, pattern: re.Pattern, errors: list[str]) -> None:
-    """The panels or columns the ADD menu took off the screen (#2198): ids, each once."""
+def _hidden(v, pattern: re.Pattern, errors: list[str], name: str = "hidden") -> None:
+    """The panels or columns the ADD menu took off the screen (#2198), or the folds that stand open: ids, each once."""
     if (not isinstance(v, list) or len(v) > HIDDEN_MAX or not all(isinstance(k, str) and pattern.match(k) for k in v)
             or len(set(v)) != len(v)):
-        errors.append(f"hidden must be a list of at most {HIDDEN_MAX} ids, each once")
+        errors.append(f"{name} must be a list of at most {HIDDEN_MAX} ids, each once")
 
 
 def _setting(v, errors: list[str]) -> None:
@@ -245,6 +246,7 @@ def validate(screen: str, view) -> dict:
         "end": lambda v: _text(v, "end", errors, segment=True),
         "sort": lambda v: _sort(v, errors),
         "hidden": lambda v: _hidden(v, _ID if screen == "dashboard" else _KEY, errors),
+        "folds": lambda v: _hidden(v, _KEY, errors, "folds"),
         "filters": lambda v: _filters(v, errors),
         "thresholds": lambda v: _thresholds(v, errors),
         "allEvidence": lambda v: None if isinstance(v, bool) else errors.append("allEvidence must be true or false"),
