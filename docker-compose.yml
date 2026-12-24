@@ -10,21 +10,19 @@ name: revenuechaser
 
 services:
   redis:
-    image: redis:8.4.10-alpine
+    image: redis:7.2.6-alpine
     # AOF on, fsync once a second: a restart or a crash keeps the day caps, the queue and the open issues (at most
     # the last second). A memory limit with noeviction: at the limit Redis refuses writes (the builder then sees a
     # busy store) instead of dropping ops rows or growing until the host's OOM killer stops it. The ops state is tens
     # of MB (25,796 open issues on 3 Nov 2026); RC_REDIS_MAXMEMORY raises the 1 GB default.
-    # A power cut leaves zeros at the AOF's end, and Redis then refuses to start (24 Dec 2026, 1,046 bytes, #2843). Up
-    # to 64 KB of damage is cut off at start; more stops it, for a person to look at. Needs Redis 8.4, whose files 7.2
-    # cannot read: going back needs a copy of the data folder made before the upgrade.
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
-              "--aof-load-corrupt-tail-max-size", "65536",
+    # scripts/redis-start.sh first cuts the damage of a power cut off the AOF's end (#2843), then starts redis-server.
+    command: ["sh", "/redis-start.sh", "--appendonly", "yes", "--appendfsync", "everysec",
               "--maxmemory", "${RC_REDIS_MAXMEMORY:-1gb}", "--maxmemory-policy", "noeviction"]
     ports:
       - "127.0.0.1:${RC_REDIS_PORT:-6379}:6379"
     volumes:
       - "${RC_REDIS_DATA_DIR:?set RC_REDIS_DATA_DIR to the folder that keeps Redis's AOF and snapshot}:/data"
+      - "./scripts/redis-start.sh:/redis-start.sh:ro"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

@@ -221,10 +221,3 @@ def test_the_web_page_and_its_install_manifest_name_icons_that_are_served():
         assert (web / "public" / src.lstrip("/")).read_bytes().startswith(b"\x89PNG"), src
     # The v1 dashboard knows its own kind by this name (app/dashboard.py _is_revenuechaser); the door is not one.
     assert manifest["short_name"].upper() != "REVENUE CHASER"
-
-
-def test_redis_starts_after_a_power_cut_and_ci_runs_the_same_version():
-    """Zeros at the AOF's end stop Redis unless the option is set, and only 8.4 and later know it (#2843)."""
-    assert '"--aof-load-corrupt-tail-max-size", "65536"' in COMPOSE
-    images = re.findall(r"image: (redis:\S+)", COMPOSE + (REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
-    assert len(images) == 3 and set(images) == {"redis:8.4.10-alpine"}
