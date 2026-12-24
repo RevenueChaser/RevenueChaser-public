@@ -147,7 +147,8 @@ def _block(html: str, marker: str):
     at = html.find(marker)
     if at < 0:
         raise Unread(marker)
-    return json.JSONDecoder().raw_decode(html, at + len(marker))[0]
+    # v1's page is a script, where NaN is a number; a JSON answer that holds one cannot be read at all.
+    return json.JSONDecoder(parse_constant=lambda _: None).raw_decode(html, at + len(marker))[0]
 
 
 # ── the cells, in v1's words ─────────────────────────────────────────────────
@@ -155,7 +156,7 @@ def _block(html: str, marker: str):
 def _said(node: Node, **more) -> dict:
     """``t`` the words, ``tone`` and ``tip``, each only where v1 has one."""
     tip = node.get("title") or next((n.get("title") for n in node.walk() if n.get("title")), "")
-    return {k: v for k, v in {"t": node.text("tw-pct"), "tone": tone_of(node), "tip": tip, **more}.items() if v or k == "t"}
+    return {k: v for k, v in {"t": node.text("tw-pct"), "tone": tone_of(node), "tip": tip, **more}.items() if k == "t" or not (v is None or v is False or v == "" or v == [])}
 
 
 def _percent(style: str, name: str) -> float:
@@ -174,7 +175,7 @@ def _simple(td: Node) -> dict:
 
 def _cov(td: Node) -> dict:
     bar = next((n for n in td.walk() if "width:" in n.get("style").replace("min-width:", "")), None)
-    return _said(td, fill=_percent(bar.get("style").replace("min-width:", ""), "width") if bar else 0.0)
+    return _said(td, fill=_percent(bar.get("style").replace("min-width:", ""), "width") if bar else None)
 
 
 def _score(td: Node) -> dict:
@@ -246,11 +247,12 @@ _CHIPS = {
 }
 
 
-def _number(text: str) -> float | str:
+def _number(text: str) -> float | str | None:
     try:
-        return float(text)
+        value = float(text)
     except ValueError:
         return text
+    return value if math.isfinite(value) else None
 
 
 def _row(tr: Node) -> dict:
@@ -351,11 +353,13 @@ def _tiles(d: dict) -> list[dict]:
     act_tone = ("pos" if act.startswith(("OPTIONS_BULL", "SHARES_BULL")) else "neg" if act.startswith(("OPTIONS_BEAR", "SHARES_BEAR"))
                 else "amber" if act.startswith("WATCH") else "muted")
     bias_tone = "pos" if bias.startswith("BULL") else "neg" if bias.startswith("BEAR") else "muted"
-    reach = "Enough rules fired" if conf >= 50 else "Partial coverage" if conf >= 25 else "Thin coverage"
+    grade = {"value": "N/A", "tone": "muted", "note": "—"}
+    if conf is not None:
+        reach = "Enough rules fired" if conf >= 50 else "Partial coverage" if conf >= 25 else "Thin coverage"
+        grade = {"value": f"{math.floor(conf + 0.5)}%", "tone": "pos" if conf >= 50 else "amber" if conf >= 25 else "neg", "note": f"{reach} — not a hit rate"}
     return [{"label": "Action", "value": act, "tone": act_tone, "note": d["trade_read_reason"] or d["trade_read"] or "—"},
             {"label": "Direction", "value": bias, "tone": bias_tone, "note": f"score {_signed(d['direction'])}"},
-            {"label": "Confidence", "value": f"{math.floor(conf + 0.5)}%", "tone": "pos" if conf >= 50 else "amber" if conf >= 25 else "neg",
-             "note": f"{reach} — not a hit rate"}]
+            {"label": "Confidence", **grade}]
 
 
 def _structure(d: dict) -> list[dict]:
@@ -431,7 +435,7 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     if sold:
         last, before = sold[-1], sold[-2]["revenue_actual"] if len(sold) > 1 else None
         any_est = any(q["revenue_est"] is not None for q in sold)
-        # v1 divides a quarter without revenue as 0 and prints -100.0%; no revenue is no growth figure.
+        # v1 reads a quarter without revenue as 0 and prints -100.0%; no revenue is no growth figure (ledger ER8).
         growth = (last["revenue_actual"] / before - 1) * 100 if before and last["revenue_actual"] is not None else None
         est = _revenue(last["revenue_est"]) if last["revenue_est"] is not None else "some quarters" if any_est else "N/A"
         out["revenue"] = [["Latest revenue", _revenue(last["revenue_actual"])], ["Growth vs prev Q", _pct(growth)],
@@ -509,7 +513,7 @@ def read_page(html: str) -> dict:
             "chips": [{"key": b.get("data-f"), "label": b.text()} for b in root.by_id("chips").all("button")],
             "sections": sections, "folds": folds, "kit": {"rows": _block(html, "var DATA = "), "meta": _block(html, "var META = ")},
         }
-    except (AttributeError, KeyError, IndexError, TypeError, StopIteration) as exc:
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, ArithmeticError, StopIteration) as exc:
         raise Unread(f"{type(exc).__name__}: {exc}") from exc
 
 

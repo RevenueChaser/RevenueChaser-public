@@ -110,8 +110,7 @@ it('the four views and the three sets of Full are picked by a press and stand in
 it("the column picker takes a column out of the table and puts it back; it is kept (ER3f)", async () => {
   open();
   await settled();
-  press('ADD');
-  const box = () => screen.getByRole('checkbox', { name: 'Rotation' });
+  const box = () => screen.getByRole('menuitemcheckbox', { name: /Rotation$/, hidden: true });
   const head = () => screen.queryAllByRole('columnheader').some((h) => h.textContent === 'Rotation');
   expect(head()).toBe(true);
   fireEvent.click(box());
@@ -130,10 +129,14 @@ it('a chip narrows the rows and the counts, stands in the filter line, and Reset
   const group = [...document.querySelectorAll('[data-rc="table-group"]')].map((g) => g.textContent);
   expect(group[0]).toContain('1/1');
   expect(group[5]).toContain('0/1');
+  fireEvent.click(rowOf('ZQDD'));
+  expect(rail()).not.toBeNull();
   press('Watchlist');
   expect(shown()).toEqual(['ZQAA']);
+  await waitFor(() => expect(rail()).toBeNull());
   press('Reset all');
   expect(shown()).toHaveLength(6);
+  expect(rail()).toBeNull();
 });
 
 it('the search and a shared filter narrow the rows (ER4)', async () => {
@@ -161,22 +164,24 @@ it.each(MENUS)('%s: a count on each choice, its (i) text, and the table follows 
   fireEvent.click(container.querySelector(`.rc-filter[aria-label^="${label}:"]`) as Element);
   const menu = () => part('filter-menu');
   const row = () => [...menu().querySelectorAll('button, label')].find((el) => el.textContent?.trim() === `${choice}${count}`) as HTMLElement;
+  if (row() === undefined) for (const f of menu().querySelectorAll('[data-key^="family:"]')) if (row() === undefined) fireEvent.click(f);
   fireEvent.click(row().querySelector('input') ?? row());
   if (label === 'Market cap') fireEvent.click(within(menu()).getByRole('button', { name: 'Apply' }));
   await waitFor(() => expect(part('filter-context').textContent).toContain(`${count} of 6 names; 1 filter is on`));
   expect(shown()).toHaveLength(Number(count));
 });
 
-it('the filters are kept from the other boards and in the address, a dropped one is said, and they can be this board alone (SH14, SH15)', async () => {
-  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ v: 1, ...defaults(), gics: { key: 'Utilities', label: 'Utilities', level: 1 } }));
+it('the filters are kept from the other boards and in the address, a dropped one is said, the earnings week of the others stays, and they can be this board alone (SH14, SH15)', async () => {
+  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ v: 1, ...defaults(), earn: '0', gics: { key: 'Utilities', label: 'Utilities', level: 1 } }));
   open();
   await settled();
   await waitFor(() => expect(document.querySelector('.rc-filter-notes')?.textContent).toBe('Saved sector “Utilities” has no names on this board, so it was cleared.'));
-  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: SHARED_KEY, newValue: JSON.stringify({ index: 'SP500' }) })));
+  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: SHARED_KEY, newValue: JSON.stringify({ index: 'SP500', earn: '0' }) })));
   await waitFor(() => expect(part('filter-context').textContent).toContain('2 of 6 names; 1 filter is on'));
   press('Reset all');
   await waitFor(() => expect(part('filter-context').textContent).toContain('6 of 6 names; no filter is on'));
   await waitFor(() => expect(decodeURIComponent(window.location.hash)).toContain('"index":"all"'));
+  expect(JSON.parse(window.localStorage.getItem(SHARED_KEY) ?? '{}').earn).toBe('0');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Same filters on every board' }));
   expect(window.localStorage.getItem(`${SHARED_KEY}.module_earnings_radar`)).not.toBeNull();
 });
@@ -289,7 +294,7 @@ it('REFRESH reads the page again and starts no run; a failed read keeps the boar
   press('REFRESH');
   await waitFor(() => expect(notices()).toContain('could not be read now (The dashboard is restarting)'));
   expect(shown()).toHaveLength(6);
-  expect(calls.filter((c) => c.url.includes('earnings')).map((c) => `${c.method} ${c.url}`)).toEqual(['GET /api/earnings/v2', 'GET /api/earnings/v2?refresh=1']);
+  expect(calls.filter((c) => c.url.startsWith('/api/earnings/')).map((c) => `${c.method} ${c.url}`)).toEqual(['GET /api/earnings/v2', 'GET /api/earnings/v2?refresh=1']);
 });
 
 it('a board that never loaded says why and how to try again (SH9a)', async () => {

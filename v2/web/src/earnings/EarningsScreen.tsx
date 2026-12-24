@@ -87,6 +87,13 @@ export default function EarningsScreen() {
     if (to !== window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}${to}${window.location.hash}`);
   }, [place, sort]);
 
+  // The earnings week is the other boards' filter: this one does not show it, so it never changes it either.
+  const put = useCallback((next: typeof filters) => change({ ...next, earn: filters.earn, earnFilter: filters.earnFilter }, true), [change, filters.earn, filters.earnFilter]);
+  // A name the filters took out is closed, as in v1; clearing them does not open it again.
+  useEffect(() => {
+    if (open !== null && name === undefined && items.length > 0) setOpen(null);
+  }, [open, name, items]);
+
   const views = useScreenViews(
     BOARD,
     () => ({ ...place, sort, filters, hidden }),
@@ -95,7 +102,7 @@ export default function EarningsScreen() {
       setPlace(placeFrom((key) => state?.[key]));
       setSort(typeof by?.key === 'string' && (by.direction === 'asc' || by.direction === 'desc') ? by : null);
       setHidden(hiddenFrom(state?.hidden));
-      change(filtersFrom(state?.filters, CHIPS), true);
+      put(filtersFrom(state?.filters, CHIPS));
     },
   );
 
@@ -103,7 +110,7 @@ export default function EarningsScreen() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const at = e.target as HTMLElement | null;
-      if (e.ctrlKey || e.metaKey || e.altKey || at?.closest?.('input, textarea, select, [role="dialog"], [role="menu"]')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || at?.closest?.('input, textarea, select, [role="dialog"], [role="menu"], .rc-toolbar details[open]')) return;
       const tab = TABS[Number(e.key) - 1];
       if (e.key === 'j') setOpen(step(shown, open, 1));
       else if (e.key === 'k') setOpen(step(shown, open, -1));
@@ -181,7 +188,7 @@ export default function EarningsScreen() {
           <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
         )}
         {answer === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '10%', '26%', '40%']} rows={12} running="Reading the board…" />}
-        {d?.notices?.map((n) => <Notice key={n} tone="amber">{n}</Notice>)}
+        {d?.notices?.map((n, i) => <Notice key={i} tone="amber">{n}</Notice>)}
         {answer !== null && answer.message !== '' && (
           <Notice>
             <strong>{answer.message}</strong> {answer.hint}
@@ -198,7 +205,7 @@ export default function EarningsScreen() {
               onLinked={setLinked}
               notes={notes}
               onClear={() => {
-                change(defaults(CHIPS), true);
+                put(defaults(CHIPS));
                 setEditing(null);
               }}
               onOpen={(id) => setEditing(editing === id || id === 'search' || id === 'rules' ? null : id)}

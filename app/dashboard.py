@@ -901,12 +901,12 @@ def api_earnings_v2():
         key = (str(path), kept.st_mtime_ns, kept.st_size)
     except OSError:
         return jsonify(v2_split.answer(path))
-    if key not in _EARNINGS_MEMO or request.args.get("refresh") == "1":
+    answer = None if request.args.get("refresh") == "1" else _EARNINGS_MEMO.get(key)
+    if answer is None:
         answer = v2_split.answer(path)
         _EARNINGS_MEMO.clear()
         _EARNINGS_MEMO[key] = answer
-        return jsonify(answer)
-    return jsonify(_EARNINGS_MEMO[key])
+    return jsonify(answer)
 
 
 @app.route("/api/spxgamma/v2/days")

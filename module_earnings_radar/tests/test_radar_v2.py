@@ -11,7 +11,7 @@ import pytest
 from revenuechaser.app import dashboard, runners
 from revenuechaser.module_earnings_radar import v2_split
 
-from . import radar_rows as rows
+from revenuechaser.module_earnings_radar.tests import radar_rows as rows
 
 
 @pytest.fixture
@@ -127,6 +127,34 @@ def test_no_events_no_card_no_page_and_another_versions_page_each_say_so(tmp_pat
     assert said["bare"]["message"].startswith("No card in this Fetch: none of the 41 calendar names") and said["bare"]["gates"]
     assert {a["asof"] for name, a in said.items() if name in ("page", "bare", "empty")} == {"2026-12-24T11:35:00+00:00"}
     assert all(a["message"] and (a["hint"] or name == "bare") for name, a in said.items() if name != "page")
+
+
+def test_v1s_notices_are_read_from_its_page(tmp_path, monkeypatch):
+    def unread(_tickers):
+        raise OSError("locked")
+    monkeypatch.setattr(rows, "fields", unread)
+    said = v2_split.read_page(rows.write_page(tmp_path / "page.html", rows.cards()[:2], provider_health={"provider": "Finnhub", "calls": 4, "failed": 1, "failures": [{"ticker": "ZQAA", "status": 503}]},
+                                              notice="The calendar of 24 Dec comes from Alpha Vantage."))["notices"]
+    assert len(said) == 3 and "Finnhub" in said[0] and said[1] == "The calendar of 24 Dec comes from Alpha Vantage." and said[2].startswith("The filter fields")
+
+
+def test_a_value_that_is_no_number_is_a_missing_one_and_the_page_still_opens(served):
+    html = rows.write_page(served, rows.cards(), rows.STATS)
+    for was in ('"confidence": 62.0', '"implied": 6'):
+        assert was in html
+    broken = html.replace('"confidence": 62.0', '"confidence": NaN').replace('"implied": 6', '"implied": Infinity, "x": 6').replace('data-sort-em="6.4"', 'data-sort-em="nan"')
+    served.write_text(broken, encoding="utf-8")
+    said = _get()
+    assert said["state"] == "page" and [r["ticker"] for r in _rows(said)] == [r["ticker"] for r in _rows(v2_split.read_page(html))]
+    assert all(r["sort"]["em"] is None for r in _rows(said) if r["ticker"] != "ZQCC")
+    json.dumps(said, allow_nan=False)
+
+
+def test_a_zero_is_drawn_and_a_missing_bar_is_not():
+    tree = v2_split.tree('<td><span style="color:#f85149">0%</span><div style="min-width:40px"><div style="width:0%"></div></div></td>').one("td")
+    assert v2_split._cov(tree)["fill"] == 0.0 and "fill" not in v2_split._cov(v2_split.tree("<td>N/A</td>").one("td"))
+    pips = v2_split.tree('<td><span class="tone-muted">0/9</span><span class="pips">' + '<i></i>' * 9 + "</span></td>").one("td")
+    assert (v2_split._score(pips)["pips"], v2_split._score(pips)["of"]) == (0, 9)
 
 
 def test_the_route_reads_the_written_page_again_only_when_it_changed_and_writes_nothing(served, monkeypatch):

@@ -161,8 +161,8 @@ function Charts({ card, window }: { card: Card; window: Window }) {
           <tr>{['Quarter', 'EPS / est', 'Surprise', '1D / implied', 'Revenue'].map((h) => <th key={h} scope="col">{h}</th>)}</tr>
         </thead>
         <tbody>
-          {[...quarters].reverse().map((q) => (
-            <tr key={q.date}>
+          {[...quarters].reverse().map((q, i) => (
+            <tr key={i}>
               <th scope="row">
                 {q.q}
                 <small>{q.date}</small>
@@ -207,7 +207,7 @@ export function MoveChart({ quarters }: { quarters: readonly Quarter[] }) {
           const over = q.actual !== null && q.implied !== null && Math.abs(q.actual) > Math.abs(q.implied);
           const tone = q.actual === null || q.actual === 0 ? 'muted' : q.actual > 0 ? 'pos' : 'neg';
           return (
-            <g key={q.date}>
+            <g key={i}>
               {q.implied !== null && <rect x={x - 7} width="14" y={y(q.implied)} height={y(-q.implied) - y(q.implied)} rx="7" />}
               {q.actual !== null && <circle cx={x} cy={y(q.actual)} r="3.5" data-tone={tone} />}
               {over && <circle cx={x} cy={y(q.actual as number)} r="6" data-tone={tone} data-ring="true" />}
