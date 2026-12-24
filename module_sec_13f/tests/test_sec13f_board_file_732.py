@@ -340,3 +340,33 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     inputs = first[2]["AAA"]
     assert inputs["breaks"] == builder["breaks"]["AAA"] and list(inputs["split_factor"]) == quarters
     assert inputs["short_pct"] == pytest.approx(1.0) and "breaks" not in first[2]["BBB"]
+
+
+def test_a_closed_quarter_takes_the_reportable_mark_and_keeps_its_counts(builder):
+    """#2664: a quarter closed before the build knew the rule gets the mark beside the cell it holds (on the stale read
+    too), never without one, and its stored counts stay."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    mark = {**_brk(Q1, 100.0, cik="", kind="reportable"), "filer_name": None}
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(999.0, closed=True)}}
+    builder["breaks"] = {"AAA": [mark], "EEE": [mark]}
+    assert store.read_breaks(["AAA", "EEE"]) == {"AAA": [mark]}
+    store.sync()
+    assert store.stored_breaks() == {"AAA": [mark]} and store.stored_totals()["AAA"][Q1]["shares"] == 100.0
+
+
+def test_a_mark_the_builder_no_longer_makes_leaves_a_closed_quarter(builder):
+    """#2664: a rule or list change after the quarter closed must reach the board, in the file and on the stale read. A
+    filer's break stays as stored, and so does a mark whose cell the builder does not hold."""
+    mark = {**_brk(Q1, 100.0, cik="", kind="reportable"), "filer_name": None}
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {"AAA": [mark, _brk(Q1, 5.0)], "BBB": [mark]}
+    store.sync()
+    assert mark in store.stored_breaks()["AAA"]
+    builder["stamp"], builder["breaks"] = "build-2", {}
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    want = {"AAA": [_brk(Q1, 5.0)], "BBB": [mark]}
+    assert store.read_breaks(["AAA", "BBB"]) == want
+    store.sync()
+    assert store.stored_breaks() == want
