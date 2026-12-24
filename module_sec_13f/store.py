@@ -20,7 +20,9 @@ filing deadline is published, ``rcdata`` ``sec13f_data_sets``), its cells and br
 builder's rows for them are not taken, whatever a later build says (owner: "tam sayılsın ve üzerinde daha değişiklik
 almayacak şekilde kapansın"). The rule is per cell (avo, 13 Dec 2026, #2152 "A"): a ``(ticker, period)`` the closed
 quarter does not hold (a fund the spine named after the quarter closed) is taken from the builder once, with its
-breaks, from ``engine.START_QUARTER`` on (the range the board shows), and is then kept like the rest.
+breaks, from ``engine.START_QUARTER`` on (the range the board shows), and is then kept like the rest. The
+``reportable`` marks (#2664) are the exception: they say why a change is no trade and restate no number, so they are the
+builder's in every quarter, and a mark it no longer makes leaves.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -46,6 +48,7 @@ META = "sec13f_board_meta"
 SOURCE_KEY = "source"
 
 METRICS = ownership.SEC13F_METRICS
+REPORTABLE = "reportable"                # rcdata's kind of a whole-ticker break (#2664)
 BREAK_FIELDS = ("kind", "shares", "cik", "filer_name")
 
 
@@ -155,7 +158,11 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     """``(totals, breaks)``: the builder's rows, except that every period the file holds as closed keeps the file's
     rows. There it takes a builder cell only for a ``(ticker, period)`` the file holds no cell for, from
     ``START_QUARTER`` on (#2152), and a builder break only with such a cell (plan S1: a break with no cell of its
-    own is not taken); a stored break wins over the builder's of the same key."""
+    own is not taken); a stored break wins over the builder's of the same key. A ``reportable`` mark (#2664) is the
+    builder's in every quarter beside a cell; the stored one stays only where the builder has no cell to judge.
+
+    shortcut: a quarter that closed with the mark holds no flow counts, and they stay unknown when the mark leaves (its
+    change comes back, from the shares); upgrade when a rule change unmarks such a quarter."""
     frozen = closed_periods(stored)
 
     def takes(t: str, p: str) -> bool:
@@ -175,12 +182,14 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
                 totals.setdefault(t, {})[p] = cell
     breaks: dict[str, list[dict]] = {}
     for t, rows in stored_brk.items():
-        kept = [b for b in rows if b["period"] in frozen]
+        kept = [b for b in rows if b["period"] in frozen
+                and (b["kind"] != REPORTABLE or b["period"] not in source.get(t, {}))]
         if kept:
             breaks.setdefault(t, []).extend(kept)
     for t, rows in source_brk.items():
         have = {(b["period"], b["kind"], b.get("cik")) for b in breaks.get(t, [])}
-        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added)
+        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added
+                                      or (b["kind"] == REPORTABLE and b["period"] in totals.get(t, {})))
                 and (b["period"], b["kind"], b.get("cik")) not in have]
         if kept:
             breaks.setdefault(t, []).extend(kept)
@@ -245,7 +254,7 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
     one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell or break is inserted only
     where its key is not stored yet (#2152), so a second sync that read the file before this one wrote cannot restate
-    it."""
+    it. The ``reportable`` marks are replaced in every period."""
     now = time.time()
     all_cells = [{"ticker": t, "period": p, **{m: cell.get(m) for m in METRICS},
                   "complete": bool(cell.get("complete")), "closed": cell.get("closed"), "stored_at": now}
@@ -271,14 +280,15 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
                                "written")
         tx.execute(f"DELETE FROM {CELLS}{not_kept}", kept)
         tx.execute(f"DELETE FROM {BREAKS}{not_kept}", kept)
+        tx.execute(f"DELETE FROM {BREAKS} WHERE kind = ?", [REPORTABLE])
         tx.write_rows(CELLS, cells)
         tx.write_rows(BREAKS, brk)
         tx.insert_new(CELLS, new_cells)
         # A closed quarter takes a break only with the cell this write inserted (an overlapping sync may have
-        # inserted it first: then its breaks are that sync's, plan S1).
+        # inserted it first: then its breaks are that sync's, plan S1); a ``reportable`` one is about the held cell.
         mine = {(t, _iso(p)) for t, p in tx.execute(
             f"SELECT ticker, period FROM {CELLS} WHERE stored_at = ?", [now]).fetchall()} if new_cells else set()
-        tx.insert_new(BREAKS, [r for r in new_brk if (r["ticker"], r["period"]) in mine])
+        tx.insert_new(BREAKS, [r for r in new_brk if r["kind"] == REPORTABLE or (r["ticker"], r["period"]) in mine])
         tx.write_rows(META, [{"key": SOURCE_KEY, "value": json.dumps(stamp), "updated_at": now}])
 
     rawstore.atomic(_write, db=DB)

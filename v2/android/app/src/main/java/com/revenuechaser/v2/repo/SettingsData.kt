@@ -130,6 +130,8 @@ data class JobRow(
     val phase: String?,
     val cancellable: Boolean,
     val cancelRequested: Boolean,
+    /** The boards the job writes, by their v1 tab. */
+    val produces: List<String> = emptyList(),
 ) {
     val active: Boolean get() = status == "queued" || status == "running"
     val canCancel: Boolean get() = status == "queued" || (status == "running" && cancellable && !cancelRequested)
@@ -153,6 +155,7 @@ fun parseJobs(bytes: ByteArray): List<JobRow>? {
             phase = o.sStr("phase"),
             cancellable = o.sBool("cancellable"),
             cancelRequested = o.sBool("cancel_requested"),
+            produces = o.sArr("produces").mapNotNull { it.textOrNull() },
         )
     }
 }
@@ -594,7 +597,7 @@ data class NeedRow(
     val error: String?,
 )
 
-data class NeedRoute(val method: String, val path: String, val what: String)
+data class NeedRoute(val method: String, val path: String, val what: String, val example: String?)
 data class Needs(
     val readAt: String?,
     val catalog: List<NeedRow>,
@@ -637,7 +640,7 @@ fun parseNeeds(bytes: ByteArray): Needs? {
         readersError = oStr(root, "readers_error"),
         routes = routes.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
-            NeedRoute(o.sStr("method") ?: "", o.sStr("path") ?: "", o.sStr("what") ?: "")
+            NeedRoute(o.sStr("method") ?: "", o.sStr("path") ?: "", o.sStr("what") ?: "", o.sStr("example"))
         },
     )
 }
@@ -840,6 +843,11 @@ data class AutomationRow(
     val command: String?,
     val tables: List<String>,
     val logPath: String?,
+    val logTail: List<String>,
+    val conditions: String?,
+    val unit: String?,
+    val offpeak: Boolean,
+    val missedRuns: Int,
     val lastRun: String?,
     val nextRun: String?,
     val resultKind: String?,
@@ -869,6 +877,11 @@ fun parseAutomations(bytes: ByteArray): Automations? {
                 command = o.sStr("command"),
                 tables = o.sArr("tables_written").mapNotNull { it.textOrNull() },
                 logPath = o.sStr("log_path"),
+                logTail = o.sArr("log_tail").mapNotNull { it.textOrNull() },
+                conditions = o.sStr("settings"),
+                unit = o.sStr("unit"),
+                offpeak = o.sBool("offpeak_gated"),
+                missedRuns = o.sInt("missed_runs") ?: 0,
                 lastRun = o.sStr("last_run"),
                 nextRun = o.sStr("next_run"),
                 resultKind = o.sStr("result_kind"),

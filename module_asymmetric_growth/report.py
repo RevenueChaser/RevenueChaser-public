@@ -815,7 +815,8 @@ function instTable(c) {{
   var netH = (c.inst_new||0) - (c.inst_exited||0);
   var netF = (c.inst_buy_flow||0) - (c.inst_sell_flow||0);
   var dir, cls;
-  if (netH > 0 && netF > 0) {{ dir = 'Accumulating'; cls = 'acc'; }}
+  if (c.inst_new == null && c.inst_buy_flow == null) {{ dir = 'Flow N/A'; cls = 'mix'; }}
+  else if (netH > 0 && netF > 0) {{ dir = 'Accumulating'; cls = 'acc'; }}
   else if (netH < 0 && netF < 0) {{ dir = 'Distributing'; cls = 'dis'; }}
   else {{ dir = 'Mixed'; cls = 'mix'; }}
   var qoq = (c.inst_shares_delta_pct != null)
@@ -830,7 +831,8 @@ function instTable(c) {{
         : c.inst_ownership_pct > 1 ? 'check: above 100% of shares out'
         : (c.inst_ownership_pct * 100).toFixed(1) + '% of shares out') + '</td></tr>'
     + '<tr><td class="k">Holders</td><td class="v">' + c.inst_holders + '</td></tr>'
-    + '<tr><td class="k">New / Exited</td><td class="v">+' + (c.inst_new||0) + ' / -' + (c.inst_exited||0) + '</td></tr>'
+    + '<tr><td class="k">New / Exited</td><td class="v">' + (c.inst_new == null ? 'N/A'
+        : '+' + c.inst_new + ' / -' + (c.inst_exited||0)) + '</td></tr>'
     + '<tr><td class="k">Buy / Sell (shares)</td><td class="v">' + shares(c.inst_buy_flow) + ' / ' + shares(c.inst_sell_flow) + '</td></tr>'
     + '<tr><td class="k">Shares QoQ' + (q13[1] ? ' (vs ' + rcEsc(q13[1]) + ')' : '')
     + '</td><td class="v">' + qoq + '</td></tr>'

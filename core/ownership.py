@@ -93,9 +93,10 @@ def etf_13f_text(row: dict | None) -> tuple[str, str]:
 def sec13f_filer_breaks(tickers, strict: bool = False) -> dict[str, list[dict]]:
     """``{ticker: [{"period", "kind", "shares", "cik", "filer_name"}]}``: where each ticker's 13F flow breaks, the
     filers that started (``started``) or stopped (``stopped``) reporting it in a settled quarter (#732). The flows
-    leave these filers out, so the board marks the ticker and lists them. A store that cannot be read gives ``{}``
-    and a warning, never a failed board; with ``strict`` (the 13F board file's write, #2180) it raises instead, so a
-    failed read is never written as "no breaks"."""
+    leave these filers out, so the board marks the ticker and lists them. Kind ``reportable`` (#2664) has no filer: the
+    ticker's share entered the 13(f) list in the quarter, so its flow is unknown. A store that cannot be read gives
+    ``{}`` and a warning, never a failed board; with ``strict`` (the 13F board file's write, #2180) it raises instead,
+    so a failed read is never written as "no breaks"."""
     from revenuechaser.rcdata import read as rcread
 
     wanted = sorted({str(t).strip().upper() for t in tickers if t})
@@ -289,6 +290,30 @@ def sec13f_late_reveals(limit: int = 20) -> list[dict]:
     except Exception as exc:                      # noqa: BLE001 - an empty card, never a failed board
         logger.warning("13F late reveals unreadable: %s", exc)
         return []
+
+
+def lobbying(ticker: str) -> list[dict]:
+    """The lobbying reports that name ``ticker``'s company (#1864), whichever of its share classes the store named,
+    dates as ISO strings; ``[]`` and a warning when the store cannot be read."""
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return [_iso_row(r) for r in rcread.lobbying_filings(rcread.company_tickers(ticker))]
+    except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
+        logger.warning("lobbying of %s unreadable: %s", ticker, exc)
+        return []
+
+
+def lobbying_whole_quarters() -> set[str] | None:
+    """The quarters whose lobbying reports are all fetched (#1864); None and a warning when the store cannot
+    be read."""
+    from revenuechaser.rcdata import read as rcread
+
+    try:
+        return rcread.lobbying_whole_quarters()
+    except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
+        logger.warning("lobbying quarters unreadable: %s", exc)
+        return None
 
 
 CONGRESS_DAYS = 365

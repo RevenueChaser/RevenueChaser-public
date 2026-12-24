@@ -51,3 +51,11 @@ def test_the_quarters_ride_with_the_stored_card_so_a_refresh_shows_them(rawstore
     from revenuechaser.module_asymmetric_growth.tests.test_ag_payload_route_380 import _card
     grid = _grid([_card("AAA", period_ends={"inst_13f": stored})], tmp_path)
     assert "(13F 2026 Q1)" in grid and "(vs 2025 Q4)" in grid
+
+
+def test_a_quarter_with_no_known_flow_gives_no_qoq_change():
+    """#2664: the share became reportable in the quarter, so its flow is unknown; "Shares QoQ" read +4,900%."""
+    unknown = {**_p(5000.0), "new_holders": None, "exited_holders": None, "buy_flow": None, "sell_flow": None}
+    out = engine._institutional("AAA", {"AAA": {"2025-12-31": _p(100.0), "2026-03-31": unknown}},
+                                factors=_flat("2025-12-31", "2026-03-31"))
+    assert out["inst_shares_delta_pct"] is None and out["inst_shares"] == 5000.0

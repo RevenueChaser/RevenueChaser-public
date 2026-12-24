@@ -6,8 +6,11 @@ a stale CUSIP or a security that does not belong in a 13F. Nothing is dropped fo
 ``cusip_not_listed`` build issue, the Data/Health card's.
 
 The page (``PAGE_PATH``) links a PDF for every quarter since 1996 and a text file since 2020q1 (some named
-``-txt.txt``); only the text files are read. Each held quarter is not asked again, so a run after the first asks
-the page and the new quarter only. Fixed width: the CUSIP in columns 1-9, ``*`` in column 10 when options on it are
+``-txt.txt``); only the text files are read. Each held quarter is not asked again, so a run after the first asks the
+page and the new quarter only. It asks weekly: ``serve`` needs a quarter's list to tell a share that became reportable
+from a buy (#2664), and the SEC has no fixed day for it. A list equal to an earlier quarter's is not that quarter's
+(2025q3 was held as a copy of 2025q1, found 23 Dec 2026): it is not kept, and a held one is asked again each run and
+replaced once the answer differs. Fixed width: the CUSIP in columns 1-9, ``*`` in column 10 when options on it are
 listed too, the issuer in 11-40, the class in 41-60; a row marked ``*D*`` was deleted from the list and is not on it.
 
 Raw: ``raw/sec/13f_list/<yyyy>q<n>.txt``. Parquet: ``parquet/sec/13f_list/part-0.parquet`` (``quarter``, ``cusip``,
@@ -16,9 +19,10 @@ reads the Parquet, so the list costs no serving schema bump.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -48,6 +52,16 @@ def parquet_path() -> Path:
     return base.parquet_root() / "sec" / "13f_list" / "part-0.parquet"
 
 
+def arrived_after(mtime: float) -> list[date]:
+    """The quarter ends of the held lists whose raw file is newer than ``mtime``."""
+    out = []
+    for path in raw_dir().glob("*.txt"):
+        if path.stat().st_mtime > mtime:
+            year, q = int(path.stem[:4]), int(path.stem[5])
+            out.append(date(year + q // 4, 3 * q % 12 + 1, 1) - timedelta(days=1))
+    return out
+
+
 def links(html: str, page: str) -> dict[str, str]:
     """``{quarter: absolute URL}`` of the text files the page links (the first link of a quarter wins)."""
     from urllib.parse import urljoin
@@ -74,9 +88,9 @@ class Sec13fList:
     kind = KIND
     providers = (sec.PROVIDER,)
     tables: tuple[str, ...] = ()
-    # The official 13(f) list is read for the ``cusip_not_listed`` build issue only, never for a served row.
+    # ``ownership/serve`` reads the Parquet itself (the ``cusip_not_listed`` issue and ``_reportable``, #2664).
     feeds: tuple[str, ...] = ()
-    cadence = "quarterly"
+    cadence = "weekly"            # a late list leaves false buys on screen (#2664)
     backfill_needs_from = False
     starts_by_hand = True             # the first run asks 27 files: the server thread's, after a backup
 
@@ -89,14 +103,26 @@ class Sec13fList:
         listed = links(sec.get(ctx, pacer, page).text, page)
         if not listed:
             raise base.SourceError(f"13(f) list: {page} links no 13flist<yyyy>q<n>.txt (its shape changed?)")
-        out = []
+        out, earlier = [], {}                       # earlier: the hash of each list before this one, and its quarter
         for quarter, url in sorted(listed.items()):
             path = raw_dir() / f"{quarter}.txt"
-            if path.exists():
+            held = hashlib.sha256(base.read_raw(path)).digest() if path.exists() else None
+            if held and earlier.setdefault(held, quarter) == quarter:
                 continue
-            body = sec.get(ctx, pacer, url).content
-            if not any(ROW.match(line) for line in body.splitlines()[:20]):
-                raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
+            try:
+                body = sec.get(ctx, pacer, url).content
+                if not any(ROW.match(line) for line in body.splitlines()[:20]):
+                    raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
+            except base.SourceError as e:
+                # A dead link of a held copy does not keep the newer lists out; a refusal or an outage stops the run.
+                if held is None or isinstance(e, base.CapReached) or e.transport or e.status not in (None, 404):
+                    raise
+                ctx.notes.append(f"the held copy stays, asked again next run: {e}")
+                continue
+            same = earlier.setdefault(hashlib.sha256(body).digest(), quarter)
+            if same != quarter:
+                ctx.notes.append(f"13(f) list {quarter}: {url} is the list of {same}, not kept; asked again next run")
+                continue
             out.append(base.write_raw(path, body))
         ctx.pending[NAME] = out
         ctx.notes.append(f"13(f) list: {len(listed)} quarter(s) listed, {len(out)} new")
@@ -110,9 +136,12 @@ class Sec13fList:
         return self.to_parquet_all(ctx, [raw])
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
-        """One file of every held quarter, written again whole (some 25,000 rows a quarter)."""
+        """One file of every held quarter, written again whole (some 25,000 rows a quarter); left alone when no quarter
+        is newer than it, because a rewritten file makes ``serve`` derive the newest quarter again."""
         held = sorted(raw_dir().glob("*.txt")) if raw_dir().exists() else []
         if not held:
+            return []
+        if parquet_path().exists() and max(p.stat().st_mtime_ns for p in held) < parquet_path().stat().st_mtime_ns:
             return []
         rows = [r for path in held for r in parse(path.stem, base.read_raw(path))]
         con = base.scratch_con()
