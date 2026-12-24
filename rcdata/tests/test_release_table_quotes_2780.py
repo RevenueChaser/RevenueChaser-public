@@ -50,7 +50,8 @@ def test_only_the_lists_no_page_shows_take_a_quote_over_two_lines():
     one = {"source": "R3", "quote": "[R3] $ 76,155", "unit": "USD thousand"}            # one line, our tag taken out
     got = cr.check(cr.parse(json.dumps({
         "one_offs": [{**row, "item": "Gross profit", "amount": 76155}],
-        "segment_kpis": [{**x, "name": "Gross profit", "value": 76155} for x in (row, one)]})), MESSAGE)
+        "segment_kpis": [{**x, "name": "Gross profit", "value": 76155, "direction": "stated"}
+                         for x in (row, one)]})), MESSAGE)
     assert [x["quote"] for x in got["one_offs"]] == ["GAAP total gross profit (a) $ 76,155"]
     assert [x["quote"] for x in got["segment_kpis"]] == ["$ 76,155"]
     assert [(d["field"], d["index"], d["why"]) for d in got["dropped"]] == [
