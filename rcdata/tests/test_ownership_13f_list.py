@@ -68,17 +68,44 @@ def test_a_list_that_repeats_an_earlier_quarters_is_not_kept_and_a_held_one_is_a
     assert not sets.calls("/files/investment/")
 
 
-@pytest.mark.parametrize("answer", [(b"gone", 404), (b"<html>busy</html>", 200)])
-def test_a_held_copy_that_cannot_be_asked_again_does_not_stop_the_newer_lists(sets, answer):
+def _held_copy(sets, answer: tuple[bytes, int]) -> None:
+    """2026q2 is held as a copy of 2026q1 and its link answers ``answer``; 2026q3 is new."""
     sec13f_list.raw_dir().mkdir(parents=True)
     for quarter in ("2026q1", "2026q2"):
         (sec13f_list.raw_dir() / f"{quarter}.txt").write_bytes(LIST)
     q1 = "/files/investment/13flist2026q1.txt"
     page = f'<a href="{q1}">q1</a><a href="{Q2}">q2</a><a href="{Q3}">q3</a>'.encode()
     sets.routes[:0] = [(PAGE, page, 200, {}), (Q2, *answer, {})]
+
+
+@pytest.mark.parametrize("answer", [(b"gone", 404), (b"<html>busy</html>", 200)])
+def test_a_held_copy_that_cannot_be_asked_again_does_not_stop_the_newer_lists(sets, answer):
+    _held_copy(sets, answer)
     ctx, _ = _run()
     assert (sec13f_list.raw_dir() / "2026q3.txt").exists() and any("held copy stays" in n for n in ctx.notes)
     assert (sec13f_list.raw_dir() / "2026q2.txt").read_bytes() == LIST
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_a_refusal_for_a_held_copy_stops_the_run(sets, status):
+    _held_copy(sets, (b"slow down", status))
+    with pytest.raises(base.SourceError) as e:
+        _run()
+    assert e.value.status == status and not sets.calls(Q3)
+
+
+def test_the_day_cap_reached_at_a_held_copy_stops_the_run(sets, monkeypatch):
+    _held_copy(sets, (LIST, 200))
+    get = sec.get
+
+    def capped(ctx, pacer, url, **kw):
+        if url.endswith(Q2):
+            raise base.CapReached("sec: day cap reached")
+        return get(ctx, pacer, url, **kw)
+    monkeypatch.setattr(sec, "get", capped)
+    with pytest.raises(base.CapReached):
+        _run()
+    assert not sets.calls(Q3)
 
 
 def test_an_answer_that_is_not_the_list_is_not_kept(sets):

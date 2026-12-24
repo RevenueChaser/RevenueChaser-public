@@ -114,9 +114,10 @@ class Sec13fList:
                 if not any(ROW.match(line) for line in body.splitlines()[:20]):
                     raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
             except base.SourceError as e:
-                if held is None:
+                # A dead link of a held copy does not keep the newer lists out; a refusal or an outage stops the run.
+                if held is None or isinstance(e, base.CapReached) or e.transport or e.status not in (None, 404):
                     raise
-                ctx.notes.append(f"the held copy stays, asked again next run: {e}")    # the newer lists still come
+                ctx.notes.append(f"the held copy stays, asked again next run: {e}")
                 continue
             same = earlier.setdefault(hashlib.sha256(body).digest(), quarter)
             if same != quarter:
