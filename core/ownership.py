@@ -379,95 +379,62 @@ def sec13f_open_periods() -> set[str]:
         return set()
 
 
-SPLIT_CHECK_DAYS = 365      # a split this recent is checked against the closes; an older one stands as recorded
-SPLIT_CHECK_RATIO = 2.5     # ... when it moves the price at least this much; a smaller one is lost in a bad day
-SPLIT_SLIP_DAYS = 30        # the price may move this many days after the ex-date (IMTE: 12) or before it (INLF: 27)
-
-
-def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -> dict[str, list[tuple]]:
+def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
     """``{security_id: [(ex-date, ratio, day)]}``: the recorded splits of ``periods`` (``read._split_factors``) the
-    closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, not yet effective, or
-    never done (BOLD 1-for-30, POLA 1-for-15 and IMTE 1-for-6 on 22 Dec 2026).
+    closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, or never done.
 
-    The record stands when the move into the ex-date, over a gap in the closes too (PMI: none for weeks, then 58x at
-    a 1-for-50), is nearer to the ratio than to no move. Else the split traded on the session within
-    ``SPLIT_SLIP_DAYS`` whose move is nearest to the ratio, off it by under a quarter of its log: a wider match is
-    news (SVRE 2.1x, CHGA 1.9x for a recorded 3). Else the closes say "never", but only when the ex-date's move is
-    under a quarter of the way: more can be the split on a bad day. A cash dividend comes off the close before it
-    first (FULC paid 3.61 of 3.87 on its split day). One move shows one split, the record nearest to it. A name
-    without a close on both sides of the ex-date, or with a gap there and no matching move, is left out, and closes
-    that cannot be read give ``{}`` and a warning: the record then stands."""
+    The rule is the prices build's own, ``split_days.decide``. That build has already moved or held back every split it
+    may, so what is left here is a Compustat or CRSP split it names and leaves on the recorded day (INLF: recorded
+    6 Apr 2026, traded 10 Mar, with a 13F quarter end between them). Closes that cannot be read give ``{}`` and a
+    warning: the record then stands."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
-    since = (today or date.today()) - timedelta(days=SPLIT_CHECK_DAYS)
-    slip = timedelta(days=SPLIT_SLIP_DAYS)
+    closes: dict[str, dict[date, float]] = {}
 
-    def less_cash(close: float, was: date, day: date, ratio: float, cash: list[tuple[date, float]]) -> float:
-        amount = max((a for d, a in cash if was < d <= day), default=0.0)
-        if amount >= close:
-            amount /= ratio                   # over the whole close: it is per share after the split
-        return close - amount if amount < close else close
-
-    def closes_of(ids: set[str], start: date, end: date) -> dict[str, list[tuple[date, float]]]:
-        got: dict[str, list[tuple[date, float]]] = {}
+    def read_closes(ids: set[str], start: date, end: date) -> None:
         for b in read.bars(ids, start=start, end=end):
             if b.get("close") and b["close"] > 0 and not (b.get("open") is None and b.get("volume") is None):
-                got.setdefault(b["security_id"], []).append((read._day(b["session_date"]), float(b["close"])))
-        return got
+                closes.setdefault(b["security_id"], {})[read._day(b["session_date"])] = float(b["close"])
 
-    shown: list[tuple] = []             # (days off the record, security, ex-date, ratio, day, the session of the move)
     try:
-        check: list[tuple[str, date, float]] = []
+        from revenuechaser.rcdata.build.prices import split_days      # here: ``rcdata.build`` imports every dataset
+        slip, halt = timedelta(days=split_days.SLIP_DAYS), timedelta(days=split_days.HALT_DAYS)
+        units: list[tuple[str, date, float]] = []
+        others: list[tuple[str, date, float]] = []
         for sid, rows in periods.items():
             starts = {read._day(p.get("valid_from")): p.get("split_factor") for p in rows}
             for p in rows:
                 ex = read._day(p.get("valid_to"))
                 ratio = float(p.get("split_factor") or 1.0) / float(starts.get(ex) or 1.0)
-                if ex and ex >= since and abs(math.log(ratio)) >= math.log(SPLIT_CHECK_RATIO):
-                    check.append((sid, ex, ratio))
+                if ex and not math.isclose(ratio, 1.0):
+                    judged = ex >= split_days.CHECK_FROM and abs(math.log(ratio)) >= math.log(split_days.CHECK_RATIO)
+                    (units if judged else others).append((sid, ex, ratio))
+        if not units:
+            return {}
+        names = {sid for sid, _, _ in units}
         paid: dict[str, list[tuple[date, float]]] = {}
-        for act in read.actions({sid for sid, _, _ in check}, start=since - timedelta(days=365)) if check else []:
-            if act.get("action") == "cash_dividend" and act.get("amount"):     # one not applied too (NVRI: 45 of 20.75)
+        for act in read.actions(names, start=split_days.CHECK_FROM - slip - halt):
+            # Applied, or refused only for its size (NVRI: 45 of 20.75), as ``serving._split_days`` takes it.
+            if (act.get("action") == "cash_dividend" and act.get("amount")
+                    and act.get("not_applied_why") in (None, "the amount is not below the close")):
                 paid.setdefault(act["security_id"], []).append((read._day(act["ex_date"]), float(act["amount"])))
-        for month in sorted({(ex.year, ex.month) for _, ex, _ in check}):      # a narrow read a month, not a year
-            due = [c for c in check if (c[1].year, c[1].month) == month]
-            first, last = min(ex for _, ex, _ in due) - slip, max(ex for _, ex, _ in due) + slip
-            closes = closes_of({sid for sid, _, _ in due}, first, last)
-            halted = {sid for sid, ex, _ in due if not any(ex - slip <= d < ex for d, _ in closes.get(sid, []))}
+        for month in sorted({(ex.year, ex.month) for _, ex, _ in units}):      # a narrow read a month, not a year
+            due = [(sid, ex) for sid, ex, _ in units if (ex.year, ex.month) == month]
+            first, last = min(ex for _, ex in due) - slip, max(ex for _, ex in due) + slip
+            read_closes({sid for sid, _ in due}, first, last)
+            halted = {sid for sid, ex in due if not any(ex - slip <= d < ex for d in closes.get(sid, ()))}
             if halted:
-                closes.update(closes_of(halted, first - timedelta(days=365), last))
-            for sid, ex, ratio in due:
-                known = closes.get(sid, [])
-                near = [c for c in known if ex - slip <= c[0] <= ex + slip]
-                gap = not near or near[0][0] >= ex
-                if gap:
-                    near = [c for c in known if c[0] < ex - slip][-1:] + near
-                if not near or not near[0][0] < ex <= near[-1][0]:
-                    continue
-                want = math.log(ratio)
-                cash = paid.get(sid, [])
-                moves = [(was, day, math.log(c / less_cash(p, was, day, ratio, cash)))
-                         for (was, p), (day, c) in zip(near, near[1:])]
-                move, size = next((day, m) for was, day, m in moves if was < ex <= day)     # into the ex-date
-                day = ex
-                if abs(size - want) >= abs(size):
-                    other = [(abs(m - want), d) for _, d, m in moves if abs(m - want) < abs(want) / 4]
-                    if not other and (gap or size / want >= 0.25):
-                        continue
-                    day = move = min(other)[1] if other else None
-                shown.append((abs((day - ex).days) if day else 0, sid, ex, ratio, day, move))
+                read_closes(halted, first - halt, last)
+        off = split_days.decide(units, {sid: sorted(days.items()) for sid, days in closes.items()}, paid,
+                                [o for o in others if o[0] in names])
     except Exception as exc:  # noqa: BLE001 - no closes is "splits as recorded", never a failed board
         logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         return {}
     out: dict[str, list[tuple]] = {}
-    taken: set[tuple] = set()
-    for _, sid, ex, ratio, day, move in sorted(shown, key=lambda r: r[:3]):
-        if move and (sid, move) in taken:
-            day = None
-        taken.add((sid, move))
-        if day != ex:
-            out.setdefault(sid, []).append((ex, ratio, day))
+    for sid, ex, ratio in units:
+        if (sid, ex) in off:
+            out.setdefault(sid, []).append((ex, ratio, off[(sid, ex)]))
     if out:
         logger.info("recorded splits the closes show on another day or not at all: %s", out)
     return out
@@ -586,7 +553,7 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
     except Exception as exc:  # noqa: BLE001 - no factors is "counts as filed", never a failed board
         logger.warning("shares outstanding split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
         periods = {}
-    misdated = misdated_splits(periods, today)
+    misdated = misdated_splits(periods)
     for t in wanted:
         m = market.get(t) or {}
         cap, price = m.get("market_cap"), m.get("price")
