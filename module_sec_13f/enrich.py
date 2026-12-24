@@ -71,11 +71,11 @@ def _insider_buys(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dic
         return {}
 
 
-def _etf_13f(tickers) -> dict[str, dict]:
+def _etf_13f(tickers, totals: dict) -> dict[str, dict]:
     """The ETFs among ``tickers`` with their 13F holders and $ held (``core.ownership.etf_13f``, #1436); ``{}`` and a
     warning when the spine cannot be read, never a failed board."""
     try:
-        return ownership.etf_13f(tickers)
+        return ownership.etf_13f(tickers, totals)
     except Exception as exc:  # noqa: BLE001 - no spine is "no ETF rows", never a failed board
         logger.warning("13F ETF rows unread, ETFs read as stocks: %s: %s", type(exc).__name__, exc)
         return {}
@@ -92,7 +92,7 @@ def load_inputs(totals: dict, breaks: dict | None = None) -> dict[str, dict]:
     misdated = ownership.misdated_splits_of(tickers)
     out: dict[str, dict] = {}
     # An ETF gets no shares outstanding, so no % Out, Short% or flow % (avo S5, 2 Dec 2026: its units change daily).
-    etfs = _etf_13f(tickers)
+    etfs = _etf_13f(tickers, totals)
     for ticker, row in etfs.items():
         out[ticker] = {"etf_13f": row}
     for ticker, so in ownership.shares_outstanding([t for t in tickers if t not in etfs], misdated=misdated).items():

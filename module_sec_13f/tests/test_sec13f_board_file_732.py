@@ -354,7 +354,7 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, qs: reads["closes"].append(qs) or {})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         t: {"current_short": 10.0, "settlement_date": date(2026, 6, 15)} for t in tickers})
-    monkeypatch.setattr(enrich, "_etf_13f", lambda tickers: {})
+    monkeypatch.setattr(enrich, "_etf_13f", lambda tickers, totals: {})
     monkeypatch.setattr(enrich, "_insider_buys", lambda tickers, closes: {})
     drawn = []
     monkeypatch.setattr(report, "export_sec13f_dashboard", lambda *a, **k: drawn.append(a))
@@ -369,6 +369,16 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     inputs = first[2]["AAA"]
     assert inputs["breaks"] == builder["breaks"]["AAA"] and list(inputs["split_factor"]) == quarters
     assert inputs["short_pct"] == pytest.approx(1.0) and "breaks" not in first[2]["BBB"]
+    assert store.is_stale() is False
+
+    # #2787: a draw that breaks off after the file took the build leaves the older page, and the next load draws again.
+    def broken(*_a, **_k):
+        raise RuntimeError("out of memory")
+    monkeypatch.setattr(report, "export_sec13f_dashboard", broken)
+    builder["stamp"] = "build-3"
+    with pytest.raises(RuntimeError, match="out of memory"):
+        runners.run_sec_13f_latest(None, provider_health={"ok": True})
+    assert store.stored_stamp() == "build-3" and store.is_stale() is True
 
 
 def test_a_closed_quarter_takes_the_reportable_mark_and_keeps_its_counts(builder):

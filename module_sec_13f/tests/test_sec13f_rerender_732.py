@@ -36,9 +36,13 @@ def builder(monkeypatch):
 def test_the_file_is_stale_after_a_new_build_and_not_without_a_store(builder):
     builder["totals"] = {"AAA": {Q1: _cell(100.0)}}
     store.sync()
+    assert store.is_stale() is True                       # #2787: the file is new, the page is not drawn yet
+    store.mark_drawn("build-1")
     assert store.is_stale() is False
     builder["stamp"] = "build-2"
     assert store.is_stale() is True
+    store.sync()
+    assert store.is_stale() is True and store.stored_stamp() == "build-2"
     builder["stamp"] = None                               # no ownership store: never re-render for nothing
     assert store.is_stale() is False
 
@@ -164,6 +168,23 @@ def test_a_refresh_during_a_draw_keeps_the_page_it_has(slow_draw):
     load, got = _in_thread(lambda: slow_draw.get("/view/module_sec_13f?refresh=1"))
     load.join(3)
     assert got and "older" in got[0].get_data(as_text=True) and slow_draw.calls == [1]
+
+
+def test_a_draw_that_starts_as_the_refresh_drops_the_page_waits_2787(slow_draw, monkeypatch):
+    """The page is dropped under the draw's lock, so no draw can write its page in between and lose it."""
+    from pathlib import Path
+    from revenuechaser.app import runners
+    slow_draw.page.write_text("<html>older</html>", encoding="utf-8")
+    slow_draw.release.set()
+    real, held = Path.unlink, []
+
+    def unlink(self, *a, **kw):
+        if self == slow_draw.page:
+            held.append(runners.SEC13F_DRAW.locked())
+        return real(self, *a, **kw)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    assert "drawn</html>" in slow_draw.get("/view/module_sec_13f?refresh=1").get_data(as_text=True)
+    assert held == [True] and slow_draw.calls == [1] and not runners.SEC13F_DRAW.locked()
 
 
 def test_a_failed_draw_frees_the_lock(slow_draw):
