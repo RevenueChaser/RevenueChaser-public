@@ -73,6 +73,17 @@ def test_no_report_and_a_section_the_reading_leaves_out_say_so():
     assert last == {"title": board.SECTION_TITLES[extract.SECTIONS[-1]], "rows": [], "empty": board.NO_SECTION}
 
 
+def test_a_value_that_is_not_known_is_blank_and_never_the_word_none():
+    """A report with no stated date and a level without its printed form are blank, as v1 always wrote them."""
+    data = rows.report()
+    data["weeks"][13].update(report_date=None, run=None)
+    data["trend"][0]["cells"][0]["printed"] = None
+    answer = v2.report_answer(data, rows.TODAY)
+    assert answer["weeks"][13] == {"date": "", "label": ""}
+    assert answer["trend"]["rows"][0]["cells"][0]["title"].startswith("as printed: ,")
+    assert "None" not in _page(data, None, None)
+
+
 def test_the_help_is_v1s_but_for_its_two_buttons():
     said = v2.report_answer(rows.EMPTY, rows.TODAY)["help"]
     page = _page(rows.EMPTY, None, None)

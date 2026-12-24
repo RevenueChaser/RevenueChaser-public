@@ -125,9 +125,9 @@ it('the AI debt: tiles, the bars of its kinds, a card a kind, every borrower and
 
 it('the bars stand on each other in billions, and only the first and the last carry their total (CR4)', () => {
   const bars: Bar[] = [
-    { label: 'a', values: [1e9, 2e9], total: '$3B', sum: 3e9 },
-    { label: 'b', values: [0, 2e9], total: '$2B', sum: 2e9 },
-    { label: 'c', values: [4e9, 1e9], total: '$5B', sum: 5e9 },
+    { label: 'a', values: [1e9, 2e9], total: '$3B' },
+    { label: 'b', values: [0, 2e9], total: '$2B' },
+    { label: 'c', values: [4e9, 1e9], total: '$5B' },
   ];
   const chart = barsOf(bars, ['one', 'two']);
   expect(chart.series).toEqual([{ name: 'one', c: [1, 0, 4] }, { name: 'two', c: [2, 2, 1] }]);
@@ -169,8 +169,8 @@ it('nothing stored: each part says so in v1s words', async () => {
 it('a locked store keeps what was read, says so, and REFRESH reads both again (SH9a)', async () => {
   const { calls } = open();
   await ready();
-  vi.stubGlobal('fetch', vi.fn((url: string) => {
-    calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: 'GET', body: undefined });
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET', body: undefined });
     return json(LOCKED, 503);
   }));
   press('REFRESH');
@@ -179,6 +179,24 @@ it('a locked store keeps what was read, says so, and REFRESH reads both again (S
   expect(body('Companies').length).toBe(sample.debts.own.open);
   expect(reads(calls)).toHaveLength(4);
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+
+it('a week that could not be read is read again when it is picked again (CR10)', async () => {
+  const { calls } = open('', [[/\?week=/, LOCKED, 503]]);
+  await ready();
+  const pick = () => fireEvent.change(screen.getByRole('combobox', { name: 'Report week' }), { target: { value: sample.older.shown } });
+  pick();
+  await screen.findByText(/The report below was read before/);
+  await waitFor(() => expect((screen.getByRole('combobox', { name: 'Report week' }) as HTMLSelectElement).disabled).toBe(false));
+  pick();
+  await waitFor(() => expect(reads(calls).filter((u) => u.includes('week='))).toHaveLength(2));
+  expect(reads(calls).filter((u) => u.endsWith('/debts'))).toHaveLength(1);
+});
+
+it('a debt section whose store could not be read is not called ready', async () => {
+  open('', [[/\/v2\/debts$/, { ...sample.debts, whole: false, own: { title: 'Company debt', message: 'The stored rows could not be drawn (KeyError).' } }]]);
+  await screen.findByText('The stored rows could not be drawn (KeyError).');
+  await waitFor(() => expect(screen.getAllByText('down').length).toBeGreaterThan(0));
 });
 
 it('a saved view keeps the open folds and not the week', async () => {

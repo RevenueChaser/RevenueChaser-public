@@ -21,6 +21,7 @@ import { SegmentedControl } from './primitives';
 import {
   absoluteTick,
   compactTick,
+  drawOrder,
   alignedData,
   CategoricalChartBlocked,
   lastValue,
@@ -120,9 +121,10 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
 
     // The column form's arrays are handed over as they came (#1762); uPlot reads null as a gap.
     // The edges of the bands stand before the series, so the lines are drawn over the fills.
-    const bands = body.bands ?? [];
-    const edges = bands.flatMap((band) => [band.low, band.high]);
+    // A stack has no bands: their edges are measured from zero, its parts are not.
     const stacked = isBars && body.stacked === true;
+    const bands = stacked ? [] : (body.bands ?? []);
+    const edges = bands.flatMap((band) => [band.low, band.high]);
     const data = (stacked ? stackedData(shape.data) : [shape.data[0], ...edges, ...shape.data.slice(1)]) as uPlot.AlignedData;
     const fixed: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
@@ -185,7 +187,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
           series: [
             {},
             ...edges.map(() => ({ stroke: 'transparent', width: 0, points: { show: false } })),
-            ...(stacked ? body.series.map((_series, i) => i).reverse() : body.series.map((_series, i) => i)).map((index) => {
+            ...drawOrder(seriesCount, stacked).map((index) => {
               const series = body.series[index];
               const colour = resolved(tokens.names[index], element);
               if (isBars) {

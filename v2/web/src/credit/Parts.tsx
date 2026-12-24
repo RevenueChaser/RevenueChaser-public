@@ -1,5 +1,5 @@
 /** The parts of the Credit Report screen, in v1's order and v1's words. */
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
 import { ChartBlock, Notice, Tile } from '../components';
 import { barsOf, type AiDebt, type OwnDebt, type Section, type Trend, type Words } from './data';
@@ -94,13 +94,15 @@ const BORROWERS: readonly Column[] = [
 ];
 
 export function AiDebtPart({ d }: { d: AiDebt }) {
+  // The same bars are the same chart: a fold or another week does not draw it again.
+  const chart = useMemo(() => (d.bars === undefined || d.bars.length === 0 ? null : barsOf(d.bars, d.legend ?? [])), [d.bars, d.legend]);
   return (
     <section className="rc-cr-panel" data-rc="credit-ai-debt">
       <h2>{d.title}</h2>
       {d.message !== '' && <Notice>{d.message}</Notice>}
       {d.line !== undefined && <p className="rc-cr-quiet">{d.line}</p>}
       {d.tiles !== undefined && <Tiles tiles={d.tiles} label={d.title} />}
-      {d.bars !== undefined && d.bars.length > 0 && <ChartBlock body={barsOf(d.bars, d.legend ?? [])} dataAsof={null} height={200} label="Held by data set and kind" />}
+      {chart !== null && <ChartBlock body={chart} dataAsof={null} height={200} label="Held by data set and kind" />}
       {d.kinds !== undefined && <Tiles tiles={d.kinds} label="Kinds of borrower" />}
       {d.rows !== undefined && (
         <WordTable

@@ -81,6 +81,11 @@ export function alignedData(body: Pick<ChartBody, 't' | 'series' | 'bands'>): Ar
   return [xs, ...body.series.map((series) => ('points' in series ? series.points.map(([, y]) => y) : []))];
 }
 
+/** The order the series are drawn in: a stack from its top part down (`stackedData`), any other chart as it came. Each
+ * number is the series' own place, which its name and its colour go by. */
+export const drawOrder = (count: number, stacked: boolean): number[] =>
+  Array.from({ length: count }, (_, i) => (stacked ? count - 1 - i : i));
+
 /** The columns of a stacked chart as uPlot draws them, `[x, top … base]`: each is its own value on top of those before it, and
  * the highest comes first, so a lower one is painted over it. A gap counts as nothing. */
 export function stackedData(data: ReadonlyArray<ReadonlyArray<number | null>>): Array<Array<number | null>> {

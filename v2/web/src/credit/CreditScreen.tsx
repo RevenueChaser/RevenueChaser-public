@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { readLive } from '../board/live';
 import { AppBar, CommandBox, Notice, ScreenToolbar, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
-import { useJobEnds } from '../components/jobs';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { footerLine } from '../format/format';
 import { weekFrom, type Debts, type Report } from './data';
@@ -41,9 +40,10 @@ export default function CreditScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const [week, setWeek] = useState(() => weekFrom(address));
   const [turn, setTurn] = useState(0);
+  /** Weeks picked: the same week picked again is read again, since that read may have failed. */
+  const [picks, setPicks] = useState(0);
   const again = () => setTurn((n) => n + 1);
-  useJobEnds(BOARD, again);
-  const report = useLane<Report>(`credit-report/v2${week === null ? '' : `?week=${week}`}`, turn);
+  const report = useLane<Report>(`credit-report/v2${week === null ? '' : `?week=${week}`}`, turn + picks);
   const debts = useLane<Debts>('credit-report/v2/debts', turn);
   const [folds, setFolds] = useState<readonly string[]>([]);
   const [note, setNote] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export default function CreditScreen() {
   );
 
   const reading = report.reading || debts.reading;
-  const down = report.why !== null || debts.why !== null;
+  const down = report.why !== null || debts.why !== null || debts.d?.whole === false;
   const status = reading ? 'loading' : down ? 'down' : 'ready';
   const files = r?.files.length ?? 0;
 
@@ -128,7 +128,10 @@ export default function CreditScreen() {
             {r.weeks.length > 0 && (
               <label className="rc-cr-pick">
                 Report week
-                <select className="rc-input" value={r.shown ?? ''} disabled={report.reading} onChange={(e) => setWeek(e.target.value)}>
+                <select className="rc-input" value={r.shown ?? ''} disabled={report.reading} onChange={(e) => {
+                    setWeek(e.target.value);
+                    setPicks((n) => n + 1);
+                  }}>
                   {r.weeks.map((w) => <option key={w.date} value={w.date}>{w.label}</option>)}
                 </select>
               </label>

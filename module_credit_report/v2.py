@@ -29,8 +29,8 @@ def report_answer(data: dict, today: date | None = None) -> dict:
         "ok": True, "title": board.TITLE, "sub": " ".join(board.SUB.split()),
         "help": [board.HELP_REPORT.strip(), HELP_JOBS, board.HELP_DEBT.strip()],
         "age": age, "late": late, "read": latest is not None,
-        "shown": str(shown["report_date"]) if shown else None,
-        "weeks": [{"date": str(w["report_date"]), "label": board.week_label(w)} for w in data["weeks"]],
+        "shown": (_said(shown["report_date"]) or None) if shown else None,
+        "weeks": [{"date": _said(w["report_date"]), "label": board.week_label(w)} for w in data["weeks"]],
         "trend": {"title": board.TREND_TITLE,
                   "weeks": [{"date": str(w["report_date"]), "label": f'{w["report_date"]:%d %b}' if w["report_date"] else "—",
                              "shown": w["sha256"] == on} for w in data["trend_weeks"]],
@@ -67,8 +67,7 @@ def _ai(p: dict | None) -> dict:
         return head | {
             "message": "", "line": ai_debt.line_of(snap), "tiles": ai_debt.tiles_of(p),
             "legend": [ai_debt.KINDS[key][0] for key in ai_debt.STACK],
-            "bars": [b | {"total": ai_debt.money(b["total"]), "sum": b["total"] or 0}
-                     for b in map(ai_debt.bar_of, p["sets"])],
+            "bars": [b | {"total": ai_debt.money(b["total"])} for b in map(ai_debt.bar_of, p["sets"])],
             "kinds": ai_debt.kinds_of(snap), "rows": ai_debt.rows_of(p),
             "source": [ai_debt.SOURCE[0], ai_debt.PAGE, ai_debt.SOURCE[1]]}
     except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as exc:

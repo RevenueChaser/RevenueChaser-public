@@ -71,7 +71,7 @@ const SpxGammaScreen = lazy(() => import('./spxgamma/SpxGammaScreen'));
 const EarningsScreen = lazy(() => import('./earnings/EarningsScreen'));
 // The Sector Rotation board draws a map and a treemap of its own; its screen arrives with its view.
 const RotationScreen = lazy(() => import('./rotation/RotationScreen'));
-// The LEAPS board is a live read; its screen arrives with its view.
+// The Credit Report and LEAPS boards are live reads; each screen arrives with its view.
 const CreditScreen = lazy(() => import('./credit/CreditScreen'));
 const LeapsScreen = lazy(() => import('./leaps/LeapsScreen'));
 // The VIX board (v2, part 2 of 2) arrives with its own view.

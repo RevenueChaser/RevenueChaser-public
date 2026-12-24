@@ -37,7 +37,7 @@ export type Company = Change & {
   via: string;
   funds: string;
 };
-export type Bar = { label: string; values: number[]; total: string; sum: number };
+export type Bar = { label: string; values: number[]; total: string };
 /** A section that has no rows says why in `message`. */
 type Told = { title: string; message: string };
 export type AiDebt = Told & {

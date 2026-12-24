@@ -167,7 +167,7 @@ def _age_line(latest: dict | None, today: date) -> str:
 
 def week_label(w: dict) -> str:
     """A report in the picker: its date, and its issue label where it prints one."""
-    return f'{w["report_date"]}{" · " + w["run"] if w["run"] else ""}'
+    return f'{w["report_date"] or ""}{" · " + w["run"] if w["run"] else ""}'
 
 
 def _picker(weeks: list[dict], shown: dict | None) -> str:
@@ -193,7 +193,7 @@ def trend_words(c: dict | None) -> dict | None:
     shown_as = numbers.show(c["value"], c["unit"], c["printed"]).removesuffix(" bp").removesuffix("%")
     asof = f', as of {c["asof_date"]}' if c.get("asof_date") else ""
     # a level: some layouts print its plus, some do not
-    return {"value": shown_as.removeprefix("+"), "title": f'as printed: {c["printed"]}{asof}', "bad": False}
+    return {"value": shown_as.removeprefix("+"), "title": f'as printed: {c["printed"] or ""}{asof}', "bad": False}
 
 
 def _trend_html(trend: list[dict], weeks: list[dict], shown: dict | None) -> str:
