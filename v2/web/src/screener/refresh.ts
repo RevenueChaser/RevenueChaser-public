@@ -51,6 +51,8 @@ export async function runJob(
   onStatus?: (status: string) => void,
   fetchFn: typeof fetch = fetch,
   pause: (ms: number) => Promise<void> = wait,
+  /** A refusal that names the job already running is that job's to follow, as v1's Recount does. */
+  join = false,
 ): Promise<Ended> {
   const failed = (said: string): Ended => ({ ok: false, said });
   try {
@@ -60,7 +62,8 @@ export async function runJob(
       body,
     });
     const started = await read(response);
-    if (!response.ok || typeof started.job_id !== 'string') return failed(`${word} refused: ${started.error ?? started.detail ?? `HTTP ${response.status}`}`);
+    const joined = join && response.status === 409;
+    if (!(response.ok || joined) || typeof started.job_id !== 'string') return failed(`${word} refused: ${started.error ?? started.detail ?? `HTTP ${response.status}`}`);
     ownJobs.add(started.job_id);
     globalThis.dispatchEvent?.(new Event(JOB_STARTED));
     for (;;) {

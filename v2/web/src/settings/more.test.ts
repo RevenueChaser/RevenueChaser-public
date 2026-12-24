@@ -60,10 +60,10 @@ describe('the words', () => {
     expect(readAge(read, read + 60 * 60_000)).toEqual({ clock: '10:05', stale: true });
   });
 
-  it('links a route to its own example through the door, and nothing else', () => {
+  it('links the catalog through the door, and no ask of a need', () => {
     const route = { method: 'GET', path: '/needs/<need>', what: 'x' };
-    expect(tryHref({ ...route, example: '/needs/prices.bars?summary=1' })).toBe('/api/v1/proxy/needs/prices.bars?summary=1');
-    expect(tryHref({ ...route, example: '//elsewhere.invalid' })).toBeNull();
+    expect(tryHref({ ...route, example: '/needs' })).toBe('/api/v1/proxy/needs');
+    expect(tryHref({ ...route, example: '/needs/prices.bars?summary=1' })).toBeNull();
     expect(tryHref(route)).toBeNull();
   });
 

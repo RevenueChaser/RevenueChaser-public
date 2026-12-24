@@ -1,20 +1,39 @@
 /** One part of a Settings page: its read, its three failure states and its fold, shared by every part that comes from
  * the flow cache (`/api/settings/<part>`). */
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { Notice, SkeletonRows } from '../components';
 import { readPart, type PartState } from './more';
 
-export function usePart<T>(url: string, pick: (body: Record<string, unknown>) => T | undefined): PartState<T> {
+/** The reads of one page: `turn` counts them, `reread` asks for the next, `said` hears the age of each answer. */
+type Reads = { turn: number; reread: () => void; said: (builtAt: string | null, rebuilding: boolean, staleError: string | null) => void };
+const ReadsContext = createContext<Reads>({ turn: 0, reread: () => undefined, said: () => undefined });
+export const ReadsProvider = ReadsContext.Provider;
+export const useReads = () => useContext(ReadsContext);
+
+/** One part, read again at every turn of the page; the answer on screen stays until the next one is there. */
+export function usePart<T>(url: string, pick: (body: Record<string, unknown>) => T | undefined, own = 0): PartState<T> {
   const [state, setState] = useState<PartState<T>>({ status: 'loading' });
+  const { turn, said } = useReads();
   useEffect(() => {
     let live = true;
-    void readPart(url, pick).then((next) => live && setState(next));
+    void readPart(url, pick).then((next) => {
+      if (!live) return;
+      setState(next);
+      if (next.status === 'ready' && next.builtAt !== null) said(next.builtAt, next.rebuilding, next.staleError);
+    });
     return () => {
       live = false;
     };
-  }, [url, pick]);
+  }, [url, pick, turn, own, said]);
   return state;
+}
+
+/** What stands in a part's place while it has nothing to show. */
+export function Unread({ title, state }: { title: string; state: PartState<unknown> }) {
+  if (state.status === 'loading') return <SkeletonRows widths={['30%', '20%', '30%']} rows={2} running={`Reading ${title.toLowerCase()}`} />;
+  if (state.status === 'down') return <Notice tone="amber" detail="The dashboard behind the door did not answer.">Upstream down: dashboard.</Notice>;
+  return state.status === 'failed' ? <Notice tone="neg" detail={state.detail}>{title} could not be read.</Notice> : null;
 }
 
 /** One folded part: its heading and count on one line, the body behind it; the read states in its place. */
@@ -40,9 +59,7 @@ export function Part<T>({ rc, title, about, state, summary, children }: {
       ) : (
         <>
           <h2 className="rc-settings-heading">{title}</h2>
-          {state.status === 'loading' && <SkeletonRows widths={['30%', '20%', '30%']} rows={2} running={`Reading ${title.toLowerCase()}`} />}
-          {state.status === 'down' && <Notice tone="amber" detail="The dashboard behind the door did not answer.">Upstream down: dashboard.</Notice>}
-          {state.status === 'failed' && <Notice tone="neg" detail={state.detail}>{title} could not be read.</Notice>}
+          <Unread title={title} state={state} />
         </>
       )}
     </section>

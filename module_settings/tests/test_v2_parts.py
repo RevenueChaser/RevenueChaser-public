@@ -27,8 +27,8 @@ def view() -> dict:
     bars["issues"] = [{"kind": "gap", "key": "XYZW", "detail": "no bar for 2026-10-27", "found_on": "2026-10-28"}]
     bars["recent"] = [{"checked_on": "2026-10-29", "result": "loaded", "source_as_of": "2026-10-28", "added": 5600,
                        "removed": 2, "calls": 12, "note": "one session"}]
-    view = control.build(nd, now=NOW)
-    view["gateway"] = {"n": "up", "cls": "ok", "label": "IBKR gateway · logged in", "login": LOGIN}
+    view = control.build(nd, now=NOW, ibkr={"state": "up"})
+    view["gateway"]["login"] = LOGIN
     return view
 
 
@@ -69,6 +69,21 @@ def test_the_builds_say_the_mode_the_audit_and_the_owed_keys(view):
     assert (spine["mode_note"], spine["parquet"], spine["audit"], spine["owed"]) == ("no mode on record", "no manifest yet", "no round yet", None)
 
 
+def test_a_build_step_says_each_folder_and_each_day_under_its_own_name(view):
+    files = {f["name"]: f for f in v2_parts.files_part(view)["files"]}
+    step = next(s for s in files["prices.duckdb"]["steps"] if s["dataset"] == "alpaca/bars")
+    assert (step["raw"], step["parquet"]) == ("52 files · 29.6 MB", "52 files · 8.6 MB")
+    assert (step["state"], step["checked"], step["source_as_of"], step["sources"]) == ("built", "29 Oct", "27 Oct", ["Alpaca"])
+
+
+def test_a_coverage_that_was_never_measured_is_neither_met_nor_missed():
+    nd = control_nd()
+    nd["datasets"][0].update(coverage=None, coverage_target=0.99)
+    files = v2_parts.control_part(control.build(nd, now=NOW))["files"]
+    got = next(d for f in files for d in f["datasets"] if d["dataset"] == nd["datasets"][0]["dataset"])
+    assert got["coverage"] == {"share": None, "target": 0.99, "text": "not measured yet · target 99%", "ok": None}
+
+
 def test_a_dataset_carries_its_coverage_its_open_rows_and_its_last_runs(view):
     files = {f["name"]: f for f in v2_parts.control_part(view)["files"]}
     bars = next(d for d in files["prices.duckdb"]["datasets"] if d["dataset"] == "alpaca/bars")
@@ -82,6 +97,6 @@ def test_neither_part_names_the_login_address(view, monkeypatch):
     monkeypatch.setattr(report, "_needs_catalog", dict)
     monkeypatch.setattr(report, "_board_inputs", dict)
     extras = report.settings_extras({**view, "read_errors": [{"table": "ibkr", "where": "ibkr_login.collect", "error": "OSError: locked"}]})
-    assert extras["control"]["gateway"] == {"state": "up", "ok": True, "words": "logged in", "login": True}
+    assert extras["control"]["gateway"] == {"state": "open", "ok": True, "words": "logged in", "login": True}
     assert extras["control"]["errors"][0]["error"] == "OSError: locked"
     assert extras["files"]["files"] and LOGIN not in json.dumps(extras)

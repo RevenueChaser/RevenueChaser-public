@@ -1,5 +1,7 @@
-/** The scheduled tasks (v1's Automations): a line a task, its command, conditions and log behind the fold. Read only: each
- * one runs from the server's own timer, and v1 too offers no button for such a task; its switch is on the Jobs board. */
+/** The scheduled tasks (v1's Automations): a line a task, its command, conditions and log behind the fold. Read only: on the
+ * server each one runs from its own timer, and v1 offers no button for such a task; its switch is on the Jobs board. */
+import { useEffect, useState } from 'react';
+
 import { Chip } from '../components';
 import { AUTOMATIONS_URL, clockWords, pickAutomations, resultTone, stampWords, stateOf, type Automation } from './files';
 import { Code, Dim, Part, usePart } from './part';
@@ -32,7 +34,15 @@ function Row({ row }: { row: Automation }) {
 }
 
 export function Automations() {
-  const state = usePart(AUTOMATIONS_URL, pickAutomations);
+  const [look, setLook] = useState(0);
+  const state = usePart(AUTOMATIONS_URL, pickAutomations, look);
+  // A running task is looked at again every 5 s, as on v1; an idle list is read once.
+  const running = state.status === 'ready' && state.data.rows.some((r) => r.state === 'running');
+  useEffect(() => {
+    if (!running) return undefined;
+    const timer = window.setTimeout(() => setLook(look + 1), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [running, look]);
   return (
     <Part rc="settings-automations" title="Automations" state={state}
       about="The scheduled tasks RevenueChaser owns, with their state read live from the server's timers. Press a line for what it does, its command, its conditions and its log."

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Notice, SkeletonRows } from '../components';
 import { readPart } from './more';
+import { useReads } from './part';
 import {
   FETCH_EXTRAS_URL,
   MON,
@@ -516,6 +517,7 @@ function FileGroup({ x, f, applied }: { x: Extras; f: FetchFile; applied: Applie
 }
 
 export function FetchExtras() {
+  const { turn } = useReads();
   const [state, setState] = useState<{ status: 'loading' } | { status: 'ready'; data: Extras } | { status: 'down' } | { status: 'failed'; detail: string }>({ status: 'loading' });
   useEffect(() => {
     let live = true;
@@ -523,7 +525,7 @@ export function FetchExtras() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [turn]);
   const x = state.status === 'ready' ? state.data : null;
   const start = useMemo(() => (x ? restoreApplied(x.universe, read) : null), [x]);
   const [applied, setApplied] = useState<Applied | null>(null);

@@ -10,7 +10,7 @@
  * has its ticker lookup, the two data flows, the served files and the board files, the LLM writers, and folded under
  * them the need catalog, the routes, the board inputs and the automations.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../components';
 import { V2_BOARDS, openBoard } from '../components/boards';
@@ -26,6 +26,7 @@ import { LlmWriters } from './LlmWriters';
 import { ServedFiles } from './ServedFiles';
 import { TickerLookup } from './TickerLookup';
 import { STALE_MINUTES, readAge } from './more';
+import { ReadsProvider } from './part';
 import './settings.css';
 
 export const SETTINGS_PAGES: readonly SettingsGroup[] = [
@@ -69,28 +70,57 @@ function SettingRow({ label, about, children }: { label: string; about: string; 
   );
 }
 
-/** When this page read its data, what it holds and starts, and v1's strip once that read is an hour old. */
-function ReadLine({ readMs, onRefresh, children }: { readMs: number; onRefresh: () => void; children: ReactNode }) {
-  const [nowMs, setNowMs] = useState(readMs);
+type Age = { builtMs: number; rebuilding: boolean; staleError: string | null };
+
+/** The reads of a page's parts. The dashboard answers with the model it has and builds a newer one behind the answer, so
+ * the parts are read again while it says so: 3, 6 and 12 s later, no more. */
+function usePageReads() {
+  const [turn, setTurn] = useState(0);
+  const [age, setAge] = useState<Age | null>(null);
+  const waits = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const next = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    setTurn((n) => n + 1);
+  }, []);
+  const reread = useCallback(() => {
+    waits.current = 0;
+    next();
+  }, [next]);
+  const said = useCallback((builtAt: string | null, rebuilding: boolean, staleError: string | null) => {
+    const builtMs = Date.parse(builtAt ?? '');
+    if (Number.isFinite(builtMs)) setAge({ builtMs, rebuilding, staleError });
+    if (rebuilding && waits.current < 3 && timer.current === undefined) timer.current = window.setTimeout(next, 3_000 * 2 ** waits.current++);
+  }, [next]);
+  return { reads: useMemo(() => ({ turn, reread, said }), [turn, reread, said]), age, reread };
+}
+
+/** The time the numbers on this page are from, what the page holds and starts, and v1's strip once they are an hour old. */
+function ReadLine({ age, onRefresh, children }: { age: Age | null; onRefresh: () => void; children: ReactNode }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const look = () => setNowMs(Date.now());
+    look();
     const timer = window.setInterval(look, 60_000);
     document.addEventListener('visibilitychange', look);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', look);
     };
-  }, []);
-  const { clock, stale } = readAge(readMs, nowMs);
+  }, [age]);
+  const { clock, stale } = age === null ? { clock: null, stale: false } : readAge(age.builtMs, nowMs);
   return (
     <div data-rc="settings-read">
-      {stale && (
+      {stale && age?.rebuilding === false && (
         <p className="rc-notice rc-fx-go" data-tone="amber" role="status" data-rc="settings-stale">
-          <b>Stale</b> this page was read at {clock} <button type="button" className="rc-button" onClick={onRefresh}>Refresh</button>
+          <b>Stale</b> these numbers are from {clock} <button type="button" className="rc-button" onClick={onRefresh}>Refresh</button>
         </p>
       )}
+      {age?.staleError && <p className="rc-more-dim">The last rebuild failed: {age.staleError}</p>}
       <details className="rc-settings-help">
-        <summary>Read {clock} (Amsterdam) · What am I looking at?</summary>
+        <summary>{clock === null ? '' : `Read ${clock} (Amsterdam) · `}What am I looking at?</summary>
         {children}
       </details>
     </div>
@@ -114,18 +144,19 @@ const HEALTH_HELP = (
   </p>
 );
 
-function Page({ id, readMs, onRefresh }: { id: string; readMs: number; onRefresh: () => void }) {
+function Page({ id }: { id: string }) {
+  const { reads, age, reread } = usePageReads();
   if (id === 'data') {
     return (
-      <div className="rc-settings-stack">
-        <ReadLine readMs={readMs} onRefresh={onRefresh}>{DATA_HELP}</ReadLine>
+      <ReadsProvider value={reads}><div className="rc-settings-stack">
+        <ReadLine age={age} onRefresh={reread}>{DATA_HELP}</ReadLine>
         <TickerLookup />
         <DataFlow />
         <ServedFiles />
         <LlmWriters />
         <DatabaseMore />
         <Automations />
-      </div>
+      </div></ReadsProvider>
     );
   }
   if (id === 'appearance') {
@@ -154,20 +185,18 @@ function Page({ id, readMs, onRefresh }: { id: string; readMs: number; onRefresh
   if (id === 'logs') return <GrafanaFrame board={LOGS_BOARD} title="Job run logs (Grafana, RC group)" />;
   // Fetch/Health: Grafana's Jobs RC group, then what v1 keeps under it: the control parts, the universe and the fills.
   return (
-    <div className="rc-settings-stack">
-      <ReadLine readMs={readMs} onRefresh={onRefresh}>{HEALTH_HELP}</ReadLine>
+    <ReadsProvider value={reads}><div className="rc-settings-stack">
+      <ReadLine age={age} onRefresh={reread}>{HEALTH_HELP}</ReadLine>
       <GrafanaFrame />
       <Control />
       <FetchExtras />
-    </div>
+    </div></ReadsProvider>
   );
 }
 
 export function SettingsScreen() {
   const [page, setPage] = useState(() => pageFromSearch(window.location.search));
   const [nowMs] = useState(() => Date.now());
-  // A page reads its data when it opens; Refresh opens it again.
-  const [readMs, setReadMs] = useState(nowMs);
   // In the boards' own frame, so the left rail stays and leads back (avo 12 Dec 2026: "V2 boardda hala settings yok").
   return (
     <Shell
@@ -183,12 +212,12 @@ export function SettingsScreen() {
         />
       }
       // The pages are tabs on the top strip, as Fundamentals / Rules are (avo 12 Dec 2026: "bunlar tab olmali").
-      sections={{ items: SETTINGS_TABS, active: page, onSelect: (next) => { setPage(next); setReadMs(Date.now()); } }}
+      sections={{ items: SETTINGS_TABS, active: page, onSelect: setPage }}
       statusBar={null}
     >
       <main className="rc-settings-screen" data-rc="settings-screen">
         <div className="rc-settings-content">
-          <Page key={`${page} ${readMs}`} id={page} readMs={readMs} onRefresh={() => setReadMs(Date.now())} />
+          <Page key={page} id={page} />
         </div>
       </main>
     </Shell>

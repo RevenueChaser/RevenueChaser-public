@@ -300,7 +300,7 @@ jobs.register("settings_refresh", runners.run_settings, ["module_settings"], req
 # The journey table's disk picture (#434): a readdir/stat walk of the HDD trees, so it belongs on the long worker
 # and never in a render. It re-renders the Settings board when it is done, so ``produces`` names that board and the
 # shell reloads the tab -- without it a 25 s walk is invisible and the page keeps serving its old artifact.
-jobs.register("storage_picture", runners.run_storage_picture, ["module_settings"],
+jobs.register("storage_picture", lambda uw=None: _run_storage_picture(uw), ["module_settings"],
               requires_uw=False, lane="long")
 jobs.register("module_value_chain", runners.run_value_chain, ["module_value_chain"], requires_uw=False)
 # The Relatedness board's whole-board Fetch: the profiling pass the weekly task used to run in a writer process of
@@ -1833,7 +1833,7 @@ def api_settings_tickers():
 #: answers the model it has at once and, when that is over a minute old, rebuilds it behind the answer. A build
 #: also saves the model to ``_FLOW_FILE``, so the first request after a restart answers that one, with its own
 #: ``built_at``, and rebuilds behind it. ``_FLOW_LOCK`` is held by whoever builds: never more than one build.
-_FLOW_CACHE: dict = {"at": 0.0, "model": None, "built_at": None, "error": None, "thread": None}
+_FLOW_CACHE: dict = {"at": 0.0, "model": None, "built_at": None, "error": None, "thread": None, "changed": 0.0}
 _FLOW_LOCK = threading.Lock()
 FLOW_CACHE_S = 60.0
 #: The saved model: a regenerable cache file, not store data.
@@ -1845,7 +1845,8 @@ def _flow_build() -> None:
 
     from revenuechaser.module_settings import report
 
-    _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic(), error=None,
+    began = time.monotonic()
+    _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic(), began=began, error=None,
                        built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     try:  # the model for the first request after a restart; a failed save costs that request its wait, no more
         tmp = _FLOW_FILE.with_suffix(".tmp")
@@ -1877,7 +1878,7 @@ def _flow_rebuild() -> None:
     except Exception as exc:  # noqa: BLE001 - the last good model stays; the next request tries again
         logger.warning("settings flow could not be rebuilt: %s", exc)
         # ``at`` moves too, so the next try waits its minute like any rebuild; ``built_at`` stays the good model's
-        _FLOW_CACHE.update(error=f"{type(exc).__name__}: {exc}"[:300], at=time.monotonic())
+        _FLOW_CACHE.update(error=f"{type(exc).__name__}: {exc}"[:300], at=time.monotonic(), began=time.monotonic())
     finally:
         _FLOW_LOCK.release()
 
@@ -1893,15 +1894,34 @@ def _flow_current():
                 except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
                     logger.warning("settings flow could not be built: %s", exc)
                     return None, (jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503)
-    if time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
+    old = time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S or _flow_behind()
+    if old and _FLOW_LOCK.acquire(blocking=False):
         _FLOW_CACHE["thread"] = threading.Thread(target=_flow_rebuild, name="settings-flow", daemon=True)
         _FLOW_CACHE["thread"].start()
     return _FLOW_CACHE["model"], None
 
 
+def _flow_behind() -> bool:
+    """Whether a press changed what the model shows after its build began (a stock filter, a folder recount)."""
+    return _FLOW_CACHE.get("changed", 0.0) > _FLOW_CACHE.get("began", 0.0)
+
+
+def _flow_changed() -> None:
+    _FLOW_CACHE["changed"] = time.monotonic()
+
+
+def _run_storage_picture(uw=None):
+    try:
+        return runners.run_storage_picture(uw)
+    finally:  # it ends by raising its own closing line (JobMessage)
+        _flow_changed()
+
+
 def _flow_age() -> dict:
+    """``rebuilding``: a newer model is being built, so a page that shows the age asks once more."""
+    thread = _FLOW_CACHE["thread"]
     return {"built_at": _FLOW_CACHE["built_at"], "stale": _FLOW_CACHE["error"] is not None,
-            "error": _FLOW_CACHE["error"]}
+            "error": _FLOW_CACHE["error"], "rebuilding": thread is not None and thread.is_alive()}
 
 
 @app.route("/api/settings/flow")
@@ -1970,10 +1990,11 @@ def api_settings_control():
     return _flow_extra("control")
 
 
-@app.route("/api/settings/ibkr-login")
+@app.route("/api/settings/ibkr-login", methods=["POST"])
 def api_settings_ibkr_login():
     """The gateway's login address (``RC_IBKR_LOGIN_URL``), read when v2's "log in" is pressed; 404 when it is unset.
-    A route of its own, so the address stands in no kept file and in no answer a page only shows."""
+    A press and not a read, so that the door asks who presses, and the address stands in no kept file and in no answer a
+    page only shows."""
     from revenuechaser.module_settings import inventory, report
 
     url = report._ibkr_login_href(inventory._ibkr_login_url())
@@ -2776,6 +2797,7 @@ def api_build_switch(name: str):
     if not isinstance(on, bool):
         return jsonify({"ok": False, "error": "on must be true or false"}), 400
     ops.switch_set(name, on, by=_requested_by())
+    _flow_changed()
     return jsonify({"ok": True, "name": name, "switch": ops.switch_get(name)})
 
 

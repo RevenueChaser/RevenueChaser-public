@@ -31,8 +31,8 @@ for (const width of WIDTHS) {
       const box = await frame.boundingBox();
       const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 84 px
       expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80 - side); // the pages are tabs above it, nothing beside it
-      // Nothing of ours is drawn beside it: no table, no copy of the rows.
-      await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
+      // Its own rows are not drawn again: what stands under it is what v1 keeps there, each in its own section.
+      await expect(page.locator('[data-rc="grafana-rc"] table, [data-rc="grafana-rc"] [role="table"]')).toHaveCount(0);
     });
   }
 }

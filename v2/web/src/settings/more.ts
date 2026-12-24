@@ -50,7 +50,9 @@ export type BoardCard = {
   settings?: { inputs?: SettingField[]; fine?: SettingField[]; derived?: { label?: string; value?: unknown } | null };
 };
 
-export type PartState<T> = { status: 'loading' } | { status: 'ready'; data: T; builtAt: string | null } | { status: 'down' } | { status: 'failed'; detail: string };
+/** `builtAt`, `rebuilding`, `staleError`: the age of the dashboard's model, whether a newer one is on its way, and why the last
+ * rebuild failed. */
+export type PartState<T> = { status: 'loading' } | { status: 'ready'; data: T; builtAt: string | null; rebuilding: boolean; staleError: string | null } | { status: 'down' } | { status: 'failed'; detail: string };
 
 export const NEEDS_URL = '/api/v1/proxy/api/settings/needs';
 export const BOARD_INPUTS_URL = '/api/v1/proxy/api/settings/board-inputs';
@@ -63,7 +65,13 @@ export async function readPart<T>(url: string, pick: (body: Record<string, unkno
     const body = (await response.json()) as Record<string, unknown>;
     const data = response.ok ? pick(body) : undefined;
     if (data === undefined) return { status: 'failed', detail: typeof body.error === 'string' ? body.error : `HTTP ${response.status}` };
-    return { status: 'ready', data, builtAt: typeof body.built_at === 'string' ? body.built_at : null };
+    return {
+      status: 'ready',
+      data,
+      builtAt: typeof body.built_at === 'string' ? body.built_at : null,
+      rebuilding: body.rebuilding === true,
+      staleError: body.stale === true ? String(body.error ?? 'unknown error') : null,
+    };
   } catch {
     return { status: 'down' };
   }
@@ -134,8 +142,9 @@ export function stateNote(card: BoardCard): { tone: 'neutral' | 'neg'; text: str
   return null;
 }
 
-/** The dashboard reads a route's own example through the door's proxy; only a path of its own is a link. */
-export const tryHref = (route: NeedRoute): string | null => (route.example?.startsWith('/needs') ? `/api/v1/proxy${route.example}` : null);
+/** The one example the door opens: the catalog. An ask of a need is counted in the dashboard's request log, so its
+ * example is printed and is no link. */
+export const tryHref = (route: NeedRoute): string | null => (route.example === '/needs' ? `/api/v1/proxy${route.example}` : null);
 
 /** v1's strip (`control_render.STALE_MINUTES`): how old the page's read may be before it says so. */
 export const STALE_MINUTES = 60;

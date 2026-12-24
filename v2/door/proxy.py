@@ -114,10 +114,8 @@ ROUTES: tuple[Route, ...] = (
         "/api/settings/fetch-extras",
         "/api/settings/files",
         "/api/settings/control",
-        "/api/settings/ibkr-login",
-        # The need catalog's own routes, which Settings prints with a "Try" link: store reads, at most 5,000 rows.
+        # The need catalog as JSON. An ask of one need is not opened: the dashboard counts it in the request log.
         "/needs",
-        "/needs/{need}",
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",
@@ -261,6 +259,8 @@ ROUTES: tuple[Route, ...] = (
         # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
         # store file; the dashboard refuses a second press while one runs.
         "/run/storage-picture",
+        # The IBKR gateway's login address, asked when "Log in" is pressed: a press, so only a known login gets it.
+        "/api/settings/ibkr-login",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

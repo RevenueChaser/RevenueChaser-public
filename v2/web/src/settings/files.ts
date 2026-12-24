@@ -57,7 +57,7 @@ export type FilesPart = {
 
 export type Health = {
   dataset: string;
-  coverage: { share: number | null; target: number | null; text: string; ok: boolean } | null;
+  coverage: { share: number | null; target: number | null; text: string; ok: boolean | null } | null;
   open: number;
   issues: { kind: string; detail: string; key: string; since: string }[];
   runs: { when: string | null; result: string | null; as_of: string | null; rows: string; calls: string; note: string | null }[];
@@ -120,9 +120,9 @@ export const cellWords = (value: unknown): string =>
 
 /** The gateway's login address, asked at the press; anything that is not a web address is refused. */
 export const readLogin = (get: typeof fetch = fetch): Promise<Said<string>> =>
-  ask(LOGIN_URL, (body) => (typeof body.url === 'string' && /^https?:\/\//.test(body.url) ? body.url : undefined), {}, get);
+  ask(LOGIN_URL, (body) => (typeof body.url === 'string' && /^https?:\/\//.test(body.url) ? body.url : undefined), { method: 'POST', headers: { 'X-RC-Panel': 'v2' } }, get);
 
-/** One board's stock filter turned on or off, v1's own switch route; the answer is the state the store now holds. */
+/** One board's stock filter turned on or off, v1's own switch route; the answer is the state asked for, once the store took it. */
 export const pressFilter = (name: string, on: boolean, get: typeof fetch = fetch): Promise<Said<boolean>> =>
   ask(`${API}build/switch/${encodeURIComponent(name)}`, (body) => (body.ok === true ? on : undefined), {
     method: 'POST',

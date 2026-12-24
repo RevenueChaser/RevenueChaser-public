@@ -5,6 +5,7 @@ import { Notice, SkeletonRows } from '../components';
 import { age, amsterdamTime, parseAsof } from '../format/format';
 import { FlowDiagram } from './FlowDiagram';
 import { boardFlow, readFlow, type FlowState } from './flow';
+import { useReads } from './part';
 
 /** `fit`: the box takes the drawn diagram's own height once it is read (a short diagram leaves no empty box); a
  *  file's opened tables then scroll inside it. Without `fit` the box keeps the page's fixed height (R4). */
@@ -38,13 +39,14 @@ function FlowPanel({ rc, title, about, state, fit = false, children }: { rc: str
 /** Both flows of the Database page, from one read of `/api/settings/flow`. */
 export function DataFlow() {
   const [state, setState] = useState<FlowState>({ status: 'loading' });
+  const { turn } = useReads();
   useEffect(() => {
     let live = true;
     void readFlow().then((next) => live && setState(next));
     return () => {
       live = false;
     };
-  }, []);
+  }, [turn]);
   const flow = state.status === 'ready' ? state.flow : null;
   const cards = state.status === 'ready' ? state.cards : null;
   const boards = useMemo(() => (flow && cards ? boardFlow(flow, cards) : null), [flow, cards]);

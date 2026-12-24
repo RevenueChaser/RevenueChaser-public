@@ -1,11 +1,13 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { Automations } from './Automations';
 import { Control } from './Control';
 import { DatabaseMore } from './DatabaseMore';
 import { ServedFiles } from './ServedFiles';
+import { ReadsProvider } from './part';
 import { SettingsScreen } from './SettingsScreen';
 import type { Automation, ControlPart, FilesPart } from './files';
 
@@ -38,7 +40,7 @@ const FILES: FilesPart = {
 const CONTROL: ControlPart = {
   read_at: null,
   errors: [{ table: 'ibkr', where: 'ibkr_login.collect', error: 'OSError: locked' }],
-  gateway: { state: 'up', ok: true, words: 'logged in', login: true },
+  gateway: { state: 'open', ok: true, words: 'logged in', login: true },
   filters: [
     { name: 'stock-filter-news', label: 'News', on: false, words: 'hides 7 today' },
     { name: 'stock-filter-comovement', label: 'Co-movement', on: null, words: 'hides 0 today · takes effect at the next run' },
@@ -92,6 +94,13 @@ const unfold = async (box: Element | null) => {
     await new Promise((r) => setTimeout(r, 0));
   });
 };
+const quiet = () => undefined;
+/** A page whose parts are read again on request, as the Settings screen's. */
+function Reads({ children }: { children: ReactNode }) {
+  const [turn, setTurn] = useState(0);
+  return <ReadsProvider value={{ turn, reread: () => setTurn((n) => n + 1), said: quiet }}>{children}</ReadsProvider>;
+}
+const posts = () => calls.filter((c) => c.method === 'POST');
 const row = (box: HTMLElement, id: string) => [...(box.querySelector(`[data-row="${id}"]`) as HTMLElement).children].map((c) => c.textContent);
 
 it('draws the serving builds with the mode, the audit and the keys owed', async () => {
@@ -161,43 +170,55 @@ it('shows the gateway and asks its address only at the press, in a new tab', asy
   const tab = { opener: 'x' as unknown, location: { href: '' }, close: vi.fn() };
   vi.stubGlobal('open', vi.fn(() => tab));
   render(<Control />);
-  await waitFor(() => expect(part('gateway').textContent).toContain('IBKR gatewayuplogged in'));
+  await waitFor(() => expect(part('gateway').textContent).toContain('IBKR gatewayopenlogged in'));
   expect(calls.map((c) => c.path)).not.toContain('settings/ibkr-login');
   answers['settings/ibkr-login'] = [200, { ok: true, url: 'https://gateway.invalid/login' }];
   fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
   await waitFor(() => expect(tab.location.href).toBe('https://gateway.invalid/login'));
   expect(tab.opener).toBeNull();
+  expect(posts().map((c) => c.path)).toEqual(['settings/ibkr-login']);
   answers['settings/ibkr-login'] = [404, { ok: false, error: 'RC_IBKR_LOGIN_URL is not set' }];
   fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
   await waitFor(() => expect(within(part('gateway')).getByRole('status').textContent).toBe('RC_IBKR_LOGIN_URL is not set'));
   expect(tab.close).toHaveBeenCalledOnce();
+  // a tab the browser would not open: the address is not asked at all
+  vi.stubGlobal('open', vi.fn(() => null));
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+  await waitFor(() => expect(within(part('gateway')).getByRole('status').textContent).toBe('the browser blocked the new tab'));
+  expect(posts()).toHaveLength(2);
 });
 
-it('turns a board stock filter on, and keeps it off when the press is refused', async () => {
-  render(<Control />);
+it('turns a board stock filter on, reads the page again, and stays as it was when a press is refused', async () => {
+  render(<Reads><Control /></Reads>);
   const news = () => document.querySelector('[data-name="stock-filter-news"]') as HTMLButtonElement;
   await waitFor(() => expect(news().textContent).toBe('News: offhides 7 today'));
   expect((document.querySelector('[data-name="stock-filter-comovement"]') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(news());
   await waitFor(() => expect(news().getAttribute('aria-pressed')).toBe('true'));
-  expect(calls.at(-1)).toEqual({ method: 'POST', path: 'build/switch/stock-filter-news', body: '{"on":true}' });
+  expect(posts()).toEqual([{ method: 'POST', path: 'build/switch/stock-filter-news', body: '{"on":true}' }]);
+  await waitFor(() => expect(calls.filter((c) => c.path === 'settings/control')).toHaveLength(2));
+  // the answer is still the model from before the press: the switch shows the press
+  expect(news().getAttribute('aria-pressed')).toBe('true');
   answers['build/switch/stock-filter-news'] = [400, { ok: false, error: 'unknown switch' }];
   fireEvent.click(news());
   await waitFor(() => expect(news().textContent).toBe('News: onunknown switch'));
 });
 
-it('recounts the folders as a job and says how it ended', async () => {
+it('recounts the folders as a job, reads the new age, and follows a count that already runs', async () => {
   answers['run/storage-picture'] = [202, { ok: true, job_id: 'j1' }];
   answers['job/j1'] = [200, { ok: true, job: { status: 'done' } }];
-  render(<Control />);
+  answers['job/j2'] = [200, { ok: true, job: { status: 'error', error: 'the disk is away' } }];
+  render(<Reads><Control /></Reads>);
   await waitFor(() => expect(part('folders').textContent).toContain('last count: walked 08:30, 2 h ago'));
   fireEvent.click(screen.getByRole('button', { name: 'Recount folders' }));
   await waitFor(() => expect(within(part('folders')).getByRole('status').textContent).toBe('Queued…'));
-  await waitFor(() => expect(part('folders').textContent).toContain('last count: just now'), { timeout: 6000 });
-  expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['run/storage-picture']);
+  answers['settings/control'] = [200, { ok: true, ...CONTROL, walked: 'walked 11:02, 0 h ago' }];
+  await waitFor(() => expect(part('folders').textContent).toContain('last count: walked 11:02, 0 h ago'), { timeout: 6000 });
+  expect(within(part('folders')).getByRole('status').textContent).toBe('Counted.');
+  expect(posts().map((c) => c.path)).toEqual(['run/storage-picture']);
   answers['run/storage-picture'] = [409, { ok: false, error: 'The disk picture is already queued or running.', job_id: 'j2' }];
   fireEvent.click(screen.getByRole('button', { name: 'Recount folders' }));
-  await waitFor(() => expect(within(part('folders')).getByRole('status').textContent).toBe('Recount refused: The disk picture is already queued or running.'));
+  await waitFor(() => expect(within(part('folders')).getByRole('status').textContent).toBe('Recount failed: the disk is away'), { timeout: 6000 });
 }, 15_000);
 
 it('gives each dataset its coverage, its open problems and its last runs', async () => {
@@ -217,33 +238,85 @@ it('lists the scheduled tasks with their state, their times and their log, and n
   expect(part('settings-automations').querySelector('button')).toBeNull();
 });
 
-it('gives a route a link to its own example, and a funnel its link and its signs', async () => {
-  answers['settings/needs'] = [200, { ok: true, catalog: [], counts: {}, readers_error: null, read_at: null, routes: [{ method: 'GET', path: '/needs', what: 'The catalog as JSON.', example: '/needs' }] }];
+it('gives the catalog its link, the other routes their example, and a funnel its link and its signs', async () => {
+  answers['settings/needs'] = [200, { ok: true, catalog: [], counts: {}, readers_error: null, read_at: null, routes: [{ method: 'GET', path: '/needs', what: 'The catalog as JSON.', example: '/needs' }, { method: 'GET', path: '/needs/<need>', what: 'One need.', example: '/needs/prices.bars?tickers=AAPL' }] }];
   answers['settings/board-inputs'] = [200, { ok: true, boards: [{ key: 'module_comovement', label: 'Co-movement', state: 'ok', error: null, as_of: null, price_basis: null, params: [], window: {}, reads: [],
     funnel_steps: [{ label: 'Scanned universe', count: 5600, kind: 'start' }, { label: 'Below the floor', count: 40, kind: 'drop', by_design: true }, { label: 'No type', count: 2, kind: 'note', link: { tab: 'module_settings', label: 'Settings → Identity' } }] }] }];
   render(<DatabaseMore />);
   await waitFor(() => expect(part('settings-routes').querySelector('a')?.getAttribute('href')).toBe('/api/v1/proxy/needs'));
+  expect(part('settings-routes').querySelectorAll('a')).toHaveLength(1);
+  expect(part('settings-routes').textContent).toContain('Try: /needs/prices.bars?tickers=AAPL');
   await waitFor(() => expect(part('board-input')).not.toBeNull());
   expect(part('board-input').textContent).toContain('−40');
-  expect(part('board-input').querySelector('a')?.getAttribute('href')).toBe('?view=settings');
+  expect(part('board-input').querySelector('a')?.getAttribute('href')).toBe('?view=settings&page=health');
 });
 
-it('says when the page was read, and offers Refresh once that is an hour ago', async () => {
-  vi.useFakeTimers({ now: Date.parse('2026-12-24T09:05:00Z') });
+it('looks at a running task again, and leaves an idle list alone', async () => {
+  vi.useFakeTimers();
+  answers.automations = [200, { ok: true, available: true, rows: [{ ...TASK, state: 'running' }] }];
+  render(<Automations />);
+  await settle();
+  expect(part('automation').textContent).toContain('Running');
+  answers.automations = [200, { ok: true, available: true, rows: [TASK] }];
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  await settle();
+  expect(part('automation').textContent).toContain('Enabled');
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(calls).toHaveLength(2);
+});
+
+it('says when a part could not be read in every place it leaves empty', async () => {
+  answers['settings/control'] = [503, { ok: false, error: 'OSError: locked' }];
+  render(<Control />);
+  await waitFor(() => expect(part('settings-control').textContent).toContain('Gateway, folders and stock filter could not be read.OSError: locked'));
+  expect(part('settings-health').textContent).toContain('OSError: locked');
+});
+
+/** Lets the answers in hand arrive under the pinned clock. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await act(() => vi.advanceTimersByTimeAsync(1));
+};
+const HOUR = 60 * 60_000;
+const openData = async () => {
   window.history.replaceState(null, '', '/?view=settings&page=data');
   render(<SettingsScreen />);
-  await act(() => vi.advanceTimersByTimeAsync(59 * 60_000));
+  await settle();
+};
+const reads = () => calls.filter((c) => c.path === 'settings/files').length;
+
+it('says what time its numbers are from, and offers Refresh once that is an hour ago', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-24T09:05:00Z') });
+  answers['settings/files'] = [200, { ok: true, ...FILES, built_at: '2026-12-24T09:05:00+00:00', rebuilding: false }];
+  await openData();
+  await act(() => vi.advanceTimersByTimeAsync(HOUR - 60_000));
   expect(part('settings-read').textContent).toContain('Read 10:05 (Amsterdam) · What am I looking at?');
   expect(part('settings-stale')).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(60_000));
-  expect(part('settings-stale').textContent).toContain('this page was read at 10:05');
-  const reads = () => calls.filter((c) => c.path === 'settings/files').length;
+  expect(part('settings-stale').textContent).toContain('these numbers are from 10:05');
   expect(reads()).toBe(1);
-  await act(async () => {
-    fireEvent.click(within(part('settings-stale')).getByRole('button', { name: 'Refresh' }));
-    await vi.advanceTimersByTimeAsync(0);
-  });
+  answers['settings/files'] = [200, { ok: true, ...FILES, built_at: '2026-12-24T10:05:00+00:00', rebuilding: false }];
+  fireEvent.click(within(part('settings-stale')).getByRole('button', { name: 'Refresh' }));
+  await settle();
   expect(reads()).toBe(2);
   expect(part('settings-stale')).toBeNull();
   expect(part('settings-read').textContent).toContain('Read 11:05');
+});
+
+it('reads again while the dashboard builds a newer model, and names a rebuild that failed', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-24T14:00:00Z') });
+  answers['settings/files'] = [200, { ok: true, ...FILES, built_at: '2026-12-24T08:00:00+00:00', rebuilding: true }];
+  await openData();
+  expect(part('settings-read').textContent).toContain('Read 09:00');
+  expect(part('settings-stale')).toBeNull();
+  answers['settings/files'] = [200, { ok: true, ...FILES, built_at: '2026-12-24T14:00:02+00:00', rebuilding: false }];
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  await settle();
+  expect(part('settings-read').textContent).toContain('Read 15:00');
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(reads()).toBe(2);
+  cleanup();
+  answers['settings/files'] = [200, { ok: true, ...FILES, built_at: '2026-12-24T08:00:00+00:00', rebuilding: false, stale: true, error: 'OSError: locked' }];
+  await openData();
+  expect(part('settings-read').textContent).toContain('The last rebuild failed: OSError: locked');
+  expect(part('settings-stale')).not.toBeNull();
 });

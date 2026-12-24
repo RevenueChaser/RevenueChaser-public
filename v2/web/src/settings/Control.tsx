@@ -1,24 +1,23 @@
 /** Under the Fetch/Health frame beside the universe and the fills: what v1 keeps there (`control_render.render_fetch`):
  * the IBKR gateway with its login, the stock filter of each board, the folder counts' age with their recount, and for
  * each served file the coverage, the open problems row by row and the last three runs. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Chip, Notice } from '../components';
 import { runJob } from '../screener/refresh';
 import { CONTROL_URL, pickControl, pressFilter, readLogin, type ControlPart, type Health, type StockFilter } from './files';
-import { Code, Dim, Grid, Part, usePart } from './part';
+import { Code, Dim, Grid, Part, Unread, usePart, useReads } from './part';
 
 function Gateway({ gateway }: { gateway: ControlPart['gateway'] }) {
   const [said, setSaid] = useState<string | null>(null);
   const login = async () => {
     // Opened on the press itself: a browser blocks a window that opens after an answer.
     const tab = window.open('', '_blank');
+    if (tab === null) return setSaid('the browser blocked the new tab');
     const got = await readLogin();
     if ('error' in got) {
-      tab?.close();
+      tab.close();
       setSaid(got.error);
-    } else if (tab === null) {
-      setSaid('the browser blocked the new tab');
     } else {
       tab.opener = null;
       tab.location.href = got.data;
@@ -36,7 +35,9 @@ function Gateway({ gateway }: { gateway: ControlPart['gateway'] }) {
 }
 
 function Filter({ filter }: { filter: StockFilter }) {
+  const { reread } = useReads();
   const [on, setOn] = useState(filter.on);
+  useEffect(() => setOn(filter.on), [filter.on]);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const press = async () => {
@@ -46,6 +47,7 @@ function Filter({ filter }: { filter: StockFilter }) {
     if ('error' in got) return setSaid(got.error);
     setOn(got.data);
     setSaid(null);
+    reread();
   };
   return (
     <button type="button" className="rc-fx-useg" data-rc="stock-filter" data-name={filter.name} aria-pressed={on === true} disabled={on === null || busy} onClick={() => void press()}>
@@ -56,20 +58,20 @@ function Filter({ filter }: { filter: StockFilter }) {
 }
 
 function Folders({ walked }: { walked: string }) {
+  const { reread } = useReads();
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [counted, setCounted] = useState(false);
   const recount = async () => {
     setBusy(true);
     setSaid('Queued…');
-    const ended = await runJob('storage-picture', '', 'Recount', (status) => setSaid(status === 'running' ? 'Counting…' : 'Queued…'));
+    const ended = await runJob('storage-picture', '', 'Recount', (status) => setSaid(status === 'running' ? 'Counting…' : 'Queued…'), fetch, undefined, true);
     setBusy(false);
-    setCounted(ended.ok);
-    setSaid(ended.ok ? 'Counted: Database shows the new counts within a minute.' : ended.said);
+    setSaid(ended.ok ? 'Counted.' : ended.said);
+    if (ended.ok) reread();
   };
   return (
     <p className="rc-fx-go" data-rc="folders">
-      <Dim>The HDD folder counts on Database are not read live · last count: {counted ? 'just now' : walked}</Dim>
+      <Dim>The HDD folder counts on Database are not read live · last count: {walked}</Dim>
       <button type="button" className="rc-button" disabled={busy} title="Counts the files and bytes of the HDD raw and Parquet folders again: about half a minute, no provider call" onClick={() => void recount()}>Recount folders</button>
       {said && <span className="rc-more-dim" role="status">{said}</span>}
     </p>
@@ -91,7 +93,7 @@ function DatasetHealth({ d }: { d: Health }) {
     <div className="rc-more-dsline" data-rc="dataset-health" data-dataset={d.dataset}>
       <Code>{d.dataset}</Code>
       {d.coverage === null ? <Dim>no coverage measured</Dim> : (
-        <span className="rc-more-cov" data-tone={d.coverage.ok ? 'pos' : 'amber'}>
+        <span className="rc-more-cov" data-tone={d.coverage.ok === null ? 'neutral' : d.coverage.ok ? 'pos' : 'amber'}>
           {share !== null && <span className="rc-more-bar" role="img" aria-label={`coverage ${Math.round(share * 100)} percent`}><i style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></span>}
           {d.coverage.text}
         </span>
@@ -115,9 +117,9 @@ export function Control() {
   return (
     <>
       {data && data.errors.length > 0 && <Errors errors={data.errors} />}
-      {data && (
-        <section className="rc-panel rc-settings-page" data-rc="settings-control">
-          <h2 className="rc-settings-heading">Gateway, folders and stock filter</h2>
+      <section className="rc-panel rc-settings-page" data-rc="settings-control">
+        <h2 className="rc-settings-heading">Gateway, folders and stock filter</h2>
+        {data === null ? <Unread title="Gateway, folders and stock filter" state={state} /> : (<>
           <Gateway gateway={data.gateway} />
           <Folders walked={data.walked} />
           <h3 className="rc-more-sub">Stock filter</h3>
@@ -128,8 +130,8 @@ export function Control() {
           <div className="rc-fx-filters" role="group" aria-label="Stock filter switches">
             {data.filters.map((f) => <Filter key={f.name} filter={f} />)}
           </div>
-        </section>
-      )}
+        </>)}
+      </section>
       <Part rc="settings-health" title="Coverage, open problems and last runs" state={state}
         about="For each served file: how much of what it should hold it holds, the rows with a problem, and the last three runs of each dataset."
         summary={(c) => `${c.files.reduce((n, f) => n + f.open, 0).toLocaleString('en-US')} open problems in ${c.files.length} files`}>

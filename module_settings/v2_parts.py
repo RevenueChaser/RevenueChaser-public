@@ -152,7 +152,7 @@ def _health(d: dict) -> dict:
     """One dataset's coverage against its target, its open problems and its last three runs."""
     c = d["coverage"]
     return {"dataset": d["dataset"],
-            "coverage": {k: c[k] for k in ("share", "target", "text")} | {"ok": c["cls"] == "s-ok"} if c else None,
+            "coverage": {k: c[k] for k in ("share", "target", "text")} | {"ok": None if c["cls"] == "s-none" else c["cls"] == "s-ok"} if c else None,
             "open": d["issues_open"],
             "issues": [{"kind": i.get("kind"), "detail": i.get("detail") or "", "key": i.get("key") or "",
                         "since": control.day_words(i.get("found_on"))} for i in d["issues"]],

@@ -109,7 +109,11 @@ function Routes({ needs }: { needs: Needs }) {
           <span className="rc-more-cell" role="cell"><code className="rc-more-code">{r.path}</code></span>
           <span className="rc-more-cell rc-more-what" role="cell">
             {r.what}
-            {tryHref(r) && <a className="rc-more-try" href={tryHref(r) ?? ''} target="_blank" rel="noopener">Try: <code className="rc-more-code">{r.example}</code></a>}
+            {r.example && (
+              <span className="rc-more-dim">
+                Try: {tryHref(r) ? <a href={tryHref(r) ?? ''} target="_blank" rel="noopener"><code className="rc-more-code">{r.example}</code></a> : <code className="rc-more-code">{r.example}</code>}
+              </span>
+            )}
           </span>
         </div>
       ))}
@@ -200,7 +204,7 @@ function Board({ card }: { card: BoardCard }) {
                   {st.kind === 'note' ? '⚠ ' : ''}
                   {st.label ?? st.key}
                   {st.by_design && <span className="rc-more-dim"> (by design)</span>}
-                  {st.link?.tab && <a href={`?view=${st.link.tab === 'module_settings' ? 'settings' : st.link.tab}`}>{st.link.label ?? st.link.tab}</a>}
+                  {st.link?.tab === 'module_settings' && <a href="?view=settings&page=health">{st.link.label ?? 'Settings'}</a>}
                 </span>
                 <span className="rc-more-cell rc-more-num" role="cell">{st.count === null || st.count === undefined ? '—' : `${st.kind === 'drop' ? '−' : ''}${st.count.toLocaleString('en-US')}`}</span>
               </div>

@@ -7,6 +7,8 @@ again, read-only, and calls no provider.
 """
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from revenuechaser.core import board_settings as bs
@@ -467,13 +469,45 @@ def test_the_files_and_the_control_lines_are_served_from_the_flow_cache(client, 
     assert client.submitted == []
 
 
+def test_a_press_that_changes_the_page_makes_the_next_read_build_a_newer_model(client, monkeypatch, tmp_path):
+    """A stock filter or a folder recount inside the cache's minute: the answer says that a newer model is on its way."""
+    from revenuechaser.app import runners
+    from revenuechaser.module_settings import report
+    from revenuechaser.rcdata import ops
+    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
+    built = []
+    go = threading.Event()
+    monkeypatch.setattr(report, "flow_model", lambda: built.append(1) or (len(built) == 1 or go.wait(timeout=10)) and {
+        "flow": {"n": len(built)}, "board_cards": []})
+    first = client.get("/api/settings/flow").get_json()
+    assert first["flow"] == {"n": 1} and first["rebuilding"] is False
+    client.get("/api/settings/flow")
+    assert len(built) == 1, "nothing changed: the minute stands"
+
+    assert client.post(f"/api/build/switch/{ops.STOCK_FILTER_SWITCHES[0]}", json={"on": True}).status_code == 200
+    behind = client.get("/api/settings/flow").get_json()
+    assert behind["flow"] == {"n": 1} and behind["rebuilding"] is True
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    after = client.get("/api/settings/flow").get_json()
+    assert after["flow"] == {"n": 2} and after["rebuilding"] is False
+
+    monkeypatch.setattr(runners, "run_storage_picture", lambda uw: (_ for _ in ()).throw(dashboard.jobs.JobMessage("2 folders walked")))
+    with pytest.raises(dashboard.jobs.JobMessage):
+        dashboard._run_storage_picture()
+    client.get("/api/settings/flow")
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert client.get("/api/settings/flow").get_json()["flow"] == {"n": 3}
+
+
 def test_the_gateways_login_address_is_answered_at_the_press_and_only_when_it_is_set(client, monkeypatch):
     from revenuechaser.module_settings import inventory
     monkeypatch.setattr(inventory, "_ibkr_login_url", lambda: "https://gateway.invalid/login")
-    assert client.get("/api/settings/ibkr-login").get_json() == {"ok": True, "url": "https://gateway.invalid/login"}
+    assert client.post("/api/settings/ibkr-login").get_json() == {"ok": True, "url": "https://gateway.invalid/login"}
+    assert client.get("/api/settings/ibkr-login").status_code == 405
     for unset in ("", "javascript:alert(1)"):
         monkeypatch.setattr(inventory, "_ibkr_login_url", lambda value=unset: value)
-        r = client.get("/api/settings/ibkr-login")
+        r = client.post("/api/settings/ibkr-login")
         assert r.status_code == 404 and r.get_json() == {"ok": False, "error": "RC_IBKR_LOGIN_URL is not set"}
 
 
