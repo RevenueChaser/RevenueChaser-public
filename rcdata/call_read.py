@@ -57,6 +57,8 @@ RELEASE_MAX_CHARS = 40_000
 MAX_ITEMS = 12
 #: A release's reconciliation is a table: AAOI's has 27 lines, and 12 cut it without a word (#2780).
 MAX_RECONCILIATION = 40
+#: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
+OVER = "over MAX_ITEMS"
 #: How many release lines around the named one a quote may run over (:func:`in_source`).
 NEAR_LINES = 8
 
@@ -134,6 +136,9 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
+#: A release line with words, and one that ends in a figure (:func:`_one_row`).
+_WORDS = re.compile(r"[^\W\d_]{2}")
+_ENDS_IN_FIGURE = re.compile(r"\d[\d.,)%\s]*$")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
 #: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. A page
@@ -381,7 +386,7 @@ def parse(raw) -> dict | None:
             return None
         kept = []
         cap = MAX_RECONCILIATION if field == "reconciliation" else MAX_ITEMS
-        out["dropped"] += [{"field": field, "index": i, "why": "over MAX_ITEMS"} for i in range(cap, len(items))]
+        out["dropped"] += [{"field": field, "index": i, "why": OVER} for i in range(cap, len(items))]
         for i, item in enumerate(items[:cap]):
             shaped, why = _shape(field, item)
             if shaped is None:
@@ -420,19 +425,32 @@ def quoted(quote: str, text: str) -> bool:
     return bool(_fold(quote).strip(". …"))
 
 
+def _one_row(lines: list[str]) -> bool:
+    """Whether folded release ``lines`` read as one table row: its words, then its figures. Words after a line of
+    figures start the next row ("$ 94,969", "share-based compensation expense": the figure is the row's above)."""
+    figure = False
+    for line in lines:
+        words = bool(_WORDS.search(line))
+        if words and figure:
+            return False
+        figure = figure or not words or bool(_ENDS_IN_FIGURE.search(line))
+    return True
+
+
 def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
     """Whether ``quote`` is in the source ``sid``, or runs over the release lines next to it.
 
     A release's table cell can be a line of its own, so a row's label and its figure stand in two numbered lines and
-    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run counts there:
-    an ellipsis could pair one row's label with another row's figure."""
+    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run inside one table
+    row counts there: an ellipsis, or a label after a figure, could pair one row's label with another row's figure."""
     if quoted(quote, src[sid][1]):
         return True
     if src[sid][0] != "release" or re.search(r"\.\.\.|…", quote):
         return False
     n = int(sid[1:])
-    near = (src.get(f"R{i}") for i in range(n - NEAR_LINES, n + NEAR_LINES + 1))
-    return quoted(quote, " ".join(line[1] for line in near if line))
+    near = [_fold(src[k][1]) for i in range(n - NEAR_LINES, n + NEAR_LINES + 1) if (k := f"R{i}") in src]
+    runs = (near[a:b] for a in range(len(near)) for b in range(a + 2, len(near) + 1))
+    return any(_fold(quote) in " ".join(run) and _one_row(run) for run in runs)
 
 
 def numbers_in(text: str) -> list[float]:
@@ -573,5 +591,6 @@ def check(answer: dict | None, message: str) -> dict | None:
                       # a kept call format counts like a dropped one does (#2146), so the two counts add up
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
                       + bool(fmt.get("prepared_separately") or fmt.get("moderated")),
-                      "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}
+                      "dropped": sum(1 for x in dropped if x.get("why") != OVER),
+                      "release": any(k.startswith("R") for k in src)}
     return out
