@@ -72,6 +72,19 @@ def test_a_count_from_before_a_split_is_put_on_todays_basis(store, monkeypatch, 
     assert (got["note"] is None) is (want is not None)
 
 
+@pytest.mark.parametrize("cap, issuer, want, source", [
+    (18_500.0, 18_500.0, 1_850.0, "estimate"),      # a merger since the cover (KMB)
+    (12_000.0, 12_000.0, 1_000.0, "cover"),         # 1.2x: the cover stands
+    (6_000.0, 6_000.0, 1_000.0, "cover"),           # lower: the price file may count one class of the cover's
+    (18_500.0, 30_000.0, 1_000.0, "cover"),         # a second listed class: no estimate
+])
+def test_shares_issued_since_the_cover_are_read_from_the_market_cap(store, monkeypatch, cap, issuer, want, source):
+    """#2748: the cover count is up to a quarter old after a merger, the price file's own count is not."""
+    monkeypatch.setitem(STORE, "OK", (1_000.0, date(2026, 10, 1), cap, 10.0, issuer, "common"))
+    got = ownership.shares_outstanding(["OK"], today=TODAY)["OK"]
+    assert (got["shares"], got["source"], got["note"]) == (pytest.approx(want), source, None)
+
+
 def test_unread_split_factors_leave_the_count_as_filed(store, monkeypatch):
     from revenuechaser.rcdata import read
 
