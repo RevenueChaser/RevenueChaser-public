@@ -31,14 +31,14 @@ def test_the_newest_settlement_wins_and_a_tie_takes_the_tickers_own_symbol(monke
 
 
 def test_load_inputs_puts_short_over_the_shares_outstanding(monkeypatch):
-    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, today=None: {
+    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, **_: {
         "AAA": {"shares": 1000.0, "as_of": None, "source": "cover", "note": None},
         "BBB": {"shares": None, "as_of": None, "source": None, "note": "no shares count"}})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         "AAA": {"current_short": 50.0, "settlement_date": date(2026, 10, 31)},
         "BBB": {"current_short": 50.0, "settlement_date": date(2026, 10, 31)}})
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, quarters: {})
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted: {})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted, misdated: {})
     from revenuechaser.module_sec_13f import store
     monkeypatch.setattr(store, "read_breaks", lambda tickers: {})
     got = enrich.load_inputs({"AAA": {"2026-06-30": {}}, "BBB": {"2026-06-30": {}}})
@@ -55,14 +55,14 @@ def test_a_reverse_split_does_not_inflate_short_pct(monkeypatch):
     monkeypatch.setattr(read, "_split_factors", lambda ids: {"sec:1": [
         {"valid_from": None, "valid_to": date(2026, 6, 1), "split_factor": 900.0},
         {"valid_from": date(2026, 6, 1), "valid_to": date(2026, 11, 11), "split_factor": 30.0}]})
-    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, today=None: {
+    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, **_: {
         "AAA": {"shares": 100.0, "as_of": date(2026, 11, 13), "source": "cover", "note": None},
         "OLD": {"shares": 100.0, "as_of": date(2026, 3, 1), "source": "cover", "note": None}})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         "AAA": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)},
         "OLD": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)}})
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, quarters: {})
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted: {})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted, misdated: {})
     monkeypatch.setattr(store, "read_breaks", lambda tickers: {})
     got = enrich.load_inputs({"AAA": {"2026-06-30": {}}, "OLD": {"2026-06-30": {}}})
     assert (got["AAA"]["short_pct"], got["OLD"]["short_pct"]) == (pytest.approx(10.0), pytest.approx(10.0))
@@ -118,7 +118,7 @@ def test_one_price_move_shows_one_split(monkeypatch):
         for d, c in [(-15, 1.0), (-14, 1.0), (-1, 1.0), (0, 30.0)]])
     got = ownership.misdated_splits({"s": [
         {"valid_from": None, "valid_to": date(2026, 12, 1), "split_factor": 900.0},
-        {"valid_from": date(2026, 12, 1), "valid_to": day, "split_factor": 30.0}]}, today=date(2026, 12, 22))
+        {"valid_from": date(2026, 12, 1), "valid_to": day, "split_factor": 30.0}]})
     assert got == {"s": [(date(2026, 12, 1), 30.0, None)]}
 
 
@@ -139,8 +139,7 @@ def test_a_split_is_judged_only_on_closes_from_both_sides(monkeypatch, closes, w
     monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
         {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
         for d, c in closes if start <= ex + timedelta(days=d) <= end])
-    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 50.0}]},
-                                    today=date(2026, 12, 22))
+    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 50.0}]})
     assert got == {s: [(ex, 50.0, d and ex + timedelta(days=d))] for s, d in want.items()}
 
 
@@ -177,7 +176,8 @@ def test_a_split_recorded_twice_divides_the_count_once(monkeypatch):
     monkeypatch.setattr(read, "shares", lambda ids, measure=None: [
         {"security_id": "s", "value": 24_350_000.0, "as_of": ex - timedelta(days=200)}])
     monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "GFAI", "security_type": "common"}])
-    monkeypatch.setattr(read, "latest_market", lambda tickers: {"GFAI": {"market_cap": 799_000.0, "price": 1.0}})
+    # Under 1.25x the count (#2748): further up, new shares were issued and cap ÷ price stands in.
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {"GFAI": {"market_cap": 719_000.0, "price": 1.0}})
     assert ownership.shares_outstanding(["GFAI"], today)["GFAI"]["shares"] == pytest.approx(24_350_000 / 40)
 
 
@@ -186,6 +186,7 @@ def test_a_split_recorded_twice_divides_the_count_once(monkeypatch):
     (3.0, 20.75, 19.20, 45.0, "stands"),       # a dividend over the whole close, per new share (NVRI, 2 Jun 2026)
     (30.0, 2.66, 0.43, 2.25, None),            # the dividend came off, the split did not trade (BOLD)
     (3.0, 1.00, 1.70, None, "stands"),         # a real split on a day the stock fell 43 %
+    (3.0, 1.00, 1.25, None, "stands"),         # ... or 58 %, as the prices build judges it (OIO, 24 Apr 2026)
     (0.1, 100.0, 10.2, None, "stands"),        # a 10-for-1 split that traded
     (0.1, 100.0, 99.0, None, None),            # ... and one that did not
 ])
@@ -198,7 +199,41 @@ def test_a_dividend_or_a_bad_day_does_not_hide_a_split(monkeypatch, factor, befo
         {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
         for d, c in [(-1, before), (0, after)]])
     monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
-        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": cash, "applied": False}])
-    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": factor}]},
-                                    today=date(2026, 12, 22))
+        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": cash, "applied": False,
+         "not_applied_why": "the amount is not below the close"}])
+    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": factor}]})
     assert got == ({} if want else {"s": [(ex, factor, None)]})
+
+
+def test_a_dividend_the_prices_build_left_out_does_not_hide_a_split(monkeypatch):
+    """Alpaca's cash twin of a 4-for-1 stock dividend is not cash: the 4.00 to 1.00 is the split."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    ex = date(2026, 12, 15)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-1, 4.0), (0, 1.0)]])
+    monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
+        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": 3.0, "applied": False,
+         "not_applied_why": "the same rate as Alpaca's stock dividend that day"}])
+    assert ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 0.25}]}) == {}
+
+
+@pytest.mark.parametrize("recorded, small, want", [
+    (date(2026, 12, 1), 2.4, None),              # the smaller split shows its own ratio: that move is taken
+    (date(2026, 12, 1), 1.0, date(2026, 12, 15)),     # without it the move is the late 1-for-3
+    (date(2025, 12, 19), 1.0, "stands"),         # recorded before the first day that is checked
+])
+def test_a_smaller_split_keeps_its_own_move(monkeypatch, recorded, small, want):
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    late = recorded + timedelta(days=14)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": recorded + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-1, 1.0), (0, 1.0), (13, 1.0), (14, 2.4)]])
+    got = ownership.misdated_splits({"s": [
+        {"valid_from": None, "valid_to": recorded, "split_factor": 3.0 * small},
+        {"valid_from": recorded, "valid_to": late, "split_factor": small}]})
+    assert got == ({} if want == "stands" else {"s": [(recorded, pytest.approx(3.0), want)]})

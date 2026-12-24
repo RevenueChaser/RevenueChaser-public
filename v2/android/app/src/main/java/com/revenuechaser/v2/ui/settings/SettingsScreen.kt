@@ -57,9 +57,9 @@ data class SettingsSection(val id: String, val label: String, val group: String,
 
 val SETTINGS_SECTIONS = listOf(
     SettingsSection("database", "Database", "Data",
-        "ticker lookup name served files tables rows data flow storage need catalog routes board inputs"),
+        "ticker lookup name served files tables rows data flow storage need catalog routes board inputs serving builds example rows board files"),
     SettingsSection("health", "Fetch/Health", "Data",
-        "jobs fetch build schedule timers health providers universe tier fill backfill calendar automations"),
+        "jobs fetch build schedule timers health providers universe tier fill backfill calendar automations stock filter ibkr gateway log in coverage open problems last runs recount folders"),
     SettingsSection("logs", "Logs", "Data", "logs requests job runs counters server output"),
     SettingsSection("llm", "LLM writers", "Data", "llm writer provider model paid save reset"),
     SettingsSection("app", "App", "Shell", "theme colour color dark light number format version door"),
@@ -157,6 +157,7 @@ fun ConfirmDialog(
     title: String,
     text: String,
     confirmLabel: String = "Confirm",
+    dismissLabel: String = "Cancel",
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -165,7 +166,7 @@ fun ConfirmDialog(
         containerColor = LocalRc.current.card,
         title = { Text(title, color = LocalRc.current.bright, fontSize = 14.sp) },
         text = { Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = LocalRc.current.muted) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(dismissLabel, color = LocalRc.current.muted) } },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel, color = LocalRc.current.accent) } },
     )
 }

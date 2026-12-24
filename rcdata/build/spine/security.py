@@ -61,6 +61,7 @@ needs a source that has never run is not applied; that source is one ``source_ne
 from __future__ import annotations
 
 import json
+import logging
 import re
 from bisect import bisect_right
 from collections import defaultdict
@@ -81,6 +82,8 @@ from .openfigi_map import FIGI_BY_CUSIP, FIGI_BY_TICKER, NAME as OPENFIGI, PRESE
 from .sec_tickers import NAME as SEC
 from .sec_tickers_mf import NAME as SEC_MF
 from .wrds import CO_HGIC, IDXCST_HIS, INDEX_GVKEYX, SEC_IDHIST, norm_cik
+
+logger = logging.getLogger(__name__)
 
 NAME = "spine/security"
 TABLES = ("security", "security_history", "gics_history", "index_membership", etf.TABLE,
@@ -355,13 +358,18 @@ def sec_sic_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
 def shell_closed(con: duckdb.DuckDBPyConnection, cik, code: int) -> bool:
     """The company's stored filing list holds an 8-K item 5.06 ("change in shell company status"): no longer a shell.
     With no stored list, 6770 ("blank checks") is a shell and 9995 is not taken for one: Compustat also files a company
-    that left its shell status there (AASE, 5.06 on 4 Jun 2025), and a new listing's list is read within a day."""
+    that left its shell status there (AASE, 5.06 on 4 Jun 2025), and a new listing's list is read within a day. A list
+    that cannot be read is no stored list."""
     path = base.parquet_root().joinpath(*SEC_FILINGS.split("/")) / f"cik={norm_cik(cik)}" / "filings.parquet"
     if not path.exists():
         return code != 6770
-    return con.execute(
-        f"SELECT count(*) FROM read_parquet({base.sql_path(path)}) WHERE form LIKE '8-K%' AND item = '5.06'"
-        ).fetchone()[0] > 0
+    try:
+        return con.execute(
+            f"SELECT count(*) FROM read_parquet({base.sql_path(path)}) WHERE form LIKE '8-K%' AND item = '5.06'"
+            ).fetchone()[0] > 0
+    except duckdb.Error as exc:                 # one broken list is "no stored list", never a failed spine build (#2791)
+        logger.warning("filing list of CIK %s unread: %s", norm_cik(cik), exc)
+        return code != 6770
 
 
 def sec_country_by_cik(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
@@ -748,9 +756,10 @@ class SpineSecurity:
             for o in stale:
                 o["tic"] = None
         for s, new, exchg, stale in holds:
-            # Only for a link that moves: a kept one stays on the name file's code (#2789 is the owner's to decide).
+            # A kept link takes the day's code only when the security fell over the counter (#2789, avo 24 Dec 2026:
+            # CRIS and STEM leave): the name file lags. The other way, a new listing waits for the name file.
             moved = compustat_ticker(s.get("tic")) != new
-            if exchg is not None and (moved or stale):
+            if exchg is not None and (moved or stale or exchg in tier_rule.COMPUSTAT_OTC):
                 s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
             if moved:
                 s["tic"] = new

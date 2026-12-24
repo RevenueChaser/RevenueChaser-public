@@ -240,14 +240,13 @@ def sync() -> tuple[dict, dict, bool]:
     if stamp is not None and stamp == stored_stamp(strict=True):
         return stored_totals(strict=True), stored_breaks(strict=True), False
     src_totals, src_breaks = _from_builder(strict_breaks=True)
-    if stamp is None or not src_totals:
-        # No build to take: show what the file holds, merged over nothing, and leave it as it is.
-        stored = stored_totals(strict=True)
-        return (stored or src_totals), (stored_breaks(strict=True) if stored else src_breaks), False
     stored = stored_totals(strict=True)
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), src_breaks)
-    write(totals, breaks, stamp, keep=closed_periods(stored))
-    return totals, breaks, True
+    written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
+    if written:
+        write(totals, breaks, stamp, keep=closed_periods(stored))
+    # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
+    return dict(sorted(totals.items())), breaks, written
 
 
 def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) -> None:

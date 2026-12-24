@@ -32,10 +32,12 @@ from . import common
 #: Key n (2-10) goes through ``life-vpn-av<n>`` on port 8887 + n (8889 ... 8897); keys 11-60 (avo, 7 Dec 2026 17:13,
 #: 50 more keys, 25 a day each; 61-78: 18 more, avo 8 Dec 2026 02:13; 79-138: 60 more, avo 8 Dec 2026 21:37, sharing
 #: the exits of keys 2-61 in home-server's rotation) through ``life-vpn-av<n>`` on port 8900 + n (8911 ... 9038; 8898
-#: is ``life-vpn-uw``).
+#: is ``life-vpn-uw``). 139-208 (70 more, avo, 24 Dec 2026 10:05) on port 19000 + n (19139 ... 19208): 8900 + n would
+#: meet Prometheus (9090) and its node exporter (9100).
 KEYS = (("alphavantage", "ALPHAVANTAGE_API_KEY", None),
-        *((f"alphavantage-{n}", f"ALPHAVANTAGE_API_KEY_{n}", f"http://127.0.0.1:{(8887 if n <= 10 else 8900) + n}")
-          for n in range(2, 139)))
+        *((f"alphavantage-{n}", f"ALPHAVANTAGE_API_KEY_{n}",
+           f"http://127.0.0.1:{(8887 if n <= 10 else 8900 if n <= 138 else 19000) + n}")
+          for n in range(2, 209)))
 COUNTERS = tuple(k[0] for k in KEYS)
 
 
@@ -89,7 +91,7 @@ def ready(counter: str) -> bool:
 
 
 def rotation() -> dict[int, dict]:
-    """``{n: {calls, ready, refused}}`` of keys 2-138, for home-server's ``life-av-rotate``: today's requests, whether
+    """``{n: {calls, ready, refused}}`` of keys 2-208, for home-server's ``life-av-rotate``: today's requests, whether
     the key may be open now, and whether Alpha Vantage refused it in the last 24 hours."""
     return {n: {"calls": ops.calls_today(c), "ready": ready(c), "refused": not _rested(c, "refused")}
             for n, (c, _, _) in enumerate(KEYS[1:], start=2)}

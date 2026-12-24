@@ -129,7 +129,8 @@ def change(cur: float | None, before: float | None) -> tuple[str, str]:
     return ("0%", "k") if r == 0 else (f"{r:+d}%", "pos" if r > 0 else "neg")
 
 
-def _tiles(p: dict) -> str:
+def tiles_of(p: dict) -> list[tuple[str, str, str]]:
+    """The four tiles as words: label, value, line under it. v1 draws them below, v2 reads them (``v2.py``)."""
     snap = p["snapshot"]
     total = snap["value_usd"]
     # a borrower with no convertible share is left out of the convertible total and its base, never counted as 0 (F8)
@@ -143,16 +144,30 @@ def _tiles(p: dict) -> str:
         sp.append(f'{s["value"]:.2f}%' if s else "—")
     hy = p["spreads"].get(SPREADS[0][0])
     hy_note = f'{hy["date"]} · 1y {hy["low"]:.2f}–{hy["high"]:.2f}%' if hy else "not in the market store"
-    tiles = [("Held by US funds", money(total), f"{q} q/q · {y} y/y"),
-             ("Funds · borrowers", f'{snap.get("funds") or 0:,} · {len(snap["borrowers"])}', f'data set {snap["dataset"]}'),
-             # no share known is a dash, not "<$1M"; a partial base says how many borrowers it covers (F8)
-             ("Convertible", money(conv) if known else "—",
-              (f"{conv / base * 100:.1f}% of held" + ("" if len(known) == len(snap["borrowers"]) else
-                                                     f" ({len(known)} with a split)")) if base else "—"),
-             ("HY OAS · IG OAS", " · ".join(sp), hy_note)]
+    return [("Held by US funds", money(total), f"{q} q/q · {y} y/y"),
+            ("Funds · borrowers", f'{snap.get("funds") or 0:,} · {len(snap["borrowers"])}', f'data set {snap["dataset"]}'),
+            # no share known is a dash, not "<$1M"; a partial base says how many borrowers it covers (F8)
+            ("Convertible", money(conv) if known else "—",
+             (f"{conv / base * 100:.1f}% of held" + ("" if len(known) == len(snap["borrowers"]) else
+                                                    f" ({len(known)} with a split)")) if base else "—"),
+            ("HY OAS · IG OAS", " · ".join(sp), hy_note)]
+
+
+def _tiles(p: dict) -> str:
     return '<div class="ad-tiles">' + "".join(
         f'<div class="ad-tile"><div class="k">{esc(a)}</div><div class="ad-v">{esc(b)}</div><div class="k">{esc(c)}</div></div>'
-        for a, b, c in tiles) + "</div>"
+        for a, b, c in tiles_of(p)) + "</div>"
+
+
+#: The kinds from the base of a bar up: the largest, oldest kind first.
+STACK = ("dc", "miner", "campus", "gpu")
+
+
+def bar_of(s: dict) -> dict:
+    """One data set's bar: its label, the value of each kind in :data:`STACK`'s order, and its total."""
+    by_kind = {k.get("borrower_kind_key"): k.get("value_usd") or 0 for k in s.get("borrower_kinds") or []}
+    return {"label": str(s["dataset"])[2:], "values": [by_kind.get(key, 0) for key in STACK],
+            "total": s.get("value_usd")}
 
 
 def _chart(sets: list[dict]) -> str:
@@ -165,37 +180,43 @@ def _chart(sets: list[dict]) -> str:
     out = []
     for i, s in enumerate(sets):
         y = float(h)
-        by_kind = {k.get("borrower_kind_key"): k.get("value_usd") or 0 for k in s.get("borrower_kinds") or []}
-        for key in ("dc", "miner", "campus", "gpu"):   # the largest, oldest kind at the base
-            bar = by_kind.get(key, 0) / peak * (h - top)
+        words = bar_of(s)
+        for key, value in zip(STACK, words["values"]):
+            bar = value / peak * (h - top)
             if bar > 0:
                 out.append(f'<rect x="{i * bw + 4:.1f}" y="{y - bar:.1f}" width="{bw - 8:.1f}" height="{bar:.1f}" '
                            f'style="fill:{KINDS[key][1]}"/>')
                 y -= bar
-        label = str(s["dataset"])[2:]
-        out.append(f'<text x="{i * bw + bw / 2:.1f}" y="{h + 14}" text-anchor="middle">{esc(label)}</text>')
+        out.append(f'<text x="{i * bw + bw / 2:.1f}" y="{h + 14}" text-anchor="middle">{esc(words["label"])}</text>')
         if i in (0, len(sets) - 1):
             out.append(f'<text x="{i * bw + bw / 2:.1f}" y="{y - 4:.1f}" text-anchor="middle">'
-                       f'{esc(money(s.get("value_usd")))}</text>')
+                       f'{esc(money(words["total"]))}</text>')
     legend = "".join(f'<span><i style="background:{c}"></i>{esc(n)}</span>' for n, c in KINDS.values())
     return (f'<div class="ad-leg">{legend}</div><svg class="ad-chart" viewBox="0 -4 {w} {h + 22}" '
             f'role="img" aria-label="Held by data set and kind">{"".join(out)}</svg>')
 
 
-def _kinds(snap: dict) -> str:
+def kinds_of(snap: dict) -> list[tuple[str, str, str]]:
+    """The four kind cards as words: name and borrowers, value, line under it."""
     by = {k.get("borrower_kind_key"): k for k in snap.get("borrower_kinds") or []}
-    cells = []
+    out = []
     for key, (name, _c) in KINDS.items():
         k = by.get(key) or {}
         rate = f'{k["typical_rate"]:.1f}%' if k.get("typical_rate") is not None else "—"
         conv = f'{k["convertible_share"] * 100:.0f}%' if k.get("convertible_share") is not None else "—"
-        cells.append(f'<div class="ad-kind"><div class="k">{esc(name)} · {esc(k.get("borrowers", "—"))}</div>'
-                     f'<div class="ad-v2">{esc(money(k.get("value_usd")))}</div>'
-                     f'<div class="k">conv {conv} · rate {rate}</div></div>')
-    return '<div class="ad-kinds">' + "".join(cells) + "</div>"
+        count = k.get("borrowers", "—")   # a kind with no count says nothing, a missing kind is a dash
+        out.append((f'{name} · {"" if count is None else count}', money(k.get("value_usd")), f"conv {conv} · rate {rate}"))
+    return out
 
 
-def _table(p: dict) -> str:
+def _kinds(snap: dict) -> str:
+    return '<div class="ad-kinds">' + "".join(
+        f'<div class="ad-kind"><div class="k">{esc(a)}</div><div class="ad-v2">{esc(b)}</div>'
+        f'<div class="k">{esc(c)}</div></div>' for a, b, c in kinds_of(snap)) + "</div>"
+
+
+def rows_of(p: dict) -> list[dict]:
+    """The borrowers as words, the largest first; ``tone`` is the colour class of the change."""
     rows = []
     for b in sorted(p["snapshot"]["borrowers"], key=lambda b: -b["value_usd"]):
         v, share = b["value_usd"], b.get("convertible_share")
@@ -205,38 +226,60 @@ def _table(p: dict) -> str:
         name, _, rest = full.partition(" (")
         rate = f'{b["typical_rate"]:.2f}%' if b.get("typical_rate") is not None else "—"
         kind = KINDS.get(b.get("borrower_kind_key"), (str(b.get("borrower_kind") or "—"),))[0]
-        rows.append(
-            f'<tr><td class="l" data-h="Borrower"><b>{esc(name)}</b><div class="k">{esc(rest.rstrip(")")) or "&nbsp;"}</div></td>'
-            f'<td data-h="Kind">{esc(kind)}</td>'
-            f'<td data-h="Held · q/q"><span>{esc(money(v))}<span class="{cls} ad-d">{esc(delta)}</span></span></td>'
-            f'<td data-h="Straight">{esc(money(v - conv)) if conv is not None and v - conv >= 0.5e6 else "—"}</td>'
-            f'<td data-h="Convertible">{esc(money(conv)) if conv is not None and conv >= 0.5e6 else "—"}</td>'
-            f'<td data-h="Funds">{esc(b["funds"] if b.get("funds") is not None else "—")}</td>'
-            f'<td class="r" data-h="Typical rate">{esc(rate)}</td></tr>')
+        rows.append({"name": name, "of": rest.rstrip(")"), "kind": kind, "held": money(v), "change": delta, "tone": cls,
+                     "straight": money(v - conv) if conv is not None and v - conv >= 0.5e6 else "—",
+                     "convertible": money(conv) if conv is not None and conv >= 0.5e6 else "—",
+                     "funds": str(b["funds"]) if b.get("funds") is not None else "—", "rate": rate})
+    return rows
+
+
+def _table(p: dict) -> str:
+    rows = [
+        f'<tr><td class="l" data-h="Borrower"><b>{esc(r["name"])}</b><div class="k">{esc(r["of"]) or "&nbsp;"}</div></td>'
+        f'<td data-h="Kind">{esc(r["kind"])}</td>'
+        f'<td data-h="Held · q/q"><span>{esc(r["held"])}<span class="{r["tone"]} ad-d">{esc(r["change"])}</span></span></td>'
+        f'<td data-h="Straight">{esc(r["straight"])}</td>'
+        f'<td data-h="Convertible">{esc(r["convertible"])}</td>'
+        f'<td data-h="Funds">{esc(r["funds"])}</td>'
+        f'<td class="r" data-h="Typical rate">{esc(r["rate"])}</td></tr>' for r in rows_of(p)]
     return ('<table class="ad-t"><thead><tr><th class="l">Borrower</th><th>Kind</th><th>Held · q/q</th>'
             '<th>Straight</th><th>Convertible</th><th>Funds</th><th class="r">Typical rate</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table>')
 
 
+TITLE = "AI infrastructure debt"
+NOT_BUILT = "Not built yet: the builder's tickerinside/ai_debt has served no data set."
+#: The words round the link to TickerInside, whose licence asks for both the link and its own name.
+SOURCE = ("Registered funds only (SEC N-PORT); business development companies, banks, insurers and private funds are "
+          "not in it. Borrower list and values: ", ", CC BY 4.0. q/q compares two N-PORT data sets.")
+
+
+def not_drawn(exc: Exception) -> str:
+    return f"The stored file could not be drawn ({type(exc).__name__})."
+
+
+def line_of(snap: dict) -> str:
+    """The line under the section's title."""
+    periods = " – ".join(str(d) for d in (snap.get("periods_ended") or [])[:2])
+    return (f'What US registered funds hold · data set {snap["dataset"]}'
+            f'{" · holdings " + periods if periods else ""}')
+
+
 def render(p: dict | None) -> str:
     """The section's HTML; an explicit empty state before the first Fetch has read the file."""
-    head = '<h2>AI infrastructure debt</h2>'
+    head = f'<h2>{TITLE}</h2>'
     if p is None:
-        return f'<section class="ad">{head}<div class="cr-wait">Not built yet: the builder\'s tickerinside/ai_debt has served no data set.</div></section>'
+        return f'<section class="ad">{head}<div class="cr-wait">{NOT_BUILT}</div></section>'
     try:
         snap = p["snapshot"]
-        periods = " – ".join(str(d) for d in (snap.get("periods_ended") or [])[:2])
-        body = (f'<div class="k">What US registered funds hold · data set {esc(snap["dataset"])}'
-                f'{" · holdings " + esc(periods) if periods else ""}</div>'
+        body = (f'<div class="k">{esc(line_of(snap))}</div>'
                 f'{_tiles(p)}{_chart(p["sets"])}{_kinds(snap)}{_table(p)}')
     except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as exc:
         # a file of an unforeseen shape costs this section, never the weekly report above it
         logger.warning("credit report: AI debt section not drawn: %r", exc)
-        return f'<section class="ad">{head}<div class="cr-wait">The stored file could not be drawn ({esc(type(exc).__name__)}).</div></section>'
+        return f'<section class="ad">{head}<div class="cr-wait">{esc(not_drawn(exc))}</div></section>'
     return (f'<section class="ad">{head}{body}'
-            '<div class="k ad-src">Registered funds only (SEC N-PORT); business development companies, banks, insurers '
-            f'and private funds are not in it. Borrower list and values: <a href="{PAGE}">TickerInside</a>, '
-            f'CC BY 4.0. q/q compares two N-PORT data sets.</div></section>')
+            f'<div class="k ad-src">{SOURCE[0]}<a href="{PAGE}">TickerInside</a>{SOURCE[1]}</div></section>')
 
 
 CSS = """

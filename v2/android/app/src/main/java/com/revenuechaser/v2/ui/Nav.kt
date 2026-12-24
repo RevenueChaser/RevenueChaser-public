@@ -29,6 +29,7 @@ private const val ICON_SEC_13F = "M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6"
 private const val ICON_NEWS = "M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"
 private const val ICON_OIPD = "M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12"
 private const val ICON_FINANCIALS = "M5 20V10M10 20V4M15 20v-8M20 20v-5"
+private const val ICON_CREDIT = "M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4"
 private const val ICON_SPX_GAMMA = "M3 12c3-6 6-6 9 0s6 6 9 0"
 private const val ICON_EARNINGS = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12l6-6"
 /** Not a v1 mark: v1 has no VIX tab, and its wave is SPX Gamma's. */
@@ -104,6 +105,7 @@ val DESTS: List<Dest> = listOf(
             BoardRef(EARN_BOARD, "Earnings Radar", ICON_EARNINGS, native = true),
             BoardRef(OIPD_BOARD, "Implied Probability", ICON_OIPD, native = true),
             BoardRef(FIN_BOARD, "Financials", ICON_FINANCIALS, native = true),
+            BoardRef(CREDIT_BOARD, "Credit Report", ICON_CREDIT, native = true),
             BoardRef(SPX_BOARD, "SPX Gamma", ICON_SPX_GAMMA, native = true),
             BoardRef(VIX_BOARD, "VIX", ICON_VIX, native = true),
             BoardRef("live", "Live", ICON_LIVE, native = true),

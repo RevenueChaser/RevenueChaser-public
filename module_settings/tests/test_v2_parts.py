@@ -6,6 +6,7 @@ import html
 import json
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -100,3 +101,19 @@ def test_neither_part_names_the_login_address(view, monkeypatch):
     assert extras["control"]["gateway"] == {"state": "open", "ok": True, "words": "logged in", "login": True}
     assert extras["control"]["errors"][0]["error"] == "OSError: locked"
     assert extras["files"]["files"] and LOGIN not in json.dumps(extras)
+
+
+def test_the_phones_sample_has_the_keys_the_parts_have(view):
+    """The phone's parser and its pictures are held to ``parts.sample.json``: a key renamed here is renamed there."""
+    def keys(value, path="") -> set[str]:
+        if isinstance(value, dict):
+            return set().union(*({f"{path}.{k}"} | keys(v, f"{path}.{k}") for k, v in value.items()), set())
+        return set().union(*(keys(v, path) for v in value), set()) if isinstance(value, list) else set()
+
+    bars = next(d for f in view["files"] for d in f["datasets"] if d["dataset"] == "alpaca/bars")
+    bars["samples"] = [{"table": "price_bar_daily", "built": True, "notes": ["one line"], "pv": [], "columns": [{"name": "symbol", "type": "TEXT"}]}]
+    view["read_errors"] = [{"table": "ibkr", "where": "ibkr_login.collect", "error": "OSError: locked"}]
+    sample = json.loads((Path(__file__).parents[2] / "v2/web/src/settings/parts.sample.json").read_text("utf-8"))
+    # No step of this view is built from another one; the sample has such a step.
+    assert keys(sample["files"]) - {".files.steps.from.step", ".files.steps.from.dataset"} == keys(v2_parts.files_part(view))
+    assert keys(sample["control"]) == keys(v2_parts.control_part(view))
