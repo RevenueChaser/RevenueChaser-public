@@ -1574,7 +1574,7 @@ table when that source comes back short, and the `left` row that followed was ir
 days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
 list dropped it for four days); a fund that closed stops being priced and leaves.
 
-**Tier rule v9** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
+**Tier rule v10** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
 baby bond named by its SEC title, "notes due" / "senior notes", is `etp`); C = OTC, in the SEC file or
 (v3, #962) by the linked Compustat security's current `exchg` 19 while the SEC file still names an exchange, or
@@ -1584,7 +1584,12 @@ exchange, in the SEC file **and** by the linked Compustat security. Where the SE
 security's `exchg` stands in for it (v4, #1334 draft K-D: 11 NYSE, 14 Nasdaq, 21 Cboe BZX only, the codes whose SEC
 name the rule reads as listed; CFR, IBOC and TXCP are S&P 400 members and were Tier D on a blank SEC exchange
 alone).
-So Tier A is not every listed name: listed is A and B. The type comes from `core.identity.types.classify_type` over
+So Tier A is not every listed name: listed is A and B. v10 (#2750): a common or untyped name whose Compustat SIC is
+6770 or 9995 (Compustat's code for a blank check) is a `spac`, so Tier B and out of `my_universe`, unless Compustat gives it
+an operating GICS sector or its stored SEC filing list holds an 8-K item 5.06 (it is no shell any more). Under 9995 a name
+with no stored list yet is no SPAC, so a new one stands in `my_universe` for a day. `sec/filings` keeps
+reading the filing lists of these names, so that item brings a merged company back.
+The type comes from `core.identity.types.classify_type` over
 OpenFIGI's types and the name (no SEC submissions); a name those leave untyped takes, in order, its ticker's type (a
 warrant, unit or right: `-WT`, `-UN`, `-RI`, or a Nasdaq fifth letter W, U, R; a right is typed warrant; v9, #1334 K-B: P, O, N, M a preferred, G, Z an exchange-traded note; not L, which holds GOOGL), Compustat's
 `tpci` of its linked security (`0` common, `F` ADR, `%` ETF, `R` exchange-traded debt, `1` and `G` preferred, `4` unit; others type nothing), then `etp` from its SEC name (ETF
