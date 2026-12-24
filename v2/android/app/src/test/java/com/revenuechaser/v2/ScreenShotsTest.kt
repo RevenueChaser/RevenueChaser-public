@@ -120,6 +120,9 @@ import com.revenuechaser.v2.ui.VixUiState
 import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
+import com.revenuechaser.v2.ui.EarningsNameSheet
+import com.revenuechaser.v2.ui.EarningsScreen
+import com.revenuechaser.v2.ui.EarningsUiState
 import com.revenuechaser.v2.ui.SpxAnswer
 import com.revenuechaser.v2.ui.SpxDaySheet
 import com.revenuechaser.v2.ui.SpxGammaScreen
@@ -935,6 +938,80 @@ class ScreenShotsTest {
 
     @Test fun spxNoDay() {
         shot { SpxGammaScreen(spxFresh, SpxAnswer(null, "No SPX Gamma day is stored yet. The nightly run stores the first one."), null, spxDays(), null, coNow) }
+        capture()
+    }
+
+    // Earnings Radar, on the web's invented page.
+    private fun earnShot(key: String = "page", set: EarningsUiState.() -> Unit = {}) = shot { EarningsScreen(spxFresh, earningsAnswer(key), coNow, remember { EarningsUiState().apply(set) }) }
+    private fun earnSheet(ticker: String, window: Int = 8) = earningsAnswer("page").page!!.let { p -> shot { EarningsNameSheet(p, p.names.first { it.ticker == ticker }, window, {}) } }
+
+    @Test fun earningsScan() {
+        earnShot()
+        capture()
+    }
+
+    @Test fun earningsSetup() {
+        earnShot { tab = "earnings" }
+        scrollTo("Dunmore Foods")
+        capture()
+    }
+
+    @Test fun earningsGex() {
+        earnShot { tab = "gex" }
+        scrollTo("Bramble & Co")
+        capture()
+    }
+
+    @Test fun earningsFull() {
+        earnShot { tab = "full" }
+        scrollTo("Aster Forge")
+        capture()
+    }
+
+    @Test fun earningsFiltered() {
+        earnShot { filters = FilterState(rules = setOf("score6")); sort = Sort("score", desc = true) }
+        compose.onNodeWithText("2 of 6 names; 1 filter is on — Show Score ≥ 6.").assertExists()
+        capture()
+    }
+
+    @Test fun earningsMethodology() {
+        earnShot()
+        scrollTo("Methodology")
+        compose.onNodeWithText("Methodology", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun earningsName() {
+        earnSheet("ZQAA")
+        compose.onNodeWithText("Show radar", substring = true).performClick()
+        capture()
+    }
+
+    @Test fun earningsNameCharts() {
+        earnSheet("ZQDD")
+        compose.onNodeWithText("Avg actual move", substring = true).performScrollTo()
+        capture()
+    }
+
+    @Test fun earningsNameColumns() {
+        earnSheet("ZQAA")
+        compose.onNodeWithText("GEX & Liquidity").performScrollTo()
+        capture()
+    }
+
+    @Test fun earningsNameWithoutHistory() {
+        earnSheet("ZQCC")
+        compose.onNodeWithText("No structure data.").assertExists()
+        capture()
+    }
+
+    @Test fun earningsNoEvents() {
+        earnShot("empty")
+        capture()
+    }
+
+    @Test fun earningsNoPage() {
+        earnShot("none")
         capture()
     }
 

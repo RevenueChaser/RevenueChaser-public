@@ -277,8 +277,12 @@ class F13Panel(
     val points: Set<String> = emptySet(),
     /** A line goes on over a place where it has no value. */
     val joined: Boolean = false,
+    /** What the server says of a series' values, by its name; without it the phone writes the number. */
+    val words: Map<String, List<String>> = emptyMap(),
 ) {
     val series = listOf(name to values) + more
+    /** A series at a place in words; null is its last known one. */
+    fun saidAt(name: String, of: List<Double?>, i: Int?): String = (i ?: of.indexOfLast { it != null }).let { words[name]?.getOrNull(it) ?: said(of.getOrNull(it)) }
     fun said(v: Double?): String = when {
         v == null -> DASH
         across?.mirrored == true -> fixed(abs(v), decimals, grouped = true)
