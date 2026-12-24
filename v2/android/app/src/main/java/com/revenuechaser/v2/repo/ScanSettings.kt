@@ -223,6 +223,15 @@ private fun parseChangeset(el: JsonElement): ChangeSet? {
     return ChangeSet(id, at, (o["by"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull, changes)
 }
 
+private val CHANGED_AT = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.US)
+
+/** `11 Dec 2026, 23:10 · avo: Rule of 40 40 → 35`: who changed what, on the reader's clock. */
+fun changeLine(h: ChangeSet, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = java.time.Instant.ofEpochMilli((h.at * 1000).toLong()).atZone(zone).format(CHANGED_AT)
+    val what = h.changes.joinToString(", ") { "${KEY_NAMES[it.key] ?: it.key} ${fmtSetting(it.key, it.from)} → ${fmtSetting(it.key, it.to)}${if (it.default) " (default)" else ""}" }
+    return "$at${h.by?.let { " · $it" } ?: ""}: $what"
+}
+
 /** The read answer `{ok, settings, history}`; null when unreadable or not ok. */
 fun parseSaved(code: Int, body: String): Saved? {
     if (code !in 200..299) return null
