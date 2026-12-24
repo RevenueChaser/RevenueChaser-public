@@ -298,6 +298,8 @@ def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
     assert len(quarters) > report.WINDOW_QUARTERS          # more than the board's columns
     builder["totals"] = {t: {q: _cell(100.0, closed=True) for q in quarters} for t in ("BBB", "AAA")}
     builder["breaks"] = {"AAA": [_brk(quarters[-1], 5.0)]}
+    store.sync()                                           # the file of the day before: a missing one is not read
+    builder["stamp"] = "build-2"
     reads = {"cells": 0, "checks": 0, "bars": [], "closes": []}
     query = rawstore.query
 
