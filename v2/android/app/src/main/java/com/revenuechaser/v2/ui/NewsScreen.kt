@@ -341,9 +341,9 @@ private fun CalendarPanel(d: NewsAnswer, ui: NewsUiState, clock: () -> Long) = C
                 if (e.rows.isEmpty()) CoQuiet(cal.earnEmptyDay)
                 e.rows.forEach { r ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(r.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp))
-                        Text(r.company, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        CoQuiet(r.at)
+                        Text(r.ticker, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(56.dp).alignByBaseline())
+                        Text(r.company, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f).alignByBaseline())
+                        Text(r.at, color = c.muted, fontSize = 11.5.sp, modifier = Modifier.alignByBaseline())
                     }
                 }
             }
