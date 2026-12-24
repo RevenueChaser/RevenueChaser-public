@@ -3,7 +3,6 @@ package com.revenuechaser.v2
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.EARN_HEAD
-import com.revenuechaser.v2.ui.EARN_TABS
 import com.revenuechaser.v2.ui.EarningsUiState
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.Sort
@@ -61,7 +60,7 @@ class EarningsTest {
     }
 
     @Test fun aViewSaysEveryColumnOfV1Once() {
-        EARN_TABS.forEach { (tab, _) ->
+        page.tabs.forEach { (tab, _) ->
             val v1 = page.views.getValue(tab)
             assertEquals(tab, v1.toSet(), earnBody(page, tab).map { it.id }.toSet() + v1.filter { it in EARN_HEAD })
         }
@@ -120,6 +119,7 @@ class EarningsTest {
         assertEquals("ADEBFC", order("score", desc = true))
         assertEquals("FBEDAC", order("score", desc = false))
         assertEquals("ADB", order("edge", desc = true).take(3))
+        assertEquals("FEDCBA", order("ticker", desc = true))
         assertEquals("A column v1 does not sort by leaves its order", "ADCEFB", order("sector", desc = true))
         assertTrue("sector" !in earnColumns(page).map { it.key } && "datetime" in earnColumns(page).map { it.key })
     }
@@ -141,7 +141,7 @@ class EarningsTest {
         val revenue = earnRevenue(q)
         assertEquals(listOf("Actual", "Consensus"), revenue.series.map { it.first })
         assertNull(revenue.values.last())
-        assertEquals("\$1.9B", revenue.said(revenue.series[1].second.last()))
+        assertEquals("A figure is the server's: \$1.50B, not \$1.5B", "\$1.50B", revenue.saidAt("Actual", revenue.values, null))
         assertEquals("No estimate, no second series", listOf("Actual"), earnRevenue(name("ZQAA").card.quarters).series.map { it.first })
         assertEquals("\$1.33" to 1.33, q.last().said("eps") to earnEps(q).values.last())
         assertEquals("pos" to true, q.last().let { it.moveTone to it.over })

@@ -142,15 +142,15 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     /** What stands at a place, in words: each series, then each range. */
     fun figures(i: Int?): String {
         fun at(of: List<Double?>) = p.said(if (i == null) of.lastKnown() else of.getOrNull(i))
-        return (p.series.map { (name, v) -> "$name ${at(v)}" } + p.bands.map { "${it.name} ${at(it.low)} to ${at(it.high)}" }).joinToString()
+        return (p.series.map { (name, v) -> "$name ${p.saidAt(name, v, i)}" } + p.bands.map { "${it.name} ${at(it.low)} to ${at(it.high)}" }).joinToString()
     }
     val newest = p.across == null || p.across.at != null && !p.across.names
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         p.series.forEachIndexed { i, (name, values) ->
-            val v = pressed.let { if (it == null) values.lastKnown() else values.getOrNull(it) }
+            val v = p.saidAt(name, values, pressed)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (p.series.size > 1) Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(colors[i % colors.size]))
-                Text(if (pressed == null && !newest) name else if (name == p.title) p.said(v) else "$name: ${p.said(v)}", color = c.fg, fontSize = 12.sp, style = Tabular)
+                Text(if (pressed == null && !newest) name else if (name == p.title) v else "$name: $v", color = c.fg, fontSize = 12.sp, style = Tabular)
             }
         }
         p.bands.forEachIndexed { n, b ->

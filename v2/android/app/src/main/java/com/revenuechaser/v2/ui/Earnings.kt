@@ -25,7 +25,8 @@ fun earnPath(again: Boolean = false) = if (again) "$ROUTE?refresh=1" else ROUTE
 
 /** v1's five chips over the table; what each keeps is worked out with the page (`passes`). */
 val EARN_RULES = RuleChips("Show", linkedMapOf("score6" to "Score ≥ 6", "accel" to "Accelerating", "bull" to "Bullish lean", "liq" to "Liquid", "wl" to "Watchlist"))
-val EARN_TABS = listOf("scan" to "Scan", "earnings" to "Earnings", "gex" to "GEX", "full" to "Full")
+/** The views this app draws; their names are the page's ([ErPage.tabs]). */
+val EARN_TABS = listOf("scan", "earnings", "gex", "full")
 
 private fun JsonObject.txt(key: String) = textOf(this[key])
 private fun JsonObject.real(key: String) = num(key) ?: 0.0
@@ -121,6 +122,7 @@ class ErPage(o: JsonObject) {
     val help = (listOf(o.txt("help")) + columns.filter { it.tip.isNotEmpty() }.map { "${it.label}: ${it.tip}" }).filter { it.isNotEmpty() }.joinToString("\n\n")
     val groups = o.obj("groups").orEmpty().mapValues { (_, v) -> textOf(v) }
     val views = o.objects("views").associate { it.txt("key") to it.texts("columns") }
+    val tabs = o.objects("views").map { it.txt("key") to it.txt("name") }.filter { it.first in EARN_TABS }
     private val kit = o.obj("kit") ?: JsonObject(emptyMap())
     val meta = filterMeta(JsonObject(mapOf("filters" to (kit.obj("meta") ?: JsonObject(emptyMap())))))
     val sections = kit.objects("rows").associateBy { it.txt("ticker") }.let { facts ->
@@ -159,11 +161,12 @@ fun earnShown(p: ErPage, f: FilterState, sort: Sort?, now: LocalDate): List<ErSh
     val key = p.columns.firstOrNull { it.id == sort?.key }?.sort
     return p.sections.map { s ->
         val left = s.names.filter { earnPasses(it, f, now) }
-        val names = if (sort == null || key.isNullOrEmpty()) left else left.sortedWith { a, b -> compareValues(a.sort[key], b.sort[key], sort.desc) }
+        val names = if (sort?.key == "ticker") left.sortedWith { a, b -> compareValues(a.ticker, b.ticker, sort.desc) }
+        else if (sort == null || key.isNullOrEmpty()) left else left.sortedWith { a, b -> compareValues(a.sort[key], b.sort[key], sort.desc) }
         ErShown(s.title, if (filtered) "${left.size}/${s.names.size}" else "${s.names.size}", names)
     }
 }
-fun earnColumns(p: ErPage) = p.columns.filter { it.sort.isNotEmpty() }.map { ScreenColumn(it.id, it.label, "number", null, "", null) }
+fun earnColumns(p: ErPage) = p.columns.filter { it.sort.isNotEmpty() || it.id == "ticker" }.map { ScreenColumn(it.id, it.label, "number", null, "", null) }
 
 /** What every card has in its head, so a view does not say it again. */
 val EARN_HEAD = setOf("ticker", "name", "price", "bias", "action", "datetime")
@@ -183,11 +186,13 @@ fun earnTicks(max: Double): List<Double> {
 }
 fun earnRevenue(quarters: List<ErQuarter>) = F13Panel(
     "Revenue ($)", "Actual", bars = true, labels = quarters.map { it.q }, values = quarters.map { it.revenue }, partialFrom = null, decimals = 0, method = "Reported revenue of each quarter.",
-    more = if (quarters.any { it.revenueEst != null }) listOf("Consensus" to quarters.map { it.revenueEst }) else emptyList(), unit = F13Unit.Money, across = F13Across(mirrored = false),
+    more = if (quarters.any { it.revenueEst != null }) listOf("Consensus" to quarters.map { it.revenueEst }) else emptyList(), unit = F13Unit.Money, across = F13Across(),
+    words = mapOf("Actual" to quarters.map { it.said("revenue") }),
 )
 fun earnEps(quarters: List<ErQuarter>) = F13Panel(
     "EPS ($)", "Actual", bars = false, labels = quarters.map { it.q }, values = quarters.map { it.eps }, partialFrom = null, decimals = 2, method = "Reported EPS of each quarter against the consensus before it.",
-    more = listOf("Consensus" to quarters.map { it.epsEst }), points = setOf("Actual", "Consensus"),
+    more = listOf("Consensus" to quarters.map { it.epsEst }), points = setOf("Actual", "Consensus"), across = F13Across(),
+    words = mapOf("Actual" to quarters.map { it.said("eps") }, "Consensus" to quarters.map { it.said("est") }),
 )
 
 // ── the saved view: the web's keys ──
@@ -200,5 +205,5 @@ fun earnView(tab: String, window: Int, sort: Sort?, filters: FilterState, other:
         "sort" to (sort?.let { JsonObject(mapOf("key" to JsonPrimitive(it.key), "direction" to JsonPrimitive(if (it.desc) "desc" else "asc"))) } ?: JsonNull),
     ),
 )
-fun earnTab(state: JsonObject?) = state?.str("tab")?.takeIf { t -> EARN_TABS.any { it.first == t } } ?: EARN_TABS.first().first
+fun earnTab(state: JsonObject?) = state?.str("tab")?.takeIf { t -> t in EARN_TABS } ?: EARN_TABS.first()
 fun earnWindow(state: JsonObject?) = if (state?.str("window") == "4") 4 else 8

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -121,6 +123,8 @@ fun EarningsScreen(
     var sorting by remember { mutableStateOf(false) }
     var openName by remember { mutableStateOf<String?>(null) }
     var watchFor by remember { mutableStateOf<String?>(null) }
+    // A name that left the page does not open by itself when it comes back.
+    LaunchedEffect(p) { if (p?.names.orEmpty().none { it.ticker == openName }) openName = null }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,7 +151,7 @@ fun EarningsScreen(
         }
         if (answer.message.isNotEmpty()) item { RcNotice(listOf(answer.message, answer.hint).filter { it.isNotEmpty() }.joinToString(" ")) }
         if (p != null && p.names.isNotEmpty()) {
-            item { RcSegmented(EARN_TABS, ui.tab, Modifier) { ui.tab = it } }
+            item { RcSegmented(p.tabs, ui.tab, Modifier) { ui.tab = it } }
             item {
                 val bar = earnBar(p, ui.filters, now)
                 Column {
@@ -159,7 +163,7 @@ fun EarningsScreen(
                     }
                     FilterBarCard(
                         filterContext("$left of ${p.names.size} names", bar), bar.count { it.on }, sortLabel(earnColumns(p), ui.sort), left,
-                        onFilters = { filtering = true }, onSort = { sorting = true }, onClear = { ui.filters = FilterState() },
+                        onFilters = { filtering = true }, onSort = { sorting = true }, onClear = { ui.filters = FilterState(earn = ui.filters.earn, earnFilter = ui.filters.earnFilter) },
                     )
                 }
             }
@@ -170,7 +174,7 @@ fun EarningsScreen(
                         Text("(${s.count})", color = c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline())
                     }
                 }
-                items(s.names, key = { "$i ${it.ticker}" }) { n -> NameCard(p, n, ui.tab, n.ticker in onList, { watchFor = n.ticker }) { openName = n.ticker } }
+                itemsIndexed(s.names, key = { j, n -> "$i $j ${n.ticker}" }) { _, n -> NameCard(p, n, ui.tab, n.ticker in onList, { watchFor = n.ticker }) { openName = n.ticker } }
             }
         }
         if (p != null && p.help.isNotEmpty()) item { RelAbout(p.help, aboutOpen) { aboutOpen = !aboutOpen } }
@@ -413,7 +417,7 @@ private fun Radar(axes: List<Pair<String, Double>>) {
     var open by rememberSaveable { mutableStateOf(false) }
     Text(
         "${if (open) "▾" else "▸"}  Show radar", color = c.fg, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).clickable(role = Role.Button) { open = !open }.padding(vertical = 5.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).semantics { stateDescription = if (open) "open" else "closed" }.clickable(role = Role.Button) { open = !open }.padding(vertical = 5.dp),
     )
     if (!open) return
     if (axes.isEmpty()) return CoQuiet("no rule data")

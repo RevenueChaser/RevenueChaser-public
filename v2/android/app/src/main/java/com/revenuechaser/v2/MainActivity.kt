@@ -1094,6 +1094,7 @@ fun App(vm: RcViewModel) {
     ) else null
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != EARN_BOARD) return@LaunchedEffect
+        vm.refreshLists()
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var turn = 0
             while (true) {
@@ -1224,7 +1225,7 @@ fun App(vm: RcViewModel) {
                 VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
                 SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
-                EARN_BOARD -> if (earnBusy) "Refreshing…" else earnAnswer?.lastSync?.ifEmpty { null }
+                EARN_BOARD -> if (earnBusy) "Refreshing…" else earnAnswer?.asof?.let { "as of ${asofText(it, now)}" }
                 ROTATION_BOARD -> if (rotBusy) "Refreshing…" else rotAnswer?.board?.asOf
                 OIPD_BOARD -> if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
                 FIN_BOARD -> if (finRead?.reading == true) "Computing…" else finRead?.answer?.asOf?.let { "as of $it" }
