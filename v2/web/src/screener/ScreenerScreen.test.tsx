@@ -203,6 +203,46 @@ describe('the screen', () => {
     expect(rail()?.textContent).not.toContain('Changed, not saved');
   });
 
+  it('beside the open detail ADD lists the columns that stepped aside, unticked, and a tick brings one back (#2689)', async () => {
+    window.localStorage.clear();
+    const { container } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const items = () => [...container.querySelectorAll<HTMLElement>('[data-rc="add-menu"] [role="menuitemcheckbox"]')];
+    const off = () => items().filter((el) => el.getAttribute('aria-checked') === 'false').map((el) => el.textContent);
+    const heads = () => [...container.querySelectorAll('.rc-th-cell')].map((el) => el.textContent ?? '');
+    await waitFor(() => expect(items().length).toBeGreaterThan(1));
+    const all = items().length;
+    expect(off()).toEqual([]);
+    fireEvent.click(container.querySelector('.rc-tr[data-clickable="true"]')!);
+    expect(items().length).toBe(all);
+    expect(off()).toEqual(expect.arrayContaining(['Period', 'FCF margin', 'ROIC']));
+    const roic = () => items().find((el) => el.textContent?.endsWith('ROIC'))!;
+    expect(heads().some((h) => h.includes('ROIC'))).toBe(false);
+    await act(async () => fireEvent.click(roic()));
+    expect(heads().some((h) => h.includes('ROIC'))).toBe(true);
+    await act(async () => fireEvent.click(roic())); // it steps aside again, and stays on without the detail
+    expect(heads().some((h) => h.includes('ROIC'))).toBe(false);
+    fireEvent.click(container.querySelector('[data-rc="detail-rail"] [aria-label="Close"]')!);
+    expect(off()).toEqual([]);
+    window.localStorage.clear();
+  });
+
+  it('a sort in the address by a column this width does not show orders nothing (#2689)', async () => {
+    window.localStorage.clear();
+    const order = async (sort: string) => {
+      window.history.replaceState(null, '', `/?view=board&board=module_fundamentals${sort}`);
+      const { container, unmount } = render(<ScreenerScreen />);
+      act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+      await waitFor(() => expect(container.querySelector('.rc-tr[data-clickable="true"]')).not.toBeNull());
+      const names = [...container.querySelectorAll('.rc-tr[data-clickable="true"]')].map((el) => el.querySelector('.rc-td-figure')?.textContent);
+      unmount();
+      return names;
+    };
+    const plain = await order('');
+    expect(await order('&sort=ro40&dir=asc')).not.toEqual(plain);
+    expect(await order('&sort=sector&dir=desc')).toEqual(plain); // Sector stands from 1884 px only
+  });
+
   it('FU9: the pool stays under the selected rows whatever the sort', async () => {
     const { container, getByRole, getByText } = render(<ScreenerScreen />);
     const answer = ready() as Extract<FromWorker, { kind: 'ready' }>;
