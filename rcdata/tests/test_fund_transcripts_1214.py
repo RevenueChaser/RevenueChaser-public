@@ -12,7 +12,7 @@ from revenuechaser.rcdata.build.fundamentals.av_earnings import fiscal_of as _re
 
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.fundamentals import av_earnings, transcripts
+from revenuechaser.rcdata.build.fundamentals import av_earnings, av_estimates, transcripts
 
 from . import fund_fixture as fx
 
@@ -71,6 +71,8 @@ def av(monkeypatch, http_mock):
     # Alpha Vantage's own labels, as its EARNINGS answers on disk give them (#1870); the fetch tests below are about
     # the calls, so the answers are taken as held. ``test_a_company_with_no_av_answer_...`` asks one for real.
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    # The estimates lane of the same run has its own tests (``test_fund_av_estimates_2778``).
+    monkeypatch.setattr(av_estimates, "companies", lambda: [])
     return http_mock
 
 
@@ -550,10 +552,10 @@ def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av):
     assert recent and again == recent, again        # a week on, a recent quarter is asked again (an old one waits a year)
 
 
-def test_a_key_alpha_vantage_calls_spent_counts_as_spent_for_the_day(four_keys):
-    """Run 2177 (8 Dec 2026): eight keys were refused "per day" with our counter at 3, so the rotation, which closes
-    a key at 25 by our counter, kept them open and opened no fresh key."""
-    from revenuechaser.rcdata import caps
+def test_a_refused_key_is_closed_and_its_counter_holds_only_the_requests_sent(four_keys):
+    """Run 2177 (8 Dec 2026): eight keys were refused "per day" with our counter at 3, and the rotation kept them open.
+    Filling the counter closed them, but on 22 Dec 2026 it then said 3,250 calls for the 922 that were sent."""
+    from revenuechaser.rcdata.build.fundamentals import av_keys
 
     def answer(request):
         if request.url.params.get("apikey") == f"{KEY}-2":
@@ -561,8 +563,40 @@ def test_a_key_alpha_vantage_calls_spent_counts_as_spent_for_the_day(four_keys):
         return 200, MEASURED.encode(), {}
     four_keys.add("av.test/query", answer)
     fx.run(transcripts.NAME, "2026-10-28")
-    assert ops.calls_today("alphavantage-2") == caps.DAY_CAPS["alphavantage"]
-    assert ops.calls_today("alphavantage-3") < caps.DAY_CAPS["alphavantage"]
+    assert ops.calls_today("alphavantage-2") == 1 and ops.calls_today("alphavantage-3") == 2
+    state = av_keys.rotation()
+    assert state[2] == {"calls": 1, "ready": False, "refused": True}
+    assert state[3] == {"calls": 2, "ready": True, "refused": False}      # in the middle of its 25: still open
+    assert len(state) == 137 and state[138] == {"calls": 0, "ready": True, "refused": False}
+
+
+def _age(counter: str, what: str, hours: float) -> None:
+    import os
+    import time
+    from revenuechaser.rcdata.build.fundamentals import av_keys
+    av_keys.mark(counter, what)
+    at = time.time() - hours * 3600
+    os.utime(av_keys._mark_path(counter, what), (at, at))
+
+
+@pytest.mark.parametrize("what", ["called", "refused"])
+def test_a_key_opens_only_24_full_hours_after_its_last_call_or_refusal(four_keys, what):
+    """22 Dec 2026: keys opened 22.9 to 23.99 hours after the day before were refused, and the day kept 230 calls."""
+    _age("alphavantage-2", what, 23.99)
+    _age("alphavantage-3", what, 24.01)
+    four_keys.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert used == [f"{KEY}-3", f"{KEY}-3"], used
+    assert "1 open key(s) not used" in (check["note"] or ""), check["note"]
+
+
+def test_the_home_key_is_not_spent_while_the_other_keys_rest(four_keys):
+    for n in (2, 3):
+        _age(f"alphavantage-{n}", "called", 1)
+    four_keys.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    assert four_keys.requests == [] and check["next_check_due"] == "2026-10-28", check
 
 
 # ── 10 Dec 2026: a quarter Alpha Vantage has no call for, and the label, are not asked every run ───────────────────
@@ -598,6 +632,43 @@ def test_a_companys_earnings_answer_is_asked_once_a_day(av, monkeypatch):
     assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 1
     fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])
     assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 2
+
+
+def test_a_label_that_did_not_move_is_asked_weekly_and_daily_around_a_report(av, monkeypatch):
+    """20-23 Dec 2026: 470 companies' labels were asked every day, 14 % of each day, and 459 did not move."""
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "earnings_report_history", lambda **kw: [
+        {"cik": "789019", "report_date": date(2026, 8, 1)},               # MSFT: nothing near
+        {"cik": "46619", "report_date": date(2026, 10, 27)},              # HEI: just reported
+        {"cik": "1094517", "report_date": date(2026, 8, 1)},              # TM: reports on 6 Nov
+        {"cik": "1341439", "report_date": date(2026, 8, 1)}])             # ORCL: refused, no answer on disk
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [
+        {"cik": "1094517", "ticker": "TM", "report_date": date(2026, 11, 6)}])
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: None)
+    av.add("symbol=ORCL", '{"Note": "Please spread out your requests."}')      # not the day's refusal: no week's wait
+    av.add("function=EARNINGS&", EARNINGS)
+    asked = {}
+    for day in ("2026-10-28", "2026-10-29", "2026-11-03", "2026-11-04", "2026-11-05"):
+        av.requests.clear()
+        fx.run(transcripts.NAME, day)
+        asked[day[5:]] = sorted(t for _, t, _ in _asked(av))
+    assert asked == {"10-28": ["HEI", "MSFT", "ORCL", "TM"], "10-29": ["HEI", "ORCL"], "11-03": ["HEI", "ORCL", "TM"],
+                     "11-04": ["HEI", "MSFT", "ORCL", "TM"], "11-05": ["HEI", "ORCL", "TM"]}, asked
+
+
+def test_quarters_from_before_the_first_price_bar_are_asked_last_not_never(av, monkeypatch):
+    """23 Dec 2026: on the watch lists 472 of 521 such quarters had no call, against 965 of 10,754 after the first bar."""
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"ORCL"})
+    monkeypatch.setattr(transcripts, "PANEL_SKIP", frozenset())
+    monkeypatch.setattr(read, "first_sessions", lambda tickers: {"MSFT": date(2024, 1, 2), "HEI": date(2010, 1, 4)})
+    monkeypatch.setattr(av_earnings, "labels_between",
+                        lambda t, start, end: ["2024Q2"] if start.year == 2024 else ["2024Q2", "2023Q3"])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    asked = [(t, q) for _, t, q in _asked(av)]
+    assert asked == [("HEI", "2024Q4"), ("MSFT", "2025Q1"), ("MSFT", "2024Q2"), ("HEI", "2024Q2"),
+                     ("HEI", "2023Q3"), ("MSFT", "2023Q3")], asked
 
 
 # ── 12 Dec 2026: every quarter since 2017, and an old quarter with no call waits a year ────────────────────────────
