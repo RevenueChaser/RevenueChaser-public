@@ -31,14 +31,14 @@ def test_the_newest_settlement_wins_and_a_tie_takes_the_tickers_own_symbol(monke
 
 
 def test_load_inputs_puts_short_over_the_shares_outstanding(monkeypatch):
-    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, today=None: {
+    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, **_: {
         "AAA": {"shares": 1000.0, "as_of": None, "source": "cover", "note": None},
         "BBB": {"shares": None, "as_of": None, "source": None, "note": "no shares count"}})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         "AAA": {"current_short": 50.0, "settlement_date": date(2026, 10, 31)},
         "BBB": {"current_short": 50.0, "settlement_date": date(2026, 10, 31)}})
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, quarters: {})
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted: {})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted, misdated: {})
     from revenuechaser.module_sec_13f import store
     monkeypatch.setattr(store, "read_breaks", lambda tickers: {})
     got = enrich.load_inputs({"AAA": {"2026-06-30": {}}, "BBB": {"2026-06-30": {}}})
@@ -55,14 +55,14 @@ def test_a_reverse_split_does_not_inflate_short_pct(monkeypatch):
     monkeypatch.setattr(read, "_split_factors", lambda ids: {"sec:1": [
         {"valid_from": None, "valid_to": date(2026, 6, 1), "split_factor": 900.0},
         {"valid_from": date(2026, 6, 1), "valid_to": date(2026, 11, 11), "split_factor": 30.0}]})
-    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, today=None: {
+    monkeypatch.setattr(ownership, "shares_outstanding", lambda tickers, **_: {
         "AAA": {"shares": 100.0, "as_of": date(2026, 11, 13), "source": "cover", "note": None},
         "OLD": {"shares": 100.0, "as_of": date(2026, 3, 1), "source": "cover", "note": None}})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         "AAA": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)},
         "OLD": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)}})
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, quarters: {})
-    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted: {})
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted, misdated: {})
     monkeypatch.setattr(store, "read_breaks", lambda tickers: {})
     got = enrich.load_inputs({"AAA": {"2026-06-30": {}}, "OLD": {"2026-06-30": {}}})
     assert (got["AAA"]["short_pct"], got["OLD"]["short_pct"]) == (pytest.approx(10.0), pytest.approx(10.0))

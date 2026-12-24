@@ -47,7 +47,6 @@ def test_a_fund_the_spine_holds_only_in_etf_is_named(monkeypatch):
     there, one only avo's list names (HELD) from the list, and a ``security`` row with no name (SPY) from ``etf``.
     A fund is an ETF on the board, an ``etp`` row included (it used to read as a Stock)."""
     from revenuechaser.module_sec_13f import engine
-    monkeypatch.setattr(engine, "load_totals", lambda: {t: {} for t in ("AAA", "SPY", "IVV", "HELD", "NONE")})
     monkeypatch.setattr(rcread, "identity", lambda ts: [
         {"ticker": "AAA", "name": "A Co", "sector": "Technology", "security_type": "common"},
         {"ticker": "SPY", "name": "", "sector": None, "security_type": "etp"}])
@@ -56,7 +55,7 @@ def test_a_fund_the_spine_holds_only_in_etf_is_named(monkeypatch):
         if t in set(ts)])
     monkeypatch.setattr(rcread, "my_universe", lambda kinds=(): [
         {"ticker": "HELD", "name": "Held Fund", "kind": "etf"}, {"ticker": "AAA", "name": "List A", "kind": "stock"}])
-    meta = engine.load_sec13f_meta()
+    meta = engine.load_sec13f_meta(("AAA", "SPY", "IVV", "HELD", "NONE"))
     assert meta["IVV"] == {"name": "iShares Core S&P 500 ETF", "sector": "Unclassified", "type": "ETF"}
     assert meta["HELD"] == {"name": "Held Fund", "sector": "Unclassified", "type": "ETF"}
     assert meta["SPY"]["name"] == "SPDR S&P 500" and meta["SPY"]["type"] == "ETF"

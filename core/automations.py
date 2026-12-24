@@ -262,8 +262,9 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="The storage fetch (avo, 24 Nov 2026): every hour at :45, every due source fetched into the raw store "
                     "and written to Parquet; a source set to build in full is staged as Parquet only. It never "
                     "builds a serving DuckDB, so it stays on while the build timer is off. Queued Fetch requests "
-                    "that build wait for the storage build. It does not start while a job lock is held or a builder "
-                    "runs (exit 3). Writes raw files, Parquet and ops.sqlite, with its own job_runs2 row per run.",
+                    "that build wait for the storage build. It does not start while a job lock is held (exit 3); it "
+                    "takes no builder lock, so it may run beside a build (#1541). Writes raw files, Parquet "
+                    "and ops.sqlite, with its own job_runs2 row per run.",
         settings=TaskSettings(time_limit_minutes=120)),
     AutomationEntry(
         name="RC-Build", label="Storage build (DuckDB)",

@@ -94,8 +94,8 @@ def _meta_type(kind) -> str:
     return "ETF" if k in ("etp", "etf", "trust") else ("Stock" if k else "Other")
 
 
-def load_sec13f_meta() -> dict:
-    """``{ticker: {"name", "sector", "type"}}`` of the 13F tickers, from the spine's ``security`` rows.
+def load_sec13f_meta(tickers) -> dict:
+    """``{ticker: {"name", "sector", "type"}}`` of ``tickers``, from the spine's ``security`` rows.
 
     A ticker those rows do not name (#2163: a fund the spine holds only in its ``etf`` table) is named from ``etf``,
     then from avo's list (``my_universe``), as the Watch lists board does; it is a fund there and Unclassified. The list
@@ -104,7 +104,7 @@ def load_sec13f_meta() -> dict:
     entry, so the board shows it unnamed and Unclassified."""
     from revenuechaser.core.gics_map import UNCLASSIFIED, sector_or_unclassified
     from revenuechaser.rcdata import read
-    tickers = [t for t in load_totals() if t]
+    tickers = [t for t in tickers if t]
     out = {}
     for r in read.identity(tickers):
         out[r["ticker"]] = {"name": r.get("name") or "", "sector": sector_or_unclassified(r.get("sector")),

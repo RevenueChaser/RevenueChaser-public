@@ -172,3 +172,14 @@ def test_a_failed_draw_frees_the_lock(slow_draw):
     assert slow_draw.get().status_code == 500
     slow_draw.error = None
     assert "drawn</html>" in slow_draw.get().get_data(as_text=True) and slow_draw.calls == [1, 1]
+
+
+def test_a_re_render_that_cannot_start_frees_the_lock_2694(monkeypatch):
+    import threading
+    from revenuechaser.app import dashboard, runners
+
+    def no_thread(self):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(threading.Thread, "start", no_thread)
+    assert dashboard._sec13f_rerender_in_background() is False
+    assert not runners.SEC13F_DRAW.locked()

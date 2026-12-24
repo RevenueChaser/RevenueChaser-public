@@ -182,10 +182,10 @@ def test_the_stamp_is_the_one_the_totals_were_read_at(out, monkeypatch):
     html = out / "sec_13f_latest.html"
     monkeypatch.setattr(runners, "SEC_13F_LATEST", html)
     monkeypatch.setattr(engine, "load_totals", lambda: totals)
-    monkeypatch.setattr(engine, "load_sec13f_meta", lambda: meta)
+    monkeypatch.setattr(engine, "load_sec13f_meta", lambda tickers: meta)
     monkeypatch.setattr(enrich, "load_inputs",               # a job that lands meanwhile moves the file on
-                        lambda t: monkeypatch.setattr(store, "stored_stamp", lambda: "later") or enrichment)
-    monkeypatch.setattr(store, "sync", lambda: ({}, {}, False))
+                        lambda t, breaks: monkeypatch.setattr(store, "stored_stamp", lambda: "later") or enrichment)
+    monkeypatch.setattr(store, "sync", lambda: (totals, {}, False))
     monkeypatch.setattr(store, "stored_stamp", lambda: "build-1")
     runners.run_sec_13f_latest(None)
     assert _files(html)[1]["head"]["stamp"] == v2_split.stamp_id("build-1")

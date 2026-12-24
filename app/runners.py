@@ -588,18 +588,18 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
     stamp = None                                  # the build and day the totals below are of, when the file has them
     try:
         # The board's own file (#732): brought up to the live ownership build once a build or a day, then read.
-        _t, _b, written = board_store.sync()
+        totals, breaks, written = board_store.sync()
         if written:
             logger.info("13F board file updated from the ownership build")
         stamp = board_store.stored_stamp()
     except Exception as exc:                      # noqa: BLE001 - the board still renders from the builder
         logger.exception("13F board file was not updated")
         notice = "; ".join(n for n in (notice, f"13F board file not updated: {type(exc).__name__}") if n)
+        totals, breaks = sec_13f.load_totals(), None
     # The unmapped-CUSIP note is the store's (``_13f_coverage_note``), so a store-only Refresh says it too (#77).
     coverage = _13f_coverage_note()
     if coverage and coverage not in (notice or ""):
         notice = "; ".join(n for n in (notice, coverage) if n)
-    totals = sec_13f.load_totals()
     if capture is not None:
         capture["totals"] = totals
     if not totals:
@@ -611,7 +611,9 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
         # K10 + the v2 envelope: the rows go with the rows' file (#429), and so does the door's copy of them.
         drop_board_data(SEC_13F_LATEST)
         raise JobMessage("No 13F totals stored yet — press Fetch to ingest the SEC data set.")
-    meta, enrichment = sec_13f.load_sec13f_meta(), load_inputs(totals)
+    # What ``sync`` read is what the page shows: the totals and breaks are not read again (#2694).
+    meta = sec_13f.load_sec13f_meta(totals)
+    enrichment = load_inputs(totals, breaks)
     if capture is not None:
         capture.update(meta=meta, enrichment=enrichment)
     export_sec13f_dashboard(totals, meta, enrichment,

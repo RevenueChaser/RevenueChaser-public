@@ -682,7 +682,12 @@ def _sec13f_rerender_in_background() -> bool:
             logger.exception("13F board re-render failed")
         finally:
             _SEC13F_RERENDER.release()
-    threading.Thread(target=work, daemon=True, name="sec13f-rerender").start()
+    try:
+        threading.Thread(target=work, daemon=True, name="sec13f-rerender").start()
+    except RuntimeError:                               # no thread left: ``work`` never runs, so it frees nothing
+        _SEC13F_RERENDER.release()
+        logger.exception("13F board re-render not started")
+        return False
     return True
 
 

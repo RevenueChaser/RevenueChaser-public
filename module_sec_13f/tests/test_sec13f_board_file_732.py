@@ -7,6 +7,8 @@ quarter the file holds as closed keeps its rows whatever a later build says.
 """
 from __future__ import annotations
 
+from datetime import date
+
 import duckdb
 import pytest
 
@@ -273,3 +275,68 @@ def test_a_second_write_adds_no_break_to_a_cell_the_first_one_inserted(builder):
         store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}},
                     {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1})
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 7.0)]
+
+
+def test_without_a_build_the_sync_returns_what_the_page_reads_2694(builder):
+    """The draw shows what ``sync`` returns: an open quarter of a build that is gone is not shown, as in the chart."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True), Q2: _cell(110.0, closed=False)}}
+    store.sync()
+    builder.update(totals={}, stamp=None)
+    totals, breaks, written = store.sync()
+    assert (list(totals["AAA"]), breaks, written) == ([Q1], {}, False)
+    assert totals == store.read_totals()
+    assert list(store.stored_totals()["AAA"]) == [Q1, Q2]         # the file itself is left as it is
+
+
+def test_one_draw_reads_each_store_once_2694(builder, monkeypatch):
+    """A draw read the totals four times and the closes behind the recorded splits three times. The prices of every
+    quarter stay: v2's charts show them all."""
+    from revenuechaser.app import runners
+    from revenuechaser.module_sec_13f import enrich, report
+    from revenuechaser.rcdata import read
+    quarters = [q for q in engine.quarter_ends("2023-03-31") if q <= "2026-06-30"]
+    assert len(quarters) > report.WINDOW_QUARTERS          # more than the board's columns
+    builder["totals"] = {t: {q: _cell(100.0, closed=True) for q in quarters} for t in ("BBB", "AAA")}
+    builder["breaks"] = {"AAA": [_brk(quarters[-1], 5.0)]}
+    reads = {"cells": 0, "checks": 0, "bars": [], "closes": []}
+    query = rawstore.query
+
+    def counted(sql, *a, **k):
+        reads["cells"] += f"SELECT * FROM {store.CELLS}" in sql
+        return query(sql, *a, **k)
+    monkeypatch.setattr(rawstore, "query", counted)
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: f"sid:{t}" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {i: [] for i in ids})
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {
+        t: {"market_cap": 9_000.0, "price": 9.0} for t in tickers})
+    monkeypatch.setattr(read, "shares", lambda ids, measure=None: [])
+    monkeypatch.setattr(read, "identity", lambda tickers: [
+        {"ticker": t, "name": t, "security_type": "common"} for t in tickers])
+
+    def misdated(periods, today=None):
+        reads["checks"] += 1
+        return {}
+    monkeypatch.setattr(ownership, "misdated_splits", misdated)
+
+    def bars(ids, start=None, end=None, basis="nominal"):
+        reads["bars"].append(end.isoformat())
+        return [{"security_id": i, "session_date": end, "split_factor": 2.0} for i in ids]
+    monkeypatch.setattr(read, "bars", bars)
+    monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, qs: reads["closes"].append(qs) or {})
+    monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
+        t: {"current_short": 10.0, "settlement_date": date(2026, 6, 15)} for t in tickers})
+    monkeypatch.setattr(enrich, "_etf_13f", lambda tickers: {})
+    monkeypatch.setattr(enrich, "_insider_buys", lambda tickers, closes: {})
+    drawn = []
+    monkeypatch.setattr(report, "export_sec13f_dashboard", lambda *a, **k: drawn.append(a))
+
+    for draw in (1, 2):                                   # the one that takes the build, then one of a current file
+        reads.update(cells=0, checks=0, bars=[], closes=[])
+        runners.run_sec_13f_latest(None, provider_health={"ok": True})
+        assert (reads["cells"], reads["checks"]) == (1, 1), draw
+        assert reads["bars"] == quarters and reads["closes"] == [quarters]
+    first, second = drawn
+    assert first == second and list(first[0]) == list(second[0]) == ["AAA", "BBB"]
+    inputs = first[2]["AAA"]
+    assert inputs["breaks"] == builder["breaks"]["AAA"] and list(inputs["split_factor"]) == quarters
+    assert inputs["short_pct"] == pytest.approx(1.0) and "breaks" not in first[2]["BBB"]
