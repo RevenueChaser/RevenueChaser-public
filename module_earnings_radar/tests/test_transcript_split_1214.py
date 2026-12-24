@@ -423,7 +423,8 @@ def test_an_analysts_turn_that_repeats_the_managers_words_is_the_managers():
                   "went for all of us.", "Bob"), turn("CEO", "Thank you.", "E")]
     assert transcript_split.roles(turns)[4] == "management"
     for said in ("You said the plants ran full through most of the summer months here, and that explains a good part of it.",
-                 "So the plants ran full through most of the summer months here. Got it, that is helpful. I will leave it there."):
+                 "So the plants ran full through most of the summer months here. Got it, that is helpful. I will leave it there.",
+                 "Okay. So the plants ran full through most of the summer months here, and I will pass that on to my team."):
         turns[4] = turn("Analyst", said, "Bob")
         assert transcript_split.roles(turns)[4] == "analyst", said
 

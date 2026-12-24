@@ -281,7 +281,8 @@ def _glued_question(rows, out, i) -> bool:
 
 #: An analyst speaks to the company; a manager's words under their name never do.
 TO_COMPANY = re.compile(r"\byou (just )?(said|mentioned|noted|talked|guys)\b")
-COURTESY = re.compile(r"\bthank(s| you)\b|\bgot it\b|\bhelpful\b|\bcongrat")
+COURTESY = re.compile(r"\bthank(s| you)\b|\bgot it\b|\bhelpful\b|\bcongrat"
+                      r"|\bunderstood\b|^(okay|ok|great|perfect|i see|all right|alright)\b")
 #: An operator who fills the time before the next caller.
 WAITING = re.compile(r"\bnext up\b|\bwaiting\b|\bqueue\b|\bquestions?\b|\bkindly\b")
 
