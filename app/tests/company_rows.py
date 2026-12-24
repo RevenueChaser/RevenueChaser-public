@@ -1,0 +1,111 @@
+"""The boards' written files for the tests of ``/api/company/v2``: the invented runs the v2 screens' own samples hold, put
+where a job writes them, with one company, NWND, on every board. LONE is known and on none; no name is a real company."""
+from __future__ import annotations
+
+import copy
+import gzip
+import json
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+
+from revenuechaser.app import runners
+from revenuechaser.core import v2_envelope, v2_parts
+from revenuechaser.module_earnings_radar.tests import radar_rows
+from revenuechaser.module_leaps import board as leaps_board
+from revenuechaser.module_relatedness import report as relatedness_report
+from revenuechaser.module_sec_13f import v2_split as sec13f_split
+from revenuechaser.module_value_chain import layout as value_chain_layout
+from revenuechaser.module_value_chain import report as value_chain_report
+from revenuechaser.rcdata import read
+from revenuechaser.rcdata.tests import universe_store
+
+WEB = Path(__file__).resolve().parents[2] / "v2" / "web" / "src"
+TICKER = "NWND"
+LATEST = {
+    "module_comovement": "COMOVEMENT_LATEST", "module_value_chain": "VALUE_CHAIN_LATEST",
+    "module_relatedness": "RELATEDNESS_LATEST", "module_asymmetric_growth": "ASYMMETRIC_GROWTH_LATEST",
+    "module_swing_potential": "SWING_LATEST", "module_fundamentals": "FUNDAMENTALS_LATEST", "module_sec_13f": "SEC_13F_LATEST",
+}
+EDGES = [{"src": TICKER, "dst_ticker": t, "dst_name": t, "relation": r, "snippet": ""}
+         for t, r in (("FBKM", "supplier"), ("CNTS", "customer"), ("ADVW", "customer"))]
+FILINGS = [{"ticker": t, "name": f"{t} Inc", "sector": "Technology", "industry": "Semiconductors", "index": [], "theme_ids": [],
+            "form": "10-K", "filed": "2026-02-20", "quality": "ok"} for t in (TICKER, "FBKM", "CNTS", "ADVW")]
+
+
+def sample(name: str) -> dict:
+    return json.loads((WEB / f"{name}.sample.json").read_text(encoding="utf-8"))
+
+
+def write(board: str, data, parts: dict | None = None, *, asof: str | None = "2026-12-22", layout=None, run_id="run1",
+          part_run: str | None = None) -> None:
+    """One board's envelope and parts, by the writers' own builders and file names."""
+    html = getattr(runners, LATEST[board])
+    envelope = v2_envelope.build(board, data, run_id=run_id, layout=layout, asof=asof)
+    html.parent.mkdir(parents=True, exist_ok=True)
+    for path, blob in v2_parts.build_all(html, {**envelope, "run_id": part_run or run_id}, parts or {}).items():
+        path.write_bytes(blob)
+    v2_envelope.envelope_path(html).write_bytes(gzip.compress(json.dumps(envelope, **v2_envelope.JSON_ARGS).encode("utf-8")))
+
+
+def boards() -> dict[str, dict]:
+    """``{board: write()'s arguments}`` of a whole run of every board."""
+    ag, swing, fund, sec, rel = (sample(f"{n}") for n in ("screener/ag", "screener/swing", "screener/fundamentals",
+                                                          "sec13f/sec13f", "relatedness/relatedness"))
+    fund_data = copy.deepcopy(fund["data"])
+    fund_data["rows"][3]["ticker"] = TICKER
+    row, series = (copy.deepcopy(sec["parts"]["rows-002"][k]["ALDR"]) for k in ("rows", "series"))
+    peers = copy.deepcopy(rel["parts"]["peers-07a"]["tickers"]["ALDR"])
+    chain = {"as_of": "2026-12-06", "edges": EDGES, "filings": FILINGS}
+    return {
+        "module_comovement": {"data": sample("comovement/comovement")["runs"]["residual"]},
+        "module_value_chain": {"data": value_chain_report.board_payload(chain), "parts": value_chain_layout.graph_parts(chain)},
+        "module_relatedness": {"data": rel["data"], "parts": {relatedness_report.peers_part_key(TICKER): {"tickers": {TICKER: peers}}}},
+        "module_asymmetric_growth": {"data": ag["envelope"]["data"], "parts": {"ag-head": ag["head"]}, "layout": ag["envelope"]["layout"]},
+        "module_swing_potential": {"data": swing["envelope"]["data"], "parts": {"swing-head": swing["head"]},
+                                   "layout": swing["envelope"]["layout"]},
+        "module_fundamentals": {"data": fund_data, "layout": fund["layout"]},
+        "module_sec_13f": {"data": sec["data"], "asof": None, "parts": {sec13f_split.bucket_key(TICKER): {
+            "rows": {TICKER: [TICKER, *row[1:]]}, "series": {TICKER: series}}}},
+    }
+
+
+def leaps(names) -> dict:
+    """The sample's session with its NVDA contracts as NWND's, cut to ``names`` as the store read cuts it."""
+    data = copy.deepcopy(sample("leaps/leaps")["newest"])
+    for r in data["rows"]:
+        r["t"] = {"NVDA": TICKER}.get(r["t"], r["t"])
+    return {**data, "rows": [r for r in data["rows"] if r["t"] in names]}
+
+
+def bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
+    """300 daily sessions of NWND up to 22 Dec 2026, one point up each day."""
+    assert basis == "split"
+    days = pd.bdate_range(end=date(2026, 12, 22), periods=300) if TICKER in tickers else []
+    return pd.DataFrame({"ticker": TICKER, "session_date": days, "close": [100.0 + i for i in range(len(days))],
+                         "high": [101.0 + i for i in range(len(days))], "low": [99.0 + i for i in range(len(days))],
+                         "volume": [1000.0] * len(days)})
+
+
+def install(folder: Path, monkeypatch) -> None:
+    """Every board's run in ``folder``, the two companies on the spine, and NWND's bars."""
+    for name in (*LATEST.values(), "EARNINGS_LATEST"):
+        monkeypatch.setattr(runners, name, folder / getattr(runners, name).name)
+    for board, run in boards().items():
+        write(board, run.pop("data"), run.pop("parts", None), **run)
+    cards = radar_rows.cards()
+    cards[0].ticker = TICKER
+    with_fields = {**radar_rows.fields([c.ticker for c in radar_rows.cards()])}
+    with_fields[TICKER] = {**next(iter(with_fields.values())), "ticker": TICKER}
+    monkeypatch.setattr(radar_rows, "fields", lambda tickers: {t: f for t, f in with_fields.items() if t in tickers})
+    radar_rows.write_page(runners.EARNINGS_LATEST, cards, radar_rows.STATS)
+    universe_store.put([
+        {"ticker": TICKER, "name": "Northwind Semiconductor", "exchange": "Nasdaq", "sector": "Technology", "industry": "Semiconductors"},
+        {"ticker": "LONE", "name": "Lone Star Works", "exchange": "NYSE", "sector": "Industrials", "industry": "Tools"}])
+    universe_store.membership("sp500", [TICKER])
+    monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: leaps(tickers))
+    monkeypatch.setattr(read, "ticker_bars", bars)
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {
+        TICKER: {"ticker": TICKER, "price": 399.0, "market_cap": 4.1e11, "issuer_market_cap": 5e11, "cap_session": date(2026, 12, 22)}}
+        if TICKER in tickers else {})

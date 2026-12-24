@@ -183,6 +183,13 @@ def test_financials_is_read_live_and_its_job_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_the_ticker_page_is_one_live_read():
+    d = proxy.decide("GET", "/api/company/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/company/v2"
+    assert proxy.decide("POST", "/api/company/v2", LOGIN).status == 405
+    assert proxy.decide("GET", "/api/company/v2/NORD", {}).status == 404
+
+
 def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
     for path in ("/api/rotation/v2", "/api/rotation/v2/extras", "/api/rotation/v2/heatmap", "/api/rotation/v2/holdings", "/api/rotation/v2/trail"):
         d = proxy.decide("GET", path, {})
