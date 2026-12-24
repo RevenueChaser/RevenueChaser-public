@@ -15,7 +15,7 @@ export function NameRail({ d, name, window, onWindow, lists, onLists }: Props) {
     <div className="rc-er-rail" data-rc="earnings-rail">
       <header>
         <SymbolTile ticker={name.ticker} lists={lists(name.ticker)} onOpen={() => onLists(name.ticker)} />
-        <p>{`${name.name} · ${cells.price?.t ?? '—'} · ${name.session}`}</p>
+        <p>{`${name.name} · ${[cells.price?.t ?? '—', cells.price?.sub].filter(Boolean).join(' ')} · ${name.session}`}</p>
       </header>
       <Part title="Decision — which rule produced this action">
         <ul className="rc-er-tiles">

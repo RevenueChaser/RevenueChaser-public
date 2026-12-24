@@ -228,6 +228,13 @@ it("an open name holds v1's drawer: tiles, rules, radar, structure and every col
   }
 });
 
+it('an old close stands with its day in the panel too (#2819)', async () => {
+  open();
+  await settled();
+  fireEvent.click(rowOf('ZQBB'));
+  expect(rail().textContent).toContain('$41.20 close 12/04 · AM');
+});
+
 it('a name without quarters lists its averages in the words of v1, and draws no empty chart (ER8)', async () => {
   open();
   await settled();

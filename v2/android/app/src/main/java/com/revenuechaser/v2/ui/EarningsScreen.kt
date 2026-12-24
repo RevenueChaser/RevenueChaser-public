@@ -225,6 +225,7 @@ private fun NameHead(n: ErName, onList: Boolean, onWatch: () -> Unit) = Row(vert
     }
     Column(horizontalAlignment = Alignment.End) {
         Text(n.cells["price"]?.text ?: DASH, color = c.fg, fontSize = 13.sp, style = Tabular)
+        n.cells["price"]?.sub?.ifEmpty { null }?.let { CoQuiet(it) }          // the day of an old close
         CoQuiet(n.cells["datetime"]?.text ?: n.session)
     }
 }
