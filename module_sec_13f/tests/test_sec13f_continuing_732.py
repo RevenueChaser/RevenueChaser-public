@@ -53,3 +53,15 @@ def test_only_the_newest_settled_quarter_at_five_percent_carries_the_mark():
     big_new = {**small_new, "shares": 50.0}                                                             # 5%
     _, row = _row(totals, {"AAA": {"breaks": [old_break, big_new]}})
     assert row[5] is True
+
+
+def test_a_quarter_whose_share_became_reportable_shows_no_change_and_says_why():
+    """#2664: AZN 2026 Q1 read as +455m shares bought. The mark wins over a closed quarter's stored cell."""
+    q0 = "2025-12-31"
+    totals = {"AAA": {q0: _cell(100.0), Q1: _cell(110.0), Q2: {**_cell(5000.0), "new_holders": 900}}}
+    mark = {"period": Q2, "kind": "reportable", "shares": 5000.0, "cik": "", "filer_name": None}
+    cells, row = _row(totals, {"AAA": {"shares_outstanding": 10_000.0, "breaks": [mark]}})
+    for col in (f"ch_{Q2}", "netflow", "new_exit"):
+        assert cells[col][:2] == ["—", None] and "became reportable on Form 13F in 2026 Q2:" in cells[col][3]
+    assert cells[f"sh_{Q2}"][1] == 5000.0 and cells[f"ch_{Q1}"][1] == pytest.approx(10.0)
+    assert row[4] == [] and row[5] is False             # no filer started or stopped
