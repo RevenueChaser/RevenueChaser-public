@@ -136,9 +136,9 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
-#: A release line with words, and one that ends in a figure (:func:`_one_row`).
+#: What makes a release line words or a figure (:func:`_one_row`).
 _WORDS = re.compile(r"[^\W\d_]{2}")
-_ENDS_IN_FIGURE = re.compile(r"\d[\d.,)%\s]*$")
+_DIGIT = re.compile(r"\d")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
 #: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. A page
@@ -426,14 +426,15 @@ def quoted(quote: str, text: str) -> bool:
 
 
 def _one_row(lines: list[str]) -> bool:
-    """Whether folded release ``lines`` read as one table row: its words, then its figures. Words after a line of
-    figures start the next row ("$ 94,969", "share-based compensation expense": the figure is the row's above)."""
+    """Whether folded release ``lines`` read as one table row: its words, then its figures. Words after a line with
+    a digit start the next row ("$ 1.2 billion", "revenue": the figure is the row's above); a label with a digit in
+    it is refused with them, since a lost row is better than a wrong figure."""
     figure = False
     for line in lines:
         words = bool(_WORDS.search(line))
         if words and figure:
             return False
-        figure = figure or not words or bool(_ENDS_IN_FIGURE.search(line))
+        figure = figure or not words or bool(_DIGIT.search(line))
     return True
 
 
@@ -441,15 +442,17 @@ def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
     """Whether ``quote`` is in the source ``sid``, or runs over the release lines next to it.
 
     A release's table cell can be a line of its own, so a row's label and its figure stand in two numbered lines and
-    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run inside one table
-    row counts there: an ellipsis, or a label after a figure, could pair one row's label with another row's figure."""
+    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run of lines counts
+    there, with ``sid`` in it and inside one table row: an ellipsis, or a label after a figure, could pair one row's
+    label with another row's figure."""
     if quoted(quote, src[sid][1]):
         return True
-    if src[sid][0] != "release" or re.search(r"\.\.\.|…", quote):
+    if src[sid][0] != "release":
         return False
     n = int(sid[1:])
-    near = [_fold(src[k][1]) for i in range(n - NEAR_LINES, n + NEAR_LINES + 1) if (k := f"R{i}") in src]
-    runs = (near[a:b] for a in range(len(near)) for b in range(a + 2, len(near) + 1))
+    above, below = ([_fold(src[k][1]) for i in span if (k := f"R{i}") in src]
+                    for span in (range(n - NEAR_LINES, n), range(n, n + NEAR_LINES + 1)))
+    runs = (above[a:] + below[:b] for a in range(len(above) + 1) for b in range(1, len(below) + 1))
     return any(_fold(quote) in " ".join(run) and _one_row(run) for run in runs)
 
 

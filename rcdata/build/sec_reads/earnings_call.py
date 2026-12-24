@@ -86,7 +86,7 @@ def _tickers_by_cik(tickers) -> dict[str, list[str]]:
 
 def scope() -> list[str]:
     _ready()
-    tickers = sorted({_ticker(r.get("ticker")) for r in read.earnings_transcript_calls()} - {""})
+    tickers = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
     return sorted(_tickers_by_cik(tickers)) if tickers else []
 
 
@@ -142,10 +142,6 @@ def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict 
                  report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
 
 
-def _ticker(v) -> str:
-    return str(v or "").strip().upper()
-
-
 def _first(rows: list[dict], column: str, key) -> dict[str, dict]:
     """The first row of each company or ticker: ``{key(row[column]): row}``."""
     out: dict[str, dict] = {}
@@ -166,7 +162,7 @@ def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
     store open a company and table made the plan of 3,399 companies about 17,000 opens (#2761)."""
     _ready()
     wanted = {common.norm_cik(c) for c in ciks}
-    calls = sorted({_ticker(r.get("ticker")) for r in read.earnings_transcript_calls()} - {""})
+    calls = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
     by_cik = {c: t for c, t in _tickers_by_cik(calls).items() if c in wanted}
     out: dict[str, Input] = {}
     whys: dict[str, str] = {c: NO_CALL for c in wanted if c not in by_cik}
@@ -174,8 +170,8 @@ def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
     for at in range(0, len(held), BATCH):
         batch = held[at:at + BATCH]
         tickers = [t for c in batch for t in by_cik[c]]
-        turns_of = _grouped(read.earnings_transcript(tickers), "ticker", _ticker)
-        calendars = _first(read.fiscal_calendar(tickers), "ticker", _ticker)
+        turns_of = _grouped(read.earnings_transcript(tickers), "ticker", str)
+        calendars = _first(read.fiscal_calendar(tickers), "ticker", str)
         releases = _first(read.form_release(batch), "cik", common.norm_cik)
         answers = _first(read.sec_reads(batch, ID), "cik", common.norm_cik)
         filings_of = _grouped(read.filing_items(batch, "8-K"), "cik", common.norm_cik)

@@ -12,7 +12,9 @@ from revenuechaser.rcdata.sec_sections import strip_html
 
 HTML = ("<p>ACME reports its second quarter.</p><table>"
         "<tr><td><p>GAAP total gross profit (a)</p></td><td><p>$ 76,155</p></td></tr>"
-        "<tr><td><p>Share-based compensation expense</p></td><td><p>1,204</p></td><td><p>1,150</p></td></tr></table>")
+        "<tr><td><p>Share-based compensation expense</p></td><td><p>1,204</p></td><td><p>1,150</p></td></tr>"
+        "<tr><td><p>Net debt</p></td><td><p>$ 1.2 billion</p></td></tr>"
+        "<tr><td><p>Backlog</p></td><td><p>$ 5.0 billion</p></td></tr></table>")
 TURNS = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": "Gross profit was up."}]
 MESSAGE = cr.build_user("ACME", "2026Q2", TURNS, {"text": strip_html(HTML)})
 
@@ -35,10 +37,12 @@ def test_a_table_row_over_two_release_lines_is_kept_without_our_line_tag():
                line("GAAP total gross profit (a) $ 99,999", 99999),                   # not in the release
                line("Gross profit was up. $ 76,155"),                                 # a turn is not a release line
                line("$ 76,155 Share-based compensation expense", source="R4"),        # the figure of the row above
-               line("GAAP total gross profit (a) $ 76,155 Share-based compensation expense 1,204", 1204))
+               line("GAAP total gross profit (a) $ 76,155 Share-based compensation expense 1,204", 1204),
+               line("$ 1.2 billion Backlog", 1.2, "R9"),                              # the same, with a unit word
+               line("GAAP total gross profit (a) $ 76,155", source="R9"))             # not in the lines it names
     assert [r["quote"] for r in got["reconciliation"]] == ["GAAP total gross profit (a) $ 76,155"] * 2 + [
         "Share-based compensation expense 1,204 1,150"]
-    assert [(d["index"], d["why"]) for d in got["dropped"]] == [(i, "quote not in its source") for i in range(3, 8)]
+    assert [(d["index"], d["why"]) for d in got["dropped"]] == [(i, "quote not in its source") for i in range(3, 10)]
 
 
 def test_the_evidence_against_reads_a_table_row_the_same_way():

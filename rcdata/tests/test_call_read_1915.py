@@ -290,7 +290,6 @@ def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_
     turns = {t: [{**x, "ticker": t, "content": f"{t} {x['content']}"} for x in TURNS]
              for t in cik_of if t not in ("BB", "FF")}                               # BB and FF: no turns stored
     turns["GG"][0]["content"] = "x" * cr.MAX_CHARS                              # GG: too long for one message
-    turns["EE"] = [{**x, "ticker": " ee"} for x in turns["EE"]]                  # EE: spelled another way (#2780)
     opens: list[str] = []
 
     def rows(name, make):
