@@ -72,7 +72,7 @@ Class **Read**, what Settings shows:
 `/api/settings/board-inputs` · `/api/settings/fetch-extras` ·
 `/api/build/queue` · `/api/build/datasets` · `/api/build/state` ·
 `/api/automations` · `/api/jobs` · `/api/job/{job_id}` · `/api/idle` · `/api/logs` · `/api/runs` ·
-`/api/data_asof/{mod}` · `/api/watchlists` · `/api/settings/board/module_fundamentals`
+`/api/data_asof/{mod}` · `/api/universe` · `/api/watchlists` · `/api/settings/board/module_fundamentals`
 
 And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}/board` ·
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.

@@ -9,6 +9,7 @@ import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/bo
 import { useFocal } from '../components/focal';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
@@ -39,6 +40,7 @@ export default function FinancialsScreen() {
   });
   const [open, setOpen] = useState(first);
   const [turn, setTurn] = useState(0);
+  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const computed = useRef(0);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);

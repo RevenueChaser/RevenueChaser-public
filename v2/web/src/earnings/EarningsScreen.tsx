@@ -10,6 +10,7 @@ import { AppBar, CommandBox, DataTable, DetailRail, FilterBar, Notice, PanelFoot
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { FilterEditor } from '../screener/editors';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, themeNodes, without } from '../screener/filters';
 import { useBoardFilters } from '../screener/filterState';
@@ -35,6 +36,7 @@ export default function EarningsScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [turn, setTurn] = useState(0);
+  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [place, setPlace] = useState<Place>(() => {

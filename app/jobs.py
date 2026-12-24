@@ -164,6 +164,11 @@ def registered() -> tuple[str, ...]:
     return tuple(_RUNNERS)
 
 
+def modules_of(tab: str) -> set[str]:
+    """The registered jobs that write the board ``tab``."""
+    return {module for module, tabs in _PRODUCES.items() if tab in tabs}
+
+
 def active_job(modules: tuple[str, ...]) -> Optional[dict]:
     """The queued or running job of one of ``modules``, as a view, else ``None`` (#165).
 

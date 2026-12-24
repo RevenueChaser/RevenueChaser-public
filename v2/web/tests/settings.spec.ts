@@ -193,6 +193,7 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
   await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
+  await expect(flow.locator('.rc-flowlegend')).toContainText('Source icons: Tabler Icons (MIT licence).'); // SE16
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
   // 1187: the four columns fit, no sideways scroll
   expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);

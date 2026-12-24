@@ -9,6 +9,7 @@ import { readLive } from '../board/live';
 import { AppBar, CommandBox, DataTable, DetailRail, NextStepCard, Notice, PanelFooter, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { ABOUT, cellOf, columnsOf, HOME, pathsOf, placeFrom, placeToView, shows, signOf, tableRow, title, TRAILS, withExtras, type Answer, type Board, type Extras, type Fund, type Heat, type Place } from './data';
@@ -28,6 +29,7 @@ export default function RotationScreen() {
   const address = useSearch();
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const [turn, setTurn] = useState(0);
+  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [more, setMore] = useState<Extras | null>(null);

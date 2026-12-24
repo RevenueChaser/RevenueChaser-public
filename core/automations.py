@@ -1186,6 +1186,30 @@ def map_result(code: int | None) -> tuple[str, str]:
     return "red", f"failed (0x{code & 0xFFFFFFFF:X})"
 
 
+def _not_ready(e: AutomationEntry, code: int | None, tail: list[str]) -> str | None:
+    """What a timed board Fetch says when it started nothing (``scripts.board_fetch`` exit 3, #2827), else ``None``: the
+    reason its last line gave. Neither a failure nor a run."""
+    if code != 3 or len(e.args) != 3 or e.args[1] != "revenuechaser.scripts.board_fetch":
+        return None
+    # Not json.loads: a kept log line is cut at _TAIL_WIDTH.
+    said = next((m[1] for line in reversed(tail) if '"not_ready"' in line
+                 and (m := re.search(r'"reason": "([^"]*)', line))), None)
+    return f"did not run: {said}" if said else "did not run"
+
+
+def board_timer(modules: set[str]) -> dict | None:
+    """The last run of the timer that Fetches a board, by the dashboard jobs that write it; ``None`` for a board no
+    timer Fetches, or when the scheduler cannot be read."""
+    for e in REGISTRY:
+        if modules.isdisjoint(dashboard_job_modules(e)):
+            continue
+        row = live_row(e, get_scheduler())
+        if row.get("last_run"):
+            return {"name": e.name, "last_run": row["last_run"], "kind": row["result_kind"], "text": row["result_text"],
+                    "on": row["state"] in ("enabled", "running")}
+    return None
+
+
 def _read_tail(path: Path, nbytes: int = 8192) -> str:
     try:
         with open(path, "rb") as fh:
@@ -1282,7 +1306,9 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
         state = "running"
     else:
         state = "enabled"
-    kind, text = map_result(st.last_result if st else None)
+    code, tail = st.last_result if st else None, log_tail(e.log_path)
+    waited = _not_ready(e, code, tail)
+    kind, text = ("neutral", waited) if waited else map_result(code)
     ok_at = last_success(e.log_path)
     if ok_at is None and st and st.last_result == RESULT_OK:
         ok_at = st.last_run
@@ -1291,7 +1317,7 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
         last_run=st.last_run if st else None, next_run=st.next_run if st else None,
         missed_runs=st.missed_runs if st else 0,
         last_success=ok_at, last_success_age=_age(ok_at, now),
-        log_tail=log_tail(e.log_path))
+        log_tail=tail)
     return row
 
 

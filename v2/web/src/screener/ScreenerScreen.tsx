@@ -39,6 +39,7 @@ import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
 import { useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { ScreensRail, criteriaOf } from './ScreensRail';
 import { columnsAt, type ScreenerView } from './select';
 import { panelName, useWatchLists, WatchSheet } from './watch';
@@ -172,6 +173,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       if (note === null) setReload((n) => n + 1);
     });
   }
+  useJobEnds(board, () => setReload((n) => n + 1));
 
   useEffect(() => {
     let live = true;

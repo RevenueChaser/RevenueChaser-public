@@ -16,6 +16,7 @@ import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/bo
 import { useFocal } from '../components/focal';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
@@ -92,6 +93,7 @@ export default function RelatednessScreen() {
       if (refused === null) setReload((n) => n + 1);
     });
   }
+  useJobEnds(BOARD, () => setReload((n) => n + 1));
 
   const env = loaded.status === 'ready' ? loaded.env : null;
   const stored = loaded.status === 'ready' ? loaded.stored : null;

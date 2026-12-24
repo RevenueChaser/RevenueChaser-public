@@ -403,6 +403,7 @@ export function FlowDiagram({ flow, title, info = false }: { flow: Flow; title: 
         <b>Colour:</b>
         {flow.files.filter((f) => f.line).map((f) => <span key={f.name}><i style={{ background: f.line }} />{f.name}</span>)}
         <span className="rc-bd-dim">dashed: planned · faint dashed: reads another board's file</span>
+        <span className="rc-bd-dim">Source icons: Tabler Icons (MIT licence).</span>
       </div>
       {info && boards.length > 0 && <BoardInfo flow={flow} boards={boards} />}
       <PhoneFlow flow={flow} title={title} />

@@ -10,6 +10,7 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 import { amsterdamTime } from '../format/format';
 import { DENSITIES, DENSITY_LABEL, setDensity, useDensity } from '../theme/density';
 import { Badge } from './primitives';
+import { JobLane } from './jobs';
 import { Rail } from './rail';
 import { SuggestBox, type Suggestion } from './suggest';
 import { matchTickers, useTickerNames } from './tickers';
@@ -382,6 +383,7 @@ export function Shell({
         {detail}
       </div>
       {statusBar}
+      <JobLane board={active} />
       {askBubble}
     </div>
   );

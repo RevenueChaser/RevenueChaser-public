@@ -127,6 +127,12 @@ def test_relatedness_refresh_is_a_write_while_its_weekly_fetch_stays_guarded():
     assert proxy.decide("POST", "/run/module_relatedness", LOGIN).status == 403
 
 
+def test_the_status_lane_reads_the_universes_count():
+    d = proxy.decide("GET", "/api/universe", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/universe"
+    assert proxy.decide("POST", "/api/universe", LOGIN).status == 405
+
+
 def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
     d = proxy.decide("POST", "/run/module_sec_13f", LOGIN)
     assert d.allowed and d.klass is proxy.RouteClass.WRITE

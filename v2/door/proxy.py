@@ -122,6 +122,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/logs",
         "/api/runs",
         "/api/data_asof/{mod}",
+        "/api/universe",
         "/api/watchlists",
         # avo, 12 Dec 2026 18:37 ("En sonunda RC V2 ye watchlist panosunu ekle"): the v2 Watch lists screen reads one
         # list's board, a tab's numbers, its TradingView export and the add box's suggestions.

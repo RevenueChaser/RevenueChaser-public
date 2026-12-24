@@ -2063,10 +2063,14 @@ def api_data_asof(mod: str):
 
     "Last run" is when a scan executed; it can be minutes old over data that is
     days old, because a cached re-render touches no network. Every board backed
-    by downloaded data reports its own data date here.
+    by downloaded data reports its own data date here. ``timer`` is the last run of the timer that Fetches the board
+    and only sent for ``?timer=1`` (v2's status lane, #2827): a run that found no data says so.
     """
-    from revenuechaser.core import provenance
-    return jsonify({"module": mod, "data_as_of": provenance.data_as_of(mod), "last_run": provenance.last_run(mod)})
+    from revenuechaser.core import automations, provenance
+    out = {"module": mod, "data_as_of": provenance.data_as_of(mod), "last_run": provenance.last_run(mod)}
+    if request.args.get("timer"):
+        out["timer"] = automations.board_timer(jobs.modules_of(mod))
+    return jsonify(out)
 
 
 @app.route("/needs")
