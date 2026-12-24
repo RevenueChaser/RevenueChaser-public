@@ -147,7 +147,11 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
     var scheduleAction by remember { mutableStateOf<Pair<String, String>?>(null) }
     var requestAsk by remember { mutableStateOf<Pair<String, MutableState<PressTrack?>>?>(null) }
 
+    val control = laneUi(vm.settings.control)
+    val presses = remember(vm) { vm.partPresses() }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
+        ReadLine(control.parsed?.age, nowMs, FETCH_HELP, presses.reread)
         note?.let { RcNotice(it, "Dismiss") { note = null } }
         confirm?.let { (text, action) ->
             ConfirmDialog(
@@ -313,6 +317,16 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                             a.managed?.let { add("managed by $it") }
                         }
                         if (bits.isNotEmpty()) Text(bits.joinToString(" · "), color = c.muted, fontSize = 11.sp, style = Tabular)
+                        Fold("${a.name}: command and log", "") {
+                            a.command?.let { Dim("command $it", c.fg) }
+                            a.conditions?.let { Dim("run conditions $it", c.fg) }
+                            if (a.managed != null && a.unit != null) Dim("run by the server timer ${a.unit}.timer; switch it on the Grafana Jobs board", c.fg)
+                            if (a.offpeak) Dim("off-peak only: it defers itself outside the peak hours", c.fg)
+                            if (a.tables.isNotEmpty()) Dim("store tables it writes ${a.tables.joinToString(", ")}", c.fg)
+                            Dim("missed runs ${a.missedRuns} · last success ${a.lastSuccessAge ?: "—"}", c.fg)
+                            a.logPath?.let { Dim("log file $it", c.fg) }
+                            a.logTail.forEach { Dim(it) }
+                        }
                         val acts = autoActions(a)
                         if (acts.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -340,6 +354,8 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                 }
             }
         }
+
+        ControlParts(control.parsed, control.snapshot, control.busy, presses)
 
         // ── Fetch extras: universe and fills ─────────────────────────────────────────────────────────────────
         val extras = extrasUi.parsed

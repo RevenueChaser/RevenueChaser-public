@@ -69,6 +69,24 @@ import com.revenuechaser.v2.repo.parseTabValues
 import com.revenuechaser.v2.repo.parseVcData
 import com.revenuechaser.v2.repo.parseVcHead
 import com.revenuechaser.v2.repo.parseWatchBoard
+import com.revenuechaser.v2.repo.runJob
+import com.revenuechaser.v2.repo.JOB_PRESSES
+import com.revenuechaser.v2.repo.JobRow
+import com.revenuechaser.v2.repo.cancelJobPath
+import com.revenuechaser.v2.repo.errorText
+import com.revenuechaser.v2.ui.BoardFacts
+import com.revenuechaser.v2.ui.JobSaid
+import com.revenuechaser.v2.ui.JobStrip
+import com.revenuechaser.v2.ui.JobsLane
+import com.revenuechaser.v2.ui.JOBS_BUSY_MS
+import com.revenuechaser.v2.ui.JOBS_IDLE_MS
+import com.revenuechaser.v2.ui.factsPath
+import com.revenuechaser.v2.ui.parseFacts
+import com.revenuechaser.v2.ui.timedWords
+import com.revenuechaser.v2.ui.words
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.watchPost
 import com.revenuechaser.v2.repo.watchPostJson
@@ -166,7 +184,19 @@ import com.revenuechaser.v2.update.UpdateChecker
 import com.revenuechaser.v2.update.UpdateController
 import com.revenuechaser.v2.ui.WidgetDef
 import com.revenuechaser.v2.ui.WidgetPayload
+import com.revenuechaser.v2.ui.settings.CONTROL_PATH
+import com.revenuechaser.v2.ui.settings.FILES_PATH
+import com.revenuechaser.v2.ui.settings.LOGIN_PATH
+import com.revenuechaser.v2.ui.settings.PartPresses
+import com.revenuechaser.v2.ui.settings.RECOUNT_JOB
 import com.revenuechaser.v2.ui.settings.SettingsScreen
+import com.revenuechaser.v2.ui.settings.loginAddress
+import com.revenuechaser.v2.ui.settings.parseControlPart
+import com.revenuechaser.v2.ui.settings.parseFilesPart
+import com.revenuechaser.v2.ui.settings.parseSample
+import com.revenuechaser.v2.ui.settings.samplePath
+import com.revenuechaser.v2.ui.settings.stockFilterPath
+import com.revenuechaser.v2.ui.settings.switchRefusal
 import com.revenuechaser.v2.ui.age
 import com.revenuechaser.v2.ui.asofText
 import com.revenuechaser.v2.ui.liveListId
@@ -202,6 +232,7 @@ import java.util.concurrent.TimeUnit
 
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
 private const val RECHECK_MS = 15_000L
+private const val PARTS_EVERY = 4 // the two larger Settings parts: once a minute
 /** LEAPS is read whole from the store and moves twice a day at most: every 40th check, some ten minutes. */
 private const val LEAPS_EVERY = 40
 /** Sector Rotation is read from the store and moves once a night: as LEAPS. */
@@ -250,11 +281,15 @@ class SettingsLanes {
     val buildState = Lane(::parseBuildState)
     val datasets = Lane(::parseDatasets)
     val automations = Lane(::parseAutomations)
+    val files = Lane(::parseFilesPart)
+    val control = Lane(::parseControlPart)
     val logs = Lane(::parseLogs)
     val runs = Lane(::parseRuns)
     private val lookups = mutableMapOf<String, Lane<Lookup>>()
     fun lookup(ticker: String): Lane<Lookup> = lookups.getOrPut(ticker) { Lane(::parseLookup) }
 }
+
+private val UNREACHED = IllegalStateException("could not reach the dashboard")
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
@@ -597,6 +632,63 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         settings.datasets.run(repo, "settings.datasets", SettingsRoutes.DATASETS)
         settings.automations.run(repo, "settings.automations", SettingsRoutes.AUTOMATIONS)
         settings.runs.run(repo, "settings.runs", SettingsRoutes.RUNS)
+        if (partsTurn++ % PARTS_EVERY == 0) refreshParts()
+    }
+
+    private var partsTurn = 0
+
+    /** The served files and their control, from the dashboard's flow model: read now and then, and after a press. */
+    private suspend fun refreshParts() {
+        settings.files.run(repo, "settings.files", FILES_PATH)
+        settings.control.run(repo, "settings.control", CONTROL_PATH)
+    }
+
+    fun partPresses() = PartPresses(
+        sample = { table, kept, done -> doorGet(samplePath(table, kept), ::parseSample) { got -> done(got.fold({ it }, { Result.failure(UNREACHED) })) } },
+        filter = { name, on, done ->
+            settingsPress(stockFilterPath(name), "{\"on\":$on}", "v2", plain = false) { got -> done(got.fold({ (code, text) -> switchRefusal(code, text) }, { UNREACHED.message })) }
+        },
+        recount = { onStatus, done ->
+            viewModelScope.launch {
+                done(withContext(Dispatchers.IO) { runJob(door, RECOUNT_JOB, emptyMap(), "Recount", onStatus = onStatus, join = true) })
+            }
+        },
+        login = { done -> settingsPress(LOGIN_PATH, null, "v2", plain = false) { got -> done(got.fold({ (code, text) -> loginAddress(code, text) }, { Result.failure(UNREACHED) })) } },
+        // A press makes the dashboard build a newer model behind its answer: read again 3, 6 and 12 s later while it does.
+        reread = {
+            viewModelScope.launch {
+                refreshParts()
+                for (wait in listOf(3_000L, 6_000L, 12_000L)) {
+                    if (listOf(settings.files.parsed.value?.age, settings.control.parsed.value?.age).none { it?.rebuilding == true }) break
+                    delay(wait)
+                    refreshParts()
+                }
+            }
+        },
+    )
+
+    val jobsLane = JobsLane()
+
+    /** The dashboard's jobs, asked every 2 s while one runs, as v1, every 15 s otherwise, and at once after a press. */
+    suspend fun watchJobs() {
+        while (true) {
+            val presses = JOB_PRESSES.value
+            val list = withContext(Dispatchers.IO) { runCatching { door.getText(SettingsRoutes.JOBS) } }.getOrNull()
+                ?.takeIf { it.first in 200..299 }?.let { withContext(Dispatchers.Default) { runCatching { parseJobs(it.second.toByteArray()) }.getOrNull() } }
+            list?.let(jobsLane::take)
+            withTimeoutOrNull(if (list?.any { it.active } == true) JOBS_BUSY_MS else JOBS_IDLE_MS) { JOB_PRESSES.first { it != presses } }
+        }
+    }
+
+    /** v1's header facts of a board; null when they could not be read. */
+    suspend fun readFacts(board: String): BoardFacts? = withContext(Dispatchers.IO) {
+        runCatching { door.getText(factsPath(board)).let { (code, text) -> parseFacts(board, code, text) } }.getOrNull()
+    }
+
+    fun cancelJob(job: JobRow) = settingsPress(cancelJobPath(job.id), null, "dashboard", plain = true) { got ->
+        jobsLane.said.value = got.fold({ (code, text) -> if (code in 200..299) null else errorText(text.toByteArray()) ?: "HTTP $code" }, { UNREACHED.message })
+            ?.let { JobSaid(false, "Cannot cancel: $it") }
+        JOB_PRESSES.update { it + 1 }
     }
 
     private var logsJob: kotlinx.coroutines.Job? = null
@@ -883,6 +975,28 @@ fun App(vm: RcViewModel) {
     val watchTabSnap by (watchTabLane?.snapshot ?: noSnap).collectAsState()
     val watchTabValues by (watchTabLane?.parsed ?: noValues).collectAsState()
     val settingsFlowSnap by vm.settings.flow.snapshot.collectAsState()
+    val jobs by vm.jobsLane.jobs.collectAsState()
+    val jobSaid by vm.jobsLane.said.collectAsState()
+    val jobsDone by vm.jobsLane.done.collectAsState()
+    var facts by remember { mutableStateOf<BoardFacts?>(null) }
+    // The page the swipe comes to rest on: the ones it passes are not opened.
+    val openTab = when (pager.settledPage) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey }
+    LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watchJobs() } }
+    LaunchedEffect(openTab) { vm.jobsLane.opened(openTab) }
+    LaunchedEffect(openTab, jobsDone) { vm.readFacts(openTab)?.let { facts = it } }
+    // The boards that are read again every 15 s see a new run by themselves; these are read less often.
+    LaunchedEffect(jobsDone) {
+        if (!vm.jobsLane.rereads(openTab)) return@LaunchedEffect
+        when (openTab) {
+            "module_welcome" -> vm.refreshWelcome(day = true)
+            LEAPS_BOARD -> vm.refreshLeaps()
+            ROTATION_BOARD -> vm.refreshRotation()
+            SPX_BOARD -> vm.refreshSpx()
+            EARN_BOARD -> vm.refreshEarnings(again = true)
+            OIPD_BOARD -> vm.openOipd(oipdUi.ticker, again = true)
+            FIN_BOARD -> vm.openFinancials(finUi.ticker, again = true)
+        }
+    }
     val boardSnap by screener.board.snapshot.collectAsState()
     val boardBusy by screener.board.refreshing.collectAsState()
     val refresh by screener.refresh.collectAsState()
@@ -1534,7 +1648,9 @@ fun App(vm: RcViewModel) {
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
-                RcStatusLine(statusText)
+                val openFacts = facts?.takeIf { it.board == openTab }
+                JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
+                RcStatusLine(listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 RcBottomBar(
                     DESTS, selected = page, current = currentGroups,
                     onSelect = { i -> scope.launch { pager.animateScrollToPage(i) } },
@@ -1543,6 +1659,7 @@ fun App(vm: RcViewModel) {
                         groupBoard = groupBoard + (g.label to key)
                         scope.launch { pager.animateScrollToPage(i) }
                     },
+                    jobs = jobs,
                 )
             }
         }
