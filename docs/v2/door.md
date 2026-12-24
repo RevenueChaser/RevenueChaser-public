@@ -69,7 +69,8 @@ Class **Read**, what Settings shows:
 
 `/api/settings/status` · `/api/settings/requests` · `/api/settings/tickers` · `/api/settings/lookup/{ticker}` ·
 `/api/settings/sample/{table}` · `/api/settings/flow` · `/api/settings/llm-writers` · `/api/settings/needs` ·
-`/api/settings/board-inputs` · `/api/settings/fetch-extras` ·
+`/api/settings/board-inputs` · `/api/settings/fetch-extras` · `/api/settings/files` · `/api/settings/control` ·
+`/api/settings/ibkr-login` (the gateway's login address, read at the press) · `/needs` · `/needs/{need}` ·
 `/api/build/queue` · `/api/build/datasets` · `/api/build/state` ·
 `/api/automations` · `/api/jobs` · `/api/job/{job_id}` · `/api/idle` · `/api/logs` · `/api/runs` ·
 `/api/data_asof/{mod}` · `/api/universe` · `/api/watchlists` · `/api/settings/board/module_fundamentals`
@@ -109,7 +110,7 @@ Class **Write**, the presses Settings makes:
 `/api/build/request/{dataset}` · `/api/build/request/{dataset}/{part}` · `/api/build/schedule/{dataset}/{action}` ·
 `/api/build/schedule/{dataset}/{part}/{action}` · `/api/build/automation-ds/{dataset}` ·
 `/api/build/automation-ds/{dataset}/{part}` · `/api/build/switch/{name}` · `/api/job/{job_id}/cancel` ·
-`/api/automations/{name}/{action}`
+`/api/automations/{name}/{action}` · `/run/storage-picture` (Recount folders: counts the HDD folders' files)
 
 And the Fundamentals board's REFRESH press (avo D7, 10 Dec 2026), v1's own job route: `/run/module_fundamentals`.
 The door forwards it only with the form body `no_fetch=1` (Refresh); any other body would start a full Fetch and is 400

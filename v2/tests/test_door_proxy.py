@@ -127,6 +127,17 @@ def test_relatedness_refresh_is_a_write_while_its_weekly_fetch_stays_guarded():
     assert proxy.decide("POST", "/run/module_relatedness", LOGIN).status == 403
 
 
+def test_settings_reads_its_files_and_the_needs_routes_and_recounts_the_folders_by_a_press():
+    for path in ("/api/settings/files", "/api/settings/control", "/api/settings/ibkr-login", "/needs", "/needs/prices.bars"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    d = proxy.decide("POST", "/run/storage-picture", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE
+    assert proxy.decide("POST", "/run/storage-picture", {}).status == 403
+    assert proxy.decide("GET", "/run/storage-picture", LOGIN).status == 405
+
+
 def test_the_status_lane_reads_the_universes_count():
     d = proxy.decide("GET", "/api/universe", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/universe"

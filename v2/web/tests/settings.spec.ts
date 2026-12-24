@@ -359,6 +359,9 @@ test(`under the Fetch/Health frame: the universe, Apply, and the fills ${fillOn 
 
   const box = page.locator('[data-rc="settings-fetch-extras"]');
   await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF + B · the rest · 7,640 names');
+  // every set is written whole on its chip (VD11), the one that is not offered too
+  await expect(box.locator('.rc-fx-useg')).toHaveCount(4);
+  expect(await box.locator('.rc-fx-useg, .rc-fx-uw').evaluateAll((all) => all.filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent))).toEqual([]);
   // a draft, then Apply: kept in this browser under v1's key
   await box.locator('.rc-fx-useg[data-tier="R"]').click();
   await expect(box.locator('[data-rc="fx-draft"]')).toContainText('Draft:');

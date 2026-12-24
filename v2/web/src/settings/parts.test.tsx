@@ -1,0 +1,249 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { Automations } from './Automations';
+import { Control } from './Control';
+import { DatabaseMore } from './DatabaseMore';
+import { ServedFiles } from './ServedFiles';
+import { SettingsScreen } from './SettingsScreen';
+import type { Automation, ControlPart, FilesPart } from './files';
+
+const FILES: FilesPart = {
+  read_at: null,
+  builds: {
+    live: '1 of 2 files built on a copy of the live one',
+    owed: '3 key(s) owed a rebuild',
+    rows: [
+      { file: 'prices.duckdb', mode: 'on the live file', mode_note: null, built: '02:04', parquet: '3,130 files · not checked', audit: '50 keys', audit_found: '2 differ', audit_at: '03:00', differs: true, owed: '3' },
+      { file: 'spine.duckdb', mode: 'built whole', mode_note: 'no mode on record', built: '—', parquet: 'no manifest yet', audit: 'no round yet', audit_found: null, audit_at: null, differs: false, owed: null },
+    ],
+  },
+  files: [
+    {
+      name: 'prices.duckdb', words: '1.1 GB · 2 lines', path: '/s/prices.duckdb', roots: { raw: '/r', parquet: '/p', ssd: '/s' }, walked: 'walked 08:30, 2 h ago',
+      steps: [
+        { step: 8, label: 'Daily bars', dataset: 'alpaca/bars', state: 'built', role: 'test', role_words: 'compared, not served', cadence: 'daily', next: 'automation off', limits: null, checked: '29 Oct', source_as_of: '28 Oct', sources: ['Alpaca'], from: [], tables: ['price_bar_daily'], raw: '52 files · 29.6 MB', parquet: '52 files · 8.6 MB' },
+      ],
+      tables: [
+        { name: 'price_bar_daily', columns: [['ticker', 'text'], ['close', 'double']] },
+        { name: 'adj_factor', columns: [['factor', 'double']] },
+      ],
+      readers: { line: '1 of 18 boards read it', boards: [{ group: 'Screeners', board: 'Swing Potential', tables: ['price_bar_daily'], needs: ['prices.bars'], planned: true, writes: 'swing_potential.duckdb', also_reads: ['welcome.duckdb'] }] },
+      samples: [{ table: 'price_bar_daily', built: true, notes: ['One row a session.'], columns: [{ name: 'ticker', type: 'text', from: 'Alpaca' }, { name: 'close', type: 'double', from: 'WRDS' }] }],
+    },
+  ],
+  board_files: { line: '14 files, 1 on the disk', files: [{ name: 'welcome.duckdb', path: '.store/boards/welcome.duckdb', also: ['Watch lists'], words: 'written by Welcome · 1 table · 2 MB', tables: [{ name: 'welcome_breadth', columns: [['session_date', 'date']] }] }] },
+};
+const CONTROL: ControlPart = {
+  read_at: null,
+  errors: [{ table: 'ibkr', where: 'ibkr_login.collect', error: 'OSError: locked' }],
+  gateway: { state: 'up', ok: true, words: 'logged in', login: true },
+  filters: [
+    { name: 'stock-filter-news', label: 'News', on: false, words: 'hides 7 today' },
+    { name: 'stock-filter-comovement', label: 'Co-movement', on: null, words: 'hides 0 today · takes effect at the next run' },
+  ],
+  walked: 'walked 08:30, 2 h ago',
+  files: [
+    {
+      name: 'prices.duckdb', open: 3,
+      datasets: [
+        { dataset: 'alpaca/bars', coverage: { share: 0.97, target: 0.99, text: '97.0% · target 99%', ok: false }, open: 3, issues: [{ kind: 'gap', detail: 'no bar for 2026-10-27', key: 'XYZW', since: '28 Oct' }], runs: [{ when: '2026-10-29', result: 'loaded', as_of: '2026-10-28', rows: '+5,600 / −2', calls: '12', note: null }] },
+      ],
+    },
+  ],
+};
+const TASK: Automation = {
+  name: 'RC-Fetch-Swing', label: 'Swing Fetch (nightly)', description: 'Fetches Swing.', command: 'python -m x', schedule: 'daily 12:31 (local), after RC-Build-Prices', settings: 'network needed',
+  tables_written: ['swing_scores'], managed: 'system', unit: 'rc-fetch-swing', log_path: '/var/log/x.log', log_tail: ['=== start', 'done'], state: 'enabled', result_kind: 'ok', result_text: 'ok',
+  last_run: '2026-12-23T12:31:00+01:00', next_run: '2026-12-24T12:31:00+01:00', missed_runs: 0, last_success_age: '21 h ago',
+};
+
+let answers: Record<string, [number, unknown]>;
+let calls: Array<{ method: string; path: string; body: unknown }>;
+
+beforeEach(() => {
+  calls = [];
+  answers = {
+    'settings/files': [200, { ok: true, ...FILES }],
+    'settings/control': [200, { ok: true, ...CONTROL }],
+    automations: [200, { ok: true, available: true, rows: [TASK] }],
+    'settings/sample/price_bar_daily': [200, { ok: true, columns: [{ name: 'ticker' }, { name: 'close' }], rows: [['AAPL', 273.5], ['MSFT', null]] }],
+    'build/switch/stock-filter-news': [200, { ok: true, name: 'stock-filter-news' }],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    const path = String(input).replace('/api/v1/proxy/api/', '').replace('/api/v1/proxy/', '');
+    calls.push({ method: init?.method ?? 'GET', path, body: init?.body });
+    const [status, body] = answers[path.split('?')[0]] ?? [503, { ok: false, error: 'not in this test' }];
+    return new Response(JSON.stringify(body), { status });
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const part = (rc: string) => document.querySelector(`[data-rc="${rc}"]`) as HTMLElement;
+/** jsdom opens a `details` on a press of its summary and says so a moment later, as a browser does. */
+const unfold = async (box: Element | null) => {
+  await act(async () => {
+    fireEvent.click(box?.querySelector('summary') as HTMLElement);
+    await new Promise((r) => setTimeout(r, 0));
+  });
+};
+const row = (box: HTMLElement, id: string) => [...(box.querySelector(`[data-row="${id}"]`) as HTMLElement).children].map((c) => c.textContent);
+
+it('draws the serving builds with the mode, the audit and the keys owed', async () => {
+  render(<ServedFiles />);
+  await waitFor(() => expect(part('settings-builds').textContent).toContain('1 of 2 files built on a copy of the live one · 3 key(s) owed a rebuild'));
+  expect(row(part('settings-builds'), 'prices.duckdb')).toEqual(['prices.duckdb', 'on the live file', '02:04', '3,130 files · not checked', '50 keys · 2 differ · 03:00', '3']);
+  expect(row(part('settings-builds'), 'spine.duckdb')).toEqual(['spine.duckdb', 'built whole · no mode on record', '—', 'no manifest yet', 'no round yet', '—']);
+});
+
+it('opens a served file on its journey, its readers and its tables, and reads the example rows only then', async () => {
+  render(<ServedFiles />);
+  await waitFor(() => expect(part('served-file')).not.toBeNull());
+  expect(part('served-file').textContent).not.toContain('alpaca/bars');
+  await unfold(part('served-file'));
+  expect(row(part('served-file'), 'alpaca/bars')).toEqual([
+    '8. Daily barsalpaca/barsbuilt · compared, not served', 'Alpaca', '52 files · 29.6 MB', '52 files · 8.6 MB', 'dailyautomation offchecked 29 Oct · source as of 28 Oct', 'price_bar_daily']);
+  expect(row(part('served-file'), 'Swing Potential')).toEqual(['Swing Potential (planned)Screeners', 'price_bar_daily', 'prices.bars', 'swing_potential.duckdb', 'welcome.duckdb']);
+  const sample = () => calls.filter((c) => c.path.startsWith('settings/sample/')).map((c) => c.path);
+  expect(sample()).toEqual([]);
+  const table = document.querySelector('[data-table="price_bar_daily"]') as HTMLElement;
+  await unfold(table);
+  await waitFor(() => expect(within(table).getByText('AAPL')).toBeTruthy());
+  expect(sample()).toEqual(['settings/sample/price_bar_daily?cached=1']);
+  expect(within(table).getAllByRole('row').map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+    ['Column', 'Type', 'From', 'Row 1', 'Row 2'], ['ticker', 'text', 'Alpaca', 'AAPL', 'MSFT'], ['close', 'double', 'WRDS', '273.5', '—']]);
+  expect(table.textContent).toContain('One row a session.');
+  // a table without an example block shows its columns and offers no read
+  expect(within(document.querySelector('[data-table="adj_factor"]') as HTMLElement).queryByRole('button')).toBeNull();
+});
+
+it('refreshes the example rows from the file, and says why when it cannot', async () => {
+  render(<ServedFiles />);
+  await waitFor(() => expect(part('served-file')).not.toBeNull());
+  await unfold(part('served-file'));
+  const table = document.querySelector('[data-table="price_bar_daily"]') as HTMLElement;
+  await unfold(table);
+  const press = () => within(table).getByRole('button', { name: 'Refresh the example rows' }) as HTMLButtonElement;
+  await waitFor(() => expect(press().disabled).toBe(false));
+  fireEvent.click(press());
+  await waitFor(() => expect(within(table).getByRole('status').textContent).toMatch(/^read again at \d\d:\d\d · 2 rows · no provider call$/));
+  expect(calls.at(-1)?.path).toBe('settings/sample/price_bar_daily');
+  answers['settings/sample/price_bar_daily'] = [503, { ok: false, error: 'the file could not be read right now: locked' }];
+  fireEvent.click(press());
+  await waitFor(() => expect(within(table).getByRole('status').textContent).toBe('the file could not be read right now: locked'));
+  expect(within(table).getByText('AAPL')).toBeTruthy();
+});
+
+it('lists the board files with their path, their columns and who else reads them', async () => {
+  render(<ServedFiles />);
+  await waitFor(() => expect(part('board-file')).not.toBeNull());
+  expect(part('settings-board-files').textContent).toContain('14 files, 1 on the disk');
+  for (const words of ['written by Welcome · 1 table · 2 MB', 'path .store/boards/welcome.duckdb', 'Also read by Watch lists', 'welcome_breadthsession_date date']) expect(part('board-file').textContent).toContain(words);
+});
+
+it('shows a failed read in its own place, once a part', async () => {
+  answers['settings/files'] = [503, { ok: false, error: 'OSError: locked' }];
+  render(<ServedFiles />);
+  await waitFor(() => expect(part('settings-files').textContent).toContain('Served files could not be read.OSError: locked'));
+});
+
+it('names the queries that failed', async () => {
+  render(<Control />);
+  await waitFor(() => expect(part('settings-errors').textContent).toBe('Some queries failedibkr ibkr_login.collect: OSError: locked'));
+});
+
+it('shows the gateway and asks its address only at the press, in a new tab', async () => {
+  const tab = { opener: 'x' as unknown, location: { href: '' }, close: vi.fn() };
+  vi.stubGlobal('open', vi.fn(() => tab));
+  render(<Control />);
+  await waitFor(() => expect(part('gateway').textContent).toContain('IBKR gatewayuplogged in'));
+  expect(calls.map((c) => c.path)).not.toContain('settings/ibkr-login');
+  answers['settings/ibkr-login'] = [200, { ok: true, url: 'https://gateway.invalid/login' }];
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+  await waitFor(() => expect(tab.location.href).toBe('https://gateway.invalid/login'));
+  expect(tab.opener).toBeNull();
+  answers['settings/ibkr-login'] = [404, { ok: false, error: 'RC_IBKR_LOGIN_URL is not set' }];
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
+  await waitFor(() => expect(within(part('gateway')).getByRole('status').textContent).toBe('RC_IBKR_LOGIN_URL is not set'));
+  expect(tab.close).toHaveBeenCalledOnce();
+});
+
+it('turns a board stock filter on, and keeps it off when the press is refused', async () => {
+  render(<Control />);
+  const news = () => document.querySelector('[data-name="stock-filter-news"]') as HTMLButtonElement;
+  await waitFor(() => expect(news().textContent).toBe('News: offhides 7 today'));
+  expect((document.querySelector('[data-name="stock-filter-comovement"]') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(news());
+  await waitFor(() => expect(news().getAttribute('aria-pressed')).toBe('true'));
+  expect(calls.at(-1)).toEqual({ method: 'POST', path: 'build/switch/stock-filter-news', body: '{"on":true}' });
+  answers['build/switch/stock-filter-news'] = [400, { ok: false, error: 'unknown switch' }];
+  fireEvent.click(news());
+  await waitFor(() => expect(news().textContent).toBe('News: onunknown switch'));
+});
+
+it('recounts the folders as a job and says how it ended', async () => {
+  answers['run/storage-picture'] = [202, { ok: true, job_id: 'j1' }];
+  answers['job/j1'] = [200, { ok: true, job: { status: 'done' } }];
+  render(<Control />);
+  await waitFor(() => expect(part('folders').textContent).toContain('last count: walked 08:30, 2 h ago'));
+  fireEvent.click(screen.getByRole('button', { name: 'Recount folders' }));
+  await waitFor(() => expect(within(part('folders')).getByRole('status').textContent).toBe('Queued…'));
+  await waitFor(() => expect(part('folders').textContent).toContain('last count: just now'), { timeout: 6000 });
+  expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['run/storage-picture']);
+  answers['run/storage-picture'] = [409, { ok: false, error: 'The disk picture is already queued or running.', job_id: 'j2' }];
+  fireEvent.click(screen.getByRole('button', { name: 'Recount folders' }));
+  await waitFor(() => expect(within(part('folders')).getByRole('status').textContent).toBe('Recount refused: The disk picture is already queued or running.'));
+}, 15_000);
+
+it('gives each dataset its coverage, its open problems and its last runs', async () => {
+  render(<Control />);
+  await waitFor(() => expect(part('settings-health').textContent).toContain('3 open problems in 1 files'));
+  const line = part('dataset-health').textContent;
+  for (const words of ['97.0% · target 99%', 'Open problems 3', 'gap no bar for 2026-10-27 XYZW · since 28 Oct', '… 2 more in build_issues']) expect(line).toContain(words);
+  expect(screen.getByRole('img', { name: 'coverage 97 percent', hidden: true })).toBeTruthy();
+  expect(row(part('settings-health'), 'alpaca/bars-0')).toEqual(['alpaca/bars', '2026-10-29', 'loaded', '2026-10-28', '+5,600 / −2', '12', '—']);
+});
+
+it('lists the scheduled tasks with their state, their times and their log, and no press', async () => {
+  render(<Automations />);
+  await waitFor(() => expect(part('automation')).not.toBeNull());
+  expect(part('automation').querySelector('summary')?.textContent).toBe('Swing Fetch (nightly) RC-Fetch-Swing daily 12:31 (local)Enabledlast resultoknext run 2026-12-24 12:31');
+  for (const words of ['the server timer rc-fetch-swing.timer; switch it on the Grafana Jobs board', 'missed runs 0 · last success 21 h ago', '=== start\ndone', 'swing_scores']) expect(part('automation').textContent).toContain(words);
+  expect(part('settings-automations').querySelector('button')).toBeNull();
+});
+
+it('gives a route a link to its own example, and a funnel its link and its signs', async () => {
+  answers['settings/needs'] = [200, { ok: true, catalog: [], counts: {}, readers_error: null, read_at: null, routes: [{ method: 'GET', path: '/needs', what: 'The catalog as JSON.', example: '/needs' }] }];
+  answers['settings/board-inputs'] = [200, { ok: true, boards: [{ key: 'module_comovement', label: 'Co-movement', state: 'ok', error: null, as_of: null, price_basis: null, params: [], window: {}, reads: [],
+    funnel_steps: [{ label: 'Scanned universe', count: 5600, kind: 'start' }, { label: 'Below the floor', count: 40, kind: 'drop', by_design: true }, { label: 'No type', count: 2, kind: 'note', link: { tab: 'module_settings', label: 'Settings → Identity' } }] }] }];
+  render(<DatabaseMore />);
+  await waitFor(() => expect(part('settings-routes').querySelector('a')?.getAttribute('href')).toBe('/api/v1/proxy/needs'));
+  await waitFor(() => expect(part('board-input')).not.toBeNull());
+  expect(part('board-input').textContent).toContain('−40');
+  expect(part('board-input').querySelector('a')?.getAttribute('href')).toBe('?view=settings');
+});
+
+it('says when the page was read, and offers Refresh once that is an hour ago', async () => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-24T09:05:00Z') });
+  window.history.replaceState(null, '', '/?view=settings&page=data');
+  render(<SettingsScreen />);
+  await act(() => vi.advanceTimersByTimeAsync(59 * 60_000));
+  expect(part('settings-read').textContent).toContain('Read 10:05 (Amsterdam) · What am I looking at?');
+  expect(part('settings-stale')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(part('settings-stale').textContent).toContain('this page was read at 10:05');
+  const reads = () => calls.filter((c) => c.path === 'settings/files').length;
+  expect(reads()).toBe(1);
+  await act(async () => {
+    fireEvent.click(within(part('settings-stale')).getByRole('button', { name: 'Refresh' }));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(reads()).toBe(2);
+  expect(part('settings-stale')).toBeNull();
+  expect(part('settings-read').textContent).toContain('Read 11:05');
+});

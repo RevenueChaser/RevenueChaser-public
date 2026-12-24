@@ -112,6 +112,12 @@ ROUTES: tuple[Route, ...] = (
         "/api/settings/needs",
         "/api/settings/board-inputs",
         "/api/settings/fetch-extras",
+        "/api/settings/files",
+        "/api/settings/control",
+        "/api/settings/ibkr-login",
+        # The need catalog's own routes, which Settings prints with a "Try" link: store reads, at most 5,000 rows.
+        "/needs",
+        "/needs/{need}",
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",
@@ -252,6 +258,9 @@ ROUTES: tuple[Route, ...] = (
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
         "/run/spxgamma",
         "/run/earnings",
+        # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
+        # store file; the dashboard refuses a second press while one runs.
+        "/run/storage-picture",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

@@ -455,6 +455,43 @@ def test_the_fetch_part_is_served_from_the_flow_cache(client, monkeypatch, tmp_p
     assert "fetch" not in client.get("/api/settings/flow").get_json()
 
 
+def test_the_files_and_the_control_lines_are_served_from_the_flow_cache(client, monkeypatch, tmp_path):
+    from revenuechaser.module_settings import report
+    _fresh_flow_cache(monkeypatch, tmp_path)
+    extras = {"files": {"files": [], "builds": {"rows": []}}, "control": {"error": "OSError: locked"}}
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {}, "board_cards": [], "extras": extras})
+    files = client.get("/api/settings/files").get_json()
+    assert files["ok"] is True and files["builds"] == {"rows": []} and files["built_at"]
+    control = client.get("/api/settings/control")
+    assert control.status_code == 503 and control.get_json() == {"ok": False, "error": "OSError: locked"}
+    assert client.submitted == []
+
+
+def test_the_gateways_login_address_is_answered_at_the_press_and_only_when_it_is_set(client, monkeypatch):
+    from revenuechaser.module_settings import inventory
+    monkeypatch.setattr(inventory, "_ibkr_login_url", lambda: "https://gateway.invalid/login")
+    assert client.get("/api/settings/ibkr-login").get_json() == {"ok": True, "url": "https://gateway.invalid/login"}
+    for unset in ("", "javascript:alert(1)"):
+        monkeypatch.setattr(inventory, "_ibkr_login_url", lambda value=unset: value)
+        r = client.get("/api/settings/ibkr-login")
+        assert r.status_code == 404 and r.get_json() == {"ok": False, "error": "RC_IBKR_LOGIN_URL is not set"}
+
+
+def test_the_flow_model_hands_the_gateways_state_and_a_failed_read_of_it_on(monkeypatch):
+    """v1's page lists a gateway state that could not be read under "Some queries failed"; v2 gets the same line."""
+    from revenuechaser.core import ibkr_login
+    from revenuechaser.module_settings import newdata, report
+    seen = []
+    monkeypatch.setattr(newdata, "collect", dict)
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: seen.append(payload) or {"flow": {}, "board_cards": [], "error": None})
+    monkeypatch.setattr(report, "settings_extras", lambda view: view["read_errors"])
+    monkeypatch.setattr(ibkr_login, "collect", lambda: {"state": "up"})
+    assert report.flow_model()["extras"] == [] and seen[0]["ibkr_login_state"] == {"state": "up"}
+    monkeypatch.setattr(ibkr_login, "collect", lambda: (_ for _ in ()).throw(OSError("locked")))
+    assert report.flow_model()["extras"] == [{"table": "ibkr", "where": "ibkr_login.collect", "error": "OSError: locked"}]
+    assert seen[1]["ibkr_login_state"] is None
+
+
 def test_the_fetch_part_leaves_out_what_grafana_draws_and_keeps_only_datasets_with_a_fill(monkeypatch):
     """#2190 (Fable B1): no coverage, problems, runs or gateway; a file with no Fill or Backfill is left out."""
     from revenuechaser.module_settings import control_render, report

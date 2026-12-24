@@ -1,9 +1,7 @@
 /** The Database page under the LLM writers (#2190): v1's need catalog, routes and Board inputs, each folded as v1
- * folds them (`module_settings/report.py` `_database_more`). Read-only; the request log and the automations are
- * Grafana's (Logs and Jobs RC groups), so they are not drawn here. */
-import { useEffect, useState, type ReactNode } from 'react';
-
-import { Chip, Notice, SkeletonRows } from '../components';
+ * folds them (`module_settings/report.py` `_database_more`). Read-only; the request log is Grafana's (Logs RC group). */
+import { Chip, Notice } from '../components';
+import { Part, usePart } from './part';
 import {
   BOARD_INPUTS_URL,
   NEEDS_URL,
@@ -14,59 +12,14 @@ import {
   lagWords,
   pickBoards,
   pickNeeds,
-  readPart,
   stateNote,
+  tryHref,
   whenWords,
   type BoardCard,
   type NeedRow,
   type Needs,
-  type PartState,
   type SettingField,
 } from './more';
-
-function usePart<T>(url: string, pick: (body: Record<string, unknown>) => T | undefined): PartState<T> {
-  const [state, setState] = useState<PartState<T>>({ status: 'loading' });
-  useEffect(() => {
-    let live = true;
-    void readPart(url, pick).then((next) => live && setState(next));
-    return () => {
-      live = false;
-    };
-  }, [url, pick]);
-  return state;
-}
-
-/** One folded part: its heading and count on one line, the body behind it; the read states in its place. */
-function Part<T>({ rc, title, about, state, summary, children }: {
-  rc: string;
-  title: string;
-  about: string;
-  state: PartState<T>;
-  summary: (data: T) => ReactNode;
-  children: (data: T) => ReactNode;
-}) {
-  return (
-    <section className="rc-panel rc-settings-page" data-rc={rc}>
-      {state.status === 'ready' ? (
-        <details className="rc-more">
-          <summary className="rc-more-head">
-            <h2 className="rc-settings-heading">{title}</h2>
-            <span className="rc-more-count" data-rc="more-count">{summary(state.data)}</span>
-          </summary>
-          <p className="rc-setting-about rc-flow-about">{about}</p>
-          {children(state.data)}
-        </details>
-      ) : (
-        <>
-          <h2 className="rc-settings-heading">{title}</h2>
-          {state.status === 'loading' && <SkeletonRows widths={['30%', '20%', '30%']} rows={2} running={`Reading ${title.toLowerCase()}`} />}
-          {state.status === 'down' && <Notice tone="amber" detail="The dashboard behind the door did not answer.">Upstream down: dashboard.</Notice>}
-          {state.status === 'failed' && <Notice tone="neg" detail={state.detail}>{title} could not be read.</Notice>}
-        </>
-      )}
-    </section>
-  );
-}
 
 const STATE_TONE: Record<string, 'pos' | 'amber' | 'neg'> = { fresh: 'pos', stale: 'amber', missing: 'neg', unreadable: 'neg' };
 const CATALOG_HEAD = ['Need', 'State', 'Newest day', 'Rows', 'Fresh if', 'Served from', 'Read by'];
@@ -154,7 +107,10 @@ function Routes({ needs }: { needs: Needs }) {
         <div className="rc-more-row" role="row" key={`${r.method} ${r.path}`}>
           <span className="rc-more-cell" role="cell"><span className="rc-more-verb">{r.method}</span></span>
           <span className="rc-more-cell" role="cell"><code className="rc-more-code">{r.path}</code></span>
-          <span className="rc-more-cell rc-more-what" role="cell">{r.what}</span>
+          <span className="rc-more-cell rc-more-what" role="cell">
+            {r.what}
+            {tryHref(r) && <a className="rc-more-try" href={tryHref(r) ?? ''} target="_blank" rel="noopener">Try: <code className="rc-more-code">{r.example}</code></a>}
+          </span>
         </div>
       ))}
     </div>
@@ -244,8 +200,9 @@ function Board({ card }: { card: BoardCard }) {
                   {st.kind === 'note' ? '⚠ ' : ''}
                   {st.label ?? st.key}
                   {st.by_design && <span className="rc-more-dim"> (by design)</span>}
+                  {st.link?.tab && <a href={`?view=${st.link.tab === 'module_settings' ? 'settings' : st.link.tab}`}>{st.link.label ?? st.link.tab}</a>}
                 </span>
-                <span className="rc-more-cell rc-more-num" role="cell">{st.count === null || st.count === undefined ? '—' : st.count.toLocaleString('en-US')}</span>
+                <span className="rc-more-cell rc-more-num" role="cell">{st.count === null || st.count === undefined ? '—' : `${st.kind === 'drop' ? '−' : ''}${st.count.toLocaleString('en-US')}`}</span>
               </div>
             ))}
           </div>

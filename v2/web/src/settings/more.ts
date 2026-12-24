@@ -21,7 +21,7 @@ export type NeedRow = {
   keys: number | null;
   error: string | null;
 };
-export type NeedRoute = { method: string; path: string; what: string };
+export type NeedRoute = { method: string; path: string; what: string; example?: string };
 export type Needs = { read_at: string | null; catalog: NeedRow[]; counts: Record<string, number>; readers_error: string | null; routes: NeedRoute[] };
 
 export type BoardRead = { from: string; name: string | null; table: string | null; to: string | null; planned: boolean; note: string | null };
@@ -35,7 +35,7 @@ export type SettingField = {
   range?: string;
   choices?: unknown[][] | null;
 };
-export type FunnelStep = { key?: string; label?: string; count?: number | null; kind?: string; by_design?: boolean };
+export type FunnelStep = { key?: string; label?: string; count?: number | null; kind?: string; by_design?: boolean; link?: { tab?: string; label?: string } | null };
 export type BoardCard = {
   key: string;
   label: string;
@@ -132,6 +132,16 @@ export function stateNote(card: BoardCard): { tone: 'neutral' | 'neg'; text: str
   if (card.state === 'no_funnel') return { tone: 'neutral', text: 'Rendered before funnel reporting.' };
   if (card.state === 'invalid' || card.state === 'error') return { tone: 'neg', text: `${card.label}: ${card.error ?? card.state}` };
   return null;
+}
+
+/** The dashboard reads a route's own example through the door's proxy; only a path of its own is a link. */
+export const tryHref = (route: NeedRoute): string | null => (route.example?.startsWith('/needs') ? `/api/v1/proxy${route.example}` : null);
+
+/** v1's strip (`control_render.STALE_MINUTES`): how old the page's read may be before it says so. */
+export const STALE_MINUTES = 60;
+export function readAge(readMs: number, nowMs: number): { clock: string; stale: boolean } {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' }).format(readMs);
+  return { clock, stale: nowMs - readMs >= STALE_MINUTES * 60_000 };
 }
 
 /** A run time as avo reads it: day, month and Amsterdam clock ("13 Dec, 04:23"); a bare day stays a day. */

@@ -1956,6 +1956,30 @@ def api_settings_board_inputs():
     return _flow_extra("boards")
 
 
+@app.route("/api/settings/files")
+def api_settings_files():
+    """v1's Serving builds, served files (journey, tables, readers, example columns) and board files as JSON, for v2
+    Settings' Database. Read-only, from the flow cache; the example rows are ``/api/settings/sample/<table>``."""
+    return _flow_extra("files")
+
+
+@app.route("/api/settings/control")
+def api_settings_control():
+    """What v2 Settings draws under the Fetch/Health frame beside the fills: the IBKR gateway's state, the stock
+    filters, and for each file its coverage, open problems and last runs. Read-only, from the flow cache."""
+    return _flow_extra("control")
+
+
+@app.route("/api/settings/ibkr-login")
+def api_settings_ibkr_login():
+    """The gateway's login address (``RC_IBKR_LOGIN_URL``), read when v2's "log in" is pressed; 404 when it is unset.
+    A route of its own, so the address stands in no kept file and in no answer a page only shows."""
+    from revenuechaser.module_settings import inventory, report
+
+    url = report._ibkr_login_href(inventory._ibkr_login_url())
+    return jsonify({"ok": True, "url": url}) if url else (jsonify({"ok": False, "error": "RC_IBKR_LOGIN_URL is not set"}), 404)
+
+
 @app.route("/api/settings/llm-writers")
 def api_settings_llm_writers():
     """The LLM writers card as JSON, for v2 Settings (#1318): one row a job, its provider and model, and whether
