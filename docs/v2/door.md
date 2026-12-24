@@ -97,6 +97,8 @@ And Sector Rotation's: `/api/rotation/v2` (the newest stored snapshot, as v1's R
 Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is 404 here.
 And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
+And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
+again in memory) and `/api/spxgamma/v2/days` (its calendar). Its jobs (`/run/spxgamma`, `/run/spxgamma_history`) are 404 here.
 
 Class **Write**, the presses Settings makes:
 

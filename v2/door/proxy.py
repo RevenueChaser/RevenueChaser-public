@@ -170,6 +170,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/rotation/v2/heatmap",
         "/api/rotation/v2/holdings",
         "/api/rotation/v2/trail",
+        # SPX Gamma (step 13): v1's page of one stored day as data, and the days its calendar offers. The Fetch, the history pull and v1's
+        # Refresh write files and move the board's newest day, so their jobs have no row.
+        "/api/spxgamma/v2",
+        "/api/spxgamma/v2/days",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
