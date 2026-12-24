@@ -1916,7 +1916,9 @@ prices store has none.
 (`security_symbol`, the current symbol the name): `rcdata.read.ticker_bars(tickers, start, end, basis)` (a frame),
 `last_sessions`, `first_sessions`, `newest_session`, `changed_at` (the newest `fetched_at` of the names' bars and actions),
 `bar_sessions` and `bar_facts` (first and last session, the sessions, and the flat-close candidates, where an ex-date
-counts as a move). **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
+counts as a move). `peak_facts(tickers, session)` is the Lifecycle board's read (#65): one aggregate over every stored bar up
+to `session` with the highest close, the lowest close after it, the averages and the year's high, on the `split` basis; a one-day
+print far from both neighbours and the shares before a hole of more than 90 days do not count. **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
 from the store's newest session (`module_comovement/ohlc.py`; method 3). **Sector Rotation** and **Money Flow** read
 `split` closes and volumes, and the 11 macro series from `market_series` by `(series_id, source)` (FRED's yields and
 oil, Cboe's VVIX, Yahoo's MOVE and wheat; `core/rotation_reference.py`; Yahoo's AUD/JPY, copper and gold are the Welcome risk score's, #1820), so a Fetch asks no provider for them; the

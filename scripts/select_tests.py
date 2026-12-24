@@ -92,6 +92,7 @@ E2E_BY_BOARD: dict[str, tuple[str, ...]] = {
     "module_financials": ("test_board_financials.py",),
     "module_fundamentals": ("test_board_fundamentals.py",),
     "module_leaps": ("test_board_leaps.py",),
+    "module_lifecycle": (),   # v2 only (#65), as module_vix
     "module_news": (),
     "module_oipd": ("test_board_oipd.py",),
     "module_relatedness": (),

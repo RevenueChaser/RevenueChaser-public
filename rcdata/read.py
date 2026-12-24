@@ -1161,6 +1161,82 @@ def bar_facts(tickers: Iterable[str], start, flat_run: int) -> dict:
             "flat": sorted(r["ticker"] for r in rows if r["flat"])}
 
 
+PEAK_SPIKE = 1.5            # a close this many times BOTH its neighbours is a bad print, never a peak (or a trough, inverted)
+PEAK_RELISTED_DAYS = 90     # no bar for longer than this: the shares after it are read as a new listing
+
+
+def peak_facts(tickers: Iterable[str], session, *, spike: float = PEAK_SPIKE,
+               relisted_days: int = PEAK_RELISTED_DAYS) -> dict[str, dict]:
+    """``{ticker: row}``: where each ticker's close stands against its own history, over every stored bar up to and
+    including ``session`` (Lifecycle, #65). Nothing after ``session`` is read, so the answer for a past session is the
+    one that day would have given on today's share basis.
+
+    One aggregate in the store: the history is thousands of bars a name, too many to hand to pandas for a whole
+    universe. Closes are on the ``split`` basis; a carried-forward row (open and volume both NULL) is no bar (#2189).
+
+    - ``close``, ``session_date``: the newest bar; ``bars``, ``first_session``: the history that counts. After a hole of
+      more than ``relisted_days`` it starts anew (``relisted``: the first day after it), so cancelled shares of the same
+      security id are no peak.
+    - ``peak``, ``peak_session``: the highest close (of equals the latest). ``trough``, ``trough_session``: the lowest close after
+      it, None when the peak is the newest bar. A one-day print more than ``spike`` times both neighbours, or under
+      both by the same factor, is passed over; ``spikes`` counts them.
+    - ``tr_ratio``: the newest close over the peak day's, dividends counted (``total_return`` basis).
+    - ``sma150``, ``sma200``, ``sma200_before`` (the same average 21 bars earlier), ``high252`` (highest close of 252 bars): None
+      while there are too few bars.
+    - ``close_1d``, ``close_1w``: the closes 1 and 5 bars back. ``dollar_volume``: the mean traded value of the last 20 bars.
+    - ``spin_off``: the newest spin-off day after the peak that the store knows; the factors do not carry one.
+    """
+    names = _bar_tickers(tickers)
+    if not names or session is None:
+        return {}
+    k, hole = float(spike), int(relisted_days)
+    if k <= 1:
+        raise ValueError("spike must be above 1")
+    sql = f"""
+        WITH {_now_cte(len(names))},
+             b0 AS (SELECT now.ticker, b.security_id, b.session_date AS d, b.close * coalesce(a.split_factor, 1) AS close,
+                           b.close * coalesce(a.tr_factor, 1) AS tr, b.close * b.volume AS traded
+                    FROM price_bar_daily b JOIN now USING (security_id) {_FACTOR_JOIN}
+                    WHERE b.close > 0 AND NOT isnan(b.close) AND {_TRADED} AND b.session_date <= ?),
+             w AS (SELECT *, lag(close) OVER o AS pc, lead(close) OVER o AS nc, lag(d) OVER o AS pd,
+                          row_number() OVER (PARTITION BY ticker ORDER BY d DESC) AS rn
+                   FROM b0 WINDOW o AS (PARTITION BY ticker ORDER BY d)),
+             cut AS (SELECT ticker, max(d) FILTER (WHERE date_diff('day', pd, d) > {hole}) AS relisted
+                     FROM w GROUP BY ticker),
+             s AS (SELECT w.*, cut.relisted, coalesce(close > {k} * pc AND close > {k} * nc, false) AS high_print,
+                          coalesce(close * {k} < pc AND close * {k} < nc, false) AS low_print
+                   FROM w JOIN cut USING (ticker) WHERE cut.relisted IS NULL OR w.d >= cut.relisted),
+             top AS (SELECT ticker, max(close) AS peak FROM s WHERE NOT high_print GROUP BY ticker),
+             pk AS (SELECT s.ticker, top.peak, max(s.d) AS peak_session, arg_max(s.tr, s.d) AS peak_tr
+                    FROM s JOIN top ON top.ticker = s.ticker AND top.peak = s.close
+                    WHERE NOT s.high_print GROUP BY ALL),
+             low AS (SELECT s.ticker, min(s.close) AS trough FROM s JOIN pk USING (ticker)
+                     WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
+             tr AS (SELECT s.ticker, low.trough, max(s.d) AS trough_session
+                    FROM s JOIN pk USING (ticker) JOIN low ON low.ticker = s.ticker AND low.trough = s.close
+                    WHERE s.d > pk.peak_session AND NOT s.low_print GROUP BY ALL),
+             f AS (SELECT ticker, any_value(security_id) AS security_id, count(*) AS bars, min(d) AS first_session,
+                          max(d) AS session_date, any_value(relisted) AS relisted,
+                          count(*) FILTER (WHERE high_print OR low_print) AS spikes,
+                          max(close) FILTER (WHERE rn = 1) AS close, max(tr) FILTER (WHERE rn = 1) AS close_tr,
+                          max(close) FILTER (WHERE rn = 2) AS close_1d, max(close) FILTER (WHERE rn = 6) AS close_1w,
+                          avg(traded) FILTER (WHERE rn <= 20) AS dollar_volume,
+                          CASE WHEN count(*) >= 150 THEN avg(close) FILTER (WHERE rn <= 150) END AS sma150,
+                          CASE WHEN count(*) >= 200 THEN avg(close) FILTER (WHERE rn <= 200) END AS sma200,
+                          CASE WHEN count(*) >= 221 THEN avg(close) FILTER (WHERE rn BETWEEN 22 AND 221) END
+                              AS sma200_before,
+                          CASE WHEN count(*) >= 252 THEN max(close) FILTER (WHERE rn <= 252) END AS high252
+                   FROM s GROUP BY ticker),
+             spin AS (SELECT pk.ticker, max(c.ex_date) AS spin_off
+                      FROM pk JOIN now USING (ticker) JOIN corporate_action c USING (security_id)
+                      WHERE c.action = 'spin_off' AND c.ex_date > pk.peak_session AND c.ex_date <= ? GROUP BY ALL)
+        SELECT f.* EXCLUDE (close_tr), pk.peak, pk.peak_session, f.close_tr / pk.peak_tr AS tr_ratio, tr.trough,
+               tr.trough_session, spin.spin_off
+        FROM f JOIN pk USING (ticker) LEFT JOIN tr USING (ticker) LEFT JOIN spin USING (ticker)"""
+    day = _day(session)
+    return {r["ticker"]: r for r in _rows("price_bar_daily", sql, [*names, day, day])}
+
+
 def index_bars(symbol: str, start=None) -> list[dict]:
     """``{session_date, close}`` of the stored index level ``index:<symbol>`` (``index:SPX``, the Cboe S&P 500
     close), oldest first, from ``start`` on; ``session_date`` as ``YYYY-MM-DD``. Nominal: a level has no factor and
