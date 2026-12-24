@@ -61,7 +61,8 @@ export type Page = Common & {
   groups?: Record<string, string>;
   views?: Array<{ key: string; name: string; columns: string[] }>;
   chips?: Array<{ key: string; label: string }>;
-  sections?: Array<{ title: string; count: string; rows: Name[] }>;
+  /** `closed`: v1 opens the page with this section folded. */
+  sections?: Array<{ title: string; count: string; rows: Name[]; closed?: boolean }>;
   folds?: Array<{ title: string; blocks: Block[] }>;
   kit?: { rows: Array<Partial<FilterRow> & { ticker: string; name: string }>; meta: FilterMeta };
 };
@@ -159,6 +160,11 @@ export function ordered(items: readonly Item[], sort: Sort | null): Item[] {
 /** v1's header press: down, up, then the page's own order again. `next` is what the table asks for. */
 export const pressed = (now: Sort | null, next: Sort): Sort | null => (now?.key === next.key && now.direction === 'asc' ? null : next);
 
+/** The sections that are folded: v1's own until one is pressed; a search unfolds the ones it finds a name in, as v1. */
+export function foldedOf(d: Page, shown: readonly Item[], pressed: Record<string, boolean>, q: string): Set<string> {
+  const found = new Set(q.trim() === '' ? [] : shown.map((item) => item.row.group));
+  return new Set((d.sections ?? []).flatMap((s, i) => (pressed[`s${i}`] ?? (s.closed === true && !found.has(`s${i}`)) ? [`s${i}`] : [])));
+}
 /** The groups with their counts: "3/12" while something is filtered. */
 export function groupsOf(d: Page, shown: readonly Item[], filtered: boolean): Array<{ key: string; label: string; count: string }> {
   return (d.sections ?? []).map((section, i) => {

@@ -185,3 +185,32 @@ def test_a_name_the_filters_excluded_stands_in_v1s_last_section(tmp_path):
     cards[1].filter_status = "excluded"
     sections = v2_split.read_page(rows.write_page(tmp_path / "page.html", cards))["sections"]
     assert [(s["title"], [r["ticker"] for r in s["rows"]]) for s in sections][-1] == ("Excluded by Filters", ["ZQBB"])
+
+
+NO_OPTIONS = "No options in the evening's chain"
+
+
+def test_the_names_without_an_option_row_stand_in_one_closed_section_under_the_list(tmp_path):
+    """#2822 (avo, 24 Dec 2026): AM, PM and Other alike; their card and their order stay."""
+    cards = rows.cards()
+    for card in cards:
+        if card.ticker in ("ZQCC", "ZQEE", "ZQFF"):
+            card.badges_json = '["DATA PARTIAL", "NO SCREENER ROW"]'
+    page = rows.write_page(tmp_path / "page.html", cards)
+    box = page.split('<details class="section names-closed">')[1].split("</details>")[0]
+    assert re.findall(r'data-ticker="([^"]+)"', box) == ["ZQCC", "ZQEE", "ZQFF"] and "<details" not in box
+    answer = v2_split.read_page(page)
+    assert [(s["title"], s["count"], [r["ticker"] for r in s["rows"]]) for s in answer["sections"] if s.get("closed")] == [
+        (NO_OPTIONS, "3", ["ZQCC", "ZQEE", "ZQFF"])]
+    assert answer["sections"][-1]["title"] == NO_OPTIONS and sorted(r["ticker"] for r in _rows(answer)) == sorted(c.ticker for c in cards)
+    assert all(r["card"]["tiles"] for r in _rows(answer))
+    assert [f["title"] for f in answer["folds"]] == ["Scoring formulas (Rotation + NRC)", "Methodology"]
+
+
+def test_a_run_in_which_no_name_has_an_option_row_groups_none(tmp_path):
+    """The chain itself was not readable then: it says nothing about a name, and a closed group would leave the page bare."""
+    cards = rows.cards()
+    for card in cards:
+        card.badges_json = '["NO SCREENER ROW"]'
+    sections = v2_split.read_page(rows.write_page(tmp_path / "page.html", cards))["sections"]
+    assert len(sections) == 6 and not any(s.get("closed") for s in sections)

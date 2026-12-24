@@ -111,6 +111,16 @@ class EarningsTest {
         assertEquals(listOf("1/1", "1/1", "0/1", "0/1", "0/1", "0/1"), shown(FilterState(rules = setOf("score6"))).map { it.count })
     }
 
+    @Test fun aSectionV1FoldsIsClosedUntilASearchFindsANameInIt() {
+        val sections = SAMPLE.obj("page")!!.objects("sections").mapIndexed { i, s -> if (i == 5) JsonObject(s + ("closed" to JsonPrimitive(true))) else s }
+        val p = parseEarnings(JsonObject(SAMPLE.obj("page")!! + ("sections" to JsonArray(sections))).toString().encodeToByteArray()).page!!
+        fun closed(q: String) = earnShown(p, FilterState(q = q), null, NOW).map { it.closed }
+        assertEquals(List(5) { false } + true, closed(""))
+        assertEquals("ZQBB stands in it", List(6) { false }, closed("bramble"))
+        assertEquals(List(5) { false } + true, closed("nothing"))
+        assertTrue("No section of the page is folded without v1's word", shown().none { it.closed })
+    }
+
     @Test fun anEarningsWeekFromASavedViewIsNotReadHere() {
         val week = FilterState(earn = "0", earnFilter = true)
         assertEquals(List(6) { "1" }, shown(week).map { it.count })

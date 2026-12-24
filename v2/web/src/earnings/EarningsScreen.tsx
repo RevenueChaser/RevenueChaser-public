@@ -19,7 +19,7 @@ import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { CellView } from './Cells';
 import {
-  CHIPS, columnsOf, filtering, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, SETS, step, TABS,
+  CHIPS, columnsOf, filtering, foldedOf, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, SETS, step, TABS,
   type Answer, type Block, type Name, type Page, type Part, type Place,
 } from './data';
 import { FetchDays } from './FetchDays';
@@ -50,6 +50,8 @@ export default function EarningsScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; said: string } | null>(null);
+  /** The sections pressed open or shut on this page. */
+  const [pressedOn, setPressedOn] = useState<Record<string, boolean>>({});
   const [picking, setPicking] = useState(false);
   const [fetching, setFetching] = useState<string | null>(null);
   const watch = useWatchLists(panelName(BOARD));
@@ -61,6 +63,7 @@ export default function EarningsScreen() {
       .then((body) => {
         if (!live) return;
         setAnswer(body);
+        setPressedOn({});
         setLoaded({ status: 'ready' });
       })
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: said(e) }));
@@ -79,6 +82,8 @@ export default function EarningsScreen() {
   const name = open === null ? undefined : shown.find((i) => i.name.ticker === open)?.name;
   const columns = useMemo(() => (d === null ? [] : columnsOf(d, place, hidden, name !== undefined)), [d, place, hidden, name]);
   const groups = useMemo(() => (d === null ? [] : groupsOf(d, shown, filtering(filters))), [d, shown, filters]);
+  const folded = useMemo(() => (d === null ? new Set<string>() : foldedOf(d, shown, pressedOn, filters.q)), [d, shown, pressedOn, filters.q]);
+  const onScreen = useMemo(() => shown.filter((i) => !folded.has(i.row.group as string)), [shown, folded]);
   const meta = d?.kit?.meta ?? {};
   const counts = useMemo(() => {
     if (editing === null) return undefined;
@@ -119,10 +124,10 @@ export default function EarningsScreen() {
       const at = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey || e.altKey || at?.closest?.('input, textarea, select, [role="dialog"], [role="menu"], .rc-toolbar details[open]')) return;
       const tab = TABS[Number(e.key) - 1];
-      if (e.key === 'j') setOpen(step(shown, open, 1));
-      else if (e.key === 'k') setOpen(step(shown, open, -1));
+      if (e.key === 'j') setOpen(step(onScreen, open, 1));
+      else if (e.key === 'k') setOpen(step(onScreen, open, -1));
       else if (e.key === 'Escape') setOpen(null);
-      else if (e.key === 'Enter' && open === null && !at?.closest?.('button, a, summary')) setOpen(step(shown, null, 1));
+      else if (e.key === 'Enter' && open === null && !at?.closest?.('button, a, summary')) setOpen(step(onScreen, null, 1));
       else if (tab !== undefined) go({ tab });
       else if (e.key === '/') {
         e.preventDefault();
@@ -131,7 +136,7 @@ export default function EarningsScreen() {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [shown, open, go]);
+  }, [onScreen, open, go]);
 
   const fetchDays = async (days: string[]) => {
     const what = days.length === 1 ? days[0] : `${days.length} days`;
@@ -264,6 +269,8 @@ export default function EarningsScreen() {
               columns={columns}
               rows={shown.map((i) => i.row)}
               groups={groups}
+              folded={folded}
+              onFold={(group) => setPressedOn((was) => ({ ...was, [group]: !folded.has(group) }))}
               sort={sort}
               onSortChange={(next) => setSort(pressed(sort, next))}
               onRowClick={(id) => setOpen(open === id ? null : id)}
