@@ -34,7 +34,7 @@ class LaneTest {
         val lane = Lane<String> { error("bad shape") }
         lane.run(repo(), "k", "api/v1/boards/k")
         assertEquals(Problem.Unreadable, lane.snapshot.value?.problem)
-        assertEquals("IllegalStateException", lane.snapshot.value?.detail)
+        assertEquals("the answer's own reason", "bad shape", lane.snapshot.value?.detail)
         assertFalse(lane.refreshing.value)
     }
 

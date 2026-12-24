@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,10 +35,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.Snapshot
 
 /** One Welcome panel's live state: the parsed body (when read), its last read, and its envelope metadata. */
@@ -70,7 +74,7 @@ private fun panelFooter(def: WidgetDef, state: PanelState, nowMs: Long): String 
 @Composable
 private fun RcPanel(
     title: String,
-    scope: String,
+    scope: String?,
     count: Int?,
     footer: String,
     content: @Composable () -> Unit,
@@ -78,16 +82,16 @@ private fun RcPanel(
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
         Row(
-            Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(3.dp).height(14.dp).background(c.accent))
             Spacer(Modifier.width(8.dp))
             Text(
                 title.uppercase(), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, maxLines = 1,
+                letterSpacing = 0.6.sp, maxLines = if (scope == null) 2 else 1, modifier = if (scope == null) Modifier.weight(1f) else Modifier,
             )
-            Text(
+            if (scope != null) Text(
                 " · ${scope.uppercase()}", color = c.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -140,7 +144,7 @@ internal fun RcSparkline(points: List<Double>, modifier: Modifier = Modifier, co
 
 /** Tiles two across, 8 dp apart, in the job's fixed order. */
 @Composable
-private fun TileGrid(tiles: List<WTile>) {
+internal fun TileGrid(tiles: List<WTile>) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { pair ->
@@ -168,8 +172,16 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
         tile.sub?.let { sub ->
             Spacer(Modifier.height(2.dp))
             Text(sub, color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
+        tile.line?.let { points ->
+            Spacer(Modifier.height(4.dp))
+            // v1's tiles print these words; a line without them says them to a screen reader.
+            val say = "Last ${points.size} values: lowest ${fmtNum(points.min(), 2)}, highest ${fmtNum(points.max(), 2)}"
+            RcSparkline(points, if (tile.lineSay == null) Modifier.semantics { contentDescription = say } else Modifier, color = c.muted)
+        }
+        tile.lineSay?.let { CoQuiet(it) }
+        tile.note?.let { CoQuiet(it) }
     }
 }
 
@@ -293,12 +305,26 @@ private fun CurveChart(body: WBody) {
     }
 }
 
+/** The week's releases, each whole on its own line (VD4). */
+@Composable
+private fun EventList(rows: List<WRow>) {
+    val c = LocalRc.current
+    rows.forEachIndexed { i, r ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(r.cells["event"] ?: DASH, color = c.bright, fontSize = 12.5.sp)
+            CoQuiet(r.detail ?: "")
+        }
+        if (i < rows.lastIndex) HorizontalDivider(color = c.border)
+    }
+}
+
 @Composable
 private fun BodyView(def: WidgetDef, body: WBody) {
     val c = LocalRc.current
     when {
         body.tiles.isNotEmpty() -> TileGrid(body.tiles)
         def.id == "macro-curve" -> CurveChart(body)
+        def.id == "macro-calendar" && body.rows.isNotEmpty() -> EventList(body.rows)
         body.rows.isNotEmpty() -> TableView(body, withSparkline = true)
         body.note != null -> Text(body.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
         else -> Text(DASH, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.padding(12.dp))
@@ -357,14 +383,33 @@ private fun AboutFold(panels: List<Pair<WidgetDef, PanelState>>) {
     }
 }
 
-/** The Welcome tab: one vertical list of panels in DashboardScreen's default order (#1792). */
+/** The Welcome tab: v1's page of the day, then one vertical list of panels in DashboardScreen's default order (#1792). */
 @Composable
-fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long) {
+fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long, day: TodayState = TodayState(), onOpen: (String) -> Unit = {}) {
+    val today = day.today
+    // The web's two sentences: the shared ones speak of the door and of a board's envelope, and this is a live read.
+    val problem = day.snapshot?.problem?.let {
+        val said = if (it == Problem.TailnetOff) it.sentence else if (today == null) "The dashboard did not answer." else "The last read failed; the day below is the one read before it."
+        listOfNotNull(said, day.snapshot.said, day.snapshot.detail).joinToString(" ")
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (today == null) item(key = "today") { RcPanel("Today", "the day", null, "Welcome") { if (problem == null) RcSkeletonRows(listOf(1f, 2f), rows = 6) else RcNotice(problem) } }
+        else {
+            item(key = "today") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TodayHeader(today, nowMs)
+                    if (problem != null) RcBanner(problem, LocalRc.current.amber, LocalRc.current.amberSoft)
+                }
+            }
+            val iso = java.time.Instant.ofEpochMilli((today.at * 1000).toLong()).toString()
+            items(TodayCard.entries, key = { it.name }) { card ->
+                RcPanel(card.title, null, null, "Welcome · as of ${asofText(iso, nowMs)} · ${asofAge(iso, nowMs)} · ${if (problem == null) "read live" else "last copy"}") { TodayBody(card, today, onOpen) }
+            }
+        }
         items(panels, key = { it.first.id }) { (def, state) ->
             val body = state.body
             val count = body?.let { b ->
@@ -380,5 +425,6 @@ fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long) {
             }
         }
         item(key = "about") { AboutFold(panels) }
+        if (today != null) item(key = "foot") { TodayFoot(today) }
     }
 }

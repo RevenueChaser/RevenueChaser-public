@@ -1282,6 +1282,46 @@ class ScreenShotsTest {
          "columns":{"price":[["t","Symbol",null,"sym"],["last","Last","$","num"],["chgp","Chg%",null,"pct"],["chg","Chg","$","signed"],["cap","Mkt cap","$","big"]]}}
     """.trimIndent().toByteArray()
 
+    // Welcome: v1's page of the day on the web's invented answer, then the panels of the macro parts.
+    private val dayNow = 1794297600_000L
+    private val opened = mutableListOf<String>()
+    private val lost = Snapshot(null, dayNow, com.revenuechaser.v2.repo.Problem.ServerDown, "HTTP 503", checked = true, said = "The store is locked. Wait for the build.")
+    private fun welcome(key: String? = "day", snapshot: Snapshot = Snapshot(null, dayNow, null, checked = true), panels: Boolean = false) {
+        val macro = kotlinx.serialization.json.Json.parseToJsonElement(java.io.File("../../web/src/hub/macro.fixture.json").readText()) as kotlinx.serialization.json.JsonObject
+        val shown = if (!panels) emptyList() else com.revenuechaser.v2.ui.MACRO_WIDGETS.filter { it.part in macro }.map { w ->
+            w to com.revenuechaser.v2.ui.PanelState(w.select(macro.getValue(w.part)), snapshot, "2026-11-09", null)
+        }
+        shot { com.revenuechaser.v2.ui.WelcomeScreen(shown, dayNow, com.revenuechaser.v2.ui.TodayState(key?.let(::todayAnswer), snapshot)) { opened += it } }
+    }
+
+    @Test fun welcomeDay() { welcome(); capture() }
+    @Test fun welcomeHeadlines() { welcome(); scrollTo("Boreal Quarry and Cinder Quay"); capture() }
+    @Test fun welcomeEarnings() { welcome(); scrollTo("± = the move the options price in"); capture() }
+    @Test fun welcomeFiles() { welcome(); scrollTo("Built from stored data"); compose.onNodeWithText("Built from stored data", substring = true).performClick(); scrollTo("The day in short"); capture() }
+    @Test fun welcomeNothingStored() { welcome("none"); capture() }
+    @Test fun welcomeFailedRead() { welcome(snapshot = lost); capture() }
+    @Test fun welcomeNeverRead() {
+        welcome(null, lost)
+        compose.onNodeWithText("The dashboard did not answer. The store is locked. Wait for the build. HTTP 503").assertExists()
+        capture()
+    }
+
+    @Test fun everyCardOfTheDayIsDrawnAndOpensItsBoard() {
+        welcome()
+        for (said in listOf("10 November 2026", "US market closed · opens Tuesday 15:30", "S&P 500", "CPI, Y/Y%", "IPOs · 1 today", "Zentara Quill", "ZQAF", "HTTP 503 from the provider")) {
+            scrollTo(said)
+            org.junit.Assert.assertTrue(said, compose.onAllNodes(hasText(said, substring = true)).fetchSemanticsNodes().isNotEmpty())
+        }
+        for (press in listOf("News board →", "Earnings Radar →", "Settings →")) {
+            scrollTo(press)
+            compose.onNodeWithText(press).performClick()
+        }
+        org.junit.Assert.assertEquals(listOf("module_news", "module_earnings_radar", "module_settings"), opened)
+    }
+
+    @Test fun welcomeCurve() { welcome(panels = true); scrollTo("one step per maturity"); capture() }
+    @Test fun welcomeWeek() { welcome(panels = true); scrollTo("Governor Lisa D. Cook"); capture() }
+
     private fun watchList() {
         val lines = parseTabValues(
             """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),

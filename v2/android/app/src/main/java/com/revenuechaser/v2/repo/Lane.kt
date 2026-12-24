@@ -30,7 +30,7 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        snapshot.value = s.copy(problem = Problem.Unreadable, detail = e.javaClass.simpleName, checked = true)
+                        snapshot.value = s.copy(problem = Problem.Unreadable, detail = why(e), checked = true)
                         return@collect
                     }
                 }
@@ -40,9 +40,12 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
             throw e
         } catch (e: Exception) {
             snapshot.value = (snapshot.value ?: Snapshot(null, null))
-                .copy(problem = Problem.Unreadable, detail = e.javaClass.simpleName, checked = true)
+                .copy(problem = Problem.Unreadable, detail = why(e), checked = true)
         } finally {
             refreshing.value = false
         }
     }
+
+    /** The answer's own reason where the parse gave one (`check(ok) { reason }`), else the fault's name. */
+    private fun why(e: Exception): String = (e as? IllegalStateException)?.message ?: e.javaClass.simpleName
 }
