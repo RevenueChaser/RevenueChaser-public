@@ -35,14 +35,19 @@ def _brk(period, shares, cik="1", kind="stopped"):
 @pytest.fixture
 def builder(monkeypatch):
     """The builder's rows and the live build's stamp, set per test."""
-    state = {"totals": {}, "breaks": {}, "stamp": "build-1", "reads": 0}
+    state = {"totals": {}, "breaks": {}, "stamp": "build-1", "reads": 0, "breaks_read": 0}
 
     def totals(tickers=None):
         state["reads"] += 1
         return {t: p for t, p in state["totals"].items() if tickers is None or t in tickers}
     monkeypatch.setattr(ownership, "sec13f_totals", totals)
-    monkeypatch.setattr(ownership, "sec13f_filer_breaks",
-                        lambda tickers, **_kw: {t: b for t, b in state["breaks"].items() if t in set(tickers)})
+
+    def breaks(tickers, strict=False, periods=None, kind=None):
+        got = {t: [b for b in rows if (periods is None or b["period"] in periods) and kind in (None, b["kind"])]
+               for t, rows in state["breaks"].items() if t in set(tickers)}
+        state["breaks_read"] += sum(map(len, got.values()))
+        return {t: rows for t, rows in got.items() if rows}
+    monkeypatch.setattr(ownership, "sec13f_filer_breaks", breaks)
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
     return state
 
@@ -275,6 +280,28 @@ def test_a_second_write_adds_no_break_to_a_cell_the_first_one_inserted(builder):
         store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}},
                     {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1})
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 7.0)]
+
+
+def test_a_sync_reads_only_the_breaks_it_can_take_2782(builder, monkeypatch):
+    """The builder's 2.7 million breaks were all read and prepared for the write on every new build, though a closed
+    quarter's are in the file already: only a new cell's, the open quarter's and the ``reportable`` marks are taken."""
+    builder["totals"] = {"AAA": {P0: _cell(1.0, closed=True), Q1: _cell(100.0, closed=True), Q2: _cell(1.0)}}
+    builder["breaks"] = {"AAA": [_brk(Q1, 5.0, cik=str(n)) for n in range(50)] + [_brk(Q2, 6.0)]}
+    store.sync()
+    builder["stamp"], builder["breaks_read"] = "build-2", 0
+    builder["totals"]["BBB"] = {Q1: _cell(7.0, closed=True), Q2: _cell(8.0)}
+    mark = _brk(Q1, 100.0, cik="", kind=store.REPORTABLE)
+    builder["breaks"]["AAA"] += [mark]
+    builder["breaks"]["BBB"] = [_brk(Q1, 3.0)]
+    builder["totals"]["CCC"], builder["breaks"]["CCC"] = {P0: _cell(9.0, closed=True)}, [_brk(P0, 9.0)]    # never taken
+    offered = []
+    insert = rawstore._Tx.insert_new
+    monkeypatch.setattr(rawstore._Tx, "insert_new",
+                        lambda tx, name, rows: offered.append(len(rows)) or insert(tx, name, rows))
+    totals, breaks, written = store.sync()
+    assert written and builder["breaks_read"] == 3 and offered == [3]       # Q2's, BBB's and the mark
+    assert len(breaks["AAA"]) == 52 and mark in breaks["AAA"] and breaks["BBB"] == [_brk(Q1, 3.0)]
+    assert store.stored_breaks() == breaks and store.stored_totals() == totals
 
 
 def test_without_a_build_the_sync_returns_what_the_page_reads_2694(builder):

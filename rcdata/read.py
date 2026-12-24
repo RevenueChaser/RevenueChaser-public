@@ -1265,11 +1265,12 @@ def tickers_13f(period=None) -> list[str]:
     return [r["ticker"] for r in _rows("sec13f_ticker_period", sql, params) if r.get("ticker")]
 
 
-def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | None = None) -> list[dict]:
-    """``sec13f_filer_breaks`` rows of ``tickers`` (every ticker when None) and ``periods`` (every period when None):
-    per ticker and settled quarter, each filer that started reporting (``kind`` ``started``: no holdings report in
-    the quarter before) or stopped (``stopped``: none in the quarter), with the shares it held. The flows leave these
-    filers out (#732), so this is where a ticker's series broke. By ticker, period, kind and shares, largest first.
+def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | None = None,
+                     kind: str | None = None) -> list[dict]:
+    """``sec13f_filer_breaks`` rows of ``tickers``, ``periods`` and ``kind`` (every one when None): per ticker and
+    settled quarter, each filer that started reporting (``started``: no holdings report in the quarter before) or
+    stopped (``stopped``: none in the quarter), with the shares it held. The flows leave these filers out
+    (#732), so this is where a ticker's series broke. By ticker, period, kind and shares, largest first.
     Kind ``reportable`` (#2664) is the ticker's own: its share entered the SEC's 13(f) list in the quarter, so no flow
     is known; its ``cik`` is empty. A store built before the table existed gives no rows."""
     wanted = _tickers(tickers)
@@ -1282,6 +1283,9 @@ def filer_breaks_13f(tickers: Iterable[str] | None = None, periods: Iterable | N
             return []
         sql += f" AND period IN ({', '.join('?' * len(days))})"
         params += days
+    if kind is not None:
+        sql += " AND kind = ?"
+        params.append(kind)
     return _rows("sec13f_filer_breaks", f"SELECT * FROM sec13f_filer_breaks{sql} "
                  "ORDER BY ticker, period, kind, shares DESC, cik", params, missing_table_ok=True)
 

@@ -198,10 +198,20 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     return totals, breaks
 
 
-def _from_builder(strict_breaks: bool = False) -> tuple[dict, dict]:
-    # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
-    totals = ownership.sec13f_totals()
-    return totals, ownership.sec13f_filer_breaks(list(totals), strict=strict_breaks)
+def _builder_breaks(source: dict, stored: dict) -> dict[str, list[dict]]:
+    """The builder's breaks that ``merge`` can take beside the cells of ``source``: all of an open quarter; of a closed
+    one those of a ticker with a cell the file lacks, and every ``reportable`` mark. The rest is 2.7 million rows the
+    file holds already (#2782). Strict: a failed read raises."""
+    periods = {p for cells in source.values() for p in cells}
+    frozen = periods & closed_periods(stored)
+    new = {t for t, cells in source.items()
+           if any(p in frozen and p >= START_QUARTER and p not in stored.get(t, {}) for p in cells)}
+    out: dict[str, list[dict]] = {}
+    for tickers, quarters, kind in ((source, periods - frozen, None), (new, frozen, None),
+                                    (source.keys() - new, frozen, REPORTABLE)):
+        for t, rows in ownership.sec13f_filer_breaks(tickers, strict=True, periods=quarters, kind=kind).items():
+            out.setdefault(t, []).extend(rows)
+    return out
 
 
 def read_totals() -> dict:
@@ -239,9 +249,9 @@ def sync() -> tuple[dict, dict, bool]:
     stamp = source_stamp()
     if stamp is not None and stamp == stored_stamp(strict=True):
         return stored_totals(strict=True), stored_breaks(strict=True), False
-    src_totals, src_breaks = _from_builder(strict_breaks=True)
-    stored = stored_totals(strict=True)
-    totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), src_breaks)
+    # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
+    src_totals, stored = ownership.sec13f_totals(), stored_totals(strict=True)
+    totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
     written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
     if written:
         write(totals, breaks, stamp, keep=closed_periods(stored))
@@ -251,19 +261,21 @@ def sync() -> tuple[dict, dict, bool]:
 
 def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
-    one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell or break is inserted only
-    where its key is not stored yet (#2152), so a second sync that read the file before this one wrote cannot restate
-    it. The ``reportable`` marks are replaced in every period."""
+    one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell is inserted only where its
+    key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
+    cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
+    quarter's others are in the file (#2782)."""
     now = time.time()
-    all_cells = [{"ticker": t, "period": p, **{m: cell.get(m) for m in METRICS},
-                  "complete": bool(cell.get("complete")), "closed": cell.get("closed"), "stored_at": now}
-                 for t, periods in totals.items() for p, cell in periods.items()]
-    all_brk = [{"ticker": t, "period": b["period"], **{k: b.get(k) for k in BREAK_FIELDS}, "stored_at": now}
-               for t, rows in breaks.items() for b in rows]
-    cells = [r for r in all_cells if r["period"] not in keep]
-    brk = [r for r in all_brk if r["period"] not in keep]
-    new_cells = [r for r in all_cells if r["period"] in keep]
-    new_brk = [r for r in all_brk if r["period"] in keep]
+
+    def cell_rows(wanted) -> list[dict]:
+        return [{"ticker": t, "period": p, **{m: cell.get(m) for m in METRICS},
+                 "complete": bool(cell.get("complete")), "closed": cell.get("closed"), "stored_at": now}
+                for t, periods in totals.items() for p, cell in periods.items() if wanted(t, p)]
+
+    def break_rows(wanted) -> list[dict]:
+        return [{"ticker": t, "period": b["period"], **{k: b.get(k) for k in BREAK_FIELDS}, "stored_at": now}
+                for t, rows in breaks.items() for b in rows if wanted(t, b)]
+
     kept = sorted(keep)
     marks = ", ".join("?" * len(kept))
     not_kept = f" WHERE period NOT IN ({marks})" if kept else ""
@@ -280,16 +292,16 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
         tx.execute(f"DELETE FROM {CELLS}{not_kept}", kept)
         tx.execute(f"DELETE FROM {BREAKS}{not_kept}", kept)
         tx.execute(f"DELETE FROM {BREAKS} WHERE kind = ?", [REPORTABLE])
+        # What is left are the closed quarters' cells. One that another sync inserted since the read is among them, and
+        # its breaks are that sync's (plan S1); a ``reportable`` mark is about the held cell.
+        held = {(t, _iso(p)) for t, p in tx.execute(f"SELECT ticker, period FROM {CELLS}").fetchall()}
+        cells = cell_rows(lambda t, p: (t, p) not in held)
+        brk = break_rows(lambda t, b: b["kind"] == REPORTABLE or (t, b["period"]) not in held)
         tx.write_rows(CELLS, cells)
-        tx.write_rows(BREAKS, brk)
-        tx.insert_new(CELLS, new_cells)
-        # A closed quarter takes a break only with the cell this write inserted (an overlapping sync may have
-        # inserted it first: then its breaks are that sync's, plan S1); a ``reportable`` one is about the held cell.
-        mine = {(t, _iso(p)) for t, p in tx.execute(
-            f"SELECT ticker, period FROM {CELLS} WHERE stored_at = ?", [now]).fetchall()} if new_cells else set()
-        tx.insert_new(BREAKS, [r for r in new_brk if r["kind"] == REPORTABLE or (r["ticker"], r["period"]) in mine])
+        tx.insert_new(BREAKS, brk)
         tx.write_rows(META, [{"key": SOURCE_KEY, "value": json.dumps(stamp), "updated_at": now}])
 
-    rawstore.atomic(_write, db=DB)
-    logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept, %d cell(s) and %d break(s) "
-                "offered to them", len(cells), len(brk), len(kept), len(new_cells), len(new_brk))
+        return len(cells), len(brk)
+
+    logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept",
+                *rawstore.atomic(_write, db=DB), len(kept))
