@@ -160,7 +160,7 @@
       "id": "chart-block",
       "web": "ChartBlock",
       "android": "RcChartBlock",
-      "note": "uPlot on the web, native on the phone; \u00a710 is shared; bar mode (mark, mirrored, markers) shared",
+      "note": "uPlot on the web, native on the phone; \u00a710 is shared; bar mode (mark, mirrored, stacked, markers) shared",
       "web_status": "built",
       "android_status": "planned"
     },

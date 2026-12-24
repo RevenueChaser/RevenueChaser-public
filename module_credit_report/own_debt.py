@@ -138,48 +138,62 @@ def payload(today: date | None = None) -> dict | None:
         return {}
 
 
-def _tiles(p: dict) -> str:
+def tiles_of(p: dict) -> list[tuple[str, str, str]]:
+    """The four tiles as words: label, value, line under it."""
     total = p["total"]
     q = ai_debt.change(total, p["prev_total"])[0] if p["prev_total"] else "—"
-    tiles = [("Held by US funds", ai_debt.money(total), f"{q} q/q"),
-             ("Convertible (flagged)", ai_debt.money(p["convertible"]), ""),
-             ("Via a parent", ai_debt.money(p["via_parent"]), ""),
-             ("Companies", str(p["companies"]), "")]
+    return [("Held by US funds", ai_debt.money(total), f"{q} q/q"),
+            ("Convertible (flagged)", ai_debt.money(p["convertible"]), ""),
+            ("Via a parent", ai_debt.money(p["via_parent"]), ""),
+            ("Companies", str(p["companies"]), "")]
+
+
+def _tiles(p: dict) -> str:
     return '<div class="ad-tiles">' + "".join(
         f'<div class="ad-tile"><div class="k">{esc(a)}</div><div class="ad-v">{esc(b)}</div>'
         f'<div class="k">{esc(c)}</div></div>'
-        for a, b, c in tiles) + "</div>"
+        for a, b, c in tiles_of(p)) + "</div>"
 
 
-def _debt_cells(r: dict, d: dict | None, read: bool) -> str:
-    """The total debt and the funds' share of it; a dash for a company with no figure. ``read`` is False when the
-    statements could not be read, so the dash does not blame the filings."""
+def debt_words(r: dict, d: dict | None, read: bool) -> dict:
+    """The total debt and the funds' share of it as words; a dash for a company with no figure. ``read`` is False when the
+    statements could not be read, so the dash does not blame the filings. ``why`` is the dash's hover text, ``partial``
+    marks a date that is a warning, and ``share_note`` is why a share is marked."""
+    out = {"debt": "—", "debt_note": "", "partial": False, "why": "", "share": "—", "share_note": ""}
     if d is None:
         why = "no total in its filings or its debt note" if read else "the statements could not be read"
-        return (f'<td data-h="Total debt" title="{why}">—</td>'
-                '<td data-h="Funds\' share">—</td>')
+        return out | {"why": why}
     if d["value"] is None:
-        return ('<td data-h="Total debt" title="its filing shows debt, but no total we can trust"><span>—'
-                f'<span class="ad-d ad-warn">{esc(d["date"])} · only a part</span></span></td>'
-                '<td data-h="Funds\' share">—</td>')
+        return out | {"why": "its filing shows debt, but no total we can trust", "partial": True,
+                      "debt_note": f'{d["date"]} · only a part'}
     note = " · note" if d["basis"] == "note" else ""
-    total = (f'<td data-h="Total debt"><span>{esc(ai_debt.money(d["value"]))}'
-             f'<span class="k ad-d">{esc(d["date"])}{note}</span></span></td>')
+    out |= {"debt": ai_debt.money(d["value"]), "debt_note": f'{d["date"]}{note}'}
     if not d["value"] or r.get("value_usd") is None:
-        return f'{total}<td data-h="Funds\' share">—</td>'
+        return out
     pct = r["value_usd"] / d["value"] * 100
     text = "<1%" if 0 < abs(pct) <= 0.5 else ">100%" if 100 < pct <= 100.5 else f"{pct:.0f}%"
     days = abs((r["period_to"] - d["date"]).days)
     why = [f"{days} days apart"] if days > FAR_DAYS else []
     if pct > 100:
         why.append("above the total")
-    if not why:
-        return f'{total}<td data-h="Funds\' share">{esc(text)}</td>'
-    return (f'{total}<td data-h="Funds\' share"><span><span class="ad-part">{esc(text)}</span>'
-            f'<span class="ad-d ad-warn">{esc(" · ".join(why))}</span></span></td>')
+    return out | {"share": text, "share_note": " · ".join(why)}
 
 
-def _table(p: dict) -> str:
+def _debt_cells(w: dict) -> str:
+    """:func:`debt_words` as v1's two cells."""
+    title = f' title="{esc(w["why"])}"' if w["why"] else ""
+    debt = esc(w["debt"])
+    if w["debt_note"]:
+        debt = f'<span>{debt}<span class="{"ad-d ad-warn" if w["partial"] else "k ad-d"}">{esc(w["debt_note"])}</span></span>'
+    share = esc(w["share"])
+    if w["share_note"]:
+        share = (f'<span><span class="ad-part">{share}</span>'
+                 f'<span class="ad-d ad-warn">{esc(w["share_note"])}</span></span>')
+    return f'<td data-h="Total debt"{title}>{debt}</td><td data-h="Funds\' share">{share}</td>'
+
+
+def rows_of(p: dict) -> list[dict]:
+    """The companies as words, the largest holding first; ``tone`` is the colour class of the change."""
     rows = []
     debts = p.get("debts") or {}
     for r in p["rows"]:
@@ -189,17 +203,24 @@ def _table(p: dict) -> str:
         else:
             delta, cls = "—", "k"
         conv, via = r.get("convertible_usd"), r.get("via_parent_usd")
-        conv_txt = esc(ai_debt.money(conv)) if conv is not None and conv >= 0.5e6 else "—"
-        via_txt = esc(ai_debt.money(via)) if via is not None and via >= 0.5e6 else "—"
+        conv_txt = ai_debt.money(conv) if conv is not None and conv >= 0.5e6 else "—"
+        via_txt = ai_debt.money(via) if via is not None and via >= 0.5e6 else "—"
         funds = r.get("funds")
-        rows.append(
-            f'<tr><td class="l" data-h="Ticker"><b>{esc(ticker)}</b></td>'
-            f'<td data-h="Held · q/q"><span>{esc(ai_debt.money(v))}'
-            f'<span class="{cls} ad-d">{esc(delta)}</span></span></td>'
-            f'{_debt_cells(r, debts.get(ticker), p.get("debts") is not None)}'
-            f'<td data-h="Convertible (flagged)">{conv_txt}</td>'
-            f'<td data-h="Via a parent">{via_txt}</td>'
-            f'<td class="r" data-h="Funds">{esc(funds if funds is not None else "—")}</td></tr>')
+        rows.append({"ticker": str(ticker or ""), "held": ai_debt.money(v), "change": delta, "tone": cls,
+                     **debt_words(r, debts.get(ticker), p.get("debts") is not None),
+                     "convertible": conv_txt, "via": via_txt, "funds": str(funds) if funds is not None else "—"})
+    return rows
+
+
+def _table(p: dict) -> str:
+    rows = [
+        f'<tr><td class="l" data-h="Ticker"><b>{esc(r["ticker"])}</b></td>'
+        f'<td data-h="Held · q/q"><span>{esc(r["held"])}'
+        f'<span class="{r["tone"]} ad-d">{esc(r["change"])}</span></span></td>'
+        f'{_debt_cells(r)}'
+        f'<td data-h="Convertible (flagged)">{esc(r["convertible"])}</td>'
+        f'<td data-h="Via a parent">{esc(r["via"])}</td>'
+        f'<td class="r" data-h="Funds">{esc(r["funds"])}</td></tr>' for r in rows_of(p)]
     head = ('<table class="ad-t"><thead><tr><th class="l">Ticker</th><th>Held · q/q</th>'
             "<th>Total debt</th><th>Funds' share</th>"
             '<th>Convertible (flagged)</th><th>Via a parent</th><th class="r">Funds</th></tr></thead>')
@@ -210,32 +231,48 @@ def _table(p: dict) -> str:
     return html
 
 
+TITLE = "Fund-held debt of listed companies"
+NOT_BUILT = "Not built yet: the ownership store serves no fund_debt_holding row for the list."
+NO_DEBTS = "Total debt could not be read from the fundamentals store."
+NOTE = ("Registered funds only (SEC N-PORT), each fund's newest report of the "
+        "quarter; a company counts its own issues and, through GLEIF, its subsidiaries' (via a parent). "
+        '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
+        "Total debt is the company's own, on the balance sheet nearest to the holdings: the sum of its filed "
+        "debt lines (or the filing's own combined amount), or its debt note where marked \"note\"; \"—\" is no figure, "
+        "not zero; \"only a part\" is a filing whose debt lines make no whole total. The funds' share sets "
+        "market value against book value, so it can pass 100% (a convertible can trade far above its book value), "
+        f"and is marked when the two dates are over {FAR_DAYS} days apart.")
+
+
+def not_drawn(exc: Exception) -> str:
+    return f"The stored rows could not be drawn ({type(exc).__name__})."
+
+
+def line_of(p: dict) -> str:
+    """The line under the section's title."""
+    return (f'Our own count from SEC N-PORT · quarter {p["quarter"]} · holdings {p["period_from"]} – {p["period_to"]} · '
+            f'{p["companies"]} companies of the list')
+
+
+def more_of(p: dict) -> str:
+    """The line for the companies past :data:`ROWS`, empty when there are none."""
+    return f'and {p["more"]} more companies of the list with fund-held debt' if p["more"] > 0 else ""
+
+
 def render(p: dict | None) -> str:
     """The section's HTML; an explicit empty state when the ownership store serves no row for the list."""
-    head = "<h2>Fund-held debt of listed companies</h2>"
+    head = f"<h2>{TITLE}</h2>"
     if p is None:
-        return (f'<section class="ad od">{head}<div class="cr-wait">Not built yet: the ownership store serves '
-                'no fund_debt_holding row for the list.</div></section>')
+        return f'<section class="ad od">{head}<div class="cr-wait">{NOT_BUILT}</div></section>'
     try:
         if p == {}:
             raise KeyError("quarter")
-        body = (f'<div class="k">Our own count from SEC N-PORT · quarter {esc(p["quarter"])} · holdings '
-                f'{esc(p["period_from"])} – {esc(p["period_to"])} · {esc(p["companies"])} companies of the list</div>'
-                f'{_tiles(p)}{_table(p)}'
-                + ('<div class="cr-wait">Total debt could not be read from the fundamentals store.</div>'
-                   if p.get("debts") is None else "")
-                + (f'<div class="k">and {esc(p["more"])} more companies of the list with fund-held debt</div>'
-                   if p["more"] > 0 else "")
-                + '<div class="k ad-src">Registered funds only (SEC N-PORT), each fund\'s newest report of the '
-                'quarter; a company counts its own issues and, through GLEIF, its subsidiaries\' (via a parent). '
-                '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
-                'Total debt is the company\'s own, on the balance sheet nearest to the holdings: the sum of its filed '
-                'debt lines (or the filing\'s own combined amount), or its debt note where marked "note"; "—" is no figure, not zero; \"only a part\" is a filing whose '
-                'debt lines make no whole total. The funds\' share sets '
-                'market value against book value, so it can pass 100% (a convertible can trade far above its book value), '
-                f'and is marked when the two dates are over {FAR_DAYS} days apart.</div>')
+        more = more_of(p)
+        body = (f'<div class="k">{esc(line_of(p))}</div>{_tiles(p)}{_table(p)}'
+                + (f'<div class="cr-wait">{NO_DEBTS}</div>' if p.get("debts") is None else "")
+                + (f'<div class="k">{esc(more)}</div>' if more else "")
+                + f'<div class="k ad-src">{NOTE}</div>')
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         logger.warning("credit report: own debt section not drawn: %r", exc)
-        return (f'<section class="ad od">{head}<div class="cr-wait">The stored rows could not be drawn '
-                f'({esc(type(exc).__name__)}).</div></section>')
+        return f'<section class="ad od">{head}<div class="cr-wait">{esc(not_drawn(exc))}</div></section>'
     return f'<section class="ad od">{head}{body}</section>'

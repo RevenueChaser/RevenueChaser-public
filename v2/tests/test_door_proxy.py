@@ -248,6 +248,15 @@ def test_leaps_is_one_live_read_and_its_old_scan_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_credit_report_is_two_live_reads_and_its_pdf_reading_stays_closed():
+    for path in ("/api/credit-report/v2", "/api/credit-report/v2/debts"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/credit_report", "/run/module_credit_report", "/run/module_credit_report/refresh", "/api/credit-report"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
 def test_comovement_presses_only_recluster_stored_prices():
     for path in ("/run/module_comovement/refresh", "/run/module_comovement/variant/all/qqq/5/126"):
         d = proxy.decide("POST", path, LOGIN)

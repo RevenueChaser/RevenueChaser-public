@@ -121,6 +121,10 @@ export type ChartBody = {
   mark?: 'line' | 'bars';
   /** A mirror chart sends the second series negative (below the line) and labels the y-axis in absolute values. */
   mirrored?: boolean;
+  /** Bars of parts: each series stands on the one before it, the first at the base (contract §10). */
+  stacked?: boolean;
+  /** A stacked bar's whole, written over it; '' for a bar that has none. One a category. */
+  tops?: string[];
   /** Vertical reference rules, each with its label (a spot marker on a strike chart). */
   markers?: Array<{ x: number; label: string }>;
   /** Category bars: x is the index 0..n-1 of this list and the axis prints its labels, so unevenly spaced strikes or
