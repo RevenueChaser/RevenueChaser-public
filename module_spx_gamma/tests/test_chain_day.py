@@ -170,11 +170,16 @@ def test_the_levels_are_compared_with_the_session_before_though_only_the_backfil
 
 
 @pytest.mark.chain_fetch
-def test_a_failing_backfill_never_costs_the_page(tmp_path, chain_store, monkeypatch):
+def test_the_backfill_comes_before_the_page_and_its_failure_never_costs_the_page(tmp_path, chain_store, monkeypatch):
+    """#2833: after the page was written, the session before came too late for its table."""
+    pages: list[list] = []
+
     def broken(*a, **k):
+        pages.append(list(tmp_path.glob("reports/*/section.html")))
         raise RuntimeError("no history")
     monkeypatch.setattr(spx_run, "_backfill_chain_history", broken)
     out = spx_run.run("2026-12-11", data_root=tmp_path)
+    assert pages == [[]], "no page yet when the backfill runs"
     assert out["fetched"] is True and Path(out["paths"]["report_html"]).exists()
     assert SESSION.isoformat() in spx_store.gex_days(), "the day's own record is the build's"
 
