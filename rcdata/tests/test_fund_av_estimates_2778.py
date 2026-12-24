@@ -6,6 +6,8 @@ import json
 import os
 import time
 
+import pytest
+
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.fundamentals import av_earnings, av_estimates, common, transcripts
 
@@ -69,15 +71,18 @@ def test_the_answer_is_kept_whole_and_an_empty_one_too_but_never_a_refusal(av): 
     assert KEY.encode() not in b"".join(p.read_bytes() for p in folder.rglob("*") if p.is_file())
 
 
-def test_an_endpoint_that_refuses_everything_does_not_eat_the_day(av):  # noqa: F811
+@pytest.mark.parametrize("body, calls", [
+    (b'{"Information": "premium endpoint"}', av_estimates.REFUSED_IN_A_ROW),
+    (b'{"Error Message": "Invalid API call"}', 12)])
+def test_an_endpoint_that_answers_nothing_does_not_eat_the_list(av, monkeypatch, body, calls):  # noqa: F811
+    monkeypatch.setattr(av_estimates, "NO_ANSWER_IN_A_ROW", 12)    # under the test key's 25 a day
     def answer(request):
-        refused = request.url.params.get("function") == E
-        return 200, (b'{"Information": "premium endpoint"}' if refused else MEASURED.encode()), {}
+        return 200, (body if request.url.params.get("function") == E else MEASURED.encode()), {}
     av.add("av.test/query", answer)
-    _list(*(f"T{n}" for n in range(30)))
+    _list(*(f"T{n}" for n in range(calls + 5)))
     for _ in range(2):                                             # the rotation starts a run every two minutes
         fx.run(transcripts.NAME, "2026-10-28")
-    assert sum(f == E for f, _, _ in _asked(av)) == av_estimates.REFUSED_IN_A_ROW
+    assert sum(f == E for f, _, _ in _asked(av)) == calls
 
 
 def test_without_a_list_and_for_a_named_ticker_no_estimate_is_asked(av):  # noqa: F811

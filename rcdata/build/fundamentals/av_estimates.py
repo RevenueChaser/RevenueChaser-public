@@ -29,6 +29,9 @@ FUNCTION = "EARNINGS_ESTIMATES"
 #: This many refusals in a row stop the lane for 24 hours (``refused`` beside the list): the endpoint is refused, not one
 #: ticker, and the rotation starts a run every two minutes.
 REFUSED_IN_A_ROW = 10
+#: The same stop for refused and unknown together: Alpha Vantage answers ``Error Message`` to a wrong function too, and
+#: ``unknown`` is not asked again. Above the 20 companies that left, which may all be unknown.
+NO_ANSWER_IN_A_ROW = 30
 
 
 def list_path() -> Path:
@@ -108,18 +111,20 @@ def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int
 
 def pull(ctx: base.RunContext, with_key: Callable, as_of: date) -> bool:
     """Ask the waiting companies through ``with_key``; True when the keys ran out before the list did."""
-    todo, kept, empty, unknown, refused, in_a_row, capped = waiting(), 0, 0, 0, 0, 0, False
+    todo, kept, empty, unknown, refused, capped = waiting(), 0, 0, 0, 0, False
+    refused_row = no_answer_row = 0
     for ticker in todo:
         done, rows = with_key(lambda k: ask(ctx, ticker, k, as_of))
         if not done:
             capped = True
             break
-        in_a_row = in_a_row + 1 if rows is None else 0
+        refused_row = refused_row + 1 if rows is None else 0
+        no_answer_row = no_answer_row + 1 if rows in (None, -1) else 0
         refused += rows is None
         unknown += rows == -1
         empty += rows == 0
         kept += (rows or 0) > 0
-        if in_a_row == REFUSED_IN_A_ROW:
+        if refused_row == REFUSED_IN_A_ROW or no_answer_row == NO_ANSWER_IN_A_ROW:
             (common.raw_dir(FOLDER) / "refused").touch()
             break
     if todo:
