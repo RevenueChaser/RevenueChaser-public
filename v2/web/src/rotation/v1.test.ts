@@ -14,7 +14,10 @@ import sample from './rotation.sample.json';
 
 const source = (name: string) => readFileSync(join(import.meta.dirname, '../../../../module_sector_rotation', name), 'utf8');
 const [report, heatmap] = [source('report.py'), source('heatmap.py')];
-const cut = (py: string, from: string, to: string) => py.slice(py.indexOf(from) + from.length, py.indexOf(to, py.indexOf(from)));
+const cut = (py: string, from: string, to: string) => {
+  const start = py.indexOf(from) + from.length;
+  return py.slice(start, py.indexOf(to, start));
+};
 const board = withExtras(sample.board as unknown as Main, sample.extras as unknown as Extras, false);
 const esc = (s: unknown) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 

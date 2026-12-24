@@ -107,7 +107,9 @@ def seed(monkeypatch) -> None:
     from revenuechaser.core import ownership, rotation_reference
     from revenuechaser.module_sector_rotation import engine, etf_flow, etf_holdings, heatmap, report, store
     from revenuechaser.module_watchlists import board
+    from revenuechaser.app import dashboard
     days = snapshots()
+    monkeypatch.setattr(dashboard, "_RENDER_MEMO", {})            # no answer of another test's rows
     monkeypatch.setattr(store, "list_snapshot_dates", lambda: sorted(days))
     monkeypatch.setattr(store, "load_snapshot", lambda d: {"generated_at": FETCHED, "etfs": days[d.isoformat()]} if d.isoformat() in days else None)
     monkeypatch.setattr(store, "load_range", lambda a, b: {k: v for k, v in days.items() if a.isoformat() <= k <= b.isoformat()})

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from revenuechaser.app import dashboard
-from revenuechaser.module_sector_rotation import engine, report, store, v2_split
+from revenuechaser.module_sector_rotation import engine, heatmap, report, store, v2_split
 from revenuechaser.module_sector_rotation.tests import rotation_rows
 from revenuechaser.module_sector_rotation.tests.rotation_rows import LAST
 
@@ -84,7 +84,7 @@ def test_header_cards_notes_and_help_are_v1s(page):
     assert _text(early) == f'⚡ Early Turn {named(body["early"])} {v2_split.extras()["early_note"]}' and body["early"]
     assert _text(breakdowns) == f'⚠️ Breakdown {named(body["breakdowns"])}' and body["breakdowns"]
     ranks = re.findall(r'<div class="rank-row">(.*?)</div>', page, re.S)
-    assert [_text(r) for r in ranks] == [f'{r["ticker"]} {r["name"]} {r["quadrant"].title()} {r["ratio"]}' for r in body["strongest"] + body["weakest"]]
+    assert [_text(r) for r in ranks] == [f'{r["ticker"]} {r["name"]} {r["quadrant"]} {r["ratio"]}' for r in body["strongest"] + body["weakest"]]
     assert ["rk-ring" in r for r in ranks] == [r["differs"] != "" for r in body["strongest"] + body["weakest"]]
     notes = re.findall(r'<div class="note">(.*?)</div>', page, re.S)
     assert " ".join(_text(n) for n in notes[:2]).replace(" ,", ",") == " ".join(body["notes"]).replace(" ,", ",")
@@ -128,7 +128,7 @@ def test_a_fund_opens_v1s_holdings_and_always_names_their_source(page, monkeypat
     assert both("SEAA")[1]["empty"] == v2_split.NO_HOLDINGS
 
 
-def test_the_trail_stands_on_the_maps_weeks_and_scale(page):
+def test_the_trail_stands_on_the_maps_weeks_and_scale(page, monkeypatch):
     client = dashboard.app.test_client()
     eight = client.get("/api/rotation/v2/trail").get_json()
     assert len(eight["weeks"]) == 20 and eight["weeks"][-1] == {"week": "2027-03-14", "day": "2027-03-12", "label": "W10 2027"}
@@ -138,6 +138,9 @@ def test_the_trail_stands_on_the_maps_weeks_and_scale(page):
     two = client.get("/api/rotation/v2/trail?start=2027-02-28&end=2027-03-07").get_json()
     assert (two["start"], two["end"]) == ("2027-02-28", "2027-03-07") and {len(e["points"]) for e in two["etfs"]} == {2}
     assert client.get("/api/rotation/v2/trail?start=2027-03-14&end=2027-02-28").get_json()["etfs"] == []
+    monkeypatch.setattr(v2_split, "TRAIL_WEEKS", 5)
+    long = client.get("/api/rotation/v2/trail?start=1900-01-01&end=2027-03-14").get_json()
+    assert long["start"] == long["weeks"][-5]["week"] and {len(e["points"]) for e in long["etfs"]} == {5}
 
 
 def test_up_volume_keeps_the_sign_rule_and_its_states():
@@ -160,6 +163,19 @@ def test_no_snapshot_and_bad_questions_answer_in_words(monkeypatch):
     assert client.get("/api/rotation/v2/extras").get_json() == {"ok": True, "early_note": "", "funds": {}}
     assert client.get("/api/rotation/v2/holdings?ticker=a%20b").status_code == 400
     assert client.get("/api/rotation/v2/trail?start=yesterday").status_code == 400
+
+
+def test_a_failed_read_is_not_kept(monkeypatch):
+    """The readers answer a failed read with nothing; the next press reads again, and a good answer is kept."""
+    rotation_rows.seed(monkeypatch)
+    client, asked, good = dashboard.app.test_client(), [], heatmap.payload
+    monkeypatch.setattr(heatmap, "payload", lambda: asked.append(1) or (None if len(asked) == 1 else good()))
+    assert [client.get("/api/rotation/v2/heatmap").get_json()["map"] is None for _ in range(3)] == [True, False, False] and len(asked) == 2
+    owners = report._etf_owners
+    monkeypatch.setattr(report, "_etf_owners", lambda tickers: {})
+    assert client.get("/api/rotation/v2/extras").get_json()["funds"]["SEAA"]["holders"]["n"] is None
+    monkeypatch.setattr(report, "_etf_owners", owners)
+    assert client.get("/api/rotation/v2/extras").get_json()["funds"]["SEAA"]["holders"]["n"] is not None
 
 
 def test_the_web_and_phone_sample_is_what_the_routes_answer(monkeypatch):

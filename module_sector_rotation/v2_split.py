@@ -141,6 +141,12 @@ def extras() -> dict:
     return json.loads(json.dumps(out), parse_constant=lambda _: None)
 
 
+def extras_whole(body: dict) -> bool:
+    """False when one of the reads came back with nothing, which is also how v1's readers report a failed one."""
+    funds = body["funds"].values()
+    return any(f["holders"]["n"] is not None for f in funds) and any(f["flow_1w"]["title"] for f in funds)
+
+
 def up_volume(board: dict) -> dict:
     """v1's up-volume panel from the board its job keeps (``/api/moneyflow``): the two lists by the sign rule of the page
     (DF70), and its three states in words."""
@@ -191,6 +197,10 @@ def holdings(ticker: str, listed) -> dict:
     }
 
 
+#: v1's week picker goes back this far; a longer range keeps its newest weeks.
+TRAIL_WEEKS = 26
+
+
 def trail(start: date | None, end: date | None) -> dict:
     """Every fund's path over the stored weeks between two of ``weeks``, the last eight without them. A point is a completed week, as on
     the map (``early_turn.completed_week``), and stands on its scale around 100; v1's trail page samples calendar weeks and
@@ -204,7 +214,8 @@ def trail(start: date | None, end: date | None) -> dict:
         return {"ok": True, "weeks": [], "start": None, "end": None, "etfs": []}
     since = weeks[-8:][0]["week"] if start is None else start.isoformat()
     until = weeks[-1]["week"] if end is None else end.isoformat()
-    picked = [w for w in weeks if since <= w["week"] <= until]
+    picked = [w for w in weeks if since <= w["week"] <= until][-TRAIL_WEEKS:]
+    since = max(since, picked[0]["week"]) if picked else since
     stored = store.load_range(date.fromisoformat(picked[0]["day"]), date.fromisoformat(picked[-1]["day"])) if picked else {}
     paths: dict[str, list] = {}
     for i, w in enumerate(picked):

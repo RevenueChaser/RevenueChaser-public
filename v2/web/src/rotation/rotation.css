@@ -7,11 +7,11 @@
 .rc-ro-quiet { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
 :is(.rc-ro, .rc-ro-rail) [data-tone='pos'] { color: var(--pos); }
 :is(.rc-ro, .rc-ro-rail) [data-tone='neg'] { color: var(--neg); }
-.rc-ro [data-quadrant='LEADING'] { --tone: var(--pos); }
-.rc-ro [data-quadrant='IMPROVING'] { --tone: var(--sky); }
-.rc-ro [data-quadrant='WEAKENING'] { --tone: var(--amber); }
-.rc-ro [data-quadrant='LAGGING'] { --tone: var(--neg); }
-.rc-ro :is(span, dt)[data-quadrant] { color: var(--tone, var(--muted)); }
+.rc-ro [data-quadrant] { color: var(--muted); }
+.rc-ro [data-quadrant='LEADING'] { color: var(--pos); }
+.rc-ro [data-quadrant='IMPROVING'] { color: var(--sky); }
+.rc-ro [data-quadrant='WEAKENING'] { color: var(--amber); }
+.rc-ro [data-quadrant='LAGGING'] { color: var(--neg); }
 .rc-ro-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .rc-ro-link:hover { text-decoration: underline; }
 
@@ -47,17 +47,17 @@
 .rc-ro-zoom > .rc-ro-quiet { margin-left: auto; padding-right: var(--sp-1); }
 .rc-ro-zoom [aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .rc-ro-map text { fill: var(--muted); font-size: 11px; }
-.rc-ro-field rect { fill: var(--tone); opacity: 0.08; }
-.rc-ro-field text { fill: var(--tone); font-size: 13px; font-weight: 600; }
+.rc-ro-field rect { fill: currentColor; opacity: 0.08; }
+.rc-ro-field text { fill: currentColor; font-size: 13px; font-weight: 600; }
 .rc-ro-grid line { stroke: var(--grid); }
 .rc-ro-grid line[data-middle='true'] { stroke: var(--muted); }
-.rc-ro-path { --tone: var(--muted); }
-.rc-ro-path line { stroke: var(--tone); stroke-linecap: round; }
-.rc-ro-path > circle, .rc-ro-arrow { fill: var(--tone); }
+.rc-ro-path { color: var(--muted); }
+.rc-ro-path line { stroke: currentColor; stroke-linecap: round; }
+.rc-ro-path > circle, .rc-ro-arrow { fill: currentColor; }
 .rc-ro-path[data-on='true'] line { stroke: var(--bright); }
 .rc-ro-path[data-on='true'] > circle { fill: var(--bright); }
 .rc-ro-dot { cursor: pointer; outline: none; }
-.rc-ro-dot circle { fill: var(--tone); stroke: var(--card); stroke-width: 2; }
+.rc-ro-dot circle { fill: currentColor; stroke: var(--card); stroke-width: 2; }
 .rc-ro-dot .rc-ro-hit { fill: transparent; stroke: none; }
 .rc-ro-dot .rc-ro-ring { fill: none; stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .rc-ro-dot:focus-visible .rc-ro-hit { stroke: var(--focus); }

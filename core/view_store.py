@@ -28,7 +28,8 @@ SCREENS: dict[str, frozenset[str]] = {
                                  "etf", "etfQuarter", "congressQuery"}),
     "module_oipd": frozenset({"filters", "query", "focal", "tab", "measure"}),
     "module_news": frozenset({"page", "tab"}),
-    "module_sector_rotation": frozenset({"page", "group", "theme", "weeks", "tab", "sort", "universe", "period", "scale", "look"}),
+    "module_sector_rotation": frozenset({"page", "group", "theme", "weeks", "tab", "sort", "universe", "period", "scale", "look",
+                                         "start", "end"}),
     "module_leaps": frozenset({"tab", "product", "side", "leveraged", "list", "floor", "query", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
@@ -239,6 +240,8 @@ def validate(screen: str, view) -> dict:
         "period": lambda v: _text(v, "period", errors, segment=True),
         "scale": lambda v: _text(v, "scale", errors, segment=True),
         "look": lambda v: _text(v, "look", errors, segment=True),
+        "start": lambda v: _text(v, "start", errors, segment=True),
+        "end": lambda v: _text(v, "end", errors, segment=True),
         "sort": lambda v: _sort(v, errors),
         "hidden": lambda v: _hidden(v, _ID if screen == "dashboard" else _KEY, errors),
         "filters": lambda v: _filters(v, errors),

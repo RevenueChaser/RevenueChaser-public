@@ -743,6 +743,15 @@ def _memo_render(board: str, args, render):
     return page
 
 
+def _memo_whole(name: str, args, render, whole):
+    """:func:`_memo_render` for a render that hides a failed read: an answer ``whole`` refuses is given once and not kept,
+    so the next REFRESH reads again."""
+    answer = _memo_render(name, args, render)
+    if not whole(answer):
+        _RENDER_MEMO.pop(name, None)
+    return answer
+
+
 def _view_leaps() -> str:
     """The LEAPS board (#746), or its "no data yet" page while ``option_far_contract`` holds no session.
 
@@ -2763,7 +2772,7 @@ def api_rotation_v2():
     Refresh reads them, re-used while no data file changed. The up-volume board is a file of its job, so it is read anew
     each time. Starts nothing."""
     from revenuechaser.module_sector_rotation import v2_split
-    answer = _memo_render("module_sector_rotation_v2", None, v2_split.answer)
+    answer = _memo_whole("module_sector_rotation_v2", None, v2_split.answer, lambda a: a.get("macro") is not None)
     return jsonify({**answer, "up_volume": v2_split.up_volume(api_moneyflow().get_json())})
 
 
@@ -2771,14 +2780,17 @@ def api_rotation_v2():
 def api_rotation_v2_extras():
     """The slow parts of the same page: each fund's net creations and 13F holders, and the early-turn rule's record."""
     from revenuechaser.module_sector_rotation import v2_split
-    return jsonify(_memo_render("module_sector_rotation_v2_extras", None, v2_split.extras))
+    return jsonify(_memo_whole("module_sector_rotation_v2_extras", None, v2_split.extras, v2_split.extras_whole))
 
 
 @app.route("/api/rotation/v2/heatmap")
 def api_rotation_v2_heatmap():
     """The stock heatmap's own payload (``heatmap.payload``); ``map`` is None when there is nothing to draw."""
     from revenuechaser.module_sector_rotation import heatmap
-    return jsonify(ok=True, map=_memo_render("module_sector_rotation_v2_heatmap", None, heatmap.payload))
+    # Its stocks pass the board's stock filter, a switch no data file shows (``core.universe.load_cached_universe``).
+    from revenuechaser.core.universe import _stock_filter_active
+    return jsonify(ok=True, map=_memo_whole("module_sector_rotation_v2_heatmap", _stock_filter_active("sector_rotation"),
+                                            heatmap.payload, lambda m: m is not None))
 
 
 @app.route("/api/rotation/v2/holdings")

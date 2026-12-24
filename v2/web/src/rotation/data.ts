@@ -65,8 +65,10 @@ export const labelOf = (n: Named) => (n.name === '' ? n.ticker : `${n.ticker} �
 /** Every choice of the page. */
 export type Place = {
   page: 'Map' | 'Trail'; group: string; theme: string | null; weeks: number; tab: 'Rotation' | 'Price, flows, owners'; universe: string | null; period: string; scale: 'Fixed' | 'By spread'; look: 'Map' | 'List';
+  /** The trail page's weeks, by the Sunday that ends each; without them the last eight. */
+  start: string | null; end: string | null;
 };
-export const HOME: Place = { page: 'Map', group: 'sector', theme: null, weeks: 8, tab: 'Rotation', universe: null, period: '1D', scale: 'Fixed', look: 'Map' };
+export const HOME: Place = { page: 'Map', group: 'sector', theme: null, weeks: 8, tab: 'Rotation', universe: null, period: '1D', scale: 'Fixed', look: 'Map', start: null, end: null };
 export const TRAILS = [4, 8, 13] as const;
 /** A choice's own word in an address; the first of each pair is how the page opens. */
 const WORDS: Record<string, string> = { Trail: 'trail', 'Price, flows, owners': 'flows', 'By spread': 'by-spread', List: 'list' };
@@ -81,7 +83,10 @@ export function placeFrom(read: (key: string) => unknown): Place {
     return typeof v === 'string' && v !== '' ? v : null;
   };
   const weeks = Number(read('weeks'));
+  const [start, end] = ['start', 'end'].map(text);
+  const range = [start, end].every((d) => d !== null && /^\d{4}-\d\d-\d\d$/.test(d)) ? { start, end } : { start: null, end: null };
   return {
+    ...range,
     page: text('page') === 'trail' ? 'Trail' : 'Map', group: text('group') ?? HOME.group, theme: text('theme'), weeks: TRAILS.find((n) => n === weeks) ?? HOME.weeks,
     tab: text('tab') === 'flows' ? 'Price, flows, owners' : 'Rotation',
     universe: text('universe'), period: text('period') ?? HOME.period, scale: text('scale') === 'by-spread' ? 'By spread' : 'Fixed', look: text('look') === 'list' ? 'List' : 'Map',
@@ -106,10 +111,12 @@ export function pathsOf(d: Board, p: Place): Path[] {
 /** What v1's tooltip says of a dot (`rrgTip`). */
 export function dotWords(f: Fund): string[] {
   const last = f.points?.[f.points.length - 1];
+  // Written by v1's page script, not by its server: an exact half goes up here.
+  const move = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
   return [
     `${f.ticker} ${f.name}`,
-    ...(last == null ? [] : [`Ratio ${fixed(last[0], 1)} · Momentum ${fixed(last[1], 1)}`]),
-    `${f.quadrant.toLowerCase()} for ${f.weeks_in_quadrant} wk · vs SPY 4w ${signed(f.rs_1m)} · 12w ${signed(f.rs_3m)}`,
+    ...(last == null ? [] : [`Ratio ${last[0].toFixed(1)} · Momentum ${last[1].toFixed(1)}`]),
+    `${f.quadrant.toLowerCase()} for ${f.weeks_in_quadrant} wk · vs SPY 4w ${move(f.rs_1m)} · 12w ${move(f.rs_3m)}`,
     ...(f.differs === '' ? [] : [`position in ${f.differs.toLowerCase()}, held by the band`]),
   ];
 }

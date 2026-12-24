@@ -123,6 +123,7 @@ it('the map: the trail length, the count, the band ring, the four fields; a dot 
 });
 
 it('zooms by its buttons and by the wheel, is dragged, and a double click makes it whole again (SR4b, SR4c)', async () => {
+  vi.stubGlobal('PointerEvent', MouseEvent);   // jsdom has none, and without it the pointer has no place
   open();
   await ready();
   const at = () => dot('SEDD').querySelectorAll('circle')[1].getAttribute('cx');
@@ -331,6 +332,7 @@ it('the trail page: the weeks between two picks, a dot a week, tickers left out 
   await waitFor(() => expect(reads(calls).at(-1)).toBe(`/api/rotation/v2/trail?start=${weeks[2]}&end=${sample.trail.end}`));
   fireEvent.change(screen.getByRole('combobox', { name: 'To' }), { target: { value: weeks[1] } });
   await waitFor(() => expect(reads(calls).at(-1)).toBe(`/api/rotation/v2/trail?start=${weeks[1]}&end=${weeks[1]}`));
+  expect([query().get('start'), query().get('end')]).toEqual([weeks[1], weeks[1]]);
   press('Map');
   expect(part('rotation-map')).toBeTruthy();
 });
@@ -342,10 +344,12 @@ it('the flows, the holders and the early-turn record come after the page; when t
   const cells = within(row('SEAA')).getAllByRole('cell').map((c) => c.textContent);
   expect(cells.slice(-5)).toEqual([board.rows.find((f) => f.ticker === 'SEAA')?.price, '—', '—', '—', '—']);
   expect(within(screen.getByRole('region', { name: 'Early turn' })).getAllByRole('button').map((b) => b.textContent)).toEqual(board.early.map((e) => e.ticker));
-  routes = ROUTES;
+  // The next press reads them again, also when the board itself cannot be read at that moment.
+  routes = [LOCKED, ...ROUTES];
   press('REFRESH');
   await waitFor(() => expect(part('rotation-cards').textContent).toContain(board.early_note));
-  expect(document.querySelector('[data-rc="notice"]')).toBeNull();
+  expect(document.body.textContent).not.toContain('The flows, the holders');
+  expect(document.body.textContent).toContain('The board below was read before');
   const waiting = withExtras(sample.board as unknown as Main, null, false);
   expect([waiting.early_note, waiting.rows[0].held.text, waiting.rows[0].flow_1w.pct]).toEqual(['…', '…', null]);
 });

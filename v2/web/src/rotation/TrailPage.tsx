@@ -12,15 +12,14 @@ const LEGEND = [
   'Point at a path to see it alone, at a dot for its week.',
 ];
 
-export function TrailPage({ d, place, turn }: { d: Board; place: Place; turn: number }) {
-  const [range, setRange] = useState<{ start: string; end: string } | null>(null);
+export function TrailPage({ d, place, go, turn }: { d: Board; place: Place; go: (to: Partial<Place>) => void; turn: number }) {
   const [t, setT] = useState<Trail | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    readLive<Trail>(`rotation/v2/trail${range === null ? '' : `?start=${range.start}&end=${range.end}`}`)
+    readLive<Trail>(`rotation/v2/trail${place.start === null || place.end === null ? '' : `?start=${place.start}&end=${place.end}`}`)
       .then((body) => {
         if (!live) return;
         setT(body);
@@ -30,15 +29,15 @@ export function TrailPage({ d, place, turn }: { d: Board; place: Place; turn: nu
     return () => {
       live = false;
     };
-  }, [range, turn]);
+  }, [place.start, place.end, turn]);
   const paths = useMemo(() => (t === null ? [] : trailPaths(t, d, place, hidden)), [t, d, place, hidden]);
   const all = (t?.etfs ?? []).filter((e) => shows(e, d, place));
-  const start = range?.start ?? t?.start ?? '';
-  const end = range?.end ?? t?.end ?? '';
+  const start = place.start ?? t?.start ?? '';
+  const end = place.end ?? t?.end ?? '';
   const pick = (label: string, value: string, to: (week: string) => { start: string; end: string }) => (
     <label>
       {label}{' '}
-      <select className="rc-input" aria-label={label} value={value} onChange={(e) => setRange(to(e.target.value))}>
+      <select className="rc-input" aria-label={label} value={value} onChange={(e) => go(to(e.target.value))}>
         {t?.weeks.map((w) => <option key={w.week} value={w.week}>{`${w.label} · ${w.day}`}</option>)}
       </select>
     </label>

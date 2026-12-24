@@ -53,12 +53,16 @@ export default function RotationScreen() {
     setLoaded({ status: 'loading' });
     readLive<Answer>('rotation/v2')
       .then((body) => {
-        if (!live) return;
+        if (!live) return false;
         setAnswer(body);
         setLoaded({ status: 'ready' });
-        if (body.as_of !== null) slowParts();
+        return body.as_of !== null;
       })
-      .catch((e: unknown) => live && setLoaded({ status: 'down', detail: said(e) }));
+      .catch((e: unknown) => {
+        if (live) setLoaded({ status: 'down', detail: said(e) });
+        return true;   // the board read before may still wait for its slow parts
+      })
+      .then((stored) => live && stored && slowParts());
     // After the board, never beside it: both cost the server more than the board does, and a page without them is still the map.
     const slowParts = () => {
       readLive<Extras>('rotation/v2/extras')
@@ -153,7 +157,7 @@ export default function RotationScreen() {
       detail={
         fund === undefined ? undefined : (
           <DetailRail title={fund.ticker} onClose={() => press(fund.ticker)}>
-            <FundRail key={fund.ticker} fund={fund} {...lists} />
+            <FundRail key={`${fund.ticker} ${turn}`} fund={fund} {...lists} />
           </DetailRail>
         )
       }
@@ -164,7 +168,7 @@ export default function RotationScreen() {
         {loaded.status === 'down' && (
           <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
         )}
-        {moreFailed !== null && <Notice tone="neg">{`The flows, the holders and the early-turn record could not be read${more === null ? '' : ' now; the ones below were read before'} (${moreFailed}).`}</Notice>}
+        {d !== null && moreFailed !== null && <Notice tone="neg">{`The flows, the holders and the early-turn record could not be read${more === null ? '' : ' now; the ones below were read before'} (${moreFailed}).`}</Notice>}
         {answer === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '10%', '26%', '40%']} rows={12} running="Reading the board…" />}
         {answer !== null && answer.as_of === null && <NextStepCard title="Nothing stored yet" what={answer.message} action="Read again" onAction={() => setTurn((n) => n + 1)} />}
         {d !== null && (
@@ -184,7 +188,7 @@ export default function RotationScreen() {
               <span className="rc-ro-quiet">{`${d.as_of}${d.fetched === '' ? '' : ` | fetched ${d.fetched}`}`}</span>
             </div>
             {place.page === 'Trail' ? (
-              <TrailPage d={d} place={at} turn={turn} />
+              <TrailPage d={d} place={at} go={go} turn={turn} />
             ) : (
               <div className="rc-ro-two">
                 <section className="rc-ro-panel" data-rc="rotation-map" aria-label="Rotation map">
