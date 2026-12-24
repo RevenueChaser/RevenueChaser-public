@@ -61,6 +61,14 @@ def test_the_feed_says_when_todays_session_ends(lane):
     assert said == [at(2026, 12, 24, 18, 0), at(2026, 12, 23, 21, 0), None, None]   # 13:00 and 16:00 in New York
 
 
+def test_the_feed_names_the_two_sessions_before_today(lane):
+    r, p, *_ = lane
+    at = lambda *day: datetime(*day, 15, 0, tzinfo=timezone.utc).timestamp()
+    said = [quotes.frame(r, 0, at(*day), prefix=p)["feed"]["prior"]
+            for day in [(2026, 12, 24), (2026, 12, 25), (2026, 12, 28), (2099, 1, 5)]]
+    assert said == [["2026-12-23", "2026-12-22"], ["2026-12-24", "2026-12-23"], ["2026-12-24", "2026-12-23"], None]
+
+
 def test_only_quotes_that_moved_since_seq_are_sent(lane):
     r, p, src, ing, lists = lane
     lists[:] = ["A", "B", "C"]

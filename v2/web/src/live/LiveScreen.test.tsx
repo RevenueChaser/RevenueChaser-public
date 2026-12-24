@@ -31,6 +31,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
 describe('LiveScreen', () => {
@@ -64,6 +65,27 @@ describe('LiveScreen', () => {
     const { container } = render(<LiveScreen />);
     await waitFor(() => expect(container.querySelectorAll('.rc-live-age')).toHaveLength(2));
     expect(container.querySelector('tr[data-sym="AAA"] .rc-live-age')!.textContent).toBe('21 Dec 16:59');
+  });
+
+  it('puts the biggest move first, shows the stored close of a name without a quote, and gives the list its own order back', async () => {
+    const row = (t: string, last: number) => ({ t, last, chg: 1, day: '2026-12-21', prev_day: '2026-12-18', split: null });
+    vi.stubGlobal('fetch', (url: string) => {
+      const answer = url.endsWith('/one/board')
+        ? { payload: { list: { id: 'one' }, sections: [{ rows: [row('AAA', 10), row('BBB', 7), row('CCC', 25), row('DDD', 5)] }] } }
+        : url.includes('/watchlists')
+          ? { ok: true, lists: [{ id: 'one', name: 'One', group: 'One', count: 4, tickers: ['AAA', 'BBB', 'CCC', 'DDD'] }] }
+          : { seq: 2, feed: { ...LIVE, not_live: { DDD: 'its line went to the options flow' }, trading_day: true, prior: ['2026-12-21', '2026-12-18'] }, quotes: { AAA: { last: 10.1, ts: TS, seq: 1 }, CCC: { last: 24, ts: TS, seq: 2 }, DDD: { last: 9, ts: TS, seq: 1 } } };
+      return Promise.resolve(new Response(JSON.stringify(answer), { status: url.includes('/bars/') ? 404 : 200 }));
+    });
+    const { container } = render(<LiveScreen />);
+    const order = () => [...container.querySelectorAll('tr[data-sym]')].map((r) => r.getAttribute('data-sym'));
+    await waitFor(() => expect(order()).toEqual(['CCC', 'AAA', 'BBB', 'DDD']));
+    expect(container.querySelector('tr[data-sym="CCC"]')!.textContent).toContain('-4.00%');
+    const without = container.querySelector('tr[data-sym="BBB"]')!.textContent;
+    expect(without).toContain('7.00');
+    expect(without).toContain('close 21 Dec');
+    act(() => screen.getByRole('button', { name: 'Day % ↓' }).click());
+    expect(order()).toEqual(['AAA', 'BBB', 'CCC', 'DDD']);
   });
 
   describe('the options flow', () => {
