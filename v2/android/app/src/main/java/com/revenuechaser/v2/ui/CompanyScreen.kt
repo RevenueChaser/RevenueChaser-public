@@ -21,6 +21,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,27 @@ private val ORDER = listOf(
     NEWS_BOARD, EARN_BOARD, CO_BOARD, "module_value_chain", REL_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", F13_BOARD, LEAPS_BOARD,
 )
 private const val HEADLINES = 3
+
+/** The way between the boards and the ticker page. [up]: the page stands over the boards, so their sheets wait under it.
+ * [open] goes to a company's page; null where there is none. [asked]: the board and the company the page sent the reader to;
+ * the board takes it with [took]. */
+class CompanyWay(val up: Boolean = false, val open: ((String) -> Unit)? = null, val asked: Pair<String, String>? = null, val took: () -> Unit = {})
+val LocalCompany = compositionLocalOf { CompanyWay() }
+
+/** Opens the company the ticker page asked [board] for, once the board is [ready]; [open] says whether it is there. Gives
+ * the sentence for a company that is not. */
+@Composable
+fun askedOf(board: String, ready: Boolean, open: (String) -> Boolean): String? {
+    val way = LocalCompany.current
+    val ticker = way.asked?.takeIf { it.first == board }?.second
+    var away by remember(board) { mutableStateOf<String?>(null) }
+    LaunchedEffect(board, ticker, ready) {
+        if (ticker == null || !ready) return@LaunchedEffect
+        away = if (open(ticker)) null else "$ticker is not on this board."
+        way.took()
+    }
+    return away
+}
 
 /** What the page can open: another company, a board on this one, a watch list. */
 class CompanyAsks(val back: () -> Unit = {}, val refresh: () -> Unit = {}, val company: (String) -> Unit = {}, val board: (String) -> Unit = {})
@@ -196,7 +219,7 @@ private fun Foot(source: String, asof: String?, run: String?, nowMs: Long) =
 @Composable
 private fun Lines(lines: List<CompanyLine>, onCompany: (String) -> Unit) {
     val c = LocalRc.current
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(if (lines.any { it.ticker != null }) 6.dp else 0.dp)) {
         lines.forEach { l ->
             val go = l.ticker
             Row(

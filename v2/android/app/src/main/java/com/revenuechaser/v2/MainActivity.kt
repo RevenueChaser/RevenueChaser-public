@@ -21,9 +21,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +97,7 @@ import com.revenuechaser.v2.repo.watchPostJson
 import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.DetailPart
 import com.revenuechaser.v2.ui.FUND_KIT
@@ -125,6 +128,10 @@ import com.revenuechaser.v2.ui.CompanyAsks
 import com.revenuechaser.v2.ui.CompanyPage
 import com.revenuechaser.v2.ui.CompanyScreen
 import com.revenuechaser.v2.ui.CompanyState
+import com.revenuechaser.v2.ui.CompanyTrail
+import com.revenuechaser.v2.ui.CompanyWay
+import com.revenuechaser.v2.ui.LocalCompany
+import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.F13Asks
 import com.revenuechaser.v2.ui.F13Kept
 import com.revenuechaser.v2.ui.F13UiState
@@ -1062,12 +1069,7 @@ fun App(vm: RcViewModel) {
     val todayParsed by vm.today.parsed.collectAsState()
     val todayBusy by vm.welcomePress.collectAsState()
     val openBoard: (String) -> Unit = { key ->
-        val i = DESTS.indexOfFirst { d ->
-            when (d) {
-                is Dest.Single -> d.board.key == key
-                is Dest.Group -> d.boards.any { it.key == key }
-            }
-        }
+        val i = destOf(key)
         if (i >= 0) {
             (DESTS[i] as? Dest.Group)?.let { groupBoard = groupBoard + (it.label to key) }
             scope.launch { pager.animateScrollToPage(i) }
@@ -1079,23 +1081,40 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.updates.check() }
     }
 
-    // The ticker page stands over the boards. A board opened from it covers it, and Back uncovers it; any other way to a
-    // board leaves it.
-    var companies by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var companyCovered by rememberSaveable { mutableStateOf(false) }
-    val company = companies.lastOrNull()?.takeIf { !companyCovered }
+    // The ticker page stands over the boards; which companies were opened, and where Back leads, is `CompanyTrail`.
+    var trail by rememberSaveable { mutableStateOf(CompanyTrail()) }
+    val company = trail.shown
     val companyPage by vm.company.page.collectAsState()
     val tickerNames by vm.settings.tickers.parsed.collectAsState()
-    val vcPicked = remember { mutableStateOf<String?>(null) }
+    val vcPicked = rememberSaveable { mutableStateOf<String?>(null) }
+    // The board and the company it is to open on, until the board has taken it.
+    var companyAsked by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(company) { company?.let { vm.openCompany(it) } }
     LaunchedEffect(search) { if (search) vm.readTickers() }
     val openCompany: (String) -> Unit = { ticker ->
-        companies = (if (companyCovered) emptyList() else companies).let { if (it.lastOrNull() == ticker) it else it + ticker }
-        companyCovered = false
+        companyAsked = null
+        trail = trail.open(ticker, page, HashMap(groupBoard))
+    }
+    val leaveCompanies = {
+        companyAsked = null
+        trail = CompanyTrail()
     }
     val goToBoard: (String) -> Unit = { key ->
-        companies = emptyList()
+        leaveCompanies()
         openBoard(key)
+    }
+    val companyBack = {
+        companyAsked = null
+        trail.home?.let { (from, groups) ->
+            groupBoard = groups
+            scope.launch { pager.scrollToPage(from) }
+        }
+        trail = trail.back()
+    }
+    LaunchedEffect(pager.settledPage, trail) {
+        val next = trail.settled(pager.settledPage)
+        if (next.companies.isEmpty()) companyAsked = null   // a swipe left the page: nothing may open on it later
+        trail = next
     }
     val openOn: (String, String) -> Unit = { key, ticker ->
         when (key) {
@@ -1104,14 +1123,21 @@ fun App(vm: RcViewModel) {
             REL_BOARD -> relUi.picked = ticker
             "module_value_chain" -> vcPicked.value = ticker
             "live" -> liveUi.open(ticker)
+            LEAPS_BOARD -> leapsUi.place = LeapsPlace(query = ticker)
+            NEWS_BOARD -> {
+                newsUi.place = newsUi.place.copy(page = "heads")
+                vm.pickNews(ticker)
+            }
+            "module_watchlists" -> listsParsed?.firstOrNull { ticker in it.tickers }?.let { watchList = it.id }
+            else -> companyAsked = key to ticker
         }
-        companyCovered = true
+        trail = trail.cover(destOf(key))
         openBoard(key)
     }
 
     // Back goes to the first destination (Welcome); back from it closes the app (contract §5.2).
     BackHandler(enabled = page != 0) { scope.launch { pager.animateScrollToPage(0) } }
-    BackHandler(enabled = companies.isNotEmpty()) { if (companyCovered) companyCovered = false else companies = companies.dropLast(1) }
+    BackHandler(enabled = trail.companies.isNotEmpty()) { companyBack() }
 
     // Re-check only while the app is on screen: the board on the current page, stopped on ON_STOP.
     LaunchedEffect(page, screenersKey) {
@@ -1532,6 +1558,7 @@ fun App(vm: RcViewModel) {
                 if (page == 2 && canRefresh && company == null) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
                 }
+                CompositionLocalProvider(LocalCompany provides CompanyWay(company != null, openCompany, companyAsked) { companyAsked = null }) {
                 Box(Modifier.weight(1f)) {
                 // Under the ticker page the boards keep their place and are not there for a reader or a finger.
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(if (company == null) Modifier else Modifier.clearAndSetSemantics {})) { p ->
@@ -1562,10 +1589,11 @@ fun App(vm: RcViewModel) {
                         )
                         2 -> {
                             val s = remember(screenersKey) { vm.screener(screenersKey) }
-                            val snap by s.board.snapshot.collectAsState()
-                            val parsed by s.board.parsed.collectAsState()
+                            // Keyed: without it the first frame after a change of board still holds the last board's rows.
+                            val snap by key(screenersKey) { s.board.snapshot.collectAsState() }
+                            val parsed by key(screenersKey) { s.board.parsed.collectAsState() }
                             val busy by s.board.refreshing.collectAsState()
-                            val head by s.head.parsed.collectAsState()
+                            val head by key(screenersKey) { s.head.parsed.collectAsState() }
                             val openPart by s.openPart.collectAsState()
                             val detail by remember(s, openPart) {
                                 openPart?.let { s.detail(it).parsed } ?: MutableStateFlow<DetailPart?>(null)
@@ -1762,7 +1790,7 @@ fun App(vm: RcViewModel) {
                             page = companyPage?.takeIf { it.ticker == ticker } ?: CompanyPage(ticker),
                             nowMs = now,
                             asks = CompanyAsks(
-                                back = { companies = companies.dropLast(1) },
+                                back = companyBack,
                                 refresh = { vm.openCompany(ticker, again = true) },
                                 company = openCompany,
                                 board = { openOn(it, ticker) },
@@ -1773,6 +1801,7 @@ fun App(vm: RcViewModel) {
                     }
                 }
                 }
+                }
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
@@ -1781,10 +1810,10 @@ fun App(vm: RcViewModel) {
                 RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 RcBottomBar(
                     DESTS, selected = page, current = currentGroups,
-                    onSelect = { i -> companies = emptyList(); scope.launch { pager.animateScrollToPage(i) } },
+                    onSelect = { i -> leaveCompanies(); scope.launch { pager.animateScrollToPage(i) } },
                     onBoard = { i, key ->
                         val g = DESTS[i] as Dest.Group
-                        companies = emptyList()
+                        leaveCompanies()
                         groupBoard = groupBoard + (g.label to key)
                         scope.launch { pager.animateScrollToPage(i) }
                     },

@@ -8,6 +8,7 @@ import com.revenuechaser.v2.ui.CompanyLine
 import com.revenuechaser.v2.ui.CompanyPage
 import com.revenuechaser.v2.ui.CompanyRead
 import com.revenuechaser.v2.ui.CompanyState
+import com.revenuechaser.v2.ui.CompanyTrail
 import com.revenuechaser.v2.ui.FinAnswer
 import com.revenuechaser.v2.ui.NewsCall
 import com.revenuechaser.v2.ui.StoredNews
@@ -15,6 +16,7 @@ import com.revenuechaser.v2.ui.commandTickers
 import com.revenuechaser.v2.ui.companyDrawn
 import com.revenuechaser.v2.ui.companyPath
 import com.revenuechaser.v2.ui.companyValuation
+import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.finPath
 import com.revenuechaser.v2.ui.newsCallPath
 import com.revenuechaser.v2.ui.newsStockPath
@@ -161,6 +163,24 @@ class CompanyTest {
     }
 
     @After fun stop() = server.shutdown()
+
+    @Test fun backGoesFromTheBoardToThePageAndFromThePageToWhereItWasOpened() {
+        val home = mapOf("Screeners" to "module_fundamentals")
+        val page = CompanyTrail().open("NWND", 2, home)
+        assertEquals("NWND" to (2 to home), page.shown to page.home)
+        val board = page.cover(3)
+        assertEquals(null to null, board.shown to board.home)
+        assertEquals("On its way to the board the pager still rests on the old one", board, board.settled(2))
+        val there = board.settled(3)
+        assertEquals(page, there.back())
+        assertEquals("A swipe to another board leaves the page", CompanyTrail(), there.settled(1))
+        val second = page.open("LONE", 2, home).open("LONE", 2, home)
+        assertEquals(listOf("NWND", "LONE") to null, second.companies to second.home)
+        assertEquals(page, second.back())
+        assertEquals(CompanyTrail(), page.back())
+        assertEquals("A company of the covering board starts anew, from that board", 3, there.open("LONE", 3, home).home!!.first)
+        assertEquals(listOf(0, 1, 2, 3, -1), listOf("module_welcome", "module_watchlists", "module_swing_potential", "module_sec_13f", "nothing").map(::destOf))
+    }
 
     @Test fun thePageIsFourReadsAndAFailedOneKeepsWhatStood() = runTest {
         val s = CompanyState(Door(server.url("/"), vpnUp = { true }))

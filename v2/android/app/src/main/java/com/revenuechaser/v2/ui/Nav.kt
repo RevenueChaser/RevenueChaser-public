@@ -113,3 +113,11 @@ val DESTS: List<Dest> = listOf(
         ),
     ),
 )
+
+/** The destination that holds the board [key], -1 for none. */
+fun destOf(key: String): Int = DESTS.indexOfFirst { d ->
+    when (d) {
+        is Dest.Single -> d.board.key == key
+        is Dest.Group -> d.boards.any { it.key == key }
+    }
+}

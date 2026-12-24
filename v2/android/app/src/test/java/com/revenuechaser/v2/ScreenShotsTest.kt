@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -93,6 +97,9 @@ import com.revenuechaser.v2.ui.CompanyAsks
 import com.revenuechaser.v2.ui.CompanyPage
 import com.revenuechaser.v2.ui.CompanyRead
 import com.revenuechaser.v2.ui.CompanyScreen
+import com.revenuechaser.v2.ui.CompanyWay
+import com.revenuechaser.v2.ui.LocalCompany
+import com.revenuechaser.v2.ui.RcWatchListSheet
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -951,6 +958,34 @@ class ScreenShotsTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("BRIO · Brio Payments Holdings"))
         compose.onNodeWithText("BRIO · Brio Payments Holdings").performClick()
         assertEquals(listOf("back", "live", "BRIO"), opened)
+    }
+
+    /** The page's way to a board: it opens on the company, in the tab that has it, and says so when it has none. */
+    @Test fun companyOpensTheBoardOnItself() {
+        val ui = ScreenerUiState()
+        val opened = mutableListOf<String>()
+        var asked by mutableStateOf<Pair<String, String>?>("module_fundamentals" to "GOLF")
+        shot {
+            CompositionLocalProvider(LocalCompany provides CompanyWay(asked = asked) { asked = null }) {
+                BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ui, onOpenRow = { _, row -> opened += row.id })
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("GOLF"), opened)
+        assertEquals("Turnaround", board.tabs.first { it.id == ui.tabId }.title)
+        assertEquals(null, asked)
+        asked = "module_fundamentals" to "ZZZZ"
+        compose.onNodeWithText("ZZZZ is not on this board.").assertExists()
+    }
+
+    @Test fun companyPageFromAnyBoardsListSheet() {
+        val done = mutableListOf<String>()
+        var up by mutableStateOf(false)
+        shot { CompositionLocalProvider(LocalCompany provides CompanyWay(up, { done += it })) { RcWatchListSheet("NWND", emptyList(), { _, _, _, _ -> }) { done += "closed" } } }
+        compose.onNodeWithText("Ticker page").performClick()
+        assertEquals(listOf("closed", "NWND"), done)
+        up = true
+        compose.onNodeWithText("Ticker page").assertDoesNotExist()
     }
 
     // SPX Gamma, on the web's invented days: "uw" from Unusual Whales, "chain" from ThetaData's evening chain.

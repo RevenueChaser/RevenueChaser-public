@@ -68,6 +68,41 @@ class CompanyPrice(o: JsonObject) {
     }
 }
 
+/** The companies opened one after the other, and where Back leads: a board opened from the page covers it and Back
+ * uncovers it; after the first company Back goes to the board the reader came from. Any other way to a board, a swipe
+ * too, leaves the page. */
+data class CompanyTrail(
+    val companies: List<String> = emptyList(),
+    /** The destination of the board that covers the page, and whether the pager has come to rest on it. */
+    val cover: Int? = null,
+    val arrived: Boolean = false,
+    /** Where the first company was opened: the destination, and the board of each group. */
+    val from: Pair<Int, Map<String, String>>? = null,
+) : java.io.Serializable {
+    val shown get() = companies.lastOrNull()?.takeIf { cover == null }
+
+    /** What Back restores when it leaves the page. */
+    val home get() = from?.takeIf { cover == null && companies.size == 1 }
+
+    fun open(ticker: String, page: Int, groups: Map<String, String>) = when {
+        companies.isEmpty() || cover != null -> CompanyTrail(listOf(ticker), from = page to groups)
+        companies.last() == ticker -> this
+        else -> copy(companies = companies + ticker)
+    }
+    fun cover(page: Int) = copy(cover = page, arrived = false)
+    fun settled(page: Int) = when {
+        cover == null -> this
+        page == cover -> copy(arrived = true)
+        arrived -> CompanyTrail()
+        else -> this
+    }
+    fun back() = when {
+        cover != null -> copy(cover = null, arrived = false)
+        companies.size > 1 -> copy(companies = companies.dropLast(1))
+        else -> CompanyTrail()
+    }
+}
+
 class CompanyAnswer(o: JsonObject) {
     val ticker = o.str("ticker") ?: ""
     val name = o.str("name") ?: ticker
