@@ -30,6 +30,7 @@ NY = ZoneInfo("America/New_York")
 
 _OHLC_MAX_BARS = 270              # ``pipeline.REACTION_OHLC_SESSIONS``
 _OHLC_LOOKBACK_DAYS = 400         # calendar days back from the latest complete session
+_PAST_CLOSES_DAYS = 800           # the eight quarters the card's drawer shows, with a margin (#2819)
 
 # The expected move is this share of the at-the-money call plus put, UW's written formula for ``implied_move`` (UW OpenAPI
 # spec, 21 Nov 2026). The board's cuts (1.5 to 25 %, R4's 2 / 4 / 7 / 12 %) were set on UW's
@@ -44,7 +45,7 @@ def _note_once(table: str, exc: BaseException | None = None) -> None:
     if table in _LOGGED:
         return
     _LOGGED.add(table)
-    logger.info("stored inputs: %s is not read (%s); the run asks the provider",
+    logger.info("stored inputs: %s is not read (%s); the run goes on without it",
                 table, f"{type(exc).__name__}: {exc}" if exc is not None else "no table")
 
 
@@ -315,6 +316,51 @@ def ohlc_bars(tickers) -> dict[str, list[dict]]:
     for ticker, bars in out.items():
         bars.sort(key=lambda b: b["date"])
         out[ticker] = bars[-_OHLC_MAX_BARS:]
+    return out
+
+
+def confirmed_reports(report_days: dict) -> dict[str, list[str]]:
+    """``{ticker: ISO days}`` of the results that happened: the filing days of the served 8-Ks with item 2.02 around each name's
+    report day, up to today. Such a row has a CIK and no ticker, so the names are matched by company. Shown only (#2819);
+    a failed read leaves every name without one."""
+    from .shown import OWN_REPORT_DAYS
+    span, today = timedelta(days=OWN_REPORT_DAYS), calendar.today_ny()
+    past = {str(t).upper(): d for t, d in report_days.items() if d is not None and d - span <= today}
+    if not past:
+        return {}
+    try:
+        cik_of = {str(c["ticker"]).upper(): str(c["cik"]) for c in market_read.fundamental_companies(past) if c.get("cik")}
+        filed: dict[str, set[date]] = {}
+        for r in market_read.earnings_events(start=min(past.values()) - span, end=today):
+            if r.get("confirmed") and (day := _as_date(r.get("report_date"))) is not None:
+                filed.setdefault(str(r.get("cik")), set()).add(day)
+    except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
+        _note_once("earnings_event 8-K", exc)
+        return {}
+    near = {t: sorted(d.isoformat() for d in filed.get(cik_of.get(t), ()) if abs(d - past[t]) <= span) for t in past}
+    return {t: days for t, days in near.items() if days}
+
+
+def past_closes(tickers) -> dict[str, list[dict]]:
+    """``{ticker: [{"date", "close"}, ...]}``, oldest first: the stored daily closes the past reports' moves and the shown
+    price are read from (#2819). The nominal basis of :func:`ohlc_bars`, over a longer window; no rule reads these."""
+    names = sorted({str(t).upper() for t in (tickers or []) if t})
+    if not names:
+        return {}
+    from revenuechaser.core import prices
+    start = calendar.latest_complete_session() - timedelta(days=_PAST_CLOSES_DAYS)
+    try:
+        frame = prices.daily_bars(names, basis="nominal", start=start)
+    except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
+        _note_once("price_bars_daily", exc)
+        return {}
+    out: dict[str, list[dict]] = {}
+    for rec in frame.to_dict("records"):
+        day, close = _as_date(rec.get("session_date")), _num(rec.get("close"))
+        if rec.get("ticker") and day is not None and close is not None and close > 0:
+            out.setdefault(str(rec["ticker"]).upper(), []).append({"date": day.isoformat(), "close": close})
+    for bars in out.values():
+        bars.sort(key=lambda b: b["date"])
     return out
 
 

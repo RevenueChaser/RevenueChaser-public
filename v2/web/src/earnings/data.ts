@@ -173,7 +173,7 @@ export function step(shown: readonly Item[], open: string | null, by: 1 | -1): s
   return shown[Math.min(shown.length - 1, Math.max(0, i + by))]?.name.ticker ?? null;
 }
 
-/* ── the 1D move chart ────────────────────────────────────────────────── */
+/* ── the report move chart ────────────────────────────────────────────────── */
 /** v1's scale: 0 in the middle, the largest move or implied move on it and 15% over. */
 export const reach = (quarters: readonly Quarter[]): number => 1.15 * Math.max(1, ...quarters.flatMap((q) => [Math.abs(q.implied ?? 0), Math.abs(q.actual ?? 0)]));
 /** v1's `yAxisLabels`: round steps of 1, 2, 5 or 10, about five over the scale. */
