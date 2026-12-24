@@ -142,7 +142,8 @@ def test_a_run_that_failed_holds_the_next_one_back_too(http_mock):
 
 
 @pytest.mark.parametrize("header,at_least", [({}, 3600), ({"Retry-After": "7200"}, 7200), ({"Retry-After": "5"}, 3600),
-                                             ({"Retry-After": "soon"}, 3600)])
+                                             ({"Retry-After": "soon"}, 3600),
+                                             ({"Retry-After": "99999999999"}, 99999999999)])
 def test_a_429_stops_the_run_at_once_and_its_wait_is_kept_whole(http_mock, header, at_least):
     _serve(http_mock, three())
     _run()
@@ -154,13 +155,14 @@ def test_a_429_stops_the_run_at_once_and_its_wait_is_kept_whole(http_mock, heade
     assert len(http_mock.requests) == asked + 2, "the series before it, the 429, and nothing after"
     assert now + at_least <= odds.not_before() <= now + at_least + 120
     assert _raw_files() == raws and len(read.prediction_odds()) == 6
+    assert bool(_issues()) == (at_least > 86_400), "a wait that stops the reads for days is raised"
     assert _run(wait=False)["result"] == "skipped" and len(http_mock.requests) == asked + 2
 
 
 def test_retry_after_may_be_a_date():
     import httpx
     r = httpx.Response(429, headers={"Retry-After": "Wed, 10 Mar 2027 20:00:00 GMT"})
-    assert odds.retry_after(r, 0.0) == datetime(2027, 3, 10, 20, tzinfo=timezone.utc).timestamp()
+    assert odds.retry_after(r, NOW.timestamp()) == datetime(2027, 3, 10, 20, tzinfo=timezone.utc).timestamp()
 
 
 def test_a_gate_that_does_not_read_stops_the_run_before_a_request(http_mock):
@@ -210,18 +212,25 @@ def test_a_series_with_no_open_event_is_named_by_count_and_the_others_are_served
 
 # ── A day is its newest fetch, and the days before stay ─────────────────────────────────────────────────────────
 
-def test_a_closed_contract_leaves_the_newest_day_and_stays_under_the_day_that_had_it(http_mock):
+def test_a_closed_contract_leaves_the_newest_day_and_stays_under_the_day_that_had_it(http_mock, monkeypatch):
     _serve(http_mock, three())
-    assert _run(BEFORE)["result"] == "changed"
-    _run(DAY)
+    monkeypatch.setattr(calendar, "_now", lambda: NOW - timedelta(days=1))
+    assert _run()["result"] == "changed"
+    monkeypatch.setattr(calendar, "_now", lambda: NOW)
+    _run()
     fewer = {**three(), "KXCPIYOY": [event("KXCPIYOY", contract("KXCPIYOY-99XYZ-A"))]}
     _serve(http_mock, fewer)
-    second = _run(DAY)
+    second = _run()
     assert second["result"] == "changed" and second["rows"] == 11, "the shrink guard lets the day have fewer rows"
     assert state.of("market")["mode"] == "live", "the build ran on the live copy, so _where really ran"
     assert len(read.prediction_odds()) == 5 and len(read.prediction_odds(BEFORE)) == 6
     with pytest.raises(ValueError):
         odds._where("2027-03-10' OR 1=1 --")
+
+
+def test_a_past_day_is_never_written_over_with_todays_odds(http_mock):
+    _serve(http_mock, three())
+    assert _run(BEFORE)["result"] == "failed" and http_mock.requests == []
 
 
 # ── Kalshi's rows stay where they are ───────────────────────────────────────────────────────────────────────────
@@ -242,15 +251,24 @@ def test_no_log_line_issue_or_check_holds_a_price_a_label_or_a_contract(http_moc
         assert private not in said, private
 
 
-def test_only_the_implied_probability_board_may_read_the_odds():
-    """No job, mail or prompt picks the table up unnoticed: its two names stand only in the files that store and serve
-    it, and in the one board."""
-    allowed = {"rcdata", "module_oipd"}
+def test_no_code_outside_the_store_and_the_board_names_the_odds():
+    """A mail, prompt or job that starts to read the table shows here: its names stand in no other file."""
     name = re.compile(r"\bprediction_odds\b|\bprediction_market\b|\bkalshi_macro_odds\b")
     found = {p.relative_to(REPO).as_posix() for p in REPO.rglob("*.py")
              if not {"tests", "node_modules", ".venv"} & set(p.relative_to(REPO).parts)
-             and p.relative_to(REPO).parts[0] not in allowed and name.search(p.read_text(encoding="utf-8"))}
-    assert found <= {"module_settings/newdata.py"}, "that one only names the table to withhold its rows"
+             and p.relative_to(REPO).parts[0] not in {"rcdata", "module_oipd"} and name.search(p.read_text(encoding="utf-8"))}
+    assert found <= {"module_settings/newdata.py"}, "that one only says why the rows are not shown"
+
+
+def test_the_data_api_refuses_the_rows_and_its_summary_has_none(http_mock):
+    from revenuechaser.app import dashboard
+    _serve(http_mock, three())
+    _run()
+    client = dashboard.app.test_client()
+    refused = client.get("/needs/market.prediction_odds")
+    assert refused.status_code == 403 and "KX" not in refused.get_data(as_text=True)
+    summary = client.get("/needs/market.prediction_odds?summary=1&sample=50")
+    assert summary.get_json()["row_count"] == 6 and summary.get_json()["sample_rows"] == []
 
 
 def test_the_settings_example_block_shows_its_columns_and_no_row():
@@ -281,6 +299,6 @@ def test_the_need_catalog_and_the_screen_know_the_table():
     need = catalog.NEEDS["market.prediction_odds"]
     assert (need.table, need.day_column, need.max_lag, need.max_lag_unit) == \
         (odds.TABLE, "snapshot_date", 1, catalog.DAYS)
-    assert need.reader is read.prediction_odds and need.providers == ("kalshi",)
+    assert need.reader is read.prediction_odds and need.providers == ("kalshi",) and need.board_only
     assert read.DATASET_OF_TABLE[odds.TABLE] == odds.NAME and read.KIND_OF_TABLE[odds.TABLE] == "market"
     assert isinstance(screen.DATASETS[odds.NAME], screen.DatasetCard) and "kalshi" in screen.PROVIDERS

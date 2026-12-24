@@ -498,9 +498,6 @@ SAMPLE_NOTES: dict[str, tuple[str, ...]] = {
     "wrds_price_diff": ("A check that answers \"failed\" ran and could not compare, which is not the same as a "
                         "check that found a difference.",),
 }
-#: Tables whose rows no example block shows, on the page, the phone or the API: Kalshi's permission keeps them to the one
-#: panel of avo's (#1819), and Settings is a page that sessions open and photograph.
-NO_SAMPLE = frozenset({"prediction_market"})
 _SAMPLE_CACHE: dict[str, tuple[str, dict | None]] = {}
 #: One lock per cache key, so a second caller that arrives during a miss waits for the first one's answer instead
 #: of computing its own (#1535: a second call to the served card started while the first was still running and paid
@@ -564,11 +561,14 @@ def _cached_sample(table: str, now: datetime, read, kind: str | None = None):
 def _read_sample(con, table: str, day_column: str | None, limit: int = SAMPLE_ROWS) -> dict:
     """The newest ``limit`` rows of one table, through the read-only connection already open.
 
-    One SELECT and nothing else: this runs on a page render, against the live store, and must not write. A table of
-    ``NO_SAMPLE`` gives its columns and no row.
+    One SELECT and nothing else: this runs on a page render, against the live store, and must not write. The table
+    of a ``board_only`` need (Kalshi's odds, #1819) gives its columns and no row.
     """
+    from revenuechaser.rcdata.needs import catalog
+    if any(n.board_only and n.table == table for n in catalog.NEEDS.values()):
+        limit = 0
     order = f' ORDER BY "{day_column}" DESC' if day_column else ""
-    cur = con.execute(f'SELECT * FROM "{table}"{order} LIMIT {0 if table in NO_SAMPLE else int(limit)}')
+    cur = con.execute(f'SELECT * FROM "{table}"{order} LIMIT {int(limit)}')
     columns = [{"name": d[0], "type": str(d[1])} for d in cur.description]
     rows = [[_cell(v) for v in r] for r in cur.fetchall()]
     return {"columns": columns, "rows": rows}

@@ -11,7 +11,9 @@ test or a prompt. So what this module logs and records is counts only, and ``rc-
 **One polite reader.** One request at a time, one attempt each, never through ``http_get``'s own ladder (it tries a 429
 three times and cuts ``Retry-After`` at a minute). ``not_before`` beside the raw folder is written **before** the first
 request: no run, a press included, asks again within :data:`EVERY_S`, nor before a 429's ``Retry-After`` has passed.
-A 429 ends the run as skipped, so the storage fetch does not try it again an hour later.
+A 429 ends the run as skipped, so the storage fetch does not try it again an hour later. A run that failed otherwise
+is tried again an hour later only when that tick starts no earlier within its minute than the failed run did; else the
+next slot reads.
 
 A price is dollars from 0 to 1. What is missing or does not read as a number is NULL, never 0. A bid of 0 or an ask of
 1 is kept as received: the reader decides that it is no quote.
@@ -47,6 +49,7 @@ SERIES = ("KXFEDDECISION", "KXCPIYOY", "KXCPICOREYOY")
 PAGE = 200
 MAX_PAGES = 5                            # of one series; each has one page today (25 Dec 2026)
 EVERY_S = 3600.0                         # the least time from one run's start to the next
+LONG_WAIT_S = 86_400.0                   # a Retry-After beyond a day is kept like any other, and raised as an issue
 PAUSE_S = 1.0                            # between two requests of one run
 
 SCHEMA = [("snapshot_date", "DATE"), ("series_ticker", "TEXT"), ("event_ticker", "TEXT"), ("market_ticker", "TEXT"),
@@ -95,17 +98,18 @@ def _hold(until: float) -> None:
 
 
 def retry_after(r: httpx.Response, now: float) -> float:
-    """The epoch second a 429's ``Retry-After`` names (seconds or an HTTP date), whole; 0 when it names none."""
+    """The epoch second a 429's ``Retry-After`` names (seconds or an HTTP date), never
+    shortened; 0 when it names none."""
     text = str(r.headers.get("Retry-After") or "").strip()
     try:
         until = now + float(text)
     except ValueError:
         try:
             when = email.utils.parsedate_to_datetime(text)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0.0
         until = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
-    return until if math.isfinite(until) else 0.0
+    return 0.0 if math.isnan(until) else until
 
 
 # ── One answer ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -175,6 +179,8 @@ class KalshiMacroOdds:
         return calendar.today_ny()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
+        if as_of != self.default_as_of():
+            raise base.SourceError(f"{NAME}: only today can be asked; a kept day is not written over")
         start = time.time()
         if start < not_before():
             raise base.ProviderStop(f"{NAME}: Kalshi was asked less than an hour ago, or asked us to wait", failed=False)
@@ -201,7 +207,11 @@ class KalshiMacroOdds:
             r = base.http_get(ctx, PROVIDER, URL, params=params | ({"cursor": cursor} if cursor else {}),
                               headers={"User-Agent": USER_AGENT}, accept=(429,), attempts=1, follow_redirects=False)
             if r.status_code == 429:
-                _hold(max(not_before(), retry_after(r, time.time()), time.time() + EVERY_S))
+                now = time.time()
+                until = max(not_before(), retry_after(r, now), now + EVERY_S)
+                _hold(until)
+                if until > now + LONG_WAIT_S:
+                    ctx.issue("long_wait", None, "a 429 asked for a wait of more than a day: no read until it is over")
                 raise base.ProviderStop(f"{NAME}: HTTP 429, Kalshi asked us to wait", failed=False)
             if r.status_code != 200:
                 raise base.SourceError(f"{NAME}: HTTP {r.status_code}", status=r.status_code)

@@ -1016,7 +1016,7 @@ it; the ownership store, `ownership` (serving schema version `13`), under "The o
 fundamentals layer, `fundamentals` (serving schema version `11`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `8`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `9`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `10`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1074,7 +1074,8 @@ price in dollars from 0 to 1, `volume`, `volume_24h`, `open_interest`, the strik
 429 ends the run; started by hand) at the market kind's fetch hours and read through `market.prediction_odds` by the
 Implied Probability board only. **Kalshi's permission is personal, non-commercial and for this machine:** no value of
 it goes into this repository, a log, an issue, a prompt or a release, so the `market` kind is not rebuilt on GitHub
-(`rc-github-rebuild` refuses it). `session_date` comes from
+(`rc-github-rebuild` refuses it), and its need is `board_only`: `GET /needs/market.prediction_odds` answers 403 and
+Settings shows the columns without rows. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
