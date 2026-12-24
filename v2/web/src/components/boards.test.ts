@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { describe, expect, it } from 'vitest';
 
-import { openBoard, shownBoard } from './boards';
+import { openBoard, openTicker, shownBoard, tickerHref } from './boards';
 
 describe('opening a board from the rail', () => {
   it('reads the board an address shows: the root is Fundamentals, the dashboard is Welcome', () => {
@@ -27,5 +27,12 @@ describe('opening a board from the rail', () => {
     expect([window.location.search, window.history.length]).toEqual(['?view=board&board=module_fundamentals&sort=ro40:desc', depth]);
     openBoard('module_value_chain');
     expect([window.location.search, window.history.length]).toEqual(['?view=board&board=module_value_chain', depth + 1]);
+  });
+
+  it('gives a company its own page, which no board of the rail is', () => {
+    openTicker('BRK.B');
+    expect(window.location.search).toBe('?view=ticker&ticker=BRK.B');
+    expect(shownBoard(window.location.search)).toBe('');
+    expect(tickerHref('A&B')).toBe('?view=ticker&ticker=A%26B');
   });
 });

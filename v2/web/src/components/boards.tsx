@@ -119,9 +119,18 @@ export function shownBoard(search: string): string {
 export function openBoard(key: string): void {
   const board = V2_BOARDS.find((item) => item.key === key);
   if (board === undefined || shownBoard(window.location.search) === key) return;
-  window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
+  goTo(board.href);
+}
+
+/** Opens an address of this app (`?view=...`) without reloading the page; Back returns to the screen as it was. */
+export function goTo(href: string): void {
+  window.history.pushState(null, '', `${window.location.pathname}${href}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
+
+/** The page of one company (#1238 step 10). */
+export const tickerHref = (ticker: string): string => `?view=ticker&ticker=${encodeURIComponent(ticker)}`;
+export const openTicker = (ticker: string): void => goTo(tickerHref(ticker));
 
 /** The page's "now", for ages and the clock: `?now=` pins it, so a screenshot of one build is one picture. */
 export function nowFromSearch(search: string): number {

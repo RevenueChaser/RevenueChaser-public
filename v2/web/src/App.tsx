@@ -79,6 +79,9 @@ const VixScreen = lazy(() => import('./vix/VixScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
 const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
 
+// One company, as every board last stored it (#1238 step 10); its screen arrives with its view.
+const TickerScreen = lazy(() => import('./ticker/TickerScreen'));
+
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
   { id: 'index', label: 'Index', value: 'S&P 500', on: true },
@@ -124,6 +127,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Watch lists board…</p>}>
         <WatchlistsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'ticker') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the ticker page…</p>}>
+        <TickerScreen />
       </Suspense>
     );
   }

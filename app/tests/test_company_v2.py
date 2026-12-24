@@ -335,3 +335,8 @@ def test_a_bad_ticker_and_another_site_get_nothing(served):
 
 def test_the_answer_of_one_company_is_small(served):
     assert len(gzip.compress(json.dumps(_get()).encode())) < 30_000
+
+
+def test_the_web_pages_sample_is_what_the_route_answers(tmp_path, monkeypatch):
+    """``v2/web`` draws and tests its page on this file; when the answer changes shape, write it again from here."""
+    assert rows.sample_text(rows.web_sample(tmp_path, monkeypatch)) == rows.SAMPLE.read_text(encoding="utf-8")

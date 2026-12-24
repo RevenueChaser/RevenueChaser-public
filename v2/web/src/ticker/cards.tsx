@@ -1,0 +1,172 @@
+/** The cards of the ticker page: one per board, each with its own source, day and link, and its own words when it has
+ * nothing to show. */
+import { Component, type MouseEvent, type ReactNode } from 'react';
+
+import type { FooterSpec } from '../board/envelope';
+import { Notice, Panel } from '../components';
+import { goTo, tickerHref } from '../components/boards';
+import { PairList } from '../components/panel';
+import type { Answer as Financials } from '../financials/data';
+import { linkOf, metaLine, stateOf, timeOf, dayOf, type Card as CallCard, type Stored } from '../news/data';
+import { boardHref, drawnOf, valuationOf, type Board, type Drawn, type Line } from './data';
+
+/** A link into this app: a plain press stays in the page, a middle press opens a tab. */
+export function Go({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
+  const press = (e: MouseEvent) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    goTo(href);
+  };
+  return <a href={href} className={className} onClick={press}>{children}</a>;
+}
+
+/** What each card is, for its panel's menu. */
+const ABOUT: Record<string, string> = {
+  module_news: 'The newest stored headlines and the last earnings call that was read.',
+  module_earnings_radar: 'The coming report: its day, the move the options price, and what the rules make of it.',
+  module_comovement: 'The group the company trades with at each level, and the names that move with it.',
+  module_value_chain: 'The suppliers and customers named in the filings.',
+  module_relatedness: 'The companies whose annual reports read most alike.',
+  module_asymmetric_growth: 'The points of the last scan and the figures behind them.',
+  module_swing_potential: 'The setup of the last scan: its levels and the three methods.',
+  module_fundamentals: 'The figures and the three rules of the last scan.',
+  module_sec_13f: 'What the 13F filers hold, in the newest quarter that is not still arriving.',
+  module_leaps: 'The far-dated option contracts of the newest session.',
+  module_watchlists: 'Your lists that hold the company.',
+  module_financials: 'What a share is worth by each model, computed when this page opens, as on the Financials board.',
+};
+const SCOPE = 'Read from what the board last stored. Nothing is fetched or scored again for this page.';
+
+export function Lines({ lines }: { lines: readonly Line[] }) {
+  return (
+    <PairList
+      rows={lines.map((l) => [
+        l.ticker === undefined ? l.label : <Go href={tickerHref(l.ticker)}>{`${l.ticker} · ${l.label}`}</Go>,
+        <span key={l.label} data-tone={l.tone} title={l.title}>{l.value}</span>,
+      ])}
+    />
+  );
+}
+
+export type ShellProps = { board: string; name: string; scope?: string; footer: FooterSpec; href: string; children: ReactNode };
+export function CardShell({ board, name, scope, footer, href, children }: ShellProps) {
+  return (
+    <div className="rc-tk-card" data-board={board}>
+      <Panel title={name} scope={scope} description={ABOUT[board] ?? name} honestScope={board === 'module_financials' ? 'Computed from the stored statements and prices; no provider is asked.' : SCOPE} footer={footer}>
+        {children}
+        <Go href={href} className="rc-tk-open">{`Open ${name}`}</Go>
+      </Panel>
+    </div>
+  );
+}
+
+/** A card that throws while it is drawn says so in its own place; the page and the other cards stand. */
+class Guard extends Component<{ children: ReactNode; name: string }, { failed: string | null }> {
+  state = { failed: null };
+  static getDerivedStateFromError(e: unknown) {
+    return { failed: e instanceof Error ? e.message : String(e) };
+  }
+  render() {
+    return this.state.failed === null ? this.props.children : <Notice tone="neg" detail={this.state.failed}>{`${this.props.name} could not be drawn from its file.`}</Notice>;
+  }
+}
+
+function Body({ card, ticker, nowMs }: { card: Board; ticker: string; nowMs: number }) {
+  const { lines, notes, scope }: Drawn = drawnOf(card, ticker, nowMs);
+  return (
+    <>
+      {scope !== undefined && <p className="rc-tk-scope">{scope}</p>}
+      <Lines lines={lines} />
+      {notes.map((note) => <p key={note} className="rc-tk-quiet">{note}</p>)}
+    </>
+  );
+}
+
+export function BoardCard({ card, ticker, nowMs }: { card: Board; ticker: string; nowMs: number }) {
+  const footer = { source: card.source, asof: card.as_of, nowMs, build: card.run_id === null ? 'live read' : `build ${card.run_id.slice(0, 8)}` };
+  return (
+    <CardShell board={card.board} name={card.name} footer={footer} href={boardHref(card.board, ticker)}>
+      {card.state === 'data' ? (
+        <Guard name={card.name} key={card.run_id}>
+          <Body card={card} ticker={ticker} nowMs={nowMs} />
+        </Guard>
+      ) : (
+        <Notice tone={card.state === 'unread' ? 'neg' : 'neutral'}>{card.words}</Notice>
+      )}
+    </CardShell>
+  );
+}
+
+/** A read of its own beside the page's: what came, or why it did not. */
+export type Read<T> = { d: T | null; trouble: string | null };
+
+const HEADLINES = 3;
+export function NewsCard({ ticker, stored, call, nowMs }: { ticker: string; stored: Read<Stored>; call: Read<{ card: CallCard | null }>; nowMs: number }) {
+  const newest = stored.d?.rows[0]?.published_at;
+  const state = stored.d === null ? null : stateOf(stored.d);
+  const now = nowMs / 1000;
+  return (
+    <CardShell
+      board="module_news"
+      name="News"
+      scope={stored.d === null ? undefined : metaLine(stored.d)}
+      footer={{ source: 'Stored headlines · earnings call reader', asof: newest === undefined ? null : new Date(newest * 1000).toISOString(), nowMs, build: 'live read' }}
+      href={boardHref('module_news', ticker)}
+    >
+      {stored.trouble !== null && <Notice tone="neg">{`The stored headlines could not be read (${stored.trouble}).`}</Notice>}
+      {stored.d === null && stored.trouble === null && <p className="rc-tk-quiet">Reading the stored headlines…</p>}
+      {state !== null && (state.bad ? <Notice tone="neg">{state.text}</Notice> : <p className="rc-tk-quiet">{stored.d?.ask === null ? 'No headline stored yet; the News board asks for them.' : state.text}</p>)}
+      {stored.d !== null && stored.d.rows.length > 0 && (
+        <ul className="rc-tk-heads">
+          {stored.d.rows.slice(0, HEADLINES).map((r) => (
+            <li key={r.headline_id}>
+              <small>{`${dayOf(r.published_at, now)} ${timeOf(r.published_at)} · ${r.source ?? ''}`}</small>
+              {linkOf(r.url) === undefined ? <span>{r.headline}</span> : <a href={linkOf(r.url)} target="_blank" rel="noreferrer noopener">{r.headline}</a>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {call.trouble !== null && <Notice tone="neg">{`The earnings call could not be read (${call.trouble}).`}</Notice>}
+      {call.d !== null && (
+        <p className="rc-tk-quiet" data-rc="ticker-call">
+          {call.d.card === null ? 'No earnings call read yet.' : [call.d.card.title, ...call.d.card.tags.map((t) => t.t)].join(' · ')}
+        </p>
+      )}
+    </CardShell>
+  );
+}
+
+export function Valuation({ ticker, read, nowMs }: { ticker: string; read: Read<Financials>; nowMs: number }) {
+  const { d, trouble } = read;
+  const found = d === null ? null : valuationOf(d);
+  return (
+    <CardShell
+      board="module_financials"
+      name="Financials"
+      scope="valuation"
+      footer={{ source: d === null ? 'Statements and prices stores' : 'SEC statements · prices store', asof: d?.as_of ?? null, nowMs, build: 'live read' }}
+      href={boardHref('module_financials', ticker)}
+    >
+      {trouble !== null && <Notice tone="neg">{`The models could not be computed (${trouble}).`}</Notice>}
+      {d === null && trouble === null && <p className="rc-tk-quiet">{`Computing the models of ${ticker}…`}</p>}
+      {d !== null && found !== null && (
+        <>
+          {d.warnings.length > 0 && (
+            <details className="rc-tk-warnings">
+              <summary>{`${d.warnings.length} ${d.warnings.length === 1 ? 'warning' : 'warnings'} on these figures`}</summary>
+              <ul>{d.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            </details>
+          )}
+          <Lines
+            lines={[
+              ...d.facts.filter((f) => f.label !== 'Sector').map((f) => ({ label: f.label, value: f.value, title: f.note || undefined })),
+              { label: 'Quick remarks', value: d.remarks.scored ? `${d.remarks.score} of ${d.remarks.max}` : 'not scored yet', title: d.remarks.signals.map((s) => `${s.name} ${s.score}`).join('\n') || undefined },
+              ...found.values,
+              ...found.credit,
+            ]}
+          />
+        </>
+      )}
+    </CardShell>
+  );
+}
