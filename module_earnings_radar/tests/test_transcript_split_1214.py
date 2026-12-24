@@ -1,7 +1,9 @@
 """The provider transcript's prepared / Q&A boundary and its management-only halves (#1214, #1868).
 
 Shaped on the measured answer: `transcript` is a list of turns with `speaker`, `title`, `content`, `sentiment`; the
-boundary is the first analyst turn or the operator's hand-over to the questions, and only management's words count.
+boundary is the first analyst turn, the hand-over to the questions or the first question the company reads out, and only
+management's words count. Version 2 (#2298) answers the calls a reader marked wrong on 23 Dec 2026; the calls here are
+made up after their shape.
 """
 from revenuechaser.module_earnings_radar.rules import transcript_split
 
@@ -30,7 +32,7 @@ def test_only_management_words_are_kept_on_either_side():
     assert "We delivered a strong quarter." in prepared and "Revenue grew and margins held." in prepared
     assert qa == "It assumes no change in pricing."               # the analyst's "could be uncertain" is not management's
     assert "Welcome" not in prepared and "open the line" not in prepared
-    assert meta == {"boundary": 5, "split": "analyst", "turns": 7}
+    assert meta == {"boundary": 4, "split": "cue", "turns": 7}
 
 
 def test_safe_harbor_sentences_are_dropped_and_the_rest_of_the_turn_kept():
@@ -41,7 +43,7 @@ def test_safe_harbor_sentences_are_dropped_and_the_rest_of_the_turn_kept():
 def test_the_operators_opening_agenda_is_not_the_hand_over():
     """AAP, 7 Dec 2026: the first operator turn names the Q&A session; only a hand-over after management spoke counts."""
     _, _, meta = halves(MEASURED_ORDER)
-    assert meta["boundary"] == 5
+    assert meta["boundary"] == 4
 
 
 def test_a_moderator_read_call_splits_at_the_hand_over():
@@ -50,7 +52,7 @@ def test_a_moderator_read_call_splits_at_the_hand_over():
              turn("Chairman and CEO", "Margins may soften.")]
     prepared, qa, meta = halves(turns)
     assert (prepared, qa) == ("A record year.", "Margins may soften.")
-    assert meta["split"] == "cue" and meta["boundary"] == 2
+    assert meta["split"] == "cue" and meta["boundary"] == 1
 
 
 def test_a_call_with_no_boundary_has_no_qa_half():
@@ -84,3 +86,126 @@ def test_an_analyst_title_is_matched_however_the_provider_spells_it():
         assert transcript_split.is_analyst(title) is True
     for title in ("CEO", "Operator", "Vice President of Investor Relations", "", None):
         assert transcript_split.is_analyst(title) is False
+
+
+ANSWER = "We see steady demand across every region and we keep our plan for the year as it was given in the release today."
+REMARKS = " ".join([ANSWER] * 4)
+
+
+def test_a_question_the_host_reads_out_starts_the_questions():
+    """COIN 2025Q2: investor relations reads shareholders' questions long before the first analyst is on the line."""
+    turns = [turn("Operator", "Welcome."), turn("Vice President, Investor Relations", "Welcome to the call."),
+             turn("CEO", REMARKS), turn("CFO", REMARKS),
+             turn("Vice President, Investor Relations",
+                  "We start with a question from our shareholders. When will you launch in more countries this year?"),
+             turn("CEO", ANSWER), turn("Operator", "Our next question comes from Bob."), turn("Analyst", "Hi."),
+             turn("CFO", ANSWER)]
+    _, qa, meta = halves(turns)
+    assert (meta["boundary"], meta["split"]) == (4, "read")
+    assert qa.count(ANSWER) == 2
+
+
+def test_an_unnamed_role_that_opens_the_call_is_the_host_everywhere():
+    """PLTR 2024Q1: a member of the finance team hosts, so neither the opening nor the questions read out are
+    management's words."""
+    host = "Ana Host"
+    turns = [turn("Finance Team", "Good day. We will make forward-looking statements today. " + "Thank you all. " * 20, host),
+             turn("Chief Technology Officer", REMARKS, "T"), turn("Chief Executive Officer", REMARKS, "E"),
+             turn("Finance Team", "Thanks. A shareholder question first. How do you think about growth in Europe?", host),
+             turn("Chief Technology Officer", ANSWER, "T"), turn("Analyst", "And the margin?", "Bob"),
+             turn("Chief Executive Officer", ANSWER, "E"),
+             turn("Finance Team", "Before we close, " + "a word of thanks to all of you. " * 5, host)]
+    prepared, qa, meta = halves(turns)
+    assert transcript_split.roles(turns) == ["ir", "management", "management", "ir", "management", "analyst",
+                                             "management", "ir"]
+    assert meta["boundary"] == 3
+    assert "Thank you all" not in prepared and "word of thanks" not in qa
+
+
+def test_a_chief_who_reads_the_safe_harbor_text_stays_management():
+    turns = [turn("CFO", "We will make forward-looking statements. Now to the numbers.", "F"), turn("CEO", REMARKS, "E"),
+             turn("Analyst", "Why?", "Bob"), turn("CFO", ANSWER, "F")]
+    assert transcript_split.roles(turns)[0] == "management"
+    assert halves(turns)[0].startswith("Now to the numbers.")
+
+
+def test_a_manager_with_remarks_of_their_own_is_no_host():
+    turns = [turn("Vice President of Finance", "This call has forward-looking statements. Welcome.", "V"),
+             turn("Vice President of Finance", "Revenue rose. " * 120, "V"), turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns)[:2] == ["management", "management"]
+
+
+def test_a_manager_who_speaks_after_the_first_remarks_is_no_host():
+    turns = [turn("CEO", REMARKS, "E"),
+             turn("Executive Vice President, Downstream", "Forward-looking statements apply. Costs fell.", "D"),
+             turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns)[1] == "management"
+
+
+def test_a_company_host_titled_moderator_is_investor_relations_and_the_operator_is_not():
+    """KLAC 2024Q2: the company's own host is titled Moderator beside the telephone operator."""
+    turns = [turn("Operator", "Welcome, your lines are muted.", "Operator"),
+             turn("Moderator", "Joining me on the call are our CEO and our CFO.", "Kevin Host"), turn("CEO", REMARKS, "E"),
+             turn("Moderator", "Operator, please go ahead with the first question.", "Kevin Host"),
+             turn("Operator", "Our first question comes from Bob.", "Operator"), turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns) == ["operator", "ir", "management", "ir", "operator", "analyst"]
+    assert halves(turns)[2]["boundary"] == 3
+
+
+def test_a_hand_over_with_the_question_glued_to_it_is_where_the_questions_begin():
+    """TXN 2025Q1: one turn titled Operator holds the hand-over and the first analyst's whole question."""
+    glued = ("Our first question comes from Bob Smith. Hi, thanks for taking my question, and well done on the quarter. "
+             "How do you think about orders in the second half, and what does it mean for the factories?")
+    turns = [turn("Operator", "Welcome."), turn("CFO", REMARKS), turn("Operator", glued), turn("CEO", ANSWER)]
+    prepared, qa, meta = halves(turns)
+    assert (prepared, qa, meta["boundary"]) == (REMARKS, ANSWER, 2)
+    assert transcript_split.roles(turns)[2] == "analyst"
+
+
+def test_a_question_under_a_managers_title_is_the_analysts():
+    """D 2025Q1: after the operator announced the next question, the analyst's words stand under the CEO's title."""
+    asked = "Good morning, everyone, and thank you for the time. " * 2 + "How should we think about the cost of the project?"
+    turns = [turn("CEO", REMARKS, "E"), turn("Operator", "Our first question comes from Ann."), turn("Analyst", "Why?", "Ann"),
+             turn("CEO", ANSWER, "E"), turn("Operator", "The next question comes from Steve."), turn("CEO", asked, "E"),
+             turn("CEO", ANSWER, "E")]
+    assert transcript_split.roles(turns)[5:] == ["analyst", "management"]
+    assert "cost of the project" not in halves(turns)[1]
+
+
+def test_an_answer_that_ends_without_a_question_stays_management():
+    turns = [turn("CEO", REMARKS), turn("Operator", "The next question comes from Steve."), turn("CEO", ANSWER),
+             turn("CFO", ANSWER)]
+    assert transcript_split.roles(turns)[2] == "management"
+
+
+def test_the_hosts_agenda_before_more_remarks_is_no_hand_over():
+    turns = [turn("CEO", REMARKS), turn("Investor Relations", "After Luca we will open the line for questions."),
+             turn("CFO", REMARKS), turn("Operator", "Please go ahead."), turn("Analyst", "Why?"), turn("CEO", ANSWER)]
+    prepared, _, meta = halves(turns)
+    assert meta["boundary"] == 4 and prepared.count(REMARKS) == 2
+
+
+def test_a_host_who_only_moves_the_call_along_reads_no_question():
+    turns = [turn("CEO", REMARKS), turn("Investor Relations", "Operator, could we have the first question, please?"),
+             turn("CFO", REMARKS), turn("Analyst", "Why?"), turn("CEO", ANSWER)]
+    assert halves(turns)[2]["boundary"] == 3
+
+
+def test_a_manager_who_reads_a_shareholders_question_to_a_colleague_starts_the_questions():
+    read_out = "Our first question comes from a shareholder. When do you expect the first satellite to be in orbit?"
+    turns = [turn("CEO", REMARKS, "E"), turn("Vice President, Strategy", read_out, "S"), turn("CEO", ANSWER, "E")]
+    assert halves(turns)[2]["boundary"] == 1
+
+
+def test_a_call_that_opens_on_the_first_question_needs_no_remarks():
+    turns = [turn("Operator", "Welcome. Our first question comes from Bob."), turn("CEO", ANSWER)]
+    prepared, qa, _ = halves(turns)
+    assert prepared is None and qa == ANSWER
+
+
+def test_a_title_that_names_investor_relations_wins_over_the_other_words_in_it():
+    for title in ("Director of Investor Relations / Moderator", "VP, IR", "IR Officer", "Head of Shareholder Relations",
+                  "Manager, Investor Communications", "Vice President, Market Intelligence, Investor and Public Relations"):
+        assert transcript_split.role(title) == "ir", title
+    for title in ("Air Director", "Vice President of Communications", "CIRO"):
+        assert transcript_split.role(title) == "management", title

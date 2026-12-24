@@ -12,10 +12,21 @@ boundary has no Q&A half, and ``management_halves`` then answers ``qa`` None rat
 
 **Management turns only** (#1868, measured over 56 calls on 7 Dec 2026): a half that keeps the operator, investor
 relations' safe-harbor reading and the analysts' questions measures the analysts' "could / maybe / whether" as
-management's uncertainty. So every turn gets a role (``role``), the halves keep only management's words, and safe-
-harbor sentences are dropped. The boundary is the first analyst turn **or** the first operator / moderator turn that
-opens the questions ("first question", "open the line", ...), whichever comes first: on calls whose questions a
-moderator reads out there is no analyst title at all (ODC, YRD).
+management's uncertainty. So every turn gets a role (``roles``), the halves keep only management's words, and safe-
+harbor sentences are dropped.
+
+**Version 2** (#2298): a reader marked 40 calls on 23 Dec 2026 and version 1 had 33 right. Its misses, and what
+answers them here:
+
+* questions of shareholders that a host reads out before the first analyst is on the line (COIN, PLTR): such a turn
+  is the boundary too (``_reads_question``);
+* the operator's hand-over with the first question glued to it (TXN): the boundary is the hand-over turn itself, not
+  the turn after it. No operator word is in either half, so the halves are the same;
+* a host whose title does not say investor relations (RKLB, KLAC, PLTR): whoever opens the call, reads the safe-harbor
+  text and gives no remarks is ``ir`` for the whole call (``_hosts``);
+* an analyst's question under a manager's name (D): ``_mislabelled_question``.
+
+Two speakers whose names the provider swapped (DE) cannot be seen from the turns and stay wrong.
 
 The per-turn ``sentiment`` the provider sends is **not** read here. R8 measures Loughran-McDonald dictionary rates
 over our own tokenizer; the provider's number is a different measurement and swapping it in would change what
@@ -27,21 +38,52 @@ import re
 from collections.abc import Mapping
 from typing import Optional
 
+VERSION = 2
+
 #: A turn is an analyst's when its title names one. Matched on the lowercased title so that ``Analyst``,
 #: ``Analysts`` and a title that carries a firm name all count; the measured call used the bare ``Analyst``.
 ANALYST = "analyst"
 OPERATOR = ("operator", "moderator")
-IR = ("investor relations", "head of ir", " ir ")
-#: Words with which an operator or moderator hands the call to the questions.
-#: Only an operator's or moderator's turn counts, and only a hand-over, not the opening's "there will be a
-#: question-and-answer session later".
-QA_CUES = ("first question", "open the line", "open the call for questions", "open the call up for questions",
-           "open it up for questions", "open the floor", "begin the question", "start the question",
-           "now take questions", "take our first")
+#: Investor relations goes before the other two: "Director of Investor Relations / Moderator" is the company's host.
+IR = re.compile(r"\binvestor relations\b|\binvestor (and|&) public relations\b|\binvestor communications\b"
+                r"|\bshareholder relations\b|\bir\b")
+#: The people whose words are the company's remarks. They stay management when they read the safe-harbor text too.
+EXECUTIVE = re.compile(r"\bchief\b|\bc[a-z]o\b|(?<!vice )\bpresident\b|\bchair(man|woman|person)?\b|\bfounder\b")
+#: Words with which an operator, a moderator or a host hands the call to the questions, not the opening's "there will be
+#: a question-and-answer session later".
+QA_CUE = re.compile(r"first question|open (up )?the (line|floor|phone)|open (up )?(the call|it)( up)?( now)? (for|to) "
+                    r"|(begin|start) (the|our|today's) (question|q&a)|take our first"
+                    r"|now (be )?(take|taking|conduct|conducting) (a |your |our )?(brief )?question")
+#: The first question named together with who asks it: a hand-over even when no manager has spoken yet.
+FIRST_FROM = re.compile(r"first question[^.?!]{0,40}\b(is|comes?|coming)\b[^.?!]{0,20}\bfrom\b")
+ANNOUNCES = re.compile(r"\b(first|next|last|final|following) question\b|\bline (of|is)\b"
+                       r"|\bquestions? (is|comes?|coming)\b[^.?!]{0,30}\bfrom\b")
+#: A sentence with a question mark that only moves the call along.
+HOUSEKEEPING = re.compile(r"\boperator,|, operator\b|\bgo ahead\b|\bhear (me|us|you)\b"
+                          r"|\b(are|if) (you|we)( are|'re)? ready\b"
+                          r"|\b(can|could|may|shall|should) we (please )?(have|get|take|go|move|start|begin|open)\b"
+                          r"|\bwould you (please|like to (start|begin|take|go))\b")
+SUBMITTED = re.compile(r"\bquestions?\b[^.?!]{0,60}\b(submitted|received|sent in)\b"
+                       r"|\bquestions?\b[^.?!]{0,60}\bfrom (our |an? |the )?((retail|individual) )?"
+                       r"(investor|shareholder|stockholder)"
+                       r"|\b(investor|shareholder|stockholder)s?\b[^.?!]{0,60}\b(asks?|asked)\b")
 SAFE_HARBOR = re.compile(r"forward[- ]looking statement|safe harbo", re.I)
+#: The company's host presents the people beside them; a telephone operator does not say this.
+PRESENTS = re.compile(r"\bjoining me\b|\bjoined (today |here )?by\b|\bwith me (today|on|are|is|here)\b")
 SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
+#: Under this many words a turn is a courtesy, as in the audit of 23 Dec 2026.
+SHORT = 20
+#: A host hosts: the opening is at most this long, and no other turn of theirs before the questions reaches ``REMARKS``.
+OPENING, REMARKS = 450, 200
+#: The opening is one of the first turns.
+OPENING_TURNS = 4
+#: A longer management turn is remarks, even when it quotes a question.
+READ_OUT = 150
+
 JOIN = "\n\n"
+#: Speaker names that do not name a person, so nothing said under one tells about another turn under it.
+NOBODY = re.compile(r"^(|operator|moderator|host|analyst|unknown.*|unidentified.*|company representative|speaker.*)$")
 
 
 def is_analyst(title) -> bool:
@@ -49,15 +91,86 @@ def is_analyst(title) -> bool:
 
 
 def role(title) -> str:
-    """``analyst``, ``operator``, ``ir`` or ``management`` for a turn's title."""
-    t = f" {str(title or '').strip().lower()} "
+    """``analyst``, ``operator``, ``ir`` or ``management`` as a turn's title alone gives it."""
+    t = str(title or "").strip().lower()
+    if IR.search(t):
+        return "ir"
     if ANALYST in t:
         return "analyst"
     if any(k in t for k in OPERATOR):
         return "operator"
-    if any(k in t for k in IR):
-        return "ir"
     return "management"
+
+
+def _said(turn) -> str:
+    return re.sub(r"\s+", " ", str(turn.get("content") or "")).strip().lower().replace("\u2019", "'")
+
+
+def _size(turn) -> int:
+    return len(str(turn.get("content") or "").split())
+
+
+def _questions(said: str) -> list[str]:
+    """The sentences that end in a question mark, also where a closing quote mark follows it."""
+    return [s for s in SENTENCE.split(said) if s.rstrip("\"')\u201d ").endswith("?")]
+
+
+def _name(turn) -> str:
+    return re.sub(r"\s+", " ", str(turn.get("speaker") or "")).strip().lower()
+
+
+def _hosts(rows, out) -> None:
+    """Mark the company's host as ``ir``: a turn among the first ones that reads the safe-harbor text (or presents the
+    people on the call), by nobody of the executive titles, who gives no remarks. Once a manager has given remarks the
+    opening is over. A named host is ``ir`` in every turn, an unnamed one only in that one."""
+    asked = next((i for i, r in enumerate(out) if r == "analyst"), len(rows))
+    for i, turn in enumerate(rows[:OPENING_TURNS]):
+        said, title = _said(turn), str(turn.get("title") or "").lower()
+        if i >= asked:
+            return
+        host = out[i] in ("operator", "management") and _size(turn) <= OPENING and not EXECUTIVE.search(title) and (
+            PRESENTS.search(said) or (out[i] == "management" and SAFE_HARBOR.search(said)))
+        if not host:
+            if out[i] == "management" and _size(turn) >= SHORT:
+                return
+            continue
+        name = _name(turn)
+        same = [i] if NOBODY.match(name) else [k for k, t in enumerate(rows) if _name(t) == name]
+        if any(_size(rows[k]) >= REMARKS for k in same if k != i and k < asked):
+            return
+        for k in same:
+            if out[k] in ("operator", "management"):
+                out[k] = "ir"
+
+
+def _mislabelled_question(rows, out, i) -> bool:
+    """The operator has just announced a question, and what follows under a manager's title ends in a question that
+    another management turn answers."""
+    if not (0 < i < len(rows) - 1 and out[i] == "management" and out[i - 1] == "operator" and out[i + 1] == "management"
+            and _size(rows[i]) >= SHORT and ANNOUNCES.search(_said(rows[i - 1]))):
+        return False
+    return _asks(" ".join(SENTENCE.split(_said(rows[i]))[-3:]))
+
+
+def _glued_question(rows, out, i) -> bool:
+    """An operator's turn that announces a question and goes on to ask it: management answers at once, and more than
+    half of the words stand after the announcement."""
+    said = _said(rows[i])
+    m = ANNOUNCES.search(said)
+    if not (m and out[i] == "operator" and i + 1 < len(rows) and out[i + 1] == "management"):
+        return False
+    after = said[m.end():]
+    return len(after.split()) * 2 > len(said.split()) and _asks(" ".join(SENTENCE.split(after)[-3:]))
+
+
+def roles(rows) -> list[str]:
+    """One role a turn, from its title and, where the title misleads, from what is said."""
+    out = [role(t.get("title")) for t in rows]
+    _hosts(rows, out)
+    for i in range(len(rows)):
+        if _mislabelled_question(rows, out, i) or _glued_question(rows, out, i):
+            out[i] = "analyst"
+    return out
 
 
 def _clean(text) -> str:
@@ -65,30 +178,66 @@ def _clean(text) -> str:
     return " ".join(s for s in SENTENCE.split(str(text or "").strip()) if s and not SAFE_HARBOR.search(s)).strip()
 
 
-def boundary(rows) -> tuple[Optional[int], str]:
-    """``(index of the first Q&A turn, how it was found)``: ``analyst``, ``cue``, or ``(None, "none")``."""
-    first_analyst = next((i for i, t in enumerate(rows) if is_analyst(t.get("title"))), None)
+def _asks(said: str) -> bool:
+    """Whether a real question is put: a question of six words or more that does not only move the call along."""
+    return any(len(s.split()) >= 6 and not HOUSEKEEPING.search(s) for s in _questions(said))
+
+
+def _reads_question(rows, who, i) -> bool:
+    """A question that somebody of the company reads out for a shareholder: the host after management has spoken, or a
+    short turn of a manager that says whose question it is, answered by another management turn."""
+    said = _said(rows[i])
+    if "question" not in said or not _asks(said):
+        return False
+    if who[i] in ("ir", "operator"):
+        return True
+    return (_size(rows[i]) <= READ_OUT and i + 1 < len(rows) and who[i + 1] == "management"
+            and _name(rows[i]) != _name(rows[i + 1]) and bool(ANNOUNCES.search(said) or SUBMITTED.search(said)))
+
+
+def boundary(rows, who=None) -> tuple[Optional[int], str]:
+    """``(index of the turn the questions begin with, how it was found)``: ``analyst``, ``cue`` (the hand-over turn),
+    ``read`` (a question the company reads out), or ``(None, "none")``. The earliest one wins."""
+    who = roles(rows) if who is None else who
+    first_analyst = next((i for i, r in enumerate(who) if r == "analyst"), None)
     # A cue counts only after management has spoken: the operator's opening often reads the whole agenda.
-    spoke = next((i for i, t in enumerate(rows) if role(t.get("title")) == "management"), len(rows))
-    first_cue = next((i + 1 for i, t in enumerate(rows) if i > spoke and role(t.get("title")) == "operator"
-                      and any(c in str(t.get("content") or "").lower() for c in QA_CUES)), None)
-    found = [(i, how) for i, how in ((first_analyst, "analyst"), (first_cue, "cue")) if i is not None]
+    spoke = next((i for i, r in enumerate(who) if r == "management"), len(rows))
+
+    def remarks_follow(i) -> bool:
+        """Management still speaks between turn ``i`` and the first analyst: a host's word was only the agenda. With no
+        analyst in the call every answer would look like that, so there the host's word is taken."""
+        return any(who[k] == "management" and _size(rows[k]) >= SHORT for k in range(i + 1, first_analyst or i + 1))
+
+    def cue(i) -> bool:
+        said = _said(rows[i])
+        if who[i] == "operator":
+            return bool(FIRST_FROM.search(said)) or (i > spoke and bool(QA_CUE.search(said)))
+        if who[i] != "ir" or i <= spoke:
+            return False
+        return bool(FIRST_FROM.search(said)) or (bool(QA_CUE.search(said)) and not remarks_follow(i))
+
+    first_cue = next((i for i in range(len(rows)) if cue(i)), None)
+    first_read = next((i for i in range(spoke + 1, len(rows)) if _reads_question(rows, who, i)), None)
+    found = [(i, how) for i, how in ((first_analyst, "analyst"), (first_cue, "cue"), (first_read, "read"))
+             if i is not None]
     return min(found) if found else (None, "none")
 
 
 def management_halves(turns) -> tuple[Optional[str], Optional[str], dict]:
     """``(prepared, qa, meta)``: management's words before and from the boundary, either None when it has none.
 
-    ``meta`` carries ``boundary`` (the turn index), ``split`` (``analyst`` / ``cue`` / ``none``) and the turn count, so
-    a stored figure says how its halves were cut. With no boundary there is no Q&A half (``qa`` None), never a guess.
+    ``meta`` carries ``boundary`` (the turn index), ``split`` (``analyst`` / ``cue`` / ``read`` / ``none``) and the turn
+    count, so a stored figure says how its halves were cut. With no boundary there is no Q&A half (``qa`` None), never a
+    guess.
     """
     rows = [t for t in (turns or []) if isinstance(t, Mapping)]
-    at, how = boundary(rows)
+    who = roles(rows)
+    at, how = boundary(rows, who)
     end = len(rows) if at is None else at
 
-    def text(part):
-        body = JOIN.join(c for c in (_clean(t.get("content")) for t in part
-                                     if role(t.get("title")) == "management") if c)
+    def text(start, stop):
+        said = (_clean(rows[k].get("content")) for k in range(start, stop) if who[k] == "management")
+        body = JOIN.join(c for c in said if c)
         return body or None
-    return text(rows[:end]), (text(rows[end:]) if at is not None else None), {"boundary": at, "split": how,
-                                                                              "turns": len(rows)}
+    return text(0, end), (text(end, len(rows)) if at is not None else None), {"boundary": at, "split": how,
+                                                                             "turns": len(rows)}
