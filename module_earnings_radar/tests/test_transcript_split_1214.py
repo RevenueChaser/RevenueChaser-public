@@ -237,6 +237,9 @@ def test_a_manager_who_passes_the_word_to_a_colleague_by_name_is_no_analyst():
     assert transcript_split.roles(turns)[2] == "management"
     turns[3] = turn("CFO", ANSWER, "Kay Numbers")                   # nobody called Jim answers: these are asked words
     assert transcript_split.roles(turns)[2] == "analyst"
+    turns[2:] = [turn("CEO", ANSWER + " Eve, how do you see the cost of the project?", "Eve Boss"),
+                 turn("CEO", ANSWER, "Eve Boss")]                    # nobody calls themselves by name
+    assert transcript_split.roles(turns)[2] == "analyst"
 
 
 def test_an_operator_who_checks_the_line_or_reads_a_question_out_stays_operator():
@@ -271,3 +274,24 @@ def test_a_hand_over_that_is_mostly_the_operators_stays_operator():
             "so that everybody gets a turn. The first question comes from Bob. Hi, how are orders in the second half?")
     turns = [turn("CEO", REMARKS), turn("Operator", said), turn("CEO", ANSWER)]
     assert transcript_split.roles(turns)[1] == "operator" and halves(turns)[2]["boundary"] == 1
+
+
+def test_a_hosts_farewell_after_the_last_analyst_keeps_them_the_host():
+    turns = [turn("Vice President of Communications", "Joining me today is our CEO.", "Kim Host"), turn("CEO", REMARKS, "E"),
+             turn("Analyst", "Why?", "Bob"), turn("CEO", ANSWER, "E"), turn("Analyst", "Great, that is helpful.", "Bob"),
+             turn("Vice President of Communications", "Thank you all for your time and your interest. " * 4, "Kim Host")]
+    assert [transcript_split.roles(turns)[i] for i in (0, 5)] == ["ir", "ir"]
+
+
+def test_a_speech_that_mentions_the_first_question_investors_ask_stays_remarks():
+    speech = ANSWER * 10 + " The first question we get from investors is about margins. Where do margins go from here on?"
+    turns = [turn("CEO", REMARKS, "E"), turn("CFO", speech, "F"), turn("Operator", "Our first question comes from Bob."),
+             turn("Analyst", "Why?", "Bob"), turn("CEO", ANSWER, "E")]
+    assert halves(turns)[2]["boundary"] == 2
+
+
+def test_a_long_first_answer_is_still_an_answer_when_the_host_reads_on():
+    ask = "The next question from our shareholders is: when will the new model be on the road in more cities?"
+    turns = [turn("CEO", REMARKS, "E"), turn("Investor Relations", ask, "Ann"), turn("CEO", ANSWER * 25, "E"),
+             turn("Investor Relations", ask, "Ann"), turn("CEO", ANSWER, "E"), turn("Analyst", "Why?", "Bob")]
+    assert halves(turns)[2]["boundary"] == 1
