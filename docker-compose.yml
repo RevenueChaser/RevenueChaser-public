@@ -33,7 +33,7 @@ services:
   # The v2 door (v2/door/, run plan step 6): the read-only /api/v1 over the v2 envelopes, and the static v2 web
   # files. Not the dashboard: app/dashboard.py keeps port 8000 and is not touched until run plan step 21.
   #
-  #   RC_BUILD_SHA=$(git rev-parse HEAD) RC_CACHE_DIR=/path/to/.cache docker compose up -d --build door
+  #   RC_BUILD_SHA=$(git rev-parse HEAD) RC_CACHE_DIR=/path/to/.cache docker compose up -d --build --no-deps door
   #
   door:
     build:

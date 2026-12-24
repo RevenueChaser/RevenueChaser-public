@@ -12,8 +12,10 @@ if [ -f "$MANIFEST" ] && ! report=$(redis-check-aof "$MANIFEST" 2>&1); then
     file=$DATA/appendonlydir/$(echo "$line" | sed -n 's/.*filename=\([^,]*\),.*/\1/p')
     cut=$(echo "$line" | sed -n 's/.*diff=\([0-9]*\).*/\1/p')
     if [ -f "$file" ] && [ "${cut:-0}" -gt 0 ] && [ "$cut" -le "$MAX_CUT" ]; then
-        echo "redis-start: $file is damaged, cutting its last $cut bytes"
-        tail -c "$cut" "$file" > "$DATA/aof-cut-$(date +%Y%m%dT%H%M%S)" && echo y | redis-check-aof --fix "$MANIFEST"
+        echo "redis-start: $file is damaged in its last $cut bytes, repairing"
+        kept=$DATA/aof-cut-$(date +%Y%m%dT%H%M%S)
+        # It refuses a file that is not the last one; Docker starts this again and again, so no copy stays then.
+        { tail -c "$cut" "$file" > "$kept" && echo y | redis-check-aof --fix "$MANIFEST"; } || rm -f "$kept"
     else
         echo "redis-start: the append file is damaged and was left alone: $line"
     fi
