@@ -14,7 +14,9 @@ one), as for the spine's SEC file.
 """
 from __future__ import annotations
 
+import re
 from typing import Callable
+from urllib.parse import urljoin
 
 import httpx
 
@@ -31,6 +33,15 @@ _shared_pace: Callable[[], bool] = sec_throttle.pace
 def www_base() -> str:
     from ....core.providers import sec_edgar
     return sec_edgar.SEC_WWW_BASE.rstrip("/")
+
+
+def links(html: str, page: str, pattern: re.Pattern, key: Callable[[re.Match], str]) -> dict[str, str]:
+    """``{key(match): absolute URL}`` of the page's links that ``pattern`` finds (its group 1 is the href), each
+    resolved against the page. The first link of a key wins."""
+    out: dict[str, str] = {}
+    for m in pattern.finditer(html):
+        out.setdefault(key(m), urljoin(page, m[1]))
+    return out
 
 
 class Pacer:
