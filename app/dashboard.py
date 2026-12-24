@@ -928,6 +928,25 @@ def _view_credit_report() -> str:
     return _memo_render("module_credit_report", week, lambda: cr_board.render_html(cr_board.payload(week)))
 
 
+@app.route("/api/credit-report/v2")
+def api_credit_report_v2():
+    """What v2's Credit Report screen draws of one weekly report (#1238): v1's page as words for ``?week=yyyy-mm-dd`` (an
+    unknown one is the newest), read from the board's store and re-used while no data file changed. Starts nothing."""
+    from revenuechaser.module_credit_report import board as cr_board, v2 as cr_v2
+    week = (request.args.get("week") or "").strip() or None
+    return jsonify(_memo_render("module_credit_report_v2", week, lambda: cr_v2.report_answer(cr_board.report(week))))
+
+
+@app.route("/api/credit-report/v2/debts")
+def api_credit_report_v2_debts():
+    """The two debt sections of the same screen, which no week changes: read once and kept while no data file changed; an
+    answer with an unreadable store in it is given once and not kept."""
+    from revenuechaser.module_credit_report import ai_debt, own_debt, v2 as cr_v2
+    return jsonify(_memo_whole("module_credit_report_v2_debts", None,
+                               lambda: cr_v2.debts_answer(ai_debt.payload(), own_debt.payload()),
+                               lambda answer: answer["whole"]))
+
+
 def _view_watchlists() -> str:
     """The Watch lists board (#786), or its empty page while no list has been made.
 

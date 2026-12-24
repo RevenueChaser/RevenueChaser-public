@@ -10,6 +10,7 @@ import {
   lastValue,
   OTHER_LABEL,
   SERIES_TOKENS,
+  stackedData,
   SeriesShapeError,
   seriesSum,
   seriesTokens,
@@ -125,5 +126,13 @@ describe('compact axis ticks', () => {
     expect(compactTick(999_950)).toBe('1M');
     expect(compactTick(5_000_000_000)).toBe('5B');
     expect(compactTick(-999_960_000)).toBe('-1B');
+  });
+});
+
+describe('stacked bars', () => {
+  it('put each part on those before it, highest first, and read a gap as nothing', () => {
+    expect(stackedData([[0, 1], [1, 2], [3, null], [5, 5]])).toEqual([[0, 1], [9, 7], [4, 2], [1, 2]]);
+    expect(stackedData([[0, 1], [null, 2]])).toEqual([[0, 1], [0, 2]]);
+    expect(stackedData([])).toEqual([]);
   });
 });

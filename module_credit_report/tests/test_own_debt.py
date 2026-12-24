@@ -191,7 +191,7 @@ def test_a_sheet_with_a_debt_line_and_no_total_refuses_an_older_smaller_total_26
                                         (5.0e6, "&lt;1%")])
 def test_the_share_at_its_edges_2688(held, text):
     r = {**_r(), "value_usd": held}
-    cells = own_debt._debt_cells(r, {"value": 1.0e9, "date": date(2031, 7, 31), "basis": "filed"}, True)
+    cells = own_debt._debt_cells(own_debt.debt_words(r, {"value": 1.0e9, "date": date(2031, 7, 31), "basis": "filed"}, True))
     assert f">{text}</" in cells and ("above the total" in cells) == (held > 1.0e9)
 
 

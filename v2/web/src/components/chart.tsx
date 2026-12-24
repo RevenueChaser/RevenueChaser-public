@@ -27,6 +27,7 @@ import {
   SeriesShapeError,
   seriesSum,
   seriesTokens,
+  stackedData,
 } from './series';
 
 /** How strong each band's fill is, the widest first. */
@@ -56,6 +57,21 @@ export function barRange(min: number, max: number): [number, number] {
 /** The y scale: linear, or for one price over decades logarithmic with a grid line at every doubling. */
 export function yScale(body: ChartBody, range?: uPlot.Scale['range']): uPlot.Scale {
   return { ...(range === undefined ? {} : { range }), ...(body.doubling === true ? { distr: 3, log: 2 } : {}) };
+}
+
+/** A stacked bar's whole, over the bar. */
+function drawTops(u: uPlot, tops: readonly string[], colour: string, font: string) {
+  const ctx = u.ctx;
+  ctx.save();
+  ctx.fillStyle = colour;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  tops.forEach((text, i) => {
+    const top = u.data[1]?.[i];
+    if (text !== '' && typeof top === 'number') ctx.fillText(text, u.valToPos(i, 'x', true), u.valToPos(top, 'y', true) - 4);
+  });
+  ctx.restore();
 }
 
 export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockProps) {
@@ -106,7 +122,8 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     // The edges of the bands stand before the series, so the lines are drawn over the fills.
     const bands = body.bands ?? [];
     const edges = bands.flatMap((band) => [band.low, band.high]);
-    const data = [shape.data[0], ...edges, ...shape.data.slice(1)] as uPlot.AlignedData;
+    const stacked = isBars && body.stacked === true;
+    const data = (stacked ? stackedData(shape.data) : [shape.data[0], ...edges, ...shape.data.slice(1)]) as uPlot.AlignedData;
     const fixed: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
     // Bars grow from zero, so the scale always includes it; a mirrored chart already spans both signs.
@@ -118,6 +135,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     const seriesCount = body.series.length;
     const categories = body.categories;
     const markerList = body.markers ?? [];
+    const tops = stacked ? (body.tops ?? []) : [];
     const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
 
     let chart: uPlot | null = null;
@@ -167,18 +185,19 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
           series: [
             {},
             ...edges.map(() => ({ stroke: 'transparent', width: 0, points: { show: false } })),
-            ...body.series.map((series, index) => {
+            ...(stacked ? body.series.map((_series, i) => i).reverse() : body.series.map((_series, i) => i)).map((index) => {
+              const series = body.series[index];
               const colour = resolved(tokens.names[index], element);
               if (isBars) {
                 // The first series (calls) stands left of the second in its slot, the order the legend reads.
-                const align: -1 | 0 | 1 = seriesCount === 2 ? (index === 0 ? -1 : 1) : 0;
+                const align: -1 | 0 | 1 = seriesCount === 2 && !stacked ? (index === 0 ? -1 : 1) : 0;
                 return {
                   label: series.name,
                   stroke: colour,
                   fill: colour,
                   width: 1,
                   paths: uPlot.paths.bars!({
-                    size: [seriesCount === 2 ? 0.46 : 0.6, 100],
+                    size: [seriesCount === 2 && !stacked ? 0.46 : 0.6, 100],
                     align,
                     radius: 0,
                   }),
@@ -197,11 +216,12 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
             }),
           ],
           hooks:
-            markerList.length === 0
+            markerList.length === 0 && !tops.some(Boolean)
               ? undefined
               : {
                   draw: [
                     (u: uPlot) => {
+                      drawTops(u, tops, resolved('--fg', element), `${11 * ratio}px ${getComputedStyle(element).fontFamily}`);
                       const ctx = u.ctx;
                       const { top, height: plotHeight } = u.bbox;
                       ctx.save();

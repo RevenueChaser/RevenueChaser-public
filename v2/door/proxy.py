@@ -153,6 +153,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/sec_13f/congress",
         # LEAPS (same plan, step 8): one session of the board, read live as v1's page is. The board has no job to start.
         "/api/leaps/v2",
+        # Credit Report (same step): one weekly report as v1's page draws it, and the two debt sections. Both are live reads;
+        # the job that reads the PDFs (`/run/credit_report`) has no row.
+        "/api/credit-report/v2",
+        "/api/credit-report/v2/debts",
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",

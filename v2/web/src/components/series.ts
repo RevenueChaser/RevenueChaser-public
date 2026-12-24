@@ -81,6 +81,19 @@ export function alignedData(body: Pick<ChartBody, 't' | 'series' | 'bands'>): Ar
   return [xs, ...body.series.map((series) => ('points' in series ? series.points.map(([, y]) => y) : []))];
 }
 
+/** The columns of a stacked chart as uPlot draws them, `[x, top … base]`: each is its own value on top of those before it, and
+ * the highest comes first, so a lower one is painted over it. A gap counts as nothing. */
+export function stackedData(data: ReadonlyArray<ReadonlyArray<number | null>>): Array<Array<number | null>> {
+  if (data.length === 0) return [];
+  const [xs, ...columns] = data;
+  const sums: number[][] = [];
+  for (const column of columns) {
+    const under = sums.at(-1);
+    sums.push(column.map((value, i) => (value ?? 0) + (under?.[i] ?? 0)));
+  }
+  return [[...xs], ...sums.reverse()];
+}
+
 /** A series' last drawn value, for the legend: the newest entry that is not a gap. */
 export function lastValue(column: ArrayLike<number | null>): number | null {
   for (let index = column.length - 1; index >= 0; index -= 1) {
