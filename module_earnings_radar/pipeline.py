@@ -1305,7 +1305,7 @@ def _build_earnings_detail(hist: list[dict], fin_records: list[dict] = None,
             "two_day": two_day,
             "eps_actual": actual,
             "eps_est": estimate,
-            "eps_basis": h.get("eps_basis"),      # which kind of EPS number the two are (#2777)
+            "eps_basis": h.get("eps_basis") or shown.eps_basis(h),      # which kind of EPS number the two are; a tape row names no source (#2777)
             "surprise_dollar": surprise_dollar,
             "surprise_pct": surprise_pct,
             "revenue_actual": revenue_actual,

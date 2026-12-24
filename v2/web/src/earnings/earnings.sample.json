@@ -494,46 +494,46 @@
          {
           "t": "+2",
           "tone": "pos",
-          "tip": "2025-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
+          "tip": "2024-12-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "—",
           "tone": "muted",
-          "tip": "2025-06-30: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
+          "tip": "2025-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "+6",
           "tone": "pos",
-          "tip": "2025-09-30: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
+          "tip": "2025-06-30: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "+0",
           "tone": "muted",
-          "tip": "2025-12-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
+          "tip": "2025-09-30: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "-125",
           "tone": "neg",
-          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
+          "tip": "2025-12-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "+3",
+          "tone": "pos",
+          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
+         },
+         {
+          "t": "+5",
           "tone": "pos",
           "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)",
           "cut": true
          },
          {
-          "t": "+5",
-          "tone": "pos",
-          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
-         },
-         {
           "t": "+480",
           "tone": "pos",
-          "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
          }
         ],
-        "sub": "3 beat",
+        "sub": "2 beat",
         "tag": "non-GAAP"
        },
        "sinceEr": {
@@ -1172,12 +1172,12 @@
          {
           "t": "+1",
           "tone": "muted",
-          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)"
          },
          {
           "t": "+0",
           "tone": "muted",
-          "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
          }
         ],
         "sub": "2 in line",
@@ -2604,22 +2604,23 @@
        },
        "beatMiss": {
         "t": "+4 -2 -6",
-        "tip": "EPS surprise %, last 3 quarters (non-GAAP)",
+        "tip": "EPS surprise %, last 3 quarters (non-GAAP); a line stands where the EPS numbers change basis (Alpha Vantage's do for reports from 2026-06-22 on)",
         "chips": [
          {
           "t": "+4",
           "tone": "pos",
-          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "-2",
           "tone": "neg",
-          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)",
+          "cut": true
          },
          {
           "t": "-6",
           "tone": "neg",
-          "tip": "2026-12-31: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-09-30: 1.1 vs 1.0 (finnhub)"
          }
         ],
         "sub": "2 miss",

@@ -81,6 +81,12 @@ def test_the_drawer_says_how_many_of_the_shown_quarters_are_on_another_basis(mon
     assert "EPS basis" not in dict(v2_split._figures([])["eps"])
 
 
+def test_the_stored_tapes_rows_name_no_source_and_go_by_their_day(monkeypatch):
+    monkeypatch.setattr(pipeline, "today_ny", lambda: date(2026, 12, 24))
+    tape = [{"report_date": day, "ending_fiscal_quarter": end, "actual_eps": 1.05, "street_mean_est": 1.0} for end, day in DAYS]
+    assert [q["eps_basis"] for q in pipeline._build_earnings_detail(tape)] == ["before"] * 6 + ["after"] * 2
+
+
 def test_v1s_drawer_script_says_the_same_words():
     script = re.search(r"(?s)function renderEpsMetrics\(qs\) \{.*?\n\}", report_source()).group(0)
     assert "quarters are on another basis than the newest" in script

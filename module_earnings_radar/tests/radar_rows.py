@@ -54,7 +54,7 @@ def since(pct: float) -> str:
 
 
 def beats(*surprises) -> list[dict]:
-    ends = [date.fromisoformat(f"202{6 - i // 4}-{('12-31', '09-30', '06-30', '03-31')[i % 4]}") for i in range(len(surprises))]
+    ends = [date.fromisoformat(f"{2026 - (i + 1) // 4}-{('09-30', '06-30', '03-31', '12-31')[i % 4]}") for i in range(len(surprises))]
     return [{"period_end": f"{ends[i]}", "report_date": f"{ends[i] + timedelta(days=35)}", "eps_reported": 1.1, "eps_estimate": 1.0, "surprise_pct": s, "source": "finnhub"} for i, s in enumerate(surprises)]
 
 
