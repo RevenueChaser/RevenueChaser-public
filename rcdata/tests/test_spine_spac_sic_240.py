@@ -287,3 +287,13 @@ def test_an_8k_item_506_in_the_stored_filing_list_keeps_a_merged_shell_in_tier_a
         con.close()
     built_with("002968", "9995")
     assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == (want, "spac" if want == "B" else "common")
+
+
+def test_a_broken_filing_list_does_not_stop_the_spine_build(built_with):
+    from revenuechaser.rcdata.build import base
+    cik = next(str(int(c["cik"])) for c in fx.COMPANY if c["gvkey"] == "002968")
+    path = base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"PAR1 cut off")
+    built_with("002968", "9995")
+    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == ("A", "common")      # as with no stored list
