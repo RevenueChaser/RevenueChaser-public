@@ -352,6 +352,10 @@ private fun Fold(b: SpxBlock.Fold, day: String, narrow: Boolean) {
     if (open) Blocks(b.blocks, day, narrow)
 }
 
+/** A closed box of another board in the same form (Earnings Radar's formulas and methodology). */
+@Composable
+internal fun RcFoldPanel(title: String, blocks: List<SpxBlock>) = CoPanel { Fold(SpxBlock.Fold(title, blocks), "", narrow = false) }
+
 /** The step the check stands at is framed. */
 @Composable
 private fun Step(s: SpxStep) {
@@ -393,7 +397,7 @@ private fun Zone(z: SpxZone) = Row(Modifier.fillMaxWidth(), horizontalArrangemen
 
 // ── the drawings; a label is never scaled ──
 
-private fun DrawScope.word(ink: TextMeasurer, text: String, x: Float, y: Float, color: Color, end: Boolean = false, middle: Boolean = false, bold: Boolean = false) {
+internal fun DrawScope.word(ink: TextMeasurer, text: String, x: Float, y: Float, color: Color, end: Boolean = false, middle: Boolean = false, bold: Boolean = false) {
     val said = ink.measure(text, TextStyle(color = color, fontSize = 10.5.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, fontFamily = Tabular.fontFamily, fontFeatureSettings = "tnum"))
     val left = x - if (end) said.size.width.toFloat() else if (middle) said.size.width / 2f else 0f
     drawText(said, topLeft = Offset(left.coerceIn(0f, maxOf(0f, size.width - said.size.width)), y - said.size.height / 2f))
