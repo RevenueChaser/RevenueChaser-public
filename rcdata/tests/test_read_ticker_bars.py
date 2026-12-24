@@ -47,6 +47,7 @@ def test_a_renamed_security_reads_its_whole_history_under_todays_ticker():
     assert list(frame["ticker"].unique()) == ["NEW"]
     assert list(frame["close"]) == [10, 11, 12, 13, 14]
     assert read.last_sessions(["NEW", "OLD"]) == {"NEW": DAYS[4]}
+    assert set(read.first_sessions(["NEW", "OLD"])) == {"NEW"} and read.first_sessions([]) == {}
 
 
 def test_split_and_total_return_bases_apply_the_stored_factors():
