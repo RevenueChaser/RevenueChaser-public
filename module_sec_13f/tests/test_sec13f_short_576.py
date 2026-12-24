@@ -176,7 +176,8 @@ def test_a_split_recorded_twice_divides_the_count_once(monkeypatch):
     monkeypatch.setattr(read, "shares", lambda ids, measure=None: [
         {"security_id": "s", "value": 24_350_000.0, "as_of": ex - timedelta(days=200)}])
     monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "GFAI", "security_type": "common"}])
-    monkeypatch.setattr(read, "latest_market", lambda tickers: {"GFAI": {"market_cap": 799_000.0, "price": 1.0}})
+    # Under 1.25x the count (#2748): further up, new shares were issued and cap ÷ price stands in.
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {"GFAI": {"market_cap": 719_000.0, "price": 1.0}})
     assert ownership.shares_outstanding(["GFAI"], today)["GFAI"]["shares"] == pytest.approx(24_350_000 / 40)
 
 

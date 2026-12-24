@@ -514,6 +514,8 @@ def split_factors_13f(periods: dict, misdated: dict | None = None) -> dict[str, 
 #: HQ's cover says 1 share, GENI's is 26x too small).
 SHARES_DISAGREE = 3.0
 SHARES_FILED_FIT = 1.5      # a count from before a split stands as filed only this near cap ÷ price (OPTT: 2.6x)
+#: Market cap ÷ price this far above the cover: shares were issued since it (#2748: KMB 1.85x, RIG 1.96x).
+SHARES_MOVED = 1.25
 #: A cover count older than this is not used (decision K: 429 board tickers had a count from before 2026).
 SHARES_MAX_AGE_DAYS = 365
 #: Where market cap ÷ price may stand in for a missing count: plain one-class common (decision I, narrowed by K).
@@ -532,7 +534,9 @@ def shares_outstanding(tickers, today: date | None = None, misdated: dict | None
       its day is applied, so the count is on today's share basis (#2399); a count already closer to market cap ÷
       price as filed stays as filed when it is within ``SHARES_FILED_FIT`` x of it (a name that split and then sold
       new stock, RUBI 22 Dec 2026); further off, the estimate below stands in (OPTT). A split with no
-      market cap ÷ price to check it against gives no shares.
+      market cap ÷ price to check it against gives no shares. The estimate also stands in when it is over
+      ``SHARES_MOVED`` x the count: a merger or an offering reaches the price file's own count months before the
+      next cover (#2748). Not when it is lower: a cover can count every class where the price file counts one.
     - ``source`` ``estimate``: no usable count, and the ticker is one-class common or a REIT: the newest market cap
       ÷ the newest close. The board marks it ``≈``.
     - ``shares`` None: neither; ``note`` says why, so the cell can say it rather than show a bare dash.
@@ -597,6 +601,8 @@ def shares_outstanding(tickers, today: date | None = None, misdated: dict | None
                 filed, n = n, min(carried, n, key=lambda count: abs(math.log(count / est)))
                 usable = (n != filed or not estimable
                           or not SHARES_FILED_FIT < max(n / est, est / n) <= SHARES_DISAGREE)
+            if estimable and SHARES_MOVED * n < est <= SHARES_DISAGREE * n:
+                usable = False
             if usable:
                 if est is not None and max(n / est, est / n) > SHARES_DISAGREE:
                     out[t]["note"] = (f"shares count {n:,.0f} and market cap ÷ price {est:,.0f} differ over "
