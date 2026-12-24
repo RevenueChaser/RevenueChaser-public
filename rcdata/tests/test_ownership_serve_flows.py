@@ -547,6 +547,8 @@ def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
                    Q3) == [(240_000.0, 0.0, 6)]
     assert _served("SELECT * FROM sec13f_filer_breaks") == [("AAPL", Q3, "", None, "reportable", 1020.0)]
     assert [(r["ticker"], r["kind"]) for r in read.filer_breaks_13f(["AAPL", "MSFT"])] == [("AAPL", "reportable")]
+    assert len(read.filer_breaks_13f(["AAPL"], [Q3], "reportable")) == 1
+    assert read.filer_breaks_13f(["AAPL"], [Q3], "started") == []
 
 
 def test_only_a_share_held_while_off_the_list_became_reportable():

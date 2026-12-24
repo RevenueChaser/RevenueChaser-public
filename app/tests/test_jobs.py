@@ -282,6 +282,8 @@ class TestWorkerLane:
         seen = []
 
         def execute(job_id):
+            if job_id not in ("a", "b"):
+                return                       # an earlier test's job: the process' own worker calls this fake too
             seen.append(job_id)
             if job_id == "a":
                 raise RuntimeError("raised outside the job's own handling")
