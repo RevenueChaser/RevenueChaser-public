@@ -165,7 +165,7 @@ fun CreditScreen(
         }
         if (r != null) {
             item { RelAbout(r.help, "help" in ui.folds) { ui.flip("help") } }
-            item { RcFooter("weekly report, SEC N-PORT, TickerInside${r.shown?.let { " · report of $it" } ?: ""} · live read${snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
+            item { RcFooter("weekly report, SEC N-PORT, TickerInside${r.shown?.let { " · report of $it" } ?: ""} · live read${snapshot?.savedAtMs?.takeIf { picked == null }?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
         }
     }
 }
@@ -188,7 +188,7 @@ private fun Weeks(r: CreditReport) = CoPanel {
     val near = r.near
     Row(Modifier.fillMaxWidth()) {
         Text("By report date", color = c.muted, fontSize = 11.sp, modifier = Modifier.weight(NAME))
-        near.forEach { i -> r.trendWeeks[i].let { w -> Text(w.label, color = if (w.shown) c.accent else c.muted, fontSize = 11.sp, fontWeight = if (w.shown) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.weight(1f)) } }
+        near.forEach { i -> r.trendWeeks[i].let { w -> Text(w.label, color = if (w.shown) c.accent else c.muted, fontSize = 11.sp, fontWeight = if (w.shown) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } }
     }
     r.levels.forEach { l ->
         var open by rememberSaveable(l.name) { mutableStateOf(false) }
@@ -215,8 +215,8 @@ private fun Weeks(r: CreditReport) = CoPanel {
 private fun Level(cell: CreditCell?, modifier: Modifier, shown: Boolean) {
     val c = LocalRc.current
     Text(
-        cell?.value ?: DASH, color = if (cell?.bad == true) c.amber else if (shown) c.bright else c.fg, fontSize = if (cell?.bad == true) 10.sp else 12.sp,
-        fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Normal, style = Tabular, textAlign = TextAlign.End, maxLines = 1, modifier = modifier,
+        cell?.value ?: DASH, color = if (cell?.bad == true) c.amber else if (shown) c.bright else c.fg, fontSize = if (cell?.bad == true) 10.sp else 12.sp, lineHeight = 13.sp,
+        fontWeight = if (shown) FontWeight.SemiBold else FontWeight.Normal, style = Tabular, textAlign = TextAlign.End, modifier = modifier,
     )
 }
 
@@ -228,7 +228,7 @@ private fun Section(s: CreditSection) = CoPanel {
     if (s.empty.isNotEmpty()) RcNotice(s.empty)
     s.rows.forEachIndexed { i, row ->
         if (i > 0) HorizontalDivider(color = c.border)
-        var open by rememberSaveable(s.title, i) { mutableStateOf(false) }
+        var open by rememberSaveable(s.title, i, row.item) { mutableStateOf(false) }
         Row(
             if (row.cell.title.isEmpty()) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clickable(onClickLabel = "As printed") { open = !open },
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -288,9 +288,9 @@ private fun Tiles(tiles: List<CreditWords>) {
 @Composable
 private fun Holder(h: CreditHolder) = CoPanel {
     val c = LocalRc.current
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column {
         Text(h.name, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        CoQuiet(h.beside)
+        if (h.beside.isNotEmpty()) CoQuiet(h.beside)
     }
     h.figures.chunked(3).forEach { line ->
         F13Columns(3, line) { f ->

@@ -116,6 +116,7 @@ private fun creditBars(legend: List<String>, bars: List<JsonObject>): F13Panel? 
         "Held by data set and kind", legend[0], bars = true, labels = bars.map { it.txt("label") }, values = part(0), partialFrom = null, decimals = 1,
         method = "Market value held by US registered funds, one bar a data set, by kind of borrower.", more = legend.drop(1).mapIndexed { i, name -> name to part(i + 1) },
         unit = F13Unit.Money, across = F13Across(ticks = ends), stacked = true,
+        words = legend.indices.associate { k -> legend[k] to part(k).map { if (it == 0.0) "$0" else f13Money(it) } },
     )
 }
 

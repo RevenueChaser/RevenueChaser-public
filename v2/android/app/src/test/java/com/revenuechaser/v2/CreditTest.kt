@@ -68,7 +68,7 @@ class CreditTest {
         // Each part ends where those under it and its own value end; the top one is the whole.
         assertEquals(listOf(3.0e9, 3.8e9, 5.2e9, 8.4e9), chart.drawn.map { it.last()!! })
         assertEquals(1.5e9, chart.drawn[2].first()!!, 0.0)
-        assertEquals("$3.2B", chart.saidAt("GPU cloud", chart.series[3].second, 5))
+        assertEquals("$3.2B" to "$0", chart.saidAt("GPU cloud", chart.series[3].second, 5) to chart.saidAt("Campus", chart.series[2].second, 0))
     }
 
     @Test fun aHolderKeepsEveryFigureAndTheNoteUnderIt() {
@@ -130,10 +130,20 @@ class CreditTest {
         served[creditPath(week)] = 503 to """{"ok":false,"message":"The store is locked by the builder.","remedy":"Try again in a minute."}"""
         s.pick(week)
         assertEquals("The store is locked by the builder. Try again in a minute", s.picked.value!!.failed)
+        served[creditPath(week)] = 200 to text("report")
+        s.pick(week)
+        assertEquals("The newest one is not the week that was asked for", "it is not stored", s.picked.value!!.failed)
         served[creditPath(week)] = 200 to text("older")
         s.pick(week)
         assertEquals(week to null, s.picked.value!!.let { it.report!!.shown to it.failed })
-        assertEquals(List(2) { "GET ${creditPath(week)}" }, asked.toList())
+        assertEquals(List(3) { "GET ${creditPath(week)}" }, asked.toList())
+        // A read that fails keeps what was read, and says so.
+        served.clear()
+        s.read()
+        assertEquals(week, s.picked.value!!.report!!.shown)
+        assertEquals("HTTP 503", s.picked.value!!.failed)
+        assertEquals(30, s.debts.parsed.value!!.own.rows.size)
+        assertTrue(s.debts.snapshot.value!!.problem != null)
         s.pick("2031-08-29")
         assertNull(s.picked.value)
     }
