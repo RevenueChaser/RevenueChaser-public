@@ -33,6 +33,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -67,6 +68,13 @@ import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.NewsNames
+import com.revenuechaser.v2.ui.RotFundSheet
+import com.revenuechaser.v2.ui.RotOpened
+import com.revenuechaser.v2.ui.RotPlace
+import com.revenuechaser.v2.ui.RotRun
+import com.revenuechaser.v2.ui.RotTrailRead
+import com.revenuechaser.v2.ui.RotationScreen
+import com.revenuechaser.v2.ui.RotationUiState
 import com.revenuechaser.v2.ui.NewsPlace
 import com.revenuechaser.v2.ui.NewsScreen
 import com.revenuechaser.v2.ui.NewsStock
@@ -119,6 +127,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
@@ -505,6 +514,99 @@ class ScreenShotsTest {
 
     @Test fun leapsNoSessionYet() {
         shot { Leaps(LeapsPlace(), answer = "nothing") }
+        capture()
+    }
+
+    // Sector Rotation, on the web's invented week.
+    private fun rotationShot(place: RotPlace = RotPlace(), focus: String? = null, at: Int = 0, whole: Boolean = true) {
+        shot {
+            RotationScreen(
+                RotRun(
+                    Snapshot("{}".toByteArray(), null), rotAnswer(), if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
+                    if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
+                ),
+                coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
+            )
+        }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(at)
+    }
+
+    @Test fun rotationCards() {
+        rotationShot()
+        capture()
+    }
+
+    @Test fun rotationMap() {
+        rotationShot(focus = "SEBB", at = 6)
+        compose.onNodeWithText("position in leading, held by the band").assertExists()
+        capture()
+    }
+
+    @Test fun rotationMapTwoFundsOfATheme() {
+        rotationShot(RotPlace(theme = "Machines & Robots", weeks = 13), at = 5)
+        compose.onNodeWithText("+").performClick()
+        capture()
+    }
+
+    @Test fun rotationRows() {
+        rotationShot(at = 7)
+        capture()
+    }
+
+    @Test fun rotationFlows() {
+        rotationShot(RotPlace(tab = "flows"), at = 7)
+        capture()
+    }
+
+    /** The narrowest phone with large letters: no figure is cut. */
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun rotationFlowsNarrowAndLarge() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        rotationShot(RotPlace(tab = "flows", group = "industry"), at = 7)
+        capture()
+    }
+
+    @Test fun rotationHeatmap() {
+        rotationShot(at = 17)
+        capture()
+    }
+
+    /** One sector alone, its stocks by industry, one of them picked. */
+    @Test fun rotationHeatmapSector() {
+        rotationShot(RotPlace(period = "1M", scale = "by-spread"), at = 17)
+        compose.onNodeWithContentDescription("Technology, 12 names", substring = true).performClick()
+        compose.onNodeWithContentDescription("HMAA Heat Sample 0", substring = true).performClick()
+        compose.onNodeWithText("Technology › Chips · $900B").assertExists()
+        capture()
+    }
+
+    @Test fun rotationHeatmapList() {
+        rotationShot(RotPlace(look = "list"), at = 17)
+        capture()
+    }
+
+    @Test fun rotationMacro() {
+        rotationShot(at = 18)
+        capture()
+    }
+
+    @Test fun rotationTrail() {
+        rotationShot(RotPlace(page = "trail"), at = 5)
+        capture()
+    }
+
+    @Test fun rotationWaitsForItsSlowParts() {
+        rotationShot(RotPlace(tab = "flows"), at = 7, whole = false)
+        capture()
+    }
+
+    @Test fun rotationSectorSheet() {
+        shot { Box(Modifier.fillMaxSize().background(LocalRc.current.card)) { RotFundSheet(rotAnswer().board!!.byTicker.getValue("SEAA"), rotExtras().funds.getValue("SEAA"), RotOpened("SEAA", rotHoldings("SEAA")), { it == "DRAA" }, {}) } }
+        capture()
+    }
+
+    @Test fun rotationThemeSheet() {
+        shot { Box(Modifier.fillMaxSize().background(LocalRc.current.card)) { RotFundSheet(rotAnswer().board!!.byTicker.getValue("THAA"), rotExtras().funds.getValue("THAA"), RotOpened("THAA", rotHoldings("THAA")), { false }, {}) } }
         capture()
     }
 
