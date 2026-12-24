@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+from datetime import date, timedelta
 from pathlib import Path
 
 from revenuechaser.app import runners
@@ -175,12 +176,20 @@ def _sec_13f(ticker: str) -> dict:
     return found if found["as_of"] or not sort.startswith("sh_") else {**found, "as_of": sort.removeprefix("sh_")}
 
 
+#: The figures of a far-dated contract that the card sums. An index fund has about a thousand of them (SPY, 23 Dec 2026:
+#: 276 kB as the board's own rows), so they go without their names, and only the largest one's text goes along.
+LEAPS_KEYS = ("side", "prem", "vol", "chg", "st")
+
+
 def _leaps(ticker: str) -> dict:
     data = leaps_board.payload(tickers=[ticker])
     if data is None:
         raise NoFile(leaps_board.EMPTY_MESSAGE)
-    cut = {k: data[k] for k in ("session", "source", "source_line", "rows", "prints")}
-    return {"as_of": data["session"], "run_id": None, "slice": cut if data["rows"] or data["prints"] else None}
+    rows = data["rows"]                                 # the largest first, by the source's own measure
+    cut = {**{k: data[k] for k in ("session", "source", "source_line")}, "keys": LEAPS_KEYS,
+           "rows": [[r[k] for k in LEAPS_KEYS] for r in rows], "largest": rows[0]["con"] if rows else None,
+           "prints": len(data["prints"])}
+    return {"as_of": data["session"], "run_id": None, "slice": cut if rows or data["prints"] else None}
 
 
 def _earnings_radar(ticker: str, answer: dict) -> dict:
@@ -252,24 +261,33 @@ def _identity(ticker: str) -> dict:
             "themes": themes.themes_for_ticker(ticker)}
 
 
+def _cap(security_id: str, sessions: list) -> dict:
+    """The newest market cap of the security the bars are of, on one of its own ``sessions`` near the last. Not
+    ``read.latest_market``: that one looks through every security for the ticker's, half a second for this one name."""
+    traded = set(sessions)                              # a carried-forward row is no session, so its cap is none either
+    rows = read.market_cap([security_id], start=sessions[-1] - timedelta(days=read.LATEST_WITHIN_DAYS))
+    return next((r for r in reversed(rows) if r["market_cap"] is not None and r["session_date"] in traded), {})
+
+
 def _price(ticker: str) -> dict:
     """The last close, the returns and the closes of five years, from one read of the stored bars (today's share
     basis), and the class's own market cap. A name with no bars is ``absent``."""
-    stored = watchlists_board._history([ticker]).get(ticker) or {"bars": [], "sessions": []}
+    start = date.today() - timedelta(days=watchlists_board.HISTORY_DAYS)
+    frame = read.ticker_bars([ticker], start=start, basis="split")
+    stored = watchlists_board._series(frame).get(ticker) or {"bars": [], "sessions": []}
     bars, sessions = stored["bars"], stored["sessions"]
     if not bars:
         return {"state": "absent", "words": f"No daily bars stored for {ticker}."}
-    market = read.latest_market([ticker]).get(ticker) or {}
+    cap = _cap(str(frame["security_id"].iloc[-1]), sessions)
     year = calendar.today_ny().year                     # the sessions are New York dates, as on Watch lists
     returns = watchlists_board._performance(bars, sum(d.year == year for d in sessions))
     returns |= {"p6M": indicators.performance(bars, 126), "p3Y": indicators.performance(bars, 756)}
     closes = [b.close for b in bars]
     span = closes[-RANGE_SESSIONS:]
-    cap_session = market.get("cap_session")
     return {
         "state": "data", "words": None, "last": closes[-1], "session": sessions[-1].isoformat(),
         "prev": closes[-2] if len(closes) > 1 else None,
-        "market_cap": market.get("market_cap"), "cap_session": cap_session and str(cap_session)[:10],
+        "market_cap": cap.get("market_cap"), "cap_session": cap["session_date"].isoformat() if cap else None,
         "returns": {k: returns[k] for k in ("p1W", "p1M", "p3M", "p6M", "pYTD", "p1Y", "p3Y", "p5Y")},
         "range52": {"low": min(span), "high": max(span), "sessions": len(span)},
         # five digits draw the same line at about half the bytes, as Watch lists' trend line

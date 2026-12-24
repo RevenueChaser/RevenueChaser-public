@@ -139,8 +139,17 @@ def test_earnings_radar_and_leaps_are_the_answers_their_own_screens_read(served)
     page = dashboard.app.test_client().get("/api/earnings/v2").get_json()
     section, row = next((s, r) for s in page["sections"] for r in s["rows"] if r["ticker"] == TICKER)
     assert _slice("module_earnings_radar") == {"name": row, "section": section["title"], "columns": page["columns"]}
-    leaps = _slice("module_leaps")
-    assert len(leaps["rows"]) == 3 and {r["t"] for r in leaps["rows"]} == {TICKER} and leaps["session"] == "2026-12-22"
+    cut, board = _slice("module_leaps"), rows.leaps([TICKER])
+    assert len(board["rows"]) == 3 and cut["rows"] == [[r[k] for k in cut["keys"]] for r in board["rows"]]
+    assert cut["keys"] == ["side", "prem", "vol", "chg", "st"] and cut["largest"] == board["rows"][0]["con"]
+    assert (cut["session"], cut["source"], cut["prints"]) == ("2026-12-22", board["source"], len(board["prints"]))
+
+
+def test_a_fund_with_a_thousand_far_dated_contracts_stays_a_small_answer(served, monkeypatch):
+    """SPY's contracts were 276 kB as the board's own rows (measured 25 Dec 2026); the page's limit is 150 kB."""
+    row = max(rows.leaps([TICKER])["rows"], key=lambda r: len(json.dumps(r)))
+    monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: {**rows.leaps(tickers), "rows": [row] * 1000})
+    assert len(json.dumps(_slice("module_leaps", "?ticker=NWND&refresh=1"))) < 60_000
 
 
 def test_every_card_says_its_day_and_its_run(served):
@@ -190,7 +199,8 @@ def test_a_fund_the_company_list_lacks_is_known_by_the_fund_table(served, monkey
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):
     price = _get()["price"]
     assert (price["last"], price["prev"], price["session"]) == (399.0, 398.0, "2026-12-22")
-    assert (price["market_cap"], price["cap_session"]) == (4.1e11, "2026-12-22")      # the class's own, not the issuer's
+    # the class's own, not the issuer's; of its newest session that has one, and never of a Saturday's carried row
+    assert (price["market_cap"], price["cap_session"]) == (4.1e11, "2026-12-21")
     found = watchlists_board._history([TICKER])[TICKER]
     performance = watchlists_board._performance(found["bars"], sum(d.year == 2026 for d in found["sessions"]))
     monkeypatch.setattr(company.calendar, "today_ny", lambda: found["sessions"][-1])

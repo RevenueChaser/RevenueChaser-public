@@ -372,7 +372,11 @@ def _history(tickers: list[str], days: int = HISTORY_DAYS) -> dict[str, dict]:
     """``{ticker: {"bars": [Bar, ...], "sessions": [date, ...]}}`` oldest first, from one prices-store read."""
     if not tickers:
         return {}
-    frame = read.ticker_bars(tickers, start=date.today() - timedelta(days=days), basis="split")
+    return _series(read.ticker_bars(tickers, start=date.today() - timedelta(days=days), basis="split"))
+
+
+def _series(frame) -> dict[str, dict]:
+    """:func:`_history`'s answer out of the store's own frame."""
     out: dict[str, dict] = {}
     if not len(frame):
         return out

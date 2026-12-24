@@ -23,6 +23,7 @@ from revenuechaser.rcdata.tests import universe_store
 
 WEB = Path(__file__).resolve().parents[2] / "v2" / "web" / "src"
 TICKER = "NWND"
+SECURITY = "figi:NWND"
 LATEST = {
     "module_comovement": "COMOVEMENT_LATEST", "module_value_chain": "VALUE_CHAIN_LATEST",
     "module_relatedness": "RELATEDNESS_LATEST", "module_asymmetric_growth": "ASYMMETRIC_GROWTH_LATEST",
@@ -85,9 +86,17 @@ def bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
     """300 daily sessions of NWND up to 22 Dec 2026, one point up each day."""
     assert basis == "split"
     days = pd.bdate_range(end=date(2026, 12, 22), periods=300) if TICKER in tickers else []
-    return pd.DataFrame({"ticker": TICKER, "session_date": days, "close": [100.0 + i for i in range(len(days))],
+    return pd.DataFrame({"ticker": TICKER, "security_id": SECURITY, "session_date": days, "close": [100.0 + i for i in range(len(days))],
                          "high": [101.0 + i for i in range(len(days))], "low": [99.0 + i for i in range(len(days))],
                          "volume": [1000.0] * len(days)})
+
+
+def caps(security_ids, start=None, end=None) -> list[dict]:
+    """NWND's caps: a session with one, a session without, and a Saturday's carried-forward row."""
+    assert security_ids == [SECURITY] and start == date(2026, 12, 8)
+    return [{"security_id": SECURITY, "session_date": day, "market_cap": cap, "issuer_market_cap": 5e11}
+            for day, cap in ((date(2026, 12, 18), 4.0e11), (date(2026, 12, 19), 9.9e11), (date(2026, 12, 21), 4.1e11),
+                             (date(2026, 12, 22), None))]
 
 
 def install(folder: Path, monkeypatch) -> None:
@@ -108,6 +117,4 @@ def install(folder: Path, monkeypatch) -> None:
     universe_store.membership("sp500", [TICKER])
     monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: leaps(tickers))
     monkeypatch.setattr(read, "ticker_bars", bars)
-    monkeypatch.setattr(read, "latest_market", lambda tickers: {
-        TICKER: {"ticker": TICKER, "price": 399.0, "market_cap": 4.1e11, "issuer_market_cap": 5e11, "cap_session": date(2026, 12, 22)}}
-        if TICKER in tickers else {})
+    monkeypatch.setattr(read, "market_cap", caps)
