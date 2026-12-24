@@ -38,7 +38,7 @@ def _store(day: date, oi: list, eod: list) -> None:
         path = lh.answer_path(day, stem)
         path.parent.mkdir(parents=True, exist_ok=True)
         values = ", ".join(str(r) for r in rows)
-        # the stored files' own types (read on the server, 24 Dec 2026)
+        # the keys in the stored files' own types (read on the server, 24 Dec 2026)
         duckdb.connect().execute("COPY (SELECT * REPLACE (CAST(expiration AS DATE) AS expiration, "
                                  "CAST(strike AS DOUBLE) AS strike) "
                                  f"FROM (VALUES {values}) t({COLUMNS[stem]})) "
@@ -105,5 +105,6 @@ def test_the_stored_year_is_not_served():
     _store(D, OI, EOD)
     _store(NXT, OI_NEXT, EOD)
     assert lh.session_rows(D)
+    assert lh.FOLDER not in tables.OPTION_FAR_CONTRACT.sources, "no source of the served table"
     con = duckdb.connect()
     assert tables.build_tables(con, ["option_far_contract"]) == {"option_far_contract": 0}

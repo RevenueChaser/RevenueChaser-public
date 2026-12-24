@@ -4,7 +4,8 @@
 end-of-day row of every contract of every root that had a contract 183 days or more out, whole market. It stands as
 Parquet beside the datasets' own folders, ``parquet/thetadata/leaps_history/{oi,eod}/date=<D>/part-0.parquet``, under
 ThetaData's column names. It is complete and nothing adds to it: the evenings from 10 Dec 2026 on are
-``thetadata/far_contracts``'.
+``thetadata/far_contracts``'. The sessions between, 7 to 9 Dec 2026, are in neither unless a Fetch with a date range
+asked that dataset for them.
 
 **What this reads.** ``sessions()`` lists the stored sessions; ``session_rows(D)`` gives D's rows of
 ``option_far_contract`` by the evening's own rule (``ibkr_far_contracts.contract_rows``), so a past session and an
