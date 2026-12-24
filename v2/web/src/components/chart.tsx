@@ -75,6 +75,19 @@ function drawTops(u: uPlot, tops: readonly string[], colour: string, font: strin
   ctx.restore();
 }
 
+/** Each value as a short level line, 20 px wide as v1 drew the consensus of a quarter. */
+const levelPaths = (ratio: number): uPlot.Series.PathBuilder => (u, seriesIdx, from, to) => {
+  const stroke = new Path2D();
+  for (let i = from; i <= to; i += 1) {
+    const value = u.data[seriesIdx][i];
+    if (value == null) continue;
+    const [x, y] = [u.valToPos(u.data[0][i], 'x', true), u.valToPos(value, 'y', true)];
+    stroke.moveTo(x - 10 * ratio, y);
+    stroke.lineTo(x + 10 * ratio, y);
+  }
+  return { stroke, fill: null, clip: null, flags: 1 };
+};
+
 export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockProps) {
   const host = useRef<HTMLDivElement | null>(null);
   const [axis, setAxis] = useState<'fixed' | 'fit'>(body.axis ?? (body.fixedRange === undefined ? 'fit' : 'fixed'));
@@ -125,7 +138,8 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     const stacked = isBars && body.stacked === true;
     const bands = stacked ? [] : (body.bands ?? []);
     const edges = bands.flatMap((band) => [band.low, band.high]);
-    const data = (stacked ? stackedData(shape.data) : [shape.data[0], ...edges, ...shape.data.slice(1)]) as uPlot.AlignedData;
+    const order = drawOrder(body.series.length, stacked, body.series.flatMap((s, i) => (s.mark === 'levels' ? [i] : [])));
+    const data = (stacked ? stackedData(shape.data) : [shape.data[0], ...edges, ...order.map((i) => shape.data[i + 1])]) as uPlot.AlignedData;
     const fixed: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
     // Bars grow from zero, so the scale always includes it; a mirrored chart already spans both signs.
@@ -187,7 +201,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
           series: [
             {},
             ...edges.map(() => ({ stroke: 'transparent', width: 0, points: { show: false } })),
-            ...drawOrder(seriesCount, stacked).map((index) => {
+            ...order.map((index) => {
               const series = body.series[index];
               const colour = resolved(tokens.names[index], element);
               if (isBars) {
@@ -212,6 +226,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                 width: 1.6,
                 spanGaps: series.joined === true,
                 ...(series.mark === 'points' ? { paths: () => null, points: { show: true, size: 5, fill: colour } } : {}),
+                ...(series.mark === 'levels' ? { width: 2.5, paths: levelPaths(ratio), points: { show: false } } : {}),
                 // A partial series is drawn as partial, never as a finished line (contract §10).
                 dash: series.partialFrom === undefined ? undefined : [6, 4],
               };

@@ -56,7 +56,7 @@
 .rc-er-levels { position: relative; display: block; height: 52px; margin: 0 18px; font-size: var(--fs-xs); line-height: 14px; }
 .rc-er-levels > span { position: absolute; top: 0; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); white-space: nowrap; }
 /* The level's name in v1's words, a word a line: beside each other two names would run together. */
-.rc-er-levels small { width: min-content; color: var(--muted); font-size: inherit; line-height: 12px; text-align: center; white-space: normal; }
+.rc-er-levels small { width: min-content; color: var(--muted); font-size: inherit; line-height: 12px; text-align: center; white-space: normal; overflow-wrap: normal; }
 
 /* The open name */
 .rc-er-rail { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-sm); --touch: 28px; overflow-wrap: anywhere; }
@@ -84,8 +84,8 @@
 .rc-er-table tbody th { color: var(--fg); }
 .rc-er-table thead th { color: var(--muted); font-size: var(--fs-xs); }
 .rc-er-rail .rc-er-table { font-size: var(--fs-xs); }
-.rc-er-rail .rc-er-table :is(th, td) { padding-right: var(--sp-1); }
-.rc-er-rail .rc-er-table small { display: block; }
+.rc-er-rail .rc-er-table :is(th, td) { padding-right: var(--sp-1); overflow-wrap: normal; }
+.rc-er-rail .rc-er-table small { display: block; white-space: nowrap; }
 .rc-er-rail svg text { fill: var(--muted); font-size: 11px; }
 .rc-er-radar { display: block; width: 100%; max-width: 280px; }
 .rc-er-radar :is(circle:not([data-tone]), line) { fill: none; stroke: var(--grid); }

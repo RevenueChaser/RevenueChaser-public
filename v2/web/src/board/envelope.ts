@@ -92,8 +92,9 @@ export type SeriesSpec = {
   name: string;
   /** A partial series is drawn as partial, never as a finished line (contract §10). */
   partialFrom?: number;
-  /** Measured values stand as points without a line between them, beside a line fitted to them. */
-  mark?: 'points';
+  /** Measured values stand as points without a line between them, beside a line fitted to them. `levels` are short level
+   * lines, drawn first: a point on the same value stands on its line and both are seen. */
+  mark?: 'points' | 'levels';
   /** The line goes on over a gap: a series that has no value at the x values another one brought. */
   joined?: boolean;
 } & (

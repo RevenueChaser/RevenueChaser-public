@@ -126,7 +126,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
   const figures = card.figures[window];
   const chart = (yLabel: string, method: string, series: Array<[string, Array<number | null>]>, more: Partial<ChartBody>): ChartBody => ({
     kind: 'chart', xKind: 'value', yLabel, method, t: quarters.map((_, i) => i), categories: quarters.map((q) => q.q),
-    series: series.map(([name, c]) => ({ name, c, ...(more.mark === 'bars' ? {} : { mark: 'points' as const }) })), ...more,
+    series: series.map(([name, c]) => ({ name, c, ...(more.mark === 'bars' ? {} : { mark: name === 'Consensus' ? ('levels' as const) : ('points' as const) }) })), ...more,
   });
   const estimated = quarters.some((q) => q.revenue_est !== null);
   const none = <p className="rc-er-quiet">No completed earnings history.</p>;
