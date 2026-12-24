@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { expiries, fiveLabel, fullFive, gaps, isOld, join, lastFive, lean, startFlow, strikes, take, wholeDay, type Contract, type Flow } from './flow';
+import sample from './flow.sample.json';
+import { expiries, fiveLabel, fullFive, gaps, isOld, join, lastFive, lean, startFlow, strikes, take, wholeDay, type Contract, type Flow, type Stored } from './flow';
 
 const contract = (over: Partial<Contract> = {}): Contract => ({
   id: 1, exp: '20261224', strike: 100, right: 'C', bid: 1, ask: 1.2, last: 1.1, vol: 0, prem: null, seen: 0, vol5: 0, prem5: 0, above5: 0, below5: 0, ...over,
@@ -120,5 +121,27 @@ describe('startFlow', () => {
     expect(urls).toEqual(['/api/v1/flow/BRK.B?since=0', '/api/v1/flow/BRK.B?since=0', '/api/v1/flow/BRK.B?since=1000']);
     expect(seen).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
+  });
+});
+
+/** The phone's option flow is held to these answers (`v2/android` `LiveTest.kt`), so they must stay what this module gives. */
+describe('the answers the phone is held to', () => {
+  it('gives them again, step after step', () => {
+    let at: Stored | null = null;
+    for (const step of sample.steps) {
+      at = take(at, step.flow as Flow);
+      const { flow: f, joined } = at;
+      const tables = expiries(f).map((exp) => [
+        exp,
+        {
+          five: fiveLabel(f, joined, exp),
+          rows: strikes(f, exp).map((r) => [
+            r.strike.toFixed(2),
+            ...[lastFive(r.call), wholeDay(r.call), wholeDay(r.put), lastFive(r.put)].flatMap((cell) => [cell.figure, cell.detail]),
+          ]),
+        },
+      ]);
+      expect({ expiries: expiries(f), gaps: gaps(f), old: isOld(f, step.now), tables: Object.fromEntries(tables) }).toEqual(step.answer);
+    }
   });
 });
