@@ -154,6 +154,15 @@ def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_financials_is_read_live_and_its_job_stays_closed():
+    for path in ("/api/financials/v2", "/api/financials/v2/names"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/quick", "/run/module_financials", "/run/quick/refresh", "/api/financials/v2/NORD", "/api/financials"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
 def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
     for path in ("/api/rotation/v2", "/api/rotation/v2/extras", "/api/rotation/v2/heatmap", "/api/rotation/v2/holdings", "/api/rotation/v2/trail"):
         d = proxy.decide("GET", path, {})

@@ -28,13 +28,9 @@
 .rc-op-figures dd[data-tone='pos'] { color: var(--pos); }
 .rc-op-figures dd[data-tone='neg'] { color: var(--neg); }
 .rc-op-figures dd[data-tone='accent'] { color: var(--accent); }
-.rc-op-figures[data-muted] dd:not([data-tone='neg'], .rc-op-quiet), .rc-op-pairs[data-muted] dd { color: var(--muted); }
+.rc-op-figures[data-muted] dd:not([data-tone='neg'], .rc-op-quiet) { color: var(--muted); }
 .rc-op-odds .rc-input { width: 120px; }
 .rc-op-odds output { color: var(--bright); font-variant-numeric: tabular-nums; }
-.rc-op-pairs { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
-.rc-op-pairs > div { display: flex; justify-content: space-between; padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); }
-.rc-op-pairs dt { color: var(--muted); }
-.rc-op-pairs dd { color: var(--bright); }
 
 .rc-op-map { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .rc-op-map caption { padding-bottom: var(--sp-1); color: var(--muted); text-align: left; }
@@ -45,14 +41,6 @@
 .rc-op-map [data-lead] { color: var(--bright); font-weight: 700; }
 .rc-op-map tfoot :is(th, td) { color: var(--bright); font-weight: 600; }
 .rc-op-map .rc-op-spot td { width: auto; background: var(--accent-soft); color: var(--accent); font-weight: 600; text-align: left; }
-.rc-op-map [data-step='1'] { background: color-mix(in srgb, var(--pos) 10%, transparent); }
-.rc-op-map [data-step='2'] { background: color-mix(in srgb, var(--pos) 20%, transparent); }
-.rc-op-map [data-step='3'] { background: color-mix(in srgb, var(--pos) 30%, transparent); }
-.rc-op-map [data-step='4'] { background: color-mix(in srgb, var(--pos) 40%, transparent); }
-.rc-op-map [data-step='-1'] { background: color-mix(in srgb, var(--neg) 10%, transparent); }
-.rc-op-map [data-step='-2'] { background: color-mix(in srgb, var(--neg) 20%, transparent); }
-.rc-op-map [data-step='-3'] { background: color-mix(in srgb, var(--neg) 30%, transparent); }
-.rc-op-map [data-step='-4'] { background: color-mix(in srgb, var(--neg) 40%, transparent); }
 
 .rc-op-help { color: var(--muted); font-size: var(--fs-sm); }
 .rc-op-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }

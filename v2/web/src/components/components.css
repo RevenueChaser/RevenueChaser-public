@@ -634,6 +634,24 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-heat[data-tone='neg'] { background: var(--gex-neg-bg); color: var(--gex-neg-fg); }
 .rc-heat[data-tone='neutral'] { background: var(--card-2); color: var(--muted); }
 
+/* A table whose cells are tinted in four steps to either side. */
+.rc-steps [data-step='1'] { background: color-mix(in srgb, var(--pos) 10%, transparent); }
+.rc-steps [data-step='2'] { background: color-mix(in srgb, var(--pos) 20%, transparent); }
+.rc-steps [data-step='3'] { background: color-mix(in srgb, var(--pos) 30%, transparent); }
+.rc-steps [data-step='4'] { background: color-mix(in srgb, var(--pos) 40%, transparent); }
+.rc-steps [data-step='-1'] { background: color-mix(in srgb, var(--neg) 10%, transparent); }
+.rc-steps [data-step='-2'] { background: color-mix(in srgb, var(--neg) 20%, transparent); }
+.rc-steps [data-step='-3'] { background: color-mix(in srgb, var(--neg) 30%, transparent); }
+.rc-steps [data-step='-4'] { background: color-mix(in srgb, var(--neg) 40%, transparent); }
+
+/* `PairList` */
+.rc-pairs { margin: 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-pairs > div { display: flex; justify-content: space-between; padding: var(--sp-1) 0; border-bottom: 1px solid var(--grid); }
+.rc-pairs dt { color: var(--muted); }
+.rc-pairs dd { margin: 0; color: var(--bright); text-align: right; }
+.rc-pairs[data-muted] dd { color: var(--muted); }
+.rc-pairs [data-strong] :is(dt, dd) { color: var(--bright); font-weight: 600; }
+
 .rc-sparkline { color: var(--data-1); }
 .rc-sparkline[data-tone='neg'] { color: var(--neg); }
 .rc-sparkline[data-tone='pos'] { color: var(--pos); }

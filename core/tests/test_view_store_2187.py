@@ -204,6 +204,10 @@ def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():
     for bad in ({"tab": "a b"}, {"measure": "a/b"}, {"measure": None}, {"expiry": "2026-12-31"}):
         with pytest.raises(view_store.ViewError):
             view_store.validate("module_oipd", {"v": 1, "screen": bad})
+    view_store.validate("module_financials", {"v": 1, "screen": {"focal": "BRK.B", "query": "", "filters": {"index": "all"}}})
+    for bad in ({"focal": "a b"}, {"tab": "dcf"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_financials", {"v": 1, "screen": bad})
     leaps = {"tab": "prints", "product": "etfs", "side": "P", "leveraged": True, "list": "+any", "floor": 100_000,
              "query": "SPY", "sort": {"key": "chg", "direction": "desc"}}
     view_store.validate("module_leaps", {"v": 1, "screen": leaps})

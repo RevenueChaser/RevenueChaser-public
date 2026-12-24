@@ -95,6 +95,8 @@ And Sector Rotation's: `/api/rotation/v2` (the newest stored snapshot, as v1's R
 (its slow parts: flows, holders, the early-turn record), `/api/rotation/v2/heatmap`,
 `/api/rotation/v2/holdings` (`?ticker=`) and `/api/rotation/v2/trail`. All read the stores and write nothing; the board's
 Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is 404 here.
+And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
+`/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
 
 Class **Write**, the presses Settings makes:
 

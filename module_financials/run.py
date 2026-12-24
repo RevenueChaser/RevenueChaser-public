@@ -228,7 +228,7 @@ def picker_payload(ticker: str) -> dict:
 def run(ticker: str, modules: list[str] | tuple[str, ...] = ("dcf",),
         output: str = "html", use_cache: bool = True, no_fetch: bool = False,
         assumptions: dict | None = None, peers: list[str] | None = None,
-        report_path: Path | str | None = None, run_id: str | None = None) -> dict:
+        report_path: Path | str | None = None, run_id: str | None = None, picker: bool = True) -> dict:
     """Uçtan uca Fin Research çalıştırır; rapor yolunu ve sonuçları döndürür.
 
     ``no_fetch=True`` — store-only render: its stored inputs lived in the old store, so it raises
@@ -250,11 +250,11 @@ def run(ticker: str, modules: list[str] | tuple[str, ...] = ("dcf",),
         # A store-only render read the statements and the payload the last Fetch stored in the old store
         # (``vendor_financials``, ``ticker_payload_cache``); they went with it (#860), so there is nothing to render.
         raise _NoCachedData(ticker)
-    return _run(ticker, modules, output, assumptions, peers, report_path)
+    return _run(ticker, modules, output, assumptions, peers, report_path, picker)
 
 
 def _run(ticker: str, modules, output: str, assumptions: dict | None, peers: list[str] | None,
-         report_path: Path | str | None) -> dict:
+         report_path: Path | str | None, picker: bool = True) -> dict:
     """``run``'s body."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -359,7 +359,9 @@ def _run(ticker: str, modules, output: str, assumptions: dict | None, peers: lis
     # ``provider_health_html`` renders nothing for an absent health, which is what a clean run looked like anyway.
 
     # The shared filter kit's pool (#591): the picker's names, read from the store, never a network call.
-    results["picker"] = picker_payload(ticker)
+    # v2 asks for the names on their own (``v2_split.names``), so its answers leave them out.
+    if picker:
+        results["picker"] = picker_payload(ticker)
 
     paths: dict = {}
     if output in ("html", "both"):

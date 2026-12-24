@@ -813,6 +813,42 @@ def api_oipd_v2():
     return jsonify(answer)
 
 
+#: The last used answers of ``/api/financials/v2``, newest last, as ``_OIPD_MEMO``.
+_FINANCIALS_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_FINANCIALS_MEMO_SIZE = 8
+
+
+@app.route("/api/financials/v2")
+def api_financials_v2():
+    """What v2's Financials screens draw: the models of ``?ticker=`` computed from the stores, as v1's Fetch does, and
+    re-used while no data file changed, unless ``?refresh=1`` asks for them again. It writes no file, so v1's page keeps
+    the company it showed last. Starts nothing, calls no provider."""
+    from revenuechaser.module_financials import v2_split
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or v2_split.DEFAULT_TICKER).strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    key = (ticker, _data_version())
+    answer = _FINANCIALS_MEMO.pop(key, None)
+    if answer is None or request.args.get("refresh") is not None:
+        answer = v2_split.answer(ticker)
+    if answer["priced"]:           # a failed read of the prices looks like "not stored": ask again next time
+        _FINANCIALS_MEMO[key] = answer
+        while len(_FINANCIALS_MEMO) > _FINANCIALS_MEMO_SIZE:
+            _FINANCIALS_MEMO.popitem(last=False)
+    return jsonify(answer)
+
+
+@app.route("/api/financials/v2/names")
+def api_financials_v2_names():
+    """The names of the Ticker box of v2's Financials (v1 writes them into its page), re-used while no data file changed."""
+    from revenuechaser.module_financials import v2_split
+    from revenuechaser.rcdata import ops
+    # The board's stock filter switch lives outside the data files, so it is part of the key.
+    return jsonify(_memo_render("module_financials_v2_names", ops.stock_filter_on("financials"), v2_split.names))
+
+
 def _view_credit_report() -> str:
     """The Credit report board (#63), rendered from ``boards/credit_report.duckdb`` on each load.
 
