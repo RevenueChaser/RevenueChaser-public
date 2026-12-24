@@ -92,6 +92,20 @@ export function Panel({
   );
 }
 
+/** A list of names with their values, one to a line; a `strong` line is the list's result. */
+export function PairList({ rows, muted = false }: { rows: ReadonlyArray<readonly [label: string, value: ReactNode, strong?: boolean]>; muted?: boolean }) {
+  return (
+    <dl className="rc-pairs" data-muted={muted || undefined}>
+      {rows.map(([label, value, strong]) => (
+        <div key={label} data-strong={strong || undefined}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export type TileProps = {
   label: string;
   value: string;
@@ -150,7 +164,7 @@ export function JudgementCard({ title, verdict, tone, metrics, rationale }: Judg
 
 export type LegendProps = {
   /** The legend names every series, in words, with its own number where it has one (contract §10). */
-  entries: ReadonlyArray<{ name: string; token: string; value?: string }>;
+  entries: ReadonlyArray<{ name: string; token: string; value?: string; strength?: number }>;
 };
 
 /** `legend`: a colour key with no names is incomplete (contract §10). */
@@ -159,7 +173,7 @@ export function Legend({ entries }: LegendProps) {
     <ul className="rc-legend" data-rc="legend">
       {entries.map((entry) => (
         <li className="rc-legend-row" key={entry.name}>
-          <span className="rc-legend-swatch" style={{ background: `var(${entry.token})` }} aria-hidden="true" />
+          <span className="rc-legend-swatch" style={{ background: `var(${entry.token})`, opacity: entry.strength }} aria-hidden="true" />
           <span className="rc-legend-name">{entry.name}</span>
           {entry.value !== undefined && <span className="rc-legend-value">{entry.value}</span>}
         </li>

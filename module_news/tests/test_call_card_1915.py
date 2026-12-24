@@ -70,7 +70,8 @@ def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store):
         analyst_figures=[{"figure": "Street margin", "value": 9, "unit": "%", "source": "T7", "quote": "9%"}],
         capital_actions=[{"item": "Credit facility", "kind": "debt", "amount": 1, "source": "T2", "quote": "1"}],
         one_offs=[{"item": "Tariff refund", "amount": 12, "source": "T4", "quote": "12"}],
-        dropped=[{"field": "one_offs", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"}],
+        dropped=[{"field": "one_offs", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"},
+                 {"field": "one_offs", "index": 12, "why": "over MAX_ITEMS"}],      # cut, not unsupported (#2780)
         checked={"kept": 4, "dropped": 2, "release": True})
     for version, hidden in (("earnings.call-4", True), ("earnings.call-2", False)):
         store["reads"]["1"] = _row("1", answer, version=version)

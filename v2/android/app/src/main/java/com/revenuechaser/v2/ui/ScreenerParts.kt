@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,14 +62,14 @@ internal fun SheetTitle(text: String) {
 
 /** A 28 dp toggle chip: a rule, a size bucket, a node of a cascade. */
 @Composable
-fun RcToggle(label: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun RcToggle(label: String, on: Boolean, enabled: Boolean = true, muted: Boolean = false, onClick: () -> Unit) {
     val c = LocalRc.current
     Box(
         Modifier.height(28.dp).clip(RoundedCornerShape(999.dp)).border(1.dp, if (on) c.accent else c.inputBorder, RoundedCornerShape(999.dp))
-            .background(if (on) c.accentSoft else c.inputBg).clickable(enabled = enabled, onClick = onClick).alpha(if (enabled) 1f else 0.45f)
+            .background(if (on) c.accentSoft else c.inputBg).toggleable(on, enabled, Role.Checkbox) { onClick() }.alpha(if (enabled) 1f else 0.45f)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (on) c.accent else c.fg, fontSize = 12.5.sp, maxLines = 1) }
+    ) { Text(label, color = if (muted) c.muted else if (on) c.accent else c.fg, fontSize = 12.5.sp, maxLines = 1) }
 }
 
 /** A 28 dp text field (search, a size bound). */
@@ -123,7 +125,8 @@ fun FilterSheet(
     now: LocalDate,
     sectors: Map<String, TreeNode>,
     themes: Map<String, TreeNode>,
-    shown: Int,
+    /** null while the rows it counts are still being read (SEC 13F). */
+    shown: Int?,
     /** false on a payload scored before v6: no rule toggles, as v1 (its notice is on the board). */
     rules: Boolean = true,
     chips: RuleChips = FUND_RULES,
@@ -131,6 +134,8 @@ fun FilterSheet(
     search: Boolean = true,
     /** false on a board that has no themes (Relatedness). */
     theme: Boolean = true,
+    /** false on a board without v1's Earnings filter (SEC 13F). */
+    earnings: Boolean = true,
 ) {
     val c = LocalRc.current
     val bar = barFilters(state, meta, now, chips = chips).associateBy { it.id }
@@ -163,9 +168,11 @@ fun FilterSheet(
             SheetTitle(title("theme"))
             Cascade("Theme", THEME_LEVELS, themes, state.theme, unthemed = true) { onChange(state.copy(theme = it)) }
         }
-        SheetTitle(title("earnings"))
-        EARN_KEYS.forEach { k -> RadioRow(weekLabel(k, now), state.earn == k) { onChange(state.copy(earn = k)) } }
-        if (meta.earningsMode == "mark") RadioRow("Filter (remove names outside the week)", state.earnFilter) { onChange(state.copy(earnFilter = !state.earnFilter)) }
+        if (earnings) {
+            SheetTitle(title("earnings"))
+            EARN_KEYS.forEach { k -> RadioRow(weekLabel(k, now), state.earn == k) { onChange(state.copy(earn = k)) } }
+            if (meta.earningsMode == "mark") RadioRow("Filter (remove names outside the week)", state.earnFilter) { onChange(state.copy(earnFilter = !state.earnFilter)) }
+        }
         if (search) {
             SheetTitle("Search")
             RcField(query, "Search ticker / company", onQuery, Modifier.fillMaxWidth())
@@ -173,7 +180,7 @@ fun FilterSheet(
         Row(Modifier.fillMaxWidth().height(36.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RcButton("Clear", { onChange(chips.start()); onQuery("") })
             Spacer(Modifier.weight(1f))
-            Text("$shown names shown", color = c.muted, fontSize = 12.sp, style = Tabular)
+            Text(shown?.let { "$it names shown" } ?: "Loading rows…", color = c.muted, fontSize = 12.sp, style = Tabular)
         }
     }
 }

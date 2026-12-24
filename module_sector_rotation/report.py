@@ -347,25 +347,34 @@ def _etf_owners(tickers: list[str]) -> dict[str, dict]:
         return {}
 
 
+def flow_words(row: Optional[dict], key: str) -> tuple[Optional[float], str, str]:
+    """``(percent, text, tooltip)`` of a fund's net creations over ``key`` (``1w``, ``4w``; #1675): the flow as a % of
+    its size; "sparse" for a fund whose share count seldom moves, a dash where there is none (a macro series, a bond,
+    region or commodity fund)."""
+    w = (row or {}).get(key)
+    if row and row.get("sparse"):
+        return None, "sparse", "The share count moved on fewer than 100 sessions last year: too sparse to read as flow"
+    if not w:
+        return None, "—", ""
+    title = (f"{w['usd'] / 1e6:+,.0f}M $ net creations, {w['start']} to {w['end']}"
+             + (f", {w['days']} of {w['of']} days counted" if w["days"] < w["of"] else "")
+             + (", SSGA's own daily count" if row.get("source") == "ssga" else ""))
+    return w["pct"], f"{w['pct']:+.2f}%", title
+
+
 def _flow_cells(row: Optional[dict]) -> str:
-    """The two net-creation cells of a fund (#1675): 1W and 4W flow as a % of its size; "sparse" for a fund whose
-    share count seldom moves, a dash where there is none (a macro series, a bond, region or commodity fund)."""
+    """The two net-creation cells of a fund, in the words of :func:`flow_words`."""
     out = ""
     for key in ("1w", "4w"):
-        w = (row or {}).get(key)
-        if row and row.get("sparse"):
-            out += ('<td class="num td-g3 c-flow" data-col="flow_' + key + '" data-val="" title="The share count moved'
-                    ' on fewer than 100 sessions last year: too sparse to read as flow" style="color:#8b949e">sparse</td>')
-            continue
-        if not w:
-            out += f'<td class="num td-g3 c-flow" data-col="flow_{key}" data-val="">—</td>'
-            continue
-        pct, usd = w["pct"], w["usd"]
-        title = (f"{usd / 1e6:+,.0f}M $ net creations, {w['start']} to {w['end']}"
-                 + (f", {w['days']} of {w['of']} days counted" if w["days"] < w["of"] else "")
-                 + (", SSGA's own daily count" if row.get("source") == "ssga" else ""))
-        out += (f'<td class="num td-g3 c-flow {_rs_color(pct)}" data-col="flow_{key}" data-val="{pct}" '
-                f'title="{esc(title)}">{pct:+.2f}%</td>')
+        pct, text, title = flow_words(row, key)
+        if pct is not None:
+            out += (f'<td class="num td-g3 c-flow {_rs_color(pct)}" data-col="flow_{key}" data-val="{pct}" '
+                    f'title="{esc(title)}">{text}</td>')
+        elif title:
+            out += (f'<td class="num td-g3 c-flow" data-col="flow_{key}" data-val="" title="{esc(title)}" '
+                    f'style="color:#8b949e">{text}</td>')
+        else:
+            out += f'<td class="num td-g3 c-flow" data-col="flow_{key}" data-val="">{text}</td>'
     return out
 
 
@@ -860,6 +869,21 @@ def _heatmap_html() -> str:
     return heatmap.panel_html(heatmap.payload())
 
 
+def macro_change(v: Optional[float], unit: str) -> str:
+    """A macro series' change as the table prints it: basis points for a rate, percent for the rest."""
+    if v is None:
+        return "—"
+    return f"{v:+.0f} bp" if unit == "bp" else f"{v:+.1f}%"
+
+
+def macro_last(row: dict) -> str:
+    return f'{row["last"]:.2f}%' if row["unit"] == "bp" else f'{row["last"]:.2f}'
+
+
+MACRO_NOTE = ('Not on the map: a rate or an index level has no "beating SPY". Rates and credit spreads change in basis points, '
+              "the rest in percent; 1y pct = where the last value sits in its own last year (100 = the year's high).")
+
+
 def _macro_table_html(as_of: date) -> str:
     """B1: the macro series as their own table under the map, one block per kind (``engine.MACRO_BLOCKS``); each row
     stacks into a card on a phone. Read-only; an empty store gives no section."""
@@ -872,10 +896,7 @@ def _macro_table_html(as_of: date) -> str:
         return ""
 
     def chg(v, unit):
-        if v is None:
-            return '<span class="zero">—</span>'
-        cls = "pos" if v > 0 else "neg" if v < 0 else "zero"
-        return f'<span class="{cls}">{v:+.0f} bp</span>' if unit == "bp" else f'<span class="{cls}">{v:+.1f}%</span>'
+        return f'<span class="{_rs_color(v)}">{macro_change(v, unit)}</span>'
 
     def spark(vals):
         if len(vals) < 2:
@@ -892,10 +913,9 @@ def _macro_table_html(as_of: date) -> str:
         if r["block"] != block:
             block = r["block"]
             body += f'<tr class="mblock"><td colspan="7">{esc(block)}</td></tr>'
-        last = f'{r["last"]:.2f}%' if r["unit"] == "bp" else f'{r["last"]:.2f}'
         body += (f'<tr class="mrow" data-macro="{esc(r["ticker"])}">'
                  f'<td class="mname" data-l="Series"><b>{esc(r["ticker"])}</b> <span class="mf-name">{esc(r["name"])}</span></td>'
-                 f'<td class="num" data-l="Last">{last}<span class="msub">{esc(r["last_date"])}</span></td>'
+                 f'<td class="num" data-l="Last">{macro_last(r)}<span class="msub">{esc(r["last_date"])}</span></td>'
                  f'<td class="num" data-l="1w">{chg(r["chg_1w"], r["unit"])}</td>'
                  f'<td class="num" data-l="4w">{chg(r["chg_4w"], r["unit"])}</td>'
                  f'<td class="num" data-l="13w">{chg(r["chg_13w"], r["unit"])}</td>'
@@ -905,7 +925,7 @@ def _macro_table_html(as_of: date) -> str:
 <h2>Macro backdrop</h2>
 <table class="macro-table"><thead><tr><th>Series</th><th class="num">Last</th><th class="num">1w</th><th class="num">4w</th><th class="num">13w</th><th class="num">1y pct</th><th>Last 65 days</th></tr></thead>
 <tbody>{body}</tbody></table>
-<div class="note">Not on the map: a rate or an index level has no "beating SPY". Rates and credit spreads change in basis points, the rest in percent; 1y pct = where the last value sits in its own last year (100 = the year's high).</div>
+<div class="note">{MACRO_NOTE}</div>
 </div>"""
 
 
@@ -1057,6 +1077,61 @@ document.addEventListener('DOMContentLoaded', function(){
 </script>"""
 
 
+#: The board's own words, which v2 prints too (``v2_split``).
+HELP = ("A relative rotation map of sector and theme ETFs against the benchmark. Each dot's position "
+        "combines <b>relative strength</b> (is it beating the benchmark?) with its <b>momentum</b> (is "
+        "that getting better?), which places it in one of four quadrants: Leading, Weakening, Lagging, "
+        "Improving. ETFs usually move around the map clockwise.")
+MAP_NOTE = """Each dot is the last completed week; the line is its path over the weeks before (faint = older). Right of 100 = stronger than {benchmark} against its own 14-week trend, above 100 = that strength is rising. ETFs usually turn clockwise. Tap a dot or a row to follow one path."""
+SCORE_NOTE = """<b style="color:#c9d1d9">What the score means</b> — not money into or out of the fund (that is Net creations in the table above): a 21-day rolling up-volume share in the range ≈ −100 to +100.<br>
+On each day: <b>up-day</b> dollar volume (Close × Volume) counts positive, <b>down-day</b> counts negative.<br>
+<b>Score = (Σ up-day $Vol − Σ down-day $Vol) ÷ Σ total $Vol × 100</b> — i.e. the net share of traded dollars that pushed price in the winning direction.<br>
+<b>+52.6</b> ≈ 76.3% of traded dollars were up-day flow (net of down-day selling) over the last 21 trading days; <b>−52.6</b> would mean the opposite.<br>
+A high positive score = persistent net buying pressure relative to the fund's own turnover (not an absolute dollar amount)."""
+METHOD_NOTE = """<b style="color:#c9d1d9">How it is computed:</b> total-return weekly closes vs {benchmark}, completed weeks only. RS-Ratio = 100 + how far the ETF/{benchmark} line sits above its own 14-week average, in units of its last year's spread; RS-Momentum = 100 + the 4-week change of RS-Ratio, in the same units. Each ETF is measured against its own history, so adding or removing an ETF never moves another's dot.<br>
+<b>RS 1W / 1M / 3M</b> = the ETF's return over 1 / 4 / 12 weeks minus {benchmark}'s (percentage points). <span style="color:#8B5CF6">⚡ Early turn</span> = momentum above 100 on the two completed weeks before and now while ratio is below 100; the card says how often that was followed by Leading over the last two years of weeks, against how often any ETF left of 100 got there.<br>
+<b>Quadrant</b> = the 100/100 cross with a hysteresis band: a dot keeps its quadrant until it crosses 100 by more than the band, so one sitting on an axis does not flip every week. A dashed ring marks a dot whose position is already in another quadrant than the one the band holds it in."""
+
+
+def early_turn_caption(as_of: date) -> str:
+    """How the early-turn rule has actually done on the stored weeks (#597), so the chip is never read as a claim nobody
+    checked. The slowest part of the page by far: v2 reads it apart (``v2_split.extras``)."""
+    from .early_turn import caption
+    return caption(_early_turn_score(as_of))
+
+
+def sector_cards(snapshots: list[ETFRotationSnapshot], as_of: date) -> tuple[dict[str, int], list[str], set[str]]:
+    """What the metric strip says of the sector funds: how many stand in each quadrant, the breakdowns (now Lagging or
+    Weakening and in another quadrant on the stored session before) and the early turns."""
+    sectors = [s for s in snapshots if s.group_name == "sector"]
+    counts = {"LEADING": 0, "WEAKENING": 0, "LAGGING": 0, "IMPROVING": 0}
+    for s in sectors:
+        if s.rrg_quadrant in counts:
+            counts[s.rrg_quadrant] += 1
+    before = _previous_quadrants(as_of)
+    breakdowns = [s.ticker for s in sectors
+                  if s.rrg_quadrant in ("LAGGING", "WEAKENING") and _transition(before.get(s.ticker, ""), s.rrg_quadrant)]
+    early = _early_turn_tickers(as_of, snapshots) & {s.ticker for s in sectors}
+    return counts, breakdowns, early
+
+
+def table_order(snapshots: list[ETFRotationSnapshot]) -> list[ETFRotationSnapshot]:
+    """Leading first, then Improving, Weakening, Lagging, the strongest momentum first in each; a missing momentum
+    sorts last within its quadrant, never as 0."""
+    order = {"LEADING": 0, "IMPROVING": 1, "WEAKENING": 2, "LAGGING": 3}
+    return sorted(snapshots, key=lambda s: (order.get(s.rrg_quadrant, 9), s.rs_momentum_z is None,
+                                            -(s.rs_momentum_z or 0)))
+
+
+def map_groups(snapshots: list[ETFRotationSnapshot]) -> list[str]:
+    """The group buttons, in the rows' order. The industry layer is drawn from rows of other groups too (SMH, XLE), so it
+    has a button whenever one of them is here."""
+    groups = list(dict.fromkeys(s.group_name for s in snapshots))
+    if "industry" not in groups and any(s.ticker in rotation_reference.industry_map_etfs() for s in snapshots):
+        groups.append("industry")
+    return groups
+
+
 def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: str = None,
                               uw=None, benchmark: str = "SPY",
                               holdings: dict[str, list[dict]] | None = None,
@@ -1065,54 +1140,23 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     path = OUTPUT_DIR / (filename or f"rotation/rotation_map_{ts}.html")
 
-    # Stats — the sectors' quadrant counts (Card 1 in the metric strip)
-    quad_counts = {"LEADING": 0, "WEAKENING": 0, "LAGGING": 0, "IMPROVING": 0}
-    for s in snapshots:
-        if s.group_name == "sector" and s.rrg_quadrant in quad_counts:
-            quad_counts[s.rrg_quadrant] += 1
-
-    # previous-day quadrant map (for arrows / early-turn). The newest date shown (DF66): a range Fetch renders each
-    # ticker's newest stored row, so the rows can carry different dates.
+    # The newest date shown (DF66): a range Fetch renders each ticker's newest stored row, so the rows can carry
+    # different dates.
     as_of = max(s.as_of_date for s in snapshots) if snapshots else date.today()
     fetched_at = _snapshot_fetched_at(as_of) or (snapshots[0].retrieved_at if snapshots else None)
-    prev_quadrants = _previous_quadrants(as_of)
-    group_of = {s.ticker: s.group_name for s in snapshots}
-    core_groups = ("sector",)
-    transitions = [s.ticker for s in snapshots
-                   if _transition(prev_quadrants.get(s.ticker, ""), s.rrg_quadrant)]
-    breakdowns = [s.ticker for s in snapshots
-                  if s.group_name in core_groups
-                  and s.rrg_quadrant in ("LAGGING", "WEAKENING")
-                  and prev_quadrants.get(s.ticker, "") not in (s.rrg_quadrant, "")
-                  and s.ticker in transitions]
-    early_turn = {t for t in _early_turn_tickers(as_of, snapshots)
-                  if group_of.get(t, "") in core_groups}
-    # How the rule has actually done on the stored weeks (#597): shown on the card, so the chip is never read as a
-    # claim nobody checked.
-    from .early_turn import caption as _et_caption
-    early_turn_caption = _et_caption(_early_turn_score(as_of))
+    quad_counts, breakdowns, early_turn = sector_cards(snapshots, as_of)
 
     # Filters (no "All" — default to sector; groups only)
     filters = ''
-    groups_seen = set()
-    for s in snapshots:
-        if s.group_name not in groups_seen:
-            groups_seen.add(s.group_name)
-            color = GROUP_COLORS.get(s.group_name, "#8b949e")
-            active = ' active' if s.group_name == 'sector' else ''
-            filters += f'<button class="filter-btn{active}" data-group="{esc(s.group_name)}" onclick="filterGroup(this.dataset.group)" style="border-left:3px solid {color}">{esc(s.group_name)}</button>'
-    if "industry" not in groups_seen and any(s.ticker in rotation_reference.industry_map_etfs() for s in snapshots):
-        # the layer is drawn from rows of other groups too (SMH, XLE), so it has a button whenever one of them is here
-        filters += f'<button class="filter-btn" data-group="industry" onclick="filterGroup(this.dataset.group)" style="border-left:3px solid {GROUP_COLORS["industry"]}">industry</button>'
+    for g in map_groups(snapshots):
+        color = GROUP_COLORS.get(g, "#8b949e")
+        active = ' active' if g == 'sector' else ''
+        filters += f'<button class="filter-btn{active}" data-group="{esc(g)}" onclick="filterGroup(this.dataset.group)" style="border-left:3px solid {color}">{esc(g)}</button>'
 
     theme_catalog = coarse_theme_catalog()
     theme_html, theme_etfs_json = _theme_control_html(theme_catalog)
 
-    # Sort: Leading first, then Improving, Weakening, Lagging
-    order = {"LEADING": 0, "IMPROVING": 1, "WEAKENING": 2, "LAGGING": 3}
-    # A missing momentum z sorts last within its quadrant, never as 0.
-    snapshots_sorted = sorted(snapshots, key=lambda s: (order.get(s.rrg_quadrant, 9), s.rs_momentum_z is None,
-                                                        -(s.rs_momentum_z or 0)))
+    snapshots_sorted = table_order(snapshots)
 
     # Table. Under avo's hand-written name, what the fund is by its holdings (``etf_class``), so the two are never
     # taken for each other (avo's B, 18 Nov 2026); a fund with no label (a macro series, no spine yet) shows none.
@@ -1175,7 +1219,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
     summary_cards = (
         f'<div class="summary-cards">'
         f'<div class="sum-card"><div class="sc-title">Sector Counts</div><div class="sc-body">{counts_chips}</div></div>'
-        f'{_chips_card("⚡ Early Turn", sorted(early_turn), "et", note=early_turn_caption)}'
+        f'{_chips_card("⚡ Early Turn", sorted(early_turn), "et", note=early_turn_caption(as_of))}'
         f'{_chips_card("⚠️ Breakdown", breakdowns, "bd")}'
         f'</div>'
     )
@@ -1207,10 +1251,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
                    "__INDUSTRY_ETFS_JSON__": script_json(list(rotation_reference.industry_map_etfs())),
                    "__ESC_JS__": ESC_JS})
     help_block = help_html(
-        "A relative rotation map of sector and theme ETFs against the benchmark. Each dot's position "
-        "combines <b>relative strength</b> (is it beating the benchmark?) with its <b>momentum</b> (is "
-        "that getting better?), which places it in one of four quadrants: Leading, Weakening, Lagging, "
-        "Improving. ETFs usually move around the map clockwise. <b>Fetch</b> computes the map from the stored daily "
+        HELP + " <b>Fetch</b> computes the map from the stored daily "
         "prices and fund holdings (no provider call) and stores a snapshot. <b>Refresh</b> redraws the map from the newest stored snapshot with no network call.")
     html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>RevenueChaser — Rotation Map</title>{CSS}</head><body>
 <div class="header"><h1>ROTATION MAP — Sector &amp; Theme</h1><div class="meta">{as_of.isoformat()}{fetched_html} | {len(snapshots)} ETFs | vs {benchmark}, total return, completed weeks</div></div>
@@ -1227,10 +1268,8 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <div class="quadrant-panel">
 <div class="map-controls"><span class="lbl">Trail</span><button class="filter-btn trail-btn" data-n="4" onclick="setTrail(4)">4w</button><button class="filter-btn trail-btn active" data-n="8" onclick="setTrail(8)">8w</button><button class="filter-btn trail-btn" data-n="13" onclick="setTrail(13)">13w</button><span class="lbl">Zoom</span><button class="filter-btn zoom-btn" onclick="zoomBy(1.5)" aria-label="Zoom in">+</button><button class="filter-btn zoom-btn" onclick="zoomBy(1/1.5)" aria-label="Zoom out">−</button><button class="filter-btn" id="zoom-reset" onclick="zoomReset()">Reset</button><span class="lbl" id="chart-count"></span></div>
 <svg class="rrg" id="rrg" viewBox="0 0 600 600" role="img" aria-label="Relative rotation graph: each ETF against its own history vs {benchmark}"></svg>
-<div class="note">Each dot is the last completed week; the line is its path over the weeks before (faint = older). Right of 100 = stronger than {benchmark} against its own 14-week trend, above 100 = that strength is rising. ETFs usually turn clockwise. Tap a dot or a row to follow one path.</div>
-<div class="note"><b style="color:#c9d1d9">How it is computed:</b> total-return weekly closes vs {benchmark}, completed weeks only. RS-Ratio = 100 + how far the ETF/{benchmark} line sits above its own 14-week average, in units of its last year's spread; RS-Momentum = 100 + the 4-week change of RS-Ratio, in the same units. Each ETF is measured against its own history, so adding or removing an ETF never moves another's dot.<br>
-<b>RS 1W / 1M / 3M</b> = the ETF's return over 1 / 4 / 12 weeks minus {benchmark}'s (percentage points). <span style="color:#8B5CF6">⚡ Early turn</span> = momentum above 100 on the two completed weeks before and now while ratio is below 100; the card says how often that was followed by Leading over the last two years of weeks, against how often any ETF left of 100 got there.<br>
-<b>Quadrant</b> = the 100/100 cross with a hysteresis band: a dot keeps its quadrant until it crosses 100 by more than the band, so one sitting on an axis does not flip every week. A dashed ring marks a dot whose position is already in another quadrant than the one the band holds it in.</div>
+<div class="note">{MAP_NOTE.replace("{benchmark}", benchmark)}</div>
+<div class="note">{METHOD_NOTE.replace("{benchmark}", benchmark)}</div>
 </div>
 
 <div class="table-panel">
@@ -1264,11 +1303,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
   <div class="mf-card" id="mf-outflows"><div class="mf-head" style="color:#F87171">Most down-volume</div><div class="mf-body">Loading…</div></div>
 </div>
 <div style="font-size:11px;color:#8b949e;margin-top:10px;line-height:1.6">
-<b style="color:#c9d1d9">What the score means</b> — not money into or out of the fund (that is Net creations in the table above): a 21-day rolling up-volume share in the range ≈ −100 to +100.<br>
-On each day: <b>up-day</b> dollar volume (Close × Volume) counts positive, <b>down-day</b> counts negative.<br>
-<b>Score = (Σ up-day $Vol − Σ down-day $Vol) ÷ Σ total $Vol × 100</b> — i.e. the net share of traded dollars that pushed price in the winning direction.<br>
-<b>+52.6</b> ≈ 76.3% of traded dollars were up-day flow (net of down-day selling) over the last 21 trading days; <b>−52.6</b> would mean the opposite.<br>
-A high positive score = persistent net buying pressure relative to the fund's own turnover (not an absolute dollar amount).
+{SCORE_NOTE}
 </div>
 
 </div>

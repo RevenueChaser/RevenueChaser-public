@@ -118,14 +118,14 @@ def test_the_relatedness_run_waits_for_the_store_rather_than_opening_it(seams, c
 def test_it_sends_the_cap_its_registry_row_used_to_pass_on_the_command_line(seams):
     """avo's 10 USD (2 Nov 2026), which counts only when the board's writer is DeepSeek."""
     assert cli.main(["relatedness"]) == 0
-    assert seams["form"] == {"usd_cap": "10"}
+    assert seams["form"] == {"mode": "fetch", "usd_cap": "10"}
 
 
 @pytest.mark.parametrize("board", ["swing", "relatedness"])
 def test_each_board_posts_exactly_the_form_fields_its_route_takes(seams, board):
     """The cap belongs to the one row that had it; every other route takes its arguments from the board."""
     assert cli.main([board]) == 0
-    assert seams["form"] == cli.FORM.get(board)
+    assert seams["form"] == {"mode": "fetch", **cli.FORM.get(board, {})}
     assert set(cli.FORM) == {"relatedness"}, "a second board with a field needs its own words here"
 
 

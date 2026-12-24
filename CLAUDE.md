@@ -155,6 +155,7 @@ Code, comments, commit messages, issues and docs are written in **English**.
 - **The dashboard holds the DuckDB writer** (`python -m revenuechaser.app.dashboard`, port 8000 by default), so
   start store-writing jobs through it rather than running a second writer:
   `curl -X POST -H "X-RC-Panel: cli" http://127.0.0.1:8000/run/<job>`, then poll `/api/job/<id>`.
+  Six board routes also need `-d mode=fetch` for a Fetch and answer 400 without it (`docs/data_retrieval.md`, "Per-board behaviour").
   **Every non-`GET`/`HEAD`/`OPTIONS` request needs that header**; without it the dashboard answers
   `403 panel header required` and starts nothing. Any non-empty value works, except
   `POST /api/automations/<name>/<action>`, which needs exactly `X-RC-Panel: automations`.

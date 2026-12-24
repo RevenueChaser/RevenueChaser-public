@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -236,11 +237,11 @@ private fun RelHeadCard(head: RelHead) = CoPanel {
 
 /** One of v1's four tiles with every line of it. */
 @Composable
-private fun RelTileCard(tile: RelTile, modifier: Modifier) {
+internal fun RelTileCard(tile: RelTile, modifier: Modifier, tone: Color = LocalRc.current.bright) {
     val c = LocalRc.current
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(c.card2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(tile.label, color = c.muted, fontSize = 11.sp)
-        Text(tile.value, color = c.bright, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
+        Text(tile.value, color = tone, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
         tile.lines.forEach { CoQuiet(it) }
     }
 }
@@ -300,7 +301,7 @@ private fun RelPeerCard(p: RelPeer, beyondH: Int, marks: List<String>, onList: B
 
 /** v1's help: closed until asked for. */
 @Composable
-private fun RelAbout(help: String, open: Boolean, onOpen: () -> Unit) {
+internal fun RelAbout(help: String, open: Boolean, onOpen: () -> Unit) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(onClick = onOpen).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {

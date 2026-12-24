@@ -69,7 +69,7 @@ ROUTES = {
     "relatedness": "module_relatedness",
 }
 
-#: Extra form fields one board's route takes. The weekly Relatedness run's spend ceiling is avo's 10 USD
+#: Extra form fields one board's route takes, beside the ``mode=fetch`` every press here says (#2770). The weekly Relatedness run's spend ceiling is avo's 10 USD
 #: (2 Nov 2026) and counts only when the board's writer is DeepSeek; the module's own default is 25, so the task
 #: has to say it, exactly as the ``--cap 10`` of the registry row it replaces did.
 FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}}
@@ -119,7 +119,8 @@ def run(board: str) -> int:
         return EXIT_NOT_READY
     route = ROUTES[board]
     try:
-        r = httpx.post(f"{DASHBOARD}/run/{route}", headers=_HEADERS, data=FORM.get(board), timeout=60)
+        r = httpx.post(f"{DASHBOARD}/run/{route}", headers=_HEADERS, data={"mode": "fetch", **FORM.get(board, {})},
+                       timeout=60)
         try:
             body = r.json()
         except ValueError:                              # a 404 or proxy page answers HTML, not JSON (#2124)

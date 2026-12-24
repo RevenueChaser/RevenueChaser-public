@@ -1,0 +1,111 @@
+/** v1's own page script (`module_oipd/report.py` `JS`) beside the port in `data.ts`: the same figures, tables, odds,
+ * tabs and chart series for every expiry. It breaks when v1 changes. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { cumulativeChart, densityChart, fanChart, figures, greeks, interp, num, odds, pct, quantiles, smileChart, tabOf, titleOf, unreliable, type Answer, type Expiry } from './data';
+import sample from './oipd.sample.json';
+
+const py = readFileSync(join(import.meta.dirname, '../../../../module_oipd/report.py'), 'utf8');
+const from = py.indexOf('JS = r"""') + 9;
+const script = py.slice(from, py.indexOf('"""', from));
+type Trace = { x: number[]; y: number[]; name?: string };
+type V1 = {
+  pct: (x: number | null) => string;
+  num: (x: number | null, d?: number) => string;
+  interp: (xs: number[], ys: number[], x: number) => number | null;
+  kpis: (e: Expiry) => string;
+  quantTable: (e: Expiry) => string;
+  greeksTable: (e: Expiry) => string;
+  tabs: () => void;
+  selectExpiry: (i: number) => void;
+  fanChart: () => void;
+};
+/** v1's page over `d`: its functions, the boxes it writes into and the charts it hands to Plotly. */
+function v1(d: Answer) {
+  const boxes: Record<string, { innerHTML: string; textContent: string; value: string }> = {};
+  const charts: Record<string, Trace[]> = {};
+  const document = { getElementById: (id: string) => (boxes[id] ??= { innerHTML: '', textContent: '', value: '' }), querySelectorAll: () => [], documentElement: {} };
+  const names = ['pct', 'num', 'interp', 'kpis', 'quantTable', 'greeksTable', 'tabs', 'selectExpiry', 'fanChart'];
+  const page = new Function('PAYLOAD', 'IDX', 'rcEsc', 'document', 'window', 'getComputedStyle', 'Plotly', `${script}\nreturn {${names.join(',')}};`)(
+    d, 0, String, document, { addEventListener: () => undefined }, () => ({ getPropertyValue: () => '#000000' }), { newPlot: (id: string, traces: Trace[]) => (charts[id] = traces) },
+  ) as V1;
+  return { ...page, boxes, charts };
+}
+const words = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&nbsp;', ' ').replace(/\s+/g, ' ').trim();
+const text = (rows: ReadonlyArray<readonly string[]>) => rows.flat().join(' ');
+const ours = sample.aldr as unknown as Answer;
+const bare: Expiry = { ...ours.expiries[0], greeks: {}, mean: null, prob_below_spot: null, density_g_min_shown: null, density_flag: true, density_note: 'negative density!' };
+const d: Answer = { ...ours, expiries: [...ours.expiries, bare] };
+
+describe("v1's numbers", () => {
+  const old = v1(d);
+  it.each([null, 0, 0.0004, 0.5, 0.99951, 1, 3.14159, 103.425, 5210.5])('writes %s as v1 does', (v) => {
+    expect(pct(v)).toBe(words(old.pct(v)));
+    for (const digits of [0, 2, 3, 4]) expect(num(v, digits)).toBe(words(old.num(v, digits)));
+    expect(num(v)).toBe(words(old.num(v)));
+  });
+
+  const EXPIRIES = d.expiries.map((e, i) => [e.date, i] as const);
+  it.each(EXPIRIES)('the figures, quantiles and Greeks of %s (%i) (IP4, IP7)', (_, i) => {
+    const e = d.expiries[i];
+    // v1 writes the value over its label; the text is the same three.
+    expect(text(figures(e, d.spot).map((f) => [f.value, f.label, f.line]))).toBe(words(old.kpis(e)));
+    const note = unreliable(e);
+    expect(text([...quantiles(e), ...(note === null ? [] : [[note]])])).toBe(words(old.quantTable(e)));
+    expect(text(greeks(e) ?? [['No ATM Greeks.']])).toBe(words(old.greeksTable(e)));
+  });
+
+  it('colours a figure as v1 does, and none of a flagged expiry but its reason', () => {
+    const tones = { acc: 'accent', pos: 'pos', neg: 'neg', neu: undefined } as const;
+    for (const e of d.expiries.filter((x) => !x.density_flag))
+      expect(figures(e, d.spot).map((f) => f.tone)).toEqual([...old.kpis(e).matchAll(/class="v (\w+)/g)].map((m) => tones[m[1] as keyof typeof tones]));
+    expect(old.kpis(bare).match(/ muted"/g)).toHaveLength(7);
+    expect(figures(bare, d.spot).map((f) => f.tone)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'neg']);
+  });
+
+  it('names each expiry as v1 does, and reads the odds of a typed price off the same line (IP4, IP6)', () => {
+    old.tabs();
+    expect(text(d.expiries.map((e) => [tabOf(e)]))).toBe(words(old.boxes['exp-tabs'].innerHTML));
+    d.expiries.forEach((e, i) => {
+      for (const x of ['', 'abc', '1', '80', '103.42', '110.5', '9999']) {
+        old.boxes.qx = { innerHTML: '', textContent: '', value: x === '' ? 'x' : x };
+        old.selectExpiry(i);
+        expect(titleOf(e)).toBe(old.boxes['exp-title'].textContent);
+        expect(odds(e, x)).toBe(words(old.boxes.qout.innerHTML));
+      }
+    });
+    expect(interp([], [], 1)).toBe(old.interp([], [], 1));
+  });
+});
+
+describe("v1's charts, one y-axis each (IP3, IP5)", () => {
+  const old = v1(d);
+  it('the fan: the same median, share price and band edges over the same days', () => {
+    old.fanChart();
+    const [p95, p05, p75, p25, median, spot] = old.charts.fan;
+    const chart = fanChart(d.fan!, d.spot);
+    expect(chart.t).toEqual(median.x);
+    expect(chart.series.map((s) => 'c' in s && s.c)).toEqual([median.y, median.x.map(() => spot.y[0])]);
+    expect(chart.bands).toEqual([{ name: p05.name, low: p05.y, high: p95.y }, { name: p25.name, low: p25.y, high: p75.y }]);
+    expect(fanChart(d.fan!, null).series).toHaveLength(1);
+  });
+
+  it('the density, the cumulative line and the smile hold v1 values at v1 places', () => {
+    d.expiries.forEach((e, i) => {
+      old.selectExpiry(i);
+      const [pdf, cdf] = old.charts.dist;
+      expect([densityChart(e), cumulativeChart(e)].map((c) => [c.t, 'c' in c.series[0] && c.series[0].c])).toEqual([[pdf.x, pdf.y], [cdf.x, cdf.y]]);
+      const [market, fit] = old.charts.smile;
+      const smile = smileChart(e);
+      const points = (at: number) => {
+        const s = smile.series[at];
+        return smile.t!.map((k, j) => [k, 'c' in s ? s.c[j] : null] as const).filter(([, v]) => v !== null);
+      };
+      expect(points(0)).toEqual(fit.x.map((k, j) => [k, fit.y[j] * 100]));
+      expect(points(1)).toEqual(market.x.map((k, j) => [k, market.y[j] * 100]).sort((a, b) => a[0] - b[0]));
+    });
+  });
+});

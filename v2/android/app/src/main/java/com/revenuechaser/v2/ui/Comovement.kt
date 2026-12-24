@@ -73,7 +73,6 @@ class CoHead(o: JsonObject) {
     private fun fact(f: JsonObject) = CoFact(f.str("label") ?: "", f.num("n")?.toInt(), f.str("after"))
 }
 
-private fun JsonObject.objects(key: String) = arr(key).mapNotNull { it as? JsonObject }
 private fun JsonObject.strings(key: String) = arr(key).mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
 data class CoPersist(val isNew: Boolean, val jaccard: Double, val oosR: Double?, val oosBase: Double?, val held: Boolean?)

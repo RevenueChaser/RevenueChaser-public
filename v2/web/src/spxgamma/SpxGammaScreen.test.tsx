@@ -1,0 +1,230 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import type { Block, Day, MapChart, Page } from './data';
+import file from './spxgamma.sample.json';
+import SpxGammaScreen from './SpxGammaScreen';
+
+/** The SPX Gamma screen against a door that answers from here, with the invented days of `spxgamma.sample.json`
+ * (`module_spx_gamma/tests/spx_rows.py`): one of the Unusual Whales days, the session before it fetched too late, and
+ * one of the ThetaData chain. */
+const sample = file as unknown as Record<'uw' | 'later' | 'chain', Page> & { days: { ok: boolean; days: Day[] } };
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
+type Route = [when: RegExp, body: unknown, status?: number];
+const ROUTES: Route[] = [
+  [/\/api\/spxgamma\/v2(\?rebuild=1)?$/, sample.uw],
+  ...(['uw', 'later', 'chain'] as const).map((k): Route => [new RegExp(`/api/spxgamma/v2\\?day=${sample[k].day}(&rebuild=1)?$`), sample[k]]),
+  [/\/api\/spxgamma\/v2\/days$/, sample.days],
+];
+const LOCKED = { ok: false, error: 'store_locked', message: 'The store is locked by the builder.', remedy: 'Try again in a minute.' };
+
+let routes: Route[];
+function open(address = '', more: Route[] = []) {
+  window.history.replaceState(null, '', `/?view=board&board=module_spx_gamma&now=2026-08-15T13:00:00Z${address}`);
+  routes = [...more, ...ROUTES];
+  const calls: Array<{ url: string; method: string; body: unknown }> = [];
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET', body: init?.body });
+    const hit = routes.find(([when]) => when.test(url));
+    return hit === undefined ? json({ ok: true, views: {} }) : json(hit[1], hit[2]);
+  }));
+  return { ...render(<SpxGammaScreen />), calls };
+}
+const reads = (calls: Array<{ url: string }>) => calls.map((c) => c.url).filter((u) => /^\/api\/spxgamma\/v2(\?|$)/.test(u));
+const part = (name: string) => document.querySelector(`[data-rc="${name}"]`) as HTMLElement;
+const settled = (page: Page) => waitFor(() => expect(screen.getByRole('button', { name: `Day ${page.day} ▾` })).toBeTruthy());
+const notices = () => [...document.querySelectorAll('[data-rc="notice"]')].map((n) => n.textContent).join(' | ');
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const tight = (text: string | null) => (text ?? '').replace(/\s/g, '');
+const blocks = <K extends Block['kind']>(page: Page, kind: K): Extract<Block, { kind: K }>[] => {
+  const walk = (list: Block[]): Block[] => list.flatMap((b) => [b, ...(b.kind === 'fold' ? walk(b.blocks) : b.kind === 'cards' ? b.cards.flatMap((c) => walk(c.blocks)) : [])]);
+  return page.groups.flatMap((g) => walk(g.blocks)).filter((b): b is Extract<Block, { kind: K }> => b.kind === kind);
+};
+
+/** Every text of a block in its order; a chart is proved by its own case. */
+const SILENT = new Set(['kind', 'tone', 'on', 'title']);
+function words(x: unknown): string[] {
+  if (typeof x === 'string' || typeof x === 'number') return [String(x)];
+  if (Array.isArray(x)) return x.flatMap(words);
+  if (x === null || typeof x !== 'object') return [];
+  const b = x as Record<string, unknown> & { kind?: string };
+  if (['week', 'map', 'tornado', 'cumulative'].includes(b.kind ?? '')) return [];
+  const named = typeof b.title === 'string' && !('t' in b) ? [b.title] : [];
+  // A card writes its badges beside its head.
+  if ('legs' in b) return [...named, ...words([b.tag, b.badges ?? [], b.legs, b.blocks])];
+  return [...named, ...Object.entries(b).filter(([k]) => !SILENT.has(k)).flatMap(([, v]) => words(v))];
+}
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("opens on the newest day: v1's title, chips, line and source, its help, and the last line (SP2b, SP2c, SP12, SH11)", async () => {
+  const { calls } = open();
+  await settled(sample.uw);
+  expect(reads(calls)).toEqual(['/api/spxgamma/v2']);
+  const top = part('spxgamma-top');
+  for (const text of [sample.uw.title, ...sample.uw.chips.map((c) => c.t), sample.uw.line]) expect(top.textContent).toContain(text);
+  const help = part('spxgamma-help') as HTMLDetailsElement;
+  expect(help.open).toBe(false);
+  expect([...help.querySelectorAll('p')].map((p) => p.textContent)).toEqual(sample.uw.help);
+  expect(part('spxgamma-footer').textContent).toBe(sample.uw.footer);
+  expect(part('panel-footer').textContent).toContain('stored snapshot');
+});
+
+it('says over the page which inputs are missing, and nothing on a whole day (SP2a, SH10)', async () => {
+  open(`&day=${sample.chain.day}`);
+  await settled(sample.chain);
+  expect(sample.chain.banners).toHaveLength(1);
+  expect(screen.getByText(sample.chain.banners[0])).toBeTruthy();
+  cleanup();
+  open();
+  await settled(sample.uw);
+  expect(sample.uw.banners).toEqual([]);
+  expect(document.querySelector('.rc-banner')).toBeNull();
+});
+
+it.each(['uw', 'later', 'chain'] as const)("%s: every panel holds v1's sentences and figures in v1's order", async (name) => {
+  const page = sample[name];
+  open(`&day=${page.day}`);
+  await settled(page);
+  for (const g of page.groups) {
+    const drawn = tight(part(`spxgamma-${g.id}`).textContent);
+    expect(drawn.startsWith(tight(g.title))).toBe(true);
+    let at = 0;
+    for (const text of words(g.blocks).map(tight).filter(Boolean)) {
+      const found = drawn.indexOf(text, at);
+      expect(found, `${g.id}: ${text}`).toBeGreaterThanOrEqual(0);
+      at = found + text.length;
+    }
+  }
+});
+
+it('the close check marks the step to read next and colours each state; the hero has eight cells (SP3)', async () => {
+  open(`&day=${sample.chain.day}`);
+  await settled(sample.chain);
+  const steps = blocks(sample.chain, 'steps')[0].rows;
+  const drawn = [...part('spxgamma-g1').querySelectorAll('li')];
+  expect(drawn.map((li) => li.hasAttribute('data-on'))).toEqual(steps.map((s) => s.on));
+  expect(steps.filter((s) => s.on)).toHaveLength(1);
+  expect(drawn.map((li) => li.querySelector('.rc-badge')?.getAttribute('data-tone'))).toEqual(steps.map((s) => s.tone || 'neutral'));
+  expect(part('spxgamma-g2').querySelectorAll('.rc-spx-tile')).toHaveLength(8);
+});
+
+it('the week map: a bar and a sentence for every strike, the spot and the flip, and its colours named (SP5)', async () => {
+  open();
+  await settled(sample.uw);
+  const chart = blocks(sample.uw, 'week')[0];
+  const svg = part('spxgamma-week').querySelector('svg') as SVGElement;
+  expect([...svg.querySelectorAll('rect')].map((r) => r.textContent)).toEqual(chart.bars.map((b) => b.title));
+  expect([...svg.querySelectorAll('rect')].map((r) => r.getAttribute('fill'))).toEqual(chart.bars.map((b) => `var(--${b.tone})`));
+  for (const text of [chart.spot!.label, chart.flip!.label, ...chart.ticks.map((t) => t.label), ...chart.grid.map((g) => g.label)]) expect(svg.textContent).toContain(text);
+  expect(part('spxgamma-g5').querySelector('.rc-legend')?.textContent).toContain('positive gamma (brakes)');
+});
+
+it("the position map: v1's closes, every level by name on a line of its own, the zones named with their ends (SP7)", async () => {
+  open();
+  await settled(sample.uw);
+  const chart: MapChart = blocks(sample.uw, 'map')[0];
+  const box = part('spxgamma-map');
+  expect([...box.querySelectorAll('circle')].map((p) => p.textContent?.split(':')[0])).toEqual(chart.dates);
+  const names = [...box.querySelectorAll('tspan')];
+  expect(names.map((t) => t.textContent)).toEqual(chart.levels.map((l) => l.label));
+  const at = names.map((t) => Number(t.closest('text')?.getAttribute('y'))).sort((a, b) => a - b);
+  at.slice(1).forEach((y, i) => expect(y - at[i]).toBeGreaterThanOrEqual(14.9));
+  for (const z of chart.zones) expect(box.textContent).toContain(z.name);
+  expect(box.textContent).toContain(chart.title);
+  for (const line of chart.lines) expect(box.textContent).toContain(line);
+});
+
+it("the strike profile: v1's value of every bar in a table that sorts, a bar past the scale marked (SP7)", async () => {
+  open();
+  await settled(sample.uw);
+  const t = blocks(sample.uw, 'tornado')[0];
+  const table = screen.getByRole('table', { name: 'Net GEX by strike', hidden: true });
+  const cells = () => within(table).getAllByRole('row', { hidden: true }).slice(1).map((r) => r.textContent);
+  expect(cells()).toEqual(t.strikes.map((s, i) => `${s.toLocaleString('en-US')}${t.texts[i]}`));
+  expect(t.texts.filter((x) => /[▸◂]/.test(x)).length).toBeGreaterThan(0);
+  fireEvent.click(within(table).getByRole('button', { name: /Net GEX/, hidden: true }));
+  const order = t.values.map((v, i) => [v, t.texts[i]] as const).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+  const first = cells()[0] ?? '';
+  expect(first.endsWith(order[0]) || first.endsWith(order[order.length - 1])).toBe(true);
+});
+
+it('the calendar: coloured by the sign of the net gamma, a day that is not stored cannot be picked, and a picked day is read and stands in the address (SP1a)', async () => {
+  const { calls } = open();
+  await settled(sample.uw);
+  await waitFor(() => expect((screen.getByRole('button', { name: `Day ${sample.uw.day} ▾` }) as HTMLButtonElement).disabled).toBe(false));
+  expect(window.location.search).not.toContain('day=');
+  press(`Day ${sample.uw.day} ▾`);
+  const days = part('spxgamma-days');
+  const buttons = [...days.querySelectorAll('button')];
+  expect(buttons.map((b) => [b.title, b.disabled, b.dataset.tone ?? ''])).toEqual(sample.days.days.map((d) => [d.title || d.day, !d.stored, d.tone]));
+  expect(days.querySelector('[aria-current="date"]')?.textContent).toBe('14');
+  fireEvent.click(within(days).getByRole('button', { name: sample.days.days.find((d) => d.day === sample.later.day)!.title }));
+  await settled(sample.later);
+  expect(part('spxgamma-days')).toBeNull();
+  await waitFor(() => expect(window.location.search).toContain(`day=${sample.later.day}`));
+  expect(reads(calls)).toEqual(['/api/spxgamma/v2', `/api/spxgamma/v2?day=${sample.later.day}`]);
+  expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+
+it('the newest day leaves the address, and a day of no shape is not asked for', async () => {
+  const { calls } = open(`&day=${sample.uw.day}`);
+  await settled(sample.uw);
+  await waitFor(() => expect(window.location.search).not.toContain('day='));
+  cleanup();
+  expect(reads(calls)).toEqual([`/api/spxgamma/v2?day=${sample.uw.day}`]);
+  const second = open('&day=../x');
+  await settled(sample.uw);
+  expect(reads(second.calls)).toEqual(['/api/spxgamma/v2']);
+});
+
+it('REFRESH builds the open day again and starts no job; a failed one says why and keeps the page (SH9a)', async () => {
+  const { calls } = open(`&day=${sample.later.day}`);
+  await settled(sample.later);
+  await waitFor(() => expect((screen.getByRole('button', { name: 'REFRESH' }) as HTMLButtonElement).disabled).toBe(false));
+  routes = [[/rebuild=1$/, LOCKED, 503], ...routes];
+  press('REFRESH');
+  await waitFor(() => expect(notices()).toContain(`${sample.later.day} could not be read (The store is locked by the builder. Try again in a minute). ${sample.later.day} stays open.`));
+  expect(part('spxgamma-g1')).toBeTruthy();
+  expect(reads(calls)).toEqual([`/api/spxgamma/v2?day=${sample.later.day}`, `/api/spxgamma/v2?day=${sample.later.day}&rebuild=1`]);
+  expect(calls.filter((c) => c.url.endsWith('/days'))).toHaveLength(2);
+  expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+
+it('nothing stored yet is not a failure: it says how the first day comes; a door that is down says so (SH9b)', async () => {
+  open('', [[/\/api\/spxgamma\/v2$/, { ok: true, day: null, message: 'No SPX Gamma day is stored yet. The nightly run stores the first one.' }]]);
+  await waitFor(() => expect(part('next-step-card')?.textContent).toContain('The nightly run stores the first one.'));
+  cleanup();
+  open('', [[/\/api\/spxgamma\/v2$/, LOCKED, 503]]);
+  await waitFor(() => expect(notices()).toContain('The board did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+});
+
+it('the panels v1 closes start closed, a print opens them all and closes them again (SP12)', async () => {
+  open();
+  await settled(sample.uw);
+  const folds = () => sample.uw.groups.filter((g) => g.fold).map((g) => (part(`spxgamma-${g.id}`) as HTMLDetailsElement).open);
+  expect(folds()).toEqual([false, false, false, false, false, false]);
+  await act(async () => void window.dispatchEvent(new Event('beforeprint')));
+  await waitFor(() => expect(document.querySelectorAll('.rc-spx details:not([open])')).toHaveLength(0));
+  await act(async () => void window.dispatchEvent(new Event('afterprint')));
+  await waitFor(() => expect(folds()).toEqual([false, false, false, false, false, false]));
+});
+
+it('a saved view keeps the open panels and not the day', async () => {
+  const { calls } = open(`&day=${sample.later.day}`);
+  await settled(sample.later);
+  const flow = part('spxgamma-g9') as HTMLDetailsElement;
+  flow.open = true;
+  fireEvent(flow, new Event('toggle'));
+  press('SAVE');
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'flow' } });
+  fireEvent.click(screen.getAllByRole('button', { name: /^save$/i }).at(-1) as HTMLElement);
+  await waitFor(() => expect(calls.some((c) => c.url.endsWith('/save'))).toBe(true));
+  const { view } = JSON.parse(String(calls.find((c) => c.url.endsWith('/save'))?.body)) as { view: { screen: unknown } };
+  expect(view.screen).toEqual({ folds: ['g9'] });
+});

@@ -104,7 +104,7 @@ private fun jsStr(e: JsonElement?): String {
 private fun fmtNum(value: Double?, precision: Int = 0): String =
     if (value == null || !value.isFinite()) DASH else fixed(value, precision, grouped = true)
 
-private fun fmtCompact(value: Double?, symbol: String = ""): String {
+internal fun fmtCompact(value: Double?, symbol: String = ""): String {
     if (value == null || !value.isFinite()) return DASH
     val sign = if (value < 0) "-" else ""
     val a = abs(value)

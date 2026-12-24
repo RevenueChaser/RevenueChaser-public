@@ -165,6 +165,8 @@ def _stored_ids(ids: list[str]) -> set[str]:
 LANES = store_reads.LANES
 #: ``news_meta`` key prefix for "this lane's own fetch last came back clean" (``mark_lane_ok``).
 OK_PREFIX = "lane_ok"
+#: ``news_meta`` key prefix for "what this lane's last fetch could not get" (``keep_health``).
+HEALTH_PREFIX = "health"
 #: The lanes that keep such a mark. The ``market`` lane does not: its source is the listener, whose own record is
 #: already read (``module_news/tape_state.py``, ``rc_news_tape_written_timestamp_seconds``, #727).
 OK_LANES = ("stocks", "x")
@@ -186,6 +188,22 @@ def mark_lane_ok(lane: str, now: float | None = None) -> None:
     worked for an hour" is a question Grafana can ask (review F2, 18 Nov 2026; plan step 6)."""
     now = time.time() if now is None else now
     rawstore.write_rows(META, [{"key": f"{OK_PREFIX}:{lane}", "value": repr(float(now)), "run_at": now}])
+
+
+def keep_health(lane: str, health: dict | None, now: float | None = None) -> None:
+    """Keep what ``lane``'s last fetch could not get (the health the page's banner reads); ``None`` after a clean one.
+
+    v1's page carries its banner in the HTML the job wrote. A screen that reads the store asks here, and a run that
+    fetched nothing (Refresh, the earnings pass, the other lane) does not take the word back."""
+    now = time.time() if now is None else now
+    rawstore.write_rows(META, [{"key": f"{HEALTH_PREFIX}:{lane}", "value": json.dumps(health), "run_at": now}])
+
+
+def lane_health() -> dict[str, dict]:
+    """The kept health of each lane of ``OK_LANES`` whose last fetch missed something."""
+    stored = store_reads.meta_values(f"{HEALTH_PREFIX}:{name}" for name in OK_LANES)
+    kept = {key.split(":", 1)[1]: json.loads(value) for key, value in stored.items()}
+    return {name: kept[name] for name in OK_LANES if kept.get(name)}
 
 
 def lane_late_after() -> dict[str, float]:

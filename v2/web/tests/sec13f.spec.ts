@@ -8,6 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 type Sample = { now: string; data: { head: { stamp: string } }; parts: Record<string, object>; extras: object };
 // Read, not imported: the package is ESM and Node 22 refuses a JSON import without its attribute (screener.spec.ts does the same).
 const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'sec13f', 'sec13f.sample.json'), 'utf8')) as Sample;
+const tabs = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'sec13f', 'tabs.sample.json'), 'utf8')) as Record<string, object>;
 
 /** `v2/door/app.py` `_csp()` with no Grafana origin. */
 const CSP = [
@@ -25,16 +26,21 @@ const CSP = [
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 
-async function open(page: Page, theme: 'light' | 'dark', query = '') {
+async function open(page: Page, theme: 'light' | 'dark', query = '', rows = query === '' ? 12 : 14) {
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const run = { schema_version: 1, board: 'module_sec_13f', run_id: 'testrun00000', data_asof: '2026-12-23T08:20:05Z' };
   await page.context().route(/\/api\/v1\/boards\/module_sec_13f$/, (r) => r.fulfill(json({ ...run, data: sample.data })));
   await page.context().route(/\/api\/v1\/boards\/module_sec_13f\/part\//, (r) => {
-    const data = sample.parts[r.request().url().split('/').pop() ?? ''];
+    const key = r.request().url().split('/').pop() ?? '';
+    const data = key === 'type-value_investor' ? tabs.type : sample.parts[key];
     return r.fulfill(data === undefined ? json({}, 404) : json({ ...run, data }));
   });
   await page.context().route(/\/api\/v1\/proxy\/api\/sec_13f\/v2\/state$/, (r) => r.fulfill(json({ ok: true, stamp: sample.data.head.stamp, drawing: false })));
   await page.context().route(/\/api\/v1\/proxy\/api\/sec_13f\/CASK\/extras$/, (r) => r.fulfill(json(sample.extras)));
+  for (const [path, body] of [
+    [/\/sec_13f\/v2\/filers\//, tabs.filer], [/\/sec_13f\/etfs\//, tabs.etf], [/\/sec_13f\/congress$/, tabs.congress],
+    [/\/sec_13f\/reported_by/, tabs.reported_by], [/\/sec_13f\/reveals$/, tabs.reveals],
+  ] as Array<[RegExp, object]>) await page.context().route(path, (r) => r.fulfill(json(body)));
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) => r.fulfill(json({ ok: true, lists: [] })));
   // The page under the door's CSP: the HTML answer carries the header the door sends.
   await page.route(/\/\?view=board/, async (r) => {
@@ -48,14 +54,15 @@ async function open(page: Page, theme: 'light' | 'dark', query = '') {
   }, theme);
   await page.setViewportSize({ width: 1187, height: 800 });
   await page.goto(`/?view=board&board=module_sec_13f&now=${sample.now}${query}`);
-  await expect(page.locator('.rc-13f-open')).toHaveCount(query === '' ? 12 : 14);
+  await expect(page.locator('.rc-13f-open')).toHaveCount(rows);
 }
 
 /** The cells and lines whose text does not fit their box. */
 const cut = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.rc-13f :is(.rc-td, .rc-td-figure, .rc-th-cell, .rc-th-label), .rc-13f-rail :is(dt, dd, h3, p, span, small)')]
-      .filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
+    [...document.querySelectorAll<HTMLElement>('.rc-13f :is(.rc-td, .rc-td-figure, .rc-th-cell, .rc-th-label), .rc-13f-card :is(h2, p, dt, dd, span, small), .rc-13f-tiles dd, .rc-13f-rail :is(dt, dd, h3, p, span, small)')]
+      // A line for the screen reader alone stands in a box of one pixel.
+      .filter((el) => !el.matches('.rc-visually-hidden') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
       .map((el) => el.textContent));
 const sideways = (page: Page) => page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) - window.innerWidth);
 
@@ -92,3 +99,24 @@ test('the keyboard sorts by a change, opens a row and closes it; the rows with n
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-rc="13f-detail"]')).toHaveCount(0);
 });
+
+const TABS = [
+  ['investors', 'Holdings, 2026 Q3', '&tab=investors', 1],
+  ['group', 'Net ($)', '&tab=investors&mode=group', 11],
+  ['etfs', 'Holdings, 2026q3', '&tab=etfs', 0],
+  ['congress', 'Trades by members of Congress', '&tab=congress', 0],
+] as const;
+for (const theme of ['light', 'dark'] as const) {
+  test(`the Investors, ETFs and Congress tabs fit 1187 px, ${theme}: nothing cut, no sideways scroll, no CSP refusal`, async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    for (const [name, card, query, charts] of TABS) {
+      await open(page, theme, query, 0);
+      await expect(page.getByRole('region', { name: card, exact: true })).toBeVisible();
+      await expect(page.locator('.rc-13f canvas')).toHaveCount(charts);
+      expect(await cut(page), name).toEqual([]);
+      expect(await sideways(page), name).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: join(SHOTS, `sec13f-${name}-${theme}.png`), fullPage: true });
+      expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp), name).toEqual([]);
+    }
+  });
+}

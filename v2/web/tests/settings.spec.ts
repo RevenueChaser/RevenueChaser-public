@@ -29,7 +29,7 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 240 px
+      const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 84 px
       expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80 - side); // the pages are tabs above it, nothing beside it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);

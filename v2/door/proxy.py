@@ -134,10 +134,48 @@ ROUTES: tuple[Route, ...] = (
         # avo, 13 Dec 2026 ("4B", RC-public #2187): a v2 screen's saved views. The dashboard keeps the screen
         # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
         "/api/settings/views/{screen}",
-        # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, and what an opened
-        # row shows beside its own numbers. Both read the store; v1's chart routes of the board stay out of the table.
+        # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, what an opened
+        # row shows beside its own numbers, and the lists of its Investors, ETFs and Congress tabs. All read the store;
+        # v1's chart routes of the board stay out of the table.
         "/api/sec_13f/v2/state",
         "/api/sec_13f/{ticker}/extras",
+        "/api/sec_13f/filers",
+        "/api/sec_13f/v2/filers/{cik}",
+        "/api/sec_13f/reported_by",
+        "/api/sec_13f/reveals",
+        "/api/sec_13f/etfs",
+        "/api/sec_13f/etfs/{etf}",
+        "/api/sec_13f/congress",
+        # LEAPS (same plan, step 8): one session of the board, read live as v1's page is. The board has no job to start.
+        "/api/leaps/v2",
+        # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
+        # Fetch and Refresh do the same and write v1's one file, so the job has no row.
+        "/api/oipd/v2",
+        # Financials (step 12): the models of one ticker, computed when it is asked for, and the names of its Ticker box.
+        # Its Fetch writes v1's one report file, so the job (`/run/quick`) has no row.
+        "/api/financials/v2",
+        "/api/financials/v2/names",
+        # News (the same plan): the page as it opens, the names of its stock box, v1's own 2 s poll, and one stock's
+        # stored headlines and earnings call. All read the store. The windowed reads (`/api/news/events`,
+        # `/api/news/reading`) have no screen and no row; the board's Fetch and its passes belong to the timers.
+        "/api/news/v2",
+        "/api/news/v2/picker",
+        "/api/news/headlines",
+        "/api/news/ticker/{ticker}",
+        "/api/news/call/{ticker}",
+        # Sector Rotation (step 11): the newest stored snapshot as v1's Refresh reads it, its slow parts, the stock heatmap, what stands under
+        # one fund, and the paths of the trail page. The board's Fetch writes snapshots and has no row.
+        "/api/rotation/v2",
+        "/api/rotation/v2/extras",
+        "/api/rotation/v2/heatmap",
+        "/api/rotation/v2/holdings",
+        "/api/rotation/v2/trail",
+        # SPX Gamma (step 13): v1's page of one stored day as data, and the days its calendar offers. The Fetch, the history pull and v1's
+        # Refresh write files and move the board's newest day, so their jobs have no row.
+        "/api/spxgamma/v2",
+        "/api/spxgamma/v2/days",
+        # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. The Fetch (`/run/earnings`) writes that page, so it has no row.
+        "/api/earnings/v2",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
@@ -159,6 +197,8 @@ ROUTES: tuple[Route, ...] = (
         "/run/swing",
         # The Asymmetric Growth board's REFRESH, the same press again.
         "/run/module_asymmetric_growth",
+        # "Get headlines" on the News board: one request to IBKR for the one stock named, v1's own press.
+        "/run/news_ticker",
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
         # the dashboard's own tick route.
         "/api/watchlists/{list_id}/tick/{ticker}",
@@ -210,6 +250,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/build/timer",
         "/run/module_value_chain",
         "/run/module_relatedness",
+        # The News passes that ask a language model, or X with avo's own login.
+        "/run/news_reading",
+        "/run/news_sentiment",
+        "/run/news_x_follow",
         "/api/watchlist/{kind}/remove/{ticker}",
     ),
 )

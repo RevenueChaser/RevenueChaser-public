@@ -1569,10 +1569,12 @@ such fund the manual file did not then remove is one `my_universe_etf_row_gone` 
 `etf` is the union of three sources (Alpha Vantage's listing, N-CEN's `IS_ETF` series, the spine's `etp` rows), so a
 fund one of them alone carries — GLD, SLV, USO and the bitcoin trusts file no N-CEN — is missing from the whole
 table when that source comes back short, and the `left` row that followed was irreversible. The check asks the whole
-`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves; an
-`etf_aum` fund that vanished leaves too, because that is the AUM source's own story.
+`etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves. An
+`etf_aum` fund that vanished is held too, but only while Compustat still prices its ticker (a priced day at most 14
+days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
+list dropped it for four days); a fund that closed stops being priced and leaves.
 
-**Tier rule v9** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
+**Tier rule v10** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
 baby bond named by its SEC title, "notes due" / "senior notes", is `etp`); C = OTC, in the SEC file or
 (v3, #962) by the linked Compustat security's current `exchg` 19 while the SEC file still names an exchange, or
@@ -1582,7 +1584,12 @@ exchange, in the SEC file **and** by the linked Compustat security. Where the SE
 security's `exchg` stands in for it (v4, #1334 draft K-D: 11 NYSE, 14 Nasdaq, 21 Cboe BZX only, the codes whose SEC
 name the rule reads as listed; CFR, IBOC and TXCP are S&P 400 members and were Tier D on a blank SEC exchange
 alone).
-So Tier A is not every listed name: listed is A and B. The type comes from `core.identity.types.classify_type` over
+So Tier A is not every listed name: listed is A and B. v10 (#2750): a common or untyped name whose Compustat SIC is
+6770 or 9995 (Compustat's code for a blank check) is a `spac`, so Tier B and out of `my_universe`, unless Compustat gives it
+an operating GICS sector or its stored SEC filing list holds an 8-K item 5.06 (it is no shell any more). Under 9995 a name
+with no stored list yet is no SPAC, so a new one stands in `my_universe` for a day. `sec/filings` keeps
+reading the filing lists of these names, so that item brings a merged company back.
+The type comes from `core.identity.types.classify_type` over
 OpenFIGI's types and the name (no SEC submissions); a name those leave untyped takes, in order, its ticker's type (a
 warrant, unit or right: `-WT`, `-UN`, `-RI`, or a Nasdaq fifth letter W, U, R; a right is typed warrant; v9, #1334 K-B: P, O, N, M a preferred, G, Z an exchange-traded note; not L, which holds GOOGL), Compustat's
 `tpci` of its linked security (`0` common, `F` ADR, `%` ETF, `R` exchange-traded debt, `1` and `G` preferred, `4` unit; others type nothing), then `etp` from its SEC name (ETF
@@ -1609,7 +1616,7 @@ the one active US Compustat security of that ticker whose company has no CIK; on
 refused), `linked_cik_moved` (#1601: the exception to that refusal, link source `tic_cikmoved`: the one other-CIK
 candidate links when its CIK is in no row of the SEC file, the SEC row's CIK has no Compustat company and the names
 share a word, as a re-domiciled de-SPAC whose new CIK Compustat has not taken yet: AGLT), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
-forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose open Compustat `TIC` period is another ticker the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
+forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose newest Compustat ticker, by the daily `secd` file (#2747, a ticker on a listed exchange only; of two securities on it the one priced last; its exchange code then replaces the name file's, so a renamed stock that fell to OTC is Tier C) or else the open `TIC` period, is another one the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none, nor OpenFIGI's answer for the old ticker, so it is no second stock of the universe), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
 `snapshot=` partition of `wrds/sec_idhist` is whole and as of `FRESH_SNAPSHOT_FROM`, 23 Nov 2026, or later; otherwise
 they do nothing and this one issue says so),
 `tier_a_no_cusip`, `tier_a_no_figi`, `tier_a_no_figi_by_ticker` (a Tier A name with no FIGI from either
@@ -1905,7 +1912,7 @@ prices store has none.
 
 **The price boards' reads (G3: PR 8, 9, 11).** By ticker, each name's bars under every symbol its security traded as
 (`security_symbol`, the current symbol the name): `rcdata.read.ticker_bars(tickers, start, end, basis)` (a frame),
-`last_sessions`, `newest_session`, `changed_at` (the newest `fetched_at` of the names' bars and actions),
+`last_sessions`, `first_sessions`, `newest_session`, `changed_at` (the newest `fetched_at` of the names' bars and actions),
 `bar_sessions` and `bar_facts` (first and last session, the sessions, and the flat-close candidates, where an ex-date
 counts as a move). **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
 from the store's newest session (`module_comovement/ohlc.py`; method 3). **Sector Rotation** and **Money Flow** read
@@ -2123,7 +2130,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 |---|---|---|---|
 | `sec/companyfacts` | daily | `data.sec.gov/api/xbrl/companyfacts/CIK*.json`, re-read on the day the SEC daily index shows a statement filing (10-K, 10-Q, 20-F, 40-F and their amendments) whose accession the stored facts do not hold; a new Tier A name up to 500 a run | `stg_sec_facts`, `stg_sec_company` |
 | `sec/filings` | daily | `data.sec.gov/submissions/CIK*.json` when the daily index shows a new filing; the primary document of the newest 10-K (else 20-F) and DEF 14A, fetched once each; the list's company header (SEC SIC, state of incorporation, business address) | `stg_sec_filings`, `stg_sec_documents`, `stg_sec_segments`, `stg_sec_customers`, `stg_sec_header` |
-| `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again | `stg_av_transcript` |
+| `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again. An extra key is closed once its 25 calls of the day are used and rests 24 hours after its last call or a "per day" refusal (`av_keys.ready`, marks under `raw/alphavantage/keys/`); the day counter holds only requests sent. An `EARNINGS` label that did not move is asked weekly, daily around a report. Outside the watch lists, quarters reported before a company's first price bar go last. The run also asks `EARNINGS_ESTIMATES` once per company of the universe, after every company's newest call and before any older quarter (the watch lists' too), and keeps the raw answer only (`av_estimates`, R1 backtest) | `stg_av_transcript` |
 | `finnhub/earnings_calendar` | daily | Finnhub `/calendar/earnings`, the next 28 days, one request a run through the shared Finnhub pacer (`FINNHUB_API_KEY`); the report day and its hour (`bmo` / `amc` / `dmh`, stored as `pre-market` / `post-market` / `during-market`). Since #1860 (avo, 9 Dec 2026) the first source of the coming report day the Earnings Radar and Welcome calendars serve, Alpha Vantage the fallback; every daily snapshot is kept for the source measurement. Terms: personal use, no Finnhub data in this repository | `stg_finnhub_calendar` |
 | `nasdaq/earnings_calendar` | daily | Nasdaq `api.nasdaq.com/api/calendar/earnings`, one request per weekday of the next 28 days with the approved browser headers; the report day and its hour. A cross-check, not served: every daily snapshot is kept for the EC02 calendar measurement (avo, 10 Dec 2026) | none |
 | `alphavantage/earnings_calendar` | weekly | Alpha Vantage `EARNINGS_CALENDAR`, three months ahead, one request a run (`ALPHAVANTAGE_API_KEY`); weekly since 21 Nov 2026 (avo), a failed run still due again the next New York day | `stg_av_calendar` |

@@ -207,6 +207,29 @@ describe('the chart block (contract §10)', () => {
     expect(value({ ...bars, legend: 'last' })).toBe('104');
   });
 
+  it('names the ranges around a line with their two ends, in the line\'s own colour, the widest faintest', () => {
+    const body = {
+      ...twoSeries,
+      t: [9, 88],
+      series: [{ name: 'median', c: [100, 104] }],
+      bands: [
+        { name: '5–95%', low: [90, 70], high: [110, 140] },
+        { name: '25–75%', low: [97, 90], high: [103, null] },
+      ],
+    };
+    const { container } = render(<ChartBlock body={body} dataAsof={null} label="Fan" />);
+    expect([...container.querySelectorAll('.rc-legend-row')].map((row) => row.textContent)).toEqual(['median104.00', '5–95%70.00 – 140.00', '25–75%90.00 – 103.00']);
+    const swatches = [...container.querySelectorAll<HTMLElement>('.rc-legend-swatch')].map((swatch) => swatch.style);
+    expect(new Set(swatches.map((s) => s.background)).size).toBe(1);
+    expect(Number(swatches[1].opacity)).toBeLessThan(Number(swatches[2].opacity));
+  });
+
+  it('leaves the last value out of the legend where it says nothing', () => {
+    const body = { ...twoSeries, legend: 'names' as const };
+    const { container } = render(<ChartBlock body={body} dataAsof={null} label="Names" />);
+    expect([...container.querySelectorAll('.rc-legend-row')].map((row) => row.textContent)).toEqual(['First series', 'Second series']);
+  });
+
   it('refuses in words a column chart that does not line up', () => {
     const body = { ...twoSeries, t: [0, 1, 2], series: [{ name: 'First series', c: [100, 104] }] };
     const { container } = render(<ChartBlock body={body} dataAsof={null} label="Short column" />);

@@ -153,6 +153,16 @@ class TestDensityPayload:
             unit_gamma = disc * math.exp(-0.5 * d1 * d1) / math.sqrt(2 * math.pi) / (iv * math.sqrt(T))
             assert e["greeks"]["gamma"] * F == pytest.approx(unit_gamma, rel=5e-3)
 
+    def test_a_curve_that_runs_past_the_window_is_flagged(self, fixed_today, monkeypatch):
+        wild = dict(a=4.0, b=1e-9, rho=0.0, m=0.0, sigma=0.1, g_min=0.19, rmse=0.0)
+        monkeypatch.setattr(opd_math, "fit_svi", lambda *a, **k: dict(wild))
+        payload = _fit()
+        assert payload["expiries"]
+        for e in payload["expiries"]:
+            assert e["cut_pct"] == pytest.approx(2.28, abs=0.01) and e["clipped_pct"] < 0.01
+            assert e["density_flag"] and e["density_note"] == "2.3% of the curve cut off at the edges"
+        assert payload["fan"] is None
+
     def test_steep_smile_is_flagged_with_its_clipped_share(self, fixed_today, monkeypatch):
         steep = dict(a=-0.0378, b=0.5768, rho=-0.9827, m=-0.2705, sigma=0.4598, g_min=0.19, rmse=0.0)
         monkeypatch.setattr(opd_math, "fit_svi", lambda *a, **k: dict(steep))

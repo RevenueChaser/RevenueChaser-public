@@ -141,7 +141,9 @@ def card(ticker: str) -> dict:
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
     if hidden and answer.get("checked"):
-        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden]
+        # an item cut by its list's cap is not in the count of dropped ones (``call_read.OVER``)
+        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden
+                                               and d.get("why") != "over MAX_ITEMS"]
         answer["checked"] = {**checked, "dropped": int(checked.get("dropped") or 0) - len(dropped),
                              "kept": int(checked.get("kept") or 0) - sum(len(row["answer"].get(k) or [])
                                                                          for k in hidden)}

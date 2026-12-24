@@ -78,8 +78,29 @@ And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
 And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
 screen allowlist (`core/view_store.SCREENS`).
-And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones) and `/api/sec_13f/{ticker}/extras`
-(what an opened row shows beside its own numbers). Both read the store; the board's v1 chart routes are not in the table.
+And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
+(what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
+`/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
+`/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
+And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It is a live read of the store, as v1's page is;
+the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
+And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
+v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
+And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
+two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
+`/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
+model) and `/run/news_x_follow` (X, with the owner's own login) are class Guarded; the board's Fetch (`/run/module_news`)
+and its passes belong to the timers and are 404 here.
+And Sector Rotation's: `/api/rotation/v2` (the newest stored snapshot, as v1's Refresh reads it), `/api/rotation/v2/extras`
+(its slow parts: flows, holders, the early-turn record), `/api/rotation/v2/heatmap`,
+`/api/rotation/v2/holdings` (`?ticker=`) and `/api/rotation/v2/trail`. All read the stores and write nothing; the board's
+Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is 404 here.
+And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
+`/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
+And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
+again in memory) and `/api/spxgamma/v2/days` (its calendar). Its jobs (`/run/spxgamma`, `/run/spxgamma_history`) are 404 here.
+And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
+(`/run/earnings`) writes that page, belongs to its weekday run and is 404 here.
 
 Class **Write**, the presses Settings makes:
 

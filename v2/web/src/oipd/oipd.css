@@ -1,0 +1,47 @@
+/* The Implied Probability board: tokens only, never a hex. */
+
+.rc-op { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
+.rc-op p, .rc-op dl, .rc-op dd { margin: 0; }
+.rc-op h2 { margin: 0; color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
+.rc-op h3 { margin: 0 0 var(--sp-2); color: var(--fg); font-size: var(--fs-sm); font-weight: 600; }
+.rc-op > .rc-segmented { align-self: flex-start; }
+.rc-op-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.rc-op-quiet { color: var(--muted); font-size: var(--fs-xs); }
+.rc-op-quiet[data-tone='amber'] { color: var(--amber); }
+.rc-op-warning { display: block; }
+
+.rc-op-pick, .rc-op-days, .rc-op-odds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-op-pick > span:first-child, .rc-op-days > span { color: var(--muted); }
+.rc-op-pick .rc-suggest { flex: 0 1 300px; }
+.rc-op-price { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+.rc-op-price b { color: var(--bright); font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.rc-op-days .rc-button { font-variant-numeric: tabular-nums; }
+.rc-op-days [aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.rc-op-days [data-muted]:not([aria-pressed='true']) { color: var(--muted); }
+
+.rc-op-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-op-panel > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.rc-op-halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.rc-op-figures { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-3); }
+.rc-op-figures dt { color: var(--muted); font-size: var(--fs-xs); }
+.rc-op-figures dd:not(.rc-op-quiet) { color: var(--bright); font-size: var(--fs-md); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rc-op-figures dd[data-tone='pos'] { color: var(--pos); }
+.rc-op-figures dd[data-tone='neg'] { color: var(--neg); }
+.rc-op-figures dd[data-tone='accent'] { color: var(--accent); }
+.rc-op-figures[data-muted] dd:not([data-tone='neg'], .rc-op-quiet) { color: var(--muted); }
+.rc-op-odds .rc-input { width: 120px; }
+.rc-op-odds output { color: var(--bright); font-variant-numeric: tabular-nums; }
+
+.rc-op-map { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-op-map caption { padding-bottom: var(--sp-1); color: var(--muted); text-align: left; }
+.rc-op-map :is(th, td) { height: 28px; padding: 0 var(--sp-1); border-bottom: 1px solid var(--grid); color: var(--fg); font-weight: 400; text-align: right; white-space: nowrap; }
+.rc-op-map thead th { color: var(--muted); }
+.rc-op-map small { display: block; font-size: inherit; }
+.rc-op-map :is(th, td):first-child { width: 76px; text-align: left; }
+.rc-op-map [data-lead] { color: var(--bright); font-weight: 700; }
+.rc-op-map tfoot :is(th, td) { color: var(--bright); font-weight: 600; }
+.rc-op-map .rc-op-spot td { width: auto; background: var(--accent-soft); color: var(--accent); font-weight: 600; text-align: left; }
+
+.rc-op-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-op-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-op-help p { margin: var(--sp-2) 0; max-width: 100ch; }

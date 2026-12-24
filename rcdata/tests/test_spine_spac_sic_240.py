@@ -248,3 +248,42 @@ def test_a_spine_build_on_a_snapshot_without_the_sic_column_still_builds(built_w
     row = _sec("CNA")
     assert (row["tier"], row["security_type"]) == ("A", "common")
     assert row["type_source"] != "compustat_sic(6770)"
+
+
+# ── #2750: Compustat files a blank check under 9995 ──────────────────────────────────────────────────────────
+
+def test_sic_9995_is_a_spac_until_its_merger_closes():
+    """Compustat holds no company under 6770: AESP, GHXI and 75 more stood in Tier A as common stock. EVRL and VESI had
+    merged and still had 9995 and no sector; FUSE had an operating sector."""
+    common = {"security_type": "Common Stock"}
+    assert tier.security_type("AESP", "Aeon Acquisition I Corp.", common, sic="9995") == ("spac", "compustat_sic(9995)")
+    assert tier.tier("Nasdaq", "spac") == "B"
+    assert tier.security_type("EVRL", "Everli Global Holdings Inc.", common, sic="9995",
+                              shell_closed=True)[0] == "common"
+    assert tier.security_type("FUSE", "Fusemachines Inc.", common, sic="9995", gsector="45")[0] == "common"
+
+
+def test_the_shell_sic_never_overrides_what_tpci_or_the_name_says():
+    """NRUC is a listed note of a utilities finance cooperative under 9995; a SPAC's unit is a unit."""
+    assert tier.security_type("NRUC", "NATIONAL RURAL UTILITIES", None, tpci="R", sic="9995") == ("etp",
+                                                                                                 "compustat_tpci(R)")
+    assert tier.security_type("AESPU", "Aeon Acquisition I Corp.", None, tpci="4",
+                              sic="9995")[0] == "unit"
+    for sic in ("6770", "9995"):
+        assert tier.security_type("ABCD", "XYZ 5.5% Notes due 2064", None, sic=sic)[0] == "etp"
+
+
+@pytest.mark.parametrize("form, item, want", [(None, None, "A"), ("8-K", "2.01", "B"), ("8-K", "5.06", "A")])
+def test_an_8k_item_506_in_the_stored_filing_list_keeps_a_merged_shell_in_tier_a(built_with, form, item, want):
+    from revenuechaser.rcdata.build import base
+    from revenuechaser.rcdata.build.fundamentals.filings import FILING
+    cik = next(str(int(c["cik"])) for c in fx.COMPANY if c["gvkey"] == "002968")
+    if form:
+        con = base.scratch_con()
+        base.rows_table(con, "f", FILING, [{"cik": cik, "accession": "a-1", "form": form, "item": item,
+                                            "filing_date": date(2026, 10, 20)}])
+        base.write_parquet(con, "SELECT * FROM f",
+                           base.parquet_root() / "sec" / "filings" / f"cik={cik}" / "filings.parquet")
+        con.close()
+    built_with("002968", "9995")
+    assert (_sec("CNA")["tier"], _sec("CNA")["security_type"]) == (want, "spac" if want == "B" else "common")

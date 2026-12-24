@@ -28,6 +28,8 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, time as dtime, timedelta, timezone
 
+import numpy as np
+
 from ..core import calendar, gex
 from ..core.gex_profile import cumulative_crossings, nearest_crossing
 from . import store_reads
@@ -151,8 +153,9 @@ def max_pain(rows: list[dict]) -> float | None:
     book = [(float(r["strike"]), _f(r.get("call_oi")), _f(r.get("put_oi"))) for r in rows]
     if not book or not any(c or p for _, c, p in book):
         return None
-    return min((k for k, _, _ in book),
-               key=lambda k: sum(c * max(0.0, k - s) + p * max(0.0, s - k) for s, c, p in book))
+    strikes, calls, puts = np.array(book, dtype=float).T
+    paid = [float((calls * np.maximum(0.0, k - strikes) + puts * np.maximum(0.0, strikes - k)).sum()) for k in strikes]
+    return float(strikes[int(np.argmin(paid))])
 
 
 def _contracts(rows: list[dict], expiry: date) -> dict:

@@ -101,6 +101,10 @@ fun BoardScreen(
     onLoadScanSettings: (((Result<Pair<Int, String>>) -> Unit) -> Unit)? = null,
     onScanPress: (String, String, (Result<Pair<Int, String>>) -> Unit) -> Unit = { _, _, _ -> },
     viewsNote: String? = null,
+    /** Fundamentals' scanned names ([FUND_MATRIX]) of the run on screen, whether their read has answered, and the ask for them. */
+    matrix: FundMatrix? = null,
+    matrixAnswered: Boolean = false,
+    onWantMatrix: () -> Unit = {},
 ) {
     val c = LocalRc.current
     val context = LocalContext.current
@@ -151,7 +155,7 @@ fun BoardScreen(
         val side = kit.sideLists[tab?.rowsFrom]
         val meta = remember(head) { filterMeta(head) }
         val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
-        val tuned = remember(tab, head, state.thresholds) { kit.tuning?.count?.invoke(tab?.rows.orEmpty(), head, state.thresholds) }
+        val tuned = remember(tab, head, state.thresholds, matrix) { kit.tuning?.takeIf { side == null }?.count?.invoke(tab?.rows.orEmpty(), head, state.thresholds, matrix) }
         val all = tuned?.rows ?: tab?.rows.orEmpty()
         val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload, kit) } }
         // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
@@ -177,8 +181,8 @@ fun BoardScreen(
                 if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (outdated != null) item { RcBanner(outdated, c.amber, c.amberSoft) }
                 if (side != null) item { Text(side.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
-                if (kit.tuning != null && shown != null && all.isNotEmpty() && noData == null) item {
-                    kit.tuning.controls(head, state.thresholds, shown.size, all.size) { state.thresholds = it }
+                if (kit.tuning != null && tuned != null && shown != null && noData == null) item {
+                    kit.tuning.controls(TuningAt(head, state.thresholds, all, shown.size, tuned, matrixAnswered, onWantMatrix) { state.thresholds = it })
                 }
                 if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
                     FilterBarCard(
@@ -236,7 +240,6 @@ fun BoardScreen(
                                 scan = scanStart,
                                 onLoad = onLoadScanSettings,
                                 onPress = onScanPress,
-                                onResetThresholds = { state.thresholds = null },
                             )
                         }} else null)
                     }

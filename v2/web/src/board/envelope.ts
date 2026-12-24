@@ -35,6 +35,8 @@ export type ColumnSpec = {
   subSort?: { key: string; label: string; about: string };
   /** Marks this column's cells as partial or stale wherever the row says so. */
   partialKey?: string;
+  /** This column gives up no width: its cells are drawn (bars, a scale, chips), so a narrower one is cut, not shortened. */
+  firm?: boolean;
 };
 
 /** A price cell: the price, then `1D` and `1W` under it, split by the column's centre line (contract §3). */
@@ -88,6 +90,10 @@ export type SeriesSpec = {
   name: string;
   /** A partial series is drawn as partial, never as a finished line (contract §10). */
   partialFrom?: number;
+  /** Measured values stand as points without a line between them, beside a line fitted to them. */
+  mark?: 'points';
+  /** The line goes on over a gap: a series that has no value at the x values another one brought. */
+  joined?: boolean;
 } & (
   | { points: Array<[number, number | null]> }
   /** Column form (#1762): one value per entry of the chart's `t`. A long series comes this way, so uPlot reads the
@@ -105,7 +111,8 @@ export type ChartBody = {
   series: SeriesSpec[];
   /** The full sentence naming the rule that produced the line (contract §10). */
   method: string;
-  /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). */
+  /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). `fixedRange` without it is a scale that several small
+   * charts share, and offers no switch. */
   axis?: 'fixed' | 'fit';
   fixedRange?: [number, number];
   /** Absent means a line (contract §10). `'bars'` draws each series as bars on one axis. */
@@ -120,8 +127,11 @@ export type ChartBody = {
   categories?: string[];
   /** Decimals of the legend's last value on a line chart; 2 when absent (a count wants 0). */
   decimals?: number;
-  /** 'last': the legend of a bar chart shows the newest bar, where a sum over the bars says nothing (a count per quarter). */
-  legend?: 'last';
+  /** 'last': the legend of a bar chart shows the newest bar, where a sum over the bars says nothing (a count per quarter).
+   * 'names': names alone, where the last value says nothing (the far end of a distribution). */
+  legend?: 'last' | 'names';
+  /** Ranges around the first series of a column-form line chart, in its colour: the widest first and faintest. */
+  bands?: Array<{ name: string; low: Array<number | null>; high: Array<number | null> }>;
   /** Compact y ticks with their sign (`2.5M`, `-2k`) for counts too long for the axis gutter. */
   compactTicks?: boolean;
 };

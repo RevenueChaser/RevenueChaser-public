@@ -127,20 +127,95 @@ def test_relatedness_refresh_is_a_write_while_its_weekly_fetch_stays_guarded():
     assert proxy.decide("POST", "/run/module_relatedness", LOGIN).status == 403
 
 
-def test_sec13f_refresh_is_a_write_and_only_its_two_v2_reads_are_open():
+def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
     d = proxy.decide("POST", "/run/module_sec_13f", LOGIN)
     assert d.allowed and d.klass is proxy.RouteClass.WRITE
     assert proxy.decide("POST", "/run/module_sec_13f", {}).status == 403
     assert proxy.decide("GET", "/run/module_sec_13f", LOGIN).status == 405
-    for path in ("/api/sec_13f/v2/state", "/api/sec_13f/BRK.B/extras"):
+    for path in ("/api/sec_13f/v2/state", "/api/sec_13f/BRK.B/extras", "/api/sec_13f/filers",
+                 "/api/sec_13f/v2/filers/1067983", "/api/sec_13f/reported_by", "/api/sec_13f/reveals",
+                 "/api/sec_13f/etfs", "/api/sec_13f/etfs/VTI", "/api/sec_13f/congress"):
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405
     # v1's own chart routes, and a depth the table never read.
-    for path in ("/api/sec_13f/AAPL", "/api/sec_13f/types/value_investor", "/api/sec_13f/filers/1067983", "/api/sec_13f",
-                 "/api/sec_13f/a/b/extras", "/run/module_sec_13f/refresh"):
+    for path in ("/api/sec_13f/AAPL", "/api/sec_13f/types/value_investor", "/api/sec_13f/filers/1067983",
+                 "/api/sec_13f", "/api/sec_13f/a/b/extras", "/api/sec_13f/v2/filers", "/api/sec_13f/v2/filers/1/2",
+                 "/api/sec_13f/etfs/VTI/x", "/run/module_sec_13f/refresh"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
+    d = proxy.decide("GET", "/api/oipd/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/oipd/v2"
+    assert proxy.decide("POST", "/api/oipd/v2", LOGIN).status == 405
+    for path in ("/run/module_oipd", "/run/module_oipd/refresh", "/api/oipd/v2/SPY", "/api/oipd"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_financials_is_read_live_and_its_job_stays_closed():
+    for path in ("/api/financials/v2", "/api/financials/v2/names"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/quick", "/run/module_financials", "/run/quick/refresh", "/api/financials/v2/NORD", "/api/financials"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
+    for path in ("/api/rotation/v2", "/api/rotation/v2/extras", "/api/rotation/v2/heatmap", "/api/rotation/v2/holdings", "/api/rotation/v2/trail"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/rotation", "/run/rotation/refresh", "/run/moneyflow", "/api/rotation/v2/holdings/XLK", "/api/rotation/weeks"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_spx_gamma_is_read_live_and_its_jobs_stay_closed():
+    for path in ("/api/spxgamma/v2", "/api/spxgamma/v2/days"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/spxgamma", "/run/spxgamma_history", "/run/module_spx_gamma/refresh", "/api/spxgamma/history", "/api/spxgamma/latest"):
+        for method in ("GET", "POST"):
+            assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+def test_earnings_radar_is_read_live_and_its_fetch_stays_closed():
+    d = proxy.decide("GET", "/api/earnings/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2"
+    assert proxy.decide("POST", "/api/earnings/v2", LOGIN).status == 405
+    for path in ("/run/earnings", "/run/earnings/refresh", "/run/module_earnings_radar/refresh"):
+        for method in ("GET", "POST"):
+            assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
+    for path in ("/api/news/v2", "/api/news/v2/picker", "/api/news/headlines", "/api/news/ticker/BRK.B", "/api/news/call/NVDA"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    d = proxy.decide("POST", "/run/news_ticker", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/news_ticker"
+    assert proxy.decide("POST", "/run/news_ticker", {}).status == 403 and proxy.decide("GET", "/run/news_ticker", LOGIN).status == 405
+    # A language model, or X with avo's own login: in the table, and shut.
+    for path in ("/run/news_reading", "/run/news_sentiment", "/run/news_x_follow"):
+        d = proxy.decide("POST", path, LOGIN)
+        assert d.status == 403 and d.klass is proxy.RouteClass.GUARDED, path
+    # The board's Fetch, its passes and the windowed reads belong to the timers and to v1.
+    for path in ("/run/module_news", "/run/module_news/refresh", "/run/news_headlines", "/run/news_earnings", "/api/news/events",
+                 "/api/news/reading", "/api/news/ticker", "/api/news/ticker/A/B"):
+        for method in ("GET", "POST"):
+            assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+def test_leaps_is_one_live_read_and_its_old_scan_stays_closed():
+    d = proxy.decide("GET", "/api/leaps/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/leaps/v2"
+    assert proxy.decide("POST", "/api/leaps/v2", LOGIN).status == 405
+    for path in ("/run/module_leaps", "/run/module_leaps/refresh", "/api/leaps/v2/x", "/api/leaps"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
 def test_comovement_presses_only_recluster_stored_prices():

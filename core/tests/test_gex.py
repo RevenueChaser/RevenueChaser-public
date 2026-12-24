@@ -1,5 +1,10 @@
 """Tests for core/gex — the chain-based exposure profile and its three levels (lane A of #1431)."""
-from revenuechaser.core.gex import chain_profile, strike_exposure, zero_gamma
+import random
+
+import pytest
+
+from revenuechaser.core import gex
+from revenuechaser.core.gex import FLIP_RANGE, FLIP_STEPS, bs_gamma, chain_profile, strike_exposure, zero_gamma
 
 SPOT = 100.0
 
@@ -92,3 +97,19 @@ class TestRepricedFlip:
 
     def test_gamma_that_underflows_everywhere_has_no_zero(self):
         assert zero_gamma([(20.0, 0.002, 0.3, 100.0), (400.0, 0.002, 0.3, -100.0)], SPOT) == []
+
+    def test_the_whole_book_is_priced_at_once_and_gives_the_sum_of_each_contracts_gamma(self, monkeypatch):
+        """20,000 contracts at 81 spots were 1.6 million Python calls, a good part of the SPX Gamma day's rebuild. The
+        profile stays ``bs_gamma`` summed contract by contract."""
+        rng, cases = random.Random(2445), []
+        grid = [SPOT * (1 - FLIP_RANGE + 2 * FLIP_RANGE * i / FLIP_STEPS) for i in range(FLIP_STEPS + 1)]
+        for _ in range(20):
+            book = [(rng.uniform(60, 140), rng.choice((0.0007, 0.02, 0.1, 1.5)), rng.uniform(0.05, 0.9), rng.uniform(-900, 900))
+                    for _ in range(60)]
+            prof = [(s, sum(w * bs_gamma(s, k, t, iv) for k, t, iv, w in book) * s * s) for s in grid]
+            zeros = [s0 + (s1 - s0) * -g0 / (g1 - g0) for (s0, g0), (s1, g1) in zip(prof, prof[1:]) if (g0 < 0) != (g1 < 0)]
+            cases.append((book, sorted(zeros, key=lambda x: abs(x - SPOT))))
+        assert any(zeros for _, zeros in cases)
+        monkeypatch.setattr(gex, "bs_gamma", lambda *a: pytest.fail("one Python call per contract and spot"))
+        for book, zeros in cases:
+            assert zero_gamma(book, SPOT) == pytest.approx(zeros, rel=1e-9)

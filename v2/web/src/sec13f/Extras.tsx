@@ -67,9 +67,9 @@ export function ExtraSections({ data: d }: { data: ExtrasData }) {
 
 type Cell = { main: string; sub?: string | null; tag?: string; tone?: string };
 /** v1's three-column list: the figure, and under it what it is of. */
-function List({ head, rows }: { head: string[]; rows: Cell[][] }) {
+export function List({ head, rows }: { head: string[]; rows: Cell[][] }) {
   return (
-    <div className="rc-13f-list" role="table">
+    <div className="rc-13f-list" role="table" data-cols={head.length}>
       <div role="row">{head.map((h) => <span role="columnheader" key={h}>{h}</span>)}</div>
       {rows.map((cells, i) => (
         <div role="row" key={i}>

@@ -28,8 +28,8 @@ from . import call_read as cr
 #: (an analyst turn is a pushback and only it), a reaffirmed outlook is no cut, and a compared decline is a miss.
 PROMPT_VERSION = "earnings.against-3"
 
-#: The most items one answer keeps, in the order the model gave them.
-MAX_ITEMS = 12
+#: The most items one answer keeps, in the order the model gave them (40 for the reason of ``call_read.MAX_ITEMS``).
+MAX_ITEMS = 40
 
 #: What an item is: a result below its comparison, a guide cut or a weak outlook, a risk management names, an
 #: analyst's challenge, a one-off that flatters the quarter, or anything else against it.
@@ -112,7 +112,7 @@ def _shape(item) -> tuple[dict | None, str]:
     if high is False:
         return None, "a number is not a number"
     out = {"kind": kind, "point": cr._text(item.get("point"), 200), "source": cr._source(item.get("source")),
-           "quote": cr._text(item.get("quote")), "value": value, "value_high": high,
+           "quote": cr.quote_text(item.get("quote")), "value": value, "value_high": high,
            "unit": cr._text(item.get("unit"), 40)}
     if not out["source"] or not out["quote"]:
         return None, "no source or quote"
