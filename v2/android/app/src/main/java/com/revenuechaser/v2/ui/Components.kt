@@ -184,7 +184,7 @@ internal fun RcPairs(rows: List<RcPair>) {
             val weight = if (r.strong) FontWeight.SemiBold else FontWeight.Normal
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Text(r.label, color = if (r.strong) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f).alignByBaseline())
-                Text(r.value, color = if (r.strong) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, modifier = Modifier.alignByBaseline())
+                Text(r.value, color = if (r.strong) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.weight(2f, fill = false).alignByBaseline())
                 r.grade?.let { g ->
                     val tone = when (g) { "healthy" -> c.pos; "moderate" -> c.amber; "stressed" -> c.neg; else -> c.muted }
                     Text(g, color = tone, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).alignByBaseline())

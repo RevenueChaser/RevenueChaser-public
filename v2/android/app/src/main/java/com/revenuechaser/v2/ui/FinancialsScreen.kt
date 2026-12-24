@@ -80,7 +80,8 @@ class FinUiState {
     fun listed(visible: List<FilterRow>) {
         count = visible.size
         val name = asks ?: away ?: return
-        if (visible.any { it.ticker == name }) { if (asks != null) pick(name) else away = null } else away = name
+        // The open company stays, also when the filters leave it out.
+        if (name == ticker || visible.any { it.ticker == name }) { if (asks != null) pick(name) else away = null } else away = name
         asks = null
     }
     fun capture() = finView(filters, query, ticker, other)
@@ -130,7 +131,7 @@ fun FinancialsScreen(
         }
         if (d != null) item {
             CoPanel {
-                Text("${d.company} ${d.ticker}", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (d.company == d.ticker) d.ticker else "${d.company} ${d.ticker}", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 CoQuiet(listOfNotNull(d.sub, d.filed?.let { "Statements filed $it" }).joinToString("\n"))
             }
         }
@@ -138,7 +139,7 @@ fun FinancialsScreen(
         ui.away?.let { item { RcBanner("${finAway(it, names)} ${ui.ticker} stays open.", c.amber, c.amberSoft) } }
         if (d == null) {
             item {
-                if (read == null || read.reading) CoPanel {
+                if (read == null || read.reading || read.ticker != ui.ticker) CoPanel {
                     CoQuiet("Computing the models of ${ui.ticker}…")
                     RcSkeletonRows(listOf(1.6f, 1f, 1f))
                 }
@@ -154,7 +155,7 @@ fun FinancialsScreen(
         item { CoQuiet("Source: ${d.source}") }
         if (d.warnings.isNotEmpty()) item { Column { d.warnings.forEach { RcBanner(it, c.amber, c.amberSoft) } } }
         item { Remarks(d.remarks) }
-        items(d.sections, key = { it.key }) { Model(it, ui, onList, { sorting = true }) { ticker -> watchFor = ticker } }
+        items(d.sections) { Model(it, ui, onList, { sorting = true }) { ticker -> watchFor = ticker } }
         item { RelAbout(d.help, aboutOpen) { aboutOpen = !aboutOpen } }
         item { CoQuiet(d.disclaimer) }
         item { RcFooter("As of ${d.asOf ?: DASH} · live read${read.snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
@@ -272,7 +273,7 @@ private fun Years(t: FinBlock.Table) = Column {
     t.rows.forEach { (label, cells) ->
         Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}) {
             Text(label, color = c.muted, fontSize = 11.sp)
-            Row(Modifier.fillMaxWidth()) { cells.forEach { Text(it, color = c.fg, fontSize = 11.5.sp, style = Tabular, maxLines = 1, textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } }
+            Row(Modifier.fillMaxWidth()) { cells.forEach { Text(it, color = c.fg, fontSize = 11.5.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.weight(1f)) } }
         }
         HorizontalDivider(color = c.border)
     }
@@ -284,8 +285,9 @@ private fun Peers(b: FinBlock.Peers, sort: Sort?, onList: Set<String>, onSort: (
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Heading(b.title) }
-        RcButton(sortLabel(finColumns(b), sort), onSort)
+        if (b.rows.isNotEmpty()) RcButton(sortLabel(finColumns(b), sort), onSort)
     }
+    if (b.rows.isEmpty()) CoQuiet("No peers.")
     finPeers(b, sort).forEach { p ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -293,7 +295,7 @@ private fun Peers(b: FinBlock.Peers, sort: Sort?, onList: Set<String>, onSort: (
                 Text(p.ticker, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 p.marks.forEach { (text, _) -> RcChip(text, tone = "amber") }
             }
-            p.marks.forEach { (_, about) -> CoQuiet(about) }
+            p.marks.forEach { (text, about) -> CoQuiet("$text: $about") }
             F13Columns(4, b.head.drop(1).zip(p.cells)) { (label, value) -> F13Figure(label, value, "zero", null) }
             HorizontalDivider(color = c.border)
         }
@@ -317,13 +319,13 @@ private fun Grid(g: FinBlock.Grid) = Column {
     Box(Modifier.padding(top = 6.dp)) { CoQuiet(g.rule) }
 }
 
-/** `heat-cell`: a figure on a tint of four steps, green for [step] over 0 and red under it; the rule is printed beside the grid. */
+/** `heat-cell`: a figure, "base" beside the base value, on a tint of four steps, green for [step] over 0 and red under it; the rule is printed beside the grid. */
 @Composable
 internal fun RcHeatCell(text: String, step: Int, base: Boolean, modifier: Modifier = Modifier) {
     val c = LocalRc.current
     val soft = if (step == 0) Color.Transparent else (if (step > 0) c.pos else c.neg).copy(alpha = 0.1f * kotlin.math.abs(step))
     Text(
-        text, color = if (base) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = if (base) FontWeight.SemiBold else FontWeight.Normal, style = Tabular, maxLines = 1, textAlign = TextAlign.End,
-        modifier = modifier.semantics { if (base) contentDescription = "$text, the base value" }.background(soft).then(if (base) Modifier.border(1.5.dp, c.accent) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+        if (base) "base $text" else text, color = if (base) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = if (base) FontWeight.SemiBold else FontWeight.Normal, style = Tabular, maxLines = 1, textAlign = TextAlign.End,
+        modifier = modifier.background(soft).then(if (base) Modifier.border(1.5.dp, c.accent) else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }

@@ -51,8 +51,8 @@ sealed interface FinBlock {
         val title = o.str("title") ?: ""
         private val head = o.texts("head")
         private val web = o.arr("rows").map { row -> (row as? JsonArray).orEmpty().map(::textOf) }
-        val years = web.map { "Y${it.first()}" }
-        val rows = head.drop(1).mapIndexed { i, label -> label to web.map { it[i + 1] } }
+        val years = web.map { "Y${it.firstOrNull() ?: DASH}" }
+        val rows = head.drop(1).mapIndexed { i, label -> label to web.map { it.getOrNull(i + 1) ?: DASH } }
     }
     class Check(o: JsonObject) : FinBlock {
         val ok = o.truthy("ok")
@@ -69,10 +69,10 @@ sealed interface FinBlock {
     class Grid(o: JsonObject) : FinBlock {
         val title = o.str("title") ?: ""
         val growth = o.texts("growth")
-        private val web = o.arr("cells").map { line -> (line as? JsonArray).orEmpty().map { c -> (c as JsonObject).let { FinCell(it.str("text") ?: DASH, it.num("step")?.toInt() ?: 0) } } }
-        val rows = o.texts("wacc").mapIndexed { i, wacc -> wacc to web.map { it[i] } }
+        private val web = o.arr("cells").map { line -> (line as? JsonArray).orEmpty().map { c -> (c as? JsonObject).let { FinCell(it?.str("text") ?: DASH, it?.num("step")?.toInt() ?: 0) } } }
+        val rows = o.texts("wacc").mapIndexed { i, wacc -> wacc to web.map { it.getOrNull(i) ?: FinCell(DASH, 0) } }
         /** The row and the column of the model's own value. */
-        val base = o.arr("base").mapNotNull { numOf(it)?.toInt() }.let { it[1] to it[0] }
+        val base = o.arr("base").mapNotNull { numOf(it)?.toInt() }.let { at -> if (at.size == 2) at[1] to at[0] else null }
         val rule = o.str("rule") ?: ""
     }
 }

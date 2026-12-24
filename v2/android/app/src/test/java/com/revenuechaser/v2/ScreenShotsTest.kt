@@ -778,7 +778,7 @@ class ScreenShotsTest {
 
     @Test fun finComps() {
         finShot { sort = Sort("3", desc = true) }
-        scrollTo("Comps Analysis")
+        scrollTo("Credit Capacity") // the peers stand over it
         capture()
     }
 

@@ -97,7 +97,7 @@ class FinancialsTest {
         assertEquals(listOf("1.5%", "2.5%", "3.5%"), g.growth)
         assertEquals(listOf("7.1%", "8.1%", "9.1%", "10.1%", "11.1%"), g.rows.map { it.first })
         assertEquals(listOf("$79.44" to 2, "$94.10" to 3, "$116.89" to 4), g.rows[0].second.map { it.text to it.step })
-        assertEquals("$64.48", g.base.let { (row, column) -> g.rows[row].second[column].text })
+        assertEquals("$64.48", g.base!!.let { (row, column) -> g.rows[row].second[column].text })
         assertTrue("base value of $64.48 (WACC 9.1%, growth 2.5%)" in g.rule)
         val none = one<FinBlock.Grid>(finAnswer("loss"), "sensitivity")
         assertTrue("No base value, so no colour", none.rows.all { line -> line.second.all { it.step == 0 } })
@@ -164,6 +164,23 @@ class FinancialsTest {
         assertEquals("ZZZZ is not among this board's names.", finAway("ZZZZ", names))
         assertEquals("BNKX is hidden by your filters.", finAway("BNKX", names))
         assertEquals("Only a ticker goes into the address", FIN_FIRST, FinUiState().apply { show(JsonObject(mapOf("focal" to JsonPrimitive("../x")))) }.ticker)
+    }
+
+    @Test fun aViewOfTheOpenCompanyKeepsItAlsoUnderFiltersThatHideIt() {
+        val ui = FinUiState().apply { pick("NORD"); listed(names.rows) }
+        ui.show(JsonObject(mapOf("focal" to JsonPrimitive("NORD"))))
+        ui.listed(names.rows.filter { it.ticker != "NORD" })
+        assertEquals("NORD" to null, ui.ticker to ui.away)
+    }
+
+    @Test fun aHoleInAnAnswerIsADashAndNeverAFault() {
+        fun of(block: String) = parseFinancials("""{"ok":true,"ticker":"X","sections":[{"key":"k","blocks":[$block]}]}""".encodeToByteArray()).sections[0].blocks
+        val t = of("""{"kind":"table","title":"","head":["Year","Revenue","EBIT"],"rows":[["1","$1"],[]]}""")[0] as FinBlock.Table
+        assertEquals(listOf("Revenue" to listOf("$1", "—"), "EBIT" to listOf("—", "—")), t.rows)
+        val g = of("""{"kind":"grid","title":"","wacc":["7%","8%"],"growth":["2%"],"cells":[[null]]}""")[0] as FinBlock.Grid
+        assertEquals(listOf("—", "—"), g.rows.map { it.second.single().text })
+        assertNull(g.base)
+        assertTrue("A kind that is not known yet", of("""{"kind":"later"}""").isEmpty())
     }
 
     // ── the reads ──
