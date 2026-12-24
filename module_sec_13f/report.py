@@ -22,7 +22,8 @@ from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, PAYLOA
 import logging
 import math
 from collections import Counter
-from datetime import datetime
+from collections.abc import Collection
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from revenuechaser.core import universe, v2_widget_parts
@@ -1276,6 +1277,55 @@ def owners_view(rows: list[dict], top: int = 10) -> dict:
     return {"rows": out[:top], "total": len(out)}
 
 
+LOBBYING_QUARTERS = 8
+LOBBYING_ARRIVES = 27        # days after a quarter's end: reports are due on day 20, plus a week to post and fetch them
+
+
+def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
+                  whole: Collection[str] | None = None) -> dict:
+    """A company's lobbying spend for the row's detail (#1864) from ``ownership.lobbying``: the last eight quarters
+    that ended, each with one ``amount``. In-house ``expenses`` already hold what was paid to outside firms, so they
+    stand alone when there are any (``in_house``); else the outside firms' ``income`` is summed; never both.
+    ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end (not in
+    ``whole``; None: not asked), or where an own registrant of the company that reported spend before, and filed no
+    termination since, has no report. ``filers`` are the newest whole quarter's with
+    an amount, largest first, ``counted`` false for a firm the in-house amount already holds."""
+    today = today or date.today()
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(r["quarter"], []).append(r)
+    quarters, year, q = [], today.year, (today.month + 2) // 3
+    for _ in range(LOBBYING_QUARTERS):
+        end = date(year, 3 * q - 2, 1) - timedelta(days=1)
+        year, q = (year, q - 1) if q > 1 else (year - 1, 4)
+        reports = by.get(f"{year}q{q}", [])
+        own = [r["expenses"] for r in reports if r.get("expenses")]
+        paid = own or [r["income"] for r in reports if r.get("income") is not None]
+        quarters.insert(0, {"quarter": f"{year}q{q}", "amount": sum(paid) if paid else None, "in_house": bool(own),
+                            "partial": (today - end).days < LOBBYING_ARRIVES
+                            or (whole is not None and f"{year}q{q}" not in whole)})
+    spending: set = set()                                # the company's own registrants, until they terminate
+    for x in quarters:
+        own = [r for r in by.get(x["quarter"], [])
+               if r.get("self_filed") or r.get("expenses") or r["registrant_id"] in spending]
+        ended = {r["registrant_id"] for r in own if r["filing_type"][1] in "T@"}
+        spending = (spending | {r["registrant_id"] for r in own if r.get("expenses")}) - ended
+        if spending - {r["registrant_id"] for r in own} and x["amount"] is not None:
+            x["partial"] = True                          # one of them filed nothing: a false fall
+    newest = next((x for x in reversed(quarters) if x["amount"] is not None and not x["partial"]), None)
+    filers = []
+    for r in by.get(newest["quarter"], []) if newest else []:
+        own = bool(r.get("expenses"))
+        if own or r.get("income") is not None:
+            filers.append({"filer": r.get("registrant_name"), "client": r.get("client_name"), "in_house": own,
+                           "amount": r["expenses"] if own else r["income"], "counted": own or not newest["in_house"]})
+    filers.sort(key=lambda f: (not f["counted"], -f["amount"], f["filer"] or ""))
+    fetched = max((r["fetched_at"] for r in rows if r.get("fetched_at")), default=None)
+    return {"quarters": quarters if any(x["amount"] is not None for x in quarters) else [], "newest": newest,
+            "filers": filers[:top], "total": len(filers),
+            "retrieved": datetime.fromtimestamp(fetched).date().isoformat() if fetched else None}
+
+
 def reported_by_view(rows: list[dict], top: int = 25) -> dict:
     """The Investors view's "reported by another manager" card (#1449): one entry per filer, ``partial`` for a
     combination report, ``managers`` the cover page's list in its order; combination reports first, then the
@@ -2223,6 +2273,11 @@ EXTRAS_CSS = """<style>
 .dx-sub{display:block;color:var(--muted);font-size:var(--fs-xs)}
 .dx-tag{display:inline-block;padding:1px 6px;border-radius:var(--r-pill);background:var(--amber-soft);color:var(--amber);
   font-size:10px;font-weight:600;margin-left:4px;white-space:nowrap}
+.dx-qs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--sp-2);margin:var(--sp-2) 0}
+.dx-qs>span{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;text-align:center;
+  font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
+.dx-qs i{display:block;margin:2px 0;border:1px solid var(--data-1);border-radius:2px;background:var(--data-1)}
+.dx-qs .part i{background:none;border-style:dashed}
 .dx-note{color:var(--muted);font-size:var(--fs-xs);margin:var(--sp-2) 0 0}
 .inv-x{margin-top:var(--sp-4);display:grid;gap:var(--sp-4)}
 .inv-x input[type=search]{width:100%;min-height:var(--touch);margin-bottom:var(--sp-2)}
@@ -2344,19 +2399,45 @@ EXTRAS_JS = r"""<script>
     sec.appendChild(node('p', 'dx-note', 'A holder files within 10 days of crossing 5% (13D) or by the deadline of its type (13G), so this is earlier than 13F. A group files one line per member; the largest line, the group total, is shown. 13G → 13D: a passive holder now says it may seek to influence the company.'));
     host.appendChild(sec);
   }
+  function lobbying(host, l){
+    function qn(s){ return s.slice(0, 4) + ' Q' + s.slice(5); }
+    function usd(v){ return v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : money(v); }
+    var sec = node('section'); sec.appendChild(node('h3', '', 'Lobbying spend (LDA)'));
+    if(l.newest){ sec.appendChild(node('p', 'dx-cap', usd(l.newest.amount) + ' in ' + qn(l.newest.quarter) + (l.newest.in_house ? ', from the company’s own report.' : ', the income its outside firms report.'))); }
+    var top = Math.max.apply(null, l.quarters.map(function(x){ return x.amount || 0; })), bars = node('div', 'dx-qs');
+    l.quarters.forEach(function(x){
+      var s = node('span', x.partial ? 'part' : ''); s.appendChild(node('span', '', (x.amount === null ? '—' : usd(x.amount)) + (x.partial ? '*' : '')));
+      if(x.amount){ var b = node('i'); b.style.height = Math.max(2, Math.round(64 * x.amount / top)) + 'px'; s.appendChild(b); }
+      s.appendChild(node('span', 'dx-sub', 'Q' + x.quarter.slice(5) + ' ’' + x.quarter.slice(2, 4))); bars.appendChild(s);
+    });
+    sec.appendChild(bars);
+    if(l.quarters.some(function(x){ return x.partial; })){ sec.appendChild(node('p', 'dx-cap', '* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.')); }
+    if(l.filers.length){
+      sec.appendChild(row('prn head', [node('span', '', 'Filer'), node('span', '', 'For'), node('span', 'n', 'Amount')]));
+      l.filers.forEach(function(f){
+        var name = cell(f.filer || ''); if(f.in_house){ name.appendChild(node('span', 'dx-tag', 'in-house')); }
+        sec.appendChild(row('prn', [name, cell(f.client || ''), cell(usd(f.amount), f.counted ? null : 'not added', 'n')]));
+      });
+      if(l.total > l.filers.length){ sec.appendChild(node('p', 'dx-cap', 'First ' + l.filers.length + ' of ' + l.total + ' filers shown.')); }
+    }
+    sec.appendChild(node('p', 'dx-note', 'A company’s own report already includes what it paid to outside firms, so the two are not added. Companies are matched by name: a subsidiary that files under another name can be missing. Source: LDA.gov, retrieved ' + (l.retrieved || '—') + '. Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the data have been retrieved from LDA.gov.'));
+    host.appendChild(sec);
+  }
   window.rcDetailExtras = function(td, ticker){
     fetch('/api/sec_13f/' + encodeURIComponent(ticker) + '/extras').then(function(r){ return r.json(); }).then(function(d){
       if(!d || !d.ok || !td.isConnected){ return; }
       var has = d.options.filers > 0, hasP = d.prn.rows.length > 0, hasO = !!(d.owners && d.owners.rows.length);
       var hasS = !!(d.pressure && (d.pressure.regsho.seen || d.pressure.halves.length));
       var hasW = !!(d.swaps && d.swaps.lines);
-      if(!has && !hasP && !hasO && !hasS && !hasW){ return; }
+      var hasL = !!(d.lobbying && d.lobbying.quarters.length);
+      if(!has && !hasP && !hasO && !hasS && !hasW && !hasL){ return; }
       var box = node('div', 'dx');
       if(hasO){ owners(box, d.owners); }
       if(hasS){ pressure(box, d.pressure); }
       if(hasW){ swaps(box, d.swaps); }
       if(has){ options(box, d.options); }
       if(hasP){ prn(box, d.prn); }
+      if(hasL){ lobbying(box, d.lobbying); }
       td.appendChild(box);
     }).catch(function(){});
   };

@@ -11,6 +11,7 @@ Each source dataset fetches raw files, types them to Parquet and builds its own 
   through the EDGAR daily index (``edgar.Feed``), each request paced for the SEC (``sec.Pacer``);
 - ``house/ptr``: the trades members of the House report on their Periodic Transaction Reports (G1 of #1435);
 - ``senate/ptr``: the same for senators, from the Senate's eFD search through the VPN proxy;
+- ``lda/lobbying``: the quarterly lobbying reports of LDA.gov, each client named a ticker by its company name (#1864);
 - ``gleif/lei``: GLEIF's ISIN-to-LEI map and each LEI's Level 1 legal name, weekly (#1596);
 - ``sec/adv``: the SEC's monthly Form ADV adviser files and each 13F filer's CRD, for our own institution labels
   (#1653);
