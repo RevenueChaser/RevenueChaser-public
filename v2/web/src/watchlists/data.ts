@@ -102,12 +102,13 @@ const OLD = 'Older than the last finished session';
 const noSource = (r: V1Row) => r.cov !== 'us_equity' && r.cov !== 'market_series';
 
 /** A section's rows for the table, with a derived tab's numbers merged in. `values` is keyed by the symbol as avo
- * wrote it, except the option view's own tab, which keys by ticker. The row shows the bare ticker (`t`) with its
+ * wrote it; `byTicker` is the option view's own tab, keyed by ticker. On any other tab a row with no numbers stays
+ * empty: a foreign share may have a US share's ticker. The row shows the bare ticker (`t`) with its
  * name under it, or why it has no numbers; `sym` keeps the symbol as stored, which every press sends. A cell's
  * `title.<key>` is v1's hover text: the period of Revenue and EPS, a rating's score, why a date is marked old. */
-export function rowsOf(rows: readonly V1Row[], v1: readonly V1Column[], values: Record<string, Record<string, unknown>> = {}): Row[] {
+export function rowsOf(rows: readonly V1Row[], v1: readonly V1Column[], values: Record<string, Record<string, unknown>> = {}, byTicker = false): Row[] {
   return rows.map((r, i) => {
-    const merged: Record<string, unknown> = { ...r, ...(values[r.sym] ?? values[r.t] ?? {}) };
+    const merged: Record<string, unknown> = { ...r, ...(values[r.sym] ?? (byTicker ? values[r.t] : undefined) ?? {}) };
     const cells: Row['cells'] = {};
     const partial: string[] = [];
     for (const [key, , , kind] of v1) {

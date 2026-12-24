@@ -45,10 +45,10 @@ describe('the ADD menu', () => {
     const [one, two] = container.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]');
     fireEvent.blur(one, { relatedTarget: two });
     expect(menu.open).toBe(true);
-    fireEvent.mouseDown(menu.querySelector('ul')!);
+    fireEvent.pointerDown(menu.querySelector('ul')!);
     fireEvent.blur(two, { relatedTarget: null });
     expect(menu.open).toBe(true);
-    fireEvent.mouseDown(document.body);
+    fireEvent.pointerDown(document.body);
     expect(menu.open).toBe(false);
     act(() => void (menu.open = true));
     fireEvent.blur(two, { relatedTarget: getByText('SAVE') });
@@ -57,6 +57,11 @@ describe('the ADD menu', () => {
     fireEvent.keyDown(one, { key: 'Escape' });
     expect(menu.open).toBe(false);
     expect(document.activeElement).toBe(menu.querySelector('summary'));
+    // A press on the menu's padding leaves the focus nowhere: Escape still closes it (#2689).
+    act(() => void (menu.open = true));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(menu.open).toBe(false);
   });
 
   it('reads any other stored value as nothing hidden', () => {
