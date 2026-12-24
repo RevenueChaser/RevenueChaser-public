@@ -40,6 +40,7 @@ const RELATEDNESS =
   'M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8l4 8M17 8l-4 8M8 6h8';
 const SEC_13F = 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6';
 const LEAPS = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
+const OIPD = 'M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12';
 const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
@@ -47,6 +48,7 @@ const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
+  { key: 'module_oipd', name: 'Implied Probability', group: 'Research', href: '?view=board&board=module_oipd', icon: <V1Icon d={OIPD} /> },
   { key: 'module_vix', name: 'VIX', group: 'Research', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
   { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
@@ -72,8 +74,8 @@ export function boardFrom(search: string): string {
 }
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
- * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS and VIX for `view=board`
- * naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, Implied Probability and VIX
+ * for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
@@ -85,6 +87,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_relatedness') return 'module_relatedness';
   if (view === 'board' && q.get('board') === 'module_sec_13f') return 'module_sec_13f';
   if (view === 'board' && q.get('board') === 'module_leaps') return 'module_leaps';
+  if (view === 'board' && q.get('board') === 'module_oipd') return 'module_oipd';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }

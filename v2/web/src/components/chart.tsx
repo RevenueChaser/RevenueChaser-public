@@ -29,6 +29,9 @@ import {
   seriesTokens,
 } from './series';
 
+/** How strong each band's fill is, the widest first. */
+const BAND_FILL = [18, 35];
+
 /** The token's resolved value, because a canvas takes a colour string and not a `var()`. */
 function resolved(token: string, host: Element): string {
   return getComputedStyle(host).getPropertyValue(token).trim() || 'currentColor';
@@ -87,7 +90,10 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     if (context === null) return;
 
     // The column form's arrays are handed over as they came (#1762); uPlot reads null as a gap.
-    const data = shape.data as uPlot.AlignedData;
+    // The edges of the bands stand before the series, so the lines are drawn over the fills.
+    const bands = body.bands ?? [];
+    const edges = bands.flatMap((band) => [band.low, band.high]);
+    const data = [shape.data[0], ...edges, ...shape.data.slice(1)] as uPlot.AlignedData;
     const fixed: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
     // Bars grow from zero, so the scale always includes it; a mirrored chart already spans both signs.
@@ -146,8 +152,13 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                     : undefined,
             },
           ],
+          bands: bands.map((_band, i) => ({
+            series: [2 * i + 2, 2 * i + 1] as [number, number],
+            fill: `color-mix(in srgb, ${resolved(tokens.names[0], element)} ${BAND_FILL[i]}%, transparent)`,
+          })),
           series: [
             {},
+            ...edges.map(() => ({ stroke: 'transparent', width: 0, points: { show: false } })),
             ...body.series.map((series, index) => {
               const colour = resolved(tokens.names[index], element);
               if (isBars) {
@@ -170,6 +181,8 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
                 label: series.name,
                 stroke: colour,
                 width: 1.6,
+                spanGaps: series.joined === true,
+                ...(series.mark === 'points' ? { paths: () => null, points: { show: true, size: 5, fill: colour } } : {}),
                 // A partial series is drawn as partial, never as a finished line (contract §10).
                 dash: series.partialFrom === undefined ? undefined : [6, 4],
               };
@@ -234,8 +247,14 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       const sum = seriesSum(column, body.mirrored === true);
       return { name: series.name, token: tokens.names[index], value: sum === null ? undefined : num(sum, 0) };
     }
-    const last = lastValue(column);
+    const last = body.legend === 'names' ? null : lastValue(column);
     return { name: series.name, token: tokens.names[index], value: last === null ? undefined : num(last, body.decimals ?? 2) };
+  });
+
+  const ranges = (body.bands ?? []).map((band, i) => {
+    const [low, high] = [lastValue(band.low), lastValue(band.high)];
+    const text = low === null || high === null ? undefined : `${num(low, body.decimals ?? 2)} – ${num(high, body.decimals ?? 2)}`;
+    return { name: band.name, token: tokens.names[0], value: text, strength: BAND_FILL[i] / 100 };
   });
 
   return (
@@ -261,7 +280,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
           ))}
         </ul>
       )}
-      <Legend entries={legend} />
+      <Legend entries={[...legend, ...ranges]} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">
           As-of rule at {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.

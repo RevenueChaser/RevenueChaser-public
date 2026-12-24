@@ -1,0 +1,288 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { forgetTickerNames } from '../components/tickers';
+import { defaults } from '../screener/filters';
+import { SHARED_KEY } from '../screener/filterState';
+import sample from './oipd.sample.json';
+import OipdScreen from './OipdScreen';
+
+/** The Implied Probability screen against a door that answers from here, with the invented names of `oipd.sample.json`:
+ * SPY stands for the name v1 opens on, with ALDR's numbers. */
+const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(structuredClone(body)) } as Response);
+type Route = [when: RegExp, body: unknown, status?: number];
+const SPY = { ...sample.aldr, ticker: 'SPY', sub: sample.aldr.sub.replace('ALDR', 'SPY') };
+const ROUTES: Route[] = [
+  [/\/api\/oipd\/v2\?ticker=ALDR$/, sample.aldr],
+  [/\/api\/oipd\/v2\?ticker=CASK$/, sample.thin],
+  [/\/api\/oipd\/v2\?ticker=BRIO$/, sample.noquote],
+  [/\/api\/oipd\/v2\?ticker=DUNE$/, sample.nochain],
+  [/\/api\/oipd\/v2(\?ticker=SPY)?$/, SPY],
+  [/\/api\/oipd\/v2\?ticker=ZZZZ$/, { ...sample.nochain, ticker: 'ZZZZ', error: 'ZZZZ is not on the option list nor in the newest served chain.' }],
+  [/\/api\/watchlists$/, { ok: true, lists: [{ id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['ALDR'] }] }],
+  [/\/api\/settings\/tickers$/, { tickers: [] }],
+];
+const LOCKED = { ok: false, error: 'store_locked', message: 'The store is locked by the builder.', remedy: 'Try again in a minute.' };
+
+let routes: Route[];
+function open(address = '', more: Route[] = []) {
+  window.history.replaceState(null, '', `/?view=board&board=module_oipd&now=2026-12-23T22:00:00Z${address}`);
+  routes = [...more, ...ROUTES];
+  const calls: Array<{ url: string; method: string; body: unknown }> = [];
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET', body: init?.body });
+    const hit = routes.find(([when]) => when.test(url));
+    return hit === undefined ? json({ ok: true, views: {} }) : json(hit[1], hit[2]);
+  }));
+  return { ...render(<OipdScreen />), calls };
+}
+const fits = (calls: Array<{ url: string }>) => calls.map((c) => c.url).filter((u) => u.startsWith('/api/oipd/'));
+const picker = () => screen.getByRole('combobox', { name: 'Name to fit: ticker or name' }) as HTMLInputElement;
+const part = (name: string) => document.querySelector(`[data-rc="${name}"]`);
+const settled = (ticker: string) => waitFor(() => expect(part('oipd-sub')?.textContent).toContain(`where ${ticker} can be`));
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const notices = () => [...document.querySelectorAll('[data-rc="notice"]')].map((n) => n.textContent).join(' | ');
+function choose(text: string) {
+  fireEvent.focus(picker());
+  fireEvent.change(picker(), { target: { value: text } });
+  fireEvent.keyDown(picker(), { key: 'Enter' });
+}
+
+beforeEach(() => {
+  window.localStorage.clear();
+  forgetTickerNames();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('opens on the name v1 opens on, with its four boxes, its warnings and v1 words, and starts nothing (IP2, IP8, IP10, SH11)', async () => {
+  const { calls } = open();
+  await settled('SPY');
+  expect(part('oipd-sub')?.textContent).toContain(`Last sync: ${sample.aldr.sync}`);
+  const boxes = part('oipd-boxes')?.textContent;
+  for (const box of sample.aldr.boxes) expect(boxes).toContain(`${box.label}${box.value}${box.line}`);
+  const banner = document.querySelector('[data-rc="banner"]')?.textContent;
+  for (const warning of sample.aldr.warnings) expect(banner).toContain(warning);
+  expect(part('oipd-disclaimer')?.textContent).toBe(sample.aldr.disclaimer);
+  expect(part('oipd-help')?.textContent).toContain(sample.aldr.help);
+  expect(part('panel-footer')?.textContent).toContain('live read');
+  await waitFor(() => expect(calls.some((c) => c.url === '/api/settings/tickers')).toBe(true));
+  expect(calls.every((c) => c.method === 'GET')).toBe(true);
+  expect(fits(calls)).toEqual(['/api/oipd/v2']);
+});
+
+it('the fan and each expiry: tabs, eight figures, three charts, quantiles and Greeks; a flagged one is muted and says why (IP3, IP4, IP5, IP7)', async () => {
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  expect(document.querySelector('[aria-label="Market-implied price fan"]')?.textContent).toMatch(/median.*spot.*5–95%.*25–75%/);
+  const days = screen.getByRole('group', { name: 'Expiry' });
+  expect(within(days).getAllByRole('button').map((b) => b.textContent)).toEqual(['12-31 9d', '03-20 88d', '05-21 150d', '07-15 205d']);
+  const one = part('oipd-expiry') as HTMLElement;
+  expect(within(one).getByRole('heading', { level: 2 }).textContent).toBe('2026-12-31 · 9 days · forward 103.53 · 16 strikes');
+  for (const label of ['Density by price at expiry', 'Cumulative probability by price at expiry', 'Implied volatility by log strike over forward'])
+    expect(within(one).getByLabelText(label)).toBeTruthy();
+  expect(one.querySelectorAll('.rc-op-figures > div')).toHaveLength(8);
+  expect(one.textContent).not.toContain('statistics unreliable');
+  press('05-21 150d');
+  expect(one.textContent).toContain('density clipped 118.24%: statistics unreliable');
+  expect(one.querySelector('.rc-op-figures')?.hasAttribute('data-muted')).toBe(true);
+  expect(window.location.search).toContain('expiry=2027-05-21');
+  press('12-31 9d');
+  await waitFor(() => expect(window.location.search).not.toContain('expiry='));
+});
+
+it('reads the odds of a typed price at once, from the share price on (IP6)', async () => {
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  const box = screen.getByRole('spinbutton', { name: 'P(S < X)' }) as HTMLInputElement;
+  expect(box.value).toBe('103.42');
+  expect(document.querySelector('output')?.textContent).toMatch(/^P\(S < 103.42\) = \d+\.\d% · P\(S > 103.42\) = \d+\.\d%$/);
+  const before = document.querySelector('output')?.textContent;
+  fireEvent.change(box, { target: { value: '95' } });
+  expect(document.querySelector('output')?.textContent).toMatch(/^P\(S < 95\)/);
+  expect(document.querySelector('output')?.textContent).not.toBe(before);
+  fireEvent.change(box, { target: { value: '' } });
+  expect(document.querySelector('output')?.textContent).toBe('Enter a price to read the implied odds.');
+});
+
+it('the expiry map: leaders, strikes by expiry with the share price between them, totals and coverage, for each measure (IP9)', async () => {
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  expect(part('oipd-map')).toBeNull();
+  press('Expiry map');
+  expect(part('oipd-expiry')).toBeNull();
+  const [gamma, vega] = sample.aldr.map.measures;
+  const lines = () => [...(part('oipd-map') as Element).querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent));
+  const wanted = (m: typeof gamma) => {
+    const rows = m.rows.map((r) => [r.strike, ...r.cells.map(([text, , lead]) => `${lead ? '★ ' : ''}${text}`)]);
+    rows.splice(m.spot_at, 0, [m.spot]);
+    return [['Strike $', ...m.expiries.map((e) => `${e.day} ${e.dte}d`)], ...rows, ['All strikes', ...m.totals]];
+  };
+  expect(lines()).toEqual(wanted(gamma));
+  const text = part('oipd-map')?.textContent;
+  for (const words of [sample.aldr.map.note, gamma.caption, gamma.shown, gamma.gaps, ...gamma.tiles.map((t) => `${t.label}${t.value}${t.lines}`)]) expect(text).toContain(words);
+  const tinted = [...(part('oipd-map') as Element).querySelectorAll('tbody td[data-step]')].length;
+  expect(tinted).toBe(gamma.rows.flatMap((r) => r.cells).filter(([, step]) => step !== 0).length);
+  press('Vega');
+  expect(lines()).toEqual(wanted(vega));
+  await waitFor(() => expect(window.location.search).toContain('tab=map&measure=vega'));
+});
+
+it('another name is fitted when it is picked, and only its own numbers are drawn (IP1)', async () => {
+  let give: () => void = () => undefined;
+  const { calls } = open();
+  await settled('SPY');
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, init) => (String(url).endsWith('ticker=ALDR') ? new Promise((done) => (give = () => void answer(url, init).then(done))) : answer(url, init)));
+  choose('ALDR');
+  await waitFor(() => expect(document.body.textContent).toContain('Fitting the stored chain of ALDR…'));
+  expect(part('oipd-sub')).toBeNull();
+  expect(part('oipd-boxes')).toBeNull();
+  give();
+  await settled('ALDR');
+  expect(picker().value).toBe('ALDR — Alder Systems');
+  expect(window.location.search).toContain('ticker=ALDR');
+  expect(fits(calls)).toEqual(['/api/oipd/v2', '/api/oipd/v2?ticker=ALDR']);
+});
+
+it('the list has the names with no fittable expiry last and says so; one can still be picked (IP1, IP8)', async () => {
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  fireEvent.focus(picker());
+  fireEvent.keyDown(picker(), { key: 'ArrowDown' });
+  const rows = screen.getAllByRole('option').map((o) => o.textContent);
+  expect(rows).toEqual(['ALDRAlder Systems', 'BRIOBrio Holdings', 'DUNEDune Energy', 'SPYSPY', 'CASKCask Foods · no fittable expiry', 'ECHOECHO · no fittable expiry']);
+  choose('CASK');
+  await settled('CASK');
+  expect(notices()).toContain(sample.thin.error);
+  expect(part('oipd-boxes')).toBeNull();
+  // The map does not depend on the fit: v1 draws it under the error.
+  expect(part('oipd-map')?.querySelectorAll('tbody tr').length).toBe(sample.thin.map!.measures[0].rows.length + 1);
+});
+
+it.each([['BRIO', sample.noquote.error], ['DUNE', sample.nochain.error]])('%s says why nothing is fitted (IP8)', async (ticker, error) => {
+  open(`&ticker=${ticker}`);
+  await settled(ticker);
+  expect(notices()).toContain(error);
+});
+
+it('a name that is not on the option list is said, and the first name opens (IP8, SH16)', async () => {
+  const { calls } = open('&ticker=ZZZZ');
+  await settled('SPY');
+  await waitFor(() => expect(notices()).toContain('ZZZZ is not on the option list nor in the newest served chain. Add it on the Watch lists board'));
+  expect(fits(calls)).toEqual(['/api/oipd/v2?ticker=ZZZZ', '/api/oipd/v2?ticker=SPY']);
+});
+
+it('the option list could not be read: its sentence, and REFRESH asks again (IP8)', async () => {
+  const error = 'The option list could not be read (locked). Try again in a moment.';
+  const { calls } = open('', [[/\/api\/oipd\/v2/, { ...sample.nochain, ticker: 'SPY', sub: SPY.sub, error, universe: null }]]);
+  await waitFor(() => expect(notices()).toContain(error));
+  routes = ROUTES;
+  press('REFRESH');
+  await waitFor(() => expect(part('oipd-boxes')).toBeTruthy());
+  expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+
+it('a locked store: says why and what to do, and REFRESH fits again while the numbers stay (SH9a, SH9b)', async () => {
+  open('', [[/\/api\/oipd\/v2/, LOCKED, 503]]);
+  await waitFor(() => expect(notices()).toBe('The board did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  routes = ROUTES;
+  press('REFRESH');
+  await settled('SPY');
+  routes = [[/\/api\/oipd\/v2/, LOCKED, 503], ...ROUTES];
+  press('REFRESH');
+  await waitFor(() => expect(notices()).toContain('The numbers below were read before'));
+  expect(part('oipd-boxes')).toBeTruthy();
+});
+
+it('the filters and the search narrow the names to pick from; the open name stays and nothing is fitted again (SH13, SH14)', async () => {
+  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ v: 1, ...defaults(), index: 'Russell 2000' }));
+  const { calls } = open('&ticker=ALDR');
+  await settled('ALDR');
+  await waitFor(() => expect(part('filter-context')?.textContent).toContain('2 names'));
+  expect(picker().value).toBe('ALDR — Alder Systems');
+  fireEvent.focus(picker());
+  fireEvent.keyDown(picker(), { key: 'ArrowDown' });
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['ALDRAlder Systems', 'BRIOBrio Holdings', 'CASKCask Foods · no fittable expiry']);
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search ticker or name' }), { target: { value: 'cask' } });
+  await waitFor(() => expect(part('filter-context')?.textContent).toContain('1 names'));
+  expect(fits(calls)).toEqual(['/api/oipd/v2?ticker=ALDR']);
+});
+
+const THEMED = { ...sample.aldr, filters: { ...sample.aldr.filters, themes: { t1: { label: 'Chips', level: 'coarse', parent: null } } }, universe: sample.aldr.universe.map((n) => (n.ticker === 'ALDR' ? { ...n, theme_ids: ['t1'], earnings_date: 1798588800 } : n)) };
+const MENUS = [
+  ['Index', 'they are names on this board that pass your other filters', 'Russell 2000', '2'],
+  ['Market cap', 'Latest market value', 'Small $300M – 2B', '2'],
+  ['Sector', 'Up to four GICS levels', 'Energysector', '1'],
+  ['Theme (10-K)', '10-K business description', 'Chipscoarse', '1'],
+  ['Earnings', 'by calendar week', 'In 1 wk · W53 (from Dec 28)', '1'],
+];
+it.each(MENUS)('%s: a count on each choice, its (i) text, and the names to pick follow (IP1, SH13)', async (label, about, choice, count) => {
+  const { container } = open('&ticker=ALDR', [[/ticker=ALDR$/, THEMED]]);
+  await settled('ALDR');
+  fireEvent.click(screen.getByRole('button', { name: `About ${label}` }));
+  expect(container.querySelector('.rc-filter-about')?.textContent).toContain(about);
+  fireEvent.click(container.querySelector(`.rc-filter[aria-label^="${label}:"]`) as Element);
+  const menu = () => part('filter-menu') as HTMLElement;
+  const row = () => [...menu().querySelectorAll('button, label')].find((el) => el.textContent?.trim() === `${choice}${count}`) as HTMLElement | undefined;
+  if (row() === undefined) for (const f of menu().querySelectorAll('[data-key^="family:"]')) if (row() === undefined) fireEvent.click(f);
+  fireEvent.click(row()?.querySelector('input') ?? (row() as HTMLElement));
+  if (label === 'Market cap') fireEvent.click(within(menu()).getByRole('button', { name: 'Apply' }));
+  await waitFor(() => expect(part('filter-context')?.textContent).toContain(`${count} names; 1 filter is on`));
+  expect(picker().value).toBe('ALDR — Alder Systems');
+});
+
+it('the filters are kept from the other boards and in the address, a dropped one is said, and they can be this board alone (SH14, SH15)', async () => {
+  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ v: 1, ...defaults(), gics: { key: 'Utilities', label: 'Utilities', level: 1 } }));
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  expect(document.querySelector('.rc-filter-notes')?.textContent).toBe('Saved sector “Utilities” has no names on this board, so it was cleared.');
+  act(() => void window.dispatchEvent(new StorageEvent('storage', { key: SHARED_KEY, newValue: JSON.stringify({ index: 'S&P 500' }) })));
+  await waitFor(() => expect(part('filter-context')?.textContent).toContain('2 names; 1 filter is on'));
+  press('Reset all');
+  await waitFor(() => expect(part('filter-context')?.textContent).toContain('6 names; no filter is on'));
+  expect(decodeURIComponent(window.location.hash)).toContain('"index":"all"');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Same filters on every board' }));
+  expect(window.localStorage.getItem(`${SHARED_KEY}.module_oipd`)).not.toBeNull();
+});
+
+it('Enter takes the exact ticker, never a name that only holds its letters (SH16)', async () => {
+  open('&ticker=ALDR', [[/\/api\/settings\/tickers$/, { tickers: [{ ticker: 'AL', name: 'Another' }] }]]);
+  await settled('ALDR');
+  fireEvent.focus(picker());
+  fireEvent.change(picker(), { target: { value: 'al' } });
+  await waitFor(() => expect(screen.getAllByRole('option')[0].textContent).toBe('ALAnother · not on this board'));
+  fireEvent.keyDown(picker(), { key: 'Enter' });
+  await waitFor(() => expect(notices()).toContain('AL is not on the option list'));
+  await settled('ALDR');
+});
+
+it('the watch lists open from the tile beside the box: its count, the groups, a refusal in words, Escape closes (SH12)', async () => {
+  open('&ticker=ALDR', [[/\/tick\/ALDR$/, { ok: false, error: 'the job owns this list' }, 409]]);
+  await settled('ALDR');
+  await waitFor(() => expect(document.querySelector('[data-rc="oipd-pick"] .rc-symbol-count')?.textContent).toBe('1'));
+  press('ALDR — watch lists');
+  expect([...document.querySelectorAll('.rc-sheet-group')].map((g) => g.textContent)).toEqual(['Your lists']);
+  const core = screen.getByRole('menuitemcheckbox', { name: /Core/ });
+  expect(core.getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('menuitem', { name: 'Open Watch lists' })).toBeTruthy();
+  await act(async () => fireEvent.click(core));
+  await waitFor(() => expect(part('watch-refused')?.textContent).toBe('Not changed: the job owns this list'));
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  await waitFor(() => expect(part('watchlist-sheet')).toBeNull());
+});
+
+it('keeps the name and the view in a saved view, never the expiry', async () => {
+  const { calls } = open('&ticker=ALDR&tab=map&measure=vanna');
+  await settled('ALDR');
+  expect(part('oipd-map')?.textContent).toContain('Net vanna');
+  press('SAVE');
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'vanna' } });
+  fireEvent.click(screen.getAllByRole('button', { name: /^save$/i }).at(-1) as HTMLElement);
+  await waitFor(() => expect(calls.some((c) => c.url.endsWith('/save'))).toBe(true));
+  const { view } = JSON.parse(String(calls.find((c) => c.url.endsWith('/save'))?.body)) as { view: { screen: Record<string, unknown> } };
+  expect(view.screen).toEqual({ filters: defaults(), query: '', focal: 'ALDR', tab: 'map', measure: 'vanna' });
+});

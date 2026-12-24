@@ -26,6 +26,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
     "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type",
                                  "etf", "etfQuarter", "congressQuery"}),
+    "module_oipd": frozenset({"filters", "query", "focal", "tab", "measure"}),
     "module_leaps": frozenset({"tab", "product", "side", "leveraged", "list", "floor", "query", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
@@ -211,7 +212,9 @@ def validate(screen: str, view) -> dict:
     checks = {
         "layout": lambda v: _layout(v, errors),
         "tab": lambda v: _text(v, "tab", errors,
-                               segment=screen in ("module_watchlists", "module_sec_13f", "module_leaps")),
+                               segment=screen in ("module_watchlists", "module_sec_13f", "module_leaps",
+                                                  "module_oipd")),
+        "measure": lambda v: _text(v, "measure", errors, segment=True),
         "list": lambda v: _text(v, "list", errors, segment=True),
         "product": lambda v: _text(v, "product", errors, segment=True),
         "side": lambda v: _text(v, "side", errors, segment=True),
