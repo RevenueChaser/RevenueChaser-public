@@ -29,7 +29,8 @@ borrowing, under a concept neither list carries -- TRN and CENX owed 5,442 m and
 a card only by passing a gate, and only CP passes one (Momentum), where it has no EBITDA and its leverage row
 reads unknown either way. The defect was real; it was not visible.
 ``PRESENCE_ONLY_FIELDS`` closes that: the four concepts are read into the record
-(``core/providers/sec_edgar.py``) and consulted **here only**. They enter no total, in this layer or any other --
+(``core/providers/sec_edgar.py``). None is summed into a total; since #2658 the facts layer reads the first three to
+refuse a total that is only a part, and serves the combined amount in its place (``facts._not_a_part``) --
 ``DebtInstrumentCarryingAmount`` in particular is one instrument's carrying amount and would make a total worse
 than the NULL it replaces -- but a filer that tags one of them is not a filer that tagged nothing, so the name
 leaves the inference and stays unknown, which is the honest answer.

@@ -26,8 +26,8 @@ today. What this layer adds:
   added: the filers that tag one carry it inside their long-term line. With no long-term line tagged there is no
   total: a current line alone is not the whole. **When none of those lines is tagged at all** (#737), a second pass
   reads the balances a filer may tag instead (``FALLBACK_*``, ``_debt_lines``): a whole or noncurrent line of its
-  own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers,
-  so no total that exists today moves. Measured on the real-data check of 2026-10-28 (PR 249): the earlier
+  own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers.
+  **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
   three-term sum served HEI 3.4 million instead of 2.17 billion (its long-term line is
   ``LongTermDebtAndCapitalLeaseObligations``), no total for ORCL (``LongTermNotesPayable`` + ``DebtCurrent``), AAPL
   without its 7.98 billion of commercial paper, and JPM its 72 billion of short-term borrowings alone (its 461
@@ -86,6 +86,11 @@ FALLBACK_CURRENT_DEBT = ("line_of_credit_current", "loans_payable_current", "sen
 FALLBACK_SHORT_TERM_DEBT = ("short_term_bank_loans",)
 FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_CURRENT_DEBT
                        + FALLBACK_SHORT_TERM_DEBT)
+# #2658: a line of the same sheet this far above the total proves the total is only a part of the debt (less is the
+# notes' discount, or fees). The filer's own long-term plus short-term sum then stands in; the others say only "a part".
+COMBINED_DEBT = "debt_combined_total"
+PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
+PART_OF_DEBT = 1.1
 EPS_CONCEPTS = {
     "eps_basic": (["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
     "eps_diluted": (["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
@@ -181,8 +186,8 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
     the facts do not carry. A currency with no rates stays as it is.
 
     ``only`` names the one currency to convert -- the filer's reporting currency (``reporting_currency``), for the
-    us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Then EVERY unit of that currency is
-    converted, money and per-share alike, because the gate is the filer's currency and not the body's first one."""
+    us-gaap branch of a 20-F/40-F filer that reports in it (#105, 21 Nov 2026). Either way EVERY unit of the currency
+    is converted, money and per-share alike: UBS tags one EPS concept in both ``CHF`` and ``CHF/shares`` (#2432)."""
     units = body.get("units") or {}
     out = dict(units)
     changed = False
@@ -201,8 +206,7 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
             kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans]
             out[usd] = conv + kept
             changed = True
-            if only is None:                    # the IFRS path's rule: the body's first convertible currency alone
-                break
+            only = cur                          # the IFRS path's rule: the body's first convertible currency alone
     return {**body, "units": out} if changed else body
 
 
@@ -639,8 +643,8 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     so a filer that moved its year end holds two balance dates in one record; a line of the other date is left out,
     as ``sec_edgar._fill_gross_profit`` leaves out a cost of another period (the Opus review's M1).
 
-    Two passes (#737). The first reads the lines of #239 and is unchanged, so **a company that has a total today
-    keeps exactly the value it has today**: the second pass runs only when the first returns nothing. The second
+    Two passes (#737). The first reads the lines of #239; the second runs only when the first returns nothing, so its
+    tags never move a total the first one gives. The second
     adds the fallback ladders (``FALLBACK_*``), the balances a filer may tag instead of ``LongTermDebtNoncurrent``
     and its neighbours. Measured on the stored companyfacts, 12 Nov 2026 (claude-coordinator
     ``notes/revenuechaser/2026-11-12_1400_fundamentals-tags-and-ifrs-measurement.md``): 654 scored fiscal years
@@ -649,12 +653,39 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, if
     """
     first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
-        return first
+        return _not_a_part(first, out)
     second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
                                  ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
-    return second if sum(r["value"] for r in second) > 0 else []
+    return _not_a_part(second, out) if sum(r["value"] for r in second) > 0 else []
+
+
+def _not_a_part(terms: list[dict], out: dict[str, dict]) -> list[dict]:
+    """``terms``, unless a debt line of the same balance sheet shows that their sum is only a part of the debt (#2658:
+    GS was served its secured 11.6 bn beside 444.8 bn of combined debt, DE 5.5 bn beside 15.1 bn of current debt).
+
+    Measured 23 Dec 2026 against Compustat's debt, with and without the leases, within 5 %. Beside a larger
+    ``DebtLongtermAndShorttermCombinedAmount``: the sum was right on 46 of 575 sheets (35 of them one company's), the
+    combined amount on 361, so it is the total. Beside a larger line of ``PROOF_LINES``: the sum was right on 22 of 532
+    and no replacement on more than half, so the total stays unknown. Only a sheet's own lines count: a total that equals
+    the part of a contradicted sheet within 400 days was right on 170 of 310.
+
+    A line filed before the total must also be above the total as first reported: a debt line restated since then is
+    not contradicted by the old report's figure. No total below 0 is compared as such, so the combined amount that
+    stands in is positive and is itself checked once."""
+    total, end = sum(r["value"] for r in terms), max(r["period_end"] for r in terms)
+    # shortcut: the first values may come from different reports, compare line by line when a live sheet needs it (#2733).
+    first, filed = sum(r.get("first_value", r["value"]) for r in terms), max(r["filed"] for r in terms)
+
+    def above(field: str) -> bool:
+        line = out.get(field)
+        if line is None or line["period_end"] != end:
+            return False
+        return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
+    if above(COMBINED_DEBT):
+        return _not_a_part([out[COMBINED_DEBT]], out)
+    return [] if any(above(f) for f in PROOF_LINES) else terms
 
 
 def _best_of(lines: dict[str, dict], fields: tuple[str, ...]) -> dict | None:
@@ -761,12 +792,12 @@ def _ifrs_long_term_is_noncurrent(index: _Index, end: str | None, long_term: dic
 
 
 def _tagged(index: _Index, concept: str, end: str | None) -> dict | None:
-    """A tag the extraction does not collect, on ``end``, as a row (its USD value and newest filing)."""
+    """A tag the extraction does not collect, on ``end``, as a row (its USD value, newest filing and first report)."""
     value, p = index.usd_at_span.get((concept, "", end or "")), index.at_span.get((concept, "", end or ""))
     if value is None or p is None:
         return None
     return {"field": concept, "value": value, "period_end": _day(end), "accn": p[1], "filed": _day(p[0]),
-            "form": index.form.get(p[1])}
+            "form": index.form.get(p[1]), **_first(index, (concept,), "USD", None, end, p)}
 
 
 def _annual_end(facts: dict, rec: dict, concepts: list[str], unit: str) -> str | None:
