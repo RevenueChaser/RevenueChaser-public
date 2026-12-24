@@ -1,0 +1,259 @@
+"""``module_backtest/panel.py`` on made-up Compustat and CRSP files: the list of a day, returns over year files, false
+price steps, companies that leave, the closed years, and that no row looks ahead."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import duckdb
+import pytest
+
+from revenuechaser.module_backtest import panel
+
+SECD = ("gvkey TEXT, iid TEXT, datadate DATE, tic TEXT, cusip TEXT, curcdd TEXT, prccd DOUBLE, prchd DOUBLE, prcld DOUBLE, "
+        "cshtrd DOUBLE, cshoc DOUBLE, ajexdi DOUBLE, trfd DOUBLE, div DOUBLE, divd DOUBLE, divsp DOUBLE")
+PROVENANCE = ", source_as_of DATE, fetched_at DOUBLE, run_id TEXT"
+PULLED = (date(2026, 11, 20), 1.7954e9)
+
+
+def _write(path, columns, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE t ({columns}{PROVENANCE})")
+    if rows:
+        con.executemany(f"INSERT INTO t VALUES ({', '.join('?' * len(rows[0]))})", rows)
+    con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+    con.close()
+
+
+def _days(first, last):
+    out = []
+    while first <= last:
+        if first.weekday() < 5:
+            out.append(first)
+        first += timedelta(days=1)
+    return out
+
+
+class World:
+    """Companies ``name -> {day: (close, more)}`` on weekdays; every company is common, in dollars, on NYSE all along unless
+    a test says otherwise. Prices are the raw close; ``ajexdi`` is 1."""
+
+    def __init__(self, root):
+        self.root, self.closes, self.more = root, {}, {}
+        self.types, self.sic, self.periods, self.splits, self.delist = {}, {}, {}, [], []
+        self.gvkey, self.run = {}, lambda name, day: "r1"
+
+    def add(self, name, closes, gvkey=None, iid="01", periods=(("11", date(1998, 1, 1), None),), tpci="0", sic="3570", **more):
+        self.closes[name], self.more[name] = closes, more
+        self.gvkey[name] = (gvkey or name, iid)
+        self.types[name], self.sic[name], self.periods[name] = tpci, sic, periods
+
+    def write(self, last_year=panel.LAST_YEAR):
+        prices, spine = self.root / "prices", self.root / "spine"
+        years: dict[int, list] = {y: [] for y in range(panel.FIRST_YEAR, last_year + 1)}
+        for name, closes in self.closes.items():
+            gvkey, iid = self.gvkey[name]
+            for day, close in closes.items():
+                more = {k: v(day) for k, v in self.more[name].items()}
+                years[day.year].append([gvkey, iid, day, name, f"{name:0<8}X", "USD", close, close * 1.01, close * 0.99,
+                                        more.get("volume", 1000.0), more.get("shares", 1e6), more.get("ajexdi", 1.0), None,
+                                        more.get("dividend"), None, None, *PULLED, self.run(name, day)])
+        for year, rows in years.items():
+            _write(prices / "secd" / f"year={year}" / "part-0.parquet", SECD, rows)
+        _write(prices / "sec_split" / "snapshot=2026-12-01" / "part-0.parquet", "gvkey TEXT, iid TEXT, datadate DATE, split DOUBLE",
+               [[*self.gvkey[n], d, x, *PULLED, "s"] for n, d, x in self.splits])
+        _write(prices / "stkdelists" / "snapshot=2026-12-01" / "part-0.parquet",
+               "permno TEXT, delistingdt DATE, delret DOUBLE, delactiontype TEXT, delreasontype TEXT",
+               [[f"p{n}", d, r, a, None, *PULLED, "s"] for n, d, r, a in self.delist])
+        _write(prices / "dsf" / f"year={panel.LAST_YEAR}" / "part-0.parquet", "permno TEXT, hdrcusip TEXT, cusip TEXT",
+               [[f"p{n}", f"{n:0<8}", None, *PULLED, "s"] for n in self.closes])
+        folder = spine / "sec_idhist" / "snapshot=2026-12-01"
+        _write(folder / "security.parquet", "gvkey TEXT, iid TEXT, tic TEXT, tpci TEXT",
+               [[*self.gvkey[n], n, self.types[n], *PULLED, "s"] for n in self.closes])
+        _write(folder / "company.parquet", "gvkey TEXT, sic TEXT",
+               [[g, self.sic[n], *PULLED, "s"] for g, n in {self.gvkey[n][0]: n for n in self.closes}.items()])
+        _write(folder / "sec_idhist.parquet", "gvkey TEXT, iid TEXT, item TEXT, itemvalue TEXT, efffrom DATE, effthru DATE",
+               [[*self.gvkey[n], "EXCHG", x, a, b, *PULLED, "s"] for n in self.closes for x, a, b in self.periods[n]])
+        return prices, spine
+
+    def stage(self, min_names=1):
+        prices, spine = self.write()
+        con = duckdb.connect()
+        src = panel.sources(prices, spine)
+        panel.stage(con, src, min_names)
+        return con, src
+
+
+def _column(con, name, column):
+    return dict(con.execute(f"""SELECT s.d, p.{column} FROM panel p JOIN sessions s USING (pos) JOIN ids USING (sid)
+        JOIN sec USING (gvkey, iid) WHERE sec.tic = ? ORDER BY 1""", [name]).fetchall())
+
+
+SPAN = _days(date(1998, 1, 1), date(1998, 12, 31))
+
+
+@pytest.fixture
+def world(tmp_path):
+    return World(tmp_path)
+
+
+def test_the_list_holds_a_company_only_inside_a_dated_period(world):
+    flat = dict.fromkeys(SPAN, 10.0)
+    world.add("LATE", flat, periods=(("19", date(1998, 1, 1), date(1998, 6, 30)), ("14", date(1998, 7, 1), None)))
+    world.add("FIRST", flat, periods=(("11", date(1998, 3, 2), None),))
+    world.add("GONE", flat, periods=(("11", date(1998, 1, 1), date(1998, 5, 29)),))
+    world.add("GAP", flat, periods=(("11", date(1998, 1, 1), date(1998, 2, 27)), ("14", date(1998, 4, 1), None)))
+    world.add("NEVER", flat, periods=())
+    con, _ = world.stage()
+    listed = {n: {d for d, on in _column(con, n, "listed").items() if on} for n in world.closes}
+    assert min(listed["LATE"]) == date(1998, 7, 1)
+    assert min(listed["FIRST"]) == date(1998, 3, 2)          # which exchange came later is not known before it
+    assert max(listed["GONE"]) == date(1998, 5, 29)
+    assert listed["GAP"] == set(SPAN)                        # a gap keeps the exchange last reported
+    assert listed["NEVER"] == set()
+
+
+def test_only_common_shares_and_one_class_a_company(world):
+    flat = dict.fromkeys(SPAN, 10.0)
+    world.add("FUND", flat, tpci="%")
+    world.add("UNIT", flat, iid="01W")
+    world.add("SPAC", flat, sic="6770")
+    world.add("AAA", flat, gvkey="G1", iid="01", volume=lambda d: 100.0 if d < date(1998, 7, 1) else 9000.0)
+    world.add("BBB", flat, gvkey="G1", iid="02", volume=lambda d: 1000.0)
+    con, _ = world.stage()
+    assert {r[0] for r in con.execute("SELECT gvkey FROM ids").fetchall()} == {"G1"}
+    a, b = _column(con, "AAA", "listed"), _column(con, "BBB", "listed")
+    assert all(a[d] != b[d] for d in SPAN)
+    assert b[date(1998, 6, 30)] and a[date(1998, 12, 31)]
+
+
+def test_a_return_over_two_year_files_reads_the_real_split_not_the_changed_basis(world):
+    days = _days(date(1998, 12, 1), date(1999, 1, 29))
+    # a 1-for-10 made after the first file was asked: only the second file carries it in its basis
+    basis = lambda d: 1.0 if d.year == 1998 else 0.1  # noqa: E731
+    world.add("LATER", dict.fromkeys(days, 10.0), ajexdi=basis)
+    world.splits.append(("LATER", date(2026, 11, 25), 0.1))
+    # a real 2-for-1 on the first day of 1999, in the basis of both files
+    world.add("REAL", {d: 100.0 if d.year == 1998 else 51.0 for d in days}, ajexdi=lambda d: 2.0 if d.year == 1998 else 1.0)
+    world.splits.append(("REAL", date(1999, 1, 1), 2.0))
+    world.add("ODD", dict.fromkeys(days, 10.0), ajexdi=lambda d: 1.0 if d.year == 1998 else 0.4)
+    world.add("PAYS", {d: 50.0 if d.year == 1998 else 49.0 for d in days},
+              dividend=lambda d: 1.0 if d == date(1999, 1, 1) else None)
+    world.run = lambda name, day: "r1" if day.year == 1998 else "r2"
+    prices, spine = world.write()
+    con = duckdb.connect()
+    # the 1999 file was asked again on 1 Dec 2026, after the split
+    path = prices / "secd" / "year=1999" / "part-0.parquet"
+    con.execute(f"CREATE TABLE t AS SELECT * REPLACE (DATE '2026-12-01' AS source_as_of, "
+                f"epoch(TIMESTAMP '2026-12-01')::DOUBLE AS fetched_at) FROM read_parquet('{path}')")
+    con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+    con.execute("DROP TABLE t")
+    panel.stage(con, panel.sources(prices, spine), 1)
+    turn = date(1999, 1, 1)
+    assert _column(con, "LATER", "r1")[turn] == pytest.approx(0.0)
+    assert _column(con, "REAL", "r1")[turn] == pytest.approx(0.02)
+    assert _column(con, "PAYS", "r1")[turn] == pytest.approx(0.0)
+    assert (_column(con, "ODD", "r1")[turn], _column(con, "ODD", "bad")[turn]) == (0.0, 1)
+    assert _column(con, "LATER", "bad")[turn] == 0
+
+
+def test_false_price_steps(world):
+    at = SPAN[100]
+    jump = lambda k: {d: 1.0 if d < at else k for d in SPAN}  # noqa: E731
+    world.add("RSPLIT", jump(9.5), shares=lambda d: 1e6 if d < SPAN[104] else 1e5)   # the share count follows four days later
+    world.add("ERROR", jump(5.0))
+    world.add("CRASH", {d: 9.0 if d < at else 2.0 for d in SPAN})
+    con, _ = world.stage()
+    assert _column(con, "RSPLIT", "r1")[at] == pytest.approx(-0.05)
+    assert _column(con, "ERROR", "r1")[at] == 0.0
+    assert _column(con, "ERROR", "idx_raw")[at] == pytest.approx(5.0)
+    assert _column(con, "CRASH", "r1")[at] == pytest.approx(2 / 9 - 1)
+
+
+def test_a_leaver_is_followed_on_its_own_closes_and_ends_by_the_delisting_row_near_the_last_one(world):
+    end = SPAN[150]
+    until = lambda day: {d: 10.0 for d in SPAN if d <= day}  # noqa: E731
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("MERGED", until(end))
+    world.add("LOST", until(end))
+    world.add("OTC", until(SPAN[200]), periods=(("11", date(1998, 1, 1), end),))
+    world.add("LASTDAYS", until(SPAN[-5]))
+    # the nearest row counts, not the newest, and none from the closed years
+    world.delist += [("MERGED", end + timedelta(days=1), 0.02, "MER"), ("MERGED", date(2015, 3, 2), -0.9, "GDR"),
+                     ("LOST", date(2019, 3, 1), -1.0, "GDR"), ("OTC", end, -0.4, "GDR")]
+    con, _ = world.stage()
+    got = {n: r for n, *r in con.execute("""SELECT sec.tic, s.d, e.listed, e.delret, e.linked FROM endings e JOIN sessions s USING (pos)
+        JOIN ids USING (sid) JOIN sec USING (gvkey, iid)""").fetchall()}
+    assert got == {"MERGED": [end, True, 0.02, True], "LOST": [end, True, None, False],
+                   "OTC": [SPAN[200], False, None, False]}       # its OTC closes already hold the fall
+    assert con.execute("SELECT max(delistingdt) FROM delist").fetchone()[0].year <= panel.LAST_YEAR
+
+
+def test_conditions_need_their_whole_history(world):
+    rise = {d: 100.0 * 1.001 ** i for i, d in enumerate(SPAN)}
+    world.add("RISE", rise)
+    con, _ = world.stage()
+    r20, over50, high = (_column(con, "RISE", c) for c in ("r20", "over50", "high252"))
+    assert r20[SPAN[19]] is None and r20[SPAN[20]] == pytest.approx(1.001 ** 20 - 1)
+    assert over50[SPAN[48]] is None and over50[SPAN[49]] > 0
+    assert high[SPAN[250]] is None and high[SPAN[251]] == pytest.approx(0.0)
+
+
+def test_no_row_changes_when_everything_after_it_changes(tmp_path):
+    cut = SPAN[180]
+    con = {}
+    for case, after in (("a", 1.0), ("b", 0.6)):
+        w = World(tmp_path / case)
+        for i in range(6):
+            w.add(f"C{i}", {d: (10 + i + (k * (i + 3)) % 7) * (1.0 if d <= cut else after * (1 + k % 3)) for k, d in enumerate(SPAN)},
+                  volume=lambda d, i=i, after=after: 1000.0 * (i + 1) * (1.0 if d <= cut else after))
+        con[case], _ = w.stage()
+    rows = [[tuple(round(v, 9) if isinstance(v, float) else v for v in row) for row in
+             con[c].execute("SELECT * FROM panel JOIN sessions USING (pos) WHERE d <= ? ORDER BY pos, sid", [cut]).fetchall()] for c in "ab"]
+    assert len(rows[0]) == 6 * 181
+    assert rows[0] == rows[1]
+
+
+def test_no_closed_year_is_opened(world, tmp_path):
+    world.add("AAA", dict.fromkeys(SPAN, 10.0))
+    world.add("TAIL", dict.fromkeys(_days(date(2016, 12, 1), date(2016, 12, 30)), 5.0))
+    prices, spine = world.write()
+    for table in ("secd", "dsf", "sec_divid"):
+        bad = prices / table / "year=2017" / "part-0.parquet"
+        bad.parent.mkdir(parents=True)
+        bad.write_bytes(b"not a parquet file")
+    src = panel.sources(prices, spine)
+    assert not [p for files in src.values() for p in files if "2017" in p.parent.name]
+    con = duckdb.connect()
+    panel.stage(con, src, 1)
+    facts = panel.write(con, src, tmp_path / "out")
+    assert facts["last"] == "2016-12-30"
+    assert (tmp_path / "out" / "year=2016.parquet").exists() and (tmp_path / "out" / "panel.json").exists()
+
+
+def test_a_missing_year_stops_the_build(world):
+    world.add("AAA", dict.fromkeys(SPAN, 10.0))
+    prices, spine = world.write()
+    (prices / "secd" / "year=2005" / "part-0.parquet").unlink()
+    with pytest.raises(panel.PanelError, match="2005"):
+        panel.sources(prices, spine)
+
+
+def test_the_gate_and_every_count_run(world):
+    for i, year in enumerate((2001, 2012)):
+        days = _days(date(year, 1, 1), date(year, 12, 31))
+        for k, action in enumerate(("GDR", "MER")):
+            name = f"D{i}{k}"
+            world.add(name, dict.fromkeys(days[:200], 10.0))
+            world.delist.append((name, days[199], 0.0, action))
+    world.add("STAYS", dict.fromkeys(_days(date(2001, 1, 1), date(2016, 12, 30)), 10.0))
+    con, _ = world.stage()
+    said = []
+    bars = panel.counts(con, lambda *a: said.append(" ".join(map(str, a))))
+    assert bars["found_ok"] and bars["unknown_ok"]
+    assert all(n == 1 and pct == 100 for n, pct in bars["found"].values())
+    # one company whose closes stop with no row beside them, and one dropped name Compustat does not hold
+    con.execute("UPDATE endings SET delret = NULL, delactiontype = NULL")
+    con.execute("INSERT INTO delist SELECT 'pX' || i, DATE '2001-05-01', NULL, 'GDR', NULL FROM range(9) t(i)")
+    bars = panel.gate(con)
+    assert not bars["found_ok"] and not bars["unknown_ok"]
