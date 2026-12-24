@@ -317,9 +317,9 @@ class EarningsTranscripts:
     def _due(self, ctx: base.RunContext, as_of: date) -> tuple[list[tuple[str, str]], list[tuple[str, str]],
                                                                 list[tuple[str, str]], list[tuple[str, str]],
                                                                 list[tuple[str, str]]]:
-        """``(due, ask, rest_newest, rest_ask, rest_panel)``: ``[(ticker, label)]`` missing and ``[(cik, ticker)]`` whose
+        """``(newest, ask, rest_newest, rest_ask, older)``: ``[(ticker, label)]`` missing and ``[(cik, ticker)]`` whose
         EARNINGS answer is asked first, soonest report first; the watch lists' pair, then the rest of the universe's,
-        whose older quarters are a list of their own."""
+        then the older quarters of both, the watch lists' first."""
         from ... import read                  # the live serving copy, as ``common.universe`` reads it
         from . import av_earnings
         rows = read.earnings_report_history(start=as_of - timedelta(days=HISTORY_DAYS), end=as_of)
@@ -369,6 +369,8 @@ class EarningsTranscripts:
             rest_pairs = [(t, q) for t, q in rest_pairs if t in asked]
             rest_ask = [t for t in rest_ask if t in asked]
             rest_panel = [(t, q) for t, q in rest_panel if t in asked]
+            for k in ("_transcript_panel", "_transcript_previous"):
+                ctx.pending[k] = [(t, q) for t, q in ctx.pending.get(k) or [] if t in asked]
             if not pairs and not ask and not rest_pairs and not rest_ask:
                 ctx.notes.append(f"no reported quarter for {ctx.scope.text()}")
         # ``wanted`` names each company by its first kept ticker; the same ticker maps back to the CIK.
@@ -383,13 +385,13 @@ class EarningsTranscripts:
         rest_newest = by_next_report([(t, q) for t, q in rest_pairs if not held(t, q)], events)
         labels = by_next_report([(t, "") for t in ask if t in cik_of], events)
         rest_labels = by_next_report([(t, "") for t in rest_ask if t in cik_of], events)
-        return (newest + (ctx.pending.get("_transcript_panel") or []) + previous, [(cik_of[t], t) for t, _ in labels],
-                rest_newest, [(cik_of[t], t) for t, _ in rest_labels], rest_panel)
+        return (newest, [(cik_of[t], t) for t, _ in labels], rest_newest, [(cik_of[t], t) for t, _ in rest_labels],
+                (ctx.pending.get("_transcript_panel") or []) + previous + rest_panel)
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        due, ask, rest_newest, rest_ask, rest_panel = self._due(ctx, as_of)
+        newest, ask, rest_newest, rest_ask, older = self._due(ctx, as_of)
         estimates = [] if ctx.scope and ctx.scope.names else av_estimates.waiting()
-        if not (due or ask or rest_newest or rest_ask or rest_panel or estimates):
+        if not (newest or ask or rest_newest or rest_ask or older or estimates):
             return []
         if not credentials.key_for(KEY):
             ctx.issue("missing_key", KEY, credentials.missing_message(KEY))
@@ -404,10 +406,10 @@ class EarningsTranscripts:
         out: list[Path] = []
         missing = 0
         try:
-            # The watch lists' labels and calls first, whole; the rest of the universe gets what the day cap leaves: each
-            # company's newest call, R1's earnings estimates (avo, 24 Dec 2026), then the older quarters.
-            for part, p_due, p_ask in (("watch lists", due, ask), ("rest of the universe", rest_newest, rest_ask),
-                                       ("estimates", [], []), ("older quarters", rest_panel, [])):
+            # Each company's newest call, the watch lists first; then R1's earnings estimates (avo, 24 Dec 2026); then
+            # the older quarters, the watch lists' first again.
+            for part, p_due, p_ask in (("watch lists", newest, ask), ("rest of the universe", rest_newest, rest_ask),
+                                       ("estimates", [], []), ("older quarters", older, [])):
                 if part == "estimates":
                     left, capped = 0, av_estimates.pull(
                         ctx, estimates, lambda call: self._with_key(ctx, keys, turn, call), as_of)

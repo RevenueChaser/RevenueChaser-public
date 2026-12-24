@@ -424,7 +424,8 @@ def test_the_watch_lists_are_asked_first_then_the_rest_of_the_universe(av, monke
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
     asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
-    assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q4"), ("HEI", "2024Q4")], asked   # HEI after the lists
+    # HEI's newest call after the lists' newest, and before the lists' call before it (24 Dec 2026)
+    assert asked == [("MSFT", "2025Q1"), ("HEI", "2024Q4"), ("MSFT", "2024Q4")], asked
     av.requests.clear()
     monkeypatch.setattr(transcripts, "PILOT_CALLS", 1)
     fiscal["MSFT"] = {**fiscal["MSFT"], "previous_label": "2024Q3"}
@@ -437,8 +438,9 @@ def _asked(av) -> list[tuple[str, str, str]]:
             for r in av.requests]
 
 
-def test_the_rest_of_the_universe_gets_only_what_the_day_cap_leaves_after_the_watch_lists(av, monkeypatch):
-    """PR 2353 review: the rest's EARNINGS labels must not spend the day before the watch lists' calls."""
+def test_the_rest_of_the_universe_gets_only_what_the_day_cap_leaves_after_the_lists_newest_calls(av, monkeypatch):
+    """PR 2353 review: the rest's EARNINGS labels must not spend the day before the watch lists' newest calls. Their
+    older quarters wait for every company's newest call (24 Dec 2026)."""
     from revenuechaser.rcdata import caps
     fiscal = {"MSFT": {**FISCAL["MSFT"], "previous_label": "2024Q4"}}       # HEI has no answer: its label is due
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
@@ -447,10 +449,11 @@ def test_the_rest_of_the_universe_gets_only_what_the_day_cap_leaves_after_the_wa
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
     F = transcripts.FUNCTION
-    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "MSFT", "2024Q4")], _asked(av)
+    asked = _asked(av)
+    assert asked[0] == (F, "MSFT", "2025Q1") and [t for _, t, _ in asked] == ["MSFT", "HEI"], asked
 
 
-def test_the_rest_s_newest_calls_then_its_panel_come_after_the_watch_lists_whole(av, monkeypatch):
+def test_every_newest_call_goes_before_any_older_quarter_and_the_watch_lists_lead_both(av, monkeypatch):
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
     monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
     monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)
@@ -459,8 +462,19 @@ def test_the_rest_s_newest_calls_then_its_panel_come_after_the_watch_lists_whole
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
     F = transcripts.FUNCTION
-    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "MSFT", "2024Q2"),
-                          (F, "HEI", "2024Q4"), (F, "HEI", "2024Q2")], _asked(av)
+    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "HEI", "2024Q4"),
+                          (F, "MSFT", "2024Q2"), (F, "HEI", "2024Q2")], _asked(av)
+
+
+def test_a_request_that_names_a_ticker_asks_no_older_quarter_of_another_watch_list_name(av, monkeypatch):
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT", "HEI"})
+    monkeypatch.setattr(transcripts, "PANEL_SKIP", frozenset())
+    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28", names=["MSFT"])
+    F = transcripts.FUNCTION
+    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "MSFT", "2024Q2")], _asked(av)
 
 
 def test_a_company_on_a_list_under_one_share_class_is_not_asked_again_under_another(av, monkeypatch):
@@ -589,6 +603,19 @@ def test_a_key_opens_only_24_full_hours_after_its_last_call_or_refusal(four_keys
     used = [r.url.params.get("apikey") for r in four_keys.requests]
     assert used == [f"{KEY}-3", f"{KEY}-3"], used
     assert "1 open key(s) not used" in (check["note"] or ""), check["note"]
+
+
+def test_a_key_that_used_its_25_calls_is_not_ready_and_not_used(four_keys):
+    """24 Dec 2026: seven keys at 25 of 25 still read as ready, and a test by hand was sent to them and refused."""
+    from revenuechaser.rcdata import caps
+    from revenuechaser.rcdata.build.fundamentals import av_keys
+    for _ in range(caps.DAY_CAPS["alphavantage"]):
+        ops.count_calls("alphavantage-2")
+    assert av_keys.rotation()[2] == {"calls": 25, "ready": False, "refused": False}
+    four_keys.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    assert {r.url.params.get("apikey") for r in four_keys.requests} == {f"{KEY}-3"}
+    assert "1 open key(s) not used: today's calls used up" in (check["note"] or ""), check["note"]
 
 
 def test_the_home_key_is_not_spent_while_the_other_keys_rest(four_keys):

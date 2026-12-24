@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ... import ops
+from ... import caps, ops
 from .. import base
 from . import common
 
@@ -80,10 +80,12 @@ def _rested(counter: str, what: str) -> bool:
 
 
 def ready(counter: str) -> bool:
-    """Whether the key may be asked now: not refused in the last 24 hours, and either in the middle of today's 25 or
-    24 hours past its last call."""
+    """Whether the key may be asked now: not refused in the last 24 hours, today's 25 not used up, and either in the
+    middle of them or 24 hours past its last call."""
     # Mark before count: a run writes the count first, so a call landing between the two reads never looks like rest.
-    return _rested(counter, "refused") and (_rested(counter, "called") or ops.calls_today(counter) > 0)
+    rested = _rested(counter, "called")
+    spent, calls, _ = caps.at_cap(counter)
+    return _rested(counter, "refused") and not spent and (rested or calls > 0)
 
 
 def rotation() -> dict[int, dict]:
@@ -108,7 +110,7 @@ def pool(ctx: base.RunContext) -> list[Key]:
             continue
         out.append(Key(counter, value, proxy))
     if resting:
-        ctx.notes.append(f"{resting} open key(s) not used: refused, or called, less than 24 hours ago")
+        ctx.notes.append(f"{resting} open key(s) not used: today's calls used up, or under 24 hours of rest")
     return out
 
 
