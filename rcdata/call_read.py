@@ -44,6 +44,9 @@ import unicodedata
 #: beat a miss when the release was missing): a call with no paired release says so in the message
 #: (:data:`NO_RELEASE_NOTE`) and the prompt, so reported numbers and a beat or miss never come from memory.
 PROMPT_VERSION = "earnings.call-4"
+#: The version of the rules that keep or drop an item, here and in ``against_read``; an answer holds it in ``checked``
+#: (#2790). Raise it with every such change: the prompt's version does not move with the check. No value: before 2.
+CHECK_VERSION = 2
 
 #: The line a message carries when no release is paired (#1931). It is not a numbered source, so nothing cites it.
 NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported and reconciliation empty; never "
@@ -143,6 +146,10 @@ _WORDS = re.compile(r"[^\W\d_]")          # one letter is enough: "R & D", "Q2"
 _DIGIT = re.compile(r"\d")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
+#: The characters around a cut that falls inside a number (:func:`_splits_number`).
+_INSIDE = re.compile(r"\d[.,]?\d")
+#: The longest quote an answer keeps, in characters.
+MAX_QUOTE = 300
 #: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. A page
 #: that has one point of such a quote shows the quote, not the point (the audit's six wrong numbers, :func:`a_range`).
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
@@ -249,7 +256,8 @@ def sources(message: str) -> dict[str, tuple[str, str]]:
         if m:
             sid, role, text = m.group(1), m.group(2), m.group(3)
             kind = {"R": "release", "P": "promise", "F": "filing"}.get(sid[0])
-            out[sid] = (kind or role or "unknown", text)
+            # A text of the source's own that looks like our tag goes too, as it does from a quote (#2790).
+            out[sid] = (kind or role or "unknown", _TAG.sub(" ", text))
     return out
 
 
@@ -269,8 +277,11 @@ def _text(v, n: int = 300) -> str:
 
 
 def quote_text(v) -> str:
-    """A reply's quote without the message's own line tags: they are ours, not the source's words (#2780)."""
-    return _text(_TAG.sub(" ", v) if isinstance(v, str) else v)
+    """A reply's quote without the message's own line tags: they are ours, not the source's words (#2780). A quote
+    too long to keep never ends inside a number."""
+    quote = _text(_TAG.sub(" ", v) if isinstance(v, str) else v, MAX_QUOTE + 2)
+    cut = quote[:MAX_QUOTE]
+    return cut.rstrip("0123456789.,") if _splits_number(quote, MAX_QUOTE) else cut
 
 
 def _source(v) -> str:
@@ -410,15 +421,31 @@ def _fold(s: str) -> str:
     return _SPACE.sub(" ", unicodedata.normalize("NFKC", str(s or "")).translate(_FOLD)).strip().lower()
 
 
-def quoted(quote: str, text: str) -> bool:
+def _splits_number(text: str, at: int) -> bool:
+    """Whether position ``at`` of ``text`` lies inside a number: "76|,155", "76,|155", "7|6"."""
+    return any(left <= at <= len(text) - right and _INSIDE.fullmatch(text[at - left:at + right])
+               for left, right in ((1, 1), (1, 2), (2, 1)))
+
+
+def _find(part: str, hay: str, at: int = 0) -> int:
+    """Where ``part`` stands in ``hay`` from ``at`` on without cutting a number at either end, or -1."""
+    while (at := hay.find(part, at)) >= 0:
+        if not _splits_number(hay, at) and not _splits_number(hay, at + len(part)):
+            return at
+        at += 1
+    return -1
+
+
+def quoted(quote: str, text: str, whole_numbers: bool = False) -> bool:
     """Whether ``quote`` is in ``text``, case, spacing, curly quotes and dash kinds aside; an ellipsis splits a
-    quote into parts that must each be there, in order."""
+    quote into parts that must each be there, in order. ``whole_numbers``: a quote that cuts a number is not
+    ("$ 76" of "$ 76,155", #2790); not for a text whose spaces were taken out (``sec_debt_note``)."""
     hay = _fold(text)
     at = 0
     for part in re.split(r"\s*(?:\.\.\.|…)\s*", _fold(quote)):
         if not part:
             continue
-        found = hay.find(part, at)
+        found = _find(part, hay, at) if whole_numbers else hay.find(part, at)
         if found < 0:
             return False
         at = found + len(part)
@@ -445,7 +472,7 @@ def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
     no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run of lines counts
     there, inside one table row, each line touched by the quote and ``sid`` one of them: an ellipsis, or a label after
     a figure, could pair one row's label with another row's figure."""
-    if quoted(quote, src[sid][1]):
+    if quoted(quote, src[sid][1], whole_numbers=True):
         return True
     want = _fold(quote)
     if src[sid][0] != "release" or not re.search(r"\w", want):
@@ -454,7 +481,7 @@ def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
     above, below = ([_fold(src[k][1]) for i in span if (k := f"R{i}") in src]
                     for span in (range(n - NEAR_LINES, n), range(n, n + NEAR_LINES + 1)))
     runs = (above[a:] + below[:b] for a in range(len(above) + 1) for b in range(1, len(below) + 1))
-    return any(want in " ".join(run) and want not in " ".join(run[1:]) and want not in " ".join(run[:-1])
+    return any(_find(want, " ".join(run)) >= 0 and want not in " ".join(run[1:]) and want not in " ".join(run[:-1])
                and _one_row(run) for run in runs)
 
 
@@ -491,7 +518,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
             return "unknown source"
         if q[0] != "analyst" or a[0] != "management":
             return "question not from an analyst or answer not from management"
-        if not quoted(item["question_quote"], q[1]) or not quoted(item["answer_quote"], a[1]):
+        if not quoted(item["question_quote"], q[1], True) or not quoted(item["answer_quote"], a[1], True):
             return "quote not in its source"
         return ""
     if field == "promise_status":
@@ -506,7 +533,8 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return f"source is {s[0]}"
     if field == "guide" and prepared_separately and s[0] != "release":
         return "prepared remarks not in the call: guide from the release only"
-    if not (in_source(item["quote"], item["source"], src) if field in OVER_LINES else quoted(item["quote"], s[1])):
+    if not (in_source(item["quote"], item["source"], src) if field in OVER_LINES
+            else quoted(item["quote"], s[1], whole_numbers=True)):
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], item["quote"]):
         return "words not in the quote"
@@ -597,5 +625,5 @@ def check(answer: dict | None, message: str) -> dict | None:
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
                       + bool(fmt.get("prepared_separately") or fmt.get("moderated")),
                       "dropped": sum(1 for x in dropped if x.get("why") != OVER),
-                      "release": any(k.startswith("R") for k in src)}
+                      "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}
     return out
