@@ -1268,6 +1268,12 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun sec13fDetailLobbying() {
+        shot { F13Sheet("CASK") }
+        compose.onNodeWithText("Source: LDA.gov", substring = true).performScrollTo()
+        capture()
+    }
+
     @Test fun valueChainEmpty() {
         shot { ValueChainScreen(Snapshot("{}".toByteArray(), null), VcData(), null, now) }
         capture()

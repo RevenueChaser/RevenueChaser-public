@@ -195,10 +195,10 @@ class Sec13fTest {
         assertEquals(listOf("2026 Q3", "2026 Q1", ""), listOf("2026-09-30", "2026-01-02", null).map(::f13QuarterOf))
     }
 
-    @Test fun theExtrasAreV1sFiveSectionsInItsWords() {
+    @Test fun theExtrasAreV1sSectionsInItsWords() {
         val s = f13Extras(F13_SAMPLE.obj("extras")!!)
         assertEquals(
-            listOf("5% owners (13D / 13G)", "Short pressure (Reg SHO, fails to deliver)", "Fund swaps (N-PORT)", "Options held (put and call exposure)", "Convertible notes held"), s.map { it.title },
+            listOf("5% owners (13D / 13G)", "Short pressure (Reg SHO, fails to deliver)", "Fund swaps (N-PORT)", "Options held (put and call exposure)", "Convertible notes held", "Lobbying spend (LDA)"), s.map { it.title },
         )
         assertEquals("2 holders of 5% or more by their newest filing in three years.", s[0].says.single())
         assertEquals("On the Reg SHO threshold list, 2 list days in a row up to 2026-12-21.", s[1].says.single())
@@ -215,8 +215,33 @@ class Sec13fTest {
         assertEquals(listOf("Convert Partners", "NOTE 1.250% 3/1 / 148000AB1", "$52M / $50M value"), row(4, 0))
     }
 
+    @Test fun lobbyingIsV1sEightQuartersItsStarAndItsFilers() {
+        val s = f13Extras(F13_SAMPLE.obj("extras")!!).last()
+        assertEquals("$3.10M in 2026 Q2, from the company’s own report.", s.says.single())
+        assertEquals(
+            listOf("2026 Q3 $980K*", "2026 Q2 $3.10M", "2026 Q1 $2.64M", "2025 Q4 $2.40M", "2025 Q3 $2.48M", "2025 Q2 —", "2025 Q1 $2.10M", "2024 Q4 $1.90M"),
+            s.bars.map { "${it.label} ${it.text}" },
+        )
+        assertEquals(listOf(true, 1.0, 0.0), listOf(s.bars[0].partial, s.bars[1].part, s.bars[5].part))
+        assertEquals("* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.", s.underBars)
+        assertEquals(
+            listOf("CASK SYSTEMS INC / in-house | CASK SYSTEMS INC | $3.10M", "PIER NINE ADVISORS LLC | CASK SYSTEMS INC | $90K / not added", "NORTHGATE PUBLIC POLICY | CASK SYSTEMS INC | $60K / not added"),
+            s.lists.single().second.map { cells -> cells.joinToString(" | ") { listOfNotNull(it.main, it.tag, it.sub).joinToString(" / ") } },
+        )
+        assertTrue(s.note.contains("Source: LDA.gov, retrieved 2026-12-23."))
+        assertNull(s.underList)
+    }
+
+    @Test fun lobbyingOfOutsideFirmsAloneSaysSoAndSaysHowManyFilersAreShown() {
+        val firms = """{"lobbying":{"quarters":[{"quarter":"2026q3","amount":100000,"in_house":false,"partial":false}],"newest":{"quarter":"2026q3","amount":100000,"in_house":false,"partial":false},"filers":[{"filer":"FIRM A","client":"ACME INC","in_house":false,"amount":60000,"counted":true}],"total":12,"retrieved":null}}"""
+        val s = f13Extras(Json.parseToJsonElement(firms).jsonObject).single()
+        assertEquals("$100K in 2026 Q3, the income its outside firms report.", s.says.single())
+        assertEquals("First 1 of 12 filers shown.", s.underList)
+        assertNull(s.underBars)
+    }
+
     @Test fun aSectionWithoutRowsIsLeftOut() {
-        val none = """{"ok":true,"owners":{"rows":[],"total":0},"options":{"filers":0},"prn":{"rows":[]},"swaps":{"lines":0},"pressure":{"regsho":{"seen":0},"halves":[]}}"""
+        val none = """{"ok":true,"owners":{"rows":[],"total":0},"options":{"filers":0},"prn":{"rows":[]},"swaps":{"lines":0},"pressure":{"regsho":{"seen":0},"halves":[]},"lobbying":{"quarters":[],"filers":[],"total":0}}"""
         assertTrue(f13Extras(Json.parseToJsonElement(none).jsonObject).isEmpty())
     }
 

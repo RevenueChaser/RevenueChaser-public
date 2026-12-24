@@ -1,5 +1,5 @@
 /** What v1 reads for an opened row beside its own numbers, in v1's order and words (`module_sec_13f/report.py`
- * `EXTRAS_JS`): 5 % owners, short pressure, fund swaps, options, convertible notes. A live read of the store through the
+ * `EXTRAS_JS`): 5 % owners, short pressure, fund swaps, options, convertible notes, lobbying spend. A live read of the store through the
  * door (`/api/sec_13f/<ticker>/extras`), never a fetch from a provider. A section without rows is left out. */
 import { useEffect, useState, type ReactNode } from 'react';
 
@@ -9,6 +9,7 @@ import { lookup } from './load';
 
 type N = number | null | undefined;
 type OptionRow = { cik: string; filer_name?: string | null; call_shares?: N; call_value?: N; put_shares?: N; put_value?: N; contracts_read?: boolean };
+type Spent = { quarter: string; amount: number | null; in_house: boolean; partial: boolean };
 type Swapped = { long: number; short: number; funds: number };
 export type ExtrasData = {
   ok?: boolean;
@@ -31,6 +32,13 @@ export type ExtrasData = {
     notes: number;
     filers: number;
     rows: Array<{ filer_name?: string | null; cusip?: string | null; name_of_issuer?: string | null; title_of_class?: string | null; par?: N; value?: N }>;
+  };
+  lobbying?: {
+    quarters: Spent[];
+    newest: Spent | null;
+    filers: Array<{ filer?: string | null; client?: string | null; in_house: boolean; amount: number; counted: boolean }>;
+    total: number;
+    retrieved: string | null;
   };
 };
 
@@ -61,6 +69,7 @@ export function ExtraSections({ data: d }: { data: ExtrasData }) {
       {d.swaps !== undefined && d.swaps.lines > 0 && <Swaps w={d.swaps} />}
       {d.options.filers > 0 && <Options o={d.options} />}
       {d.prn.rows.length > 0 && <Notes p={d.prn} />}
+      {d.lobbying !== undefined && d.lobbying.quarters.length > 0 && <Lobbying l={d.lobbying} />}
     </>
   );
 }
@@ -226,6 +235,44 @@ function Notes({ p }: { p: ExtrasData['prn'] }) {
           { main: money(r.par), sub: `${money(r.value)} value` },
         ])}
       />
+    </Section>
+  );
+}
+
+/** v1's eight quarters, newest first and one a line, because the panel is narrower than v1's row. */
+function Lobbying({ l }: { l: NonNullable<ExtrasData['lobbying']> }) {
+  const usd = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : money(v));
+  const quarter = (q: string) => `${q.slice(0, 4)} Q${q.slice(5)}`;
+  const top = Math.max(...l.quarters.map((q) => q.amount ?? 0));
+  return (
+    <Section
+      title="Lobbying spend (LDA)"
+      note={`A company’s own report already includes what it paid to outside firms, so the two are not added. Companies are matched by name: a subsidiary that files under another name can be missing. Source: LDA.gov, retrieved ${l.retrieved ?? '—'}. Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the data have been retrieved from LDA.gov.`}
+    >
+      {l.newest !== null && l.newest.amount !== null && (
+        <p>{`${usd(l.newest.amount)} in ${quarter(l.newest.quarter)}${l.newest.in_house ? ', from the company’s own report.' : ', the income its outside firms report.'}`}</p>
+      )}
+      <ul className="rc-13f-spent">
+        {[...l.quarters].reverse().map((q) => (
+          <li key={q.quarter} data-partial={q.partial || undefined}>
+            <span>{quarter(q.quarter)}</span>
+            <span aria-hidden="true">{q.amount ? <i style={{ width: `${Math.max(1, (100 * q.amount) / top)}%` }} /> : null}</span>
+            <span>{`${q.amount === null ? '—' : usd(q.amount)}${q.partial ? '*' : ''}`}</span>
+          </li>
+        ))}
+      </ul>
+      {l.quarters.some((q) => q.partial) && <p>* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.</p>}
+      {l.filers.length > 0 && (
+        <List
+          head={['Filer', 'For', 'Amount']}
+          rows={l.filers.map((f) => [
+            { main: f.filer ?? '', tag: f.in_house ? 'in-house' : undefined },
+            { main: f.client ?? '' },
+            { main: usd(f.amount), sub: f.counted ? null : 'not added' },
+          ])}
+        />
+      )}
+      {l.total > l.filers.length && <p>{`First ${l.filers.length} of ${l.total} filers shown.`}</p>}
     </Section>
   );
 }

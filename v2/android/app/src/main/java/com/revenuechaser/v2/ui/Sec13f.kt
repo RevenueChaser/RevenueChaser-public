@@ -339,6 +339,8 @@ fun f13QuarterOf(iso: String?): String = iso?.takeIf { it.length >= 7 }?.let { "
 
 /** A cell of v1's three-column list: the figure, a tag beside it, and under it what it is of. */
 class F13Item(val main: String, val sub: String? = null, val tag: String? = null, val tone: String = "zero")
+/** One quarter of a section's bars: its length is its part of the longest one, and an incomplete one is an outline. */
+class F13Bar(val label: String, val text: String, val part: Double, val partial: Boolean)
 class F13Section(
     val title: String, val note: String, val says: List<String>, val heads: List<String> = emptyList(),
     /** The list; more than one where v1 has a switch over it (Funds, Market makers and banks). */
@@ -346,6 +348,8 @@ class F13Section(
     val tag: String? = null, val figures: List<Triple<String, String, String>> = emptyList(),
     /** The market makers' share of the dollars, 0 to 100, drawn as a bar. */
     val share: Double? = null,
+    /** Bars with what is said under them, and what is said under the list. */
+    val bars: List<F13Bar> = emptyList(), val underBars: String? = null, val underList: String? = null,
 )
 
 private fun plural(n: Int, one: String) = "$n ${if (n == 1) one else "${one}s"}"
@@ -359,6 +363,7 @@ fun f13Extras(d: JsonObject): List<F13Section> = listOfNotNull(
     d.obj("swaps")?.takeIf { it.count("lines") > 0 }?.let(::swaps),
     d.obj("options")?.takeIf { it.count("filers") > 0 }?.let(::options),
     d.obj("prn")?.takeIf { it.arr("rows").isNotEmpty() }?.let(::notes),
+    d.obj("lobbying")?.takeIf { it.arr("quarters").isNotEmpty() }?.let(::lobbying),
 )
 
 private fun owners(o: JsonObject): F13Section {
@@ -458,6 +463,35 @@ private fun notes(p: JsonObject) = F13Section(
         )
     }),
 )
+
+/** v1's eight quarters, newest first and one a line, as on the web. */
+private fun lobbying(l: JsonObject): F13Section {
+    fun usd(v: Double) = if (v >= 1e6) "$${fixed(v / 1e6, 2)}M" else f13Money(v)
+    fun quarter(q: JsonObject) = (q.str("quarter") ?: "").let { "${it.take(4)} Q${it.drop(5)}" }
+    val quarters = l.objects("quarters")
+    val top = quarters.maxOf { it.num("amount") ?: 0.0 }
+    val filers = l.objects("filers")
+    return F13Section(
+        "Lobbying spend (LDA)",
+        "A company’s own report already includes what it paid to outside firms, so the two are not added. Companies are matched by name: a subsidiary that files under another name can be missing. Source: LDA.gov, retrieved ${l.str("retrieved") ?: DASH}. Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the data have been retrieved from LDA.gov.",
+        listOfNotNull(l.obj("newest")?.let { n ->
+            n.num("amount")?.let { "${usd(it)} in ${quarter(n)}${if (n.truthy("in_house")) ", from the company’s own report." else ", the income its outside firms report."}" }
+        }),
+        listOf("Filer", "For", "Amount"),
+        if (filers.isEmpty()) emptyList() else listOf("" to filers.map { f ->
+            listOf(
+                F13Item(f.str("filer") ?: "", tag = if (f.truthy("in_house")) "in-house" else null), F13Item(f.str("client") ?: ""),
+                F13Item(usd(f.num("amount") ?: 0.0), if (f.truthy("counted")) null else "not added"),
+            )
+        }),
+        bars = quarters.asReversed().map { q ->
+            val v = q.num("amount")
+            F13Bar(quarter(q), (v?.let(::usd) ?: DASH) + if (q.truthy("partial")) "*" else "", if (v == null || top <= 0) 0.0 else v / top, q.truthy("partial"))
+        },
+        underBars = "* Not complete: not every report is filed or fetched yet, or the company’s own report is missing.".takeIf { quarters.any { it.truthy("partial") } },
+        underList = "First ${filers.size} of ${l.count("total")} filers shown.".takeIf { l.count("total") > filers.size },
+    )
+}
 
 // ── staleness and the saved view ──
 
