@@ -213,7 +213,7 @@ IDS = {
     "module_comovement": "CO1-11",
     "module_value_chain": "VC1-7 VD9 KVC1-3",
     "module_relatedness": "RE1-8",
-    "module_sector_rotation": "SR1-17",
+    "module_sector_rotation": "SR1-24",
     "module_asymmetric_growth": "AG1-12",
     "module_swing_potential": "SW1-12",
     "module_fundamentals": "FU1-12 VD7-8 KFU1-6",
