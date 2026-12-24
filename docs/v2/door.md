@@ -98,9 +98,9 @@ Fetch (`/run/rotation`) writes the snapshot, belongs to its nightly timer and is
 And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, computed from the stores) and
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
-again in memory) and `/api/spxgamma/v2/days` (its calendar). Its jobs (`/run/spxgamma`, `/run/spxgamma_history`) are 404 here.
+again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
-(`/run/earnings`) writes that page, is started by hand on v1 and is 404 here.
+is a press, below.
 
 Class **Write**, the presses Settings makes:
 
@@ -122,6 +122,11 @@ And the Relatedness board's REFRESH: `/run/module_relatedness/refresh`, a dashbo
 store-only run; `/run/module_relatedness`, the weekly Fetch that may be paid, stays Guarded.
 And the SEC 13F board's REFRESH: `/run/module_sec_13f`, v1's own job route. The job reads the store and asks no provider,
 so there is no Fetch to keep apart.
+And two Fetches, v1's own job routes (parity with v1, 24 Dec 2026): `/run/spxgamma` (one day) and `/run/earnings` (the
+picked days). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets. The door
+forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or `dates=YYYY-MM-DD,...` alone (else 400),
+so `force` and an open range never cross. The dashboard answers 409 to such a press while any job is queued or running,
+while anything else writes the stores, and in the 15 minutes before the prices build; a second press gets the first one's id.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:

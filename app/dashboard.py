@@ -1088,12 +1088,50 @@ def _earnings_job_params():
     return {"start": s, "end": e}, None
 
 
+#: Held from a v2 Fetch's checks to its submit, so the second of two quick presses finds the first one queued.
+_V2_FETCH_LOCK = threading.Lock()
+#: A v2 Fetch is refused this long before the day's prices build, so it cannot still run when the build starts.
+_BEFORE_PRICES_MIN = 15
+
+
+def _minutes_now() -> int:
+    """Minutes since midnight on this box's clock, the one the timers go by."""
+    now = time.localtime()
+    return now.tm_hour * 60 + now.tm_min
+
+
+def _v2_fetch(modules: tuple[str, ...], submit):
+    """``submit()`` for a board's Fetch. One pressed in v2 (``X-RC-Panel: v2``: the web and the phone) is a 409 while
+    any job is queued or running, while anything else writes the stores (``jobs.idle``, the deploy gate's question), or
+    just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+    button and the timers queue behind a running job, as before."""
+    if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
+        return submit()
+    from revenuechaser.core.automations import STORE_BUILD_TIMES
+
+    with _V2_FETCH_LOCK:
+        refused = _busy(modules, "This board's Fetch is already queued or running.")
+        if refused:
+            return refused
+        idle, reasons = jobs.idle()
+        if not idle:
+            logger.info("v2 Fetch refused: %s", "; ".join(reasons))
+            return jsonify({"ok": False, "error": "Another job or a store build is running. Press Fetch again when it "
+                                                  "has ended."}), 409
+        at = STORE_BUILD_TIMES["prices"]
+        hours, minutes = at.split(":")
+        if 0 <= int(hours) * 60 + int(minutes) - _minutes_now() <= _BEFORE_PRICES_MIN:
+            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press Fetch again when it has "
+                                                  "ended."}), 409
+        return submit()
+
+
 @app.route("/run/earnings", methods=["POST"])
 def run_earnings():
     params, err = _earnings_job_params()
     if err:
         return err
-    return _submit("earnings", params)
+    return _v2_fetch(("earnings",), lambda: _submit("earnings", params))
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
@@ -1358,6 +1396,10 @@ def run_spxgamma():
         params["force"] = True
     elif serves_from_disk(asof):
         module = "spxgamma_stored"
+    return _v2_fetch(_SPX_JOBS, lambda: _submit_spx(module, params))
+
+
+def _submit_spx(module: str, params: dict):
     # Never beside the history pull (#194 review): it stages and promotes the same raw day folders. Only the
     # pull blocks; a second board Fetch still queues behind the first, as before. The check and the submit are
     # one step under _SPX_SUBMIT_LOCK, or a pull posted during this Fetch's key probe would be let in as well.
