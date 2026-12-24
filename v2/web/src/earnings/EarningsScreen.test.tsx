@@ -103,6 +103,16 @@ it.each(['scan', 'earnings', 'gex', 'full&page=gex'])("%s: the report's day stan
   expect(rail().querySelector('header')?.textContent).toContain('12/28 — · trade by —');
 });
 
+it('a card that stands on the filing day says why, in every view without the day column (#2830)', async () => {
+  const why = 'The 10-K was filed on 2026-12-09, so this report is out. The calendar still waits for it on 2026-12-18.';
+  const moved = (n: Name): Name => (n.ticker === 'ZQAA' ? { ...n, cells: { ...n.cells, datetime: { ...n.cells.datetime, t: '12/09 —', tip: why } } } : n);
+  open('&tab=scan', { ...sample.page, sections: (sample.page.sections ?? []).map((s) => ({ ...s, rows: s.rows.map(moved) })) });
+  await settled();
+  const cell = rowOf('ZQAA').querySelector('.rc-er-cell') as HTMLElement;
+  expect(cell.querySelector('small')?.textContent).toBe('12/09 —');
+  expect(cell.title).toContain(`${why} trade by `);
+});
+
 it('the set of Full that has the day as a column does not say it twice (#2383)', async () => {
   open('&tab=full&page=decision');
   await settled();
