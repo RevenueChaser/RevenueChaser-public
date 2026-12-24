@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -123,16 +125,22 @@ class RotationState(private val door: Door, private val repo: Repository) {
         trail.value = asked
         val got = newsRead(door, path).mapCatching(::RotTrail)
         // Another range was picked meanwhile: that one reads its own.
-        if (trail.value === asked) trail.value = got.fold({ RotTrailRead(path, it) }, { RotTrailRead(path, asked.trail, it.message ?: "no answer") })
+        if (trail.value === asked) trail.value = got.fold({ RotTrailRead(path, it) }, { RotTrailRead(path, asked.trail, why(it)) })
+    }
+
+    fun close() {
+        opened.value = null
     }
 
     suspend fun open(ticker: String) {
         val asked = opened.value?.takeIf { it.ticker == ticker && it.holdings != null } ?: RotOpened(ticker)
         opened.value = asked
         val got = newsRead(door, rotHoldingsPath(ticker)).mapCatching(::RotHoldings)
-        if (opened.value === asked) opened.value = got.fold({ RotOpened(ticker, it) }, { RotOpened(ticker, asked.holdings, it.message ?: "no answer") })
+        if (opened.value === asked) opened.value = got.fold({ RotOpened(ticker, it) }, { RotOpened(ticker, asked.holdings, why(it)) })
     }
 }
+
+private fun why(e: Throwable) = (if (e is IllegalStateException) e.message else null) ?: e.javaClass.simpleName
 
 /** One look at all of it. */
 class RotRun(
@@ -161,7 +169,7 @@ class RotationUiState {
 }
 
 /** What the page asks for: the trail's weeks, and what one fund holds. */
-class RotAsks(val trail: (String) -> Unit = {}, val open: (String) -> Unit = {})
+class RotAsks(val trail: (String) -> Unit = {}, val open: (String) -> Unit = {}, val close: () -> Unit = {})
 
 private fun RcColors.quadrant(q: String): Color = when (q) { "LEADING" -> pos; "IMPROVING" -> sky; "WEAKENING" -> amber; "LAGGING" -> neg; else -> muted }
 private fun RcColors.shade(v: Double?, stop: Double): Color = rotStrength(v, stop)?.let { (up, share) -> lerp(card2, if (up) pos else neg, share / 100f) } ?: card2
@@ -191,8 +199,10 @@ fun RotationScreen(
     val open = { ticker: String ->
         sheet = ticker
         ui.focus = ticker
-        if (d?.byTicker?.get(ticker)?.holds == true) asks.open(ticker)
     }
+    // Asked here and not at the press, so that a sheet the phone brought back after a pause asks too.
+    val held = d?.byTicker?.get(sheet)?.takeIf { it.holds }?.ticker
+    LaunchedEffect(held) { if (held != null && run.opened?.ticker != held) asks.open(held) }
     val trailPath = rotTrailPath(p)
     LaunchedEffect(p.page, trailPath, d == null) { if (p.page == "trail" && d != null && (run.trail?.path != trailPath || run.trail.failed != null)) asks.trail(trailPath) }
 
@@ -222,16 +232,16 @@ fun RotationScreen(
             CoPanel {
                 RcSegmented(listOf("map" to "Map", "trail" to "Trail"), p.page, Modifier) { go { copy(page = it) } }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    F13Menu(d.groups.map { Triple(it, "Group: $it", true) }, if (p.theme == null) rotGroup(d, p) else "") { go { copy(group = it, theme = null) } }
+                    F13Menu(d.groups.map { Triple(it, "Group: $it", true) } + if (p.theme == null) emptyList() else listOf(Triple("", "Group: $DASH", false)), if (p.theme == null) rotGroup(d, p) else "") { go { copy(group = it, theme = null) } }
                     F13Menu(listOf(Triple("", "All themes", true)) + (d.themes.keys + listOfNotNull(p.theme)).distinct().map { Triple(it, it, true) }, p.theme ?: "") { go { copy(theme = it.ifEmpty { null }) } }
                 }
                 CoQuiet("${d.asOf}${if (d.fetched.isEmpty()) "" else " | fetched ${d.fetched}"}")
                 CoQuiet(d.sub)
             }
         }
-        if (p.page == "trail") item { TrailPanel(d, p, run.trail, go) }
+        if (p.page == "trail") item(key = "trail") { TrailPanel(d, p, run.trail, go) }
         else {
-            item {
+            item(key = "map") {
                 CoPanel {
                     RcSegmented(ROT_WEEKS.map { "$it" to "${it}w" }, "${p.weeks}", Modifier) { go { copy(weeks = it.toInt()) } }
                     val paths = remember(d, p) { rotPaths(d, p) }
@@ -264,7 +274,7 @@ fun RotationScreen(
     }
     if (sorting) ModalBottomSheet(onDismissRequest = { sorting = false }, containerColor = c.card) { SortSheet(ROT_COLUMNS, ui.sort) { ui.sort = it } }
     d?.byTicker?.get(sheet)?.let { f ->
-        ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = c.card) {
+        ModalBottomSheet(onDismissRequest = { sheet = null; asks.close() }, containerColor = c.card) {
             RotFundSheet(f, run.money(f.ticker), run.opened?.takeIf { it.ticker == f.ticker }, onList) { watchFor = it }
         }
     }
@@ -325,9 +335,9 @@ private fun Ranks(title: String, rows: List<RotRanked>, onOpen: (String) -> Unit
 @Composable
 internal fun RotMap(paths: List<RotPath>, focus: String?, trail: Boolean, label: String, onFocus: (String) -> Unit) {
     val c = LocalRc.current
-    var lens by remember { mutableStateOf(RotLens()) }
+    var lens by rememberSaveable(stateSaver = LENS) { mutableStateOf(RotLens()) }
     val chosen = focus?.takeIf { f -> paths.any { it.ticker == f } }
-    val ink = rememberTextMeasurer(cacheSize = 64)
+    val ink = rememberTextMeasurer(cacheSize = 128)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.weight(1f)) { CoQuiet("${paths.size} ETFs") }
         RcButton("+", { lens = rotZoom(lens, 1.5) }, Modifier.semantics { contentDescription = "Zoom in" })
@@ -379,7 +389,8 @@ internal fun RotMap(paths: List<RotPath>, focus: String?, trail: Boolean, label:
     }
 }
 /** The margin the numbers stand in, and how far from a dot a finger still means it; both in dp. */
-private const val PAD = 26.0
+private const val PAD = 34.0
+private val LENS = listSaver<RotLens, Double>({ listOf(it.z, it.cx, it.cy) }, { (z, cx, cy) -> RotLens(z, cx, cy) })
 private const val REACH = 24
 
 private fun DrawScope.px(v: Double) = (v * density).toFloat()
@@ -416,10 +427,15 @@ private fun DrawScope.trace(p: RotPath, f: RotFrame, c: RcColors, ink: TextMeasu
         val alpha = if (on) 1f else if (trail) 0.35f else (0.25f + 0.75f * (i + 1) / (at.size - 1)) * 0.8f
         drawLine(line.copy(alpha = alpha * faint), place(a), place(b), (if (on) 2.5 else 1.6).dp.toPx(), StrokeCap.Round)
     }
-    at.dropLast(1).forEach { q ->
+    // Newest first: a week whose date would lie over the one after it stays a dot; the sheet and the zoom tell them apart.
+    var dated = head
+    at.dropLast(1).asReversed().forEach { q ->
         val (r, alpha) = if (trail) rotFaded(p.points.size - 1 - q.third) else if (on) 3.5 to 0.9 else 2.2 to 0.5
         drawCircle(line.copy(alpha = alpha.toFloat() * faint), px(r), place(q))
-        if (on) p.points[q.third]?.let { word(ink, it.week.drop(5), q.first + 5, q.second - 6, c.bright, 10) }
+        if (on && (abs(q.second - dated.second) >= 12 || abs(q.first - dated.first) >= 34)) p.points[q.third]?.let {
+            word(ink, it.week.drop(5), q.first + 5, q.second - 6, c.bright, 10)
+            dated = q
+        }
     }
     if (trail && at.size > 1) arrow(at[at.size - 2], head, tone.copy(alpha = faint))
     drawCircle(tone.copy(alpha = faint), (if (on) 8 else 6).dp.toPx(), place(head))
@@ -459,7 +475,7 @@ private fun TrailPanel(d: RotBoard, p: RotPlace, read: RotTrailRead?, go: (RotPl
     val paths = remember(t, d, p, hidden) { rotTrailPaths(t, d, p, hidden.toSet()) }
     RotMap(paths, focus, trail = true, "Rotation trail: each fund's path, a dot a week") { focus = if (focus == it) null else it }
     paths.firstOrNull { it.ticker == focus }?.let { on ->
-        Heading(rotLabel(on.ticker, on.label.takeIf { it != on.ticker }.orEmpty()))
+        Heading(on.stops.orEmpty().firstNotNullOfOrNull { it?.first() } ?: on.ticker)
         on.stops.orEmpty().filterNotNull().asReversed().forEach { stop -> Column { stop.drop(1).forEach { CoQuiet(it) } } }
     }
     val all = t.funds.filter { rotShows(it.ticker, it.group, d, p) }
@@ -483,8 +499,9 @@ private fun FundRow(f: RotFund, m: RotMoney, tab: String, on: Boolean, onList: B
         Text(f.name, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Quadrant(f.quadrant)
     }
-    val n = if (tab == "rotation") 5 else 3
-    rotFigures(f, m, tab).chunked(n).forEach { line -> F13Columns(n, line) { (label, text, tone) -> F13Figure(label, text, tone, null) } }
+    // The dollars held with their change need half a line.
+    val all = rotFigures(f, m, tab)
+    (if (tab == "rotation") listOf(all) else listOf(all.take(3), all.drop(3))).forEach { line -> F13Columns(line.size, line) { (label, text, tone) -> F13Figure(label, text, tone, null) } }
 }
 
 /** v1's words over the money of a fund where its own cell has none. */
@@ -561,7 +578,7 @@ private fun LazyListScope.heatmap(run: RotRun, p: RotPlace, go: (RotPlace.() -> 
         }
     }
     val h = run.heat.heat ?: return
-    item { HeatPanel(h, p, if (down == null) null else "The heatmap could not be read now (${run.heatRead.detail ?: down.sentence}); this one was read before.", go, onList, onWatch) }
+    item(key = "heat") { HeatPanel(h, p, if (down == null) null else "The heatmap could not be read now (${run.heatRead.detail ?: down.sentence}); this one was read before.", go, onList, onWatch) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -578,7 +595,7 @@ private fun HeatPanel(h: RotHeat, p: RotPlace, old: String?, go: (RotPlace.() ->
     CoQuiet("Area is market cap, colour is the price change over the period (closes of ${h.asOf}). Tap a sector to open it alone, a tile to pick the stock.")
     RcSegmented(h.periods.map { it to it }, v.periodName, Modifier) { go { copy(period = it) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        F13Menu(h.universes.map { Triple(it.id, "${it.name} · ${it.at.size}", true) }, universe?.id ?: "") { id -> open = null; go { copy(universe = id.takeIf { it != h.universes.first().id }) } }
+        F13Menu(h.universes.map { Triple(it.id, "${it.name} · ${it.stocks.size}", true) }, universe?.id ?: "") { id -> open = null; go { copy(universe = id.takeIf { it != h.universes.first().id }) } }
         F13Menu(listOf(Triple("fixed", "Fixed colours", true), Triple("by-spread", "Colours by spread", true)), p.scale) { go { copy(scale = it) } }
         F13Menu(listOf(Triple("map", "As a map", true), Triple("list", "As a list", true)), p.look) { go { copy(look = it) } }
     }
@@ -650,7 +667,7 @@ private const val FIRST = 6
 private fun HeatList(v: RotHeatView, onList: (String) -> Boolean, onWatch: (String) -> Unit, onOpen: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     val c = LocalRc.current
     v.groups.forEach { g ->
-        val rows = g.members.sortedByDescending { it.cap }
+        val rows = remember(g) { g.members.sortedByDescending { it.cap } }
         Row(Modifier.fillMaxWidth().heightIn(min = 28.dp).then(if (v.open == null) Modifier.clickable(onClickLabel = "Open ${g.name}") { onOpen(g.name) } else Modifier), verticalAlignment = Alignment.CenterVertically) {
             Text(g.name + if (v.open == null) " ›" else "", color = if (v.open == null) c.accent else c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(rotPct2(g.move), color = c.of(rotTone(g.move)), fontSize = 12.5.sp, style = Tabular)

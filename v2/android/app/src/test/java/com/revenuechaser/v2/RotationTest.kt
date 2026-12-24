@@ -187,6 +187,8 @@ class RotationTest {
         assertEquals(listOf(true to 80, false to 26, false to 84, false to 44, true to 73), month.names.take(5).map { rotStrength(it.moves[2], month.stop) })
         assertEquals(listOf("Chips +0.08% 0.0 0.0 777.63 640.0", "Software −0.51% 777.63 0.0 222.37 640.0"), said(RotHeatView(h, home, "Technology")))
         assertEquals(3, RotHeatView(h, home.copy(universe = "wl:sample"), null).names.size)
+        val gap = parseRotHeat("""{"ok":true,"map":{"periods":["1D"],"stops":[3],"stocks":[null,["AAAA","A","S","I",1,2.5]],"universes":[{"id":"u","name":"U","idx":[0,1,7]}]}}""".encodeToByteArray()).heat!!
+        assertEquals("A row that is no stock moves nobody else's place", listOf("AAAA"), gap.universes.first().stocks.map { it.ticker })
         assertEquals(listOf("$2.30T", "$12B", "$250M"), listOf(2300.0, 12.4, 0.25).map(::rotCap))
         assertNull(parseRotHeat("""{"ok":true,"map":null}""".encodeToByteArray()).heat)
         assertNull(rotStrength(null, 3.0))
@@ -272,6 +274,8 @@ class RotationReadsTest {
         assertTrue(asked.containsAll(listOf(trail, holdings)))
         assertEquals("HTTP 503" to "HTTP 503", s.trail.value!!.failed to s.opened.value!!.failed)
         assertEquals(20 to 2, s.trail.value!!.trail!!.weeks.size to s.opened.value!!.holdings!!.rows.size)
+        s.close()
+        assertNull(s.opened.value)
         s.open("SEAA")
         assertNull("Another fund does not show the one before it", s.opened.value!!.holdings)
     }

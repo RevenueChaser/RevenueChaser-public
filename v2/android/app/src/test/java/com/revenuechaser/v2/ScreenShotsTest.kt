@@ -127,6 +127,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
@@ -521,7 +522,7 @@ class ScreenShotsTest {
         shot {
             RotationScreen(
                 RotRun(
-                    Snapshot("{}".toByteArray(), null), rotAnswer(), if (whole) rotExtras() else null, Snapshot(null, null, checked = !whole), if (whole) rotHeat() else null, Snapshot(null, null),
+                    Snapshot("{}".toByteArray(), null), rotAnswer(), if (whole) rotExtras() else null, Snapshot(null, null), if (whole) rotHeat() else null, Snapshot(null, null),
                     if (place.page == "trail") RotTrailRead("t", rotTrail()) else null,
                 ),
                 coNow, remember { RotationUiState().apply { this.place = place; this.focus = focus } }, lists = listOf(WatchList("c", "Core", listOf("SEDD", "HMAA"))),
@@ -554,6 +555,14 @@ class ScreenShotsTest {
 
     @Test fun rotationFlows() {
         rotationShot(RotPlace(tab = "flows"), at = 7)
+        capture()
+    }
+
+    /** The narrowest phone with large letters: no figure is cut. */
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun rotationFlowsNarrowAndLarge() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        rotationShot(RotPlace(tab = "flows", group = "industry"), at = 7)
         capture()
     }
 

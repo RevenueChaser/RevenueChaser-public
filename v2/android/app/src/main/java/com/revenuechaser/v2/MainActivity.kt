@@ -969,7 +969,7 @@ fun App(vm: RcViewModel) {
     val rotHeatReading by vm.rotation.heat.refreshing.collectAsState()
     val rotBusy = rotReading || rotExtrasReading || rotHeatReading
     val rotUi = remember { RotationUiState() }
-    val rotAsks = remember { RotAsks(vm::readRotationTrail, vm::openRotationFund) }
+    val rotAsks = remember { RotAsks(vm::readRotationTrail, vm::openRotationFund, vm.rotation::close) }
     val onRot = page == 3 && moreKey == ROTATION_BOARD
     val rotSeen = remember { booleanArrayOf(false) }
     if (moreKey == ROTATION_BOARD) rotSeen[0] = true

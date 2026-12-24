@@ -265,7 +265,8 @@ fun rotTrailPaths(t: RotTrail, d: RotBoard, p: RotPlace, hidden: Set<String>): L
         }
         val last = e.stops.indexOfLast { it != null }.coerceAtLeast(0)
         RotPath(
-            e.ticker, e.name.ifEmpty { e.ticker }, e.stops.getOrNull(last)?.quadrant ?: "", "", e.stops.mapIndexed { i, s -> s?.let { RotPoint(it.ratio, it.momentum, weeks[i].week) } },
+            // The web names the whole fund here; on this width nine names lie over each other.
+            e.ticker, e.ticker, e.stops.getOrNull(last)?.quadrant ?: "", "", e.stops.mapIndexed { i, s -> s?.let { RotPoint(it.ratio, it.momentum, weeks[i].week) } },
             stops.getOrNull(last) ?: listOf(rotLabel(e.ticker, e.name)), stops,
         )
     }
@@ -354,13 +355,15 @@ fun rotFaded(age: Int) = max(1.2, 6 * 0.55.pow(age)) to max(0.15, 0.9 * 0.55.pow
 // ── the stock heatmap (v1 `heatmap.py` `PANEL_JS`) ──
 
 class RotStock(val ticker: String, val name: String, val sector: String, val industry: String, val cap: Double, val moves: List<Double?>)
-class RotUniverse(val id: String, val name: String, val at: List<Int>)
+class RotUniverse(val id: String, val name: String, val stocks: List<RotStock>)
 class RotHeat(o: JsonObject) {
     val asOf = o.str("as_of") ?: ""
     val periods = o.texts("periods")
     val stops = o.arr("stops").map { numOf(it) ?: 1.0 }
-    val stocks = o.arr("stocks").mapNotNull { it as? JsonArray }.map { s -> RotStock(textOf(s[0]), textOf(s[1]), textOf(s[2]), textOf(s[3]), numOf(s[4]) ?: 0.0, s.drop(5).map(::numOf)) }
-    val universes = o.objects("universes").map { u -> RotUniverse(u.str("id") ?: "", u.str("name") ?: "", u.arr("idx").mapNotNull { numOf(it)?.toInt() }) }
+    /** A universe names its stocks by their place in this list. */
+    private val all = o.arr("stocks").map { e -> (e as? JsonArray)?.let { s -> RotStock(textOf(s[0]), textOf(s[1]), textOf(s[2]), textOf(s[3]), numOf(s[4]) ?: 0.0, s.drop(5).map(::numOf)) } }
+    val stocks = all.filterNotNull()
+    val universes = o.objects("universes").map { u -> RotUniverse(u.str("id") ?: "", u.str("name") ?: "", u.arr("idx").mapNotNull { i -> numOf(i)?.let { all.getOrNull(it.toInt()) } }) }
     fun universe(p: RotPlace) = universes.firstOrNull { it.id == p.universe } ?: universes.firstOrNull()
 }
 /** [heat] is null when the stores have nothing to draw; then the panel stays away, as in v1. */
@@ -379,7 +382,7 @@ class RotHeatGroup(val name: String, val members: List<RotStock>, period: Int) {
 class RotHeatView(h: RotHeat, p: RotPlace, val open: String?) {
     val period = max(0, h.periods.indexOf(p.period))
     val periodName = h.periods.getOrElse(period) { "" }
-    val names = h.universe(p)?.at.orEmpty().map { h.stocks[it] }.filter { open == null || it.sector == open }
+    val names = h.universe(p)?.stocks.orEmpty().filter { open == null || it.sector == open }
     /** Where a colour is full. By spread it is the 90th percentile of the moves shown, so a quiet day has colours too. */
     val stop: Double
     /** Sectors, or the industries of the open one; the largest first. */
