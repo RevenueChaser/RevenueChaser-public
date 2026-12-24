@@ -97,6 +97,20 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     assert _sec("DAYN")["gvkey"] == "050041"
 
 
+def test_a_stock_the_daily_file_has_over_the_counter_is_tier_c_under_its_own_ticker(built, monkeypatch):
+    """#2789 (CRIS, STEM): the SEC file and the weekly name file still list it. A stock the name file has over the counter
+    is not taken in by the daily file alone."""
+    _with(monkeypatch,
+          [[4000051, "FALLEN CORP", "FALN", "Nasdaq"], [4000052, "UPLISTED CORP", "UPLS", "Nasdaq"]],
+          [_co("050051", "FALLEN", "0004000051"), _co("050052", "UPLISTED", "0004000052")],
+          [_security("050051", "FALN", "75500X213"), _security("050052", "UPLS", "75500X214", exchg=19)])
+    put_secd(series("050051", "01", "FALN", 3, 1e6, last=date(2026, 11, 20), exchg=19)
+             + series("050052", "01", "UPLS", 3, 1e6, last=date(2026, 11, 20), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("FALN")["gvkey"], _sec("FALN")["tier"]) == ("050051", "C")
+    assert (_sec("UPLS")["gvkey"], _sec("UPLS")["tier"]) == ("050052", "C")
+
+
 @pytest.mark.parametrize("named", ["TWLB", "TWLN"])          # the newer line in the name file: old, or caught up
 def test_of_two_securities_on_one_ticker_the_one_priced_last_holds_it(built, monkeypatch, named):
     """Compustat can write a ticker back over the days before a rename, and its name file has it on the older line, which

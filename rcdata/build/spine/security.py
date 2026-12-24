@@ -756,9 +756,10 @@ class SpineSecurity:
             for o in stale:
                 o["tic"] = None
         for s, new, exchg, stale in holds:
-            # Only for a link that moves: a kept one stays on the name file's code (#2789 is the owner's to decide).
+            # A kept link takes the day's code only when the security fell over the counter (#2789, avo 24 Dec 2026:
+            # CRIS and STEM leave): the name file lags. The other way, a new listing waits for the name file.
             moved = compustat_ticker(s.get("tic")) != new
-            if exchg is not None and (moved or stale):
+            if exchg is not None and (moved or stale or exchg in tier_rule.COMPUSTAT_OTC):
                 s["exchg"] = exchg              # the name file's is of before the rename (RITR: still OTC)
             if moved:
                 s["tic"] = new
