@@ -195,7 +195,7 @@ internal fun SpxDaySheet(
     Swatches(listOf(Triple("positive net gamma", c.gexPosFg, 1f), Triple("negative net gamma", c.gexNegFg, 1f)))
     val day = chosen ?: return@Column CoQuiet("A day without a tile is not stored: press it to Fetch it. The nightly run stores each new session.")
     val kept = days.any { it.day == day && it.stored }
-    CoQuiet("$day ${if (kept) "is stored already; a Fetch builds it again" else "is not stored; a Fetch builds and stores it"} from the option chain the store holds. No provider is asked. The web shows it too.")
+    CoQuiet("$day ${if (kept) "is stored already; a Fetch builds it again from the stored data" else "is not stored; a Fetch builds and stores it from the option chain the store holds"}. No provider is asked. The web shows it too.")
     RcButton("Fetch $day", { onFetch(day) }, enabled = !busy)
 }
 

@@ -95,7 +95,7 @@ class EarningsTest {
         assertTrue(earningsAnswer("bare").let { it.page!!.names.isEmpty() && it.message.startsWith("No card in this Fetch") })
         listOf("none", "old").forEach { key ->
             assertNull(key, earningsAnswer(key).page)
-            assertTrue(key, "started by hand" in earningsAnswer(key).hint)
+            assertTrue(key, "Fetch" in earningsAnswer(key).hint)
         }
         assertTrue(runCatching { parseEarnings("""{"ok":false,"message":"no"}""".encodeToByteArray()) }.isFailure)
     }

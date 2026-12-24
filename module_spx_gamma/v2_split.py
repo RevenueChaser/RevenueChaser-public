@@ -22,8 +22,8 @@ from .render import _fmt_num as num, fmt_signed_compact as compact
 CALENDAR_DAYS = 45
 #: v1's help ends with what its Fetch and Refresh do; v2 says it of its own two presses.
 REFRESH_WORDS = ("The nightly run at 09:45 builds the newest session from the evening SPX option chain the store holds from "
-                 "ThetaData (days before 7 Dec 2026 came from Unusual Whales). Fetch builds one picked day from that chain and "
-                 "asks no provider. REFRESH builds the open day again from the stored data, "
+                 "ThetaData (days before 7 Dec 2026 came from Unusual Whales). Fetch builds one picked day from that chain "
+                 "(a stored one from its own data) and asks no provider. REFRESH builds the open day again from the stored data, "
                  "with no network call.")
 EMPTY = "No SPX Gamma day is stored yet. The nightly run stores the first one."
 STORED, REBUILT = "stored snapshot", "rebuilt from the stored day"

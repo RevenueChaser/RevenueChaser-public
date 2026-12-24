@@ -37,7 +37,7 @@ export default function SpxGammaScreen() {
   const [picking, setPicking] = useState<'open' | 'fetch' | null>(null);
   const [fetching, setFetching] = useState<string | null>(null);
   const [folds, setFolds] = useState<readonly string[]>([]);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; said: string | null } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -119,11 +119,11 @@ export default function SpxGammaScreen() {
     const ended = await runJob('spxgamma', new URLSearchParams({ date: day }).toString(), 'Fetch', (status) => setFetching(`Fetch of ${day}: ${status}…`));
     if (ended.ok) {
       const body = await readLive<{ days: Day[] }>('spxgamma/v2/days').catch(() => null);
-      const held = body === null || body.days.some((x) => x.day === day && x.stored);
-      setNote(held ? ended.said : `The stored option chain has no session of ${day}, so the Fetch built the last one before it.`);
-      setAsked(held ? day : null);
+      const built = body?.days.filter((x) => x.stored && x.day <= day).at(-1)?.day ?? null;
+      if (body !== null && built !== day) setNote({ ok: true, said: `The stored option chain has no session of ${day}, so the Fetch built the last one before it.` });
+      setAsked(built);
       setTurn((n) => n + 1);
-    } else setNote(ended.said);
+    } else setNote(ended);
     setFetching(null);
   };
 
@@ -155,7 +155,7 @@ export default function SpxGammaScreen() {
             scope={scope}
             off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: 'The day is being read' } : {}) }}
             layouts={views.layouts}
-            onRefused={setNote}
+            onRefused={(reason) => setNote({ ok: false, said: reason })}
             onAction={(action) => {
               setNote(null);
               if (action === 'REFRESH') {
@@ -170,7 +170,7 @@ export default function SpxGammaScreen() {
       statusBar={<StatusLine rows={stored} running={running} build={page?.built_from ?? 'live read'} asof={page?.day ?? 'unknown'} />}
     >
       <div className="rc-spx" data-rc="spxgamma">
-        {note !== null && <Notice tone="neg">{note}</Notice>}
+        {note !== null && <Notice tone={note.ok ? 'amber' : 'neg'}>{note.said}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
           <Notice tone="neg">
@@ -273,7 +273,7 @@ function DayPicker({ days, open, start, busy, onPick, onFetch, onClose }: {
         <p className="rc-spx-quiet">A dashed day is not stored: pick it to Fetch it. The nightly run stores each new session.</p>
       ) : (
         <div className="rc-fetch" data-rc="spxgamma-fetch">
-          <p>{`${chosen} ${kept ? 'is stored already; a Fetch builds it again' : 'is not stored; a Fetch builds and stores it'} from the option chain the store holds. No provider is asked. v1 and the phone show it too.`}</p>
+          <p>{`${chosen} ${kept ? 'is stored already; a Fetch builds it again from the stored data' : 'is not stored; a Fetch builds and stores it from the option chain the store holds'}. No provider is asked. v1 and the phone show it too.`}</p>
           <button type="button" className="rc-button" data-variant="primary" disabled={busy} onClick={() => onFetch(chosen)}>{`Fetch ${chosen}`}</button>
         </div>
       )}

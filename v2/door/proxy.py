@@ -404,7 +404,7 @@ def decide(method: str, path: str, headers) -> Decision:
     return Decision(True, 200, RouteClass.WRITE, "write", _upstream_path(route, path))
 
 
-def body_allowed(upstream_path: str, headers, body: bytes) -> bool:
+def body_allowed(upstream_path: str, headers, body: bytes, query: str = "") -> bool:
     """Whether this press carries the body its route takes; a route without such a rule takes any body.
 
     The content type counts too: the dashboard reads ``no_fetch=1`` sent as plain text as an empty form.
@@ -418,7 +418,7 @@ def body_allowed(upstream_path: str, headers, body: bytes) -> bool:
     if days is None:
         return body == only
     # The dashboard keeps a Fetch from v2 off a busy store by this header's value, so no other value may cross.
-    return (got.get(PANEL_HEADER.lower()) or "").strip() == "v2" and _names_days(body, *days)
+    return (got.get(PANEL_HEADER.lower()) or "").strip() == "v2" and not query and _names_days(body, *days)
 
 
 def _names_days(body: bytes, field: str, most: int) -> bool:

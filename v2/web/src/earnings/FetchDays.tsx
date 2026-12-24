@@ -24,7 +24,7 @@ export function weekdays(now: Date): Weekday[] {
   return out;
 }
 
-export function FetchDays({ now, busy, onFetch, onClose }: { now: Date; busy: boolean; onFetch: (days: string[]) => void; onClose: () => void }) {
+export function FetchDays({ now, onFetch, onClose }: { now: Date; onFetch: (days: string[]) => void; onClose: () => void }) {
   const months = useMemo(() => monthsOf(weekdays(now)), [now]);
   const today = iso(now);
   const [picked, setPicked] = useState<readonly string[]>([]);
@@ -38,8 +38,8 @@ export function FetchDays({ now, busy, onFetch, onClose }: { now: Date; busy: bo
   return (
     <Dialog title="Fetch earnings" onDismiss={onClose} actions={<button type="button" className="rc-button" onClick={onClose}>Close</button>}>
       <div className="rc-fetch" data-rc="earnings-fetch">
-        <button type="button" className="rc-button" data-variant={picked.length === 0 ? 'primary' : undefined} disabled={busy} onClick={() => onFetch([today])}>Fetch today</button>
-        <button type="button" className="rc-button" data-variant={picked.length === 0 ? undefined : 'primary'} disabled={busy || picked.length === 0} onClick={() => onFetch([...picked])}>
+        <button type="button" className="rc-button" data-variant={picked.length === 0 ? 'primary' : undefined} onClick={() => onFetch([today])}>Fetch today</button>
+        <button type="button" className="rc-button" data-variant={picked.length === 0 ? undefined : 'primary'} disabled={picked.length === 0} onClick={() => onFetch([...picked])}>
           {`Fetch selected (${picked.length})`}
         </button>
         <p>Scores the companies that report on these days, from the stored data; no provider is asked. The result replaces this board, on v1 and the phone too.</p>

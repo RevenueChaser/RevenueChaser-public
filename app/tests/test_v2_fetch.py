@@ -43,9 +43,19 @@ def test_the_second_press_is_refused_and_names_the_first_ones_job(queue, route):
 
 
 def test_two_presses_at_the_same_moment_start_one_job(queue, monkeypatch):
-    """The first press is held inside its idle check; the second one waits for it and finds its job."""
-    inside, go = threading.Event(), threading.Event()
-    idle = d.jobs.idle
+    """The first press is held inside its idle check until the second one stands at the lock; that one finds its job."""
+    inside, waits, go = threading.Event(), threading.Event(), threading.Event()
+    idle, lock = d.jobs.idle, threading.Lock()
+
+    class Lock:
+        def __enter__(self):
+            if inside.is_set():
+                waits.set()
+            lock.acquire()
+
+        def __exit__(self, *_):
+            lock.release()
+    monkeypatch.setattr(d, "_V2_FETCH_LOCK", Lock())
 
     def slow():
         inside.set()
@@ -57,10 +67,11 @@ def test_two_presses_at_the_same_moment_start_one_job(queue, monkeypatch):
     presses[0].start()
     assert inside.wait(10)
     presses[1].start()
+    at_the_lock = waits.wait(10)
     go.set()
     for press in presses:
         press.join(10)
-    assert sorted(codes) == [202, 409] and queue == ["earnings"]
+    assert at_the_lock and sorted(codes) == [202, 409] and queue == ["earnings"]
 
 
 @BOTH

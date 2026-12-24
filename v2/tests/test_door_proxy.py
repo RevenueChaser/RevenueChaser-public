@@ -581,6 +581,12 @@ def test_a_fetch_that_names_anything_but_its_days_is_400_and_is_never_forwarded(
     assert client.sent == [], "the press reached the dashboard"
 
 
+@pytest.mark.parametrize("path", sorted(DAYS))
+def test_a_fetch_carries_no_query_string(client, path):
+    assert client.post(_url(path) + "?force=1", headers={**PRESS, "Content-Type": FORM}, content=DAYS[path]).status_code == 400
+    assert client.sent == [], "the press reached the dashboard"
+
+
 @pytest.mark.parametrize("body, media", FETCHES)
 def test_an_asymmetric_growth_press_that_would_fetch_is_400_and_is_never_forwarded(client, body, media):
     headers = {**PRESS, "Content-Type": media} if media else PRESS

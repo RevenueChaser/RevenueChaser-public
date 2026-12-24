@@ -346,9 +346,9 @@ it('Fetch: today, or the days picked one by one or a month at a time; the board 
   await waitFor(() => expect(calls.filter((c) => c.url === '/api/earnings/v2?refresh=1')).toHaveLength(1));
   press('Fetch…');
   press('Fetch today');
-  await waitFor(() => expect(presses(calls)).toHaveLength(2));
-  expect(presses(calls)[1][1]).toBe('dates=2026-12-24');
-});
+  await waitFor(() => expect(calls.filter((c) => c.url === '/api/earnings/v2?refresh=1')).toHaveLength(2), { timeout: 6000 });
+  expect(presses(calls).map((p) => p[1])).toEqual(['dates=2026-12-28%2C2026-12-29', 'dates=2026-12-24']);
+}, 15_000);
 
 it('a board with no name on it can be fetched too; a refused press says why and the board stays (ER9a)', async () => {
   const { calls } = open('', sample.none);

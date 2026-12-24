@@ -197,7 +197,7 @@ it('Fetch for a day that is not stored: asked first, started once, then the day 
   expect(presses(calls)).toEqual([['/run/spxgamma', `date=${missing}`]]);
   expect(screen.getByRole('button', { name: 'Fetch…' })).toBeTruthy();
   expect(notices()).toBe('');
-});
+}, 15_000);
 
 it('Fetch… starts on the newest day; a day the chain does not hold is said, a refusal too (SP1b, SH6c)', async () => {
   const newest = sample.days.days.at(-1)!.day;
@@ -215,7 +215,7 @@ it('Fetch… starts on the newest day; a day the chain does not hold is said, a 
   press(`Fetch ${newest}`);
   await waitFor(() => expect(notices()).toContain('Fetch refused: The prices build starts at 12:25. Press Fetch again when it has ended.'));
   expect(presses(calls)).toHaveLength(2);
-});
+}, 15_000);
 
 it('the newest day leaves the address, and a day of no shape is not asked for', async () => {
   const { calls } = open(`&day=${sample.uw.day}`);

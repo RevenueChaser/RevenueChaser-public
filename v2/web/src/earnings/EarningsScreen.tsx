@@ -47,7 +47,7 @@ export default function EarningsScreen() {
   const [open, setOpen] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [sheet, setSheet] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; said: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const [fetching, setFetching] = useState<string | null>(null);
   const watch = useWatchLists(panelName(BOARD));
@@ -136,7 +136,7 @@ export default function EarningsScreen() {
     setNote(null);
     setFetching(`Fetch of ${what}: queued…`);
     const ended = await runJob('earnings', new URLSearchParams({ dates: days.join(',') }).toString(), 'Fetch', (status) => setFetching(`Fetch of ${what}: ${status}…`));
-    setNote(ended.said);
+    if (ended.said !== null) setNote({ ok: ended.ok, said: ended.said });
     if (ended.ok) setTurn((n) => n + 1);
     setFetching(null);
   };
@@ -182,7 +182,7 @@ export default function EarningsScreen() {
                 onToggle={(id, show) => setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id])}
               />
             }
-            onRefused={setNote}
+            onRefused={(reason) => setNote({ ok: false, said: reason })}
             onAction={(action) => {
               setNote(null);
               if (action === 'REFRESH') setTurn((n) => n + 1);
@@ -202,7 +202,7 @@ export default function EarningsScreen() {
       }
     >
       <div className="rc-er" data-rc="earnings">
-        {note !== null && <Notice tone="neg">{note}</Notice>}
+        {note !== null && <Notice tone={note.ok ? 'amber' : 'neg'}>{note.said}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && (
           <Notice tone="neg">{answer === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The board below was read before; it could not be read now (${loaded.detail}).`}</Notice>
@@ -215,7 +215,7 @@ export default function EarningsScreen() {
           </Notice>
         )}
         {answer !== null && items.length === 0 && <div className="rc-fetch">{fetchButton}</div>}
-        {picking && <FetchDays now={now} busy={fetching !== null} onFetch={(days) => void fetchDays(days)} onClose={() => setPicking(false)} />}
+        {picking && <FetchDays now={now} onFetch={(days) => void fetchDays(days)} onClose={() => setPicking(false)} />}
         {d?.gates !== undefined && d.gates.length > 0 && <Gates lines={d.gates} />}
         {items.length > 0 && d !== null && (
           <>

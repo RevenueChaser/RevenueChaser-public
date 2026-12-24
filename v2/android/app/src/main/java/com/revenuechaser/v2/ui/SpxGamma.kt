@@ -301,9 +301,9 @@ class SpxState(private val door: Door, private val repo: Repository) {
     suspend fun fetchDay(day: String, pollMs: Long = 2_000L) {
         if (!fetch.run(listOf(day), pollMs)) return
         read()
-        val held = days.value.orEmpty().any { it.day == day && it.stored }
-        if (!held && unread.value == null) fetch.say("The stored option chain has no session of $day, so the Fetch built the last one before it.")
-        pick(day.takeIf { held })
+        val built = days.value.orEmpty().lastOrNull { it.stored && it.day <= day }?.day.takeIf { unread.value == null }
+        if (built != day && unread.value == null) fetch.say("The stored option chain has no session of $day, so the Fetch built the last one before it.")
+        pick(built)
     }
 
     /** Null, or the newest day: the newest day. */
