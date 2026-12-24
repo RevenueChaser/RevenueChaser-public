@@ -503,7 +503,7 @@ export function DataTable({
     const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
     const code = column.codeKey === undefined ? undefined : row.cells[column.codeKey];
     const text = isPriceCell(raw) ? '' : formatCell(column, raw);
-    const shown = clampPart(text);
+    const shown = column.whole === true ? text : clampPart(text);
     return (
       <div
         className="rc-td"
@@ -517,7 +517,7 @@ export function DataTable({
         ) : (
           <>
             {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
-            <span className="rc-td-figure" title={titleOf(row, column.key) ?? (shown === text ? undefined : text)}>
+            <span className="rc-td-figure" title={titleOf(row, column.key) ?? (shown === text && column.whole !== true ? undefined : text)}>
               {renderCell?.(column, row, shown) ?? shown}
               {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
             </span>

@@ -174,6 +174,8 @@ ROUTES: tuple[Route, ...] = (
         # Refresh write files and move the board's newest day, so their jobs have no row.
         "/api/spxgamma/v2",
         "/api/spxgamma/v2/days",
+        # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
+        "/api/welcome/v2",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so

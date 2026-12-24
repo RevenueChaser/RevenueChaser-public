@@ -125,7 +125,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
               categories === undefined
                 ? { time: body.xKind === 'time' }
                 : { time: false, range: (): [number, number] => [-0.5, categories.length - 0.5] },
-            y: range === undefined ? {} : { range },
+            y: { ...(range === undefined ? {} : { range }), ...(body.doubling === true ? { distr: 3 as const, log: 2 as const } : {}) },
           },
           axes: [
             {

@@ -438,7 +438,7 @@ both surfaces.
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
   (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`).
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
-  comparable; use **two stacked panels on one x-axis** instead.
+  comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
   is a colour key with no names is incomplete.
 - **The as-of is on the chart**, not only in the panel footer: a vertical as-of rule where the x-axis is time,
@@ -480,7 +480,7 @@ These are the rules a dense board breaks first. They hold on both surfaces.
   shows "—"**; it is never dropped so the rows below move up. A value never wraps in one box and not in its
   neighbour: shorten the format instead.
 - **Cells never overlap the next column.** A long value is written `figure · detail` — the figure on line 1 (at
-  most 15 characters per part), the detail on a small muted second line that wraps. Short columns (time, result,
+  most 15 characters per part; a name in one of Welcome's lists stands whole while its table has the width), the detail on a small muted second line that wraps. Short columns (time, result,
   counts) never wrap and are sized to their widest value plus padding.
 - **Row actions before the label.** The watch-list control stands **left of the ticker**, as the rule has always said — in v2 it *is* the symbol tile (§9.1), not a box beside it.
 - **Every column a reader would rank by is sortable** (avo, 21 Nov 2026 16:52: *"ayrica stunlari siralama
