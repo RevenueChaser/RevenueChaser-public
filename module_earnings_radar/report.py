@@ -1325,7 +1325,7 @@ def _beat_miss_cell(card) -> str:
         tips = [f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
                 f"({esc(str(q.get('source') or ''))})"]
         if kinds[i] != kinds[0]:
-            tips.append("other EPS basis than the newest quarter" + (" (Yahoo's number)" if kinds[i] == "yahoo" else ""))
+            tips.append("other EPS basis" + (" (Yahoo's number)" if kinds[i] == "yahoo" else ""))
         cut = " bm-cut" if i + 1 < len(hist) and kinds[i] != kinds[i + 1] else ""
         label = "—" if v is None else f"{v:+.0f}"
         cells.append(f'<span class="bm {tone(v) or "bm-x"}{cut}" title="{"; ".join(tips)}">{label}</span>')
