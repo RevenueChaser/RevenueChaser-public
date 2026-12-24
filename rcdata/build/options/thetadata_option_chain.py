@@ -294,8 +294,9 @@ def _key(r: dict[str, str]) -> tuple[str, float, str]:
 # ── rows ──
 
 def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: datetime,
-              prov: dict, close: float | None = None) -> list[dict]:
-    """One row per contract of one root, keyed on the quote and end-of-day answers. The spot is ``close`` (the
+              prov: dict, close: float | None = None, ticker: str | None = None) -> list[dict]:
+    """One row per contract of one root, keyed on the quote and end-of-day answers. ``ticker`` is the root's name in the spine
+    (``far.spine_names``), the root itself without one. The spot is ``close`` (the
     16:00 close the Alpaca chain read, when it has the name), else the median ``underlying_price`` (about 16:04:
     after a 16:01 report it is the price after the news, so the close is preferred)."""
     quotes, ois, eods = ({_key(r): r for r in answers.get(s, [])} for s in STEMS)
@@ -303,7 +304,7 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
     spots = [x for x in (_pos(r.get("underlying_price")) for r in eods.values()) if x]
     spot = close or (statistics.median(spots) if spots else None)
     oi_date = thetadata_spx_chain.oi_date_of(session)
-    ticker = alpaca_chain.spine_ticker(root)
+    ticker = ticker or alpaca_chain.spine_ticker(root)
     rows = []
     for key in sorted(quotes.keys() | eods.keys()):
         exp, strike, right = key
@@ -485,11 +486,11 @@ class ThetaDataOptionChain:
         etfs = sorted({r["ticker"] for r in read.my_universe() if r.get("ticker")
                        and str(r.get("kind") or "").lower() == "etf"})
         base.write_raw(list_path(session), r.content)
-        names = alpaca_chain.watch_earnings_served(session)
+        names, ticker_of = alpaca_chain.watch_earnings_served(session), far.spine_names(roots)
         plan = {"session_date": session.isoformat(), "roots": roots, "etfs": etfs,
                 # avo 10 Dec 2026 23:32 "A", 11 Dec 08:26 "B": only the served roots are asked; the others read
                 # thetadata/far_contracts' eod and open interest
-                "quote_roots": [r for r in roots if alpaca_chain.spine_ticker(r) in names]}
+                "quote_roots": [r for r in roots if ticker_of[r] in names]}
         base.write_raw_json(plan_path(session), plan)
         return plan
 
@@ -612,12 +613,14 @@ class ThetaDataOptionChain:
             ivs: list[dict] = []
             contracts = 0
             quoted = set(plan.get("quote_roots") or ())
+            ticker_of = far.spine_names({*plan["roots"], *quoted})
 
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
                 nonlocal contracts
-                close = (closes.get(alpaca_chain.alpaca_symbol(alpaca_chain.spine_ticker(root)))
+                ticker = ticker_of.get(root)            # None: a root of far_contracts that the plan's list does not hold
+                close = (closes.get(alpaca_chain.alpaca_symbol(ticker or alpaca_chain.spine_ticker(root)))
                          or (None if root in quoted else stock_close(session, root)))
-                rows = root_rows(session, root, answers, cutoff_of(session, root, etfs), prov, close)
+                rows = root_rows(session, root, answers, cutoff_of(session, root, etfs), prov, close, ticker)
                 if not rows:
                     return
                 contracts += len(rows)

@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import sys
 from datetime import date, datetime
 
 import duckdb
@@ -16,6 +17,7 @@ from revenuechaser.rcdata.build import base, thetadata
 from revenuechaser.rcdata.build.options import alpaca_chain, names, tables
 from revenuechaser.rcdata.build.options import thetadata_far_contracts as far
 from revenuechaser.rcdata.build.options import thetadata_option_chain as oc
+from revenuechaser.rcdata.build.ownership import common
 
 D = date(2026, 12, 9)                                 # a Wednesday
 EXP = "2027-01-15"
@@ -561,3 +563,35 @@ def test_an_unreadable_job_list_leaves_the_session_to_derive_next_pass(monkeypat
     with _ctx(_handler()[0]) as ctx:
         oc.DATASET.to_parquet_all(ctx, [oc.done_path(D)])
     assert "derived" not in base.read_raw_json(oc.typed_path(D)) and oc.needs_typing(D)
+
+
+def test_a_class_share_is_asked_and_typed_under_the_spines_ticker(monkeypatch):
+    """ThetaData writes ``ZQBB`` for the spine's ``ZQB-B``; it was never served, and its sums had a ticker no board asks (#2824)."""
+    monkeypatch.setattr(common, "spine_tickers", lambda: {"AAA", "BBB", "EEE", "ZQB-B"})
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "EEE", "ZQB-B"})
+    monkeypatch.setitem(ANSWERS, "ZQBB", _root("ZQBB", "101.0", "15:59:58.000"))
+    listed = _list() + f'"ZQBB","{EXP}",100.000,"CALL"\n'
+    monkeypatch.setattr(sys.modules[__name__], "_list", lambda: listed)
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert "ZQBB" in {s for _, s, _ in asked}, "asked under ThetaData's own symbol"
+    rows = [r for r in _quotes(D) if r["option_symbol"].startswith("ZQBB")]
+    assert len(rows) == 2 and {r["ticker"] for r in rows} == {"ZQB-B"}
+    for table in ("option_expiry_liquidity", "iv_daily"):
+        tickers = {r["ticker"] for r in _table_rows(table)}
+        assert "ZQB-B" in tickers and "ZQBB" not in tickers, table
+
+
+def test_a_class_shares_spot_is_the_close_the_alpaca_chain_read(monkeypatch):
+    """Alpaca's plan holds the name with a dot (``ZQB.B``)."""
+    monkeypatch.setattr(common, "spine_tickers", lambda: {"AAA", "EEE", "ZQB-B"})
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "EEE", "ZQB-B"})
+    monkeypatch.setattr(alpaca_chain, "read_plan", lambda session: {"etfs": []})
+    monkeypatch.setattr(alpaca_chain, "spot_closes", lambda session, plan: {"ZQB.B": 100.25})
+    monkeypatch.setitem(ANSWERS, "ZQBB", _root("ZQBB", "101.0", "15:59:58.000"))
+    listed = _list() + f'"ZQBB","{EXP}",100.000,"CALL"\n'
+    monkeypatch.setattr(sys.modules[__name__], "_list", lambda: listed)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert {r["spot"] for r in _quotes(D) if r["ticker"] == "ZQB-B"} == {100.25}
