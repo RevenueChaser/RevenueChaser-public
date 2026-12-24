@@ -21,7 +21,7 @@ export type NeedRow = {
   keys: number | null;
   error: string | null;
 };
-export type NeedRoute = { method: string; path: string; what: string };
+export type NeedRoute = { method: string; path: string; what: string; example?: string };
 export type Needs = { read_at: string | null; catalog: NeedRow[]; counts: Record<string, number>; readers_error: string | null; routes: NeedRoute[] };
 
 export type BoardRead = { from: string; name: string | null; table: string | null; to: string | null; planned: boolean; note: string | null };
@@ -35,7 +35,7 @@ export type SettingField = {
   range?: string;
   choices?: unknown[][] | null;
 };
-export type FunnelStep = { key?: string; label?: string; count?: number | null; kind?: string; by_design?: boolean };
+export type FunnelStep = { key?: string; label?: string; count?: number | null; kind?: string; by_design?: boolean; link?: { tab?: string; label?: string } | null };
 export type BoardCard = {
   key: string;
   label: string;
@@ -50,7 +50,9 @@ export type BoardCard = {
   settings?: { inputs?: SettingField[]; fine?: SettingField[]; derived?: { label?: string; value?: unknown } | null };
 };
 
-export type PartState<T> = { status: 'loading' } | { status: 'ready'; data: T; builtAt: string | null } | { status: 'down' } | { status: 'failed'; detail: string };
+/** `builtAt`, `rebuilding`, `staleError`: the age of the dashboard's model, whether a newer one is on its way, and why the last
+ * rebuild failed. */
+export type PartState<T> = { status: 'loading' } | { status: 'ready'; data: T; builtAt: string | null; rebuilding: boolean; staleError: string | null } | { status: 'down' } | { status: 'failed'; detail: string };
 
 export const NEEDS_URL = '/api/v1/proxy/api/settings/needs';
 export const BOARD_INPUTS_URL = '/api/v1/proxy/api/settings/board-inputs';
@@ -63,7 +65,13 @@ export async function readPart<T>(url: string, pick: (body: Record<string, unkno
     const body = (await response.json()) as Record<string, unknown>;
     const data = response.ok ? pick(body) : undefined;
     if (data === undefined) return { status: 'failed', detail: typeof body.error === 'string' ? body.error : `HTTP ${response.status}` };
-    return { status: 'ready', data, builtAt: typeof body.built_at === 'string' ? body.built_at : null };
+    return {
+      status: 'ready',
+      data,
+      builtAt: typeof body.built_at === 'string' ? body.built_at : null,
+      rebuilding: body.rebuilding === true,
+      staleError: body.stale === true ? String(body.error ?? 'unknown error') : null,
+    };
   } catch {
     return { status: 'down' };
   }
@@ -132,6 +140,17 @@ export function stateNote(card: BoardCard): { tone: 'neutral' | 'neg'; text: str
   if (card.state === 'no_funnel') return { tone: 'neutral', text: 'Rendered before funnel reporting.' };
   if (card.state === 'invalid' || card.state === 'error') return { tone: 'neg', text: `${card.label}: ${card.error ?? card.state}` };
   return null;
+}
+
+/** The one example the door opens: the catalog. An ask of a need is counted in the dashboard's request log, so its
+ * example is printed and is no link. */
+export const tryHref = (route: NeedRoute): string | null => (route.example === '/needs' ? `/api/v1/proxy${route.example}` : null);
+
+/** v1's strip (`control_render.STALE_MINUTES`): how old the page's read may be before it says so. */
+export const STALE_MINUTES = 60;
+export function readAge(readMs: number, nowMs: number): { clock: string; stale: boolean } {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', hour: '2-digit', minute: '2-digit' }).format(readMs);
+  return { clock, stale: nowMs - readMs >= STALE_MINUTES * 60_000 };
 }
 
 /** A run time as avo reads it: day, month and Amsterdam clock ("13 Dec, 04:23"); a bare day stays a day. */

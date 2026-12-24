@@ -22,6 +22,7 @@ import { ALL_WIDGETS, MACRO_WIDGETS, STRESS_WIDGET, WIDGETS, type ChartWidget, t
 import { PanelFromSpec } from '../screen/BoardScreen';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
 import { useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { useDensity } from '../theme/density';
 import { TODAY_H, TODAY_PANELS } from '../today/data';
 import { TodayFooter, TodayHeader, TodayPanel, useToday } from '../today/today';
@@ -180,6 +181,10 @@ export default function DashboardScreen() {
   const [heap, setHeap] = useState<number | null>(heapMb);
   const stats = useHubStats();
   const today = useToday();
+  useJobEnds('dashboard', () => {
+    hub.refreshAll();
+    today.read();
+  });
   const { width, containerRef, mounted } = useContainerWidth({ debounceTimeout: 100 });
   // The grid's units (44 px) were measured with 52 px table rows; Normal and Tight rows are shorter, so they keep them.
   // Wide's 14 px type makes the macro tiles taller, so Wide takes larger units; measured live per step at 1187 px:

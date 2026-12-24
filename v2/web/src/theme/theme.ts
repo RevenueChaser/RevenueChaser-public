@@ -47,3 +47,12 @@ export function setTheme(theme: Theme): Theme {
 export function applyStoredTheme(): Theme {
   return applyTheme(storedTheme());
 }
+
+/** Follows a choice made in another open window, as v1 does (SH22): the browser tells every other window of it. */
+export function followTheme(): () => void {
+  const follow = (event: StorageEvent) => {
+    if (event.key === THEME_KEY || event.key === null) applyStoredTheme();
+  };
+  window.addEventListener('storage', follow);
+  return () => window.removeEventListener('storage', follow);
+}

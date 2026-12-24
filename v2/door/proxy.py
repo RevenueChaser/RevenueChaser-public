@@ -112,6 +112,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/settings/needs",
         "/api/settings/board-inputs",
         "/api/settings/fetch-extras",
+        "/api/settings/files",
+        "/api/settings/control",
+        # The need catalog as JSON. An ask of one need is not opened: the dashboard counts it in the request log.
+        "/needs",
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",
@@ -122,6 +126,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/logs",
         "/api/runs",
         "/api/data_asof/{mod}",
+        "/api/universe",
         "/api/watchlists",
         # avo, 12 Dec 2026 18:37 ("En sonunda RC V2 ye watchlist panosunu ekle"): the v2 Watch lists screen reads one
         # list's board, a tab's numbers, its TradingView export and the add box's suggestions.
@@ -251,6 +256,11 @@ ROUTES: tuple[Route, ...] = (
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
         "/run/spxgamma",
         "/run/earnings",
+        # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
+        # store file; the dashboard refuses a second press while one runs.
+        "/run/storage-picture",
+        # The IBKR gateway's login address, asked when "Log in" is pressed: a press, so only a known login gets it.
+        "/api/settings/ibkr-login",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

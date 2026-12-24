@@ -1,12 +1,13 @@
 /** Under the Fetch/Health frame (#2190; avo 13 Dec 2026 17:25 "hem dugme hemde bilgisini istiyorum"): v1's Universe
- * and fills, the information and the presses. Each dataset's Fetch, Pause, schedule, coverage, open problems and last
- * runs are Grafana's (the frame above), so they are not drawn here. Fill and "Fill this range" stay off while the
+ * and fills, the information and the presses. Each dataset's Fetch, Pause and
+ * schedule are Grafana's (the frame above); its coverage, open problems and last runs stand in `Control.tsx`. Fill and "Fill this range" stay off while the
  * server's switch is off (`RC_FILL_ENABLED`, avo's word), exactly as v1. The universe chosen here is kept in this
  * browser (v1's keys) and rides with each press; the server keeps no copy (#860). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Notice, SkeletonRows } from '../components';
 import { readPart } from './more';
+import { useReads } from './part';
 import {
   FETCH_EXTRAS_URL,
   MON,
@@ -516,6 +517,7 @@ function FileGroup({ x, f, applied }: { x: Extras; f: FetchFile; applied: Applie
 }
 
 export function FetchExtras() {
+  const { turn } = useReads();
   const [state, setState] = useState<{ status: 'loading' } | { status: 'ready'; data: Extras } | { status: 'down' } | { status: 'failed'; detail: string }>({ status: 'loading' });
   useEffect(() => {
     let live = true;
@@ -523,7 +525,7 @@ export function FetchExtras() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [turn]);
   const x = state.status === 'ready' ? state.data : null;
   const start = useMemo(() => (x ? restoreApplied(x.universe, read) : null), [x]);
   const [applied, setApplied] = useState<Applied | null>(null);
@@ -543,7 +545,7 @@ export function FetchExtras() {
     <section className="rc-panel rc-settings-page" data-rc="settings-fetch-extras">
       <h2 className="rc-settings-heading">Universe and fills</h2>
       <p className="rc-setting-about rc-flow-about">
-        Each dataset&apos;s Fetch, Pause, schedule, coverage and open problems are in the board above. Here: the universe the next presses use, and the
+        Each dataset&apos;s Fetch, Pause and schedule are in the board above. Here: the universe the next presses use, and the
         Fill and Backfill of the datasets that have one.
         {x && !x.fill_enabled && <> Fill: {x.fill_off_why}.</>}
       </p>

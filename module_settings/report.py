@@ -20,7 +20,7 @@ from functools import lru_cache as _lru_cache
 from urllib.parse import urlsplit
 
 from revenuechaser.core import automations, datasets, rawstore
-from revenuechaser.module_settings import control as control_model, control_render, needs_tab
+from revenuechaser.module_settings import control as control_model, control_render, needs_tab, v2_parts
 from revenuechaser.core.html_safe import esc, script_json
 from revenuechaser.core.reporting_common import (
     FILTERS_CSS,
@@ -2417,10 +2417,21 @@ def flow_model() -> dict:
     """
     from revenuechaser.module_settings import newdata
 
-    view = _control_view(newdata.collect(), {})
+    from revenuechaser.module_settings import inventory
+    ibkr, errors = _ibkr_state()
+    view = _control_view(newdata.collect(), {"ibkr_login_state": ibkr, "ibkr_login_url": inventory._ibkr_login_url()})
     if view.get("error"):
         raise RuntimeError(view["error"])
-    return {"flow": view["flow"], "board_cards": view["board_cards"], "extras": settings_extras(view)}
+    return {"flow": view["flow"], "board_cards": view["board_cards"], "extras": settings_extras({**view, "read_errors": errors})}
+
+
+def _ibkr_state() -> tuple[dict | None, list[dict]]:
+    """The gateway's last recorded login state, and the failed read as v1's page lists it (``inventory.collect``)."""
+    from revenuechaser.core import ibkr_login
+    try:
+        return ibkr_login.collect(), []
+    except Exception as exc:  # noqa: BLE001 - said on the page, never a failed flow build
+        return None, [{"table": "ibkr", "where": "ibkr_login.collect", "error": f"{type(exc).__name__}: {exc}"[:300]}]
 
 
 def _extra(read) -> dict:
@@ -2508,6 +2519,8 @@ def settings_extras(view: dict | None = None) -> dict:
     parts = {"needs": _extra(_needs_catalog), "boards": _extra(_board_inputs)}
     if view is not None:
         parts["fetch"] = _extra(lambda: fetch_extras(view))
+        parts["files"] = _extra(lambda: v2_parts.files_part(view))
+        parts["control"] = _extra(lambda: v2_parts.control_part(view))
     return json.loads(json.dumps(parts, default=str))
 
 

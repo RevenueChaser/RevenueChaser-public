@@ -127,6 +127,26 @@ def test_relatedness_refresh_is_a_write_while_its_weekly_fetch_stays_guarded():
     assert proxy.decide("POST", "/run/module_relatedness", LOGIN).status == 403
 
 
+def test_settings_reads_its_files_and_presses_for_a_recount_and_the_gateways_login():
+    for path in ("/api/settings/files", "/api/settings/control", "/needs"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/storage-picture", "/api/settings/ibkr-login"):
+        d = proxy.decide("POST", path, LOGIN)
+        assert d.allowed and d.klass is proxy.RouteClass.WRITE
+        assert proxy.decide("POST", path, {}).status == 403, "a press without a login"
+        assert proxy.decide("GET", path, LOGIN).status == 405
+    # an ask of one need is written to the dashboard's request log, and a read needs no login
+    assert proxy.decide("GET", "/needs/prices.bars", LOGIN).status == 404
+
+
+def test_the_status_lane_reads_the_universes_count():
+    d = proxy.decide("GET", "/api/universe", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/universe"
+    assert proxy.decide("POST", "/api/universe", LOGIN).status == 405
+
+
 def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
     d = proxy.decide("POST", "/run/module_sec_13f", LOGIN)
     assert d.allowed and d.klass is proxy.RouteClass.WRITE

@@ -3,9 +3,10 @@
  * closes it, as v1's sidebar does (avo 23 Dec 2026 23:46, "v1 deki click to expand klasor duzenini unutma"), and the
  * browser remembers the closed ones. Arriving at a board in a closed group opens that group again, v1's `navOpenGroup`.
  */
-import { useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 
 import brand from '../assets/brand.webp';
+import { JobBadge } from './jobs';
 import type { BoardRef } from './shell';
 
 /** The closed groups, by name (v1 keeps its own under `rc.nav.collapsed`). */
@@ -81,9 +82,9 @@ export function Rail({ boards, active, onSelect }: RailProps) {
             )}
             <div className="rc-sidebar-items" id={`${id}-${at}`}>
               {group.boards.map((board) => (
+                <Fragment key={board.key}>
                 <button
                   type="button"
-                  key={board.key}
                   className="rc-sidebar-item"
                   title={board.name}
                   aria-current={board.key === active ? 'page' : undefined}
@@ -94,6 +95,8 @@ export function Rail({ boards, active, onSelect }: RailProps) {
                   </span>
                   <span className="rc-sidebar-name">{board.name}</span>
                 </button>
+                <JobBadge board={board.key} />
+                </Fragment>
               ))}
             </div>
           </div>

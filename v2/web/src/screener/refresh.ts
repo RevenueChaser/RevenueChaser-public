@@ -11,6 +11,10 @@ const ENDED = ['done', 'error', 'cancelled'];
 
 type Answer = { ok?: boolean; error?: string; detail?: string; job_id?: string; job?: { status?: string; error?: string | null; message?: string | null } };
 /** How a job ended: whether it is done, and what there is to say (a failure's sentence, or the job's own message). */
+/** The jobs this page started: their screen says how they end and reads itself again, so the job lane does not. */
+export const ownJobs = new Set<string>();
+/** Told to the job lane (`components/jobs.tsx`), so that it looks now. */
+export const JOB_STARTED = 'rc-job-started';
 export type Ended = { ok: boolean; said: string | null };
 
 async function read(response: Response): Promise<Answer> {
@@ -47,6 +51,8 @@ export async function runJob(
   onStatus?: (status: string) => void,
   fetchFn: typeof fetch = fetch,
   pause: (ms: number) => Promise<void> = wait,
+  /** A refusal that names the job already running is that job's to follow, as v1's Recount does. */
+  join = false,
 ): Promise<Ended> {
   const failed = (said: string): Ended => ({ ok: false, said });
   try {
@@ -56,7 +62,10 @@ export async function runJob(
       body,
     });
     const started = await read(response);
-    if (!response.ok || typeof started.job_id !== 'string') return failed(`${word} refused: ${started.error ?? started.detail ?? `HTTP ${response.status}`}`);
+    const joined = join && response.status === 409;
+    if (!(response.ok || joined) || typeof started.job_id !== 'string') return failed(`${word} refused: ${started.error ?? started.detail ?? `HTTP ${response.status}`}`);
+    ownJobs.add(started.job_id);
+    globalThis.dispatchEvent?.(new Event(JOB_STARTED));
     for (;;) {
       await pause(POLL_MS);
       const poll = await fetchFn(JOB_URL + encodeURIComponent(started.job_id), { cache: 'no-store' });

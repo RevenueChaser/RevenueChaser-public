@@ -382,7 +382,7 @@ export default function VixScreen() {
       }
       statusBar={
         <StatusLine
-          rows={0}
+          rows={expiries.length + (data?.term.expiries.length ?? 0)}
           running={loaded.status === 'loading' ? 'Loading the VIX board…' : undefined}
           build={footer.build}
           asof={env?.data_asof ?? 'unknown'}

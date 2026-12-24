@@ -13,6 +13,7 @@ import { useFocal } from '../components/focal';
 import { PairList } from '../components/panel';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
@@ -46,6 +47,11 @@ export default function OipdScreen() {
   const [want, setWant] = useState<string | null>(first !== null && TICKER.test(first) ? first : null);
   const [turn, setTurn] = useState(0);
   const fitted = useRef(0);
+  // The job wrote the store: read the new answer, without the new fit a REFRESH asks for.
+  useJobEnds(BOARD, () => {
+    fitted.current = turn + 1;
+    setTurn(turn + 1);
+  });
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);
   const [place, setPlace] = useState<Place>(() => {

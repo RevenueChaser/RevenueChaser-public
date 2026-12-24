@@ -17,6 +17,7 @@ import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/bo
 import { useNarrow } from '../components/table';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
@@ -212,12 +213,15 @@ export default function ComovementScreen() {
       if (gone.current) return;
       setRefreshing(false);
       setNote(refused);
-      if (refused !== null) return;
-      // The new run dropped every setting's part: the one on screen is asked for again, and said to be missing.
-      setOpen(null);
-      setReload((n) => n + 1);
+      if (refused === null) reread();
     });
   }
+  /** A new run dropped every setting's part: the one on screen is asked for again, and said to be missing. */
+  function reread() {
+    setOpen(null);
+    setReload((n) => n + 1);
+  }
+  useJobEnds(BOARD, reread);
 
   const sectors = useMemo(() => (board === null ? undefined : gicsNodes(board.names)), [board]);
   const themes = useMemo(() => (catalogue === undefined ? undefined : themeNodes(catalogue.themes)), [catalogue]);

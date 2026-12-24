@@ -45,6 +45,14 @@ export type ChartBlockProps = {
   label: string;
 };
 
+/** The y range of bars: from zero, with a gap past the longest bar (VD10); an all-zero series still gets a scale. */
+export function barRange(min: number, max: number): [number, number] {
+  const low = Math.min(0, min);
+  const high = Math.max(0, max);
+  const gap = (high - low) * 0.05;
+  return low === high ? [-1, 1] : [low < 0 ? low - gap : 0, high > 0 ? high + gap : 0];
+}
+
 /** The y scale: linear, or for one price over decades logarithmic with a grid line at every doubling. */
 export function yScale(body: ChartBody, range?: uPlot.Scale['range']): uPlot.Scale {
   return { ...(range === undefined ? {} : { range }), ...(body.doubling === true ? { distr: 3, log: 2 } : {}) };
@@ -105,12 +113,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     const range: uPlot.Scale['range'] =
       fixed ??
       (isBars
-        ? (_self: uPlot, min: number, max: number): [number, number] => {
-            // An all-zero series (no change at any strike) still gets a scale, not [0, 0].
-            const low = Math.min(0, min);
-            const high = Math.max(0, max);
-            return low === high ? [-1, 1] : [low, high];
-          }
+        ? (_self: uPlot, min: number, max: number) => barRange(min, max)
         : undefined);
     const seriesCount = body.series.length;
     const categories = body.categories;
