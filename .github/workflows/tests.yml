@@ -194,7 +194,7 @@ jobs:
     # conftest lets the tests reach that one address. The same image as docker-compose.yml.
     services:
       redis:
-        image: redis:7.2.6-alpine
+        image: redis:8.4.10-alpine
         ports:
           - 6379:6379
         options: >-
@@ -249,7 +249,7 @@ jobs:
     # conftest lets the tests reach that one address. The same image as docker-compose.yml.
     services:
       redis:
-        image: redis:7.2.6-alpine
+        image: redis:8.4.10-alpine
         ports:
           - 6379:6379
         options: >-
