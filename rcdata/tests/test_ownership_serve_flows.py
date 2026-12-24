@@ -551,9 +551,9 @@ def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
 
 def test_only_a_share_held_while_off_the_list_became_reportable():
     """#2664: which listings count. BACK left the list and came back (#2849, PNI); OLDLINE held its ADS under
-    ``LINE_MOVES`` (AZN); RENUMBERED held another listed CUSIP the quarter before (a CUSIP change, its flow is right); IPO was held by nobody two quarters before;
-    ONE had one filer; CARRIED bought little (XOM's new CUSIP); LATE kept its holders (SEAT, listed late); LONG has
-    been on the list since the first one, which itself marks nothing."""
+    ``LINE_MOVES`` (AZN); RENUMBERED held another listed CUSIP the quarter before (a CUSIP change, its flow is right);
+    IPO was held by nobody two quarters before; ONE had one filer; CARRIED bought little (XOM's new CUSIP); LATE kept
+    its holders (SEAT, listed late); LONG has been on the list since the first one, which itself marks nothing."""
     _list_13f({"2025q4": ["111111111", "222222222", "555555555", "GGGGGGGGG"],
                "2026q1": ["111111111", "222222222", "555555555"], "2026q2": ["111111111", "222222222", "555555555"],
                "2026q3": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE", "FFFFFFFFF", "GGGGGGGGG",
