@@ -60,13 +60,21 @@ ANNOUNCES = re.compile(r"\b(first|next|last|final|following) question\b|\bline (
                        r"|\bquestions? (is|comes?|coming)\b[^.?!]{0,30}\bfrom\b")
 #: A sentence with a question mark that only moves the call along.
 HOUSEKEEPING = re.compile(r"\boperator,|, operator\b|\bgo ahead\b|\bhear (me|us|you)\b"
-                          r"|\b(are|if) (you|we)( are|'re)? ready\b"
+                          r"|\b(are|if) (you|we)( are|'re)? ready\b|\bmuted?\b|\byour line\b|\bare you (still )?there\b"
                           r"|\b(can|could|may|shall|should) we (please )?(have|get|take|go|move|start|begin|open)\b"
                           r"|\bwould you (please|like to (start|begin|take|go))\b")
 SUBMITTED = re.compile(r"\bquestions?\b[^.?!]{0,60}\b(submitted|received|sent in)\b"
                        r"|\bquestions?\b[^.?!]{0,60}\bfrom (our |an? |the )?((retail|individual) )?"
                        r"(investor|shareholder|stockholder)"
                        r"|\b(investor|shareholder|stockholder)s?\b[^.?!]{0,60}\b(asks?|asked)\b")
+#: A read-out question put in reported speech ("the first one asks about ..."): counts without a question mark.
+REPORTED = re.compile(r"\bfirst (question|one)\b|\basks\b")
+#: An analyst's own voice, which tells their words glued to the hand-over from a question the operator reads out.
+OWN_VOICE = re.compile(r"\b(hi|hey|hello|good (morning|afternoon|evening)|thanks|thank you|congrat\w*"
+                       r"|my (first |other )?question)\b")
+#: What only a telephone operator says; whoever is titled just "Host" and says it is the operator.
+TELEPHONE = re.compile(r"\bpress(ing)? (the )?(star|one|\*)|\bstar (one|1|11)\b|\byour lines?\b"
+                       r"|\bline of\b|\blisten[- ]only\b")
 SAFE_HARBOR = re.compile(r"forward[- ]looking statement|safe harbo", re.I)
 #: The company's host presents the people beside them; a telephone operator does not say this.
 PRESENTS = re.compile(r"\bjoining me\b|\bjoined (today |here )?by\b|\bwith me (today|on|are|is|here)\b")
@@ -75,6 +83,7 @@ SENTENCE = re.compile(r"(?<=[.!?])\s+")
 #: Under this many words a turn is a courtesy, as in the audit of 23 Dec 2026.
 SHORT = 20
 #: A host hosts: the opening is at most this long, and no other turn of theirs before the questions reaches ``REMARKS``.
+#: A management turn longer than an opening is a speech, not an answer to a question read out.
 OPENING, REMARKS = 450, 200
 #: The opening is one of the first turns.
 OPENING_TURNS = 4
@@ -119,10 +128,19 @@ def _name(turn) -> str:
     return re.sub(r"\s+", " ", str(turn.get("speaker") or "")).strip().lower()
 
 
+def _titled_host(rows, out) -> None:
+    """A bare "Host" is the telephone operator when one of their turns says so, else the company's host."""
+    host = [i for i, t in enumerate(rows) if str(t.get("title") or "").strip().lower() == "host"]
+    for name in {_name(rows[i]) for i in host}:
+        mine = [i for i in host if _name(rows[i]) == name]
+        for i in mine:
+            out[i] = "operator" if any(TELEPHONE.search(_said(rows[k])) for k in mine) else "ir"
+
+
 def _hosts(rows, out) -> None:
     """Mark the company's host as ``ir``: a turn among the first ones that reads the safe-harbor text (or presents the
-    people on the call), by nobody of the executive titles, who gives no remarks. Once a manager has given remarks the
-    opening is over. A named host is ``ir`` in every turn, an unnamed one only in that one."""
+    people on the call), by nobody of the executive titles, who gives no remarks and answers no analyst. Once a manager
+    has given remarks the opening is over. A named host is ``ir`` in every turn, an unnamed one only in that one."""
     asked = next((i for i, r in enumerate(out) if r == "analyst"), len(rows))
     for i, turn in enumerate(rows[:OPENING_TURNS]):
         said, title = _said(turn), str(turn.get("title") or "").lower()
@@ -136,7 +154,9 @@ def _hosts(rows, out) -> None:
             continue
         name = _name(turn)
         same = [i] if NOBODY.match(name) else [k for k, t in enumerate(rows) if _name(t) == name]
-        if any(_size(rows[k]) >= REMARKS for k in same if k != i and k < asked):
+        speaks = any(k < asked and _size(rows[k]) >= REMARKS for k in same if k != i)
+        answers = any(k > asked and out[k - 1] == "analyst" and _size(rows[k]) >= SHORT for k in same)
+        if speaks or answers:
             return
         for k in same:
             if out[k] in ("operator", "management"):
@@ -145,27 +165,31 @@ def _hosts(rows, out) -> None:
 
 def _mislabelled_question(rows, out, i) -> bool:
     """The operator has just announced a question, and what follows under a manager's title ends in a question that
-    another management turn answers."""
+    another management turn answers. A manager who ends by calling the next speaker by name is no analyst."""
     if not (0 < i < len(rows) - 1 and out[i] == "management" and out[i - 1] == "operator" and out[i + 1] == "management"
             and _size(rows[i]) >= SHORT and ANNOUNCES.search(_said(rows[i - 1]))):
         return False
-    return _asks(" ".join(SENTENCE.split(_said(rows[i]))[-3:]))
+    end = " ".join(SENTENCE.split(_said(rows[i]))[-3:])
+    called = next(iter(_name(rows[i + 1]).split()), "")
+    return _asks(end) and not (called and re.search(rf"\b{re.escape(called)}\b", end))
 
 
 def _glued_question(rows, out, i) -> bool:
-    """An operator's turn that announces a question and goes on to ask it: management answers at once, and more than
-    half of the words stand after the announcement."""
+    """An operator's turn that announces a question and goes on in the analyst's own voice: management answers at once,
+    and more than half of the words stand after the announcement."""
     said = _said(rows[i])
     m = ANNOUNCES.search(said)
     if not (m and out[i] == "operator" and i + 1 < len(rows) and out[i + 1] == "management"):
         return False
     after = said[m.end():]
-    return len(after.split()) * 2 > len(said.split()) and _asks(" ".join(SENTENCE.split(after)[-3:]))
+    return (len(after.split()) * 2 > len(said.split()) and bool(OWN_VOICE.search(after))
+            and _asks(" ".join(SENTENCE.split(after)[-3:])))
 
 
 def roles(rows) -> list[str]:
     """One role a turn, from its title and, where the title misleads, from what is said."""
     out = [role(t.get("title")) for t in rows]
+    _titled_host(rows, out)
     _hosts(rows, out)
     for i in range(len(rows)):
         if _mislabelled_question(rows, out, i) or _glued_question(rows, out, i):
@@ -184,12 +208,18 @@ def _asks(said: str) -> bool:
 
 
 def _reads_question(rows, who, i) -> bool:
-    """A question that somebody of the company reads out for a shareholder: the host after management has spoken, or a
-    short turn of a manager that says whose question it is, answered by another management turn."""
+    """A question that somebody of the company reads out for a shareholder: the host; a manager who says that it is the
+    first of those sent in; or a short turn of a manager that says whose question it is, answered by a colleague."""
     said = _said(rows[i])
+    if who[i] == "ir" and SUBMITTED.search(said) and REPORTED.search(said):
+        return True
     if "question" not in said or not _asks(said):
         return False
     if who[i] in ("ir", "operator"):
+        return True
+    if who[i] != "management":
+        return False
+    if "first question" in said and SUBMITTED.search(said):
         return True
     return (_size(rows[i]) <= READ_OUT and i + 1 < len(rows) and who[i + 1] == "management"
             and _name(rows[i]) != _name(rows[i + 1]) and bool(ANNOUNCES.search(said) or SUBMITTED.search(said)))
@@ -217,7 +247,13 @@ def boundary(rows, who=None) -> tuple[Optional[int], str]:
         return bool(FIRST_FROM.search(said)) or (bool(QA_CUE.search(said)) and not remarks_follow(i))
 
     first_cue = next((i for i in range(len(rows)) if cue(i)), None)
-    first_read = next((i for i in range(spoke + 1, len(rows)) if _reads_question(rows, who, i)), None)
+    def more_remarks(i) -> bool:
+        """The next manager holds a speech, not an answer: the question read out only led over to them."""
+        after = (rows[k] for k in range(i + 1, first_analyst or i + 1) if who[k] == "management")
+        return _size(next(after, {})) > OPENING
+
+    first_read = next((i for i in range(spoke + 1, len(rows)) if _reads_question(rows, who, i) and not more_remarks(i)),
+                      None)
     found = [(i, how) for i, how in ((first_analyst, "analyst"), (first_cue, "cue"), (first_read, "read"))
              if i is not None]
     return min(found) if found else (None, "none")

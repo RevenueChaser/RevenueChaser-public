@@ -42,7 +42,8 @@ def test_safe_harbor_sentences_are_dropped_and_the_rest_of_the_turn_kept():
 
 def test_the_operators_opening_agenda_is_not_the_hand_over():
     """AAP, 7 Dec 2026: the first operator turn names the Q&A session; only a hand-over after management spoke counts."""
-    _, _, meta = halves(MEASURED_ORDER)
+    agenda = turn("Operator", "Good morning. We will begin the question-and-answer session after the remarks.")
+    _, _, meta = halves([agenda, *MEASURED_ORDER[1:]])
     assert meta["boundary"] == 4
 
 
@@ -209,3 +210,64 @@ def test_a_title_that_names_investor_relations_wins_over_the_other_words_in_it()
         assert transcript_split.role(title) == "ir", title
     for title in ("Air Director", "Vice President of Communications", "CIRO"):
         assert transcript_split.role(title) == "management", title
+
+
+def test_a_manager_who_opens_the_call_and_answers_analysts_is_no_host():
+    opening = "Joining me today is our chief executive. We will make forward-looking statements."
+    turns = [turn("Executive Vice President", opening, "Jim"), turn("CEO", REMARKS, "E"),
+             turn("Operator", "Our first question comes from Bob."), turn("Analyst", "Why?", "Bob"),
+             turn("Executive Vice President", ANSWER, "Jim")]
+    assert transcript_split.roles(turns)[0] == transcript_split.roles(turns)[4] == "management"
+    assert halves(turns)[1] == ANSWER
+
+
+def test_a_question_that_leads_over_to_a_speech_starts_no_questions():
+    lead = "Before Jim goes on, a question many of you sent in: what do the new tariffs mean for our margins next year?"
+    turns = [turn("CEO", REMARKS), turn("Investor Relations", lead), turn("CFO", ANSWER * 25),
+             turn("Operator", "Please go ahead."), turn("Analyst", "Why?"), turn("CEO", ANSWER)]
+    assert halves(turns)[2]["boundary"] == 4
+    turns[2] = turn("CFO", ANSWER)                                 # an answer, not a speech: the question was one
+    assert halves(turns)[2]["boundary"] == 1
+
+
+def test_a_manager_who_passes_the_word_to_a_colleague_by_name_is_no_analyst():
+    passed = ANSWER + " Jim, do you want to add anything on the buyback side?"
+    turns = [turn("CEO", REMARKS, "Eve Boss"), turn("Operator", "The next question comes from Carl."),
+             turn("CEO", passed, "Eve Boss"), turn("CFO", ANSWER, "Jim Numbers")]
+    assert transcript_split.roles(turns)[2] == "management"
+    turns[3] = turn("CFO", ANSWER, "Kay Numbers")                   # nobody called Jim answers: these are asked words
+    assert transcript_split.roles(turns)[2] == "analyst"
+
+
+def test_an_operator_who_checks_the_line_or_reads_a_question_out_stays_operator():
+    for said in ("Our next question comes from Carl Day. Hello Carl, is it possible that you have your line on mute?",
+                 "Our next question comes from the web. What do you expect for the margin in the second half of the year?"):
+        turns = [turn("CEO", REMARKS), turn("Operator", said), turn("CEO", ANSWER)]
+        assert transcript_split.roles(turns)[1] == "operator", said
+
+
+def test_a_question_in_reported_speech_starts_the_questions():
+    said = "We go to the questions submitted by our shareholders. The first one asks about the timing of the launch."
+    turns = [turn("CEO", REMARKS), turn("Investor Relations", said), turn("CEO", ANSWER), turn("Analyst", "Why?")]
+    assert halves(turns)[2]["boundary"] == 1
+
+
+def test_a_manager_who_reads_and_answers_the_first_question_in_one_turn_starts_the_questions():
+    said = ("We have a few questions submitted by our shareholders. The first question: when do you expect the satellites "
+            "to be in service? " + ANSWER * 10)
+    turns = [turn("CEO", REMARKS, "E"), turn("CFO", said, "F"), turn("Operator", "Our first question comes from Bob."),
+             turn("Analyst", "Why?"), turn("CEO", ANSWER, "E")]
+    assert halves(turns)[2]["boundary"] == 1
+
+
+def test_a_bare_host_is_the_operator_only_when_they_speak_of_the_telephone():
+    phone = [turn("Host", "Welcome. To ask a question, press star one.", "Host"), turn("CEO", REMARKS)]
+    company = [turn("Host", "Welcome to our call.", "Ann"), turn("CEO", REMARKS)]
+    assert (transcript_split.roles(phone)[0], transcript_split.roles(company)[0]) == ("operator", "ir")
+
+
+def test_a_hand_over_that_is_mostly_the_operators_stays_operator():
+    said = ("Thank you. We will now begin the question session, please limit yourselves to one question each and one follow-up "
+            "so that everybody gets a turn. The first question comes from Bob. Hi, how are orders in the second half?")
+    turns = [turn("CEO", REMARKS), turn("Operator", said), turn("CEO", ANSWER)]
+    assert transcript_split.roles(turns)[1] == "operator" and halves(turns)[2]["boundary"] == 1
