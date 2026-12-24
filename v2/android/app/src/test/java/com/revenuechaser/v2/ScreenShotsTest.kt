@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -35,6 +36,16 @@ import com.revenuechaser.v2.ui.CoPick
 import com.revenuechaser.v2.ui.CoSetting
 import com.revenuechaser.v2.ui.CoUiState
 import com.revenuechaser.v2.ui.ComovementScreen
+import com.revenuechaser.v2.ui.F13Beside
+import com.revenuechaser.v2.ui.F13DetailSheet
+import com.revenuechaser.v2.ui.F13Live
+import com.revenuechaser.v2.ui.F13Open
+import com.revenuechaser.v2.ui.F13Rows
+import com.revenuechaser.v2.ui.F13Asks
+import com.revenuechaser.v2.ui.F13Got
+import com.revenuechaser.v2.ui.F13Place
+import com.revenuechaser.v2.ui.F13UiState
+import com.revenuechaser.v2.ui.F13_RULES
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.REL_RULES
 import com.revenuechaser.v2.ui.RelHeadPart
@@ -53,6 +64,8 @@ import com.revenuechaser.v2.ui.ScanPanel
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.SortSheet
 import com.revenuechaser.v2.ui.agCount
+import com.revenuechaser.v2.ui.Sec13fScreen
+import com.revenuechaser.v2.ui.f13Extras
 import com.revenuechaser.v2.ui.factOf
 import com.revenuechaser.v2.ui.filterMeta
 import com.revenuechaser.v2.ui.gicsNodes
@@ -382,6 +395,139 @@ class ScreenShotsTest {
 
     @Test fun relatednessNoHead() {
         shot { Relatedness(head = null, note = relHeadNote(rel, null, "run-1", Problem.NoEnvelope)) }
+        capture()
+    }
+
+    // SEC 13F (its plan, section 5), on the web's invented run.
+    private val f13 = f13Run()
+
+    @Composable
+    private fun Sec13f(rows: F13Rows = f13AllRows(f13), live: F13Live? = null, asks: F13Asks = F13Asks(), set: F13UiState.() -> Unit = {}) {
+        val ui = remember { F13UiState().apply(set) }
+        Sec13fScreen(
+            Snapshot("{}".toByteArray(), null), f13, rows, null, null, live, RefreshState.Idle, coNow, ui,
+            lists = listOf(WatchList("c", "Core", listOf("ALDR", "DUNE"))),
+            asks = asks,
+        )
+    }
+
+    /** The list is ranked on another thread: the picture waits for [text]. */
+    private fun list(text: String) {
+        val list = compose.onNode(hasScrollToIndexAction())
+        compose.waitUntil(10_000) { runCatching { list.performScrollToNode(hasText(text)) }.isSuccess }
+    }
+
+    @Test fun sec13fList() {
+        shot { Sec13f() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Alder Instruments").fetchSemanticsNodes().isNotEmpty() }
+        capture()
+    }
+
+    /** Rows of an older quarter, and the two presses under the list. */
+    @Test fun sec13fEndOfList() {
+        shot { Sec13f(live = F13Live("newer", false)) }
+        list("Show 2 rows with no 13F shares")
+        capture()
+    }
+
+    @Test fun sec13fSortedAndSearched() {
+        shot { Sec13f { sort = Sort("value", true); query = "o" } }
+        list("Brio Foods Holding")
+        capture()
+    }
+
+    @Test fun sec13fLoadingAllRows() {
+        shot { Sec13f(F13Rows(f13, f13.first, 1)) { showEmpty = true } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Loading all rows (1 of 2)…").fetchSemanticsNodes().isNotEmpty() }
+        capture()
+    }
+
+    @Test fun sec13fFilterSheet() {
+        val rows = f13AllRows(f13).lines.map { it.row }
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                FilterSheet(
+                    FilterState(gics = Choice("Technology", "Technology", 1)), {}, "", {}, f13.head.meta, LocalDate.parse("2026-12-23"), gicsNodes(rows), themeNodes(f13.head.meta.themes), null,
+                    chips = F13_RULES, search = false, earnings = false,
+                )
+            }
+        }
+        capture()
+    }
+
+    /** The three tabs beside Tickers, on the web's invented answers. */
+    private fun f13Tab(place: F13Place, wait: String) {
+        val answers = mapOf("v2/filers" to "filer", "etfs" to "etf", "congress" to "congress", "reported_by" to "reported_by", "reveals" to "reveals")
+        val asks = F13Asks(
+            lookup = { path -> F13Got.Ready(f13Sample(answers.entries.first { path.startsWith(it.key) }.value)) },
+            type = { _, _ -> F13Got.Ready(f13Sample("type")) },
+            names = { mapOf("BRIO" to "Brio Foods Holding", "ALDR" to "Alder Instruments") },
+        )
+        shot { Sec13f(asks = asks) { this.place = place } }
+        list(wait)
+    }
+
+    @Test fun sec13fInvestors() {
+        f13Tab(F13Place("Investors"), "Harbor Lane Capital")
+        capture()
+    }
+
+    @Test fun sec13fInvestorsHoldings() {
+        f13Tab(F13Place("Investors"), "Holdings, 2026 Q3")
+        capture()
+    }
+
+    @Test fun sec13fInvestorsCards() {
+        f13Tab(F13Place("Investors"), "Late reveals (confidential treatment ended)")
+        capture()
+    }
+
+    @Test fun sec13fGroup() {
+        f13Tab(F13Place("Investors", group = true), "TOP HOLDINGS: VALUE")
+        capture()
+    }
+
+    @Test fun sec13fGroupFlow() {
+        f13Tab(F13Place("Investors", group = true), "NET ($)")
+        capture()
+    }
+
+    @Test fun sec13fEtfs() {
+        f13Tab(F13Place("ETFs", etf = "DUNE"), "Holdings, 2026q3")
+        capture()
+    }
+
+    @Test fun sec13fCongress() {
+        f13Tab(F13Place("Congress"), "BRIO")
+        capture()
+    }
+
+    @Composable
+    private fun F13Sheet(ticker: String) = Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+        F13DetailSheet(ticker, F13Open(f13, ticker, f13Detail(f13, ticker)), F13Beside(ticker, f13Extras(F13_SAMPLE.obj("extras")!!)), f13.head, true, {}, {})
+    }
+
+    @Test fun sec13fDetail() {
+        shot { F13Sheet("CASK") }
+        capture()
+    }
+
+    /** A quarter still arriving: a pale bar and a dashed line. */
+    @Test fun sec13fDetailCharts() {
+        shot { F13Sheet("ALDR") }
+        compose.onNodeWithText("Show all 4 charts").performScrollTo()
+        capture()
+    }
+
+    @Test fun sec13fDetailBreaks() {
+        shot { F13Sheet("CASK") }
+        compose.onNodeWithText("5% OWNERS (13D / 13G)").performScrollTo()
+        capture()
+    }
+
+    @Test fun sec13fDetailOptions() {
+        shot { F13Sheet("CASK") }
+        compose.onNodeWithText("CONVERTIBLE NOTES HELD").performScrollTo()
         capture()
     }
 

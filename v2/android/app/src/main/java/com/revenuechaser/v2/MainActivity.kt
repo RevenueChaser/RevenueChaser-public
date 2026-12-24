@@ -1,6 +1,7 @@
 package com.revenuechaser.v2
 
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
@@ -95,7 +96,13 @@ import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.CO_BOARD
+import com.revenuechaser.v2.ui.F13Asks
+import com.revenuechaser.v2.ui.F13Kept
+import com.revenuechaser.v2.ui.F13UiState
+import com.revenuechaser.v2.ui.F13_BOARD
 import com.revenuechaser.v2.ui.REL_BOARD
+import com.revenuechaser.v2.ui.Sec13fScreen
+import com.revenuechaser.v2.ui.Sec13fState
 import com.revenuechaser.v2.ui.RelState
 import com.revenuechaser.v2.ui.RelUiState
 import com.revenuechaser.v2.ui.RelatednessScreen
@@ -208,6 +215,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val valueChain = ValueChainState()
     val comovement = CoState(door, repo)
     val related = RelState(door, repo)
+    val sec13f = Sec13fState(door, repo)
     val settings = SettingsLanes()
 
     private suspend fun readValueChain() {
@@ -253,6 +261,17 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** The company on the Relatedness page, or the same one once more. */
     fun openRelated(ticker: String?) = viewModelScope.launch { related.open(ticker) }
     fun rereadRelated() = viewModelScope.launch { related.again() }
+
+    fun refreshSec13f() = viewModelScope.launch { sec13f.read() }
+
+    fun pressSec13fRefresh() {
+        viewModelScope.launch { sec13f.press() }
+    }
+
+    /** How many parts of the rows the SEC 13F list needs, and the row that is open. */
+    fun wantSec13f(parts: Int) = viewModelScope.launch { sec13f.want(parts) }
+    fun openSec13f(ticker: String?) = viewModelScope.launch { sec13f.open(ticker) }
+    fun rereadSec13f() = viewModelScope.launch { sec13f.again() }
 
     fun screener(key: String): ScreenerState = screeners.getOrPut(key) { ScreenerState() }
 
@@ -585,6 +604,31 @@ fun App(vm: RcViewModel) {
         get = { path, done -> vm.doorGet(path, done) },
         post = { path, body, done -> vm.doorPost(path, body, done) },
     ) else null
+    val f13Snap by vm.sec13f.board.snapshot.collectAsState()
+    val f13Run by vm.sec13f.board.parsed.collectAsState()
+    val f13Rows by vm.sec13f.rows.collectAsState()
+    val f13Opened by vm.sec13f.opened.collectAsState()
+    val f13Beside by vm.sec13f.beside.collectAsState()
+    val f13Now by vm.sec13f.now.collectAsState()
+    val f13Refresh by vm.sec13f.refresh.collectAsState()
+    val f13Ui = remember {
+        val prefs = context.getSharedPreferences("rc", Context.MODE_PRIVATE)
+        F13UiState(object : F13Kept {
+            override fun get(key: String) = prefs.getString("rc.sec13f.$key", null)
+            override fun set(key: String, value: String) = prefs.edit().putString("rc.sec13f.$key", value).apply()
+        })
+    }
+    val f13Asks = remember { F13Asks(vm.sec13f::ask, vm.sec13f::type, vm.sec13f::names) }
+    val onF13 = page == 3 && moreKey == F13_BOARD
+    val f13Seen = remember { booleanArrayOf(false) }
+    if (moreKey == F13_BOARD) f13Seen[0] = true
+    val f13Views: ViewsUi? = if (f13Seen[0]) rememberViewsUi(
+        screen = F13_BOARD,
+        capture = f13Ui::capture,
+        apply = f13Ui::show,
+        get = { path, done -> vm.doorGet(path, done) },
+        post = { path, body, done -> vm.doorPost(path, body, done) },
+    ) else null
     val watchLane = remember(watchList) { vm.watchBoard(watchList) }
     val watchSnap by watchLane.snapshot.collectAsState()
     val watchParsed by watchLane.parsed.collectAsState()
@@ -700,6 +744,19 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // SEC 13F re-checks its envelope, and whether the dashboard is drawing it, while its page is open; stopped on ON_STOP.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != F13_BOARD) return@LaunchedEffect
+        vm.refreshLists()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshSec13f().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     // The Live page's watch lists and its 1 s clock; stopped on ON_STOP.
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != "live") return@LaunchedEffect
@@ -743,7 +800,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -765,6 +822,7 @@ fun App(vm: RcViewModel) {
                 moreKey == "module_value_chain" -> vcNote ?: (vcSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—")
                 onCo -> coSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRel -> relSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onF13 -> f13Snap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 else -> "—"
             }
@@ -788,6 +846,7 @@ fun App(vm: RcViewModel) {
                     else vcData?.asOf?.let { "as of ${asofText(it, now)}" }
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
+                F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
                 else -> null
             }
             else -> null
@@ -795,20 +854,20 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running)
-        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running)
+        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
             } else if (moreRunning) "Refreshing…" else "Refresh"
         } else null
-        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null)) ({
+        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -825,7 +884,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else null,
+                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
@@ -918,6 +977,24 @@ fun App(vm: RcViewModel) {
                                 onFocal = { vm.openRelated(it) },
                                 onAgain = { vm.rereadRelated() },
                                 viewsNote = relViews?.down?.let { "Saved views are not reachable: $it" },
+                            )
+                            F13_BOARD -> Sec13fScreen(
+                                snapshot = f13Snap,
+                                run = f13Run,
+                                rows = f13Rows,
+                                opened = f13Opened,
+                                beside = f13Beside,
+                                live = f13Now?.takeIf { it.run === f13Run }?.live,
+                                refresh = f13Refresh,
+                                nowMs = now,
+                                ui = f13Ui,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                onWant = { vm.wantSec13f(it) },
+                                onOpen = { vm.openSec13f(it) },
+                                onAgain = { vm.rereadSec13f() },
+                                viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
+                                asks = f13Asks,
                             )
                             "live" -> LiveScreen(
                                 lists = listsParsed,

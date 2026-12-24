@@ -300,7 +300,7 @@ private fun RelPeerCard(p: RelPeer, beyondH: Int, marks: List<String>, onList: B
 
 /** v1's help: closed until asked for. */
 @Composable
-private fun RelAbout(help: String, open: Boolean, onOpen: () -> Unit) {
+internal fun RelAbout(help: String, open: Boolean, onOpen: () -> Unit) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.card)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(onClick = onOpen).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
