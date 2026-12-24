@@ -66,13 +66,18 @@ export function runLine(jobs: readonly Job[], nowMs: number): string {
 const LaneContext = createContext<Lane | null>(null);
 export const useLane = () => useContext(LaneContext);
 
-/** Reads the board again when a job that writes it has ended. A job this page started itself is the screen's own. */
-export function useJobEnds(board: string, reread: () => void): void {
+/** Reads the board again when a job that writes it has ended. A job this screen started itself is its own to follow,
+ * until the screen is left. */
+export function useJobEnds(board: string, reread: () => void, alsoOwn = false): void {
   useEffect(() => {
-    const ended = (event: Event) => writes((event as CustomEvent<Job>).detail, board) && reread();
+    const ended = (event: Event) => {
+      const job = (event as CustomEvent<Job>).detail;
+      if (writes(job, board) && (alsoOwn || !ownJobs.has(job.id))) reread();
+    };
     window.addEventListener(JOB_ENDED, ended);
     return () => window.removeEventListener(JOB_ENDED, ended);
   });
+  useEffect(() => () => ownJobs.clear(), []);
 }
 
 async function get<T>(path: string): Promise<T | null> {
@@ -95,6 +100,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Jobs that ended before the page opened are old news; `null` until the first answer.
     let seen: Set<string> | null = null;
+    let ran: readonly Job[] = [];
     const look = async () => {
       const mine = ++turn;
       clearTimeout(timer);
@@ -103,14 +109,21 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       if (mine !== turn) return;
       if (list !== undefined) {
         const over = list.filter((job) => !active(job));
-        for (const job of seen === null ? [] : over.filter((j) => seen?.has(j.id) === false)) {
-          if (ownJobs.has(job.id) || job.status === 'cancelled' || (job.produces ?? []).length === 0) continue;
-          if (job.status !== 'done') setSaid({ ok: false, text: `${job.module}: run failed: ${job.error ?? 'unknown'}` });
-          else if (job.message) setSaid({ ok: true, text: job.message });
-          if (job.status === 'done') window.dispatchEvent(new CustomEvent(JOB_ENDED, { detail: job }));
+        // The list keeps the last 50 jobs: one that fell off it while the page was hidden has ended too.
+        const gone = ran.filter((job) => !list.some((j) => j.id === job.id)).map((job) => ({ ...job, status: 'done' }));
+        for (const job of [...gone, ...(seen === null ? [] : over.filter((j) => seen?.has(j.id) === false))]) {
+          if (job.status === 'cancelled') continue;
+          const own = ownJobs.has(job.id);
+          if (job.status !== 'done') {
+            if (!own) setSaid({ ok: false, text: `${job.module}: run failed: ${job.error ?? 'unknown'}` });
+          } else {
+            if (job.message && !own) setSaid({ ok: true, text: job.message });
+            window.dispatchEvent(new CustomEvent(JOB_ENDED, { detail: job }));
+          }
         }
+        ran = list.filter(active);
         seen = new Set(over.map((job) => job.id));
-        setJobs(list.filter(active));
+        setJobs(ran);
       }
       timer = setTimeout(() => void look(), list?.some(active) === true ? BUSY_MS : IDLE_MS);
     };
@@ -185,7 +198,7 @@ export function JobLane({ board }: { board: string }) {
   const on = lane !== null;
   const [read, setRead] = useState<{ board: string; facts: Facts } | null>(null);
   const [turn, setTurn] = useState(0);
-  useJobEnds(board, () => setTurn((n) => n + 1));
+  useJobEnds(board, () => setTurn((n) => n + 1), true);
   useEffect(() => {
     if (!on) return;
     let live = true;

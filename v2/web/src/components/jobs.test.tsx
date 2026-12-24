@@ -87,10 +87,11 @@ it("a job that failed says so and the board stays; another board's end, a cancel
   jobs = [{ ...swing, id: 'old', status: 'error', error: 'yesterday' }, swing, news];
   open();
   await tick(0);
-  jobs = [jobs[0], { ...swing, status: 'error', error: 'no prices' }, { ...news, status: 'done' }];
+  jobs = [jobs[0], { ...swing, status: 'error', error: 'no prices' }, { ...news, status: 'done' }, { ...swing, id: 'stopped', status: 'cancelled', message: 'stopped early' }];
   await tick(2_000);
   expect(lane().textContent).toContain('swing: run failed: no prices');
   expect(lane().textContent).not.toContain('yesterday');
+  expect(lane().textContent).not.toContain('stopped early');
   expect(reread).not.toHaveBeenCalled();
 });
 
@@ -133,7 +134,18 @@ it("asks every 2 seconds while a job runs, every 15 when none does, and not at a
   hidden.mockRestore();
 });
 
-it('a press of this page is seen at once, and its end is left to its own screen (SH4)', async () => {
+it('a job no board shows still says its failure, and one that fell off the list has ended (SH20)', async () => {
+  jobs = [swing, { ...news, id: 'pdf', module: 'credit_report', produces: [] }];
+  open();
+  await tick(0);
+  jobs = [{ ...jobs[1], status: 'error', error: 'no reader' }];
+  await tick(2_000);
+  expect(lane().textContent).toContain('credit_report: run failed: no reader');
+  expect(reread).toHaveBeenCalledTimes(1);
+  expect(badges()).toEqual([]);
+});
+
+it('a press of this page is seen at once, and its end is left to its own screen; the data date is read again (SH4)', async () => {
   open();
   await tick(0);
   const before = calls.filter(([, path]) => path === '/api/jobs').length;
@@ -146,6 +158,20 @@ it('a press of this page is seen at once, and its end is left to its own screen 
   await tick(2_000);
   expect(await ended).toEqual({ ok: true, said: null });
   expect(reread).not.toHaveBeenCalled();
+  expect(lane().textContent).not.toContain('done');
+  expect(calls.filter(([, path]) => path.startsWith('/api/data_asof/'))).toHaveLength(2);
+});
+
+it('a press whose screen was left is told by the next one (SH20)', async () => {
+  const { rerender } = open();
+  await tick(0);
+  void runJob('swing', 'no_fetch=1', 'Refresh');
+  jobs = [{ ...swing, id: 'own' }];
+  await tick(0);
+  rerender(<JobsProvider><Page key="next" board="module_news" /></JobsProvider>);
+  jobs = [{ ...swing, id: 'own', status: 'error', error: 'no prices' }];
+  await tick(2_000);
+  expect(lane().textContent).toContain('swing: run failed: no prices');
 });
 
 it("prints v1's header facts: the universe, US-listed only, the data date with its tooltip and the last run (SH8c, SH8d, SH8e, SH19)", async () => {

@@ -40,8 +40,12 @@ export default function FinancialsScreen() {
   });
   const [open, setOpen] = useState(first);
   const [turn, setTurn] = useState(0);
-  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const computed = useRef(0);
+  // The job wrote the store: read the new answer, without the new models a REFRESH asks for.
+  useJobEnds(BOARD, () => {
+    computed.current = turn + 1;
+    setTurn(turn + 1);
+  });
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);
   const [list, setList] = useState<Names | null>(null);

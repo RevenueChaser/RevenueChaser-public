@@ -46,8 +46,12 @@ export default function OipdScreen() {
   const [first] = useState(() => new URLSearchParams(address).get('ticker'));
   const [want, setWant] = useState<string | null>(first !== null && TICKER.test(first) ? first : null);
   const [turn, setTurn] = useState(0);
-  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const fitted = useRef(0);
+  // The job wrote the store: read the new answer, without the new fit a REFRESH asks for.
+  useJobEnds(BOARD, () => {
+    fitted.current = turn + 1;
+    setTurn(turn + 1);
+  });
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);
   const [place, setPlace] = useState<Place>(() => {

@@ -246,6 +246,13 @@ it('REFRESH computes the open company again, and the pick after it takes what th
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
 });
 
+it('a job of the dashboard that wrote the board has it read again, without the work of a REFRESH (SH20)', async () => {
+  const { calls } = open('&ticker=NORD');
+  await settled('NORD');
+  act(() => void window.dispatchEvent(new CustomEvent('rc-job-ended', { detail: { id: 'x', module: 'x', status: 'done', produces: ['module_financials'] } })));
+  await waitFor(() => expect(reads(calls)).toEqual(['/api/financials/v2?ticker=NORD', '/api/financials/v2?ticker=NORD']));
+});
+
 it('an address that holds no ticker opens the first company (FI19)', async () => {
   const { calls } = open('&ticker=NOT%2FA%20TICKER');
   await settled('AAPL');
