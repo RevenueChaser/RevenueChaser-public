@@ -169,7 +169,7 @@ def _sec_13f(ticker: str) -> dict:
     part = _part(runners.SEC_13F_LATEST, sec13f_split.bucket_key(ticker), envelope)
     entry = ((part or {}).get("data") or {}).get("rows", {}).get(ticker)
     found = _found(envelope, entry and {
-        "data": {"rows": part["data"]["rows"], "series": {ticker: part["data"]["series"].get(ticker)}},
+        "data": {"rows": {ticker: entry}, "series": {ticker: part["data"]["series"].get(ticker)}},
         "cols": data["parts"]["detail"]["cols"], "head": {k: head[k] for k in ("stats", "quarters", "arriving_mark")}})
     # The board's file carries no day of its own: its newest settled quarter, the one it sorts by, is what it is of.
     sort = str(head.get("default_sort") or "")
@@ -266,7 +266,7 @@ def _cap(security_id: str, sessions: list) -> dict:
     ``read.latest_market``: that one looks through every security for the ticker's, half a second for this one name."""
     traded = set(sessions)                              # a carried-forward row is no session, so its cap is none either
     rows = read.market_cap([security_id], start=sessions[-1] - timedelta(days=read.LATEST_WITHIN_DAYS))
-    return next((r for r in reversed(rows) if r["market_cap"] is not None), {})
+    return next((r for r in reversed(rows) if r["market_cap"] is not None and r["session_date"] in traded), {})
 
 
 def _price(ticker: str) -> dict:
