@@ -34,12 +34,13 @@
   is wrong.
 - *A share count that is wrong* (#2850: BAC-PL 2021 Q4, 54.5 million shares of a $1,000 preferred at a filed $79M,
   read as $79B). Of a holding whose VALUE lies 300 times or more **below** its price: when the two columns are
-  swapped (the VALUE field times the price is the share field, within ``SWAP_ROOM``), they are swapped back; else, in
-  a filer the median test can judge (``MIN_NAMES``), the VALUE stands and the shares are read as VALUE over price,
-  unless everything says the VALUE is the one in thousands: it is one step of 1,000 off (``UNIT_ROOM``), the raised
-  value fits in ``RAISE_ROOM`` of the filer's book, and the filer would not hold more of the CUSIP than all the
-  holders whose lines agree with the price. ``share_row_replaced`` on the issues board. Nothing else changes a
-  filed share count, but a line's units (``LINE_MOVES``).
+  swapped (the VALUE field times the price is the share field, within ``SWAP_ROOM``, and the gap is not ``UNIT_BAND``),
+  they are swapped back; else, in a filer the median test can judge (``MIN_NAMES``), the VALUE stands and the shares
+  are read as VALUE over price when the count cannot be right: at the price the filer's lines of the CUSIP would be
+  worth more than its whole book, or hold more than all the holders whose lines agree with the price. Any other such
+  line is read at the price as before: tried on six live quarters (24 Dec 2026), a rule that also doubted the lines
+  not 1,000 times off took away real positions (PNC's IVV, 13 million shares). ``share_row_replaced`` on the issues
+  board. Nothing else changes a filed share count, but a line's units (``LINE_MOVES``).
 - *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
   the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
   units: ``line_moved``; (1) Compustat's dated identifier
@@ -215,10 +216,10 @@ DOWN_STEPS = (10.0, 100.0)
 # the median test) but not by more (#932).
 COVER_ROOM = 1.0 / SCALE_BAND[0]
 ROW_BAND = 300.0                         # one holding this far from its consensus price is read at that price (#780)
-# When a holding's value is far below its price, what says the value is wrong and not the share count (#2850).
-SWAP_ROOM = 1.1                          # the VALUE field times the price is the share field, within this factor
-UNIT_ROOM = 0.25                         # the VALUE is one step of 1,000 too low, within this share of it
-RAISE_ROOM = 0.5                         # the raised value is at most this share of the filer's book
+# The two columns of a holding are swapped when VALUE times the price is the share field (#2850). A VALUE in thousands
+# looks the same at a price near 32, so a gap of about 1,000 is never read as a swap.
+SWAP_ROOM = 1.01
+UNIT_BAND = (750.0, 1250.0)
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -339,7 +340,7 @@ ISSUE_KINDS = {
     "value_row_replaced": "one of the largest holdings whose value lay 300 times or more from the 13F's own price "
                           "for it and was read at that price",
     "share_row_replaced": "one of the largest holdings whose share count, not its value, was wrong by 300 times or "
-                          "more against the 13F's own price for it, and was read as value over price",
+                          "more against the 13F's own price for it: read as value over price, or swapped with it",
     "value_suspect": "one of the largest filer-quarters left as filed whose VALUE per share lies over 3 times above or "
                      "below the 13F's own prices (VALUE or share counts wrong)",
     "cusip_not_listed": "a quarter's CUSIPs and dollars not on the SEC's Official List of Section 13(f) Securities for "
@@ -1238,8 +1239,6 @@ class OwnershipServe:
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("shares", "DOUBLE"), ("value", "DOUBLE"), ("px", "DOUBLE"), ("factor", "DOUBLE"),
                     ("scale", "INTEGER"), ("judged", "BOOLEAN"), ("cover", "DOUBLE")])
-        unit = "(" + " OR ".join(f"abs(f.shares * f.px / {step!r} - f.value) <= greatest({UNIT_ROOM!r} * f.value, "
-                           "f.scale * f.factor)" for step in SCALE_STEPS) + ")"     # a small VALUE is rounded to its unit
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _rowfix AS
             WITH book AS (SELECT cik, period, sum(value_usd) AS filed FROM _long SEMI JOIN _far USING (cik, period)
                           GROUP BY ALL),
@@ -1247,15 +1246,15 @@ class OwnershipServe:
                  mine AS (SELECT cik, cusip, period, sum(shares) AS shares FROM _far GROUP BY ALL),
                  every AS (SELECT cusip, period, sum(shares) AS shares FROM _long SEMI JOIN _far USING (cusip, period)
                            GROUP BY ALL),
-                 w AS (SELECT f.*, f.value * {ROW_BAND!r} < f.shares * f.px AS low,
-                              f.value / f.factor / f.scale AS field,
-                              f.shares * f.px <= {RAISE_ROOM!r} * greatest(b.filed * f.factor, coalesce(f.cover, 0))
-                              AND m.shares <= e.shares - o.shares AS fits, {unit} AS unit
+                 w AS (SELECT f.*, f.shares * f.px / f.value AS gap, f.value / f.factor / f.scale AS field,
+                              m.shares * f.px > greatest(b.filed * f.factor, coalesce(f.cover, 0))
+                              OR m.shares > e.shares - o.shares AS too_many
                        FROM _far f JOIN book b USING (cik, period) JOIN off o USING (cusip, period)
                        JOIN mine m USING (cik, cusip, period) JOIN every e USING (cusip, period)),
-                 k AS (SELECT *, CASE WHEN low AND NOT unit AND field * px BETWEEN shares / {SWAP_ROOM!r}
-                                                                            AND shares * {SWAP_ROOM!r} THEN 'swapped'
-                                      WHEN low AND judged AND NOT (unit AND fits) THEN 'shares'
+                 k AS (SELECT *, CASE WHEN gap > 1 AND gap NOT BETWEEN {UNIT_BAND[0]!r} AND {UNIT_BAND[1]!r}
+                                           AND field * px BETWEEN shares / {SWAP_ROOM!r} AND shares * {SWAP_ROOM!r}
+                                        THEN 'swapped'
+                                      WHEN gap > 1 AND judged AND too_many THEN 'shares'
                                       WHEN cover IS NULL OR shares * px <= cover * {COVER_ROOM!r} THEN 'value'
                                  END AS how
                        FROM w)
@@ -1893,7 +1892,7 @@ class OwnershipServe:
                              "that price")
         if summary.get("shares_replaced"):
             ctx.notes.append(f"{summary['shares_replaced']} holdings whose share count was wrong by 300 times or more: "
-                             "read as value over price")
+                             "read as value over price, or swapped back")
         if summary.get("succeeded"):
             ctx.notes.append(f"{summary['succeeded']} filers succeeded by another (UW's successions): counted as their "
                              "successor across the hand-over, not as a stop")
