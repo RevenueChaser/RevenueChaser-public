@@ -166,14 +166,14 @@ export function namesOf(rows: readonly Contract[]): Name[] {
 
 export type Counts = Record<Product, number>;
 export type Strip = Array<{ n: number; label: string; warn?: boolean }>;
-export type Listed = { product: Product; counts: Counts; strip: Strip; source: string; empty: string | null } & (
+export type Listed = { product: Product; moved: boolean; counts: Counts; strip: Strip; source: string; empty: string | null } & (
   | { view: 'Contracts'; rows: Contract[] }
   | { view: 'Names'; rows: Name[] }
   | { view: 'Prints'; rows: Print[] }
 );
 
 /** The rows of the picked view, the counts that follow every other choice, and the group that is really shown: a search
- * with no hit in the picked group moves to the first that has one (SPY typed on Stocks). */
+ * with no hit in the picked group moves to the first that has one (SPY typed on Stocks), and `moved` says so. */
 export function listed(d: Session, place: Place, lists: Lists): Listed {
   const floor = floorOf(d, place);
   const from: ReadonlyArray<Contract | Print> = place.tab === 'Prints' ? d.prints.filter((p) => (p.prem ?? 0) >= floor) : d.rows;
@@ -190,7 +190,7 @@ export function listed(d: Session, place: Place, lists: Lists): Listed {
   const product = counts[asked] === 0 && place.query !== '' ? (first((key) => counts[key] > 0) ?? asked) : asked;
   const rows = kept.filter((r) => r.prod === product);
   const names = new Set(rows.map((r) => r.t)).size;
-  const base = { product, counts, empty: rows.length > 0 ? null : emptyText(d, place) };
+  const base = { product, moved: product !== asked, counts, empty: rows.length > 0 ? null : emptyText(d, place) };
   if (place.tab === 'Prints') return { ...base, view: 'Prints', rows: rows as Print[], strip: [{ n: rows.length, label: 'prints' }, { n: names, label: 'names' }], source: 'Source: Unusual Whales (ended 6 Dec 2026)' };
   const contracts = rows as Contract[];
   const at = (...states: string[]) => contracts.filter((r) => states.includes(r.st)).length;

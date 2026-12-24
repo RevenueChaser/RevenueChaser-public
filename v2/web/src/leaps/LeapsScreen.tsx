@@ -43,6 +43,11 @@ export default function LeapsScreen() {
     const q = new URLSearchParams(address);
     return placeFrom((key) => q.get(key));
   });
+  /** Reads the session even if it is the one asked for last: that read may have failed. */
+  const pickSession = (day: string) => {
+    setAsked(day);
+    setTurn((n) => n + 1);
+  };
   const go = useCallback((to: Partial<Place>) => setPlace((was) => ({ ...was, ...to })), []);
   const [by, setBy] = useState<Sort | null>(() => sortFromSearch(address));
   const [watchOpen, setWatchOpen] = useState<string | null>(null);
@@ -67,7 +72,7 @@ export default function LeapsScreen() {
 
   const l = useMemo(() => (d === null ? null : listed(d, place, watch.lists)), [d, place, watch.lists]);
   // A search that found its rows in another group stays there, as in v1.
-  if (l !== null && place.product !== null && l.product !== place.product) go({ product: l.product });
+  if (l !== null && l.moved) go({ product: l.product });
   const sort = d === null ? null : sortOf(d, place.tab, by);
   const columns = useMemo(() => (d === null ? [] : columnsOf(d, place.tab)), [d, place.tab]);
   const rows = useMemo(() => (d === null || l === null ? [] : l.rows.map((r, i) => tableRow(l, r, i, d))), [d, l]);
@@ -205,7 +210,7 @@ export default function LeapsScreen() {
           <>
             <Collected d={d} />
             <div className="rc-lp-pick">
-              <select className="rc-input" aria-label="Session" value={d.session} onChange={(e) => setAsked(e.target.value)}>
+              <select className="rc-input" aria-label="Session" value={d.session} onChange={(e) => pickSession(e.target.value)}>
                 {d.sessions.map((s) => <option key={s.date} value={s.date}>{s.label}</option>)}
               </select>
               <SegmentedControl label="View" options={VIEWS} selected={place.tab} onSelect={(v) => go({ tab: v as Place['tab'] })} />

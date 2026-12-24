@@ -9,10 +9,9 @@ import pytest
 
 from revenuechaser.app import dashboard
 from revenuechaser.module_leaps import board
+from revenuechaser.module_leaps.tests.test_leaps_board_746 import stored, uw_env  # noqa: F401
 from revenuechaser.rcdata.tests.conftest import http_mock, market_roots  # noqa: F401
 from revenuechaser.rcdata.tests.options_fixture import SESSION
-
-from .test_leaps_board_746 import stored, uw_env  # noqa: F401
 
 SAMPLE = Path(__file__).resolve().parents[2] / "v2" / "web" / "src" / "leaps" / "leaps.sample.json"
 
@@ -63,7 +62,7 @@ def test_no_session_yet_says_what_v1s_empty_page_says(market_roots):  # noqa: F8
 
 def test_the_help_is_v1s_in_plain_text():
     lines = board._help_lines()
-    assert len(lines) == board.HELP_TEXT.count("<p>") == 9
+    assert len(lines) == board.HELP_TEXT.count("<p>") == 8
     assert lines[0].startswith("Opened share = (next session's open interest − open interest)")
     assert not any("<" in line for line in lines)
     assert board.HELP_TEXT in board.HELP

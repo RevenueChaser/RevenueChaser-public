@@ -78,7 +78,7 @@ describe.each(SESSIONS)('a session of %s', (_, d) => {
     let seen = 0;
     for (const place of places) {
       const l = listed(d, place, LISTS);
-      if (l.product !== place.product) continue; // the search moved to another group: its own case below
+      if (l.moved) continue; // v1 moves in its draw, not in these functions: data.test.ts has that case
       Object.assign(old.LP, { view: place.tab.toLowerCase(), product: l.product, side: place.side, list: place.list === ANY ? '*' : (place.list ?? ''), lev: place.leveraged, q: place.query, min: 100_000 });
       const visible = old.lpVisible();
       const theirs = place.tab === 'Names' ? old.lpNames(visible) : visible;

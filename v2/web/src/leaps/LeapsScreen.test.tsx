@@ -54,11 +54,11 @@ it('the head: how far the collecting is, each session with its size and source, 
   expect(window.location.search).not.toContain('session=');
   pick('Session', '2026-11-30');
   await waitFor(() => expect(heads().join()).toContain('At ask'));
-  expect(calls.filter((c) => c.url.includes('leaps')).map((c) => c.url)).toEqual(['/api/leaps/v2', '/api/leaps/v2?session=2026-11-30']);
+  expect(calls.filter((c) => c.url.startsWith('/api/leaps/')).map((c) => c.url)).toEqual(['/api/leaps/v2', '/api/leaps/v2?session=2026-11-30']);
   expect(window.location.search).toContain('session=2026-11-30');
   // The whole of v1's answer to a finished but untested collecting.
   cleanup();
-  open('', [[/leaps/, { ...sample.newest, collecting: false, stored: 21 }]]);
+  open('', [[/\/api\/leaps\//, { ...sample.newest, collecting: false, stored: 21 }]]);
   await screen.findByText('21 sessions stored, not tested yet: raw numbers only.');
 });
 
@@ -101,8 +101,10 @@ it('product, side, leveraged funds, my lists and the search narrow the rows and 
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search a ticker' }), { target: { value: ' vix' } });
   await waitFor(() => expect(lines()).toHaveLength(1));
   expect(screen.getByRole('button', { name: /^Index 1/ }).getAttribute('aria-pressed')).toBe('true');
-  // A sort by the change ranks the largest rise first.
+  // Cleared, it stays in the group it moved to, as v1 does.
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search a ticker' }), { target: { value: '' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Index \d/ }).getAttribute('aria-pressed')).toBe('true'));
+  // A sort by the change ranks the largest rise first.
   press(/^Stocks/);
   press('Sort by the change in open interest, the largest rise first');
   await waitFor(() => expect(lines()[0]).toContain('+8,920'));
@@ -142,20 +144,29 @@ it('the count strip follows the rows and names the source (LE7)', async () => {
 });
 
 it('a locked store: says why and what to do, and REFRESH reads again while the rows stay (SH9a)', async () => {
-  const { calls } = open('', [[/leaps/, LOCKED, 503]]);
+  const { calls } = open('', [[/\/api\/leaps\//, LOCKED, 503]]);
   await screen.findByText(/The store is locked by the builder\. Try again in a minute/);
   routes = ROUTES;
   press('REFRESH');
   await ready();
-  routes = [[/leaps/, LOCKED, 503], ...ROUTES];
+  routes = [[/\/api\/leaps\//, LOCKED, 503], ...ROUTES];
   press('REFRESH');
   await screen.findByText(/The rows below were read before/);
   expect(lines()).toHaveLength(8);
+  // A session that could not be read is read again when it is picked again.
+  const asked = () => calls.filter((c) => c.url === '/api/leaps/v2?session=2026-11-30').length;
+  pick('Session', '2026-11-30');
+  await waitFor(() => expect(asked()).toBe(1));
+  await screen.findByText(/The rows below were read before/);
+  routes = ROUTES;
+  pick('Session', '2026-11-30');
+  await waitFor(() => expect(heads().join()).toContain('At ask'));
+  expect(asked()).toBe(2);
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
 });
 
 it("no session stored yet: v1's sentence and its hint (SH9c)", async () => {
-  open('', [[/leaps/, sample.nothing]]);
+  open('', [[/\/api\/leaps\//, sample.nothing]]);
   await screen.findByText('No data yet: the first session is still being collected.');
   expect(document.body.textContent).toContain('The first session appears once that sweep has run.');
   expect(lines()).toHaveLength(0);
@@ -167,6 +178,7 @@ it('the watch lists open from the tile left of the ticker, ticked where the name
   const tile = document.querySelector('.rc-lp .rc-tr:not(.rc-tr-head) .rc-td') as HTMLElement;
   fireEvent.click(tile.querySelector('button') as HTMLElement);
   const core = await screen.findByRole('menuitemcheckbox', { name: /Core/ });
+  expect(core.getAttribute('aria-checked')).toBe('true');
   fireEvent.click(core);
   await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.url === '/api/watchlists/core/tick/AAPL')).toBe(true));
 });

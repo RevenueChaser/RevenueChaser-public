@@ -11,8 +11,10 @@ const strip = (to: Partial<Place>, s = d) => at(to, s).strip.map((c) => `${c.n} 
 
 describe('which rows (LE3)', () => {
   it('a search that finds nothing in the picked group moves to the group that has it', () => {
-    expect(at({ product: 'stocks', query: 'SPY' }).product).toBe('etfs');
-    expect(at({ product: 'stocks', query: 'ZZZ' }).product).toBe('stocks');
+    expect(at({ product: 'stocks', query: 'SPY' })).toMatchObject({ product: 'etfs', moved: true });
+    expect(at({ product: null, query: 'SPY' })).toMatchObject({ product: 'etfs', moved: true });
+    expect(at({ product: 'etfs', query: 'SPY' }).moved).toBe(false);
+    expect(at({ product: 'stocks', query: 'ZZZ' })).toMatchObject({ product: 'stocks', moved: false });
     // Without a search an empty group stays: its choice was pressed.
     expect(at({ product: 'index', list: 'core' }).product).toBe('index');
   });
