@@ -39,6 +39,8 @@ open class ErSaid(o: JsonObject) {
     val tip = o.txt("tip")
 }
 class ErBar(o: JsonObject) : ErSaid(o) { val high = o.real("h") }
+/** `cut`: the EPS numbers change basis between the quarter before and this one. */
+class ErChip(o: JsonObject) : ErSaid(o) { val cut = o.truthy("cut") }
 /** [tick] is where the level stands on its scale and [at] where its letter does, held clear of its neighbours; both in %. */
 class ErLevel(o: JsonObject) {
     val key = o.txt("key"); val kind = o.txt("kind"); val name = o.txt("name"); val strike = o.txt("strike"); val tip = o.txt("tip")
@@ -60,7 +62,7 @@ class ErCell(o: JsonObject) : ErSaid(o) {
     val of = o.num("of")?.toInt() ?: 0
     val lit = o.txt("lit")
     val bars = o.objects("bars").map(::ErBar)
-    val chips = o.objects("chips").map(::ErSaid)
+    val chips = o.objects("chips").map(::ErChip)
     val tag = o.txt("tag")
     val line = o.obj("line")?.let(::ErLine)
     val levels = o.objects("levels").map(::ErLevel)

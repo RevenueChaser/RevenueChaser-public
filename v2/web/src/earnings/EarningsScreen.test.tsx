@@ -91,6 +91,14 @@ it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 
   }
 });
 
+it('a line stands in Beat/miss where the EPS numbers change basis, and nowhere else (#2777)', async () => {
+  open('&tab=earnings');
+  await settled();
+  const cuts = (ticker: string) => [...rowOf(ticker).querySelectorAll('.rc-er-beats > i')].map((i) => i.hasAttribute('data-cut'));
+  expect(cuts('ZQAA')).toEqual([false, false, false, false, false, true, false, false]);
+  expect(cuts('ZQBB')).toEqual([false, false, false]);
+});
+
 it('the four views and the three sets of Full are picked by a press and stand in the address (ER3, SH14)', async () => {
   open();
   await settled();
