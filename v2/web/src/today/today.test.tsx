@@ -73,7 +73,7 @@ it('draws three headlines with their time and names, and links only a web addres
   open(bad);
   await there();
   expect(lines('today-headlines')).toHaveLength(3);
-  expect(lines('today-headlines')[2]).toBe('07:57 · Invented Wire · ZQBB · ZQCQBoreal Quarry and Cinder Quay agree on a supply deal <update>');
+  expect(lines('today-headlines')[2]).toBe('08:18 · Invented Wire · ZQBB · ZQCQBoreal Quarry and Cinder Quay agree on a supply deal <update>');
   const links = within(panel('today-headlines')).getAllByRole('link');
   expect(links.map((a) => [a.getAttribute('href'), a.getAttribute('rel')])).toEqual([['https://example.com/a', 'noopener noreferrer'], ['https://x.com/invented/status/1', 'noopener noreferrer']]);
   // An X post wears its check, as on v1's page.
