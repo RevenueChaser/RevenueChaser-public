@@ -1064,6 +1064,16 @@ def last_sessions(tickers: Iterable[str]) -> dict[str, date]:
     return {r["ticker"]: r["d"] for r in _rows("price_bar_daily", sql, names)}
 
 
+def first_sessions(tickers: Iterable[str]) -> dict[str, date]:
+    """``{ticker: oldest session with a close}``, on ``last_sessions``' rules."""
+    names = _bar_tickers(tickers)
+    if not names:
+        return {}
+    sql = (f"WITH {_now_cte(len(names))} SELECT now.ticker, min(b.session_date) AS d FROM price_bar_daily b "
+           f"JOIN now USING (security_id) WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND {_TRADED} GROUP BY ALL")
+    return {r["ticker"]: r["d"] for r in _rows("price_bar_daily", sql, names)}
+
+
 def newest_session() -> date | None:
     """The store's newest session with a close of any security (the index level left out); None when empty."""
     rows = _rows("price_bar_daily", "SELECT max(session_date) AS d FROM price_bar_daily WHERE close IS NOT NULL "

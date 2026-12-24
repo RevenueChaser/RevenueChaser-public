@@ -55,7 +55,7 @@ it('the head: how far the collecting is, each session with its size and source, 
   pick('Session', '2026-11-30');
   await waitFor(() => expect(heads().join()).toContain('At ask'));
   expect(calls.filter((c) => c.url.startsWith('/api/leaps/')).map((c) => c.url)).toEqual(['/api/leaps/v2', '/api/leaps/v2?session=2026-11-30']);
-  // The address follows the drawn table in an effect of its own.
+  // The address is written in an effect after that render, so it may come a moment later.
   await waitFor(() => expect(window.location.search).toContain('session=2026-11-30'));
   // The whole of v1's answer to a finished but untested collecting.
   cleanup();

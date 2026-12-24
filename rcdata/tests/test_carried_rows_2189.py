@@ -55,6 +55,7 @@ def test_by_ticker_reads_skip_the_carried_row_and_keep_the_no_trade_row():
     seen = [DAYS[0], DAYS[1], DAYS[2], DAYS[4]]
     assert [d.date() for d in read.ticker_bars(["AAA"])["session_date"]] == seen
     assert read.last_sessions(["AAA"]) == {"AAA": DAYS[4]}
+    assert read.first_sessions(["AAA"]) == {"AAA": seen[0]}
     assert read.bar_sessions(["AAA"]) == seen
     facts = read.bar_facts(["AAA"], start=DAYS[0], flat_run=3)
     assert facts["first"] == {"AAA": DAYS[0].isoformat()}
