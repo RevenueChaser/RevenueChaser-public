@@ -171,20 +171,20 @@ fun fiveLabel(table: FlowTable, exp: String?): String {
 }
 
 /** A number of shares or contracts. */
-internal fun count(v: Double) = if (v < 1_000) fixed(v, 0) else fmtCompact(v)
+internal fun contracts(v: Double) = if (v < 1_000) fixed(v, 0) else fmtCompact(v)
 
 /** A cell: the premium, and the small line under it. */
 data class FlowCell(val figure: String, val detail: String)
 
 fun lastFive(c: Contract?): FlowCell =
-    if (c == null || c.vol5 <= 0) FlowCell(DASH, "") else FlowCell(fmtCompact(c.prem5), listOf(count(c.vol5), lean(c)).filter { it.isNotEmpty() }.joinToString(" · "))
+    if (c == null || c.vol5 <= 0) FlowCell(DASH, "") else FlowCell(fmtCompact(c.prem5), listOf(contracts(c.vol5), lean(c)).filter { it.isNotEmpty() }.joinToString(" · "))
 
 /** The day so far. Without an average price the premium is only what was seen while the panel was open, and it says "partial". */
 fun wholeDay(c: Contract?): FlowCell = when {
     c == null || c.vol == null || c.vol == 0.0 -> FlowCell(DASH, "")
-    c.prem != null -> FlowCell(fmtCompact(c.prem), count(c.vol))
+    c.prem != null -> FlowCell(fmtCompact(c.prem), contracts(c.vol))
     c.seen > 0 -> FlowCell(fmtCompact(c.seen), "partial")
-    else -> FlowCell(DASH, count(c.vol))
+    else -> FlowCell(DASH, contracts(c.vol))
 }
 
 /** The line over the table: the feed is off, the figures are old, or the market is closed. The flag is amber's. */

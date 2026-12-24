@@ -383,7 +383,7 @@ private fun CandleChart(sym: String, b: Bars, height: Dp) {
                     Column(Modifier.weight(0.74f), verticalArrangement = Arrangement.SpaceBetween) {
                         listOf(high, (high + low) / 2, low).distinct().forEach { Text(priceText(it, "", null), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
                     }
-                    Box(Modifier.weight(0.26f), contentAlignment = Alignment.TopStart) { Text(count(most), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+                    Box(Modifier.weight(0.26f), contentAlignment = Alignment.TopStart) { Text(contracts(most), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(end = 50.dp), horizontalArrangement = Arrangement.SpaceBetween) {
