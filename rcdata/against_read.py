@@ -182,7 +182,7 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "unknown source"
     if s[0] not in ROLES:
         return f"source is {s[0]}"
-    if not cr.in_source(item["quote"], item["source"], src):
+    if not cr.quoted(item["quote"], s[1]):
         return "quote not in its source"
     if not cr.numbers_written([item.get("value"), item.get("value_high")], item["quote"]):
         return "a number is not in the quote"

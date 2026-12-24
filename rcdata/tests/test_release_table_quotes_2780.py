@@ -45,14 +45,20 @@ def test_a_table_row_over_two_release_lines_is_kept_without_our_line_tag():
     assert [(d["index"], d["why"]) for d in got["dropped"]] == [(i, "quote not in its source") for i in range(3, 10)]
 
 
-def test_the_evidence_against_reads_a_table_row_the_same_way():
-    def item(quote: str) -> dict:
-        return {"kind": "other", "point": "Gross profit", "source": "R2", "value": 76155, "quote": quote}
-    got = ar.check(ar.parse(json.dumps({"against": [
-        item("GAAP total gross profit (a) [R3] $ 76,155"),
-        item("$ 76,155 Share-based compensation expense")]})), MESSAGE)
-    assert [a["quote"] for a in got["against"]] == ["GAAP total gross profit (a) $ 76,155"]
-    assert [(d["index"], d["why"]) for d in got["dropped"]] == [(1, "quote not in its source")]
+def test_only_the_lists_no_page_shows_take_a_quote_over_two_lines():
+    row = {"source": "R2", "quote": "GAAP total gross profit (a) $ 76,155", "unit": "USD thousand"}
+    one = {"source": "R3", "quote": "[R3] $ 76,155", "unit": "USD thousand"}            # one line, our tag taken out
+    got = cr.check(cr.parse(json.dumps({
+        "one_offs": [{**row, "item": "Gross profit", "amount": 76155}],
+        "segment_kpis": [{**x, "name": "Gross profit", "value": 76155} for x in (row, one)]})), MESSAGE)
+    assert [x["quote"] for x in got["one_offs"]] == ["GAAP total gross profit (a) $ 76,155"]
+    assert [x["quote"] for x in got["segment_kpis"]] == ["$ 76,155"]
+    assert [(d["field"], d["index"], d["why"]) for d in got["dropped"]] == [
+        ("segment_kpis", 0, "quote not in its source")]
+    against = ar.check(ar.parse(json.dumps({"against": [
+        {**x, "kind": "other", "point": "Gross profit", "value": 76155} for x in (row, one)]})), MESSAGE)
+    assert [x["quote"] for x in against["against"]] == ["$ 76,155"]
+    assert [(d["index"], d["why"]) for d in against["dropped"]] == [(0, "quote not in its source")]
 
 
 def test_a_whole_reconciliation_is_kept_and_a_cut_list_names_what_it_left_out():

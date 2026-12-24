@@ -59,7 +59,10 @@ MAX_ITEMS = 12
 MAX_RECONCILIATION = 40
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
-#: How many release lines around the named one a quote may run over (:func:`in_source`).
+#: The lists whose quote may run over several release lines (:func:`in_source`). No page shows them: when a release
+#: stacks a table's cells by column, a label can still meet another row's figure there (#2786).
+OVER_LINES = ("reconciliation", "one_offs")
+#: How many release lines around the named one such a quote may run over.
 NEAR_LINES = 8
 
 ROLES = ("operator", "ir", "management", "analyst", "unknown")
@@ -504,7 +507,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return f"source is {s[0]}"
     if field == "guide" and prepared_separately and s[0] != "release":
         return "prepared remarks not in the call: guide from the release only"
-    if not in_source(item["quote"], item["source"], src):
+    if not (in_source(item["quote"], item["source"], src) if field in OVER_LINES else quoted(item["quote"], s[1])):
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], item["quote"]):
         return "words not in the quote"
