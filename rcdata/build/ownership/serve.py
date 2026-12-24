@@ -78,8 +78,9 @@
   the board can list where the series broke.
 - *A share that becomes reportable is not a buy* (#2664): a share first enters the SEC's 13(f) list in a quarter
   (AstraZeneca's ordinary share, 2026 Q1, once it was listed in New York), and holders of years report it for the
-  first time. ``_reportable`` names such a ticker and quarter: one of its CUSIPs is on the quarter's list and on no
-  earlier one, ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
+  first time. A share that left the list and comes back is the same (#2849: PNI, 2026 Q1). ``_reportable`` names such a
+  ticker and quarter: one of its CUSIPs is on the quarter's list and not on the list of the quarter before,
+  ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
   unlike a listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
   ``LINE_MOVES`` line does not count), the CUSIP's filers grew ``REPORTABLE_GROWTH`` times or more, and the buy that
   reads out of it is ``REPORTABLE_BUY`` or more of the ticker's shares. An old CUSIP no source names then counts as
@@ -633,9 +634,9 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
                  SELECT DISTINCT cusip, last_day(make_date(CAST(left(quarter, 4) AS INTEGER),
                                                            3 * CAST(right(quarter, 1) AS INTEGER), 1)) AS period
                  FROM read_parquet({base.sql_path(sec13f_list.parquet_path())})),
-             f AS (SELECT cusip, min(period) AS period FROM l GROUP BY cusip),
-             n AS (SELECT cusip, period, {before.format('period')} AS prev FROM f
-                   WHERE {before.format('period')} IN (SELECT period FROM l))
+             n AS (SELECT cusip, period, {before.format('period')} AS prev FROM l
+                   WHERE {before.format('period')} IN (SELECT period FROM l)
+                     AND (cusip, {before.format('period')}) NOT IN (SELECT (cusip, period) FROM l))
         SELECT DISTINCT m.ticker, m.period
         FROM n JOIN sec13f_cusip_map m ON m.cusip = n.cusip AND m.period = n.period
         JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}

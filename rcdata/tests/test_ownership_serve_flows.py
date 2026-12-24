@@ -549,18 +549,20 @@ def test_a_share_that_becomes_reportable_is_not_a_buy(monkeypatch, http_mock):
     assert [(r["ticker"], r["kind"]) for r in read.filer_breaks_13f(["AAPL", "MSFT"])] == [("AAPL", "reportable")]
 
 
-def test_only_a_share_held_before_its_first_list_became_reportable():
-    """#2664: which first listings count. OLDLINE held its ADS under ``LINE_MOVES`` (AZN); RENUMBERED held another
-    listed CUSIP the quarter before (a CUSIP change, its flow is right); IPO was held by nobody two quarters before;
+def test_only_a_share_held_while_off_the_list_became_reportable():
+    """#2664: which listings count. BACK left the list and came back (#2849, PNI); OLDLINE held its ADS under
+    ``LINE_MOVES`` (AZN); RENUMBERED held another listed CUSIP the quarter before (a CUSIP change, its flow is right); IPO was held by nobody two quarters before;
     ONE had one filer; CARRIED bought little (XOM's new CUSIP); LATE kept its holders (SEAT, listed late); LONG has
     been on the list since the first one, which itself marks nothing."""
-    _list_13f({"2026q1": ["111111111", "222222222", "555555555"], "2026q2": ["111111111", "222222222", "555555555"],
-               "2026q3": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE", "FFFFFFFFF", "555555555"]})
+    _list_13f({"2025q4": ["111111111", "222222222", "555555555", "GGGGGGGGG"],
+               "2026q1": ["111111111", "222222222", "555555555"], "2026q2": ["111111111", "222222222", "555555555"],
+               "2026q3": ["AAAAAAAAA", "BBBBBBBBB", "CCCCCCCCC", "DDDDDDDDD", "EEEEEEEEE", "FFFFFFFFF", "GGGGGGGGG",
+                          "555555555"]})
     q1 = date(2026, 3, 31)
     rows = [(c, p, t, "spine/security", h) for c, t, held in [
         ("AAAAAAAAA", "OLDLINE", (2, 2, 9)), ("BBBBBBBBB", "RENUMBERED", (2, 2, 9)), ("CCCCCCCCC", "IPO", (0, 3, 9)),
         ("DDDDDDDDD", "ONE", (1, 1, 9)), ("EEEEEEEEE", "CARRIED", (2, 2, 9)), ("FFFFFFFFF", "LATE", (2, 8, 9)),
-        ("555555555", "LONG", (5, 5, 5)), ("222222222", "RENUMBERED", (9, 9, 0))]
+        ("GGGGGGGGG", "BACK", (2, 2, 9)), ("555555555", "LONG", (5, 5, 5)), ("222222222", "RENUMBERED", (9, 9, 0))]
         for p, h in zip((q1, Q2, Q3), held) if h]
     rows.append(("111111111", Q2, "OLDLINE", serve.MOVED, 50))
     con = duckdb.connect()
@@ -571,6 +573,6 @@ def test_only_a_share_held_before_its_first_list_became_reportable():
         con.execute("CREATE TABLE _tot AS SELECT DISTINCT ticker, period, 100.0 AS shares FROM sec13f_cusip_map")
         con.execute("CREATE TABLE _flow AS SELECT ticker, period, if(ticker = 'CARRIED', 5.0, 60.0) AS buy FROM _tot")
         serve._newly_reportable(con)
-        assert con.execute("SELECT * FROM _reportable").fetchall() == [("OLDLINE", Q3)]
+        assert con.execute("SELECT * FROM _reportable ORDER BY ticker").fetchall() == [("BACK", Q3), ("OLDLINE", Q3)]
     finally:
         con.close()
