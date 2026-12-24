@@ -85,3 +85,15 @@ def test_a_long_list_is_kept_whole():
     point = {"kind": "other", "point": "Gross profit", "source": "T0", "quote": "Gross profit was up."}
     against = ar.check(ar.parse(json.dumps({"against": [point] * 28})), MESSAGE)
     assert (len(against["against"]), against["dropped"]) == (28, [])
+
+
+def test_an_item_that_fails_its_check_takes_no_place():
+    """The cap counts checked items: invalid ones before them must not push valid ones out (#2799)."""
+    kpi = {"name": "Gross profit", "direction": "stated", "source": "T0", "quote": "Gross profit was up."}
+    got = cr.check(cr.parse(json.dumps({"segment_kpis": [{**kpi, "quote": "Not said."}] * cr.MAX_ITEMS + [kpi] * 2})),
+                   MESSAGE)
+    assert (len(got["segment_kpis"]), got["checked"]["dropped"]) == (2, cr.MAX_ITEMS)
+    point = {"kind": "other", "point": "Gross profit", "source": "T0", "quote": "Gross profit was up."}
+    against = ar.check(ar.parse(json.dumps({"against": [{**point, "quote": "Not said."}] * ar.MAX_ITEMS
+                                            + [point] * 2})), MESSAGE)
+    assert (len(against["against"]), against["checked"]["dropped"]) == (2, ar.MAX_ITEMS)
