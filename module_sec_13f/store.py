@@ -24,8 +24,8 @@ breaks, from ``engine.START_QUARTER`` on (the range the board shows), and is the
 ``reportable`` marks (#2664) are the exception: they say why a change is no trade and restate no number, so they are the
 builder's in every quarter, and a mark it no longer makes leaves.
 
-Once, the closed quarters were taken again (#2860): they had been stored before the builder's fixes to doubled funds and to
-the dollars of filers who did not report in thousands. ``RETAKE`` names the last such time; a file that has not done it
+Once, the closed quarters are taken again (#2860; avo, 24 Dec 2026): they were stored before the build's fix to doubled
+funds, and part of the older ones with dollars far too high. ``RETAKE`` names the last such time; a file that has not done it
 does it in its next ``sync``, and its quarters are closed again after it.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
@@ -256,33 +256,67 @@ def read_breaks(tickers) -> dict[str, list[dict]]:
 def sync() -> tuple[dict, dict, bool]:
     """``(totals, breaks, written)``: bring the file up to the live build when it is not current, then return what
     it holds. Nothing is written when the file is current or there is no ownership store; a closed quarter in the
-    file is never rewritten, it only takes the cells it does not hold (``merge``, #2152).
+    file is not rewritten, it only takes the cells it does not hold (``merge``, #2152), but for the one ``_retake``.
 
     Every read here is strict (#2180): a read that fails raises before anything is deleted, and the caller
     (``app.runners.run_sec_13f_latest``) says so on the board, which renders from the builder."""
     stamp = source_stamp()
-    retake = stamp is not None and stored_stamp(strict=True, key=RETAKE_KEY) != RETAKE
-    if stamp is not None and stamp == stored_stamp(strict=True) and not retake:
+    if stamp is not None and stored_stamp(strict=True, key=RETAKE_KEY) != RETAKE:
+        _retake()
+    if stamp is not None and stamp == stored_stamp(strict=True):
         return stored_totals(strict=True), stored_breaks(strict=True), False
     # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
     src_totals, stored = ownership.sec13f_totals(), stored_totals(strict=True)
-    stored_brk, keep = stored_breaks(strict=True), closed_periods(stored)
-    retake = retake and bool(src_totals)
-    if retake:
-        # A cell the builder no longer has stays, and so does a quarter the board does not show.
-        def stays(t: str, p: str) -> bool:
-            return p < START_QUARTER or p not in src_totals.get(t, {})
-        stored = {t: {p: c for p, c in periods.items() if stays(t, p)} for t, periods in stored.items()}
-        stored_brk = {t: [b for b in rows if stays(t, b["period"])] for t, rows in stored_brk.items()}
-        keep = {p for p in keep if p < START_QUARTER}
-    else:
-        _log_drift(stored, src_totals, keep)
-    totals, breaks = merge(stored, src_totals, stored_brk, _builder_breaks(src_totals, stored))
+    keep = closed_periods(stored)
+    _log_drift(stored, src_totals, keep)
+    totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), _builder_breaks(src_totals, stored))
     written = stamp is not None and bool(src_totals)        # no build to take: the file stays as it is
     if written:
-        write(totals, breaks, stamp, keep=keep, retake=retake)
+        write(totals, breaks, stamp, keep=keep)
     # In the file's order, so the draw of the sync and the next one, which reads the file, are the same.
     return dict(sorted(totals.items())), breaks, written
+
+
+def _retake() -> None:
+    """Take the file's closed quarters again from the build, once (``RETAKE``). One quarter at a time, each whole in its
+    own transaction, so neither the 2.7 million breaks nor their rewrite are in memory together. ``RETAKE`` is written
+    last: after a break-off every quarter is wholly old or wholly new, and the next ``sync`` starts over. A cell the build
+    no longer has stays with its breaks, and so does a quarter before ``START_QUARTER``."""
+    closed = {_iso(r["period"]) for r in _query(f"SELECT DISTINCT period FROM {CELLS} WHERE closed", strict=True,
+                                                table=CELLS)}
+    if not closed:                                          # a new file: ``write`` sets the mark
+        return
+    by_period: dict[str, dict[str, dict]] = {}
+    for t, periods in ownership.sec13f_totals().items():
+        for p, cell in periods.items():
+            if p >= START_QUARTER:
+                by_period.setdefault(p, {})[t] = cell
+    if not by_period:                                       # no build to take
+        return
+    now = time.time()
+
+    def _quarter(tx, p: str, breaks: list[dict]) -> None:
+        for table in (CELLS, BREAKS):
+            tx.ensure_table(table)
+        tx.write_rows(CELLS, [{"ticker": t, "period": p, **{m: c.get(m) for m in METRICS},
+                               "complete": bool(c.get("complete")), "closed": True, "stored_at": now}
+                              for t, c in by_period[p].items()])
+        taken = f"period = ? AND ticker IN (SELECT ticker FROM {CELLS} WHERE period = ? AND stored_at = ?)"
+        gone = tx.execute(f"DELETE FROM {BREAKS} WHERE {taken}", [p, p, now]).fetchone()[0]
+        # A build without its breaks table reads as no rows, and the stored ones would be lost for good.
+        if gone and not breaks:
+            raise RuntimeError(f"13F board file: the ownership build has no breaks for {p}; the quarter stays as it is")
+        tx.insert_new(BREAKS, breaks)
+
+    todo = sorted(closed & by_period.keys())
+    for p in todo:
+        read = ownership.sec13f_filer_breaks(by_period[p], strict=True, periods=[p])
+        breaks = [{"ticker": t, "period": p, **{k: b.get(k) for k in BREAK_FIELDS}, "stored_at": now}
+                  for t, rows in read.items() for b in rows]
+        rawstore.atomic(lambda tx, p=p, breaks=breaks: _quarter(tx, p, breaks), db=DB)
+    rawstore.atomic(lambda tx: tx.write_rows(META, [{"key": RETAKE_KEY, "value": json.dumps(RETAKE),
+                                                     "updated_at": now}]), db=DB)
+    logger.info("13F board file: %d closed quarter(s) taken again (%s)", len(todo), RETAKE)
 
 
 def _log_drift(stored: dict, source: dict, closed: set[str]) -> None:
@@ -297,12 +331,12 @@ def _log_drift(stored: dict, source: dict, closed: set[str]) -> None:
                        len(far), DRIFT * 100, ", ".join(far[:5]))
 
 
-def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(), retake: bool = False) -> None:
+def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
     one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell is inserted only where its
     key is not stored yet (#2152), and a break only with it, so a second sync that read the file before this one wrote
     cannot restate it. The ``reportable`` marks are replaced in every period. Only rows to write are prepared: a closed
-    quarter's others are in the file (#2782). ``retake``: closed quarters outside ``keep`` are replaced too, once."""
+    quarter's others are in the file (#2782)."""
     now = time.time()
 
     def cell_rows(wanted) -> list[dict]:
@@ -324,7 +358,7 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(), 
         # #2180: a closed quarter the file holds and ``keep`` lacks (a read that came back short, or an overlapping
         # sync's older read) would be deleted below. Nothing is written then.
         closed = {_iso(r[0]) for r in tx.execute(f"SELECT DISTINCT period FROM {CELLS} WHERE closed").fetchall()}
-        if closed - set(kept) and not retake:
+        if closed - set(kept):
             raise RuntimeError(f"13F board file: closed period(s) {sorted(closed - set(kept))} not kept; nothing "
                                "written")
         tx.execute(f"DELETE FROM {CELLS}{not_kept}", kept)
@@ -338,8 +372,7 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(), 
         tx.write_rows(CELLS, cells)
         tx.insert_new(BREAKS, brk)
         tx.write_rows(META, [{"key": k, "value": json.dumps(v), "updated_at": now}
-                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE))[:2 if retake else 1]])
-
+                             for k, v in ((SOURCE_KEY, stamp), (RETAKE_KEY, RETAKE))])
         return len(cells), len(brk)
 
     logger.info("13F board file: %d cells and %d breaks written, %d closed period(s) kept",

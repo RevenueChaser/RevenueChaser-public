@@ -16,6 +16,7 @@ from revenuechaser.core import ownership, rawstore
 from revenuechaser.module_sec_13f import engine, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
+P1 = "2025-12-31"
 P0 = "2018-12-31"                                   # before engine.START_QUARTER: the board does not show it
 _BREAKS = ownership.sec13f_filer_breaks           # the real reader, before a fixture replaces it
 
@@ -221,8 +222,8 @@ def test_the_closed_quarters_are_taken_again_once_2860(builder):
     _not_retaken()
     builder["totals"] = {"SPY": {P0: _cell(5.0, closed=True), Q1: _cell(100.0, closed=True), Q2: _cell(9.0)}}
     builder["breaks"] = {"SPY": [_brk(P0, 7.0), _brk(Q1, 20.0), _brk(Q1, 4.0, cik="2")]}
-    totals, breaks, written = store.sync()
-    assert written and totals == store.stored_totals() and breaks == store.stored_breaks()
+    totals, breaks, _ = store.sync()
+    assert totals == store.stored_totals() and breaks == store.stored_breaks()
     assert {p: c["shares"] for p, c in totals["SPY"].items()} == {P0: 50.0, Q1: 100.0, Q2: 9.0}
     assert totals["OLD"][Q1]["shares"] == 3.0 and breaks["OLD"] == [_brk(Q1, 2.0)]
     assert breaks["SPY"] == [_brk(P0, 1.0), _brk(Q1, 20.0), _brk(Q1, 4.0, cik="2")]
@@ -240,6 +241,44 @@ def test_a_retake_with_no_build_to_read_changes_nothing_2860(builder):
     builder["totals"] = {}
     assert store.sync()[2] is False
     assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_stamp(key=store.RETAKE_KEY) is None
+
+
+def test_a_retake_from_a_build_without_breaks_leaves_the_file_as_it_was_2860(builder):
+    builder["totals"] = {"SPY": {Q1: _cell(200.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(Q1, 40.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {}
+    with pytest.raises(RuntimeError, match="no breaks"):
+        store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 200.0 and store.stored_breaks() == {"SPY": [_brk(Q1, 40.0)]}
+    assert store.stored_stamp(key=store.RETAKE_KEY) is None
+
+
+def test_a_retake_that_breaks_off_is_done_again_2860(builder, monkeypatch):
+    builder["totals"] = {"SPY": {P1: _cell(20.0, closed=True), Q1: _cell(200.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(P1, 4.0), _brk(Q1, 40.0)]}
+    store.sync()
+    _not_retaken()
+    builder["totals"] = {"SPY": {P1: _cell(10.0, closed=True), Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {"SPY": [_brk(P1, 2.0), _brk(Q1, 20.0)]}
+    read = ownership.sec13f_filer_breaks
+
+    def fails(tickers, strict=False, periods=None, kind=None):
+        if Q1 in periods:
+            raise OSError("the store went away")
+        return read(tickers, strict=strict, periods=periods, kind=kind)
+
+    with monkeypatch.context() as m:
+        m.setattr(ownership, "sec13f_filer_breaks", fails)
+        with pytest.raises(OSError):
+            store.sync()
+    assert {p: c["shares"] for p, c in store.stored_totals()["SPY"].items()} == {P1: 10.0, Q1: 200.0}
+    assert store.stored_breaks() == {"SPY": [_brk(P1, 2.0), _brk(Q1, 40.0)]}
+    store.sync()
+    assert store.stored_totals()["SPY"][Q1]["shares"] == 100.0
+    assert store.stored_breaks() == {"SPY": [_brk(P1, 2.0), _brk(Q1, 20.0)]}
 
 
 def test_a_closed_cell_the_build_moved_away_from_is_named_in_the_log_2860(builder, caplog):
