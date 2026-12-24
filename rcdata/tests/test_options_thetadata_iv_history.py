@@ -14,6 +14,7 @@ from revenuechaser.rcdata.build import base, thetadata
 from revenuechaser.rcdata.build.options import tables
 from revenuechaser.rcdata.build.options import thetadata_iv_history as ih
 from revenuechaser.rcdata.build.options import thetadata_option_chain as oc
+from revenuechaser.rcdata.build.ownership import common
 
 D = date(2026, 11, 2)                                   # a Monday
 EOD = ("symbol,expiration,strike,right,created,last_trade,open,high,low,close,volume,count,bid_size,bid_exchange,bid,"
@@ -188,3 +189,15 @@ def test_an_oi_file_copied_in_after_typing_types_the_root_again_and_its_open_int
         ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
     row = _daily(D)
     assert ih.typed("AAA") and row["call_open_interest"] == 70 and row["fetched_at"] > 0, "the re-type's row wins"
+
+
+def test_a_class_shares_history_has_the_spines_ticker(monkeypatch):
+    monkeypatch.setattr(common, "spine_tickers", lambda: {"AAA", "ZQB-B"})
+    base.write_raw_json(oc.plan_path(date(2026, 12, 11)), {"quote_roots": ["ZQBB"], "roots": ["ZQBB"], "etfs": []})
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+    assert {(p, s) for p, s, _ in asked} == {("option/history/eod", "ZQBB"), ("stock/history/eod", "ZQB.B")}
+    for table in ("iv_daily", "option_daily"):
+        part = tables.partition_path(ih.SOURCE, table, D)
+        assert duckdb.connect().execute(f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)})").fetchall() == [("ZQB-B",)]
