@@ -67,6 +67,8 @@ class EarningsTest {
             assertEquals(tab, v1.toSet(), earnBody(page, tab).map { it.id }.toSet() + v1.filter { it in EARN_HEAD })
         }
         assertEquals(listOf("insiderBuys", "score", "acceleration", "liquidity", "rotation", "gex"), earnBody(page, "scan").map { it.id })
+        assertTrue("The day and the last day to trade before it stand in every card's head (#2383)", setOf("datetime", "tradeBy").all { it in EARN_HEAD })
+        assertTrue(earnBody(page, "full").none { it.id == "tradeBy" })
     }
 
     @Test fun aCellKeepsItsWordsItsDrawingAndWhatV1ShowsUnderThePointer() {
