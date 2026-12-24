@@ -28,8 +28,8 @@ from . import call_read as cr
 #: (an analyst turn is a pushback and only it), a reaffirmed outlook is no cut, and a compared decline is a miss.
 PROMPT_VERSION = "earnings.against-3"
 
-#: The most items one answer keeps, in the order the model gave them.
-MAX_ITEMS = 12
+#: The most items one answer keeps, in the order the model gave them (40 for the reason of ``call_read.MAX_ITEMS``).
+MAX_ITEMS = 40
 
 #: What an item is: a result below its comparison, a guide cut or a weak outlook, a risk management names, an
 #: analyst's challenge, a one-off that flatters the quarter, or anything else against it.

@@ -53,10 +53,9 @@ NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported a
 MAX_CHARS = 160_000
 #: The release is cut at a paragraph boundary past this length (a release's tail is tables and safe harbor).
 RELEASE_MAX_CHARS = 40_000
-#: The most items one field keeps; a longer list is cut, in the order the model gave it.
-MAX_ITEMS = 12
-#: A release's reconciliation is a table: AAOI's has 27 lines, and 12 cut it without a word (#2780).
-MAX_RECONCILIATION = 40
+#: The most items one field keeps; a longer list is cut, in the order the model gave it. 40 is a bound on a runaway
+#: answer, not a page's length: 12 cut lists that ran to 29 items (26 calls measured, 24 Dec 2026).
+MAX_ITEMS = 40
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
 #: The lists whose quote may run over several release lines (:func:`in_source`). No page shows them: when a release
@@ -388,9 +387,8 @@ def parse(raw) -> dict | None:
         if not isinstance(items, list):
             return None
         kept = []
-        cap = MAX_RECONCILIATION if field == "reconciliation" else MAX_ITEMS
-        out["dropped"] += [{"field": field, "index": i, "why": OVER} for i in range(cap, len(items))]
-        for i, item in enumerate(items[:cap]):
+        out["dropped"] += [{"field": field, "index": i, "why": OVER} for i in range(MAX_ITEMS, len(items))]
+        for i, item in enumerate(items[:MAX_ITEMS]):
             shaped, why = _shape(field, item)
             if shaped is None:
                 out["dropped"].append({"field": field, "index": i, "why": why})

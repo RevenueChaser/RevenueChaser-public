@@ -75,3 +75,13 @@ def test_a_whole_reconciliation_is_kept_and_a_cut_list_names_what_it_left_out():
     assert got["dropped"] == [{"field": "segment_kpis", "index": i, "why": "over MAX_ITEMS"}
                               for i in (cr.MAX_ITEMS, cr.MAX_ITEMS + 1)]
     assert (got["checked"]["kept"], got["checked"]["dropped"]) == (cr.MAX_ITEMS, 0), "a cut item failed no check"
+
+
+def test_a_long_list_is_kept_whole():
+    """The longest lists measured on 24 Dec 2026: 29 segment lines (LEN) and 28 points against a quarter (DAVA)."""
+    kpi = {"name": "Gross profit", "direction": "stated", "source": "T0", "quote": "Gross profit was up."}
+    got = cr.check(cr.parse(json.dumps({"segment_kpis": [kpi] * 29})), MESSAGE)
+    assert (len(got["segment_kpis"]), got["dropped"]) == (29, [])
+    point = {"kind": "other", "point": "Gross profit", "source": "T0", "quote": "Gross profit was up."}
+    against = ar.check(ar.parse(json.dumps({"against": [point] * 28})), MESSAGE)
+    assert (len(against["against"]), against["dropped"]) == (28, [])
