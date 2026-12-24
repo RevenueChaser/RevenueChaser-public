@@ -177,6 +177,13 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
             assert proxy.decide(method, path, LOGIN).status == 404, path
 
 
+def test_lifecycle_has_one_press():
+    d = proxy.decide("POST", "/run/module_lifecycle", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/module_lifecycle"
+    assert proxy.decide("POST", "/run/module_lifecycle", {}).status == 403
+    assert proxy.decide("GET", "/run/module_lifecycle", LOGIN).status == 405
+
+
 def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
     d = proxy.decide("GET", "/api/oipd/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/oipd/v2"
