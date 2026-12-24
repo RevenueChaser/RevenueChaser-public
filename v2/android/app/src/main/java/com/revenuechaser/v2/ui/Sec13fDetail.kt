@@ -2,6 +2,7 @@ package com.revenuechaser.v2.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -286,12 +287,33 @@ private fun F13Extra(s: F13Section) {
                 if (mm < 100) Box(Modifier.weight(100 - mm).fillMaxHeight().background(c.accent))
             }
         }
+        if (s.bars.isNotEmpty()) F13Bars(s.bars)
+        s.underBars?.let { Text(it, color = c.fg, fontSize = 12.5.sp, lineHeight = 17.sp) }
         s.tag?.let { Chip(it, c.amber, c.amberSoft) }
         var pick by remember(s) { mutableStateOf((s.lists.firstOrNull { it.second.isNotEmpty() } ?: s.lists.lastOrNull())?.first) }
         if (s.lists.size > 1) RcSegmented(s.lists.map { it.first to it.first }, pick ?: "", Modifier) { pick = it }
         val rows = s.lists.firstOrNull { it.first == pick }?.second.orEmpty()
         if (rows.isNotEmpty()) F13List(s.heads, rows) else if (s.lists.size > 1) Text("None in this quarter.", color = c.fg, fontSize = 12.5.sp)
+        s.underList?.let { Text(it, color = c.fg, fontSize = 12.5.sp) }
         CoQuiet(s.note)
+    }
+}
+
+/** One line a quarter: its name, its bar and its amount; an incomplete one is an outline, and its star says so in words. */
+@Composable
+private fun F13Bars(bars: List<F13Bar>) {
+    val c = LocalRc.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        bars.forEach { b ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(b.label, color = c.fg, fontSize = 12.sp, style = Tabular, modifier = Modifier.width(56.dp))
+                Box(Modifier.weight(1f)) {
+                    val shape = RoundedCornerShape(2.dp)
+                    if (b.part > 0) Box(Modifier.fillMaxWidth(b.part.toFloat().coerceIn(0.01f, 1f)).height(10.dp).clip(shape).then(if (b.partial) Modifier.border(1.dp, c.data1, shape) else Modifier.background(c.data1)))
+                }
+                Text(b.text, color = c.fg, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(64.dp))
+            }
+        }
     }
 }
 

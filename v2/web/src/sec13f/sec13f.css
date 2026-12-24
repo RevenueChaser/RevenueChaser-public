@@ -46,6 +46,11 @@
 .rc-13f-kpis { display: flex; gap: var(--sp-4); }
 .rc-13f-split { display: block; height: 8px; overflow: hidden; background: var(--accent); border-radius: var(--r-pill); }
 .rc-13f-split i { display: block; height: 100%; background: var(--muted); }
+.rc-13f-spent { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; margin: 0; padding: 0; list-style: none; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-13f-spent > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: var(--sp-2); padding: 2px 0; }
+.rc-13f-spent > li > span:last-child { text-align: right; }
+.rc-13f-spent i { display: block; height: 10px; background: var(--data-1); border: 1px solid var(--data-1); border-radius: 2px; }
+.rc-13f-spent [data-partial] i { background: none; border-style: dashed; }
 .rc-13f-list { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, auto); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .rc-13f-list > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: var(--sp-2); padding: var(--sp-1) 0; border-bottom: 1px solid var(--border); }
 .rc-13f-list > div > span { min-width: 0; overflow-wrap: anywhere; }

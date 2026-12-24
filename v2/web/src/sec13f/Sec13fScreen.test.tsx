@@ -6,6 +6,7 @@ import { forgetTickerNames } from '../components/tickers';
 import { defaults } from '../screener/filters';
 import { SHARED_KEY } from '../screener/filterState';
 import type { BoardData, Pack } from './data';
+import { ExtraSections, type ExtrasData } from './Extras';
 import { DRAWING_MS } from './load';
 import Sec13fScreen from './Sec13fScreen';
 import sample from './sec13f.sample.json';
@@ -240,6 +241,39 @@ describe('an opened row', () => {
     expect(container.querySelector('[data-rc="13f-charts"]')).toBeNull();
     press('CASK');
     await waitFor(() => expect(container.querySelector('[data-rc="13f-detail"]')).toBeNull());
+  });
+
+  it("has the company's lobbying: eight quarters, the star of one not complete, and who filed (OF17)", async () => {
+    const { container } = open();
+    await drawn(container);
+    press('CASK');
+    const side = await rail(container);
+    const part = () => side.querySelector('section[aria-label="Lobbying spend (LDA)"]') as HTMLElement;
+    await waitFor(() => expect(part()).not.toBeNull());
+    expect(part().textContent).toContain('$3.10M in 2026 Q2, from the company’s own report.');
+    const lines = [...part().querySelectorAll('li')];
+    expect(lines.map((x) => x.textContent)).toEqual([
+      '2026 Q3$980K*', '2026 Q2$3.10M', '2026 Q1$2.64M', '2025 Q4$2.40M', '2025 Q3$2.48M', '2025 Q2—', '2025 Q1$2.10M', '2024 Q4$1.90M']);
+    expect(lines.map((x) => x.hasAttribute('data-partial'))).toEqual([true, ...Array(7).fill(false)]);
+    expect(lines[1].querySelector('i')?.style.width).toBe('100%');
+    expect(lines[5].querySelector('i')).toBeNull();
+    expect(part().textContent).toContain('* Not complete: not every report is filed or fetched yet');
+    expect([...part().querySelectorAll('[role="row"]')].map((x) => x.textContent)).toEqual([
+      'FilerForAmount', 'CASK SYSTEMS INCin-houseCASK SYSTEMS INC$3.10M', 'PIER NINE ADVISORS LLCCASK SYSTEMS INC$90Knot added', 'NORTHGATE PUBLIC POLICYCASK SYSTEMS INC$60Knot added']);
+    expect(part().textContent).toContain('Source: LDA.gov, retrieved 2026-12-23. Senate Office of Public Records cannot vouch for the data');
+  });
+
+  it('says when the lobbying is what outside firms report, and how many of the filers it shows (OF17)', () => {
+    const one = { quarter: '2026q3', amount: 100_000, in_house: false, partial: false };
+    const filers = [{ filer: 'FIRM A', client: 'ACME INC', in_house: false, amount: 60_000, counted: true }];
+    const bare = { options: { filers: 0 }, prn: { rows: [] } };
+    const data = { ...bare, lobbying: { quarters: [one], newest: one, filers, total: 12, retrieved: null } } as unknown as ExtrasData;
+    const { container, rerender } = render(<ExtraSections data={data} />);
+    expect(container.textContent).toContain('$100K in 2026 Q3, the income its outside firms report.');
+    expect(container.textContent).toContain('First 1 of 12 filers shown.');
+    expect(container.textContent).not.toContain('Not complete');
+    rerender(<ExtraSections data={{ ...bare, lobbying: { ...data.lobbying, quarters: [], filers: [] } } as unknown as ExtrasData} />);
+    expect(container.textContent).toBe('');
   });
 
   it('without its extras keeps its own numbers and says so; a ticker that is not here is said', async () => {
