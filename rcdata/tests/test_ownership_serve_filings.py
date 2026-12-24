@@ -18,7 +18,7 @@ from revenuechaser.rcdata.build.ownership import sec, sec13f, serve
 
 from . import ownership_fixture as ox
 from .ownership_serve_world import (
-    PRICES, Q2, Q3, _book, _book_day, _f, _h, _issues, _serve, _served, _thirteen_f
+    Q2, Q3, _book, _book_day, _f, _h, _issues, _serve, _served, _thirteen_f
 )  # noqa: F401 (the shared world: its helpers and the fixtures a test asks for by name)
 
 
@@ -255,46 +255,6 @@ def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cove
     _serve()
     assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 5,)]
     assert not any(k == "value_row_replaced" for k, _ in _issues())
-
-
-def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, http_mock):
-    """#2850, live: BAC-PL 2021 Q4 at 1,000 times its shares made $79M read as $79B. Filer 5 holds more MSFT than all
-    the others together at $400 (Russell's BAC-PL); its GME too, but at $25 a fund can (Stonepine's RADX), and its
-    BF-B looks swapped in one line only. Filer 6 has three swapped lines (OFI Invest 2023 Q1). Filer 7's MSFT is far
-    from its price but no more than the others hold (PNC's IVV)."""
-    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
-    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
-    ox.make_spine()
-    e = ox.Edgar()
-    msft, aapl, brk, bfa, bfb, gme = "594918104", "037833100", "084670702", "115637100", "115637209", "36467W109"
-    more = {"G29183103": 300.0, "422806109": 200.0, "422806208": 160.0, "999999999": 90.0}    # keep the medians clean
-
-    def filing(i, n, odd):
-        lines = [_h(f"ISSUER {c}", c, *odd.get(c, (px * n, n))) for c, px in {**PRICES, **more}.items()]
-        return _f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", lines)
-
-    e.add_day("2026-10-27", [filing(i, 100, {}) for i in range(1, 5)] + [
-        filing(5, 100, {msft: (40_000, 100_000), gme: (2_500, 100_000), bfb: (100, 5_800)}),
-        filing(6, 100, {msft: (100, 40_000), aapl: (100, 23_000), brk: (100, 45_000)}),
-        filing(7, 100, {msft: (100, 350)})])
-    e.install(http_mock)
-    _thirteen_f(as_of="2026-10-28")
-    row = _serve()
-    assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
-    got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map")}
-    assert got[msft] == 40_000 * 6 + 350 * 400 and got[aapl] == 23_000 * 7 and got[brk] == 45_000 * 7
-    assert got[gme] == 2_500 * 6 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 6 + 5_800 * 58
-    assert _served("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(950.0,)]
-    issues = _issues()
-    named = {(kind, f"{key[6]} {key.split('|')[2]}") for kind, key in issues
-             if kind in ("share_row_replaced", "value_row_replaced")}
-    assert {k for kind, k in named if kind == "share_row_replaced"} == {
-        f"5 {msft}", f"6 {msft}", f"6 {aapl}", f"6 {brk}"}
-    assert issues[("share_row_replaced", f"2000005|2026-09-30|{msft}")] == (
-        f"MANAGER 2000005, 2026-09-30, {msft}: 100,000 shares read as 100 ($40,000)")
-    assert {k for kind, k in named if kind == "value_row_replaced"} == {
-        f"5 {gme}", f"5 {bfb}", f"7 {msft}"}
-    assert "4 holdings whose share count was wrong by 300 times or more" in row["note"]
 
 
 def test_a_quarter_whose_deadline_fell_before_the_first_holdings_report_is_not_served(monkeypatch, http_mock):

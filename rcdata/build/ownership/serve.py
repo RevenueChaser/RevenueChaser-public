@@ -23,30 +23,14 @@
   holding it (``CONSENSUS_FILERS`` or more). A filer whose median ratio to those prices, over ``MIN_NAMES`` or more
   names, lies inside ``SCALE_BAND`` (1/3000 to 1/300, the old derive's band, which read closes instead) has its value
   read in thousands (``sec13f_filer_period.value_factor`` 1000), and one inside its inverse (300 to 3000) has it
-  divided by 1,000 (0.001). The factor never changes a share count. The test runs on every filing, before the rule
-  change too
+  divided by 1,000 (0.001). Shares never change. The test runs on every filing, before the rule change too
   (#780): a filer that wrote dollars while the rule still said thousands was read 1,000 times too high, and a few
   of them were enough to put the pre-2023 quarters' total value at $200-360T and AAPL's implied price at 6-41
   times its close. Three more guards (#780, after that fix ran live): a filer off by 1,000,000 (median ratio
   inside the band around it, ``SCALE_STEPS``) is rescaled the same way; a CUSIP's consensus price 300-3,000 times
   off **both** quarters beside it is moved back by 1,000 first (2022 Q3, when most holders already wrote dollars
   that were read as thousands); and one holding 300 times or more (``ROW_BAND``) from its consensus price, after its
-  filer's factor, is read at that price (``value_row_replaced`` on the issues board), unless its share count is what
-  is wrong.
-- *A share count that is wrong* (#2850: BAC-PL 2021 Q4, 54.5 million shares of a $1,000 preferred at a filed $79M,
-  read as $79B). A holding whose VALUE lies 300 times or more **below** its price is read at that price, as above,
-  but for two cases in which the count is proven wrong:
-
-  - *Swapped columns*: the VALUE field times the price is the share field within 1 % (``SWAP_ROOM``), in ``SWAPS`` or
-    more lines of the filing, as one line can look so by chance. They are swapped back.
-  - *More than everyone else*: at a price of ``DEAR`` or more, in a filer the median test can judge (``MIN_NAMES``),
-    its lines of the CUSIP hold more shares than all the holders whose lines agree with the price: a preferred of
-    $1,000 counted by its face amount, class B shares under BRK-A. The VALUE stands and the shares are VALUE over
-    price. Below ``DEAR`` one fund can hold most of a small company (Stonepine's RADX, 2026 Q2).
-
-  ``share_row_replaced`` on the issues board. Any other wrong count stays priced up: a wider rule, tried on six live
-  quarters on 24 Dec 2026, took away real positions. Nothing else changes a filed share count, but a line's units
-  (``LINE_MOVES``).
+  filer's factor, is read at that price (``value_row_replaced`` on the issues board).
 - *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
   the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
   units: ``line_moved``; (1) Compustat's dated identifier
@@ -222,10 +206,6 @@ DOWN_STEPS = (10.0, 100.0)
 # the median test) but not by more (#932).
 COVER_ROOM = 1.0 / SCALE_BAND[0]
 ROW_BAND = 300.0                         # one holding this far from its consensus price is read at that price (#780)
-# When a share count and not the VALUE is wrong (#2850, module doc).
-SWAP_ROOM = 1.01
-SWAPS = 3
-DEAR = 300.0                             # dollars a share
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -345,8 +325,6 @@ ISSUE_KINDS = {
                       "was rescaled",
     "value_row_replaced": "one of the largest holdings whose value lay 300 times or more from the 13F's own price "
                           "for it and was read at that price",
-    "share_row_replaced": "one of the largest holdings whose share count, not its value, was wrong by 300 times or "
-                          "more against the 13F's own price for it: read as value over price, or swapped with it",
     "value_suspect": "one of the largest filer-quarters left as filed whose VALUE per share lies over 3 times above or "
                      "below the 13F's own prices (VALUE or share counts wrong)",
     "cusip_not_listed": "a quarter's CUSIPs and dollars not on the SEC's Official List of Section 13(f) Securities for "
@@ -862,7 +840,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
 
 
 TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
-         "_pxfix", "_fac", "_far", "_rowfix", "_moved", "_held", "_succ",
+         "_pxfix", "_fac", "_rowfix", "_moved", "_held", "_succ",
          "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_deadline", "_tot", "_pos", "_shape",
          "_family",
          "_pairs", "_flow", "_reportable", "_tag", *sec13f_extras.TEMPS)
@@ -1111,8 +1089,7 @@ class OwnershipServe:
             found += self._issues(con, ctx.as_of or self.default_as_of())
             summary["rescaled"] = common.count(con, "sec13f_filer_period", "value_factor <> 1")
             summary["px_fixed"] = common.count(con, "_pxfix")
-            summary["rows_replaced"] = common.count(con, "_rowfix", "how = 'value'")
-            summary["shares_replaced"] = common.count(con, "_rowfix", "how <> 'value'")
+            summary["rows_replaced"] = common.count(con, "_rowfix")
             summary["succeeded"] = common.count(con, "_succ")
             if left_out:
                 summary["left_out"] = left_out
@@ -1201,7 +1178,23 @@ class OwnershipServe:
                    [("cik", "TEXT"), ("period", "DATE"), ("names", "BIGINT"), ("ratio", "DOUBLE")])
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _fac AS
             SELECT cik, period, names, ratio, {_factor_sql()} AS factor FROM _ratio""")
-        self._far_rows(con, periods)
+        # One holding far from its price inside a filer whose median is clean (#780: 2018 Q3, a few lines of one
+        # filer worth $258T), or in a filer with too few names for the median test, is read at the consensus price;
+        # never at more than ``COVER_ROOM`` times its filing's own cover total, so a share count that is itself wrong
+        # is not multiplied up (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover).
+        _by_period(con, periods, "_rowfix", f"""
+            SELECT l.rowid, l.cik, l.period, l.cusip, min(l.filer_name), l.value_usd * coalesce(x.factor, 1.0),
+                   l.shares * p.px, coalesce(x.factor, 1.0)
+            FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+            LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
+              AND (l.value_usd * coalesce(x.factor, 1.0) > {ROW_BAND!r} * l.shares * p.px
+                   OR l.value_usd * coalesce(x.factor, 1.0) * {ROW_BAND!r} < l.shares * p.px)
+              AND (l.cover_value IS NULL OR l.shares * p.px <= l.cover_value * coalesce(x.factor, 1.0) * {COVER_ROOM!r})
+            GROUP BY ALL""",
+                   [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"),
+                    ("filer_name", "TEXT"), ("old_value", "DOUBLE"), ("new_value", "DOUBLE"), ("factor", "DOUBLE")])
+        con.execute("UPDATE _long SET value_usd = r.new_value / r.factor FROM _rowfix r WHERE _long.rowid = r.rid")
         common.create_table(con, "sec13f_filer_period", FILER, f"""
             SELECT l.cik, l.period, max(l.filer_name) AS filer_name, count(DISTINCT l.accession) AS filings,
                    count(DISTINCT l.cusip) AS cusips, sum(l.value_usd) * coalesce(x.factor, 1) AS value, x.names,
@@ -1225,51 +1218,6 @@ class OwnershipServe:
                    [("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("shares", "DOUBLE"),
                     ("value", "DOUBLE"), ("issuer_name", "TEXT")])
         return (len(left), len({r[2] for r in left}), first) if left else None
-
-    @staticmethod
-    def _far_rows(con: duckdb.DuckDBPyConnection, periods: list) -> None:
-        """One holding 300 times or more (``ROW_BAND``) from its consensus price, corrected in ``_long`` and listed in
-        ``_rowfix``: at its price inside a filer whose median is clean (#780: 2018 Q3, a few lines of one filer worth
-        $258T) or with too few names for the median test; or, when the share count is what is wrong, its shares
-        (module doc, #2850). A line read at its price never exceeds ``COVER_ROOM`` times its filing's own cover total
-        (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
-        _by_period(con, periods, "_far", f"""
-            SELECT l.rowid, l.cik, l.period, l.cusip, l.filer_name, l.shares, l.value_usd * coalesce(x.factor, 1.0),
-                   p.px, coalesce(x.factor, 1.0), l.value_scale, coalesce(x.names, 0) >= {MIN_NAMES},
-                   l.cover_value * coalesce(x.factor, 1.0)
-            FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
-            LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-            WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
-              AND (l.value_usd * coalesce(x.factor, 1.0) > {ROW_BAND!r} * l.shares * p.px
-                   OR l.value_usd * coalesce(x.factor, 1.0) * {ROW_BAND!r} < l.shares * p.px)""",
-                   [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
-                    ("shares", "DOUBLE"), ("value", "DOUBLE"), ("px", "DOUBLE"), ("factor", "DOUBLE"),
-                    ("scale", "INTEGER"), ("judged", "BOOLEAN"), ("cover", "DOUBLE")])
-        con.execute(f"""CREATE OR REPLACE TEMP TABLE _rowfix AS
-            WITH mine AS (SELECT cik, cusip, period, sum(shares) AS shares FROM _far GROUP BY ALL),
-                 off AS (SELECT cusip, period, sum(shares) AS shares FROM _far GROUP BY ALL),
-                 every AS (SELECT cusip, period, sum(shares) AS shares FROM _long SEMI JOIN _far USING (cusip, period)
-                           GROUP BY ALL),
-                 w AS (SELECT f.*, f.value < f.shares * f.px AS low,
-                              low AND f.value / f.factor / f.scale * f.px
-                                BETWEEN f.shares / {SWAP_ROOM!r} AND f.shares * {SWAP_ROOM!r} AS swap,
-                              m.shares > e.shares - o.shares AS too_many
-                       FROM _far f JOIN mine m USING (cik, cusip, period) JOIN off o USING (cusip, period)
-                       JOIN every e USING (cusip, period)),
-                 k AS (SELECT *, CASE WHEN swap AND {SWAPS} <= count(*) FILTER (WHERE swap)
-                                                              OVER (PARTITION BY cik, period)
-                                        THEN 'swapped'
-                                      WHEN low AND judged AND too_many AND px >= {DEAR!r} THEN 'shares'
-                                      WHEN cover IS NULL OR shares * px <= cover * {COVER_ROOM!r} THEN 'value'
-                                 END AS how
-                       FROM w)
-            SELECT rid, cik, period, cusip, filer_name, value AS old_value, factor, shares AS old_shares, how,
-                   CASE how WHEN 'swapped' THEN shares WHEN 'shares' THEN value ELSE shares * px END AS new_value,
-                   CASE how WHEN 'swapped' THEN value / factor / scale WHEN 'shares' THEN value / px
-                            ELSE shares END AS new_shares
-            FROM k WHERE how IS NOT NULL""")
-        con.execute("UPDATE _long SET value_usd = r.new_value / r.factor, shares = r.new_shares FROM _rowfix r "
-                    "WHERE _long.rowid = r.rid")
 
     @staticmethod
     def _map(con: duckdb.DuckDBPyConnection) -> int:
@@ -1754,16 +1702,9 @@ class OwnershipServe:
                           f"{names} names, left as filed (${value:,.0f}): VALUE or share counts wrong"))
         for cik, period, cusip, name, old, new in con.execute(f"""
                 SELECT cik, period, cusip, filer_name, old_value, new_value FROM _rowfix
-                WHERE how = 'value'
                 ORDER BY abs(old_value - new_value) DESC, cik, period, cusip LIMIT {ROWS_TOP}""").fetchall():
             found.append(("value_row_replaced", f"{cik}|{period}|{cusip}",
                           f"{name or cik}, {period}, {cusip}: ${old:,.0f} read at the 13F's own price, ${new:,.0f}"))
-        for cik, period, cusip, name, old, new, value in con.execute(f"""
-                SELECT cik, period, cusip, filer_name, old_shares, new_shares, new_value FROM _rowfix
-                WHERE how <> 'value'
-                ORDER BY old_shares / new_shares * new_value DESC, cik, period, cusip LIMIT {ROWS_TOP}""").fetchall():
-            found.append(("share_row_replaced", f"{cik}|{period}|{cusip}",
-                          f"{name or cik}, {period}, {cusip}: {old:,.0f} shares read as {new:,.0f} (${value:,.0f})"))
         listed = base.sql_path(sec13f_list.parquet_path())
         if sec13f_list.parquet_path().exists():
             for period, quarter, n, cusips, value, total, cusip, issuer in con.execute(f"""
@@ -1896,9 +1837,6 @@ class OwnershipServe:
         if summary.get("rows_replaced"):
             ctx.notes.append(f"{summary['rows_replaced']} holdings 300 times or more from the 13F's own price: read at "
                              "that price")
-        if summary.get("shares_replaced"):
-            ctx.notes.append(f"{summary['shares_replaced']} holdings whose share count was wrong by 300 times or more: "
-                             "read as value over price, or swapped back")
         if summary.get("succeeded"):
             ctx.notes.append(f"{summary['succeeded']} filers succeeded by another (UW's successions): counted as their "
                              "successor across the hand-over, not as a stop")
