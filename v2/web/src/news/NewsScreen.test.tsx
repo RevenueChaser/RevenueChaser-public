@@ -134,7 +134,8 @@ it('says each empty part in v1 words (NE2, NE3, NE11, SH9b)', async () => {
   for (const line of ['No data built yet', 'No highlight today.', 'No release left this week.', 'Nothing on this day’s economic calendar.']) expect(text()).toContain(line);
   press('FDA 0');
   expect(text()).toContain('No FDA catalyst with a day of its own left this week.');
-  expect(text()).not.toContain('Later, no day yet');
+  // The help text explains the group by its name, so only the tab itself is read.
+  expect(part('news-calendar').textContent).not.toContain('Later, no day yet');
   press('Earnings 0');
   expect(text()).toContain('No watch-list name reports this week.');
   press('IPO 0');
@@ -384,7 +385,8 @@ it('the page and the tab stand in the address and in a saved view, never the day
   fireEvent.click(screen.getByText('LAYOUTS'));
   fireEvent.click(await screen.findByRole('menuitemradio', { name: /Posts/ }));
   expect(part('news-x')).not.toBeNull();
-  await waitFor(() => expect(window.location.search).toContain('page=x&tab=ipo'));
+  const at = (key: string) => new URLSearchParams(window.location.search).get(key);
+  await waitFor(() => expect([at('page'), at('tab')]).toEqual(['x', 'ipo']));
   press('SAVE');
   fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Again' } });
   fireEvent.click(screen.getAllByRole('button', { name: /^save$/i }).at(-1) as HTMLElement);
