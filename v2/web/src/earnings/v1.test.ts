@@ -30,6 +30,7 @@ type V1 = {
   STATE: { q: string; filters: Record<string, boolean> };
   CUR_DETAIL: { ticker: string | null; period: number };
   applyFilters: () => void;
+  visibleRows: () => Element[];
   sortColumn: (key: string, th: Element) => void;
   renderDecision: () => void;
   getDetailQuarters: () => unknown[];
@@ -53,7 +54,7 @@ function v1(sections: Array<Array<Record<string, string>>> = v1File.sections as 
     });
     doc.body.appendChild(box);
   }
-  const out = ['STATE', 'CUR_DETAIL', 'applyFilters', 'sortColumn', 'renderDecision', 'getDetailQuarters', 'renderPriceMetrics', 'renderEpsMetrics', 'renderRevenueMetrics', 'yAxisLabels'];
+  const out = ['STATE', 'CUR_DETAIL', 'applyFilters', 'visibleRows', 'sortColumn', 'renderDecision', 'getDetailQuarters', 'renderPriceMetrics', 'renderEpsMetrics', 'renderRevenueMetrics', 'yAxisLabels'];
   const window = { addEventListener: () => undefined };
   const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const run = new Function('document', 'window', 'DETAIL_DATA', 'DECISION_DATA', 'rcEsc', `${script}\nreturn {${out.join(',')}};`)(doc, window, v1File.detail, v1File.decision, esc) as V1;
@@ -82,6 +83,28 @@ describe('the chips and the search', () => {
     const counts = [...was.document.querySelectorAll('.n')].map((n) => (n.textContent ?? '').replace(/[()]/g, ''));
     expect(groupsOf(page, shown, on.length > 0 || q !== '').map((g) => g.count)).toEqual(counts);
   });
+});
+
+it("v1 opens its folded section when the search finds a name in it, and its keys pass a folded one by (#2822)", () => {
+  const was = v1();
+  const box = was.document.querySelector('.section') as Element;
+  const fold = was.document.createElement('details');
+  fold.className = 'section';
+  fold.append(...box.childNodes);
+  box.replaceWith(fold);
+  const ticker = fold.querySelector('tr[data-ticker]')?.getAttribute('data-ticker') as string;
+  const walked = () => was.visibleRows().map((r) => r.getAttribute('data-ticker'));
+  was.applyFilters();
+  expect([fold.open, walked().includes(ticker)]).toEqual([false, false]);
+  was.STATE.q = 'nothing';
+  was.applyFilters();
+  expect(fold.open).toBe(false);
+  was.STATE.q = ticker.toLowerCase();
+  was.applyFilters();
+  expect([fold.open, walked()]).toEqual([true, [ticker]]);
+  was.STATE.q = '';
+  was.applyFilters();
+  expect(fold.open).toBe(false);
 });
 
 describe('a header press', () => {

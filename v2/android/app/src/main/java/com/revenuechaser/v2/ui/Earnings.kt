@@ -109,7 +109,8 @@ class ErName(o: JsonObject, fact: JsonObject?) {
         .copy(earnings = null, rules = EARN_RULES.chips.keys.associateWith { if (it in passes) "pass" else "fail" })
 }
 class ErColumn(o: JsonObject) { val id = o.txt("id"); val label = o.txt("label"); val group = o.txt("group"); val sort = o.txt("sort"); val tip = o.txt("tip") }
-class ErSection(val title: String, val names: List<ErName>)
+/** [closed]: v1 opens the page with this section folded. */
+class ErSection(val title: String, val names: List<ErName>, val closed: Boolean)
 class ErPart(o: JsonObject) { val text = o.txt("t"); val tone = o.txt("tone"); val strong = o.truthy("strong") }
 
 /** The page of the last run; a run with no event or no card has no section, and then it may have no boxes either. */
@@ -126,7 +127,7 @@ class ErPage(o: JsonObject) {
     private val kit = o.obj("kit") ?: JsonObject(emptyMap())
     val meta = filterMeta(JsonObject(mapOf("filters" to (kit.obj("meta") ?: JsonObject(emptyMap())))))
     val sections = kit.objects("rows").associateBy { it.txt("ticker") }.let { facts ->
-        o.objects("sections").map { s -> ErSection(s.txt("title"), s.objects("rows").map { ErName(it, facts[it.txt("ticker")]) }) }
+        o.objects("sections").map { s -> ErSection(s.txt("title"), s.objects("rows").map { ErName(it, facts[it.txt("ticker")]) }, s.truthy("closed")) }
     }
     val names = sections.flatMap { it.names }
     /** v1's closed boxes under the table, in the form the shared fold draws. */
@@ -154,8 +155,9 @@ fun parseEarnings(body: ByteArray): ErAnswer {
 fun earnPasses(n: ErName, f: FilterState, now: LocalDate) = passAll(n.fact, f.copy(earn = "any"), now)
 fun earnBar(p: ErPage, f: FilterState, now: LocalDate) = barFilters(f, p.meta, now, chips = EARN_RULES).filter { it.id != "earnings" }
 
-/** A section with the names the filters leave, sorted within it; [count] reads "3/12" while something is filtered. */
-class ErShown(val title: String, val count: String, val names: List<ErName>)
+/** A section with the names the filters leave, sorted within it; [count] reads "3/12" while something is filtered. [closed] until it is
+ * pressed; a search unfolds the ones it finds a name in, as v1. */
+class ErShown(val title: String, val count: String, val names: List<ErName>, val closed: Boolean)
 fun earnShown(p: ErPage, f: FilterState, sort: Sort?, now: LocalDate): List<ErShown> {
     val filtered = earnBar(p, f, now).any { it.on }
     val key = p.columns.firstOrNull { it.id == sort?.key }?.sort
@@ -163,7 +165,7 @@ fun earnShown(p: ErPage, f: FilterState, sort: Sort?, now: LocalDate): List<ErSh
         val left = s.names.filter { earnPasses(it, f, now) }
         val names = if (sort?.key == "ticker") left.sortedWith { a, b -> compareValues(a.ticker, b.ticker, sort.desc) }
         else if (sort == null || key.isNullOrEmpty()) left else left.sortedWith { a, b -> compareValues(a.sort[key], b.sort[key], sort.desc) }
-        ErShown(s.title, if (filtered) "${left.size}/${s.names.size}" else "${s.names.size}", names)
+        ErShown(s.title, if (filtered) "${left.size}/${s.names.size}" else "${s.names.size}", names, s.closed && (f.q.isBlank() || names.isEmpty()))
     }
 }
 fun earnColumns(p: ErPage) = p.columns.filter { it.sort.isNotEmpty() || it.id == "ticker" }.map { ScreenColumn(it.id, it.label, "number", null, "", null) }

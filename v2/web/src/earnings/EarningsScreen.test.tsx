@@ -211,6 +211,26 @@ it("the sections stand in v1's order with their session, a name without one unde
   expect(titles.some((t) => t.includes('— Other'))).toBe(true);
 });
 
+it('the names without options are folded under the list: a press or a search shows them, and the keys pass them by (#2822)', async () => {
+  const sections = (sample.page.sections ?? []).map((s, i, all) => (i === all.length - 1 ? { ...s, title: "No options in the evening's chain", closed: true } : s));
+  open('', { ...sample.page, sections });
+  await settled();
+  const last = sections.at(-1)?.rows[0] as Name;
+  const before = sections.at(-2)?.rows[0] as Name;
+  expect(shown()).toEqual(names.map((n) => n.ticker).filter((t) => t !== last.ticker));
+  const group = () => screen.getByRole('button', { name: /No options in the evening/ });
+  expect(group().getAttribute('aria-expanded')).toBe('false');
+  for (let i = 0; i < sections.length + 1; i++) key('j');
+  await waitFor(() => expect(rail().textContent).toContain(before.ticker));
+  key('Escape');
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search ticker / name' }), { target: { value: last.ticker } });
+  await waitFor(() => expect(shown()).toEqual([last.ticker]));
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search ticker / name' }), { target: { value: '' } });
+  await waitFor(() => expect(rowOf(last.ticker)).toBeUndefined());
+  fireEvent.click(group());
+  expect(rowOf(last.ticker)).toBeDefined();
+});
+
 it("an open name holds v1's drawer: tiles, rules, radar, structure and every column with its words (ER7, ER6)", async () => {
   open();
   await settled();

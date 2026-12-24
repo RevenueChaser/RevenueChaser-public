@@ -128,6 +128,8 @@ fun EarningsScreen(
     var watchFor by remember { mutableStateOf<String?>(null) }
     // A name that left the page does not open by itself when it comes back.
     LaunchedEffect(p) { if (p?.names.orEmpty().none { it.ticker == openName }) openName = null }
+    // The sections pressed open or shut on this page.
+    var pressed by remember(p) { mutableStateOf(emptyMap<Int, Boolean>()) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -175,13 +177,17 @@ fun EarningsScreen(
                 }
             }
             shown.forEachIndexed { i, s ->
+                val closed = s.closed && pressed[i] != false
                 item(key = "s$i") {
-                    Row(Modifier.padding(horizontal = 4.dp)) {
+                    // Only a section v1 folds is a press; the others stay as they are.
+                    val fold = if (p.sections[i].closed) Modifier.clickable { pressed = pressed + (i to !closed) }.heightIn(min = 28.dp) else Modifier
+                    Row(fold.padding(horizontal = 4.dp)) {
+                        if (p.sections[i].closed) Text(if (closed) "▸ " else "▾ ", color = c.muted, fontSize = 14.sp, modifier = Modifier.alignByBaseline())
                         Text(s.title, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).alignByBaseline())
                         Text("(${s.count})", color = c.muted, fontSize = 12.sp, style = Tabular, modifier = Modifier.alignByBaseline())
                     }
                 }
-                itemsIndexed(s.names, key = { j, n -> "$i $j ${n.ticker}" }) { _, n -> NameCard(p, n, ui.tab, n.ticker in onList, { watchFor = n.ticker }) { openName = n.ticker } }
+                if (!closed) itemsIndexed(s.names, key = { j, n -> "$i $j ${n.ticker}" }) { _, n -> NameCard(p, n, ui.tab, n.ticker in onList, { watchFor = n.ticker }) { openName = n.ticker } }
             }
         }
         if (p != null && p.help.isNotEmpty()) item { RelAbout(p.help, aboutOpen) { aboutOpen = !aboutOpen } }

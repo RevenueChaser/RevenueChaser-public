@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { defaults } from '../screener/filters';
-import { CHIPS, columnsOf, filtering, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, reach, step, SETS, type Item, type Page, type Place } from './data';
+import { CHIPS, columnsOf, filtering, foldedOf, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, reach, step, SETS, type Item, type Page, type Place } from './data';
 import file from './earnings.sample.json';
 
 const page = file.page as unknown as Page;
@@ -64,6 +64,16 @@ describe('the rows', () => {
   it('a section counts its rows, and "shown/all" once something is filtered', () => {
     expect(groupsOf(page, items, false).map((g) => g.count)).toEqual(items.map(() => '1'));
     expect(groupsOf(page, items.slice(0, 1), true).map((g) => g.count)).toEqual(['1/1', '0/1', '0/1', '0/1', '0/1', '0/1']);
+  });
+  it('a section v1 folds is folded until it is pressed; a search unfolds the one it finds a name in (#2822)', () => {
+    const closed = { ...page, sections: page.sections?.map((s, i) => (i > 3 ? { ...s, closed: true } : s)) };
+    const at4 = items.filter((i) => i.row.group === 's4');
+    const folded = (pressedOn: Record<string, boolean>, q = '') => [...foldedOf(closed, q === '' ? items : at4, pressedOn, q)];
+    expect(folded({})).toEqual(['s4', 's5']);
+    expect(folded({ s4: false, s0: true })).toEqual(['s0', 's5']);
+    expect(folded({}, at4[0].name.ticker)).toEqual(['s5']);
+    expect(folded({ s4: true }, at4[0].name.ticker)).toEqual(['s5']);
+    expect([...foldedOf(page, items, {}, '')]).toEqual([]);
   });
   it('j and k walk what is on screen and stop at its ends', () => {
     const walk = (open: string | null, by: 1 | -1) => step(items, open, by);

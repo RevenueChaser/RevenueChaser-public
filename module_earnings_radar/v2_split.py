@@ -269,7 +269,7 @@ def _section(box: Node) -> dict:
     title = head.text("n")
     # v1 marks the session with a coloured square before the title; the title says it in words.
     return {"title": title if title[0].isalnum() else title.split(" ", 1)[1], "count": count.strip("()"),
-            "rows": [_row(tr) for tr in box.all("tr", has="data-ticker")]}
+            "rows": [_row(tr) for tr in box.all("tr", has="data-ticker")], **({"closed": True} if box.tag == "details" else {})}
 
 
 def _columns(head: Node | None) -> tuple[list[dict], dict[str, str]]:
@@ -523,7 +523,7 @@ def read_page(html: str) -> dict:
         about = helped.one(cls="body").text()
         no_card = board.by_id("er-empty")
         views = _block(html, "const VIEWS = ")
-        folds = [_fold(box) for box in board.kids if isinstance(box, Node) and box.tag == "details"]
+        folds = [_fold(box) for box in board.kids if isinstance(box, Node) and box.tag == "details" and "names-closed" not in box.classes]
         return {
             "state": "page" if sections else "empty", "message": no_card.text() if no_card else "", "hint": "",
             "sub": head.one(cls="sub").text(), "last_sync": head.one(cls="sync").text(), "asof": _asof(head.one(cls="sync").text()),

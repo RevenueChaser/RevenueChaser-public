@@ -34,6 +34,9 @@ body{background:#0d1117;color:#c9d1d9;font-family:'Segoe UI',Consolas,monospace;
 .formula b{color:#58a6ff}.formula span{color:#d2991d}
 .section{margin-bottom:14px}
 .section-title{font-size:13px;font-weight:700;padding:5px 0;margin-bottom:4px;border-bottom:1px solid #21262d;display:flex;justify-content:space-between}
+.names-closed>summary{cursor:pointer;justify-content:flex-start;gap:6px;list-style:none}
+.names-closed>summary::before{content:"▸"}
+.names-closed[open]>summary::before{content:"▾"}
 .section-desc{color:#8b949e;font-size:11px;margin-bottom:6px;line-height:1.5}
 .section-desc em{color:#d2991d;font-style:normal}
 .st-A{color:#3fb950}.st-B{color:#56d364}.st-C{color:#58a6ff}.st-I{color:#8b949e}
@@ -974,7 +977,7 @@ var RCF = null, FIELDS = {};
 
 function visibleRows() {
   return Array.prototype.filter.call(document.querySelectorAll('tbody tr[data-ticker]'), function(r){
-    return r.style.display !== 'none';
+    return r.style.display !== 'none' && !r.closest('details:not([open])');
   });
 }
 function toggleFilter(btn) {
@@ -1015,6 +1018,11 @@ function applyFilters() {
       if (show) tShown++;
     }
     var n = sec.querySelector('.n');
+    if (sec.tagName === 'DETAILS') {   // a searched name is never hidden in a closed group; the end of the search closes it again
+      var found = !!q && tShown > 0;
+      if (found && !sec.open) { sec.open = true; sec.setAttribute('data-found', '1'); }
+      else if (!found && sec.hasAttribute('data-found')) { sec.open = false; sec.removeAttribute('data-found'); }
+    }
     if (n) n.textContent = filtering ? (tShown + '/' + rows.length) : ('(' + rows.length + ')');
     shown += tShown;
     total += rows.length;
@@ -1139,6 +1147,7 @@ document.addEventListener('input', function(e){
 });
 window.addEventListener('keydown', function(e) {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'Enter' && e.target && e.target.closest && e.target.closest('summary')) return;   // it opens or closes the fold
   var vis = visibleRows();
   var i = vis.findIndex(function(r){ return r.getAttribute('data-ticker') === CUR_DETAIL.ticker; });
   if (e.key === 'j') { var nx = vis[Math.min(vis.length - 1, i + 1)]; if (nx) toggleDetail(nx.getAttribute('data-ticker'), nx); }
@@ -1873,8 +1882,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
     else:
         sections["Ignore"] = [(c.ticker, {}, c) for c in cards if c.filter_status != "excluded"]
 
-    # Render helper: one table section for a list of items
-    def _render_section(items, section_title, section_cls):
+    # Render helper: one table section for a list of items; ``closed``: a fold that opens on a press
+    def _render_section(items, section_title, section_cls, closed=False):
         nonlocal body
         if not items: return
         group_tone = {"identity": "th-g1", "decision": "th-g6", "earnings": "th-g2",
@@ -1885,9 +1894,10 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                     "mcap": "mcap", "stkVol": "stkvol", "optVol": "optvol", "oi": "oi",
                     "score": "agh", "acceleration": "accel", "owners": "own", "insiderBuys": "insider"}
 
-        body += (f'<div class="section"><div class="section-title {section_cls}">'
+        box, head = ("details", "summary") if closed else ("div", "div")
+        body += (f'<{box} class="section{" names-closed" if closed else ""}"><{head} class="section-title {section_cls}">'
                  f'{section_title} <span class="n" data-total="{len(items)}" '
-                 f'style="font-size:14px;color:#8b949e">({len(items)})</span></div>')
+                 f'style="font-size:14px;color:#8b949e">({len(items)})</span></{head}>')
         body += '<table class="data-table">' + _colgroup(col_widths) + '<thead>'
         # Group header — colspans recomputed client-side per active view.
         body += '<tr>'
@@ -1996,11 +2006,18 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                          f'data-group="{group_by_id[cid]}" data-label="{_COL_LABEL[cid]}">{cells[cid]}</td>')
             body += '</tr>'
 
-        body += "</tbody></table></div>"
+        body += f"</tbody></table></{box}>"
 
     body = ""
+    # avo, 24 Dec 2026 (#2822): the names without an option row keep their card and score in one closed group under the list. Where
+    # no name of the run has a row, the evening's chain was not readable and says nothing about a name: then none is grouped.
+    without = {c.ticker for c in cards if c.filter_status != "excluded" and "NO SCREENER ROW" in json.loads(c.badges_json or "[]")}
+    if len(without) == len(cards) - len(excluded_cards):
+        without = set()
+    no_options = []
     for tier_key in ["Tier A — Revenue Catalyst", "Tier B — Watchlist", "Tier C — Emerging", "Ignore"]:
-        items = sections[tier_key]
+        no_options += [item for item in sections[tier_key] if item[0] in without]
+        items = [item for item in sections[tier_key] if item[0] not in without]
         if not items: continue
         cls = "st-A" if "A" in tier_key else ("st-B" if "B" in tier_key else ("st-C" if "C" in tier_key else "st-I"))
 
@@ -2018,6 +2035,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         # Unknown timing
         if other_items:
             _render_section(other_items, f"⬜ {tier_key} — Other", cls)
+
+    _render_section(no_options, "⬜ No options in the evening's chain", "st-I", closed=True)
 
     # Excluded by filters — same full columns, placed at the end
     if excluded_cards:

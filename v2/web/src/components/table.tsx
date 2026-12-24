@@ -163,6 +163,9 @@ export type DataTableProps = {
   /** As wide as its pane: the free width goes to the columns after the first, so the name stays beside its tile. Not
    * for a windowed table, whose hidden sizer row measures the widest values. */
   fill?: boolean;
+  /** The folded groups, where the caller keeps them (with `onFold`, a press on a header); else the table does. */
+  folded?: ReadonlySet<string>;
+  onFold?: (group: string) => void;
   /** Buttons at the end of a group's header row (a section's rename, its add-here). */
   groupActions?: (group: string) => ReactNode;
 };
@@ -191,10 +194,13 @@ export function DataTable({
   onMove,
   onMoveGroup,
   groupActions,
+  folded,
+  onFold,
   fill = false,
 }: DataTableProps) {
   const grouped = groups !== undefined;
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const [ownClosed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const closed = folded ?? ownClosed;
   // What is being dragged ('row' or 'group' and its key) and the line where it would land.
   const [drag, setDrag] = useState<{ kind: 'row' | 'group'; key: string } | null>(null);
   const [line, setLine] = useState<DropLine | null>(null);
@@ -490,6 +496,7 @@ export function DataTable({
   }
 
   function toggleGroup(group: string) {
+    if (onFold !== undefined) return onFold(group);
     setClosed((now) => {
       const next = new Set(now);
       if (!next.delete(group)) next.add(group);
