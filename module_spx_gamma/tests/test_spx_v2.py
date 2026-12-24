@@ -66,7 +66,9 @@ def _blocks(body, kind: str) -> list[dict]:
 @pytest.mark.parametrize("name", list(rows.DAYS))
 def test_every_text_of_v1s_page_stands_in_v1s_order(served, name):
     day = rows.DAYS[name][0]
-    said, at = _tight(_words(_get(f"?day={day}"))), 0
+    body = v2_split.answer(day)             # the route's JSON sorts its keys, so the order is read before it
+    assert _get(f"?day={day}") == body
+    said, at = _tight(_words(body)), 0
     texts = _v1_texts(served[day], run._load_prev_snapshot(None, day))
     assert len(texts) > 600
     for text in texts:
@@ -170,7 +172,7 @@ def test_a_day_without_its_snapshot_is_built_from_the_store_and_nothing_is_writt
 def test_only_the_newest_day_is_read_from_its_file_and_a_file_this_code_cannot_read_is_built_again(stored, monkeypatch):
     run.refresh(stored)
     whole = v2_split._stored_snapshot
-    monkeypatch.setattr(v2_split, "_stored_snapshot", lambda day: {"asof_date": day})
+    monkeypatch.setattr(v2_split, "_stored_snapshot", lambda day: {"asof_date": day, "levels": []})
     assert _get()["built_from"] == v2_split.REBUILT
     monkeypatch.setattr(v2_split, "_stored_snapshot", whole)
     dashboard._SPXGAMMA_MEMO.clear()
