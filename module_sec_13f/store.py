@@ -309,8 +309,9 @@ def _retake() -> bool:
         tx.insert_new(BREAKS, breaks)
         # DuckDB before 1.2 drops a key deleted and inserted again in one transaction, and says nothing.
         held = tx.execute(f"SELECT count(*) FROM {BREAKS} WHERE {taken}", [p, p, now]).fetchone()[0]
-        if held != len(breaks):
-            raise RuntimeError(f"13F board file: {held} of {len(breaks)} breaks of {p} written; the quarter stays as it is")
+        want = len({(b["ticker"], b["kind"], b["cik"]) for b in breaks})       # the build's table has no key
+        if held != want:
+            raise RuntimeError(f"13F board file: {held} of {want} breaks of {p} written; the quarter stays as it is")
 
     todo = sorted(closed & by_period.keys())
     for p in todo:
