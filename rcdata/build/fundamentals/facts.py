@@ -226,6 +226,8 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
             r = _rate(fx, cur, f.get("start"), str(f.get("end")))
             if r is not None and isinstance(f.get("val"), (int, float)):
                 conv.append({**f, "val": f["val"] * r, "converted": True})
+        if conv:
+            only = cur                          # the IFRS path's rule: the body's first convertible currency alone
         usd = "USD" + (f"/{per}" if per else "")
         own = [f for f in out.get(usd) or [] if f.get("accn") in usd_reports]
         stated = {(f.get("start"), f.get("end"), f.get("accn")) for f in own}
@@ -241,7 +243,6 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
             kept = [f for f in out.get(usd) or [] if (f.get("start"), f.get("end")) not in spans or id(f) in later]
             out[usd] = conv + kept
             changed = True
-            only = cur                          # the IFRS path's rule: the body's first convertible currency alone
     return {**body, "units": out} if changed else body
 
 
@@ -729,8 +730,8 @@ def _not_a_part(terms: list[dict], out: dict[str, dict], index: _Index) -> list[
         return line["value"] > max(total, first if line["filed"] < filed else 0, 0) * PART_OF_DEBT
     if above(COMBINED_DEBT):
         return _not_a_part([out[COMBINED_DEBT]], out, index)
-    # The report behind each line, with whether the line was converted from another currency.
-    reports = {(r["accn"], (r["accn"], r["period_end"], r["value"]) in index.converted) for r in terms}
+    # The report behind each line, with whether the line was converted; a zero line is the same in every currency.
+    reports = {(r["accn"], (r["accn"], r["period_end"], r["value"]) in index.converted) for r in terms if r["value"]}
     mixed = len({accn for accn, _ in reports}) > 1 and len({conv for _, conv in reports}) > 1
     return [] if total < 0 or mixed or any(above(f) for f in PROOF_LINES) else terms
 

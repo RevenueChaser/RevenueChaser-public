@@ -957,6 +957,29 @@ def test_a_later_usd_figure_of_a_filer_that_moved_to_usd_wins_2840(newest_unit, 
     assert row["first_value"] == pytest.approx(2_700)                   # what the first report said stays readable
 
 
+def test_a_translation_in_an_older_report_stays_one_after_the_move_to_usd_2840():
+    # JOYY reported in CNY until 2021 with a USD column at the year-end rate; its newest report is in USD.
+    filer = _ifrs_filer("USD")
+    for tag, unit, val in (("Revenue", "EUR", 2_700), ("ProfitLoss", "EUR", 50), ("Revenue", "USD", 2_600)):
+        filer["facts"]["ifrs-full"][tag]["units"].setdefault(unit, []).append(
+            fx._fact(val, "2024-12-31", "0000000002-25-000001", "2025-03-01", "20-F", "FY", 2024, "2024-01-01"))
+    rates = fx_rates.index_rates([("EUR", d, 1.0) for d in ("2024-01-01", "2024-12-31")])
+    row = _by_key(facts.fact_rows(filer, "2", rates)[0])[("revenue", "annual", date(2024, 12, 31))]
+    assert row["value"] == pytest.approx(2_700)
+
+
+def test_a_currency_line_the_usd_report_covers_does_not_let_a_second_currency_in_2840():
+    def cash(val, end, year):
+        return fx._fact(val, end, f"0000000002-{year}-000001", f"20{year}-03-01", "20-F", "FY", 2000 + year - 1)
+    filer = _ifrs_filer("USD")
+    filer["facts"]["ifrs-full"]["CashAndCashEquivalents"]["units"] = {
+        "CAD": [cash(5, "2025-12-31", 26)], "EUR": [cash(2, "2024-12-31", 26)],
+        "USD": [cash(280, "2024-12-31", 25), cash(300, "2025-12-31", 26)]}
+    rates = fx_rates.index_rates([(c, d, 1.0) for c in ("CAD", "EUR") for d in ("2024-12-31", "2025-12-31")])
+    by = _by_key(facts.fact_rows(filer, "2", rates)[0])
+    assert [by[("cash", "annual", date(y, 12, 31))]["value"] for y in (2024, 2025)] == [280, 300]
+
+
 def test_the_usd_figure_of_a_usd_report_wins_over_a_currency_line_of_the_same_report_2840():
     # GIL tags its cash in USD and, by currency, in seven others.
     filer = _ifrs_filer("USD")
@@ -982,6 +1005,7 @@ def test_a_6k_that_tags_its_figures_as_usd_does_not_make_a_usd_filer_2840():
 @pytest.mark.parametrize("new, total, why", [
     ({"CurrentPortionOfNoncurrentBorrowings": 7}, None, "NBIS: one line of each report is no sum"),
     ({"CurrentPortionOfNoncurrentBorrowings": 7, "NoncurrentPortionOfNoncurrentBorrowings": 40}, 47, "both restated"),
+    ({"CurrentPortionOfNoncurrentBorrowings": 0}, 900, "a zero is the same in every currency"),
     ({}, 1_000, "both converted"),
 ])
 def test_debt_lines_of_two_reports_in_two_currencies_make_no_total_2840(new, total, why):
