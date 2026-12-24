@@ -31,9 +31,8 @@ ROWS = 100   # rows on the page; those after TOP are behind a click
 FAR_DAYS = 100   # one quarter and some slack: a balance sheet further from the holdings than this is marked
 MAX_DAYS = 400   # and one further than this (over a year) is no figure for these holdings
 STATEMENTS = (3, 6)   # fiscal years and quarters read: enough to reach the holdings, not the boards' long history
-#: Debt lines the fundamentals layer can leave out of its total. One of them above the total proves the total is a part:
-#: GS's total is its secured long-term debt, beside all its borrowings under the first of these; DE's is its secured
-#: debt, beside a larger ``debt_current`` (#2658).
+#: Debt lines that prove a total partial when they stand above it. The fundamentals layer drops such a total itself
+#: since extract version 10 (#2658); a sheet left without one still refuses an older total that is a part.
 #: ``debt_instrument_carrying_amount`` is left out: it is often the principal, a little above the same debt's book value.
 LARGER_LINES = ("debt_combined_total", "notes_and_loans_payable", "unsecured_debt", "debt_current")
 PARTIAL = "partial"
@@ -57,38 +56,46 @@ def _records(tickers: list[str]) -> dict[str, tuple[list[dict], list[dict], dict
     return fundamentals_layer.records_many(tickers, *STATEMENTS)
 
 
-def _larger(rec: dict) -> float | None:
-    """The largest debt line over 10 % above the record's total on the same balance sheet (less is the notes' discount)."""
+def _larger(rec: dict, total: float | None) -> float | None:
+    """The largest debt line over 10 % above ``total`` on the same balance sheet (less is the notes' discount); any
+    line above zero when the sheet has no total."""
     ends = rec.get("period_ends") or {}   # an annual record's fields can end on two days; a quarter's are one day's
+    early = rec.get("preliminary") or []
     return max((rec[f] for f in LARGER_LINES if rec.get(f) is not None and ends.get(f) == ends.get("total_assets")
-                and rec[f] > rec["total_debt"] * 1.1), default=None)
+                and f not in early and rec[f] > (total or 0) * 1.1), default=None)
 
 
 def total_debt(annual: list[dict], quarterly: list[dict], meta: dict, held_on: date) -> dict | None:
     """``{value, date, basis}`` (``filed`` or ``note``) of the company's total debt on the balance sheet nearest to
     ``held_on``, or None when no filed total and no usable debt note is held. On one date a filed total wins. A total
-    that is only a part (:func:`_larger`) is passed over, and so is one from another sheet that the larger line shows to
-    be too small as well; when none is left, ``value`` is None and ``basis`` is ``partial``."""
+    that is only a part (:func:`_larger`) is passed over, and so is one below that larger line on a sheet at least as far
+    from the holdings. A nearer sheet stands: debt can be paid down (#2688), and a total that equals its neighbour's part
+    was right on 170 of 310 such sheets (23 Dec 2026). When only debt lines that make no whole total are left (DE),
+    ``value`` is None and ``basis`` is ``partial``."""
     from revenuechaser.module_fundamentals import debt   # here: the package loads the Fundamentals pipeline
     found = []
     for rec in annual:
         end = (rec.get("period_ends") or {}).get("total_assets")
         if not end:
             continue
-        if rec.get("total_debt") is not None:
-            found.append((end, debt.FILED, rec["total_debt"], _larger(rec)))
-        elif (note := debt.note_debt(rec, meta.get("debt_note"))) is not None:
-            found.append((end, debt.NOTE, note, None))
-    found += [(rec["period"], debt.FILED, rec["total_debt"], _larger(rec)) for rec in quarterly
-              if rec.get("total_debt") is not None and "total_debt" not in (rec.get("preliminary") or [])]
+        basis, value = debt.FILED, rec.get("total_debt")
+        if value is None and (note := debt.note_debt(rec, meta.get("debt_note"))) is not None:
+            basis, value = debt.NOTE, note
+        found.append((end, basis, value, _larger(rec, value)))
+    for rec in quarterly:
+        value = None if "total_debt" in (rec.get("preliminary") or []) else rec.get("total_debt")
+        found.append((rec["period"], debt.FILED, value, _larger(rec, value)))
     near = [(abs((date.fromisoformat(end) - held_on).days), basis != debt.FILED, end, basis, value, larger)
             for end, basis, value, larger in found]
-    near = [f for f in near if f[0] <= MAX_DAYS and f[4] >= 0]   # a debt below zero is a filing fault, no figure
-    if not near:
+    near = [f for f in near if f[0] <= MAX_DAYS and (f[4] is None or f[4] >= 0)]   # below zero is a filing fault
+    parts = [f for f in near if f[5] is not None]
+    if not parts and all(f[4] is None for f in near):
         return None
-    proven = max((f[5] for f in near if f[5] is not None), default=0)
-    whole = [f for f in near if f[5] is None and f[4] * 1.1 >= proven]
-    _, _, end, basis, value, _ = min(whole or [f for f in near if f[5] is not None], key=lambda f: f[:3])
+
+    def is_part(days: int, value: float) -> bool:
+        return any(p[0] <= days and value * 1.1 < p[5] for p in parts)
+    whole = [f for f in near if f[4] is not None and f[5] is None and not is_part(f[0], f[4])]
+    _, _, end, basis, value, _ = min(whole or parts, key=lambda f: f[:3])
     return {"value": value if whole else None, "date": date.fromisoformat(end), "basis": basis if whole else PARTIAL}
 
 
@@ -144,13 +151,15 @@ def _tiles(p: dict) -> str:
         for a, b, c in tiles) + "</div>"
 
 
-def _debt_cells(r: dict, d: dict | None) -> str:
-    """The total debt and the funds' share of it; a dash for a company with no figure."""
+def _debt_cells(r: dict, d: dict | None, read: bool) -> str:
+    """The total debt and the funds' share of it; a dash for a company with no figure. ``read`` is False when the
+    statements could not be read, so the dash does not blame the filings."""
     if d is None:
-        return ('<td data-h="Total debt" title="no total in its filings or its debt note">—</td>'
+        why = "no total in its filings or its debt note" if read else "the statements could not be read"
+        return (f'<td data-h="Total debt" title="{why}">—</td>'
                 '<td data-h="Funds\' share">—</td>')
     if d["value"] is None:
-        return ('<td data-h="Total debt" title="its filing shows a larger debt line than the total we read"><span>—'
+        return ('<td data-h="Total debt" title="its filing shows debt, but no total we can trust"><span>—'
                 f'<span class="ad-d ad-warn">{esc(d["date"])} · only a part</span></span></td>'
                 '<td data-h="Funds\' share">—</td>')
     note = " · note" if d["basis"] == "note" else ""
@@ -159,7 +168,7 @@ def _debt_cells(r: dict, d: dict | None) -> str:
     if not d["value"] or r.get("value_usd") is None:
         return f'{total}<td data-h="Funds\' share">—</td>'
     pct = r["value_usd"] / d["value"] * 100
-    text = "<1%" if 0 < pct < 0.5 else f"{pct:.0f}%"
+    text = "<1%" if 0 < abs(pct) <= 0.5 else ">100%" if 100 < pct <= 100.5 else f"{pct:.0f}%"
     days = abs((r["period_to"] - d["date"]).days)
     why = [f"{days} days apart"] if days > FAR_DAYS else []
     if pct > 100:
@@ -187,7 +196,7 @@ def _table(p: dict) -> str:
             f'<tr><td class="l" data-h="Ticker"><b>{esc(ticker)}</b></td>'
             f'<td data-h="Held · q/q"><span>{esc(ai_debt.money(v))}'
             f'<span class="{cls} ad-d">{esc(delta)}</span></span></td>'
-            f'{_debt_cells(r, debts.get(ticker))}'
+            f'{_debt_cells(r, debts.get(ticker), p.get("debts") is not None)}'
             f'<td data-h="Convertible (flagged)">{conv_txt}</td>'
             f'<td data-h="Via a parent">{via_txt}</td>'
             f'<td class="r" data-h="Funds">{esc(funds if funds is not None else "—")}</td></tr>')
@@ -221,9 +230,10 @@ def render(p: dict | None) -> str:
                 'quarter; a company counts its own issues and, through GLEIF, its subsidiaries\' (via a parent). '
                 '"Convertible" is what the filer flagged; unflagged debt is not called straight. '
                 'Total debt is the company\'s own, on the balance sheet nearest to the holdings: the sum of its filed '
-                'debt lines, or its debt note where marked "note"; "—" is no figure, not zero; "only a part" is a filing whose '
-                'larger debt line shows that the total we read is not the whole. The funds\' share sets '
-                f'market value against book value and is marked when the two dates are over {FAR_DAYS} days apart.</div>')
+                'debt lines (or the filing\'s own combined amount), or its debt note where marked "note"; "—" is no figure, not zero; \"only a part\" is a filing whose '
+                'debt lines make no whole total. The funds\' share sets '
+                'market value against book value, so it can pass 100% (a convertible can trade far above its book value), '
+                f'and is marked when the two dates are over {FAR_DAYS} days apart.</div>')
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         logger.warning("credit report: own debt section not drawn: %r", exc)
         return (f'<section class="ad od">{head}<div class="cr-wait">The stored rows could not be drawn '

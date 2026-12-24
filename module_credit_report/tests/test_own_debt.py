@@ -169,6 +169,32 @@ def test_a_total_below_another_debt_line_of_its_sheet_is_not_shown(serve, line):
     assert "$500M" in _shown(serve, ([], [{**part, line: 0.54e9}], {}))
 
 
+def test_a_partial_sheet_farther_away_does_not_refuse_a_nearer_whole_one_2688(serve):
+    old = _year(total=0.5e9, debt_combined_total=9.0e9)
+    old["period_ends"]["debt_combined_total"] = "2030-12-31"
+    row = _shown(serve, ([old], [{"period": "2031-06-30", "total_debt": 4.0e9}], {}))          # debt was paid down
+    assert "$4.00B" in row and "2031-06-30" in row and "only a part" not in row
+
+
+def test_a_sheet_with_a_debt_line_and_no_total_refuses_an_older_smaller_total_2688(serve):
+    line = {"period": "2031-06-30", "debt_combined_total": 9.0e9}
+    row = _shown(serve, ([_year(total=0.5e9)], [line], {}))
+    assert "2031-06-30 · only a part" in row and "$500M" not in row
+    assert "$8.50B" in _shown(serve, ([_year(total=8.5e9)], [line], {}))
+    assert "$500M" in _shown(serve, ([_year(total=0.5e9)], [{**line, "preliminary": ["debt_combined_total"]}], {}))
+    # and a company with debt lines but no total says so (DE after #2658), not that its filings hold nothing
+    row = _shown(serve, ([], [line], {}))
+    assert "2031-06-30 · only a part" in row and "no total in its filings" not in row and "$9.00B" not in row
+
+
+@pytest.mark.parametrize("held, text", [(1.004e9, "&gt;100%"), (1.2e9, "120%"), (1.0e9, "100%"), (-1.0e6, "&lt;1%"),
+                                        (5.0e6, "&lt;1%")])
+def test_the_share_at_its_edges_2688(held, text):
+    r = {**_r(), "value_usd": held}
+    cells = own_debt._debt_cells(r, {"value": 1.0e9, "date": date(2031, 7, 31), "basis": "filed"}, True)
+    assert f">{text}</" in cells and ("above the total" in cells) == (held > 1.0e9)
+
+
 def test_a_balance_sheet_over_a_year_away_is_no_figure(serve):
     row = _shown(serve, ([_year("2029-12-31", total=2.0e9)], [], {}))
     assert "$2.00B" not in row and "no total in its filings or its debt note" in row
@@ -188,6 +214,7 @@ def test_unreadable_statements_cost_the_columns_not_the_section(serve, monkeypat
     monkeypatch.setattr(own_debt, "_records", boom)
     html = own_debt.render(own_debt.payload(date(2031, 9, 1)))
     assert "Total debt could not be read" in html and "$1.00B" in _row(html, "ZZA")
+    assert "the statements could not be read" in _row(html, "ZZA") and "no total in its filings" not in html
 
 
 def test_nothing_served_is_the_empty_state(monkeypatch, rawstore_tmp_db):
