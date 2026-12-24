@@ -26,7 +26,7 @@ import { useJobEnds } from '../components/jobs';
 import { useDensity } from '../theme/density';
 import { TODAY_H, TODAY_PANELS } from '../today/data';
 import { TodayFooter, TodayHeader, TodayPanel, useToday } from '../today/today';
-import { NARROW_PX, rearranged, stacked } from './layout';
+import { NARROW_PX, fitted, rearranged, stacked } from './layout';
 import './dashboard.css';
 
 const LAYOUT_KEY = 'rc-dashboard-layout';
@@ -88,7 +88,7 @@ const BUDGET = { doorP95Ms: 50, heapMb: 300 };
 function savedLayout(): Layout {
   try {
     const raw = window.localStorage.getItem(LAYOUT_KEY);
-    // A panel added since it was saved takes its default place; what he arranged stays.
+    // A panel added since it was saved takes its default place, or one right under what he put there.
     if (raw !== null) return layoutFrom(JSON.parse(raw));
   } catch {
     // no site data in this browser: the default layout, nothing remembered
@@ -115,16 +115,18 @@ function withToday(saved: Array<Record<string, unknown>>): Array<Record<string, 
 }
 
 /** A saved view's layout over the default: each panel takes the saved place and size when it is a whole number in
- * the 12-column grid, else its default one; a panel the view does not name keeps its default place (plan M3, M9). */
+ * the 12-column grid; any other panel keeps its default place, or takes one right under what stands there (plan M3, M9; #2689). */
 export function layoutFrom(raw: unknown): Layout {
   const saved = withToday(withRiskRow(Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : []));
   const whole = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
-  return DEFAULT_LAYOUT.map((item) => {
+  const named = DEFAULT_LAYOUT.flatMap((item) => {
     const s = saved.find((x) => x !== null && typeof x === 'object' && x.i === item.i);
-    if (s === undefined) return item;
+    if (s === undefined) return [];
     const { x, y, w, h } = s as { x: number; y: number; w: number; h: number };
-    return whole(x, 0, 11) && whole(w, 1, 12) && x + w <= 12 && whole(y, 0, 200) && whole(h, 1, 60) ? { ...item, x, y, w, h } : item;
+    return whole(x, 0, 11) && whole(w, 1, 12) && x + w <= 12 && whole(y, 0, 200) && whole(h, 1, 60) ? [{ ...item, x, y, w, h }] : [];
   });
+  const all = fitted(named, DEFAULT_LAYOUT.filter((item) => !named.some((n) => n.i === item.i)));
+  return DEFAULT_LAYOUT.map((item) => all.find((at) => at.i === item.i) ?? item);
 }
 
 function saveLayout(layout: Layout): void {
