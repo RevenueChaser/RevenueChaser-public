@@ -205,18 +205,18 @@ def test_a_dividend_or_a_bad_day_does_not_hide_a_split(monkeypatch, factor, befo
 
 
 def test_a_dividend_the_prices_build_left_out_does_not_hide_a_split(monkeypatch):
-    """Alpaca's cash twin of a 5-for-2 stock dividend is not cash: the 2.00 to 0.80 is the split."""
+    """Alpaca's cash twin of a 4-for-1 stock dividend is not cash: the 4.00 to 1.00 is the split."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
     ex = date(2026, 12, 15)
     monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
         {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
-        for d, c in [(-1, 2.0), (0, 0.8)]])
+        for d, c in [(-1, 4.0), (0, 1.0)]])
     monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
-        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": 1.5, "applied": False,
+        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": 3.0, "applied": False,
          "not_applied_why": "the same rate as Alpaca's stock dividend that day"}])
-    assert ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 0.4}]}) == {}
+    assert ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 0.25}]}) == {}
 
 
 @pytest.mark.parametrize("recorded, small, want", [
