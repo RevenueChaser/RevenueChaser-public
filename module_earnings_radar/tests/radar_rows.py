@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -37,6 +37,7 @@ def quarters(n: int, *, implied=True, revenue=True, awaited=False, two_day=False
         est, eps = 1.0 + i * 0.05, 1.0 + i * 0.05 + (0.08 if i % 3 else -0.06)
         rows.append({"q": f"Q{i % 4 + 1} {25 + i // 4}", "date": f"{2025 + i // 4}-{i % 4 * 3 + 2:02d}-12", "implied": 6.5 + i * 0.25 if implied else None,
                      "actual": [4.2, -7.9, 9.4, 0.0, -2.35, 11.05, 6.0, -12.5][i % 8], "two_day": two_day, "eps_actual": round(eps, 2), "eps_est": round(est, 2),
+                     "eps_basis": "after" if (2025 + i // 4, i % 4) >= (2026, 2) else "before",
                      "surprise_dollar": round(eps - est, 4), "surprise_pct": round(100 * (eps - est) / est, 2),
                      "revenue_actual": 1.2e9 + i * 7.5e7 if revenue else None, "revenue_est": None})
     if awaited:
@@ -53,8 +54,8 @@ def since(pct: float) -> str:
 
 
 def beats(*surprises) -> list[dict]:
-    ends = ("12-31", "09-30", "06-30", "03-31")
-    return [{"period_end": f"202{6 - i // 4}-{ends[i % 4]}", "eps_reported": 1.1, "eps_estimate": 1.0, "surprise_pct": s, "source": "finnhub"} for i, s in enumerate(surprises)]
+    ends = [date.fromisoformat(f"202{6 - i // 4}-{('12-31', '09-30', '06-30', '03-31')[i % 4]}") for i in range(len(surprises))]
+    return [{"period_end": f"{ends[i]}", "report_date": f"{ends[i] + timedelta(days=35)}", "eps_reported": 1.1, "eps_estimate": 1.0, "surprise_pct": s, "source": "finnhub"} for i, s in enumerate(surprises)]
 
 
 def cards() -> list[TradeCard]:

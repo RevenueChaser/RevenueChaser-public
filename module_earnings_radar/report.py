@@ -7,7 +7,7 @@ from pathlib import Path
 import json
 from revenuechaser.rcdata import read
 from .composite import classify_bias
-from .shown import OWN_REPORT_DAYS
+from .shown import EPS_BASIS_BREAK, OWN_REPORT_DAYS, eps_basis
 from revenuechaser.core.html_safe import ESC_JS, esc, script_json
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.config import (
@@ -321,6 +321,7 @@ tr:not(.sel) td.sticky-name{border-right:1px solid var(--border-subtle)}
 .bm{font-family:var(--mono);font-size:8px;line-height:14px;text-align:center;border-radius:2px;color:var(--text)}
 .bm-b{background:color-mix(in srgb,var(--bull) 35%,transparent)}.bm-m{background:color-mix(in srgb,var(--bear) 35%,transparent)}
 .bm-f{background:var(--border)}.bm-x{color:var(--text-3)}
+.bm-cut{box-shadow:-2px 0 0 var(--neutral)}
 .bm-run{font-size:9px;color:var(--text-3);margin-left:4px}
 .bm-tag{font-size:8px;color:var(--neutral);border:1px solid var(--border);border-radius:3px;padding:0 3px;margin-left:4px}
 /* Score meter */
@@ -898,9 +899,11 @@ function renderEpsMetrics(qs) {
   var avgSurp = surps.length ? (surps.reduce(function(s,q){return s+q.surprise_pct;},0)/surps.length) : null;
   var latest = null;
   for (var i=qs.length-1;i>=0;i--){ if (qs[i].eps_est != null) { latest = qs[i].eps_est; break; } }
+  var other = qs.filter(function(q){ return q.eps_basis !== qs[qs.length-1].eps_basis; }).length;
   return '<span><b>EPS beat rate:</b> ' + beatRate + '</span>'
     + '<span><b>Avg EPS surprise:</b> ' + (avgSurp != null ? fmtPct(avgSurp) : 'N/A') + '</span>'
     + '<span><b>Latest consensus:</b> ' + (latest != null ? '$'+latest.toFixed(2) : 'N/A') + '</span>'
+    + (other ? '<span><b>EPS basis:</b> ' + other + ' of ' + qs.length + ' quarters are on another basis than the newest</span>' : '')
     + (qs.length && qs[qs.length-1].not_this ? '<span><b>Newest quarter:</b> report of ' + rcEsc(qs[qs.length-1].date) + ', not of ' + rcEsc(qs[qs.length-1].not_this) + '</span>' : '');
 }
 function renderRevenueChart(qs) {
@@ -1304,7 +1307,9 @@ def _er_spark_cell(card) -> str:
 def _beat_miss_cell(card) -> str:
     """The last eight reported quarters' EPS surprise, oldest left (avo, 2 Dec 2026, the beat/miss mock): green above
     +1 %, red below -1 %, grey between; the run of the newest same-colour quarters after it. The EPS is the company's
-    reported (usually adjusted, non-GAAP) figure from ``earnings_reported``, never the SEC's -- so the cell says so."""
+    reported (usually adjusted, non-GAAP) figure from ``earnings_reported``, never the SEC's -- so the cell says so.
+    A line stands where the kind of EPS number changes (``shown.eps_basis``, #2777); the run stops there, and a cell of
+    another kind than the newest says so."""
     hist = list(getattr(card, "beat_history", None) or [])
     if not hist:
         return '<span class="tw-na" title="No reported-EPS history">—</span>'
@@ -1312,21 +1317,28 @@ def _beat_miss_cell(card) -> str:
     def tone(v):
         return None if v is None else ("bm-b" if v > 1 else "bm-m" if v < -1 else "bm-f")
 
+    kinds = [eps_basis(q) for q in hist]
     cells = []
-    for q in reversed(hist):
+    for i in reversed(range(len(hist))):
+        q = hist[i]
         v = q.get("surprise_pct")
-        tip = (f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
-               f"({esc(str(q.get('source') or ''))})")
+        tips = [f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
+                f"({esc(str(q.get('source') or ''))})"]
+        if kinds[i] != kinds[0]:
+            tips.append("other EPS basis than the newest quarter" + (" (Yahoo's number)" if kinds[i] == "yahoo" else ""))
+        cut = " bm-cut" if i + 1 < len(hist) and kinds[i] != kinds[i + 1] else ""
         label = "—" if v is None else f"{v:+.0f}"
-        cells.append(f'<span class="bm {tone(v) or "bm-x"}" title="{tip}">{label}</span>')
+        cells.append(f'<span class="bm {tone(v) or "bm-x"}{cut}" title="{"; ".join(tips)}">{label}</span>')
     run, kind = 0, tone(hist[0].get("surprise_pct"))
-    for q in hist:
-        if kind is None or tone(q.get("surprise_pct")) != kind:
+    for q, basis in zip(hist, kinds):
+        if kind is None or basis != kinds[0] or tone(q.get("surprise_pct")) != kind:
             break
         run += 1
     word = {"bm-b": "beat", "bm-m": "miss", "bm-f": "in line"}.get(kind, "")
     tail = f'<span class="bm-run">{run} {word}</span>' if run else ""
-    return (f'<span class="bmw" title="EPS surprise %, last {len(hist)} quarters (non-GAAP)">{"".join(cells)}'
+    line = (f"; a line stands where the EPS numbers change basis (Alpha Vantage's do for reports from {EPS_BASIS_BREAK} on)"
+            if len(set(kinds)) > 1 else "")
+    return (f'<span class="bmw" title="EPS surprise %, last {len(hist)} quarters (non-GAAP){line}">{"".join(cells)}'
             f'</span>{tail}<span class="bm-tag">non-GAAP</span>')
 
 

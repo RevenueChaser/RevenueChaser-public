@@ -489,37 +489,38 @@
        },
        "beatMiss": {
         "t": "+2 — +6 +0 -125 +3 +5 +480",
-        "tip": "EPS surprise %, last 8 quarters (non-GAAP)",
+        "tip": "EPS surprise %, last 8 quarters (non-GAAP); a line stands where the EPS numbers change basis (Alpha Vantage's do for reports from 2026-06-22 on)",
         "chips": [
          {
           "t": "+2",
           "tone": "pos",
-          "tip": "2025-03-31: 1.1 vs 1.0 (finnhub)"
+          "tip": "2025-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "—",
           "tone": "muted",
-          "tip": "2025-06-30: 1.1 vs 1.0 (finnhub)"
+          "tip": "2025-06-30: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "+6",
           "tone": "pos",
-          "tip": "2025-09-30: 1.1 vs 1.0 (finnhub)"
+          "tip": "2025-09-30: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "+0",
           "tone": "muted",
-          "tip": "2025-12-31: 1.1 vs 1.0 (finnhub)"
+          "tip": "2025-12-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "-125",
           "tone": "neg",
-          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-03-31: 1.1 vs 1.0 (finnhub); other EPS basis than the newest quarter"
          },
          {
           "t": "+3",
           "tone": "pos",
-          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)"
+          "tip": "2026-06-30: 1.1 vs 1.0 (finnhub)",
+          "cut": true
          },
          {
           "t": "+5",
@@ -803,6 +804,7 @@
          "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -6.0,
          "revenue_actual": 1200000000.0,
@@ -824,6 +826,7 @@
          "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.62,
          "revenue_actual": 1275000000.0,
@@ -845,6 +848,7 @@
          "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.27,
          "revenue_actual": 1350000000.0,
@@ -866,6 +870,7 @@
          "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -5.22,
          "revenue_actual": 1425000000.0,
@@ -887,6 +892,7 @@
          "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 6.67,
          "revenue_actual": 1500000000.0,
@@ -908,6 +914,7 @@
          "two_day": false,
          "eps_actual": 1.33,
          "eps_est": 1.25,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 6.4,
          "revenue_actual": 1575000000.0,
@@ -929,6 +936,7 @@
          "two_day": false,
          "eps_actual": 1.24,
          "eps_est": 1.3,
+         "eps_basis": "after",
          "surprise_dollar": -0.06,
          "surprise_pct": -4.62,
          "revenue_actual": 1650000000.0,
@@ -950,6 +958,7 @@
          "two_day": false,
          "eps_actual": 1.43,
          "eps_est": 1.35,
+         "eps_basis": "after",
          "surprise_dollar": 0.08,
          "surprise_pct": 5.93,
          "revenue_actual": 1725000000.0,
@@ -992,6 +1001,10 @@
           [
            "Latest consensus",
            "$1.35"
+          ],
+          [
+           "EPS basis",
+           "2 of 4 quarters are on another basis than the newest"
           ]
          ],
          "revenue": [
@@ -1036,6 +1049,10 @@
           [
            "Latest consensus",
            "$1.35"
+          ],
+          [
+           "EPS basis",
+           "6 of 8 quarters are on another basis than the newest"
           ]
          ],
          "revenue": [
@@ -1357,6 +1374,7 @@
          "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -6.0,
          "revenue_actual": 1200000000.0,
@@ -1378,6 +1396,7 @@
          "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.62,
          "revenue_actual": 1275000000.0,
@@ -1399,6 +1418,7 @@
          "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.27,
          "revenue_actual": 1350000000.0,
@@ -1420,6 +1440,7 @@
          "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -5.22,
          "revenue_actual": 1425000000.0,
@@ -1441,6 +1462,7 @@
          "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 6.67,
          "revenue_actual": 1500000000.0,
@@ -1462,6 +1484,7 @@
          "two_day": false,
          "eps_actual": 1.33,
          "eps_est": 1.25,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 6.4,
          "revenue_actual": null,
@@ -2015,6 +2038,7 @@
          "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -6.0,
          "revenue_actual": null,
@@ -2036,6 +2060,7 @@
          "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.62,
          "revenue_actual": null,
@@ -2057,6 +2082,7 @@
          "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.27,
          "revenue_actual": null,
@@ -2078,6 +2104,7 @@
          "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -5.22,
          "revenue_actual": null,
@@ -2099,6 +2126,7 @@
          "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 6.67,
          "revenue_actual": null,
@@ -2351,6 +2379,7 @@
          "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -6.0,
          "revenue_actual": 1200000000.0,
@@ -2801,6 +2830,7 @@
          "two_day": true,
          "eps_actual": 0.94,
          "eps_est": 1.0,
+         "eps_basis": "before",
          "surprise_dollar": -0.06,
          "surprise_pct": -6.0,
          "revenue_actual": null,
@@ -2822,6 +2852,7 @@
          "two_day": true,
          "eps_actual": 1.13,
          "eps_est": 1.05,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.62,
          "revenue_actual": null,
@@ -2843,6 +2874,7 @@
          "two_day": true,
          "eps_actual": 1.18,
          "eps_est": 1.1,
+         "eps_basis": "before",
          "surprise_dollar": 0.08,
          "surprise_pct": 7.27,
          "revenue_actual": null,
