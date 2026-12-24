@@ -37,6 +37,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
                     "economic_event": "public/economic_calendar", "fda_event": "public/fda_calendar",
                     "ai_debt": "tickerinside/ai_debt", "ipo_event": "finnhub/ipo_calendar",
                     "market_news": "finnhub/market_news", "company_news": "finnhub/company_news",
+                    "prediction_market": "kalshi/macro_odds",
                     "security": "spine/security", "security_history": "spine/security",
                     "gics_history": "spine/security", "index_membership": "funds/index_holdings",
                     "fund": "sec/company_tickers_mf", "etf_holdings": "funds/etf_holdings", "etf": "spine/security",
@@ -46,7 +47,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
 KIND_OF_TABLE = {"market_series": "market", "spx_gamma_expiry_strike": "market",
                  "spx_greek_expiry_strike": "market", "economic_event": "market",
                  "fda_event": "market", "ai_debt": "market", "ipo_event": "market",
-                 "market_news": "market", "company_news": "market",
+                 "market_news": "market", "company_news": "market", "prediction_market": "market",
                  "security": "spine", "security_history": "spine", "gics_history": "spine",
                  "index_membership": "spine", "fund": "spine", "etf_holdings": "spine", "etf": "spine",
                  "my_universe": "spine", "my_universe_changes": "spine",
@@ -310,6 +311,20 @@ def ipo_events(fetched_after: float | None = None) -> list[dict]:
     if fetched_after is not None:
         sql, params = sql + " WHERE fetched_at > ?", [float(fetched_after)]
     return _rows("ipo_event", sql + " ORDER BY fetched_at, ipo_date, name", params, missing_table_ok=True)
+
+
+def prediction_odds(snapshot_date=None) -> list[dict]:
+    """Kalshi's contracts on Fed decisions and inflation (#1819) as of one snapshot day (default: the newest held), by
+    series, closing time and strike. For the Implied Probability board only: Kalshi's permission keeps the rows on
+    this machine, so no job, mail, prompt or log reads them (``test_kalshi_macro_odds_1819.py`` holds it).
+
+    A file built before market 10 has no ``prediction_market``: that reads as no rows, not an error."""
+    where, params = "snapshot_date = (SELECT max(snapshot_date) FROM prediction_market)", []
+    if snapshot_date is not None:
+        where, params = "snapshot_date = ?", [_day(snapshot_date)]
+    return _rows("prediction_market", f"SELECT * FROM prediction_market WHERE {where} "
+                 "ORDER BY series_ticker, closes_at, event_ticker, floor_strike, market_ticker", params,
+                 missing_table_ok=True)
 
 
 def ai_debt() -> list[dict]:

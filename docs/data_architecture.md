@@ -1066,7 +1066,15 @@ No value from it goes into this repository (Finnhub's terms). Market 9 adds `mar
 `category` and `news_id`, read through `market.market_news`) and the watch-list names' stories (daily, key `ticker`
 and `news_id`, read through `market.company_news` by the list a click on a name opens, never by a lane or the hourly
 reading). Each row is a headline, `publisher`, `published_at`, `url` and the source's `summary`; the article is
-never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. `session_date` comes from
+never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. Market 10 adds
+`prediction_market` (#1819): Kalshi's open contracts on Fed decisions (`KXFEDDECISION`) and on CPI and core CPI over 12
+months (`KXCPIYOY`, `KXCPICOREYOY`) by snapshot day, key snapshot day, `market_ticker` and `source`; bid, ask and last
+price in dollars from 0 to 1, `volume`, `volume_24h`, `open_interest`, the strike, the label and `closes_at`. Built by
+`kalshi/macro_odds` (`rcdata/build/kalshi_macro_odds.py`, keyless, three calls a run, never two runs within an hour, a
+429 ends the run; started by hand) at the market kind's fetch hours and read through `market.prediction_odds` by the
+Implied Probability board only. **Kalshi's permission is personal, non-commercial and for this machine:** no value of
+it goes into this repository, a log, an issue, a prompt or a release, so the `market` kind is not rebuilt on GitHub
+(`rc-github-rebuild` refuses it). `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
@@ -1102,7 +1110,8 @@ does is refused (#292 N-4; before it, a build that found one session matched the
 one-session window and swapped 20 sessions away). A table whose row count the source or avo chooses rather than
 accumulates is named in `serving.SHRINKS_BY_CHOICE` (`my_universe`; `economic_event` since 14 Nov 2026, because UW's
 calendar is a forward window and a snapshot day's partition is replaced whole by that day's newest fetch;
-`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9): it may
+`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9;
+`prediction_market` since market 10): it may
 shrink by any amount and still may not empty, except the tables of `serving.EMPTIES_BY_CHOICE` (`market_news`,
 `company_news`: a 7-day window of one feed, which a feed stopped for 7 days empties; #2600, avo 21 Dec 2026), whose
 alert on the newest story's age fires first. A build also refuses
