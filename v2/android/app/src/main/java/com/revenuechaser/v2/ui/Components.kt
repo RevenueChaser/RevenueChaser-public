@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -175,7 +176,7 @@ fun RcFooter(text: String) {
 /** A line of [RcPairs]: [note] says why the value is missing, [grade] is a judgement on it in one word. */
 data class RcPair(val label: String, val value: String, val strong: Boolean = false, val note: String? = null, val grade: String? = null)
 
-/** Names and their figures, a line each (the web's `PairList`). */
+/** Names and their figures, a line each (the web's `PairList`). The figure stands at the right edge and the name takes the room it leaves. */
 @Composable
 internal fun RcPairs(rows: List<RcPair>) {
     val c = LocalRc.current
@@ -183,8 +184,8 @@ internal fun RcPairs(rows: List<RcPair>) {
         rows.forEach { r ->
             val weight = if (r.strong) FontWeight.SemiBold else FontWeight.Normal
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Text(r.label, color = if (r.strong) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f).alignByBaseline())
-                Text(r.value, color = if (r.strong) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.weight(2f, fill = false).alignByBaseline())
+                Text(r.label, color = if (r.strong) c.bright else c.muted, fontSize = 12.5.sp, fontWeight = weight, modifier = Modifier.weight(1f).padding(end = 8.dp).alignByBaseline())
+                Text(r.value, color = if (r.strong) c.bright else c.fg, fontSize = 12.5.sp, fontWeight = weight, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.widthIn(max = 220.dp).alignByBaseline())
                 r.grade?.let { g ->
                     val tone = when (g) { "healthy" -> c.pos; "moderate" -> c.amber; "stressed" -> c.neg; else -> c.muted }
                     Text(g, color = tone, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp).alignByBaseline())
