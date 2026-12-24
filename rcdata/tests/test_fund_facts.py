@@ -209,6 +209,62 @@ def test_a_company_that_has_a_total_keeps_it_when_the_fallback_tags_are_there_to
     assert row["value"] == total
 
 
+# #2658: a debt line of the same sheet more than 10 % above the sum shows that the sum is a part. In USD millions.
+@pytest.mark.parametrize("tags, total, why", [
+    ({"SecuredLongTermDebt": 11_625, "DebtLongtermAndShorttermCombinedAmount": 444_816}, 444_816, "GS"),
+    ({"LongTermDebt": 855, "DebtLongtermAndShorttermCombinedAmount": 4_817}, 4_817, "ASB: the first pass too"),
+    ({"LongTermDebt": 0, "DebtLongtermAndShorttermCombinedAmount": 15}, 15, "a filed zero is contradicted as well"),
+    ({"SecuredDebt": 5_503, "DebtCurrent": 15_102}, None, "DE: neither line is the whole"),
+    ({"SecuredDebt": 75, "UnsecuredDebt": 1_614}, None, "AAT"),
+    ({"NotesPayable": 3, "NotesAndLoansPayable": 221}, None, "OPAD"),
+    ({"LongTermDebt": 0, "DebtCurrent": 1_712}, None, "SPOT"),
+    ({"SecuredDebt": 75, "UnsecuredDebt": 1_614, "DebtLongtermAndShorttermCombinedAmount": 1_689}, 1_689,
+     "the combined amount wins over the others"),
+    ({"SecuredDebt": 75, "DebtLongtermAndShorttermCombinedAmount": 1_689, "NotesAndLoansPayable": 5_000}, None,
+     "unless another line contradicts it too"),
+    # Nothing is contradicted: a line within 10 % (the notes' discount), a smaller one, one of another meaning.
+    ({"LongTermDebt": 1_000, "DebtLongtermAndShorttermCombinedAmount": 1_099}, 1_000, "within 10 %"),
+    ({"LongTermDebt": 1_000, "UnsecuredDebt": 400, "DebtCurrent": 90}, 1_000, "smaller lines"),
+    ({"LongTermDebt": 1_000, "DebtInstrumentCarryingAmount": 9_000}, 1_000, "one instrument proves nothing"),
+    # A combined amount alone makes no total: only a total that is there is replaced.
+    ({"DebtLongtermAndShorttermCombinedAmount": 500}, None, "no line to contradict"),
+])
+def test_a_total_its_own_sheet_contradicts_is_replaced_or_unknown_2658(tags, total, why):
+    rows = _by_key(facts.fact_rows(_balance_sheet(**tags), "1")[0])
+    row = rows.get(("total_debt", "annual", date(2025, 12, 31)))
+    assert (row and row["value"]) == total, why
+
+
+@pytest.mark.parametrize("first, restated, total, why", [
+    ({"LongTermDebt": 1_000, "DebtLongtermAndShorttermCombinedAmount": 1_000}, {"LongTermDebt": 600}, 600,
+     "restated since: the old report's amount agreed with its own total"),
+    ({"LongTermDebt": 1_000, "NotesAndLoansPayable": 1_050}, {"LongTermDebt": 600}, 600, "the same for a proof line"),
+    ({"LongTermDebtNoncurrent": 500, "CommercialPaper": 500, "DebtLongtermAndShorttermCombinedAmount": 1_000},
+     {"LongTermDebtNoncurrent": 300, "CommercialPaper": 300}, 600, "a line read by its tag alone has a first value too"),
+    ({"LongTermDebt": 100, "DebtLongtermAndShorttermCombinedAmount": 1_000}, {"LongTermDebt": 90}, 1_000,
+     "a part in the old report as well"),
+    ({"LongTermDebt": 100, "UnsecuredDebt": 1_000}, {"LongTermDebt": 90}, None, "the same for a proof line"),
+    ({"LongTermDebt": 100}, {"LongTermDebt": 100, "DebtLongtermAndShorttermCombinedAmount": 1_000}, 1_000,
+     "the newer report has the larger line"),
+    ({"LongTermDebt": 1_000}, {"LongTermDebt": 600, "DebtLongtermAndShorttermCombinedAmount": 1_000}, 1_000,
+     "one report with both: its own line contradicts its own total"),
+])
+def test_a_line_of_an_older_report_does_not_contradict_a_debt_restated_since_2658(first, restated, total, why):
+    sheet = _balance_sheet(**first)
+    for tag, value in restated.items():
+        sheet["facts"]["us-gaap"].setdefault(tag, {"units": {"USD": []}})["units"]["USD"].append(
+            fx._fact(value, "2025-12-31", "0000000001-27-000001", "2027-02-01", "10-K", "FY", 2026))
+    row = _by_key(facts.fact_rows(sheet, "1")[0]).get(("total_debt", "annual", date(2025, 12, 31)))
+    assert (row and row["value"]) == total, why
+
+
+@pytest.mark.parametrize("combined, total", [(-10, -100), (0, -100), (50, 50)])
+def test_a_debt_filed_below_zero_is_only_replaced_by_a_positive_amount_2658(combined, total):
+    sheet = _balance_sheet(LongTermDebt=-100, DebtLongtermAndShorttermCombinedAmount=combined)
+    row = _by_key(facts.fact_rows(sheet, "1")[0])[("total_debt", "annual", date(2025, 12, 31))]
+    assert row["value"] == total
+
+
 def test_the_fallback_tags_are_balances_and_never_a_schedule_or_a_contra_item():
     """The mapping edgartools files under its debt lines is not taken as it stands: its most frequent hits are a
     lease schedule's imputed interest and a repayment schedule, which would be added to 101 and 36 companies'
@@ -992,6 +1048,18 @@ def test_an_ifrs_eps_in_its_own_currency_is_converted_per_share():
     by = _by_key(facts.fact_rows(filer, "2", rates)[0])
     eps = by[("eps_diluted", "annual", date(2025, 12, 31))]
     assert eps["value"] == pytest.approx(2.2) and eps["unit"] == "USD/shares"
+
+
+def test_money_and_per_share_units_of_one_currency_are_both_converted_2432():
+    # UBS tags one EPS concept in CHF for some spans and in CHF/shares for others; the second unit was left as it is.
+    def fact(val, year):
+        return fx._fact(val, f"{year}-12-31", f"a-{year}", f"{year + 1}-03-01", "20-F", "FY", year, f"{year}-01-01")
+    rates = fx_rates.index_rates([(c, d, 2.0) for c in ("CHF", "EUR")
+                                  for d in ("2014-01-01", "2014-12-31", "2015-01-01", "2015-12-31")])
+    got = facts._in_usd({"units": {"CHF": [fact(1.0, 2014)], "CHF/shares": [fact(1.5, 2015)],
+                                   "EUR/shares": [fact(9.0, 2015)]}}, rates)["units"]
+    assert [f["val"] for f in got["USD"]] == [2.0]
+    assert [f["val"] for f in got["USD/shares"]] == [3.0]         # and the second currency is still left alone
 
 
 # #105 (the gap scan of 21 Nov 2026): a foreign private issuer whose US-GAAP statements are in its own currency.

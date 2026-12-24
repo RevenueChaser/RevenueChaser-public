@@ -43,6 +43,7 @@ const LEAPS = 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4';
 const NEWS = 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5';
 const OIPD = 'M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12';
 const FINANCIALS = 'M5 20V10M10 20V4M15 20v-8M20 20v-5';
+const CREDIT_REPORT = 'M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4';
 const SECTOR_ROTATION = 'M20 12a8 8 0 0 1-14 5M4 12a8 8 0 0 1 14-5M18 3v4h-4M6 21v-4h4';
 const EARNINGS_RADAR = 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12l6-6';
 const SPX_GAMMA = 'M3 12c3-6 6-6 9 0s6 6 9 0';
@@ -59,6 +60,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_spx_gamma', name: 'SPX Gamma', group: 'Research', href: '?view=board&board=module_spx_gamma', icon: <V1Icon d={SPX_GAMMA} /> },
   { key: 'module_oipd', name: 'Implied Probability', group: 'Research', href: '?view=board&board=module_oipd', icon: <V1Icon d={OIPD} /> },
   { key: 'module_financials', name: 'Financials', group: 'Research', href: '?view=board&board=module_financials', icon: <V1Icon d={FINANCIALS} /> },
+  { key: 'module_credit_report', name: 'Credit Report', group: 'Research', href: '?view=board&board=module_credit_report', icon: <V1Icon d={CREDIT_REPORT} /> },
   { key: 'module_vix', name: 'VIX', group: 'Research', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
   { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
@@ -86,7 +88,7 @@ export function boardFrom(search: string): string {
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
  * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Earnings Radar, SPX Gamma, Implied Probability, Financials,
- * Sector Rotation and VIX for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * Credit Report, Sector Rotation and VIX for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
@@ -104,6 +106,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_oipd') return 'module_oipd';
   if (view === 'board' && q.get('board') === 'module_financials') return 'module_financials';
   if (view === 'board' && q.get('board') === 'module_sector_rotation') return 'module_sector_rotation';
+  if (view === 'board' && q.get('board') === 'module_credit_report') return 'module_credit_report';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }
