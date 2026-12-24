@@ -340,8 +340,13 @@ describe('startBars', () => {
   });
 
   it('calls the last bar forming only while its own minute ran', () => {
-    expect(lastIsForming(BARS)).toBe(true);
-    expect(lastIsForming({ ...BARS, ts: 720 })).toBe(false);
-    expect(lastIsForming({ ...BARS, t: [] })).toBe(false);
+    const inside = 719_000;
+    expect(lastIsForming(BARS, inside)).toBe(true);
+    expect(lastIsForming({ ...BARS, ts: 720 }, inside)).toBe(false);
+    expect(lastIsForming({ ...BARS, t: [] }, inside)).toBe(false);
+  });
+
+  it('does not say so once that minute is over: after the close no newer write comes', () => {
+    expect(lastIsForming(BARS, 720_000)).toBe(false);
   });
 });

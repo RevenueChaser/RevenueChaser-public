@@ -25,10 +25,11 @@ export const FIRST_BARS_MS = 1_000;
 /** A ticker without bars after this many answers (a fifth chart, or past the line cap) is asked for at the slow pace. */
 const FIRST_TRIES = 10;
 
-/** True while the last bar's minute was still running when the ingest wrote it: its numbers will still move. */
-export function lastIsForming(bars: Bars): boolean {
+/** True while the last bar's minute runs: its numbers will still move. The ingest wrote it inside that minute, and the
+ * minute is not over by this screen's clock either: after the close nothing is written any more. */
+export function lastIsForming(bars: Bars, nowMs: number): boolean {
   const last = bars.t.at(-1);
-  return last !== undefined && bars.ts < last + 60;
+  return last !== undefined && bars.ts < last + 60 && nowMs < (last + 60) * 1000;
 }
 
 export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: typeof fetch = fetch): () => void {
