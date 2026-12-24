@@ -181,7 +181,7 @@ fun BoardScreen(
                 if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (outdated != null) item { RcBanner(outdated, c.amber, c.amberSoft) }
                 if (side != null) item { Text(side.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
-                if (kit.tuning != null && tuned != null && shown != null && all.isNotEmpty() && noData == null) item {
+                if (kit.tuning != null && tuned != null && shown != null && noData == null) item {
                     kit.tuning.controls(TuningAt(head, state.thresholds, all, shown.size, tuned, matrixAnswered, onWantMatrix) { state.thresholds = it })
                 }
                 if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
@@ -240,7 +240,6 @@ fun BoardScreen(
                                 scan = scanStart,
                                 onLoad = onLoadScanSettings,
                                 onPress = onScanPress,
-                                onResetThresholds = { state.thresholds = null },
                             )
                         }} else null)
                     }

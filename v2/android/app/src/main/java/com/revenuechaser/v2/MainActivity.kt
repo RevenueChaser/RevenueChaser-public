@@ -997,7 +997,8 @@ fun App(vm: RcViewModel) {
                                 onScanPress = { path, body, done -> vm.doorPost(path, body, done) },
                                 viewsNote = viewsUi?.down?.let { "Saved views are not reachable: $it" },
                                 matrix = matrix?.takeIf { it.runId == null || it.runId == parsed?.runId },
-                                matrixAnswered = matrixSnap?.checked == true && !matrixBusy,
+                                // A new run's board is here before its names are: that is waiting, not a failed read.
+                                matrixAnswered = matrixSnap?.let { it.checked && (it.problem != null || matrix == null || matrix?.runId == parsed?.runId) } == true && !matrixBusy,
                                 onWantMatrix = { vm.wantMatrix(screenersKey) },
                             )
                         }

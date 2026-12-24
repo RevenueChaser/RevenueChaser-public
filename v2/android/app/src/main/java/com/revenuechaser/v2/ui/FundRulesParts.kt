@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.slidersFrom
+import kotlin.math.roundToInt
 
 private fun whole(n: Int) = fixed(n.toDouble(), 0, grouped = true)
 
@@ -53,7 +54,6 @@ fun FundControls(at: TuningAt) {
     LaunchedEffect(open || moved) { if (open || moved) at.onWantMatrix() }
     if (moved && at.matrixAnswered && live == null) RcBanner(NO_LIVE_FUNNEL_TEXT, c.amber, c.amberSoft)
     Fold("Screen · " + (if (moved) "changed" else "the scan's thresholds"), "list ${at.shown} of ${at.rows.size}", open, { open = !open }) {
-        if (moved) RcButton("Back to the scan's thresholds", { at.onChange(null) }, Modifier.padding(top = 6.dp))
         CoQuiet(
             if (live != null) "Counts: names that clear the rule / names judged, of ${whole(live.matrix.n)} scanned names"
             else "Counts: cards that clear the rule / cards judged, of ${whole(cards.size)} cards",
@@ -61,10 +61,16 @@ fun FundControls(at: TuningAt) {
         RULE_SLIDERS.groupBy { it.rule }.forEach { (rule, sliders) ->
             SheetTitle(rule)
             sliders.forEach { s ->
-                val count = live?.now?.rules?.get(s.ruleId)?.let { it.pass to it.pass + it.fail } ?: remember(cards, now, s) { covers(cards, s, now).let { it.first to it.second } }
+                val count = live?.now?.rules?.get(s.ruleId)?.let { r ->
+                    Judged(r.pass, r.pass + r.fail, "names", " of ${whole(live.matrix.n)} scanned names; ${r.none} have no input and ${r.aside} were set aside by the scan")
+                } ?: remember(cards, now, s) {
+                    covers(cards, s, now).let { (pass, all, fixed) -> Judged(pass, all, "cards", if (fixed == 0) "" else "; $fixed have no number (Net cash or Net debt) and keep the scan's verdict") }
+                }
                 RuleLine(s, now.getValue(s.id), count) { v -> at.onChange(fundOwn(now + (s.id to v), at.head)) }
             }
         }
+        // Always here, under the tracks, so that nothing moves under the finger at the first step.
+        RcButton("Back to the scan's thresholds", { at.onChange(null) }, Modifier.padding(top = 8.dp), enabled = moved)
         if (live != null) Leaves(live, at.head?.num("universe_total"))
     }
     var table by rememberSaveable { mutableStateOf(false) }
@@ -98,22 +104,31 @@ private fun Fold(title: String, said: String, open: Boolean, onToggle: () -> Uni
     }
 }
 
+/** How many clear a slider of those judged, and the sentence that says what is missing. */
+private class Judged(val pass: Int, val all: Int, what: String, rest: String) {
+    val said = "$pass of $all judged $what clear it$rest"
+}
+
 /** One threshold: its words and value, how many clear it, the track, and a step either way for a small track. */
 @Composable
-private fun RuleLine(s: RuleSlider, value: Double, count: Pair<Int, Int>, onChange: (Double) -> Unit) {
+private fun RuleLine(s: RuleSlider, value: Double, count: Judged, onChange: (Double) -> Unit) {
     val c = LocalRc.current
     fun set(v: Double) = s.at(v).let { if (it != value) onChange(it) }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(s.label, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-        Text("${whole(count.first)}/${whole(count.second)}", color = c.muted, fontSize = 11.sp, style = Tabular)
+        Text("${whole(count.pass)}/${whole(count.all)}", color = c.muted, fontSize = 11.sp, style = Tabular)
         Text(s.text(value), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(56.dp))
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         RcButton("−", { set(value - s.step) }, Modifier.semantics { contentDescription = "${s.label}: lower" })
         Slider(
             value = value.toFloat(), onValueChange = { set(it.toDouble()) }, valueRange = s.min.toFloat()..s.max.toFloat(),
-            modifier = Modifier.weight(1f).height(28.dp).semantics { contentDescription = "${s.rule}: ${s.label}"; stateDescription = s.text(value) },
-            colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.card2),
+            // Its steps are the slider's own, so that a screen reader's step moves it too; ROIC has 200, so no tick is drawn.
+            steps = ((s.max - s.min) / s.step).roundToInt() - 1,
+            modifier = Modifier.weight(1f).height(28.dp).semantics { contentDescription = "${s.rule}: ${s.label}"; stateDescription = "${s.text(value)}. ${count.said}" },
+            colors = SliderDefaults.colors(
+                thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.card2, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
+            ),
         )
         RcButton("+", { set(value + s.step) }, Modifier.semantics { contentDescription = "${s.label}: higher" })
     }

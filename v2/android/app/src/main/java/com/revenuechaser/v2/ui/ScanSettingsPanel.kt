@@ -57,7 +57,6 @@ fun ScanSettingsPanel(
     scan: Map<String, Double>,
     onLoad: (((Result<Pair<Int, String>>) -> Unit) -> Unit)?,
     onPress: (String, String, (Result<Pair<Int, String>>) -> Unit) -> Unit,
-    onResetThresholds: () -> Unit = {},
 ) {
     if (onLoad == null) return
     val c = LocalRc.current
@@ -113,15 +112,16 @@ fun ScanSettingsPanel(
         }
     }
 
-    BackHandler(enabled = pending > 0) { unsavedAsk = true }
+    // Back asks only about what was changed in this panel: a moved threshold is a look at the list, kept as the reader leaves.
+    val kept = savedValues(s).filterKeys { it in FILTER_KEYS }
+    val edited = filters.count { (k, v) -> kept[k] != v }
+    BackHandler(enabled = edited > 0) { unsavedAsk = true }
     if (unsavedAsk) {
         RcUnsavedDialog(
-            listOf("$pending change${if (pending == 1) "" else "s"} not saved for the scan"),
+            listOf("$edited change${if (edited == 1) "" else "s"} not saved for the scan"),
             onDiscard = {
                 unsavedAsk = false
-                val v = savedValues(s)
-                filters = FILTER_KEYS.filter { it in v }.associateWith { v.getValue(it) }
-                onResetThresholds()
+                filters = kept
             },
             onCancel = { unsavedAsk = false },
         )

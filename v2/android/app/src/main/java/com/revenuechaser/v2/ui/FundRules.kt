@@ -93,7 +93,17 @@ class FundMatrix(val runId: String?, o: JsonObject) {
     /** The scan's verdict of each name: `k` card, `m` Momentum only, `j` not judged, `n` passed nothing. */
     val exit = o.str("exit") ?: ""
     private val rules = o.obj("rules")?.let { r -> r.keys.mapNotNull { k -> r.obj(k)?.let { k to MatrixColumn(it) } }.toMap() }.orEmpty()
-    val columns = rules + listOf("growth" to "rev_growth_ttm", "roic" to "roic").mapNotNull { (id, key) -> o.obj(key)?.let { id to MatrixColumn(it) } }
+    private val columns = rules + listOf("growth" to "rev_growth_ttm", "roic" to "roic").mapNotNull { (id, key) -> o.obj(key)?.let { id to MatrixColumn(it) } }
+    /** Each rule of [MATRIX_RULES]: its columns with the slider that moves each. */
+    val judged = MATRIX_RULES.map { (_, ids) -> ids.map { columns[it] to SLIDER_BY_ID[it] } }
+    private var scanAt: Map<String, Double>? = null
+    private var scan: Funnel? = null
+
+    /** The funnel at the scan's own thresholds, or null when it does not agree with the scan. Kept: a drag asks at every step. */
+    fun scanFunnel(start: Map<String, Double>): Funnel? {
+        if (scanAt != start) { scan = if (agrees(start)) funnelAt(this, start) else null; scanAt = start }
+        return scan
+    }
 
     /** Whether it is whole and gives the scan's own exits at the scan's thresholds; if not (a rule this app does not know
      * yet), its counts would not be the scan's. */
@@ -111,19 +121,16 @@ val MATRIX_RULES = listOf(
     "near_52w_high" to listOf("near_52w_high"), "rs_6m" to listOf("rs_6m"), "above_200d" to listOf("above_200d"),
 )
 
-private fun judge(m: FundMatrix, column: String, i: Int, at: Map<String, Double>): Boolean? {
-    val c = m.columns[column]
-    return when (c?.states?.getOrNull(i)) {
-        'P' -> true
-        'F' -> false
-        'v' -> SLIDER_BY_ID[column]?.let { s -> c.figures.getOrNull(i)?.let { v -> s.pass(v, at.getValue(column)) } }
-        else -> null
-    }
+private fun judge(c: MatrixColumn?, s: RuleSlider?, i: Int, at: Map<String, Double>): Boolean? = when (c?.states?.getOrNull(i)) {
+    'P' -> true
+    'F' -> false
+    'v' -> s?.let { c.figures.getOrNull(i)?.let { v -> s.pass(v, at.getValue(s.id)) } }
+    else -> null
 }
 
 /** Every rule of name [i] at [at], in the order of [MATRIX_RULES]. Of two columns one yes is enough; a no needs both. */
-fun rulesAt(m: FundMatrix, i: Int, at: Map<String, Double>): List<Boolean?> = MATRIX_RULES.map { (_, columns) ->
-    val each = columns.map { judge(m, it, i, at) }
+fun rulesAt(m: FundMatrix, i: Int, at: Map<String, Double>): List<Boolean?> = m.judged.map { columns ->
+    val each = columns.map { (c, s) -> judge(c, s, i, at) }
     if (true in each) true else if (null in each) null else false
 }
 
@@ -151,7 +158,7 @@ fun funnelAt(m: FundMatrix, at: Map<String, Double>): Funnel {
             when {
                 r == true -> counts[k].pass++
                 r == false -> counts[k].fail++
-                MATRIX_RULES[k].second.any { m.columns[it]?.states?.getOrNull(i) == 'a' } -> counts[k].aside++
+                m.judged[k].any { (c, _) -> c?.states?.getOrNull(i) == 'a' } -> counts[k].aside++
                 else -> counts[k].none++
             }
         }
@@ -163,15 +170,14 @@ fun funnelAt(m: FundMatrix, at: Map<String, Double>): Funnel {
 }
 
 /** The scan's count beside the count at the sliders, and the names that would newly be cards. */
-class LiveFunnel(val matrix: FundMatrix, start: Map<String, Double>, at: Map<String, Double>) {
-    val scan = funnelAt(matrix, start)
+class LiveFunnel(val matrix: FundMatrix, val scan: Funnel, start: Map<String, Double>, at: Map<String, Double>) {
     val moved = movedSliders(at, start).isNotEmpty()
     val now = if (moved) funnelAt(matrix, at) else scan
     val entering = matrix.tickers.filterIndexed { i, t -> matrix.exit[i] != 'k' && t in now.cards }
 }
 fun liveFunnel(matrix: FundMatrix?, head: JsonObject?, own: Map<String, Double>?): LiveFunnel? {
     val start = slidersFrom(head?.obj("thresholds"))
-    return matrix?.takeIf { it.agrees(start) }?.let { LiveFunnel(it, start, own ?: start) }
+    return matrix?.scanFunnel(start)?.let { LiveFunnel(matrix, it, start, own ?: start) }
 }
 
 /** With the matrix the list is what the scan would keep at these thresholds; without it the list stays as scanned, because

@@ -6,6 +6,7 @@ import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.repo.SettingChange
 import com.revenuechaser.v2.repo.changeLine
 import com.revenuechaser.v2.repo.fmtSetting
+import com.revenuechaser.v2.repo.slidersFrom
 import com.revenuechaser.v2.ui.FundMatrix
 import com.revenuechaser.v2.ui.RULE_SLIDERS
 import com.revenuechaser.v2.ui.covers
@@ -17,6 +18,7 @@ import com.revenuechaser.v2.ui.num
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.objects
 import com.revenuechaser.v2.ui.parseFundMatrix
+import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.rulesCoverage
 import com.revenuechaser.v2.ui.str
 import com.revenuechaser.v2.ui.texts
@@ -80,6 +82,22 @@ class FundRulesTest {
         val live = liveFunnel(matrix, null, SLIDER_START + mapOf("ro40" to 0.0, "rs_6m" to 0.2))!!
         assertEquals(listOf("MOMO", "NONE"), live.entering)
         assertTrue(liveFunnel(matrix, null, null)!!.entering.isEmpty())
+    }
+
+    /** The scan ran at a saved setting: the sliders start there and "moved" is measured from there. */
+    @Test fun `the scan's own saved thresholds are the start`() {
+        val head = Json.parseToJsonElement("""{"thresholds":{"RO40_MIN":35,"DIST_52W_MAX":0.2}}""").jsonObject
+        val start = slidersFrom(head.obj("thresholds"))
+        assertEquals(listOf(35.0, 0.8), listOf(start["ro40"], start["near_52w_high"]))
+        assertNull(fundOwn(start, head))
+        assertNotNull(fundOwn(SLIDER_START, head))
+        val rows = parseScreener(fixture("fundamentals.json"), 0)!!.tabs[0].rows
+        val names = Json.parseToJsonElement(FUND_RULES_SAMPLE.obj("matrix").toString().replace("CARD", rows[0].ticker!!).replace("NETC", rows[1].ticker!!)).jsonObject
+        fun shown(own: Map<String, Double>?) = fundCount(rows, head, own, FundMatrix(null, names)).let { at -> rows.filter(at.shows).map { it.ticker } }
+        assertEquals(rows.map { it.ticker }, shown(null))
+        assertEquals(rows.map { it.ticker }, shown(start))
+        // The Rule of 40 at 40 again: the second name has 38 and fails Quality at a ROIC of 18%.
+        assertEquals(listOf(rows[0].ticker), shown(start + mapOf("ro40" to 40.0, "roic" to 0.18)))
     }
 
     @Test fun `a saved change says who, when, from and to`() {
