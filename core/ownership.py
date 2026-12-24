@@ -365,8 +365,6 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
-    from revenuechaser.rcdata.build.prices import split_days      # inside: ``rcdata.build`` imports every dataset
-    slip, halt = timedelta(days=split_days.SLIP_DAYS), timedelta(days=split_days.HALT_DAYS)
     closes: dict[str, dict[date, float]] = {}
 
     def read_closes(ids: set[str], start: date, end: date) -> None:
@@ -375,6 +373,8 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
                 closes.setdefault(b["security_id"], {})[read._day(b["session_date"])] = float(b["close"])
 
     try:
+        from revenuechaser.rcdata.build.prices import split_days      # here: ``rcdata.build`` imports every dataset
+        slip, halt = timedelta(days=split_days.SLIP_DAYS), timedelta(days=split_days.HALT_DAYS)
         units: list[tuple[str, date, float]] = []
         others: list[tuple[str, date, float]] = []
         for sid, rows in periods.items():
@@ -390,7 +390,9 @@ def misdated_splits(periods: dict[str, list[dict]]) -> dict[str, list[tuple]]:
         names = {sid for sid, _, _ in units}
         paid: dict[str, list[tuple[date, float]]] = {}
         for act in read.actions(names, start=split_days.CHECK_FROM - slip - halt):
-            if act.get("action") == "cash_dividend" and act.get("amount"):     # one not applied too (NVRI: 45 of 20.75)
+            # Applied, or refused only for its size (NVRI: 45 of 20.75), as ``serving._split_days`` takes it.
+            if (act.get("action") == "cash_dividend" and act.get("amount")
+                    and act.get("not_applied_why") in (None, "the amount is not below the close")):
                 paid.setdefault(act["security_id"], []).append((read._day(act["ex_date"]), float(act["amount"])))
         for month in sorted({(ex.year, ex.month) for _, ex, _ in units}):      # a narrow read a month, not a year
             due = [(sid, ex) for sid, ex, _ in units if (ex.year, ex.month) == month]

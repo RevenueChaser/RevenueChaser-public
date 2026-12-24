@@ -198,6 +198,41 @@ def test_a_dividend_or_a_bad_day_does_not_hide_a_split(monkeypatch, factor, befo
         {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
         for d, c in [(-1, before), (0, after)]])
     monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
-        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": cash, "applied": False}])
+        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": cash, "applied": False,
+         "not_applied_why": "the amount is not below the close"}])
     got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": factor}]})
     assert got == ({} if want else {"s": [(ex, factor, None)]})
+
+
+def test_a_dividend_the_prices_build_left_out_does_not_hide_a_split(monkeypatch):
+    """Alpaca's cash twin of a 5-for-2 stock dividend is not cash: the 2.00 to 0.80 is the split."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    ex = date(2026, 12, 15)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-1, 2.0), (0, 0.8)]])
+    monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
+        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": 1.5, "applied": False,
+         "not_applied_why": "the same rate as Alpaca's stock dividend that day"}])
+    assert ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 0.4}]}) == {}
+
+
+@pytest.mark.parametrize("recorded, small, want", [
+    (date(2026, 12, 1), 2.4, None),              # the smaller split shows its own ratio: that move is taken
+    (date(2026, 12, 1), 1.0, date(2026, 12, 15)),     # without it the move is the late 1-for-3
+    (date(2025, 12, 19), 1.0, "stands"),         # recorded before the first day that is checked
+])
+def test_a_smaller_split_keeps_its_own_move(monkeypatch, recorded, small, want):
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    late = recorded + timedelta(days=14)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": recorded + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-1, 1.0), (0, 1.0), (13, 1.0), (14, 2.4)]])
+    got = ownership.misdated_splits({"s": [
+        {"valid_from": None, "valid_to": recorded, "split_factor": 3.0 * small},
+        {"valid_from": recorded, "valid_to": late, "split_factor": small}]})
+    assert got == ({} if want == "stands" else {"s": [(recorded, pytest.approx(3.0), want)]})
