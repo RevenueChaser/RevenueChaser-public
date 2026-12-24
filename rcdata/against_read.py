@@ -28,8 +28,8 @@ from . import call_read as cr
 #: (an analyst turn is a pushback and only it), a reaffirmed outlook is no cut, and a compared decline is a miss.
 PROMPT_VERSION = "earnings.against-3"
 
-#: The most items one answer keeps, in the order the model gave them.
-MAX_ITEMS = 12
+#: The most checked items one answer keeps, in the order the model gave them.
+MAX_ITEMS = cr.MAX_ITEMS
 
 #: What an item is: a result below its comparison, a guide cut or a weak outlook, a risk management names, an
 #: analyst's challenge, a one-off that flatters the quarter, or anything else against it.
@@ -133,9 +133,6 @@ def parse(raw) -> dict | None:
         return None
     out: dict = {"prompt_version": PROMPT_VERSION, "against": [], "dropped": []}
     for i, item in enumerate(data["against"]):
-        if i >= MAX_ITEMS:      # cut, but named, so a stored answer shows what the cap left out (#2360)
-            out["dropped"].append({"field": "against", "index": i, "why": "over MAX_ITEMS"})
-            continue
         shaped, why = _shape(item)
         if shaped is None:
             out["dropped"].append({"field": "against", "index": i, "why": why})
@@ -214,14 +211,14 @@ def check(answer: dict | None, message: str) -> dict | None:
         return None
     src = cr.sources(message)
     dropped = list(answer.get("dropped") or [])
-    capped = sum(1 for d in dropped if d.get("why") == "over MAX_ITEMS")
     kept = []
     for i, item in enumerate(answer.get("against") or []):
         why = _why_not(item, src)
-        if why:
-            dropped.append({"field": "against", "index": i, "why": why})
+        if why or len(kept) >= MAX_ITEMS:      # cut, but named, so a stored answer shows what the cap left out (#2360)
+            dropped.append({"field": "against", "index": i, "why": why or cr.OVER})
         else:
             kept.append({**item, "from": "release" if item["source"].startswith("R") else "call"})
+    capped = sum(1 for d in dropped if d.get("why") == cr.OVER)
     return {**answer, "against": kept, "dropped": dropped,
             # ``dropped`` is what the text did not support (the card says so); the cap's cut is ``capped`` (#2360)
             "checked": {"kept": len(kept), "dropped": len(dropped) - capped, "capped": capped,

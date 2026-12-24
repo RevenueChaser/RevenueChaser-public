@@ -207,7 +207,7 @@ private const val LEAPS_EVERY = 40
 private const val ROTATION_EVERY = 40
 /** SPX Gamma gets a day a night: as Sector Rotation. */
 private const val SPX_EVERY = 40
-/** Earnings Radar's page is written once a weekday: as Sector Rotation. */
+/** Earnings Radar's page is written by a run started by hand: as Sector Rotation. */
 private const val EARN_EVERY = 40
 /** The day on Welcome is read again every minute, as v1 asks for its headlines. */
 private const val TODAY_EVERY = 4

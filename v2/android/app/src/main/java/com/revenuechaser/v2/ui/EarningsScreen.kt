@@ -69,7 +69,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /*
- * Earnings Radar on the phone: the web's board (`v2/web/src/earnings/`), the page v1's weekday run wrote. No press here starts a
+ * Earnings Radar on the phone: the web's board (`v2/web/src/earnings/`), the page v1's last run wrote. No press here starts a
  * run: Refresh reads the written page again.
  */
 
@@ -327,7 +327,7 @@ private fun GexTrack(cell: ErCell) {
     val c = LocalRc.current
     val ink = rememberTextMeasurer(cacheSize = 32)
     Text(cell.text, color = c.said(cell.tone), fontSize = 12.sp, style = Tabular)
-    Canvas(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = cell.levels.joinToString { "${it.name} ${it.strike}" } }) {
+    Canvas(Modifier.fillMaxWidth().height(62.dp).semantics { contentDescription = cell.levels.joinToString { "${it.name} ${it.strike}" } }) {
         val inset = 22.dp.toPx()
         fun x(share: Double) = (inset + (size.width - 2 * inset) * share / 100).toFloat()
         val y = 8.dp.toPx()
@@ -336,6 +336,7 @@ private fun GexTrack(cell: ErCell) {
             drawLine(c.level(l.kind), Offset(x(l.tick), y - 6.dp.toPx()), Offset(x(l.tick), y + 6.dp.toPx()), (if (l.kind == "spot") 3 else 2).dp.toPx())
             word(ink, l.key, x(l.at), 24.dp.toPx(), c.level(l.kind), middle = true, bold = true)
             word(ink, l.strike, x(l.at), 39.dp.toPx(), c.fg, middle = true)
+            word(ink, l.name, x(l.at), 53.dp.toPx(), c.muted, middle = true)
         }
     }
 }
@@ -459,10 +460,12 @@ private fun Charts(card: ErCard, window: Int) {
         Figures(figures.revenue)
     }
     Column {
-        F13Chart(remember(quarters) { earnEps(quarters) }, 130.dp)
+        if (quarters.isNotEmpty()) F13Chart(remember(quarters) { earnEps(quarters) }, 130.dp)
+        else { SheetTitle("EPS ($)"); CoQuiet("No completed earnings history.") }
         Figures(figures.eps)
     }
-    MoveChart(quarters)
+    if (quarters.isNotEmpty()) MoveChart(quarters)
+    else { SheetTitle("1D move (%)"); CoQuiet("No completed earnings history.") }
     Figures(figures.move)
     Column { quarters.asReversed().forEach { Quarter(it) } }
 }
