@@ -309,7 +309,8 @@ def _managers_words(rows, out, i) -> bool:
                 and after in ("analyst", "operator"))
     return (out[i] == "operator" and _size(rows[i]) >= ASIDE and out[i - 1] == "management" and after == "analyst"
             and "analyst" in out[:i] and not _calls_next(rows, i)
-            and not any(k.search(said) for k in (ANNOUNCES, QA_CUE, TELEPHONE, CONFERENCE, WRITTEN, DISCLAIMER, WAITING)))
+            and not any(k.search(said) for k in (ANNOUNCES, QA_CUE, TELEPHONE, CONFERENCE, WRITTEN, DISCLAIMER,
+                                                 WAITING)))
 
 
 def _operators_call(rows, out, i) -> bool:
