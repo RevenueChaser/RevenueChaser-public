@@ -70,7 +70,7 @@ private fun panelFooter(def: WidgetDef, state: PanelState, nowMs: Long): String 
 @Composable
 private fun RcPanel(
     title: String,
-    scope: String,
+    scope: String?,
     count: Int?,
     footer: String,
     content: @Composable () -> Unit,
@@ -87,7 +87,7 @@ private fun RcPanel(
                 title.uppercase(), color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp, maxLines = 1,
             )
-            Text(
+            if (scope == null) Spacer(Modifier.weight(1f)) else Text(
                 " · ${scope.uppercase()}", color = c.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -140,7 +140,7 @@ internal fun RcSparkline(points: List<Double>, modifier: Modifier = Modifier, co
 
 /** Tiles two across, 8 dp apart, in the job's fixed order. */
 @Composable
-private fun TileGrid(tiles: List<WTile>) {
+internal fun TileGrid(tiles: List<WTile>) {
     val c = LocalRc.current
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { pair ->
@@ -168,8 +168,14 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
         tile.sub?.let { sub ->
             Spacer(Modifier.height(2.dp))
             Text(sub, color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
+        tile.line?.let { points ->
+            Spacer(Modifier.height(4.dp))
+            RcSparkline(points, color = c.muted)
+        }
+        tile.lineSay?.let { CoQuiet(it) }
+        tile.note?.let { CoQuiet(it) }
     }
 }
 
@@ -293,12 +299,26 @@ private fun CurveChart(body: WBody) {
     }
 }
 
+/** The week's releases, each whole on its own line (VD4). */
+@Composable
+private fun EventList(rows: List<WRow>) {
+    val c = LocalRc.current
+    rows.forEachIndexed { i, r ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text(r.cells["event"] ?: DASH, color = c.bright, fontSize = 12.5.sp)
+            CoQuiet(r.detail ?: "")
+        }
+        if (i < rows.lastIndex) HorizontalDivider(color = c.border)
+    }
+}
+
 @Composable
 private fun BodyView(def: WidgetDef, body: WBody) {
     val c = LocalRc.current
     when {
         body.tiles.isNotEmpty() -> TileGrid(body.tiles)
         def.id == "macro-curve" -> CurveChart(body)
+        def.id == "macro-calendar" && body.rows.isNotEmpty() -> EventList(body.rows)
         body.rows.isNotEmpty() -> TableView(body, withSparkline = true)
         body.note != null -> Text(body.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
         else -> Text(DASH, color = c.muted, fontSize = 12.5.sp, modifier = Modifier.padding(12.dp))
@@ -357,14 +377,29 @@ private fun AboutFold(panels: List<Pair<WidgetDef, PanelState>>) {
     }
 }
 
-/** The Welcome tab: one vertical list of panels in DashboardScreen's default order (#1792). */
+/** The Welcome tab: v1's page of the day, then one vertical list of panels in DashboardScreen's default order (#1792). */
 @Composable
-fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long) {
+fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long, day: TodayState = TodayState(), onOpen: (String) -> Unit = {}) {
+    val today = day.today
+    val problem = day.snapshot?.problem?.let { listOfNotNull(it.sentence, day.snapshot.detail).joinToString(" ") }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (today == null) item(key = "today") { RcPanel("Today", "the day", null, "Welcome") { if (problem == null) RcSkeletonRows(listOf(1f, 2f), rows = 6) else RcNotice(problem) } }
+        else {
+            item(key = "today") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TodayHeader(today, nowMs)
+                    if (problem != null) RcBanner(problem, LocalRc.current.amber, LocalRc.current.amberSoft)
+                }
+            }
+            val iso = java.time.Instant.ofEpochMilli((today.at * 1000).toLong()).toString()
+            items(TodayCard.entries, key = { it.name }) { card ->
+                RcPanel(card.title, null, null, "Welcome · as of ${asofText(iso, nowMs)} · ${asofAge(iso, nowMs)} · read live") { TodayBody(card, today, onOpen) }
+            }
+        }
         items(panels, key = { it.first.id }) { (def, state) ->
             val body = state.body
             val count = body?.let { b ->
@@ -380,5 +415,6 @@ fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long) {
             }
         }
         item(key = "about") { AboutFold(panels) }
+        if (today != null) item(key = "foot") { TodayFoot(today) }
     }
 }

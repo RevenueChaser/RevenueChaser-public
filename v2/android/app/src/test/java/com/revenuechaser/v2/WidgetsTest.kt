@@ -1,7 +1,11 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.ui.BOARDS_WIDGET
 import com.revenuechaser.v2.ui.BREADTH_WIDGET
+import com.revenuechaser.v2.ui.CALENDAR_WIDGET
+import com.revenuechaser.v2.ui.CURVE_WIDGET
 import com.revenuechaser.v2.ui.MACRO_WIDGETS
+import com.revenuechaser.v2.ui.NO_CARDS
 import com.revenuechaser.v2.ui.RISK_WIDGET
 import com.revenuechaser.v2.ui.SERIES_WIDGET
 import com.revenuechaser.v2.ui.widgetsNow
@@ -162,5 +166,37 @@ class WidgetsTest {
             listOf("macro-breadth", "macro-boards", "macro-vix", "macro-risk", "macro-curve", "macro-series", "macro-calendar"),
             MACRO_WIDGETS.map { it.id },
         )
+    }
+
+    @Test fun aTileKeepsItsHistoryAndARiseInYieldsReadsAsBad() {
+        assertEquals(listOf(listOf(35.3, 27.7), listOf(799.0, -3583.0), null, null), BREADTH_WIDGET.select(part(breadth)).tiles.map { it.line })
+        val tiles = SERIES_WIDGET.select(part(series.replaceFirst("\"as_of\":\"2026-12-09\"}", "\"as_of\":\"2026-12-09\",\"line\":[4.83,null,4.78]}"))).tiles.associateBy { it.label }
+        assertEquals("a fall of a yield is good", 1, tiles.getValue("US 2-year yield").tone)
+        assertEquals("a wider spread is bad", -1, tiles.getValue("High-yield OAS").tone)
+        assertEquals(1, tiles.getValue("WTI crude").tone)
+        assertEquals("the gap is left out", listOf(4.83, 4.78), tiles.getValue("US 2-year yield").line)
+    }
+
+    @Test fun theRadarTileSaysWhyItHasNoNumberAndTheOthersDoNot() {
+        val tiles = BOARDS_WIDGET.select(part("""{"as_of":"2026-12-10","tiles":{}}""")).tiles
+        assertEquals(listOf(NO_CARDS), tiles.mapNotNull { it.sub })
+        assertEquals("Earnings Radar", tiles.single { it.sub != null }.label.take(14))
+    }
+
+    @Test fun everyMaturityTakesTheSameWidth() {
+        val body = CURVE_WIDGET.select(part("""{"as_of":"2026-12-10","tenors":[
+            {"tenor":"1M","months":1,"value":4.5,"date":"2026-12-10"},{"tenor":"3M","months":3,"value":4.6,"date":"2026-12-10"},{"tenor":"10Y","months":120,"value":4.9,"date":"2026-12-10"}],"spreads":{}}"""))
+        assertEquals(listOf(0.0, 1.0, 2.0), body.rows.map { it.line!![0] })
+        assertEquals(true, body.note!!.contains("one step per maturity"))
+    }
+
+    @Test fun aReleaseStandsOnceWholeWithItsRestOnTheLineUnderIt() {
+        val body = CALENDAR_WIDGET.select(part("""{"events":[
+            {"ts":1797336000.0,"event":"Speech - Vice Chair for Supervision Michelle W. Bowman","type":"fed-speaker","importance":2,"forecast":null,"prev":null,"period":"Payments"},
+            {"ts":1797346800.0,"event":"CPI","type":"us","importance":3,"forecast":"3.6%","prev":"3.7%","period":"Nov"}]}"""))
+        assertEquals(listOf("Speech - Vice Chair for Supervision Michelle W. Bowman", "CPI"), body.rows.map { it.cells["event"] })
+        val (speech, cpi) = body.rows.map { it.detail!! }
+        assertEquals(true, speech.endsWith(" · Payments · importance 2"))
+        assertEquals(true, cpi.endsWith(" · Nov · importance 3 · forecast 3.6% · prior 3.7%"))
     }
 }
