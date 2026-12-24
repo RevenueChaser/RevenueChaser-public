@@ -2,6 +2,7 @@ package com.revenuechaser.v2
 
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.TAILNET_OFF
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.ui.Flow
 import com.revenuechaser.v2.ui.FlowTable
@@ -10,6 +11,7 @@ import com.revenuechaser.v2.ui.barSaid
 import com.revenuechaser.v2.ui.barTicks
 import com.revenuechaser.v2.ui.barsShown
 import com.revenuechaser.v2.ui.expiries
+import com.revenuechaser.v2.ui.feedAway
 import com.revenuechaser.v2.ui.feedLine
 import com.revenuechaser.v2.ui.fiveLabel
 import com.revenuechaser.v2.ui.fixed
@@ -88,6 +90,11 @@ class LiveTest {
             "amber" to "Feed stale · the ingest stopped answering",
             feedLine(feed("stale"), true, true, null, NOW),
         )
+
+        // The phone's own fault is not the feed's: no "Feed down".
+        assertEquals("amber" to "Tailscale is off on this phone", feedLine(feed(TAILNET_OFF), true, true, null, NOW))
+        assertEquals("Tailscale is off on this phone.", feedAway(feed(TAILNET_OFF)))
+        assertEquals("the live feed is not running. (door 502)", feedAway(feed("down", lastError = "door 502")))
 
         assertEquals("muted" to "Market closed", feedLine(feed(), true, false, null, NOW))
         val last = Instant.parse("2026-12-18T09:00:00Z").toEpochMilli()
@@ -210,5 +217,6 @@ class LiveTest {
         assertEquals("Old figures: the last update came at 09:58, 2m ago." to true, flowBanner(flow(true, 125), false, NOW))
         assertEquals("Options are closed. These are the last figures, from 10:00." to false, flowBanner(flow(false, 25), false, NOW))
         assertEquals("The live feed is not running. These are the last figures, from 10:00." to true, flowBanner(flow(true, 3), true, NOW))
+        assertEquals("Tailscale is off on this phone. These are the last figures, from 10:00." to true, flowBanner(flow(true, 3), true, NOW, tailnetOff = true))
     }
 }

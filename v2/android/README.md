@@ -18,7 +18,8 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
   with a `*_compare.png` in the `android-screenshots` artifact. A change of look on purpose (or a new screenshot
   test) carries the PR label `screenshots-changed`, put on before the push: CI then runs `recordRoborazziDebug` and
   stays red until the PNGs from the artifact are committed to `app/src/test/screenshots/`.
-- Not yet: the live quote poller (waits on the door's `/quotes`, #1764), the in-app update banner and the APK
-  pipeline entry (after avo approves the emulator screenshots, `rules/android-apps.md` §3-4).
+- Live quotes: one poller per process (`repo/Quotes.kt` `QuoteHub`), every second, every 3 s on mobile data, stopped
+  while the app is not on screen. After a poll that failed without a VPN it asks again only once the phone has one.
+- Updates: the in-app banner (`update/`) reads the download page of the Dell's hourly APK build.
 
 Build: `./gradlew assembleDebug` with `sdk.dir` in `local.properties`. Tests run in CI only.

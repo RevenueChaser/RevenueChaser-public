@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.ui
 
+import com.revenuechaser.v2.repo.TAILNET_SAID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -188,11 +189,12 @@ fun wholeDay(c: Contract?): FlowCell = when {
 }
 
 /** The line over the table: the feed is off, the figures are old, or the market is closed. The flag is amber's. */
-fun flowBanner(f: Flow, feedOff: Boolean, nowMs: Long): Pair<String, Boolean>? {
+fun flowBanner(f: Flow, feedOff: Boolean, nowMs: Long, tailnetOff: Boolean = false): Pair<String, Boolean>? {
     val ms = (f.ts * 1000).toLong()
     val last = stamp(ms, nowMs)
     val behind = ((nowMs - ms) / 1000.0).roundToInt()
     return when {
+        tailnetOff -> "$TAILNET_SAID. These are the last figures, from $last." to true
         feedOff -> "The live feed is not running. These are the last figures, from $last." to true
         isOld(f, nowMs) -> "Old figures: the last update came at $last, ${if (behind < 60) "${behind}s ago" else age(nowMs - ms)}." to true
         !f.open -> "Options are closed. These are the last figures, from $last." to false
