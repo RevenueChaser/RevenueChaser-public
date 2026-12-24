@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import time
-from datetime import time as dtime
+from datetime import timedelta
 
 import redis
 
@@ -19,9 +19,10 @@ from revenuechaser.v2.live.wants import Wants
 
 
 def options_open() -> bool:
-    """09:30 to 16:15 in New York on a trading day; some ETF options trade until 16:15."""
+    """09:30 New York to a quarter past the close (16:15, 13:15 on a half day): some ETF options trade until then."""
     now = calendar.now_ny()
-    return calendar.is_trading_day(now.date()) and dtime(9, 30) <= now.time() < dtime(16, 15)
+    return (calendar.is_trading_day(now.date()) and now.time() >= calendar.SESSION_OPEN
+            and now < calendar.market_close(now.date()) + timedelta(minutes=15))
 
 
 def main() -> None:
