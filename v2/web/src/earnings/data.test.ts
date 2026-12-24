@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+
+import { defaults } from '../screener/filters';
+import { CHIPS, columnsOf, filtering, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, reach, step, SETS, type Item, type Page, type Place } from './data';
+import file from './earnings.sample.json';
+
+const page = file.page as unknown as Page;
+const NOW = new Date('2026-12-24T12:30:00Z');
+const at = (to: Partial<Place>): Place => ({ ...HOME, ...to });
+
+describe('what is picked', () => {
+  it('opens on v1 its view, and a wrong address falls back part by part', () => {
+    expect(placeFrom(() => null)).toEqual({ tab: 'scan', page: 'decision', window: '8' });
+    const said: Record<string, string> = { tab: 'gex', page: 'nothing', window: '4' };
+    expect(placeFrom((k) => said[k])).toEqual({ tab: 'gex', page: 'decision', window: '4' });
+  });
+  it("holds the five chips v1's page offers, by its keys and labels", () => {
+    expect(page.chips).toEqual(CHIPS.chips);
+  });
+});
+
+describe('the columns', () => {
+  it.each(['scan', 'earnings', 'gex'] as const)("%s: v1's columns in v1's order, the name under its ticker", (tab) => {
+    const was = page.views?.find((v) => v.key === tab)?.columns ?? [];
+    expect(idsOf(page, at({ tab }))).toEqual(was.filter((id) => id !== 'name'));
+  });
+  it('the three sets of Full hold every column of v1 once, besides the ticker and the price each one repeats', () => {
+    const sets = SETS.map((s) => idsOf(page, at({ tab: 'full', page: s.key })));
+    for (const set of sets) expect(set.slice(0, 2)).toEqual(['ticker', 'price']);
+    const all = [...new Set(sets.flat())];
+    expect(all.length).toBe(sets.flat().length - 4);
+    expect([...all, 'name'].sort()).toEqual([...(page.views?.find((v) => v.key === 'full')?.columns ?? [])].sort());
+  });
+  it('a column taken out goes, the ticker never does, and four stay beside an open name', () => {
+    const keys = (hidden: string[], beside: boolean) => columnsOf(page, HOME, hidden, beside).map((c) => c.key);
+    expect(keys(['ticker', 'price'], false)).toEqual(idsOf(page, HOME).filter((id) => id !== 'price'));
+    expect(keys(['price'], true)).toEqual(['ticker', 'price', 'bias', 'action']);
+  });
+});
+
+describe('the rows', () => {
+  const items = itemsOf(page);
+  const like = (ticker: string, group: string, mcap: number | null): Item => ({ ...items[0], name: { ...items[0].name, ticker }, row: { id: ticker, group, cells: { ticker, mcap } } });
+  it('sorts inside each section and leaves a missing value last either way', () => {
+    const rows = [like('A', 's0', 2), like('B', 's0', null), like('C', 's0', 3), like('D', 's1', 9)];
+    const by = (direction: 'asc' | 'desc') => ordered(rows, { key: 'mcap', direction }).map((i) => i.name.ticker);
+    expect(by('desc')).toEqual(['C', 'A', 'B', 'D']);
+    expect(by('asc')).toEqual(['A', 'C', 'B', 'D']);
+    expect(ordered(rows, null).map((i) => i.name.ticker)).toEqual(['A', 'B', 'C', 'D']);
+  });
+  it('the third press on a header gives the page its own order back', () => {
+    expect(pressed(null, { key: 'mcap', direction: 'desc' })).toEqual({ key: 'mcap', direction: 'desc' });
+    expect(pressed({ key: 'mcap', direction: 'desc' }, { key: 'mcap', direction: 'asc' })).toEqual({ key: 'mcap', direction: 'asc' });
+    expect(pressed({ key: 'mcap', direction: 'asc' }, { key: 'mcap', direction: 'desc' })).toBeNull();
+    expect(pressed({ key: 'mcap', direction: 'asc' }, { key: 'oi', direction: 'desc' })).toEqual({ key: 'oi', direction: 'desc' });
+  });
+  it('the four shared filters narrow the rows; an earnings week kept for another board does not', () => {
+    const F = { ...defaults(CHIPS), index: 'SP500' };
+    expect(items.filter((i) => keeps(i, F, NOW)).map((i) => i.name.ticker)).toEqual(['ZQAA', 'ZQEE']);
+    const week = { ...defaults(CHIPS), earn: '0' as const, earnFilter: true };
+    expect(items.every((i) => keeps(i, week, NOW))).toBe(true);
+    expect([filtering(defaults(CHIPS)), filtering(F), filtering(week)]).toEqual([false, true, false]);
+  });
+  it('a section counts its rows, and "shown/all" once something is filtered', () => {
+    expect(groupsOf(page, items, false).map((g) => g.count)).toEqual(items.map(() => '1'));
+    expect(groupsOf(page, items.slice(0, 1), true).map((g) => g.count)).toEqual(['1/1', '0/1', '0/1', '0/1', '0/1', '0/1']);
+  });
+  it('j and k walk what is on screen and stop at its ends', () => {
+    const walk = (open: string | null, by: 1 | -1) => step(items, open, by);
+    const ids = items.map((i) => i.name.ticker);
+    expect([walk(null, 1), walk(ids[0], 1), walk(ids[1], -1), walk(ids[0], -1), walk(ids[5], 1)]).toEqual([ids[0], ids[1], ids[0], ids[0], ids[5]]);
+    expect(step([], null, 1)).toBeNull();
+  });
+});
+
+it('the move chart reaches 15% past its largest move or implied move, and never less than 1.15', () => {
+  const q = (implied: number | null, actual: number | null) => ({ implied, actual }) as Parameters<typeof reach>[0][number];
+  expect(reach([q(6, -12), q(null, 3)])).toBeCloseTo(13.8);
+  expect(reach([q(null, null)])).toBeCloseTo(1.15);
+});
