@@ -1,7 +1,7 @@
 """Summary cards: Delta/Gamma/Vanna/Charm signals + narratives + metrics (derived from data)."""
 from __future__ import annotations
 
-from .charm_pin import (CHARM_SIGN_CAVEAT, MODE_DIRECTIONALIZED_VOLUME, MODE_OPEN_INTEREST, charm_direction,
+from .charm_pin import (MODE_DIRECTIONALIZED_VOLUME, MODE_OPEN_INTEREST, charm_direction,
                         charm_sign_caveat, net_charm, net_vanna)
 from .relations import _fmt_usd
 
@@ -160,7 +160,7 @@ def vanna_card(spot_exposure_rows, vanna_peaks, spot, mode=MODE_DIRECTIONALIZED_
     return {"title": "Vanna", "tag": "VOLATILITY", "signal": signal, "narrative": narrative, "rows": rows}
 
 
-def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None, caveat=CHARM_SIGN_CAVEAT):
+def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None, chain=False):
     live = charm_live_sum(spot_exposure_rows)
     pos_vals = [net_charm(r, MODE_OPEN_INTEREST) for r in spot_exposure_rows or []]
     pos_vals = [v for v in pos_vals if v is not None]
@@ -175,8 +175,8 @@ def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None, c
     # Two zero sums (or one) carry no direction, so they never "agree".
     agree = live_v != 0 and pos_v != 0 and (live_v > 0) == (pos_v > 0)
     # A zero sum is flat on both rows; it used to read Buy on one and Sell on the other (review N1).
-    live_dir = charm_direction(live) or ""
-    pos_dir = charm_direction(positioning) or ""
+    live_dir = charm_direction(live, chain) or ""
+    pos_dir = charm_direction(positioning, chain) or ""
     # No live leg (a chain day): there is nothing to set the positioning share against (M3 5-A).
     imbalance = (abs(pos_v) / (abs(live_v) + abs(pos_v)) * 100
                  if live is not None and (abs(live_v) + abs(pos_v)) else None)
@@ -192,8 +192,10 @@ def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None, c
     rp = report_pin or {}
     if rp.get("strike") is not None:
         # F2: the 30 Oct report's pin (largest front-expiry net charm) leads; the vol-mode peak stays below it.
+        # The report's sum is calls plus puts; a chain day's other charms are calls minus puts, so it is named (#2765).
+        what = "charm, calls plus puts," if chain else "net charm"
         rows.insert(2, ("Report pin", f"${rp['strike']:,.0f}",
-                        f"front expiry {rp.get('expiry')} · net charm {_fmt_usd(rp.get('net_charm'))} · "
+                        f"front expiry {rp.get('expiry')} · {what} {_fmt_usd(rp.get('net_charm'))} · "
                         "not a confirmed attractor"))
     # The card votes in the cross-signal matrix only when live flow and positioning agree: sell
     # pressure leans bearish, buy pressure bullish. Mixed signals carry no lean (G14).
@@ -204,17 +206,19 @@ def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None, c
         narrative = f"Positioning only — {pos_dir.lower() or 'no direction'}; no live flow to confirm it."
     elif agree:
         signal = _sig("Agree", "green")
-        narrative = "Charm signals agree — " + ("sell-side" if live_v < 0 else "buy-side") + " lean."
-        lean = "bearish" if live_v < 0 else "bullish"
+        sells = live_dir == "Sell pressure"
+        narrative = "Charm signals agree — " + ("sell-side" if sells else "buy-side") + " lean."
+        lean = "bearish" if sells else "bullish"
     else:
         signal = _sig("Mixed", "amber")
         narrative = "Mixed charm signals — low confidence in direction."
-    narrative = f"{narrative} {caveat}"
+    narrative = f"{narrative} {charm_sign_caveat(chain)}"
     return {"title": "Charm", "tag": "TIMER", "signal": signal, "narrative": narrative, "rows": rows,
             "lean": lean}
 
 
 def build_summary(snapshot) -> list[dict]:
+    from .normalize import day_source   # normalize imports this module
     spot = snapshot.get("current_level")
     strike_rows = snapshot.get("strike_exposures", [])
     strike_rows_prev = snapshot.get("strike_exposures_prev", [])
@@ -227,7 +231,7 @@ def build_summary(snapshot) -> list[dict]:
         gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, snapshot.get("regime_detail")),
         vanna_card(snapshot.get("spot_exposures", []), snapshot.get("vanna_peaks"), spot, v_mode),
         charm_card(snapshot.get("spot_exposures", []), snapshot.get("charm_qualification"), spot,
-                   snapshot.get("charm_pin_report"), charm_sign_caveat(snapshot)),
+                   snapshot.get("charm_pin_report"), day_source(snapshot) == "chain"),
     ]
 
 
