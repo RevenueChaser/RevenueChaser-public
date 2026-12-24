@@ -349,7 +349,7 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
       { id: 'c', group: 'Core', cells: { sym: 'CCC', chg: 3 } },
     ];
     const names = () => order().slice(2).map((text) => /[A-Z]{3}/.exec(text)?.[0]);
-    const grips = () => screen.queryAllByRole('button', { name: 'Move this row' }).length;
+    const grips = () => screen.queryAllByRole('button', { name: /^Move / }).length;
     render(<DataTable columns={cols} rows={tied} groups={[{ key: 'Core', label: 'Core' }]} caption="Watch list" onMove={() => undefined} />);
     expect([names(), grips()]).toEqual([['BBB', 'AAA', 'CCC'], 3]);
     const symbol = screen.getByRole('button', { name: 'Sort by Symbol' });
@@ -367,6 +367,9 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
     expect(names()).toEqual(['CCC', 'AAA', 'BBB']);
     expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-sort'))).toEqual([null, 'descending', 'descending']);
     expect(symbol.textContent).toContain('2');
+    // A screen reader hears which column comes first, not only which way each one runs (#2690).
+    expect(screen.getByRole('button', { name: 'Sort by Chg, sorts first' })).toBeTruthy();
+    expect(symbol.getAttribute('aria-label')).toBe('Sort by Symbol, sorts second');
   });
 
   it('starts another column set unsorted and keeps the folds', () => {
@@ -407,7 +410,7 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
       fireEvent.dragEnd(grip);
       return line[0];
     };
-    const row = (index: number) => screen.getAllByRole('button', { name: 'Move this row' })[index];
+    const row = (index: number) => screen.getByRole('button', { name: `Move ${['AAA', 'BBB', 'CCC'][index]}` });
     const group = (name: string) => screen.getByRole('button', { name: `Move ${name}` });
     expect(screen.getAllByRole('row').some((r) => r.getAttribute('draggable') === 'true')).toBe(false);
 
@@ -436,6 +439,66 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
       ['group', 'Core', 'Empty'],
       ['group', 'Empty', 'Core'],
     ]);
+  });
+
+  it('a group dropped on the rows of a group without a header stands before the header drawn next (#2690)', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'none', label: '' }, { key: 'Later', label: 'Later' }, { key: 'Last', label: 'Last' }];
+    const moved: unknown[][] = [];
+    render(<DataTable columns={cols} rows={[rows[0], { ...rows[1], group: 'none' }, rows[2]]} groups={groups} caption="Watch list" onMoveGroup={(...to) => moved.push(to)} />);
+    const dataTransfer = { setData: () => undefined, effectAllowed: '' };
+    fireEvent.dragStart(screen.getByRole('button', { name: 'Move Last' }), { dataTransfer });
+    fireEvent.drop(screen.getAllByRole('row').find((r) => r.textContent?.includes('BBB'))!, { dataTransfer });
+    expect(moved).toEqual([['Last', 'Later']]);
+  });
+
+  it('the arrow keys on a grip move a row or a group one place, on into the next group, and never past the ends (#2690)', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'Later', label: 'Later' }, { key: 'Empty', label: 'Empty' }];
+    const moved: unknown[][] = [];
+    render(
+      <DataTable
+        columns={cols} rows={rows} groups={groups} caption="Watch list"
+        onMove={(...to) => moved.push(['row', ...to])} onMoveGroup={(...to) => moved.push(['group', ...to])}
+      />,
+    );
+    const press = (name: string, key: string) => fireEvent.keyDown(screen.getByRole('button', { name: `Move ${name}` }), { key });
+    press('AAA', 'ArrowUp');
+    press('AAA', 'ArrowDown');
+    press('BBB', 'ArrowUp');
+    press('BBB', 'ArrowDown');
+    press('CCC', 'ArrowUp');
+    press('CCC', 'ArrowDown');
+    press('CCC', 'Enter');
+    expect(moved.splice(0)).toEqual([
+      ['row', 'a', 'Core', null],
+      ['row', 'b', 'Core', 'a'],
+      ['row', 'b', 'Later', 'c'],
+      ['row', 'c', 'Core', null],
+      ['row', 'c', 'Empty', null],
+    ]);
+    press('Core', 'ArrowUp');
+    press('Core', 'ArrowDown');
+    press('Later', 'ArrowDown');
+    press('Empty', 'ArrowUp');
+    press('Empty', 'ArrowDown');
+    expect(moved).toEqual([['group', 'Core', 'Empty'], ['group', 'Later', null], ['group', 'Empty', 'Later']]);
+  });
+
+  it('keeps the focus on the grip of a row that a move drew again under another id (#2690)', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'Later', label: 'Later' }];
+    const table = (now: Row[]) => <DataTable columns={cols} rows={now} groups={groups} caption="Watch list" onMove={() => undefined} />;
+    const { rerender } = render(table(rows));
+    const grip = (name: string) => screen.getByRole('button', { name: `Move ${name}` });
+    grip('BBB').focus();
+    fireEvent.keyDown(grip('BBB'), { key: 'ArrowDown' });
+    rerender(table([...rows])); // drawn once more while the move is being saved
+    expect(document.activeElement).toBe(grip('BBB'));
+    rerender(table([rows[0], { ...rows[1], id: 'b2', group: 'Later' }, rows[2]]));
+    expect(document.activeElement).toBe(grip('BBB'));
+    // A press elsewhere lets go of it.
+    fireEvent.pointerDown(document.body);
+    grip('BBB').blur();
+    rerender(table(rows));
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

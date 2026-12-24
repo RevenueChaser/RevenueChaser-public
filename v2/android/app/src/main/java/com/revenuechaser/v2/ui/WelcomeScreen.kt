@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.ui
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -387,6 +388,7 @@ private fun AboutFold(panels: List<Pair<WidgetDef, PanelState>>) {
 @Composable
 fun WelcomeScreen(panels: List<Pair<WidgetDef, PanelState>>, nowMs: Long, day: TodayState = TodayState(), onOpen: (String) -> Unit = {}) {
     val today = day.today
+    ReportDrawnWhen { today != null }   // A9: the app opens here; its day is drawn from disk, as a board is
     // The web's two sentences: the shared ones speak of the door and of a board's envelope, and this is a live read.
     val problem = day.snapshot?.problem?.let {
         val said = if (it == Problem.TailnetOff) it.sentence else if (today == null) "The dashboard did not answer." else "The last read failed; the day below is the one read before it."

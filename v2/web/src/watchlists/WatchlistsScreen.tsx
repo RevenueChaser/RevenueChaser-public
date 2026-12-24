@@ -41,12 +41,17 @@ const NO_COLUMNS: Board['columns'][string] = [];
 type TabState = { status: 'loading'; values?: Values } | { status: 'down'; detail: string } | { status: 'ready' | 'stale'; values: Values };
 const valuesOf = (state: TabState | undefined) => (state !== undefined && 'values' in state ? state.values : undefined);
 
+/** A refusal's words. A locked store answers its reason in `message` and what to do in `remedy` (`app/dashboard.py`
+ * `_store_locked`). */
+function whyOf(body: Record<string, unknown>, status: number): string {
+  const why = [body.message ?? body.error ?? body.detail, body.remedy].filter((part) => typeof part === 'string').join(' ').replace(/\.$/, '');
+  return why || `HTTP ${status}`;
+}
+
 function get(path: string): Promise<Record<string, unknown>> {
   return fetch(new URL(`${PROXY}/${path}`, window.location.href).href, { cache: 'no-store' }).then(async (r) => {
     const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-    // A locked store answers its reason in `message` and what to do in `remedy` (`app/dashboard.py` `_store_locked`).
-    const why = [body.message ?? body.error, body.remedy].filter((part) => typeof part === 'string').join(' ').replace(/\.$/, '');
-    if (!r.ok || body.ok !== true) throw new Error(why || `HTTP ${r.status}`);
+    if (!r.ok || body.ok !== true) throw new Error(whyOf(body, r.status));
     return body;
   });
 }
@@ -58,8 +63,8 @@ function post(path: string, body: unknown): Promise<Board['payload']> {
     headers: { 'Content-Type': 'application/json', 'X-RC-Panel': 'watchlists' },
     body: JSON.stringify(body),
   }).then(async (r) => {
-    const answer = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; detail?: string; payload?: Board['payload']; list_id?: string };
-    if (!r.ok || answer.ok !== true) throw new Error(answer.error ?? answer.detail ?? `HTTP ${r.status}`);
+    const answer = (await r.json().catch(() => ({}))) as { ok?: boolean; payload?: Board['payload']; list_id?: string };
+    if (!r.ok || answer.ok !== true) throw new Error(whyOf(answer, r.status));
     return answer.payload ?? ({ list: { id: answer.list_id } } as unknown as Board['payload']);
   });
 }
@@ -163,7 +168,10 @@ export default function WatchlistsScreen() {
   const watch = useWatchLists('watchlists');
   const [ask, setAsk] = useState<Ask | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // The save on its way, of the list on screen: one at a time, and another list starts free of it. The ref is what a
+  // press reads, since a question answered late still holds the press of an older drawing.
   const [busy, setBusy] = useState(false);
+  const saving = useRef<object | null>(null);
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Suggestion[]>([]);
   const [into, setInto] = useState<string | null>(null);
@@ -185,6 +193,8 @@ export default function WatchlistsScreen() {
     setRefusal(null);
     setInto(null);
     setAsk(null); // an open question is about the list left behind
+    saving.current = null; // and so is a save on its way
+    setBusy(false);
     get(`${encodeURIComponent(asked || FIRST)}/board`)
       .then((body) => live && setLoaded({ status: 'ready', board: body as unknown as Board }))
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
@@ -220,15 +230,15 @@ export default function WatchlistsScreen() {
   const partState = tabs[part];
   const values = valuesOf(partState) ?? NO_VALUES;
   const rows = useMemo(
-    () => (data?.sections ?? []).flatMap((s) => rowsOf(s.rows, v1, values).map((r) => ({ ...r, id: `${s.id}:${r.id}`, group: s.id }))),
-    [data, v1, values],
+    () => (data?.sections ?? []).flatMap((s) => rowsOf(s.rows, v1, values, shownTab === 'options').map((r) => ({ ...r, id: `${s.id}:${r.id}`, group: s.id }))),
+    [data, v1, values, shownTab],
   );
 
   const formatCell = (column: ColumnSpec, value: Value | object) =>
     column.key === 't' ? String(value ?? '') : cellText(kinds.get(column.key) ?? 'text', value as Value);
   const renderCell = (column: ColumnSpec, row: Row, text: string) => {
     if (column.key === 'p3M' && shownTab === 'price') {
-      const line = values[String(row.cells.sym)]?.line ?? values[String(row.cells.t)]?.line;
+      const line = values[String(row.cells.sym)]?.line;
       if (line === undefined && partState?.status === 'loading') return <span aria-hidden="true" />;
       const label = `3M ${cellText('pct', row.cells.p3M as Value)}`;
       return Array.isArray(line) ? (
@@ -306,26 +316,43 @@ export default function WatchlistsScreen() {
       ? into
       : (data?.sections.find((sec) => sec.name)?.id ?? data?.sections[0]?.id ?? null);
 
-  /** A press, then the board drawn again from the payload it answers with; a refusal is said above the table. */
-  function press(path: string, body: unknown) {
-    if (busy || board === null) return;
+  /** One save at a time: a press made meanwhile is refused in words. `done` gets the answer and whether the list it was
+   * pressed on is still the one on screen. */
+  function save(path: string, body: unknown, done: (answer: Board['payload'], here: boolean) => void) {
+    if (saving.current !== null) return setRefusal('the change before it was still being saved. Make this one again');
+    const mine = (saving.current = {});
     setBusy(true);
     setRefusal(null);
     const g = gen.current;
-    post(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body)
-      .then((payload) => {
+    post(path, body)
+      .then((answer) => {
         void watch.reload(); // the tile's menu counts the same lists
-        if (g !== gen.current) return;      // another list opened meanwhile: its board stays
-        gen.current += 1;
-        setLoaded({ status: 'ready', board: { ...board, payload } });
-        // The 3M lines are on the first tab: they stay up while they are read again, so an edit does not blank or re-sort them.
-        setTabs(({ trend }): Record<string, TabState> => {
-          const old = valuesOf(trend);
-          return old === undefined ? {} : { trend: { status: 'stale', values: old } };
-        });
+        done(answer, g === gen.current);
       })
-      .catch((e: unknown) => g === gen.current && setRefusal(e instanceof Error ? e.message : String(e)))
-      .finally(() => setBusy(false));
+      .catch((e: unknown) => {
+        const why = e instanceof Error ? e.message : String(e);
+        setRefusal(g === gen.current || data === null ? why : `${data.list.name}: ${why}`);
+      })
+      .finally(() => {
+        if (saving.current !== mine) return;
+        saving.current = null;
+        setBusy(false);
+      });
+  }
+
+  /** A press, then the board drawn again from the payload it answers with; a refusal is said above the table. */
+  function press(path: string, body: unknown) {
+    if (board === null) return;
+    save(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body, (payload, here) => {
+      if (!here) return; // another list opened meanwhile: its board stays
+      gen.current += 1;
+      setLoaded({ status: 'ready', board: { ...board, payload } });
+      // The 3M lines are on the first tab: they stay up while they are read again, so an edit does not blank or re-sort them.
+      setTabs(({ trend }): Record<string, TabState> => {
+        const old = valuesOf(trend);
+        return old === undefined ? {} : { trend: { status: 'stale', values: old } };
+      });
+    });
   }
 
   function search(text: string) {
@@ -343,7 +370,7 @@ export default function WatchlistsScreen() {
   }
 
   function add(symbol: string) {
-    if (busy) return; // the press would be dropped: what was typed stays in the box
+    if (busy) return; // the press would be refused: what was typed stays in the box
     search('');
     press('symbol/add', { symbol, ...(intoId !== null && !jobList ? { section_id: intoId } : {}) });
   }
@@ -379,25 +406,17 @@ export default function WatchlistsScreen() {
         value: '',
         question: `Delete "${data.list.name}" and its ${data.counts.symbols} symbols?`,
         done: () =>
-          void post(`${encodeURIComponent(listId)}/delete`, {})
-            .then(() => {
-              void watch.reload();
-              openList('');
-              setReload((n) => n + 1); // the first list's address may already be the open one
-            })
-            .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
+          save(`${encodeURIComponent(listId)}/delete`, {}, (_, here) => {
+            if (here) openList('');
+            else if (saving.current !== null) return; // a save on the list opened since: its own answer carries the lists
+            setReload((n) => n + 1); // the first list's address may already be the open one; the picker loses the name
+          }),
       });
     if (what === 'new')
       setAsk({
         title: 'New list name',
         value: '',
-        done: (name) =>
-          void post('new', { name })
-            .then((made) => {
-              void watch.reload();
-              openList(made.list.id);
-            })
-            .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
+        done: (name) => save('new', { name }, (made) => openList(made.list.id)),
       });
   }
 
@@ -423,7 +442,7 @@ export default function WatchlistsScreen() {
             scope={counts}
             off={{
               ...(view ? { ADD: "This list is the jobs' view; add symbols on the list it shows" } : {}),
-              ...(loaded.status === 'loading' ? { REFRESH: 'The list is loading' } : {}),
+              ...(loaded.status === 'loading' ? { REFRESH: 'The list is loading' } : busy ? { REFRESH: 'A change is being saved' } : {}),
               ...views.off,
             }}
             layouts={views.layouts}
