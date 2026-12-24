@@ -295,3 +295,67 @@ def test_a_long_first_answer_is_still_an_answer_when_the_host_reads_on():
     turns = [turn("CEO", REMARKS, "E"), turn("Investor Relations", ask, "Ann"), turn("CEO", ANSWER * 25, "E"),
              turn("Investor Relations", ask, "Ann"), turn("CEO", ANSWER, "E"), turn("Analyst", "Why?", "Bob")]
     assert halves(turns)[2]["boundary"] == 1
+
+
+# The shapes that a reader found wrong in the rehearsal of 25 Dec 2026, on calls of the repair half.
+
+HARBOR = "We will make forward-looking statements today and the risks are in our filings. "
+
+
+def test_a_second_operator_who_reads_the_safe_harbor_text_is_the_companys_host():
+    """FANG 2024Q4: a Moderator beside the Operator."""
+    turns = [turn("Operator", "Welcome, your line is muted.", "Operator"), turn("Moderator", HARBOR * 3, "Adam Host"),
+             turn("CEO", REMARKS, "E"), turn("Operator", "Our first question comes from Bob.", "Operator"),
+             turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns)[:2] == ["operator", "ir"]
+
+
+def test_a_telephone_operator_who_reads_a_short_safe_harbor_text_stays_operator():
+    turns = [turn("Operator", "This call is being recorded. " + HARBOR, "Operator"), turn("CEO", REMARKS, "E"),
+             turn("Operator", "Our first question comes from Bob.", "Operator"), turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns)[0] == "operator"
+
+
+def test_a_long_safe_harbor_text_under_the_operators_title_is_the_hosts_in_that_turn_only():
+    """FROG 2024Q4."""
+    turns = [turn("Operator", HARBOR * 25, "Operator"), turn("CEO", REMARKS, "E"),
+             turn("Operator", "Our first question comes from Bob.", "Operator"), turn("Analyst", "Why?", "Bob")]
+    assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
+
+
+def test_a_long_opening_without_figures_is_still_an_opening_and_one_with_results_is_not():
+    """OUST 2023Q4: a finance vice president opens with 454 words."""
+    turns = [turn("Operator", "Welcome.", "Operator"), turn("VP of Strategic Finance and Treasurer", HARBOR * 35, "V"),
+             turn("CEO", REMARKS, "E"), turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns)[1] == "ir"
+    turns[1] = turn("VP of Strategic Finance and Treasurer", HARBOR + "Revenue was $5 million, up 4%. " * 5, "V")
+    assert transcript_split.roles(turns)[1] == "management"
+
+
+def test_an_operator_of_a_live_meeting_is_the_companys_host():
+    """TTE 2024Q4: nobody speaks of a telephone and nobody announces who asks."""
+    turns = [turn("Operator", "Welcome to our meeting in London. We start with the strategy.", "O"), turn("CEO", REMARKS, "E"),
+             turn("Analyst", "Why?", "Bob"), turn("CEO", ANSWER, "E"), turn("Operator", "Thank you all for coming.", "O")]
+    assert [transcript_split.roles(turns)[i] for i in (0, 4)] == ["ir", "ir"]
+
+
+def test_a_follow_up_printed_under_the_operator_is_the_analysts():
+    """GS 2025Q2."""
+    turns = [turn("CEO", REMARKS), turn("Operator", "Our first question comes from Bob."), turn("Analyst", "Why?"),
+             turn("CEO", ANSWER), turn("Operator", "And how much of that do you expect to keep next year?"),
+             turn("CEO", ANSWER)]
+    assert transcript_split.roles(turns)[4] == "analyst"
+
+
+def test_a_manager_who_puts_question_after_question_reads_out_what_was_sent_in():
+    """FLNG 2024Q3: no analyst and no word of a hand-over."""
+    ask = "Then somebody wonders about the ships. What do you expect for the rates in the winter?"
+    turns = [turn("CEO", REMARKS, "E"), turn("CFO", REMARKS, "F"), turn("CEO", REMARKS, "E"), turn("CFO", ask, "F"),
+             turn("CEO", ANSWER, "E"), turn("CFO", ask, "F"), turn("CEO", ANSWER, "E")]
+    assert (halves(turns)[2]["boundary"], halves(turns)[2]["split"]) == (3, "read")
+    assert halves(turns[:5])[2]["split"] == "none"                 # one question between colleagues is no round
+
+
+def test_a_private_investor_is_an_analyst():
+    for title in ("Private Investor", "Individual Investor", "Shareholder"):
+        assert transcript_split.role(title) == "analyst", title
