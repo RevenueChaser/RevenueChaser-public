@@ -9,6 +9,7 @@ import { readLive } from '../board/live';
 import { AppBar, Chip, CommandBox, DataTable, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
@@ -30,6 +31,7 @@ export default function LeapsScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const [asked, setAsked] = useState(() => new URLSearchParams(address).get('session'));
   const [turn, setTurn] = useState(0);
+  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   // The session on screen stays while another one, or the same one again, is read.
   const [d, setD] = useState<Session | null>(null);

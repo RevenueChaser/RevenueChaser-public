@@ -9,6 +9,7 @@ import { readLive } from '../board/live';
 import { AppBar, Banner, CommandBox, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { amsterdamTime } from '../format/format';
 import { panelName, useWatchLists } from '../screener/watch';
 import { CalendarPage } from './Calendar';
@@ -30,6 +31,7 @@ export default function NewsScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const pinned = useMemo(() => (new URLSearchParams(address).has('now') ? nowFromSearch(address) : null), [address]);
   const [turn, setTurn] = useState(0);
+  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);
   const [stopped, setStopped] = useState<string | null>(null);

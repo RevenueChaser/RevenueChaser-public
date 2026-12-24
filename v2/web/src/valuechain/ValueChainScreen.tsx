@@ -29,6 +29,7 @@ import { useFocal } from '../components/focal';
 import { providerHealth } from '../board/health';
 import { FilterEditor } from '../screener/editors';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
 import { useBoardFilters } from '../screener/filterState';
 import { runRefresh } from '../screener/refresh';
@@ -137,13 +138,15 @@ export default function ValueChainScreen() {
     void runRefresh('module_value_chain/refresh').then((note) => {
       setRefreshing(false);
       setRefreshNote(note);
-      if (note === null) {
-        parts.current.clear();
-        setGraphs({});
-        setReload((n) => n + 1);
-      }
+      if (note === null) reread();
     });
   }
+  function reread() {
+    parts.current.clear();
+    setGraphs({});
+    setReload((n) => n + 1);
+  }
+  useJobEnds(BOARD, reread);
 
   // Saved views (#2187, avo "4B"): filters, search, the focal company and the evidence list's length.
   const views = useScreenViews(

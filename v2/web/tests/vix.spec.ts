@@ -84,6 +84,7 @@ for (const theme of ['light', 'dark'] as const) {
       'VIX 17.39 · session 2026-12-18 · open interest at the close of 2026-12-17',
     );
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment')).toHaveCount(3);
+    await expect(page.locator('[data-rc="status-bar"]')).toContainText('9 rows'); // 3 expiries here, 6 of the term structure (VD10)
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment').first()).toHaveText('Dec 23 · 5d');
 
     // The mirrored open-interest chart draws a real canvas with a non-zero box.

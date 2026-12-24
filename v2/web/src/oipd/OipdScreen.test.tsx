@@ -203,6 +203,13 @@ it('REFRESH fits the open name anew; the pick after it takes what the dashboard 
   expect(fits(calls).at(-1)).toBe('/api/oipd/v2?ticker=BRIO');
 });
 
+it('a job of the dashboard that wrote the board has it read again, without the work of a REFRESH (SH20)', async () => {
+  const { calls } = open('&ticker=ALDR');
+  await settled('ALDR');
+  act(() => void window.dispatchEvent(new CustomEvent('rc-job-ended', { detail: { id: 'x', module: 'x', status: 'done', produces: ['module_oipd'] } })));
+  await waitFor(() => expect(fits(calls)).toEqual(['/api/oipd/v2?ticker=ALDR', '/api/oipd/v2?ticker=ALDR']));
+});
+
 it('an answer that comes after another name was picked is not drawn', async () => {
   let late: () => void = () => undefined;
   open('&ticker=ALDR');

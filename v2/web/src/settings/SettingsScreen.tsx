@@ -7,28 +7,34 @@
  * control at the far edge (`docs/v2/fincept/live-walk-2026-11-21.md` §4, §23).
  *
  * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database page
- * has its ticker lookup, the storage data flow and the LLM writers; the board-files flow arrives with its own step.
+ * has its ticker lookup, the two data flows, the served files and the board files, the LLM writers, and folded under
+ * them the need catalog, the routes, the board inputs and the automations.
  */
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../components';
 import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
+import { Automations } from './Automations';
+import { Control } from './Control';
 import { DataFlow } from './DataFlow';
 import { DatabaseMore } from './DatabaseMore';
 import { FetchExtras } from './FetchExtras';
 import { GrafanaFrame } from './GrafanaFrame';
 import { LOGS_BOARD } from './grafana';
 import { LlmWriters } from './LlmWriters';
+import { ServedFiles } from './ServedFiles';
 import { TickerLookup } from './TickerLookup';
+import { STALE_MINUTES, readAge } from './more';
+import { ReadsProvider } from './part';
 import './settings.css';
 
 export const SETTINGS_PAGES: readonly SettingsGroup[] = [
   {
     name: 'Data',
     items: [
-      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers need catalog routes board inputs' },
-      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers universe tier fill backfill calendar' },
+      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers need catalog routes board inputs serving builds example rows board files automations' },
+      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers universe tier fill backfill calendar stock filter ibkr gateway log in coverage open problems last runs recount folders' },
       { id: 'logs', label: 'Logs', words: 'logs requests job runs counters grafana' },
     ],
   },
@@ -64,15 +70,93 @@ function SettingRow({ label, about, children }: { label: string; about: string; 
   );
 }
 
+type Age = { builtMs: number; rebuilding: boolean; staleError: string | null };
+
+/** The reads of a page's parts. The dashboard answers with the model it has and builds a newer one behind the answer, so
+ * the parts are read again while it says so: 3, 6 and 12 s later, no more. */
+function usePageReads() {
+  const [turn, setTurn] = useState(0);
+  const [age, setAge] = useState<Age | null>(null);
+  const waits = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const next = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    setTurn((n) => n + 1);
+  }, []);
+  const reread = useCallback(() => {
+    waits.current = 0;
+    next();
+  }, [next]);
+  const said = useCallback((builtAt: string | null, rebuilding: boolean, staleError: string | null) => {
+    const builtMs = Date.parse(builtAt ?? '');
+    if (Number.isFinite(builtMs)) setAge({ builtMs, rebuilding, staleError });
+    if (rebuilding && waits.current < 3 && timer.current === undefined) timer.current = window.setTimeout(next, 3_000 * 2 ** waits.current++);
+  }, [next]);
+  return { reads: useMemo(() => ({ turn, reread, said }), [turn, reread, said]), age, reread };
+}
+
+/** The time the numbers on this page are from, what the page holds and starts, and v1's strip once they are an hour old. */
+function ReadLine({ age, onRefresh, children }: { age: Age | null; onRefresh: () => void; children: ReactNode }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const look = () => setNowMs(Date.now());
+    look();
+    const timer = window.setInterval(look, 60_000);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [age]);
+  const { clock, stale } = age === null ? { clock: null, stale: false } : readAge(age.builtMs, nowMs);
+  return (
+    <div data-rc="settings-read">
+      {stale && age?.rebuilding === false && (
+        <p className="rc-notice rc-fx-go" data-tone="amber" role="status" data-rc="settings-stale">
+          <b>Stale</b> these numbers are from {clock} <button type="button" className="rc-button" onClick={onRefresh}>Refresh</button>
+        </p>
+      )}
+      {age?.staleError && <p className="rc-more-dim">The last rebuild failed: {age.staleError}</p>}
+      <details className="rc-settings-help">
+        <summary>{clock === null ? '' : `Read ${clock} (Amsterdam) · `}What am I looking at?</summary>
+        {children}
+      </details>
+    </div>
+  );
+}
+
+const DATA_HELP = (
+  <p className="rc-setting-about rc-flow-about">
+    What the data is and where it goes: the ticker lookup (which served file holds what for one name, and since when), the data flow from each source
+    through the served files to the boards and the file each board writes, then each served file with its build steps, the boards that read it and
+    example rows. Under it sit, each folded, the need catalog, the routes, the board inputs and the automations. Nothing here starts a job, and no
+    press here calls a provider. After {STALE_MINUTES} minutes a strip on top says the numbers are old.
+  </p>
+);
+const HEALTH_HELP = (
+  <p className="rc-setting-about rc-flow-about">
+    The frame is the Grafana board: the alerts, the switches, each dataset with its Fetch, Pause and cadence, the queue, the timers, the providers&apos;
+    limits and the backups. A press there puts one request in the builder&apos;s queue; the builder calls the provider, never this page. Under it: the
+    universe and the fills, the IBKR gateway with its login, the stock filter of each board, Recount folders, and for each file the coverage, the open
+    problems row by row and the last three runs.
+  </p>
+);
+
 function Page({ id }: { id: string }) {
+  const { reads, age, reread } = usePageReads();
   if (id === 'data') {
     return (
-      <div className="rc-settings-stack">
+      <ReadsProvider value={reads}><div className="rc-settings-stack">
+        <ReadLine age={age} onRefresh={reread}>{DATA_HELP}</ReadLine>
         <TickerLookup />
         <DataFlow />
+        <ServedFiles />
         <LlmWriters />
         <DatabaseMore />
-      </div>
+        <Automations />
+      </div></ReadsProvider>
     );
   }
   if (id === 'appearance') {
@@ -99,12 +183,14 @@ function Page({ id }: { id: string }) {
     );
   }
   if (id === 'logs') return <GrafanaFrame board={LOGS_BOARD} title="Job run logs (Grafana, RC group)" />;
-  // Fetch/Health: Grafana's Jobs RC group, then what it does not carry (#2190): the universe and the fills.
+  // Fetch/Health: Grafana's Jobs RC group, then what v1 keeps under it: the control parts, the universe and the fills.
   return (
-    <div className="rc-settings-stack">
+    <ReadsProvider value={reads}><div className="rc-settings-stack">
+      <ReadLine age={age} onRefresh={reread}>{HEALTH_HELP}</ReadLine>
       <GrafanaFrame />
+      <Control />
       <FetchExtras />
-    </div>
+    </div></ReadsProvider>
   );
 }
 
@@ -131,7 +217,7 @@ export function SettingsScreen() {
     >
       <main className="rc-settings-screen" data-rc="settings-screen">
         <div className="rc-settings-content">
-          <Page id={page} />
+          <Page key={page} id={page} />
         </div>
       </main>
     </Shell>

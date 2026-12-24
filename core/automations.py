@@ -1186,6 +1186,50 @@ def map_result(code: int | None) -> tuple[str, str]:
     return "red", f"failed (0x{code & 0xFFFFFFFF:X})"
 
 
+def _not_ready(e: AutomationEntry, code: int | None, tail: list[str]) -> str | None:
+    """What a timed board Fetch says when it started nothing (exit 3 of the two programs below, #2827), else ``None``:
+    the reason its last line gave. Neither a failure nor a run."""
+    if code != 3 or e.args[1:2] not in (("revenuechaser.scripts.board_fetch",), ("revenuechaser.module_spx_gamma",)):
+        return None
+    started = max((i for i, line in enumerate(tail) if _START_RE.match(line)), default=-1)
+    # Not json.loads: a kept log line is cut at _TAIL_WIDTH.
+    said = next((m[1] for line in reversed(tail[started + 1:]) if (m := re.search(r'"reason": "([^"]*)', line))), None)
+    return f"did not run: {said}" if said else "did not run"
+
+
+_TIMER_ROWS: dict[str, tuple[Scheduler, float, dict]] = {}     # entry -> the scheduler asked, when, and its row
+_TIMER_ROW_S = 30.0
+
+
+def board_timer(modules: set[str]) -> dict | None:
+    """The newest run of the timers that Fetch a board, by the dashboard jobs that write it; ``None`` for a board no
+    timer Fetches, or when the scheduler cannot be read. A row is kept half a minute: every open page asks."""
+    sched, rows = get_scheduler(), []
+    for e in REGISTRY:
+        if modules.isdisjoint(dashboard_job_modules(e)):
+            continue
+        asked, at, row = _TIMER_ROWS.get(e.name, (None, 0.0, {}))
+        if asked is not sched or _time.monotonic() - at > _TIMER_ROW_S:
+            try:
+                row = live_row(e, sched)
+            except Exception:  # noqa: BLE001 - a line of the footer is never worth an error
+                logger.debug("board_timer(%s) failed", e.name, exc_info=True)
+                row = {}
+            _TIMER_ROWS[e.name] = (sched, _time.monotonic(), row)
+        if row.get("last_run"):
+            rows.append({"name": e.name, "last_run": row["last_run"], "kind": row["result_kind"],
+                         "text": row["result_text"], "on": row["state"] in ("enabled", "running")})
+    return max(rows, key=lambda row: _when(row["last_run"]), default=None)
+
+
+def _when(iso: str) -> float:
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return 0.0
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def _read_tail(path: Path, nbytes: int = 8192) -> str:
     try:
         with open(path, "rb") as fh:
@@ -1282,7 +1326,9 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
         state = "running"
     else:
         state = "enabled"
-    kind, text = map_result(st.last_result if st else None)
+    code, tail = st.last_result if st else None, log_tail(e.log_path)
+    waited = _not_ready(e, code, tail)
+    kind, text = ("neutral", waited) if waited else map_result(code)
     ok_at = last_success(e.log_path)
     if ok_at is None and st and st.last_result == RESULT_OK:
         ok_at = st.last_run
@@ -1291,7 +1337,7 @@ def live_row(e: AutomationEntry, sched: Scheduler, now: datetime | None = None, 
         last_run=st.last_run if st else None, next_run=st.next_run if st else None,
         missed_runs=st.missed_runs if st else 0,
         last_success=ok_at, last_success_age=_age(ok_at, now),
-        log_tail=log_tail(e.log_path))
+        log_tail=tail)
     return row
 
 

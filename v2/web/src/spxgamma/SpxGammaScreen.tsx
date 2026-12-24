@@ -8,6 +8,7 @@ import { AppBar, Banner, Chip, CommandBox, Dialog, Legend, NextStepCard, Notice,
 import { DayGrid, monthsOf } from '../components/days';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { runJob } from '../screener/refresh';
 import { Blocks, chipTone } from './Blocks';
@@ -28,6 +29,7 @@ export default function SpxGammaScreen() {
     return DAY.test(day) ? day : null;
   });
   const [turn, setTurn] = useState(0);
+  useJobEnds(BOARD, () => setTurn((n) => n + 1));
   const pressed = useRef(false);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);

@@ -421,3 +421,22 @@ body {
   .rc-detail-rail { flex: 0 0 auto; width: 100%; border-left: 0; border-top: 1px solid var(--border); }
   .rc-catalogue-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The dashboard's jobs (components/jobs.tsx): the strip under the status bar, and the badge under a board in the rail. */
+.rc-joblane {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  min-height: 28px;
+  padding: 0 var(--sp-4) var(--sp-1);
+  background: var(--card-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+/* While it has something to say it stays in view, over the foot of a long board. */
+.rc-joblane[data-live] { position: sticky; bottom: 0; z-index: 2; border-top: 1px solid var(--border); padding-top: var(--sp-1); }
+.rc-joblane [data-tone='amber'] { color: var(--amber); }
+.rc-joblane [data-tone='neg'] { color: var(--neg); }
+.rc-job-badge { display: block; width: 100%; padding: 1px 0; background: var(--amber-soft); color: var(--amber); border: 0; font: inherit; font-size: 9px; line-height: 1.4; text-align: center; }
+button.rc-job-badge { cursor: pointer; }

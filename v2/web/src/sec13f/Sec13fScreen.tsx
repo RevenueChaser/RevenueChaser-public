@@ -16,6 +16,7 @@ import {
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useNarrow } from '../components/table';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useJobEnds } from '../components/jobs';
 import { footerLine } from '../format/format';
 import { FilterEditor } from '../screener/editors';
 import { useBoardFilters } from '../screener/filterState';
@@ -165,6 +166,7 @@ export default function Sec13fScreen() {
       if (refused === null) reload();
     });
   }
+  useJobEnds(BOARD, reload);
 
   // Saved views: the shared filters, the search, the sort, the rows with no shares, and the tab with every tab's picks.
   const views = useScreenViews(

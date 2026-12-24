@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { catalogGroups, countWords, fieldValue, freshRule, lagWords, pickBoards, pickNeeds, readPart, stateNote, whenWords, type BoardCard, type NeedRow } from './more';
+import { catalogGroups, countWords, fieldValue, freshRule, lagWords, pickBoards, pickNeeds, readAge, readPart, stateNote, tryHref, whenWords, type BoardCard, type NeedRow } from './more';
 
 const answer = (status: number, body: unknown = {}) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
@@ -52,6 +52,19 @@ describe('the words', () => {
     expect(whenWords('2026-12-13T03:23:33+00:00')).toBe('13 Dec, 04:23');
     expect(whenWords('2026-12-11')).toBe('2026-12-11');
     expect(whenWords(null)).toBeNull();
+  });
+
+  it('says the clock of the read, and that it is old after an hour', () => {
+    const read = Date.parse('2026-12-24T09:05:00Z');
+    expect(readAge(read, read + 59 * 60_000)).toEqual({ clock: '10:05', stale: false });
+    expect(readAge(read, read + 60 * 60_000)).toEqual({ clock: '10:05', stale: true });
+  });
+
+  it('links the catalog through the door, and no ask of a need', () => {
+    const route = { method: 'GET', path: '/needs/<need>', what: 'x' };
+    expect(tryHref({ ...route, example: '/needs' })).toBe('/api/v1/proxy/needs');
+    expect(tryHref({ ...route, example: '/needs/prices.bars?summary=1' })).toBeNull();
+    expect(tryHref(route)).toBeNull();
   });
 
   it('says a card that is not ok', () => {

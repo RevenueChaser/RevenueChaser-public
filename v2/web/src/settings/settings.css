@@ -150,6 +150,31 @@
 .rc-more-kv dd { margin: 0; }
 .rc-more-params { margin: var(--sp-2) 0; padding-left: var(--sp-5); color: var(--fg); font-size: var(--fs-sm); }
 
+.rc-more-stack { display: grid; gap: 2px; justify-items: inherit; }
+.rc-more-sub { margin: var(--sp-3) 0 var(--sp-1); color: var(--bright); font-size: var(--fs-sm); }
+.rc-more-builds { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 130px minmax(0, 1.4fr) minmax(0, 1.4fr) 100px; }
+.rc-more-journey { grid-template-columns: minmax(0, 1.5fr) 90px 130px 130px minmax(0, 1.4fr) minmax(0, 1.4fr); }
+.rc-more-readers { grid-template-columns: minmax(0, 1fr) repeat(3, minmax(0, 1.2fr)) minmax(0, 1fr); }
+.rc-more-runs { grid-template-columns: minmax(0, 1.4fr) 100px 110px 100px minmax(0, 1fr) 70px minmax(0, 2fr); }
+.rc-more-grid [data-tone='pos'], .rc-more-cov[data-tone='pos'] { color: var(--pos); }
+.rc-more-grid [data-tone='amber'], .rc-more-cov[data-tone='amber'] { color: var(--amber); }
+/* An example cell keeps two lines; the whole text stands in its title. */
+.rc-more-scroll { overflow-x: auto; }
+.rc-more-ex { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-more-ex > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rc-more-tcols { padding: var(--sp-1) 0; border-top: 1px solid var(--border); display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-3); }
+.rc-more-dsline { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); align-items: baseline; padding: var(--sp-1) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.rc-more-dsline summary { cursor: pointer; }
+.rc-more-dsline:has(details[open]) details { grid-column: 1 / -1; }
+.rc-more-cov { display: inline-flex; align-items: center; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
+.rc-more-bar { display: inline-block; width: 80px; height: 6px; border-radius: 3px; background: var(--card-2); overflow: hidden; }
+.rc-more-bar i { display: block; height: 100%; background: currentColor; }
+.rc-more-problems { margin: var(--sp-1) 0 var(--sp-2); padding-left: var(--sp-5); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rc-more-log { margin: var(--sp-1) 0 0; max-height: 200px; overflow: auto; font: var(--fs-xs)/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+.rc-more-group > summary .rc-chip { min-height: 22px; padding: 0 var(--sp-2); }
+.rc-settings-help > summary { min-height: 28px; color: var(--muted); font-size: var(--fs-sm); cursor: pointer; }
+.rc-fx-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+
 /* Under the Fetch/Health frame (#2190): v1's Universe and fills (module_settings/static/control.css), tokens only. */
 .rc-fx-uni { display: grid; gap: var(--sp-3); }
 .rc-fx-uhd { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); }
@@ -161,9 +186,9 @@
 .rc-fx-useg[aria-pressed='false'] { background: transparent; color: var(--muted); }
 .rc-fx-useg[aria-pressed='true'] { background: var(--accent-soft); }
 .rc-fx-useg[data-diff] { outline: 2px dashed var(--accent); outline-offset: 1px; }
-.rc-fx-useg[data-off] { border-left-color: var(--border); color: var(--muted); cursor: default; display: inline-flex; align-items: center; gap: 4px; }
+.rc-fx-useg[data-off] { border-left-color: var(--border); color: var(--muted); cursor: default; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .rc-fx-un { font-variant-numeric: tabular-nums; }
-.rc-fx-uw { display: block; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-fx-uw { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .rc-fx-inc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rc-fx-chip { min-height: 28px; padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .rc-fx-chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--fg); border-color: var(--accent); }
