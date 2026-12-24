@@ -146,6 +146,14 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
             assert proxy.decide(method, path, LOGIN).status == 404, path
 
 
+def test_leaps_is_one_live_read_and_its_old_scan_stays_closed():
+    d = proxy.decide("GET", "/api/leaps/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/leaps/v2"
+    assert proxy.decide("POST", "/api/leaps/v2", LOGIN).status == 405
+    for path in ("/run/module_leaps", "/run/module_leaps/refresh", "/api/leaps/v2/x", "/api/leaps"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
 def test_comovement_presses_only_recluster_stored_prices():
     for path in ("/run/module_comovement/refresh", "/run/module_comovement/variant/all/qqq/5/126"):
         d = proxy.decide("POST", path, LOGIN)

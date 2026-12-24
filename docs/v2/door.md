@@ -82,6 +82,8 @@ And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live 
 (what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
 `/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
 `/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
+And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It is a live read of the store, as v1's page is;
+the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
 
 Class **Write**, the presses Settings makes:
 

@@ -762,11 +762,18 @@ def _view_leaps() -> str:
         return page
     return templating.render(
         "empty_board.html.j2", title="LEAPS",
-        message="No data yet: the first session is still being collected.",
-        hint=("This board reads far-dated contracts (183 days or more, $50k premium or more) from the builder's "
-              "ibkr/far_contracts dataset, which reads each session's open interest and volume from IBKR after "
-              "the New York close. The first session appears once that sweep has run. Issue #746."),
+        message=leaps_board.EMPTY_MESSAGE, hint=leaps_board.EMPTY_HINT,
         stamp=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
+@app.route("/api/leaps/v2")
+def api_leaps_v2():
+    """What v2's LEAPS screen draws (#1238): v1's own payload for ``?session=`` (an unknown one is the newest), read
+    from the store on each request like v1's page, and re-used like it while no data file changed. Starts nothing."""
+    from revenuechaser.module_leaps import board as leaps_board
+    session = request.args.get("session")
+    return jsonify(_memo_render("module_leaps_v2", session,
+                                lambda: leaps_board.v2_answer(leaps_board.parse_session(session))))
 
 
 def _view_credit_report() -> str:

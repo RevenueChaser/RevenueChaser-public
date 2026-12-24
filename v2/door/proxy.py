@@ -146,6 +146,8 @@ ROUTES: tuple[Route, ...] = (
         "/api/sec_13f/etfs",
         "/api/sec_13f/etfs/{etf}",
         "/api/sec_13f/congress",
+        # LEAPS (same plan, step 8): one session of the board, read live as v1's page is. The board has no job to start.
+        "/api/leaps/v2",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so

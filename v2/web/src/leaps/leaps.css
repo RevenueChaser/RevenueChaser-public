@@ -1,0 +1,35 @@
+/* The LEAPS board: tokens only, never a hex. */
+
+.rc-lp { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
+.rc-lp p { margin: 0; }
+.rc-lp > .rc-button { align-self: flex-start; }
+.rc-lp-quiet { color: var(--muted); font-size: var(--fs-xs); }
+.rc-lp-collect { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-lp-collect progress { appearance: none; width: 96px; height: 6px; overflow: hidden; border: 0; border-radius: var(--r-pill); background: var(--grid); }
+.rc-lp-collect progress::-webkit-progress-bar { background: var(--grid); }
+.rc-lp-collect progress::-webkit-progress-value { background: var(--data-1); }
+.rc-lp-collect progress::-moz-progress-bar { background: var(--data-1); }
+
+.rc-lp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-lp-pick .rc-input { width: auto; }
+.rc-lp-pick input[type='search'] { width: 120px; }
+.rc-lp-counts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.rc-lp-counts b { color: var(--bright); font-weight: 600; }
+.rc-lp-counts [data-tone='amber'] b { color: var(--amber); }
+
+.rc-lp .rc-table-grid { font-variant-numeric: tabular-nums; }
+.rc-lp :is(.rc-td, .rc-th, .rc-th-cell) { padding-left: var(--sp-2); padding-right: var(--sp-2); }
+.rc-lp-open { min-height: 0; padding: 0; background: none; color: var(--accent); border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.rc-lp-share { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rc-lp-share b { width: 44px; color: var(--bright); font-weight: 600; text-align: right; }
+.rc-lp-track { position: relative; flex: none; width: 96px; height: 6px; background: var(--grid); border-radius: var(--r-pill); }
+.rc-lp-track i { position: absolute; top: 0; bottom: 0; background: var(--data-1); border-radius: var(--r-pill); }
+.rc-lp-track s { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--muted); }
+.rc-lp-why { color: var(--muted); font-size: var(--fs-xs); }
+.rc-lp-why[data-tone='amber'] { color: var(--amber); }
+.rc-lp-flags { display: inline-flex; gap: var(--sp-1); }
+.rc-lp-flags .rc-chip { min-height: 0; padding: 0 var(--sp-1); font-size: var(--fs-xs); white-space: nowrap; }
+
+.rc-lp-help { color: var(--muted); font-size: var(--fs-sm); }
+.rc-lp-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
+.rc-lp-help p { margin: var(--sp-2) 0; max-width: 100ch; }

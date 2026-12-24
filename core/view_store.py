@@ -26,6 +26,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),
     "module_sec_13f": frozenset({"filters", "query", "sort", "showEmpty", "tab", "mode", "filer", "window", "type",
                                  "etf", "etfQuarter", "congressQuery"}),
+    "module_leaps": frozenset({"tab", "product", "side", "leveraged", "list", "floor", "query", "sort"}),
     "module_watchlists": frozenset({"list", "tab"}),
 }
 PREFIX = "v2_views:"
@@ -209,8 +210,13 @@ def validate(screen: str, view) -> dict:
         errors.append(f"{screen} views do not keep {sorted(extra)}")
     checks = {
         "layout": lambda v: _layout(v, errors),
-        "tab": lambda v: _text(v, "tab", errors, segment=screen in ("module_watchlists", "module_sec_13f")),
+        "tab": lambda v: _text(v, "tab", errors,
+                               segment=screen in ("module_watchlists", "module_sec_13f", "module_leaps")),
         "list": lambda v: _text(v, "list", errors, segment=True),
+        "product": lambda v: _text(v, "product", errors, segment=True),
+        "side": lambda v: _text(v, "side", errors, segment=True),
+        "floor": lambda v: None if _int_in(v, 0, 10**9) else errors.append("floor must be a whole number of dollars"),
+        "leveraged": lambda v: None if isinstance(v, bool) else errors.append("leveraged must be true or false"),
         "focal": lambda v: _text(v, "focal", errors, segment=True, allow_none=True),
         "query": lambda v: _text(v, "query", errors),
         "congressQuery": lambda v: _text(v, "congressQuery", errors),

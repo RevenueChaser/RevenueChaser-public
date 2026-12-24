@@ -199,6 +199,13 @@ def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():
     for bad in ({"list": "../x"}, {"tab": "Price tab"}):
         with pytest.raises(view_store.ViewError):
             view_store.validate("module_watchlists", {"v": 1, "screen": bad})
+    leaps = {"tab": "prints", "product": "etfs", "side": "P", "leveraged": True, "list": "+any", "floor": 100_000,
+             "query": "SPY", "sort": {"key": "chg", "direction": "desc"}}
+    view_store.validate("module_leaps", {"v": 1, "screen": leaps})
+    for bad in ({"tab": "a b"}, {"product": "a/b"}, {"side": None}, {"leveraged": 1}, {"floor": -1}, {"floor": True},
+                {"session": "2026-12-22"}):
+        with pytest.raises(view_store.ViewError):
+            view_store.validate("module_leaps", {"v": 1, "screen": bad})
     # Fundamentals' tab is a title, not a path value: a space is fine.
     view_store.validate(FUND, {"v": 1, "screen": {"tab": "Quality growth"}})
 

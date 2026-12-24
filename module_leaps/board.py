@@ -184,6 +184,28 @@ def payload(session_date=None) -> dict | None:
     }
 
 
+#: What the board says while no session is stored; the page adds the hint under it.
+EMPTY_MESSAGE = "No data yet: the first session is still being collected."
+EMPTY_HINT = ("This board reads far-dated contracts (183 days or more, $50k premium or more) from the builder's "
+              "ibkr/far_contracts dataset, which reads each session's open interest and volume from IBKR after "
+              "the New York close. The first session appears once that sweep has run. Issue #746.")
+
+
+def v2_answer(session_date=None) -> dict:
+    """v2's LEAPS screen, drawn from the same :func:`payload` as v1's page, with the words v1 writes on the server:
+    the scope and source lines, each session's label, the help, and the empty page's own sentences."""
+    data = payload(session_date)
+    if data is None:
+        return {"ok": True, "session": None, "message": EMPTY_MESSAGE, "hint": EMPTY_HINT, "help": _help_lines()}
+    return {"ok": True, **data, "scope": SOURCES[data["source"]]["scope"], "print_floors": list(PRINT_FLOORS),
+            "sessions": [{**s, "label": session_label(s)} for s in data["sessions"]], "help": _help_lines()}
+
+
+def _help_lines() -> list[str]:
+    """The help's paragraphs as plain text."""
+    return [html.unescape(re.sub(r"<[^>]+>", "", p)) for p in HELP_TEXT.split("<p>")[1:]]
+
+
 def parse_session(text) -> date | None:
     try:
         return date.fromisoformat(str(text)) if text else None
@@ -191,7 +213,7 @@ def parse_session(text) -> date | None:
         return None
 
 
-HELP = help_html(
+HELP_TEXT = (
     "<p><b>Opened share</b> = (next session's open interest − open interest) ÷ the day's volume. +1: the volume "
     "became new positions. 0: positions changed hands. −1: positions were closed. Beyond ±1, open interest moved "
     "more than the day's volume, which trading alone cannot do: an exercise, an adjustment or a data error.</p>"
@@ -215,6 +237,7 @@ HELP = help_html(
     "bid</b> / <b>mid</b> is UW's side tag: an estimate, not who bought.</p>"
     "<p>There is no <b>Fetch</b> on this tab: the builder reads each session on its evening, hourly, on its own "
     "schedule. <b>Refresh</b> redraws the page from the stored table; it calls no provider.</p>")
+HELP = help_html(HELP_TEXT)
 
 _CSS = """
 body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(--font-sans);font-variant-numeric:tabular-nums}
@@ -545,14 +568,18 @@ def _session_label(iso: str) -> str:
     return f"{('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')[d.weekday()]} {d.day} {_MONTHS[d.month - 1]} {d.year}"
 
 
+def session_label(s: dict) -> str:
+    """One row of the session picker: the day, its number of contracts and who gave them."""
+    return f"{_session_label(s['date'])} · {s['contracts']:,} contracts · {SOURCES[s.get('source', 'uw')]['tag']}"
+
+
 def render_html(data: dict) -> str:
     """The whole board for one session's ``payload``."""
     e = html.escape
     c = data["counts"]
     options = "".join(
         f'<option value="{e(s["date"])}"{" selected" if s["date"] == data["session"] else ""}>'
-        f'{e(_session_label(s["date"]))} · {s["contracts"]:,} contracts · {SOURCES[s.get("source", "uw")]["tag"]}'
-        f'</option>' for s in data["sessions"])
+        f'{e(session_label(s))}</option>' for s in data["sessions"])
     src = SOURCES[data.get("source", "uw")]
     stored, need = data["stored"], data["min_sessions"]
     if data["collecting"]:
