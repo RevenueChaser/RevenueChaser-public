@@ -101,3 +101,6 @@
 .rc-er-move line[data-zero] { stroke: var(--muted); }
 .rc-er-move rect { fill: var(--hover-soft); stroke: var(--muted); stroke-dasharray: 3 3; }
 .rc-er-rail .rc-er-move circle[data-ring] { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.rc-er-before { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
+.rc-er-before p { margin: 0; }
+.rc-er-before .rc-fetch { margin: var(--sp-1) 0 0; }

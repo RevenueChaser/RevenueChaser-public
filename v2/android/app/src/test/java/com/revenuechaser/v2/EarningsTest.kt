@@ -4,6 +4,7 @@ import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.EARN_HEAD
 import com.revenuechaser.v2.ui.EarningsUiState
+import com.revenuechaser.v2.ui.earnBeforePath
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.SpxBlock
@@ -12,6 +13,7 @@ import com.revenuechaser.v2.ui.earnBody
 import com.revenuechaser.v2.ui.earnColumns
 import com.revenuechaser.v2.ui.earnEps
 import com.revenuechaser.v2.ui.earnMonths
+import com.revenuechaser.v2.ui.parseEarnBefore
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.earnReach
 import com.revenuechaser.v2.ui.earnRevenue
@@ -182,6 +184,25 @@ class EarningsTest {
         val one = toggled(emptySet(), days.take(1))
         val all = toggled(one, days)
         assertEquals(listOf(1, 23, 22, 0), listOf(one.size, all.size, toggled(all, days.take(1)).size, toggled(all, days).size))
+    }
+
+    /** The web's sentences (`earnings/FetchDays.tsx`), on the same answers as its test. */
+    @Test fun theFetchWindowSaysWhatStandsAndWhatWouldStandAfter() {
+        fun answer(names: String, picked: Int, uncovered: Int = 0, kept: String = "null") = parseEarnBefore(
+            200, """{"ok":true,"board":{"names":$names,"last_sync":"Thursday 06:35 ET"},"kept":$kept,"picked":{"days":1,"names":$picked,"days_not_covered":$uncovered}}""",
+        )
+        val one = answer("83", 1, kept = """{"id":"20261224T140205123456Z","names":80,"last_sync":""}""")
+        assertEquals("On the board now: 83 companies, last sync Thursday 06:35 ET.", one.stands)
+        assertEquals("A Fetch for today replaces them with at most 1 company.", one.comes("today"))
+        assertEquals(listOf(true, "80 companies", "20261224T140205123456Z"), listOf(one.loses, one.kept!!.said, one.kept!!.id))
+        assertEquals("A Fetch for the 2 picked days replaces them with at most 90 companies.", answer("83", 90).comes("the 2 picked days"))
+        val none = answer("83", 0, uncovered = 1)
+        assertEquals("The stored calendar has no report for today. A Fetch leaves the board as it is. The stored calendar does not reach 1 of these days.", none.comes("today"))
+        assertEquals(listOf(false, null), listOf(none.loses, none.kept))
+        assertEquals("The board shows no company now.", answer("0", 3).stands)
+        assertTrue(answer("null", 3).let { it.loses && "a page of an older version" in it.stands })
+        assertEquals(listOf("the store is locked", "HTTP 502"), listOf(parseEarnBefore(500, """{"ok":false,"error":"the store is locked"}""").down, parseEarnBefore(502, "<html>").down))
+        assertEquals("api/v1/proxy/api/earnings/v2/before-fetch?dates=2026-12-28,2026-12-29", earnBeforePath(listOf("2026-12-28", "2026-12-29")))
     }
 
     // ── the saved view and the place in the app ──

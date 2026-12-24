@@ -213,6 +213,9 @@ import com.revenuechaser.v2.ui.EARN_BOARD
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsUiState
 import com.revenuechaser.v2.ui.BoardFetch
+import com.revenuechaser.v2.ui.EarnBefore
+import com.revenuechaser.v2.ui.earnBeforePath
+import com.revenuechaser.v2.ui.parseEarnBefore
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.parseEarnings
 import com.revenuechaser.v2.ui.SPX_BOARD
@@ -443,6 +446,13 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun pressEarningsRefresh() { refreshEarnings(again = true) }
     fun fetchEarnings(days: List<String>) {
         viewModelScope.launch { if (earnFetch.run(days)) refreshEarnings(again = true) }
+    }
+    /** What the Fetch window says before a press; a door that is down is said there too. */
+    suspend fun earningsBefore(days: List<String>): EarnBefore = withContext(Dispatchers.IO) {
+        runCatching { door.send(earnBeforePath(days)) }.fold({ (code, body) -> parseEarnBefore(code, body) }, { EarnBefore(down = it.javaClass.simpleName) })
+    }
+    fun putEarningsBack(page: String) {
+        viewModelScope.launch { if (earnFetch.putBack(page)) refreshEarnings(again = true) }
     }
 
     /** Financials: the models of a company are computed when it is opened; [again] computes them, and reads the names, once more. */
@@ -1647,6 +1657,8 @@ fun App(vm: RcViewModel) {
                                 viewsNote = earnViews?.down?.let { "Saved views are not reachable: $it" },
                                 fetch = earnFetch,
                                 onFetch = { vm.fetchEarnings(it) },
+                                beforeFetch = vm::earningsBefore,
+                                onPutBack = { vm.putEarningsBack(it) },
                             )
                             SPX_BOARD -> SpxGammaScreen(
                                 snapshot = spxSnap,

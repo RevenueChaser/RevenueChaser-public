@@ -405,6 +405,58 @@ it('Fetch: today, or the days picked one by one or a month at a time; the board 
   expect(presses(calls).map((p) => p[1])).toEqual(['dates=2026-12-28%2C2026-12-29', 'dates=2026-12-24']);
 }, 15_000);
 
+const SYNC = 'Thursday, December 24, 2026 06:35 ET';
+const KEPT = { id: '20261224T140205123456Z', names: 83, last_sync: SYNC };
+const counts = (names: number, picked: number, kept: typeof KEPT | null = null, uncovered = 0): Route => [
+  /\/api\/earnings\/v2\/before-fetch/,
+  { ok: true, board: { names, last_sync: names === 0 ? '' : SYNC }, kept, picked: { days: 1, names: picked, days_not_covered: uncovered } },
+];
+const before = () => part('earnings-before');
+
+it('the Fetch window says what the board holds and what the picked days would leave, and warns when that is less (KER1)', async () => {
+  const { calls } = open();
+  await settled();
+  routes = [counts(83, 1), ...routes];
+  press('Fetch…');
+  await waitFor(() => expect(before().textContent).toBe(`On the board now: 83 companies, last sync ${SYNC}.A Fetch for today replaces them with at most 1 company.`));
+  expect(before().querySelector('[data-rc="notice"]')?.textContent).toContain('at most 1 company');
+  const pick = (name: string) => fireEvent.click(within(part('earnings-days')).getByRole('button', { name }));
+  routes = [counts(83, 90), ...routes];
+  pick('2026-12-28');
+  pick('2026-12-29');
+  await waitFor(() => expect(before().textContent).toContain('A Fetch for the 2 picked days replaces them with at most 90 companies.'));
+  expect(before().querySelector('[data-rc="notice"]')).toBeNull();
+  routes = [counts(83, 0, null, 1), ...routes];
+  pick('2026-12-28');
+  await waitFor(() => expect(before().textContent).toContain('The stored calendar has no report for 2026-12-29. A Fetch leaves the board as it is. The stored calendar does not reach 1 of these days.'));
+  expect(part('earnings-kept')).toBeNull();
+  routes = [[/before-fetch/, { ok: false, error: 'the store is locked' }, 500], ...routes];
+  pick('2026-12-30');
+  await waitFor(() => expect(before().textContent).toBe('The companies could not be counted (the store is locked). A Fetch still works.'));
+  expect((screen.getByRole('button', { name: 'Fetch selected (2)' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(calls.filter((c) => c.url.includes('before-fetch')).map((c) => decodeURIComponent(c.url.split('dates=')[1]))).toEqual(['2026-12-24', '2026-12-28,2026-12-29', '2026-12-29', '2026-12-29,2026-12-30']);
+  expect(presses(calls)).toEqual([]);
+});
+
+it('the page before this one is put back at one press; a page that moved since is refused and said (KER2)', async () => {
+  const { calls } = open();
+  await settled();
+  routes = [counts(1, 0, KEPT), [/\/run\/earnings\/put-back$/, { ok: false, error: 'The kept pages changed since this screen was read, so nothing was put back. Open Fetch again.' }, 409], ...routes];
+  press('Fetch…');
+  await waitFor(() => expect(part('earnings-kept').textContent).toContain(`The page before this one: 83 companies, last sync ${SYNC}.`));
+  press('Put it back');
+  await waitFor(() => expect(notices()).toContain('Put back refused: The kept pages changed since this screen was read'));
+  expect(part('earnings-days')).toBeNull();
+  expect(calls.some((c) => c.url === '/api/earnings/v2?refresh=1')).toBe(false);
+  routes = [[/\/run\/earnings\/put-back$/, { ok: true, job_id: 'j1' }, 202], [/\/api\/job\/j1$/, { ok: true, job: { status: 'done', message: 'The page is back.' } }], ...routes];
+  press('Fetch…');
+  await waitFor(() => expect(part('earnings-kept')).toBeTruthy());
+  press('Put it back');
+  await waitFor(() => expect(notices()).toContain('The page is back.'), { timeout: 6000 });
+  expect(presses(calls)).toEqual(Array(2).fill(['/run/earnings/put-back', `page=${KEPT.id}`]));
+  await waitFor(() => expect(calls.filter((c) => c.url === '/api/earnings/v2?refresh=1')).toHaveLength(1));
+}, 15_000);
+
 it('a board with no name on it can be fetched too; a refused press says why and the board stays (ER9a)', async () => {
   const { calls } = open('', sample.none);
   await waitFor(() => expect(notices()).toContain(sample.none.message));
