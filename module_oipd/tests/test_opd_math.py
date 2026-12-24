@@ -219,6 +219,13 @@ class TestHonestDensityChecks:
         assert curve.g_min_window == pytest.approx(-0.1365, abs=1e-3)
         assert 100.0 * curve.clipped_mass == pytest.approx(4.32, abs=0.02)
 
+    def test_reports_the_probability_past_the_window(self):
+        # 200 % volatility for a year: the window ends at +-6 in log price, two standard deviations below the mean
+        wild = opd_math.ProbCurve("x", 1.0, 100.0, dict(a=4.0, b=1e-9, rho=0.0, m=0.0, sigma=0.1))
+        assert wild.cut_mass == pytest.approx(norm.cdf(-2.0) + norm.sf(4.0), abs=1e-4)
+        calm = opd_math.ProbCurve("x", 0.25, 100.0, dict(a=0.01, b=1e-9, rho=0.0, m=0.0, sigma=0.1))
+        assert abs(calm.cut_mass) < 1e-4
+
     def test_negative_min_variance_is_reported(self):
         bad = dict(a=-0.5, b=0.1, rho=0.0, m=0.0, sigma=0.1)
         curve = opd_math.ProbCurve("x", 0.25, 100.0, bad)
@@ -245,6 +252,11 @@ class TestDensityCheck:
         r = self.check(clip=0.0101)
         assert r["flag"] and r["note"] == "density clipped 0.01%"
         assert self.check(clip=5.0, thr=5.0)["flag"] is False
+
+    def test_a_curve_cut_off_at_the_edges_flags(self):
+        assert not opd_math.density_check(0.2, 0.2, 0.0, 0.01, 0.01, cut_pct=0.5, cut_flag_pct=0.5)["flag"]
+        r = opd_math.density_check(0.2, 0.2, 0.0, 0.01, 0.01, cut_pct=7.4, cut_flag_pct=0.5)
+        assert r["flag"] and r["note"] == "7.4% of the curve cut off at the edges"
 
     def test_window_g_min_flags_even_when_the_fit_grid_is_clean(self):
         r = self.check(g=0.19, gw=-0.137)

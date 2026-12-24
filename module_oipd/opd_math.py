@@ -242,14 +242,15 @@ def atm_greeks(params: dict, T: float, r: float, forward: float,
 
 def density_check(g_min: float, g_min_window: float, clipped_pct: float, min_var: float,
                   clip_flag_pct: float, tail_ratio: float | None = None, tail_flag: float | None = None,
-                  g_tol: float = 0.0) -> dict:
+                  g_tol: float = 0.0, cut_pct: float = 0.0, cut_flag_pct: float | None = None) -> dict:
     """Is the fitted density trustworthy over the whole density window? (#172 D2)
 
     ``flag`` is true when mass was clipped beyond ``clip_flag_pct`` (percent), g is negative anywhere in the
     window, or the SVI minimum variance is negative; ``note`` is the board label and ``g_min_shown`` the
     smaller of the fit-grid and window g-min. ``tail_ratio`` (the 5-95 % width over the width ATM IV alone implies)
     above ``tail_flag`` flags a wing the smile extrapolates far beyond its quotes (#1060: an SPY 60-day p95 near 3x
-    spot).
+    spot). ``cut_pct`` (percent of the probability past the window's edges) above ``cut_flag_pct`` flags a range
+    read off what is left of the curve (#2752).
     """
     g_shown = round(min(g_min, g_min_window), 5)
     if clipped_pct > clip_flag_pct:
@@ -260,6 +261,8 @@ def density_check(g_min: float, g_min_window: float, clipped_pct: float, min_var
         note = "min variance < 0"
     elif tail_ratio is not None and tail_flag is not None and tail_ratio > tail_flag:
         note = f"tails {tail_ratio:.1f}x the ATM-IV width"
+    elif cut_flag_pct is not None and cut_pct > cut_flag_pct:
+        note = f"{cut_pct:.1f}% of the curve cut off at the edges"
     else:
         return {"flag": False, "note": "butterfly ok", "g_min_shown": g_shown}
     return {"flag": True, "note": note, "g_min_shown": g_shown}
@@ -292,6 +295,7 @@ class ProbCurve:
         p = rnd_log_density(k, **self.params)
         # Honest checks over the density window: the negative mass clipped below, the lowest g, the minimum variance.
         self.clipped_mass = float(_trapz(np.clip(-p, 0.0, None), k))
+        self.cut_mass = 1.0 - float(_trapz(p, k))      # probability past the window's edges; the rest is scaled up
         self.g_min_window = float(np.min(gatheral_g(k, **self.params)))
         self.min_var = (self.params["a"] + self.params["b"] * self.params["sigma"]
                         * math.sqrt(1.0 - self.params["rho"] ** 2))

@@ -5,6 +5,7 @@ import math
 from datetime import date, timedelta
 
 import numpy as np
+import pytest
 from scipy.stats import norm
 
 from revenuechaser.module_oipd import config, engine, opd_math, uw_chain
@@ -79,16 +80,17 @@ class TestOneRoot:
 class TestModelVersion:
     def test_golden(self):
         # A changed fit knob changes the hash: bump SELECTION_VERSION in the same change, then this value.
-        assert config.model_version() == "oipd-5+2402e253"
+        assert config.model_version() == "oipd-5+11d74567"
 
     def test_the_density_grid_is_in_the_version(self, monkeypatch):
         before = config.model_version()
         monkeypatch.setattr(config, "GRID", {**config.GRID, "grid_n": 401})
         assert config.model_version() != before
 
-    def test_the_density_flag_threshold_is_in_the_version(self, monkeypatch):
+    @pytest.mark.parametrize("knob", ["CLIP_FLAG_PCT", "CUT_FLAG_PCT"])
+    def test_the_density_flag_threshold_is_in_the_version(self, monkeypatch, knob):
         before = config.model_version()
-        monkeypatch.setattr(config, "CLIP_FLAG_PCT", config.CLIP_FLAG_PCT * 2)
+        monkeypatch.setattr(config, knob, getattr(config, knob) * 2)
         assert config.model_version() != before
 
     def test_the_quote_time_rule_is_in_the_version(self, monkeypatch):
