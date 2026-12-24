@@ -15,7 +15,7 @@ HTML = ("<p>ACME reports its second quarter.</p><table>"
         "<tr><td><p>Share-based compensation expense</p></td><td><p>1,204</p></td><td><p>1,150</p></td></tr>"
         "<tr><td><p>Net debt</p></td><td><p>$ 1.2 billion</p></td></tr>"
         "<tr><td><p>Backlog</p></td><td><p>$ 5.0 billion</p></td></tr>"
-        "<tr><td><p>R&amp;D</p></td><td><p>310</p></td></tr></table>")
+        "<tr><td><p>R &amp; D</p></td><td><p>310</p></td></tr></table>")
 TURNS = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": "Gross profit was up."}]
 MESSAGE = cr.build_user("ACME", "2026Q2", TURNS, {"text": strip_html(HTML)})
 
@@ -42,7 +42,7 @@ def test_a_table_row_over_two_release_lines_is_kept_without_our_line_tag():
                line("$ 1.2 billion Backlog", 1.2, "R9"),                              # the same, with a unit word
                line("GAAP total gross profit (a) $ 76,155", source="R9"),             # not in the lines it names
                line("GAAP total gross profit (a) $ 76,155", source="R1"),             # the line above the row
-               line("$ 5.0 billion R&D", 5, "R11"),                                   # "R&D" is a label too
+               line("$ 5.0 billion R & D", 5, "R11"),                                   # "R & D" is a label too
                line("."))                                                             # no word and no figure
     assert [r["quote"] for r in got["reconciliation"]] == ["GAAP total gross profit (a) $ 76,155"] * 2 + [
         "Share-based compensation expense 1,204 1,150"]

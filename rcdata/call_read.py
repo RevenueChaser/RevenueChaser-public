@@ -140,7 +140,7 @@ _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
 #: What makes a release line words or a figure (:func:`_one_row`).
-_WORDS = re.compile(r"[^\W\d_]&?[^\W\d_]")          # "R&D" too
+_WORDS = re.compile(r"[^\W\d_]")          # one letter is enough: "R & D", "Q2"
 _DIGIT = re.compile(r"\d")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
