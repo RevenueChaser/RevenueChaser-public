@@ -40,7 +40,7 @@ CLIP_FLAG_PCT = 0.01
 # A fitted 5-95 % band wider than this multiple of what ATM IV alone implies is flagged (a runaway wing).
 TAIL_FLAG_RATIO = 2.0
 # An expiry with more than this share of its probability (percent) past the density window's edges is flagged: the
-# board spreads that share over the rest, which moves the 5-95 % range. Of 1,439 live expiries (22 Dec 2026) 88 are
+# board spreads that share over the rest, which moves the 5-95 % range. Of 1,439 live expiries (22 Dec 2026) 87 are
 # above it; below it one range is more than 2 % of its width off (3.9 %).
 CUT_FLAG_PCT = 0.5
 # g(k) must fall below -G_FLAG_TOL to flag "negative density": the board shows g-min to 3 decimals.

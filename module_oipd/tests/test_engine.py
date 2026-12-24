@@ -180,3 +180,34 @@ class TestDensityPayload:
         assert "rcEsc(e.density_note)" in html
         assert ",e.density_note," not in html
         assert "e.g_min<0" not in html, "the old label logic must not come back"
+
+
+class TestPastTheQuotes:
+    """An expiry whose 5 % or 95 % point lies outside the strikes it was fitted on says so (#2773)."""
+
+    @pytest.mark.parametrize("p05, p95, said", [
+        (95.0, 120.0, None),
+        (90.0, 130.0, None),                                 # on the last strike is still quoted
+        (89.9, 120.0, "The 5% point lies below the lowest quoted strike used (90)"),
+        (95.0, 1300.5, "The 95% point lies above the highest quoted strike used (130)"),
+        (80.0, 140.0, "The 5% and 95% points lie outside the quoted strikes used (90 to 130)"),
+        (132.0, 150.0, "The 5% and 95% points lie outside the quoted strikes used (90 to 130)"),
+        (70.0, 85.0, "The 5% and 95% points lie outside the quoted strikes used (90 to 130)"),
+    ])
+    def test_the_sentence_names_the_end(self, p05, p95, said):
+        whole = said and said + ": an estimate of the curve, not something the quotes say."
+        assert engine._past_quotes(p05, p95, 90.0, 130.0) == whole
+
+    def test_a_long_strike_is_written_whole(self):
+        assert "(5,212.5)" in engine._past_quotes(5000.0, 5300.0, 5212.5, 6000.0)
+
+    def test_the_payload_carries_the_strikes_of_the_fit_and_the_sentence(self, fixed_today):
+        rows = [c for e in _expiries() for c in _chain_for(e)]
+        for e in _fit()["expiries"]:
+            ends = [e["forward"] * math.exp(k) for k in (min(e["smile"]["k_mkt"]), max(e["smile"]["k_mkt"]))]
+            assert e["quoted"] == pytest.approx(ends, rel=1e-3)
+        near = [c for c in rows if 94 <= int(c["option_symbol"][-8:]) / 1000 <= 106]
+        meta = {"as_of": _ASOF, "spot": _SPOT, "risk_free": _R, "horizon_days": 365, "fetched_at": "2026-09-23T21:00:00+00:00"}
+        for e in engine._fit_payload("TST", uw_chain.map_rows(near), meta, [])["expiries"]:
+            assert e["quoted"] == [94.0, 106.0]
+            assert e["past_quotes"].startswith("The 5% and 95% points lie outside the quoted strikes used (94 to 106)")

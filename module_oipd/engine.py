@@ -81,6 +81,21 @@ def _smile_view(contracts: list[dict], params: dict, F: float, T: float, r: floa
     }
 
 
+def _past_quotes(p05: float, p95: float, lo: float, hi: float) -> str | None:
+    """What the board says of an expiry whose 5 % or 95 % point lies outside the strikes ``lo`` to ``hi`` it was fitted
+    on: there no quote holds the curve, and curves that fit the quotes alike differ widely (#2773). None: both inside."""
+    past = [(name, x) for name, x in (("5%", p05), ("95%", p95)) if not lo <= x <= hi]
+    if not past:
+        return None
+    if len(past) == 2:
+        where = f"The 5% and 95% points lie outside the quoted strikes used ({lo:,g} to {hi:,g})"
+    else:
+        name, x = past[0]
+        side = f"below the lowest quoted strike used ({lo:,g})" if x < lo else f"above the highest quoted strike used ({hi:,g})"
+        where = f"The {name} point lies {side}"
+    return where + ": an estimate of the curve, not something the quotes say."
+
+
 def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
                 asof: str, svi: dict | None = None, *, quote_filter: bool = False) -> tuple[dict | None, str | None]:
     d = uw_chain.dte(asof, expiry)
@@ -94,13 +109,14 @@ def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
         return None, f"{expiry}: no forward (no quoted put/call pairs)"
 
     inputs = uw_chain.fit_inputs(contracts, F, config.MAX_REL_SPREAD)
-    ks, ws = [], []
+    ks, ws, strikes = [], [], []
     for c in inputs:
         iv = uw_chain.contract_iv(c, F, T, r)
         if iv is None:
             continue
         ks.append(float(np.log(c["strike"] / F)))
         ws.append(iv * iv * T)
+        strikes.append(float(c["strike"]))
     if len(ks) < config.MIN_CONTRACTS:
         return None, f"{expiry}: only {len(ks)} usable strikes (< {config.MIN_CONTRACTS})"
 
@@ -134,6 +150,8 @@ def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
     entry = {
         "date": expiry, "dte": d, "T": round(T, 6),
         "forward": round(F, 4), "n": len(ks),
+        "quoted": [min(strikes), max(strikes)],
+        "past_quotes": _past_quotes(st["p05"], st["p95"], min(strikes), max(strikes)),
         "atm_iv": round(atm, 4) if atm else None,
         "g_min": round(params["g_min"], 5),
         "g_min_window": round(curve.g_min_window, 5),
