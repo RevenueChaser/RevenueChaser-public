@@ -301,9 +301,12 @@ def test_a_second_operator_who_reads_the_safe_harbor_text_is_the_companys_host()
     assert transcript_split.roles(turns)[:2] == ["operator", "ir"]
 
 
-def test_a_telephone_operator_who_reads_a_short_safe_harbor_text_stays_operator():
+def test_whoever_reads_the_disclaimer_in_the_opening_is_the_host_in_that_turn():
+    """MS 2023Q3: also beside telephone words; the same title is the operator again when it calls who asks."""
     turns = [turn("Operator", "This call is being recorded. " + HARBOR, "Operator"), turn("CEO", REMARKS, "E"),
              turn("Operator", "Our first question comes from Bob.", "Operator"), turn("Analyst", "Why?", "Bob")]
+    assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
+    turns[0] = turn("Operator", "This call is being recorded. Welcome to the third quarter call.", "Operator")
     assert transcript_split.roles(turns)[0] == "operator"
 
 
@@ -373,3 +376,81 @@ def test_the_companys_text_under_a_named_operator_is_one_turn_only():
     turns = [turn("Operator", HARBOR * 25, "Conference Operator"), turn("CEO", REMARKS, "E"),
              turn("Operator", "Our first question comes from Bob.", "Conference Operator"), turn("Analyst", "Why?", "Bob")]
     assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
+
+
+# The shapes that two readers found wrong in the second rehearsal of 25 Dec 2026.
+
+ASKS = "Can you say how orders went in the last quarter?"
+FREIGHT = "Margins were better because freight fell and the plants ran full through most of the summer months here. "
+
+
+def test_a_host_under_the_operators_title_all_through_the_call():
+    """TSLA 2024Q4, GTLB 2024Q3: the company's own voice opens, and nobody under that title speaks of the telephone."""
+    turns = [turn("Operator", "I am joined by our CEO. We announced our results at three. " + HARBOR, "Operator"),
+             turn("CEO", REMARKS, "E"), turn("Operator", "Our next question comes from Bob.", "Operator"),
+             turn("Analyst", ASKS, "Bob"), turn("CEO", ANSWER, "E")]
+    assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "ir"]
+    turns[2] = turn("Operator", "Our next question comes from Bob. Your line is open.", "Operator")
+    assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
+
+
+def test_a_host_printed_with_the_office_of_the_person_they_introduce():
+    """URG 2024Q1."""
+    opening = HARBOR + "I turn the call over to John Cash, our Chairman and CEO."
+    turns = [turn("Operator", "Welcome, press star one.", "Operator"), turn("Chairman", opening, "Val Kay"),
+             turn("CEO", REMARKS, "John Cash"), turn("Analyst", "Why?", "Bob")]
+    assert transcript_split.roles(turns)[1] == "ir"
+    turns[1] = turn("Chairman", HARBOR + "I turn the call over to our CFO, Al Numbers.", "John Cash")
+    assert transcript_split.roles(turns)[1] == "management"
+
+
+def test_a_managers_answer_printed_under_the_analyst_who_asked():
+    """MET 2023Q4."""
+    turns = [turn("CEO", REMARKS, "E"), turn("Operator", "Our first question comes from Bob.", "Operator"),
+             turn("Analyst", ASKS, "Bob"), turn("Analyst", FREIGHT * 7, "Bob"), turn("Analyst", "Thanks.", "Bob")]
+    assert transcript_split.roles(turns)[3] == "management"
+    turns[3] = turn("Analyst", FREIGHT * 7 + ASKS, "Bob")
+    assert transcript_split.roles(turns)[3] == "analyst"
+
+
+def test_an_analysts_turn_that_repeats_the_managers_words_is_the_managers():
+    """WDC 2024Q2, AMGN 2024Q4."""
+    turns = [turn("CEO", REMARKS, "E"), turn("Operator", "Our first question comes from Bob.", "Operator"),
+             turn("Analyst", ASKS, "Bob"), turn("CEO", FREIGHT, "E"),
+             turn("Analyst", "So the plants ran full through most of the summer months and we are glad about how that went "
+                  "for all of us.", "Bob"), turn("CEO", "Thank you.", "E")]
+    assert transcript_split.roles(turns)[4] == "management"
+    turns[4] = turn("Analyst", "That is very helpful, and it is good to see that the plants are full again after such a "
+                    "long time. Congratulations.", "Bob")
+    assert transcript_split.roles(turns)[4] == "analyst"
+
+
+def test_a_managers_answer_printed_under_the_operator():
+    """MDB 2024Q4."""
+    turns = [turn("CEO", REMARKS, "E"), turn("Operator", "Our first question comes from Bob.", "Operator"),
+             turn("Analyst", ASKS, "Bob"), turn("CEO", ANSWER, "E"), turn("Operator", FREIGHT * 3, "Operator"),
+             turn("Analyst", ASKS, "Bob")]
+    assert transcript_split.roles(turns)[4] == "management"
+    turns[4] = turn("Operator", "Thank you. " + FREIGHT * 2 + "The next question comes from Al.", "Operator")
+    assert transcript_split.roles(turns)[4] == "operator"
+
+
+def test_the_first_caller_announced_under_the_investor_relations_title():
+    """BMY 2025Q1: every later caller is announced by the operator."""
+    turns = [turn("Investor Relations", HARBOR, "Ann"), turn("CEO", REMARKS, "E"),
+             turn("Investor Relations", "Our first question today comes from Bob at UBS. Please go ahead.", "Ann"),
+             turn("Analyst", ASKS, "Bob"), turn("CEO", ANSWER, "E"),
+             turn("Operator", "Our next question comes from Al.", "Operator")]
+    assert transcript_split.roles(turns)[2] == "operator"
+    assert transcript_split.roles(turns[:5])[2] == "ir"            # nobody else announces: the host does it
+
+
+def test_a_host_of_another_firm_who_asks_all_the_questions():
+    """ASPI 2024Q4: the title names an office of the host's own firm."""
+    def host(said):
+        return turn("Host & CEO (Wall)", said, "Will")
+    turns = [host("Welcome all, and over to Paul for the story."), turn("Chairman & CEO", REMARKS, "P"),
+             host("Great. How far are you with the second plant in the south?"), turn("Chairman & CEO", ANSWER, "P"),
+             host("And what does that mean for the cash you need next year?"), turn("Chairman & CEO", ANSWER, "P")]
+    assert transcript_split.roles(turns)[2] == "ir"
+    assert (halves(turns)[2]["boundary"], halves(turns)[2]["split"]) == (2, "read")
