@@ -43,19 +43,22 @@ def _numbers(q: dict) -> dict:
     return {k: int(v) if k == "seq" else float(v) for k, v in q.items()}
 
 
-def trading_day(now: float) -> bool | None:
-    """Whether New York trades today, so a holiday's screen says closed; None past the holiday table, never a guess."""
+def trading_day(now: float) -> dict:
+    """What a screen's clock cannot know: whether New York trades today, and ``closes``, when today's session ends in
+    epoch seconds (13:00 on a half day; None without a session). Both None past the calendar's tables, never a guess."""
+    day = datetime.fromtimestamp(now, timezone.utc).astimezone(calendar.NY).date()
     try:
-        return calendar.is_trading_day(datetime.fromtimestamp(now, timezone.utc).astimezone(calendar.NY).date())
+        trades = calendar.is_trading_day(day)
+        return {"trading_day": trades, "closes": int(calendar.market_close(day).timestamp()) if trades else None}
     except ValueError:
-        return None
+        return {"trading_day": None, "closes": None}
 
 
 def frame(r, since: int, now: float, *, prefix: str = "rc", beat: bool = False) -> dict | None:
     syms = r.smembers(f"{prefix}:symbols")
     raw = r.hgetall(f"{prefix}:feed")
     feed = {"state": feed_status(raw, now), **{k: raw.get(k, "") for k in FEED_FIELDS},
-            "not_live": json.loads(raw.get("not_live") or "{}"), "trading_day": trading_day(now)}
+            "not_live": json.loads(raw.get("not_live") or "{}"), **trading_day(now)}
     seq = int(r.get(f"{prefix}:quote:seq") or 0)
     if since > seq:              # Redis was emptied: the client's number means nothing any more
         since = 0
