@@ -134,7 +134,7 @@ class EarningsTest {
         assertEquals(setOf("4", "8"), a.figures.keys)
         assertEquals("Over-implied rate", a.figures.getValue("8").move.last().first)
         assertTrue(name("ZQCC").card.let { it.radar.isEmpty() && it.quarters.isEmpty() })
-        assertEquals("A name without quarters lists its averages, as v1", listOf("N/A", "N/A", "Insufficient history"), name("ZQCC").card.figures.getValue("8").move.map { it.second })
+        assertEquals("A name without quarters lists its averages, as v1", listOf("N/A", "not stored", "Insufficient history"), name("ZQCC").card.figures.getValue("8").move.map { it.second })
     }
 
     @Test fun theChartsHoldTheQuartersAndAnAwaitedRevenueIsNoBar() {
