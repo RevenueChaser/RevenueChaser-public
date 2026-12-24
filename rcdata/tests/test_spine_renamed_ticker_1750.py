@@ -93,11 +93,12 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
 
 
 def test_of_two_securities_on_one_ticker_the_one_priced_last_holds_it(built, monkeypatch):
-    """Compustat can write a ticker back over the days before a rename: the older line stays out."""
+    """Compustat can write a ticker back over the days before a rename, and its name file still has it on the older line,
+    which sorts first: the older line stays out."""
     _with(monkeypatch,
           [[4000048, "TWOLINE CORP", "TWLB", "Nasdaq"], [4000048, "TWOLINE CORP", "TWLN", "Nasdaq"]],
           [_co("050048", "TWOLINE", "0004000048")],
-          [_security("050048", "TWLX", "75500X208"),
+          [_security("050048", "TWLN", "75500X208"),
            {**_security("050048", "TWLB", "75500X209"), "iid": "02"}])
     put_secd(series("050048", "01", "TWLN", 3, 9e6, last=date(2026, 11, 17))
              + series("050048", "02", "TWLN", 3, 1e6, last=date(2026, 11, 20)))

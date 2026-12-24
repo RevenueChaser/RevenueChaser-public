@@ -722,6 +722,9 @@ class SpineSecurity:
                     s["tic"] = tic
                     if daily:
                         s["exchg"] = exchg      # the name file's is of before the rename (RITR: still OTC)
+                        for o in (o for g in gvkeys_of_cik[cik] for o in securities.get(g, []) if o is not s):
+                            if compustat_ticker(o.get("tic")) == new:
+                                o["tic"] = None  # the company's older line on this ticker: ``link`` would take either
                     if old in listed:
                         renamed[old] = (cik, gk, ii, new)
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
