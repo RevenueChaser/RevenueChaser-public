@@ -39,8 +39,8 @@ def _tight(text: str) -> str:
 
 
 def _bare(markup: str) -> str:
-    """The markup's words; v1 writes a bare ``>`` in some tooltips, which does not end the tag."""
-    return _tight(html.unescape(re.sub(r'<(?:"[^"]*"|[^">])+>', "", markup)))
+    """The markup's words, read as a browser reads them: a bare ``>`` in a tooltip ends no tag, and "<50" starts none."""
+    return _tight(html.unescape(re.sub(r'</?[a-zA-Z](?:"[^"]*"|[^">])*>', "", markup)))
 
 
 def _cells_of_v1(page: str) -> dict[tuple[str, str], str]:
