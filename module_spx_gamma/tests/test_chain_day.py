@@ -2,6 +2,7 @@
 marker day (owner's K1), with no provider call. The rows here are invented."""
 from __future__ import annotations
 
+import random
 from datetime import date
 
 import pytest
@@ -78,6 +79,17 @@ def test_max_pain_is_the_strike_that_pays_holders_least():
             {"strike": 110.0, "call_oi": 100, "put_oi": 0}]
     assert chain_day.max_pain(rows) == 100.0
     assert chain_day.max_pain([]) is None
+
+    # The sum strike by strike, on whole books; a tie goes to the first row.
+    rng = random.Random(7)
+    for _ in range(20):
+        rows = [{"strike": float(k), "call_oi": rng.randint(0, 9000), "put_oi": rng.choice((None, rng.randint(0, 9000)))} for k in range(6000, 7000, 25)]
+        rng.shuffle(rows)
+        paid = {r["strike"]: sum((s["call_oi"] or 0) * max(0.0, r["strike"] - s["strike"]) + (s["put_oi"] or 0) * max(0.0, s["strike"] - r["strike"])
+                                 for s in rows) for r in rows}
+        assert chain_day.max_pain(rows) == min((r["strike"] for r in rows), key=paid.__getitem__)
+    assert chain_day.max_pain([{"strike": 110.0, "call_oi": 0, "put_oi": 0}, {"strike": 90.0, "call_oi": 5, "put_oi": 0},
+                               {"strike": 80.0, "call_oi": 0, "put_oi": 0}]) == 90.0
 
 
 def test_contracts_carry_the_mean_delta_and_no_quote():

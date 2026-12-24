@@ -29,6 +29,8 @@ export type ColumnSpec = {
   precision?: number;
   /** A muted second line under the figure, for a long value written `figure · detail` (contract §11). */
   detailKey?: string;
+  /** A name printed whole while the table has the width for it: only the pane's edge cuts it (contract §11). */
+  whole?: boolean;
   /** A mixed-currency column prints its code on every cell (contract §3). */
   codeKey?: string;
   /** A second figure of the same cell with its own sort target under the label (contract §11): the key it sorts by. */
@@ -132,6 +134,8 @@ export type ChartBody = {
   legend?: 'last' | 'names';
   /** Ranges around the first series of a column-form line chart, in its colour: the widest first and faintest. */
   bands?: Array<{ name: string; low: Array<number | null>; high: Array<number | null> }>;
+  /** The y axis in steps of ×2, for one price over decades: a line that doubled early is not drawn flat. */
+  doubling?: boolean;
   /** Compact y ticks with their sign (`2.5M`, `-2k`) for counts too long for the axis gutter. */
   compactTicks?: boolean;
 };

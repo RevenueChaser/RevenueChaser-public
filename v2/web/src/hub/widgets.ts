@@ -84,7 +84,7 @@ function agCards(data: unknown): Obj[] {
   );
 }
 
-const NAME: ColumnSpec = { key: 'name', label: 'Name', kind: 'text', detailKey: 'ticker' };
+const NAME: ColumnSpec = { key: 'name', label: 'Name', kind: 'text', whole: true, detailKey: 'ticker' };
 const MCAP: ColumnSpec = { key: 'mcap', label: 'Market cap', kind: 'currency', symbol: '$' };
 
 export const WIDGETS: readonly Widget[] = [
@@ -201,7 +201,7 @@ export const WIDGETS: readonly Widget[] = [
         kind: 'table',
         sort: { key: 'count', direction: 'desc' },
         columns: [
-          { key: 'theme', label: 'Theme', kind: 'text' },
+          { key: 'theme', label: 'Theme', kind: 'text', whole: true },
           { key: 'count', label: 'Companies', kind: 'number' },
           { key: 'mcap', label: 'Market cap', kind: 'currency', symbol: '$' },
         ],
@@ -224,7 +224,7 @@ export const WIDGETS: readonly Widget[] = [
       kind: 'table',
       sort: { key: 'corr', direction: 'desc' },
       columns: [
-        { key: 'label', label: 'Cluster', kind: 'text', detailKey: 'cut' },
+        { key: 'label', label: 'Cluster', kind: 'text', whole: true, detailKey: 'cut' },
         { key: 'n', label: 'Members', kind: 'number' },
         { key: 'corr', label: 'Mean corr', kind: 'number', precision: 2 },
         { key: 'residual', label: 'Last residual', kind: 'percent', precision: 2 },
@@ -319,14 +319,16 @@ export const PRICE_WIDGET: ChartWidget = {
   select: (data) => {
     const part = obj(data);
     const t = list(part.t).map((value) => num(value) ?? 0);
-    const c = list(part.c).map(num);
+    // A price of 0 has no place on an axis that doubles.
+    const c = list(part.c).map(num).map((close) => (close !== null && close > 0 ? close : null));
     return {
       kind: 'chart',
       xKind: 'time',
       yLabel: 'Close, $',
       t,
       series: [{ name: `${text(part.ticker) ?? PRICE_TICKER} close`, c }],
-      method: 'Daily close on the split basis (splits applied, dividends not), from the prices store, written by the Swing board job.',
+      doubling: true,
+      method: 'Daily close on the split basis (splits applied, dividends not); each grid line is double the one below. From the prices store, written by the Swing board job.',
     };
   },
 };
@@ -465,8 +467,7 @@ export const CURVE_WIDGET: PartWidget = {
   title: 'Yield curve',
   scope: 'US TREASURY · PAR',
   description: 'The US Treasury par yield curve on its newest session, with the 2s10s and 3m10y spreads.',
-  // shortcut: a linear years axis puts 1M-6M in the first 2% of the width; upgrade with a tenor or log axis in chart.tsx.
-  honestScope: 'Par yields, not CMT; linear maturity axis, so the 1-month to 6-month points sit at its left edge.',
+  honestScope: 'Par yields, not CMT; every maturity takes the same width, so the slope between two points is not per year.',
   select: (data) => {
     const p = obj(data);
     const spreads = obj(p.spreads);
@@ -475,18 +476,20 @@ export const CURVE_WIDGET: PartWidget = {
       return `${key} ${signed(num(s.value), 2)} pp (${source}, ${day(s.as_of)})`;
     };
     const older = num(p.tenors_older) ?? 0;
+    const tenors = list(p.tenors).map(obj).filter((t) => num(t.months) !== null);
     return {
       kind: 'chart',
       xKind: 'value',
       yLabel: 'Par yield, %',
+      categories: tenors.map((t) => text(t.tenor) ?? ''),
       series: [
         {
           name: 'Par yield by maturity',
-          points: list(p.tenors).map(obj).filter((t) => num(t.months) !== null).map((t): [number, number | null] => [num(t.months)! / 12, num(t.value)]),
+          points: tenors.map((t, i): [number, number | null] => [i, num(t.value)]),
         },
       ],
       method:
-        `US Treasury daily par yield curve, x in years to maturity. ${spread('2s10s', 'FRED T10Y2Y')}; ` +
+        `US Treasury daily par yield curve, one step per maturity. ${spread('2s10s', 'FRED T10Y2Y')}; ` +
         `${spread('3m10y', 'par 10Y − 3M, same session')}.` +
         (older > 0 ? ` ${older} ${older === 1 ? 'maturity is' : 'maturities are'} from an older session and left out.` : ''),
     };
@@ -603,6 +606,9 @@ const BOARD_TILES = [
   ['earnings', 'Earnings Radar cards'],
 ] as const;
 
+/** Why the Radar's tile has no number: its job stopped storing the count (RC-ER0, `module_welcome/widgets.py`). */
+export const NO_CARDS = 'not counted since the Radar became an options list';
+
 function frozen(t: Record<string, unknown>): string {
   const mv = text(t.model_version);
   return `frozen ${day(t.as_of)}${mv === null ? '' : ` · model ${mv}`}`;
@@ -622,7 +628,7 @@ export const BOARDS_WIDGET: PartWidget = {
       kind: 'tiles',
       tiles: BOARD_TILES.map(([id, label]): TileSpec => {
         const raw = tiles[id];
-        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { id, label, value: MISSING };
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return id === 'earnings' ? { id, label, value: MISSING, comparison: NO_CARDS } : { id, label, value: MISSING };
         const t = obj(raw);
         if (id === 'swing') {
           const value = clampPart(text(t.regime) ?? MISSING);
@@ -667,12 +673,6 @@ function when(seconds: number | null): [string | null, string | null] {
   }).formatToParts(new Date(seconds * 1000));
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
   return [`${get('weekday')} ${get('day')} ${get('month')}`, `${get('hour')}:${get('minute')}`];
-}
-
-/** An event name longer than a table figure (15 characters) is also written whole on the muted line under it. */
-function eventDetail(event: string | null, period: string | null): string | null {
-  const whole = event !== null && event.length > 15 ? event : null;
-  return [whole, period].filter((part) => part !== null).join(' · ') || null;
 }
 
 /** The score's rows in their fixed order: a row the part does not hold is "—" in its place. */
@@ -747,7 +747,7 @@ export const CALENDAR_WIDGET: PartWidget = {
     kind: 'table',
     columns: [
       { key: 'when', label: 'When', kind: 'text', detailKey: 'time', sortable: false },
-      { key: 'event', label: 'Event', kind: 'text', detailKey: 'about', sortable: false },
+      { key: 'event', label: 'Event', kind: 'text', whole: true, detailKey: 'about', sortable: false },
       { key: 'importance', label: 'Importance', kind: 'number', sortable: false },
       { key: 'forecast', label: 'Forecast', kind: 'text', sortable: false },
       { key: 'prev', label: 'Prior', kind: 'text', sortable: false },
@@ -763,7 +763,7 @@ export const CALENDAR_WIDGET: PartWidget = {
             when: date,
             time,
             event: text(e.event),
-            about: eventDetail(text(e.event), text(e.period)),
+            about: text(e.period),
             importance: num(e.importance),
             forecast: text(e.forecast),
             prev: text(e.prev),
