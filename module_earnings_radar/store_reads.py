@@ -26,8 +26,9 @@ rather than the board:
 - ``rule_financials`` (``fundamentals.companies``, ``fundamentals.statements``): the SEC quarters rules R3 and R7 score, through
   ``core.fundamentals_layer`` (which reads ``sec.read`` too) and ``financials.rule_records`` (#2350).
 - ``earnings_options`` (``earnings.options``): rule R4's GEX levels, spot exposures by strike and term structure from
-  the options store's earnings set, which ``uw/option_screener`` fetches the evening before a report (avo's O1 = A).
-  This one reader has a live fallback, in the pipeline and not here: a name the store has no evening for is asked live.
+  the options store's earnings set, the evening before a report (avo's O1 = A). A name without one has no GEX for R4.
+- ``evenings_before`` (``earnings.options``): the last evening before a report that has passed, for the card's GEX column
+  only (#2819).
 
 Before this module the board read the nightly ``macro_series`` table of ``raw.duckdb`` and called FRED itself when
 that table was empty or stale (``stored_inputs.dgs10_map`` and ``macro_watch.fred_daily_map``). The market build
@@ -463,7 +464,7 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
     the field names of UW's spot-exposure rows, ``term`` as ``{"date", "expiry", "dte", "volatility"}`` rows like
     UW's term structure (R4's ex-event curve reads the date and the expiry).
     Only each name's newest evening counts, and only when it lags ``latest`` (default the latest complete session)
-    by no more than ``earnings.options`` allows. A name with no such row is absent: the pipeline then asks UW live.
+    by no more than ``earnings.options`` allows. A name with no such row is absent, and R4 has no GEX for it.
     """
     from revenuechaser.rcdata import needs
     names = sorted({str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()})
@@ -497,6 +498,38 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
     status = _status(OPTIONS_DATASET_OF_SOURCE.get(newest_row.get("source"), OPTIONS_DATASET))
     return newest, {"stored": True, "label": f"{len(newest)} of {len(names)} names have the evening's option set",
                     "source": OPTIONS_SOURCE, "source_as_of": as_of, "status": status}
+
+
+#: The earnings set holds a name on the two evenings before its report: five calendar days back spans a long weekend.
+EVENING_BEFORE_DAYS = 5
+
+
+def evenings_before(report_days: dict[str, date | None], today: date | None = None) -> dict[str, dict]:
+    """``{ticker: {"session_date", "gex_levels"}}``: the newest stored evening before a report day that is today or past.
+
+    For the card's GEX column only (#2819); R4 reads :func:`earnings_options`. The evening is strictly before the report day
+    of ``report_days``, so no level is from after the release, whatever its time of day. A coming report is not asked
+    here, and a name without such an evening is absent."""
+    today = today or calendar.today_ny()
+    past = {str(t).strip().upper(): d for t, d in (report_days or {}).items() if d is not None and d <= today}
+    if not past:
+        return {}
+    reach = timedelta(days=EVENING_BEFORE_DAYS)
+    try:
+        out: dict[str, dict] = {}
+        for r in read.earnings_options(start=min(past.values()) - reach, end=max(past.values()) - timedelta(days=1),
+                                       tickers=sorted(past)):
+            ticker, evening = str(r.get("ticker") or "").upper(), _day(r.get("session_date"))
+            levels = {f: r.get(f) for f in GEX_LEVEL_FIELDS}
+            if ticker not in past or evening is None or all(v is None for v in levels.values()):
+                continue
+            if past[ticker] - reach <= evening < past[ticker] and (
+                    ticker not in out or evening > out[ticker]["session_date"]):
+                out[ticker] = {"session_date": evening, "gex_levels": levels}
+    except Exception as exc:                                  # noqa: BLE001 - a display column; the cards stand
+        logger.warning("earnings evenings read failed: %s: %s", type(exc).__name__, exc)
+        return {}
+    return out
 
 
 RELEASE_SOURCE = "rcdata:filing_section"

@@ -43,16 +43,20 @@ export function CellView({ cell }: { cell: Cell }): ReactNode {
   );
 }
 
-/** Four bars, the oldest print left, the % under each: the return from that print to the last close. */
+/** Four bars, the oldest print left, the % under each: the return from that print to the last close; under them the
+ * newest print's day where it is not the page's. */
 function PrintBars({ cell }: { cell: Cell }) {
   return (
-    <span className="rc-er-bars" title={cell.tip}>
-      {cell.bars?.map((b, i) => (
-        <span key={i} data-tone={b.tone} title={b.tip}>
-          <i style={{ height: `${b.h}px` }} />
-          <small>{b.t}</small>
-        </span>
-      ))}
+    <span className="rc-er-cell">
+      <span className="rc-er-bars" title={cell.tip}>
+        {cell.bars?.map((b, i) => (
+          <span key={i} data-tone={b.tone} title={b.tip}>
+            <i style={{ height: `${b.h}px` }} />
+            <small>{b.t}</small>
+          </span>
+        ))}
+      </span>
+      <Sub text={cell.sub} />
     </span>
   );
 }
