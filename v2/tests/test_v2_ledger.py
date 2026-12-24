@@ -10,7 +10,7 @@ Every item has an id that never disappears, and one state:
 - ``fixed`` / ``not a defect``: only for a VD id, a defect of the v2 screen itself, which is never ``same``.
 
 An id that is not pending says why in ``note`` and what covers it in ``proof``: a CI case as
-``path/of/test_file.py::case name`` (a TypeScript title as it is written in the source), or ``diff`` for the v1 to v2
+``path/of/test_file.py::case name`` (a TypeScript title as it is written in the source, a Kotlin test's function name), or ``diff`` for the v1 to v2
 comparison of cell texts, only where ``cell`` is true. Several are joined with `` + ``; a tooltip is not a cell text, so
 it needs a case. ``left_out`` and ``not a defect`` need no proof: there is nothing on the screen to test.
 
@@ -43,7 +43,7 @@ FILE_LINE = re.compile(r"[\w/.-]+\.[a-z]\w*:\d+")
 AVO_DATE = re.compile(r"\bavo,? \d{1,2} [A-Z][a-z]{2} 20\d\d\b")
 OFF = (r"\b(?:mark|unittest)\.(?:(?:skip|xfail|live)\b"
        r"|skip[iI]f\((?:.*\bcondition=)?(?:True|1)[,)]|skipUnless\((?:.*\bcondition=)?(?:False|0)[,)])")
-TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?)")
+TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?|v2/android/[\w/]+/src/test/[\w/]+Test\.kt)")
 
 
 def _once(pairs):
@@ -111,12 +111,19 @@ def _web_case(text: str, name: str) -> bool:
     return any(not re.search(r"(?<!:)//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
 
 
+def _kotlin_case(text: str, name: str) -> bool:
+    """A JUnit test of that name in the phone's tests, not in a comment; an ``@Ignore`` anywhere refuses its file."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+    return "@Ignore" not in text and re.search(rf"@Test(?:\([^)]*\))?\s+fun {re.escape(name)}\(", text) is not None
+
+
 def _case_exists(proof: str) -> bool:
     path, _, name = proof.partition("::")
     file = REPO / path
     if not name or path.startswith("/") or ".." in path or not TEST_FILE.fullmatch(path) or not file.is_file():
         return False
-    return (_python_case if path.endswith(".py") else _web_case)(file.read_text(encoding="utf-8"), name)
+    read = {".py": _python_case, ".kt": _kotlin_case}.get(file.suffix, _web_case)
+    return read(file.read_text(encoding="utf-8"), name)
 
 
 def _proof_problem(entry: dict, proof: str) -> str | None:
@@ -443,6 +450,20 @@ def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
 ])
 def test_a_skipped_or_commented_web_case_proves_nothing(source, there):
     assert _web_case(source, "a b") is there
+
+
+@pytest.mark.parametrize("source, there", [
+    ("    @Test fun aB() = runTest {", True),
+    ("    @Test\n    fun aB() {", True),
+    ("    @Test(timeout = 5) fun aB() {", True),
+    ("    fun aB() {", False),
+    ("    @Test fun aBc() {", False),
+    ("    // @Test fun aB() {", False),
+    ("    /* @Test fun aB() { */", False),
+    ("    @Ignore @Test fun aB() {", False),
+])
+def test_an_ignored_or_commented_phone_case_proves_nothing(source, there):
+    assert _kotlin_case(source, "aB") is there
 
 
 @pytest.mark.parametrize("change, said", [
