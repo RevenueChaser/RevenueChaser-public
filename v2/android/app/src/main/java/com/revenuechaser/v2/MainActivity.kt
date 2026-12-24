@@ -171,6 +171,10 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
 import com.revenuechaser.v2.ui.parseWidget
+import com.revenuechaser.v2.ui.SPX_BOARD
+import com.revenuechaser.v2.ui.SpxGammaScreen
+import com.revenuechaser.v2.ui.SpxState
+import com.revenuechaser.v2.ui.SpxUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -191,6 +195,8 @@ private const val RECHECK_MS = 15_000L
 private const val LEAPS_EVERY = 40
 /** Sector Rotation is read from the store and moves once a night: as LEAPS. */
 private const val ROTATION_EVERY = 40
+/** SPX Gamma gets a day a night: as Sector Rotation. */
+private const val SPX_EVERY = 40
 /** v1's: the market's tape is read live, so a headline shows within seconds. */
 private const val NEWS_POLL_MS = 2_000L
 
@@ -264,6 +270,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val financials = FinState(door, repo)
     val news = NewsState(door, repo)
     val rotation = RotationState(door, repo)
+    val spx = SpxState(door, repo)
     val vix = Lane(::parseVix)
     val settings = SettingsLanes()
 
@@ -348,6 +355,15 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** Implied Probability is fitted when a name is opened; [again] fits it once more. */
     fun openOipd(ticker: String, again: Boolean = false) {
         viewModelScope.launch { oipd.open(ticker, again) }
+    }
+
+    /** SPX Gamma has no job here: a press of Refresh builds the open day again from the store. */
+    fun refreshSpx() = viewModelScope.launch { spx.read() }
+    fun pressSpxRefresh() {
+        viewModelScope.launch { spx.read(again = true) }
+    }
+    fun pickSpx(day: String?) {
+        viewModelScope.launch { spx.pick(day) }
     }
 
     /** Financials: the models of a company are computed when it is opened; [again] computes them, and reads the names, once more. */
@@ -1021,6 +1037,35 @@ fun App(vm: RcViewModel) {
             }
         }
     }
+    val spxSnap by vm.spx.board.snapshot.collectAsState()
+    val spxAnswer by vm.spx.board.parsed.collectAsState()
+    val spxReading by vm.spx.board.refreshing.collectAsState()
+    val spxPicked by vm.spx.picked.collectAsState()
+    val spxDays by vm.spx.days.collectAsState()
+    val spxUnread by vm.spx.unread.collectAsState()
+    val spxBusy = spxReading || spxPicked?.reading == true
+    val spxUi = remember { SpxUiState() }
+    val onSpx = page == 3 && moreKey == SPX_BOARD
+    val spxSeen = remember { booleanArrayOf(false) }
+    if (moreKey == SPX_BOARD) spxSeen[0] = true
+    val spxViews: ViewsUi? = if (spxSeen[0]) rememberViewsUi(
+        screen = SPX_BOARD,
+        capture = spxUi::capture,
+        apply = spxUi::show,
+        get = { path, done -> vm.doorGet(path, done) },
+        post = { path, body, done -> vm.doorPost(path, body, done) },
+    ) else null
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != SPX_BOARD) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var turn = 0
+            while (true) {
+                if (turn++ % SPX_EVERY == 0) vm.refreshSpx().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
     // News is read when its page opens, then asks for newer headlines every two seconds, as v1 does; stopped on ON_STOP.
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != NEWS_BOARD) return@LaunchedEffect
@@ -1084,7 +1129,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (onOipd) oipdRead?.snapshot else if (onFin) finRead?.snapshot else if (onNews) newsSnap else if (onRot) rotSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (onOipd) oipdRead?.snapshot else if (onFin) finRead?.snapshot else if (onNews) newsSnap else if (onRot) rotSnap else if (onSpx) spxSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -1111,6 +1156,7 @@ fun App(vm: RcViewModel) {
                 onOipd -> oipdRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onFin -> finRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onNews -> newsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onSpx -> spxSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRot -> rotSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == VIX_BOARD -> vixSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
@@ -1139,6 +1185,7 @@ fun App(vm: RcViewModel) {
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
                 VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
+                SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
                 ROTATION_BOARD -> if (rotBusy) "Refreshing…" else rotAnswer?.board?.asOf
                 OIPD_BOARD -> if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
                 FIN_BOARD -> if (finRead?.reading == true) "Computing…" else finRead?.answer?.asOf?.let { "as of $it" }
@@ -1150,12 +1197,12 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) spxDays?.count { it.stored } else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy)
-        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onOipd || onFin || onNews || onRot
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy)
+        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onOipd || onFin || onNews || onRot || onSpx
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
@@ -1163,7 +1210,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -1180,7 +1227,7 @@ fun App(vm: RcViewModel) {
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
-                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else null,
+                    views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else if (onSpx) spxViews else null,
                 )
                 if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
@@ -1337,6 +1384,17 @@ fun App(vm: RcViewModel) {
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
                                 viewsNote = oipdViews?.down?.let { "Saved views are not reachable: $it" },
+                            )
+                            SPX_BOARD -> SpxGammaScreen(
+                                snapshot = spxSnap,
+                                answer = spxAnswer,
+                                picked = spxPicked,
+                                days = spxDays,
+                                unread = spxUnread,
+                                nowMs = now,
+                                ui = spxUi,
+                                onDay = { vm.pickSpx(it) },
+                                viewsNote = spxViews?.down?.let { "Saved views are not reachable: $it" },
                             )
                             FIN_BOARD -> FinancialsScreen(
                                 read = finRead,
