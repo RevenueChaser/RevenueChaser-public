@@ -58,11 +58,13 @@ export class SeriesShapeError extends Error {
  * ten-thousand-point history cheap on the main thread. The row form (`points: [[x, y], …]`) is split here, as
  * before; it is for short series. Every series reads the chart's one x-axis.
  */
-export function alignedData(body: Pick<ChartBody, 't' | 'series'>): Array<Array<number | null>> {
+export function alignedData(body: Pick<ChartBody, 't' | 'series' | 'bands'>): Array<Array<number | null>> {
   if (body.series.length === 0) return [];
   if (body.series.some((series) => 'c' in series)) {
     const t = body.t;
     if (t === undefined) throw new SeriesShapeError('it sends column series without the t array they share.');
+    const short = body.bands?.find((band) => band.low.length !== t.length || band.high.length !== t.length);
+    if (short !== undefined) throw new SeriesShapeError(`the range "${short.name}" does not line up with ${t.length} times.`);
     return [
       t,
       ...body.series.map((series) => {

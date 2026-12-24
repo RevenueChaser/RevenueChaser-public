@@ -88,6 +88,10 @@ export type SeriesSpec = {
   name: string;
   /** A partial series is drawn as partial, never as a finished line (contract §10). */
   partialFrom?: number;
+  /** Measured values stand as points without a line between them, beside a line fitted to them. */
+  mark?: 'points';
+  /** The line goes on over a gap: a series that has no value at the x values another one brought. */
+  joined?: boolean;
 } & (
   | { points: Array<[number, number | null]> }
   /** Column form (#1762): one value per entry of the chart's `t`. A long series comes this way, so uPlot reads the
@@ -121,8 +125,11 @@ export type ChartBody = {
   categories?: string[];
   /** Decimals of the legend's last value on a line chart; 2 when absent (a count wants 0). */
   decimals?: number;
-  /** 'last': the legend of a bar chart shows the newest bar, where a sum over the bars says nothing (a count per quarter). */
-  legend?: 'last';
+  /** 'last': the legend of a bar chart shows the newest bar, where a sum over the bars says nothing (a count per quarter).
+   * 'names': names alone, where the last value says nothing (the far end of a distribution). */
+  legend?: 'last' | 'names';
+  /** Ranges around the first series of a column-form line chart, in its colour: the widest first and faintest. */
+  bands?: Array<{ name: string; low: Array<number | null>; high: Array<number | null> }>;
   /** Compact y ticks with their sign (`2.5M`, `-2k`) for counts too long for the axis gutter. */
   compactTicks?: boolean;
 };

@@ -207,7 +207,7 @@ IDS = {
     "module_news": "NE1-10",
     "module_earnings_radar": "ER1-13",
     "module_spx_gamma": "SP1-12",
-    "module_oipd": "IP1-10",
+    "module_oipd": "IP1-11",
     "module_financials": "FI1-9",
     "module_credit_report": "CR1-10",
     "module_comovement": "CO1-11",

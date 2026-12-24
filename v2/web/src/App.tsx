@@ -60,6 +60,8 @@ const ComovementScreen = lazy(() => import('./comovement/ComovementScreen'));
 const RelatednessScreen = lazy(() => import('./relatedness/RelatednessScreen'));
 // The SEC 13F board reads its rows in parts; its screen arrives with its view.
 const Sec13fScreen = lazy(() => import('./sec13f/Sec13fScreen'));
+// The Implied Probability board is fitted when it is opened; its screen arrives with its view.
+const OipdScreen = lazy(() => import('./oipd/OipdScreen'));
 // The LEAPS board is a live read; its screen arrives with its view.
 const LeapsScreen = lazy(() => import('./leaps/LeapsScreen'));
 // The VIX board (v2, part 2 of 2) arrives with its own view.
@@ -133,6 +135,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the SEC 13F board…</p>}>
         <Sec13fScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'oipd') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Implied Probability board…</p>}>
+        <OipdScreen />
       </Suspense>
     );
   }
