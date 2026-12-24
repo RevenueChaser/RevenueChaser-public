@@ -246,9 +246,12 @@ def test_a_refused_x_read_is_the_pages_banner_not_a_job_message(monkeypatch, tmp
     assert runners.run_news_x_follow() is None
     from revenuechaser.module_news import headlines
     assert headlines.lane_ok()["x"] is None                     # neither a refused nor a skipped read marks the lane
+    kept = headlines.lane_health()                              # and a skipped one does not take the refusal back
+    assert list(kept) == ["x"] and "Unauthorized" in kept["x"]["failures"][0]["error"]
     monkeypatch.setattr(x_reader, "run", lambda **kw: {"skipped": False, "read": 0, "stored": 0})
     assert runners.run_news_x_follow() == {"counts": {"read": 0, "stored": 0, "refused": 0}}
     assert headlines.lane_ok()["x"] is not None                 # a pass that read nothing new still came back clean
+    assert headlines.lane_health() == {}
 
 
 def test_only_a_clean_per_ticker_pass_marks_the_stocks_lane_ok(monkeypatch, tmp_path):
@@ -264,6 +267,9 @@ def test_only_a_clean_per_ticker_pass_marks_the_stocks_lane_ok(monkeypatch, tmp_
     monkeypatch.setattr(headlines, "fetch", lambda names, **kw: dict(clean, error="no API session"))
     runners.run_news_headlines()
     assert headlines.lane_ok()["stocks"] is None                     # a down gateway marks nothing
+    assert headlines.lane_health()["stocks"]["failures"] == [{"endpoint": "headlines", "error": "no API session"}]
+    runners.run_news_cached()                                        # a Refresh asked nobody, so the word stands
+    assert headlines.lane_health()["stocks"]["provider"] == "ibkr"
 
     monkeypatch.setattr(headlines, "fetch", lambda names, **kw:
                         dict(clean, failed=["AAPL (IBKR error 10276: News feed is not allowed)"]))
@@ -272,5 +278,6 @@ def test_only_a_clean_per_ticker_pass_marks_the_stocks_lane_ok(monkeypatch, tmp_
 
     monkeypatch.setattr(headlines, "fetch", lambda names, **kw: dict(clean))
     runners.run_news_headlines()
+    assert headlines.lane_health() == {}
     first = headlines.lane_ok()["stocks"]
     assert first is not None                                         # a clean pass with no new headline does
