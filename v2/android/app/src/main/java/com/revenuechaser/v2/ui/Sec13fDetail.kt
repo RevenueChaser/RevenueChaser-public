@@ -166,8 +166,10 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
     val flat = if (known.min() == known.max()) (abs(known.max()) * 0.05).takeIf { it > 0 } ?: 1.0 else 0.0
     // Calls above and puts below share one scale, and so do gains and losses per strike, so that zero is the middle line.
     val far = if (p.across?.mirrored == true || p.across != null && p.bars && known.min() < 0) known.maxOf(::abs).takeIf { it > 0 } ?: 1.0 else null
-    val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - flat
-    val high = far ?: p.top ?: if (!p.bars) known.max() + flat else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
+    // Points at the edge of the drawing would be cut in half.
+    val room = if (p.points.isEmpty()) flat else maxOf(flat, (known.max() - known.min()) * 0.05)
+    val low = if (far != null) -far else if (p.bars || p.top != null) minOf(0.0, known.min()) else known.min() - room
+    val high = far ?: p.top ?: if (!p.bars) known.max() + room else maxOf(0.0, known.max()).takeIf { it > low } ?: 1.0
     val about = "${p.title}, ${p.labels.first()} to ${p.labels.last()}" + if (newest) ", newest ${figures(null)}" else ""
     fun label(i: Int) = "${p.across?.unit ?: ""}${p.labels[i]}"
     fun move(by: Int): Boolean { pressed = ((pressed ?: if (by > 0) -1 else p.labels.size) + by).coerceIn(p.labels.indices); return true }
@@ -195,7 +197,9 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
             pressed?.let { drawLine(c.muted, Offset(xs[it], 0f), Offset(xs[it], size.height), 1.dp.toPx()) }
         }
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            listOf(high, (high + low) / 2, low).forEach { Text(compact(if (p.across?.mirrored == true) abs(it) else it) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+            // Below a tenth the short form would say 0.0 three times.
+            val small = maxOf(abs(high), abs(low)) < 0.1
+            listOf(high, (high + low) / 2, low).forEach { Text((if (small) fixed(it, p.decimals) else compact(if (p.across?.mirrored == true) abs(it) else it)) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
         }
     }
     // The pressed place stands between the ends of the axis, so that the chart does not move under the finger.
