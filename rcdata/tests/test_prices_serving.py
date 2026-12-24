@@ -372,61 +372,6 @@ def test_a_cover_count_far_from_yahoos_shares_outstanding_is_an_issue(http_mock)
     base.run_request({"dataset": bars.NAME, "params": {"as_of": "2026-10-27"}})
     assert _issues()["shares_disagree_yahoo"] == {"160329:01"}
 
-GAPX_COVERS = [("", 100_000_000)]
-
-
-def _agreed(http_mock, vendors: list[tuple], covers=GAPX_COVERS, ticker="GAPX", cik="4000001") -> list[dict]:
-    """The served counts of ``ticker`` after its ``covers`` of 2 Aug 2026 (filed the 3rd) and the ``vendors``' answers:
-    ``(day, Yahoo's shares outstanding, TradingView's)``."""
-    _shares_and_floats()
-    base.upsert_partition([{"cik": cik, "accession": "0004000001-26-000001", "form": "10-Q", "filed": date(2026, 8, 3),
-                            "period_end": None, "class_member": m, "symbol": None if m else ticker, "shares": n,
-                            "as_of": date(2026, 8, 2), "source_as_of": date(2026, 10, 27), "fetched_at": 1.0,
-                            "run_id": "cover"} for m, n in covers],
-                          cover_shares.SCHEMA, cover_shares.KEY, cover_shares.partition_path(2026))
-    for day, yahoo, tv in vendors:
-        row = {"ticker": ticker, "cik": cik, "source_as_of": day, "fetched_at": 2.0, "run_id": "v"}
-        for folder, schema, col, n in (("yfinance", floats.YAHOO_SCHEMA, "shares_outstanding", yahoo),
-                                       ("tradingview", floats.TV_SCHEMA, "total_shares", tv)):
-            base.upsert_partition([{**row, col: n}], schema, ["ticker"],
-                                  base.parquet_root() / folder / "float" / f"date={day}" / "part-0.parquet")
-    base.run_request({"dataset": actions.NAME, "params": {"as_of": "2026-10-27"}})
-    base.run_request({"dataset": bars.NAME, "params": {"as_of": "2026-10-27"}})
-    return _q("SELECT as_of, value FROM shares_class WHERE measure = 'outstanding' AND source = ? ORDER BY as_of",
-              [prices_serving.AGREED])
-
-
-def test_a_newer_count_both_vendors_agree_on_replaces_the_cover(http_mock):
-    # #2748: after a merger the cover stays a quarter old. Not on the 10th (a week after the filing), nor on 1 Sep
-    # (only 10 % up); from the 2nd on every day both agree, back down too, but not the 4th, where they are 30 % apart.
-    got = _agreed(http_mock, [(date(2026, 8, 10), 160e6, 160e6), (date(2026, 9, 1), 110e6, 110e6),
-                              (date(2026, 9, 2), 160e6, 161e6), (date(2026, 9, 4), 160e6, 112e6),
-                              (date(2026, 9, 8), 120e6, 120e6)])
-    assert got == [{"as_of": date(2026, 9, 2), "value": 160e6}, {"as_of": date(2026, 9, 8), "value": 120e6}]
-    cap = _q("SELECT market_cap, shares_source, shares_as_of FROM market_cap_daily WHERE security_id = ? "
-             "AND session_date = ?", [GAPX, DAYS[-1]])
-    assert cap == [{"market_cap": pytest.approx(30.9 * 120e6), "shares_source": prices_serving.AGREED,
-                    "shares_as_of": date(2026, 9, 8)}]
-
-
-@pytest.mark.parametrize("vendors, covers", [
-    ([(date(2026, 9, 2), 60e6, 60e6)], GAPX_COVERS),                                   # lower: one class of the cover
-    ([(date(2026, 9, 2), 160e6, 160e6)], [("us-gaap:CommonClassAMember", 100_000_000),
-                                          ("us-gaap:CommonClassBMember", 60_000_000)]),        # two classes
-])
-def test_a_lower_count_or_a_two_class_issuers_never_replaces_the_cover(http_mock, vendors, covers):
-    assert _agreed(http_mock, vendors, covers) == []
-
-
-def test_a_count_near_a_split_never_replaces_the_cover(http_mock):
-    # FLG's 1-for-3 of 22 Oct: on the 27th both still give the count from before it, three times the cover carried
-    # over the split; on the 12th both already give a wrong one. On 1 Oct, three weeks before, the count is taken.
-    flg = [("", 1_245_000_000)]
-    got = _agreed(http_mock, [(date(2026, 10, 1), 1_700e6, 1_700e6), (date(2026, 10, 12), 3_735e6, 3_735e6),
-                              (date(2026, 10, 27), 1_245e6, 1_245e6)], flg, "FLG", "910073")
-    assert got == [{"as_of": date(2026, 10, 1), "value": 1_700e6}]
-
-
 def test_shares_and_float_per_class_with_their_checks(built):
     rows = _q("SELECT * FROM shares_class ORDER BY security_id, measure, source")
     b = [r for r in rows if r["class_member"] == "us-gaap:CommonClassBMember"]

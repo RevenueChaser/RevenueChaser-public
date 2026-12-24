@@ -20,8 +20,7 @@
 - ``shares_class``: shares per class and day: ``outstanding`` from the SEC covers (an unlisted class keyed
   ``class:<CIK>:<member>``, and so is an ADR issuer's count, which is of ordinary shares, not of the ADSs) and, for a
   single-class issuer, every past cover's count from its company facts (``sec/companyfacts``, the history the covers
-  lack), or the newer count Yahoo and TradingView agree on when shares were issued since the cover (``AGREED_SQL``,
-  #2748), ``float`` from Yahoo and from TradingView;
+  lack), ``float`` from Yahoo and from Unusual Whales;
 - ``security_symbol``: the symbols each security traded under and when (from its bars; the spine's ticker for a Tier
   A name with none yet, or whose bars' newest symbol is another: that row is its ``security_symbol_now``);
 - ``market_cap_daily``: close times shares per security and session, the shares being the bar's own (a history
@@ -78,12 +77,6 @@ ALPACA_BARS, ALPACA_ACTIONS = "alpaca/bars", "alpaca/corporate_actions"
 COVER, YAHOO, TV = "sec/cover_shares", "yfinance/float", "tradingview/float"
 # The oldest a company facts count may be on the session it gives a cap to: a year and a filing's lag.
 DEI_MAX_AGE_DAYS = 400
-# The ``source`` of a share count Yahoo and TradingView agree on (#2748, ``AGREED_SQL``): within SHARES_AGREE of each
-# other and over SHARES_MOVED x the newest cover count, each at least SHARES_SETTLE_DAYS after the filing and from any
-# split (both sources lag a split by days). Measured 24 Dec 2026 over my_universe: 81 names further than 1.25x from a
-# count both agree on. A lower count is not taken: most of those are one class of a cover that counts them all.
-AGREED = "yfinance+tradingview/shares"
-SHARES_AGREE, SHARES_MOVED, SHARES_SETTLE_DAYS = 0.05, 1.25, 14
 INDEX_SOURCE = "market_series/cboe"
 BARS_STOPPED_DAYS = 30                 # ``stock_bars_stopped`` (#2662)
 # A day whose split-adjusted close moved by this factor or more, either way, with no split that day.
@@ -1478,10 +1471,6 @@ class PricesServing:
                    d.filed, d.source_as_of, d.fetched_at, d.run_id
             FROM _dei d
             UNION ALL
-            SELECT security_id, 'outstanding', day, shares, ticker, cik, class_member, '{AGREED}', NULL, NULL, day,
-                   fetched_at, run_id
-            FROM ({AGREED_SQL})
-            UNION ALL
             SELECT coalesce(s.security_id, y.security_id), 'float', y.source_as_of, y.float_shares, y.ticker, y.cik,
                    NULL, '{YAHOO}', NULL, NULL, y.source_as_of, y.fetched_at, y.run_id
             FROM stg_yahoo_float y LEFT JOIN stg_spine s ON s.ticker = y.ticker AND s.cik IS NOT DISTINCT FROM y.cik
@@ -1818,41 +1807,6 @@ ISSUER_SQL = """
     UNION ALL
     SELECT DISTINCT d.gvkey || ':' || d.iid, gv.cik FROM stg_wrds_secd d JOIN gv USING (gvkey)
     WHERE d.gvkey || ':' || d.iid NOT IN (SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL)"""
-
-# A single-class issuer's share count between two covers (#2748: a merger or an offering shows on the next 10-Q only).
-# From the first day both sources stand over SHARES_MOVED x the cover, their count is served every day they agree, back
-# down too, until a newer cover. Yahoo's count is the value. On the live copy ``adj_factor`` is the file's before this
-# build: a split it does not know yet is inside SHARES_SETTLE_DAYS, and the next build takes back a day too near it.
-AGREED_SQL = f"""
-    WITH one AS (SELECT cik, any_value(security_id) AS security_id, any_value(security_type) AS security_type
-                 FROM stg_spine WHERE tier = 'A' GROUP BY cik HAVING count(*) = 1),
-         multi AS (SELECT cik FROM stg_sec_cover GROUP BY cik, accession HAVING count(*) > 1
-                   UNION SELECT cik FROM stg_sec_dei GROUP BY cik, accession, as_of
-                         HAVING count(DISTINCT shares) > 1),
-         cov AS (SELECT security_id, as_of, coalesce(filed, as_of) AS filed, shares, class_member FROM _cover
-                 WHERE spine_id = security_id
-                 UNION ALL SELECT security_id, as_of, coalesce(filed, as_of), shares, NULL FROM _dei),
-         v AS (SELECT o.security_id, y.cik, y.ticker, y.source_as_of AS day, y.shares_outstanding AS shares,
-                      y.fetched_at, y.run_id
-               FROM stg_yahoo_float y JOIN stg_tv_float t ON t.ticker = y.ticker AND t.source_as_of = y.source_as_of
-               JOIN one o ON o.cik = y.cik
-               JOIN stg_spine s ON s.security_id = o.security_id AND s.ticker = y.ticker
-               WHERE o.security_type IS DISTINCT FROM 'adr' AND y.cik NOT IN (SELECT cik FROM multi WHERE cik IS NOT NULL)
-                 AND y.shares_outstanding > 0 AND t.total_shares > 0
-                 AND abs(y.shares_outstanding - t.total_shares)
-                     <= {SHARES_AGREE} * greatest(y.shares_outstanding, t.total_shares)
-               QUALIFY row_number() OVER (PARTITION BY o.security_id, day ORDER BY y.fetched_at DESC) = 1),
-         m AS (SELECT v.*, c.as_of, c.filed, c.class_member, c.shares AS cover
-               FROM v ASOF JOIN cov c ON c.security_id = v.security_id AND v.day >= c.as_of),
-         f AS (SELECT m.*, m.cover * coalesce(a1.split_factor, 1) / coalesce(a2.split_factor, 1) AS carried,
-                      coalesce(a1.split_factor, 1) = coalesce(a3.split_factor, 1)
-                          AND coalesce(a1.split_factor, 1) = coalesce(a4.split_factor, 1) AS no_split
-               FROM m {factor_join('a1', 'm.security_id', 'm.day')}
-               {factor_join('a2', 'm.security_id', 'm.as_of')}
-               {factor_join('a3', 'm.security_id', f'(m.day - INTERVAL {SHARES_SETTLE_DAYS} DAY)')}
-               {factor_join('a4', 'm.security_id', f'(m.day + INTERVAL {SHARES_SETTLE_DAYS} DAY)')})
-    SELECT * FROM f WHERE no_split AND date_diff('day', filed, day) >= {SHARES_SETTLE_DAYS}
-    QUALIFY bool_or(shares > {SHARES_MOVED} * carried) OVER (PARTITION BY security_id, as_of ORDER BY day)"""
 
 MARKET_CAP_SQL = f"""
     WITH o AS (SELECT security_id, as_of, value, source FROM shares_class WHERE measure = 'outstanding'
