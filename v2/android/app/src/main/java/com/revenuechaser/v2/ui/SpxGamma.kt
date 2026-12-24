@@ -165,7 +165,7 @@ fun parseSpxGamma(body: ByteArray): SpxAnswer {
     return SpxAnswer(if (o.str("day") == null) null else SpxPage(o), o.txt("message"))
 }
 
-/** A day of v1's calendar: [weekday] 0 is Monday; one that is not [stored] cannot be opened. */
+/** A day of v1's calendar: [weekday] 0 is Monday; one that is not [stored] is fetched, not opened. */
 class SpxDay(o: JsonObject) {
     val day = o.txt("day")
     val weekday = o.num("weekday")?.toInt() ?: 0
@@ -283,6 +283,7 @@ class SpxState(private val door: Door, private val repo: Repository) {
     /** Why the calendar could not be read; null while it stands. */
     val unread = MutableStateFlow<String?>(null)
     val picked = MutableStateFlow<SpxPicked?>(null)
+    val fetch = BoardFetch(door, "spxgamma", "date")
 
     /** [again] is a press of Refresh: the open day is built again from the store; with no day open it only asks again. */
     suspend fun read(again: Boolean = false) {
@@ -294,6 +295,15 @@ class SpxState(private val door: Door, private val repo: Repository) {
         }.onFailure { unread.value = it.message ?: "no answer" }
         // A day already on screen is not read again on its own: only a press, or a failure before, asks for it.
         if (older != null && picked.value === older && (again || older.failed != null)) pick(older.day, again)
+    }
+
+    /** v1's Fetch of one day. The chain can hold no session for it: the run then builds the last one before it. */
+    suspend fun fetchDay(day: String, pollMs: Long = 2_000L) {
+        if (!fetch.run(listOf(day), pollMs)) return
+        read()
+        val built = days.value.orEmpty().lastOrNull { it.stored && it.day <= day }?.day.takeIf { unread.value == null }
+        if (built != day && unread.value == null) fetch.say("The stored option chain has no session of $day, so the Fetch built the last one before it.")
+        pick(built)
     }
 
     /** Null, or the newest day: the newest day. */

@@ -67,11 +67,12 @@ import com.revenuechaser.v2.contract.RcColors
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.settings.RcChip
 import kotlinx.serialization.json.JsonObject
+import java.time.LocalDate
 import kotlin.math.abs
 
 /*
- * SPX Gamma on the phone: the web's board (`v2/web/src/spxgamma/`), one stored day in v1's order and with v1's closed groups. No
- * press here starts a job: the nightly run brings the days, and Refresh builds the open one again from the store.
+ * SPX Gamma on the phone: the web's board (`v2/web/src/spxgamma/`), one stored day in v1's order and with v1's closed groups. The
+ * nightly run brings the days and Fetch one that is missing; Refresh builds the open one again and starts no job.
  */
 
 /** The screen's working copy: kept by the caller, so the toolbar's saved views read and set it. */
@@ -102,11 +103,18 @@ fun SpxGammaScreen(
     nowMs: Long,
     ui: SpxUiState = remember { SpxUiState() },
     onDay: (String?) -> Unit = {},
+    fetch: FetchNow = FetchNow(),
+    onFetch: (String) -> Unit = {},
     viewsNote: String? = null,
 ) {
     val c = LocalRc.current
     val page = if (picked != null) picked.page else answer?.page
     var picking by remember { mutableStateOf(false) }
+    /** The day the calendar opens on to Fetch; null opens it to read one. */
+    var toFetch by remember { mutableStateOf<String?>(null) }
+    val fetchButton: @Composable () -> Unit = {
+        RcButton(if (fetch.running == null) "Fetch…" else "Fetching…", { toFetch = days?.lastOrNull()?.day; picking = true }, enabled = days != null && fetch.running == null)
+    }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -116,6 +124,7 @@ fun SpxGammaScreen(
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
                 if (answer != null) snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
                 unread?.let { RcBanner("The calendar could not be read ($it). Press Refresh to try again.", c.amber, c.amberSoft) }
+                FetchLine(fetch)
                 if (picked?.reading == true) RcBanner("Reading ${picked.day}…", c.accent, c.accentSoft)
                 picked?.failed?.let { RcBanner("${picked.day} could not be read ($it).${page?.let { p -> " ${p.day} stays open." } ?: ""}", c.neg, c.negSoft) }
                 page?.banners?.forEach { RcBanner(it, c.amber, c.amberSoft) }
@@ -123,7 +132,10 @@ fun SpxGammaScreen(
         }
         if (page == null) {
             item {
-                if (answer != null) RcNotice(answer.message)
+                if (answer != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RcNotice(answer.message)
+                    fetchButton()
+                }
                 else if (snapshot?.problem != null) RcNotice("The board did not load (${snapshot.detail ?: snapshot.problem.sentence}). Press Refresh to try again.")
                 else CoPanel { RcSkeletonRows(listOf(1.6f, 1f, 1f)) }
             }
@@ -131,9 +143,10 @@ fun SpxGammaScreen(
         }
         item {
             CoPanel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(page.title, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    RcButton("Day ${page.day} ▾", { picking = true }, enabled = days != null)
+                    RcButton("Day ${page.day} ▾", { toFetch = null; picking = true }, enabled = days != null)
+                    fetchButton()
                 }
                 Chips(page.chips)
                 CoQuiet(page.line)
@@ -147,40 +160,43 @@ fun SpxGammaScreen(
     }
 
     if (picking && days != null) ModalBottomSheet(onDismissRequest = { picking = false }, containerColor = c.card) {
-        SpxDaySheet(days, page?.day) { picking = false; onDay(it) }
+        SpxDaySheet(days, page?.day, toFetch, fetch.running != null, { picking = false; onFetch(it) }) { picking = false; onDay(it) }
     }
 }
 
-/** v1's calendar. A day that is not stored is drawn and cannot be picked: v1 starts a job for it, v2 starts none. */
+/** v1's calendar. A stored day opens; one that is not stored is asked about first and then fetched, where v1 starts the job at
+ * the first press. [start] is the day the sheet opens on to Fetch. */
 @Composable
-internal fun SpxDaySheet(days: List<SpxDay>, open: String?, onPick: (String) -> Unit) = Column(
+internal fun SpxDaySheet(
+    days: List<SpxDay>, open: String?, start: String? = null, busy: Boolean = false, onFetch: (String) -> Unit = {}, onPick: (String) -> Unit,
+) = Column(
     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
 ) {
     val c = LocalRc.current
+    var chosen by remember { mutableStateOf(start) }
     Text("Day", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     spxMonths(days).forEach { (name, weeks) ->
         SheetTitle(name)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("Mo", "Tu", "We", "Th", "Fr").forEach { Text(it, color = c.muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) }
-        }
+        WeekHead()
         weeks.forEach { week ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 week.forEach { d ->
                     if (d == null) return@forEach Spacer(Modifier.weight(1f))
                     val (soft, ink) = when (d.tone) { "pos" -> c.gexPosBg to c.gexPosFg; "neg" -> c.gexNegBg to c.gexNegFg; else -> (if (d.stored) c.card2 else Color.Transparent) to (if (d.stored) c.fg else c.muted) }
-                    Box(
-                        Modifier.weight(1f).height(28.dp).clip(RoundedCornerShape(6.dp)).background(soft)
-                            .then(if (d.day == open) Modifier.border(1.5.dp, c.accent, RoundedCornerShape(6.dp)) else Modifier)
-                            .clickable(enabled = d.stored) { onPick(d.day) }.semantics { contentDescription = if (d.stored) d.title else "${d.day}, not stored"; selected = d.day == open },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(d.day.drop(8).trimStart('0'), color = ink, fontSize = 12.5.sp, style = Tabular) }
+                    DayTile(
+                        LocalDate.parse(d.day), if (d.stored) d.title else "${d.day}, not stored", if (d.day == chosen) c.accent else soft, if (d.day == chosen) c.card else ink,
+                        edge = d.day == open, on = d.day == open || d.day == chosen, modifier = Modifier.weight(1f),
+                    ) { if (d.stored) onPick(d.day) else chosen = d.day }
                 }
             }
         }
     }
     Spacer(Modifier.height(4.dp))
     Swatches(listOf(Triple("positive net gamma", c.gexPosFg, 1f), Triple("negative net gamma", c.gexNegFg, 1f)))
-    CoQuiet("A day without a tile is not stored. The nightly run stores each new session.")
+    val day = chosen ?: return@Column CoQuiet("A day without a tile is not stored: press it to Fetch it. The nightly run stores each new session.")
+    val kept = days.any { it.day == day && it.stored }
+    CoQuiet("$day ${if (kept) "is stored already; a Fetch builds it again from the stored data" else "is not stored; a Fetch builds and stores it from the option chain the store holds"}. No provider is asked. The web shows it too.")
+    RcButton("Fetch $day", { onFetch(day) }, enabled = !busy)
 }
 
 private fun Modifier.opens(open: Boolean, onOpen: () -> Unit) = fillMaxWidth().heightIn(min = 28.dp).clickable(role = Role.Button, onClick = onOpen).semantics { stateDescription = if (open) "open" else "closed" }.padding(vertical = 5.dp)

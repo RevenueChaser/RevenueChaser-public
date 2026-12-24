@@ -11,6 +11,7 @@ import com.revenuechaser.v2.ui.LivePane
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performTouchInput
@@ -122,7 +123,9 @@ import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.EarningsNameSheet
 import com.revenuechaser.v2.ui.EarningsScreen
+import com.revenuechaser.v2.ui.EarningsFetchSheet
 import com.revenuechaser.v2.ui.EarningsUiState
+import com.revenuechaser.v2.ui.FetchNow
 import com.revenuechaser.v2.ui.SpxAnswer
 import com.revenuechaser.v2.ui.SpxDaySheet
 import com.revenuechaser.v2.ui.SpxGammaScreen
@@ -936,6 +939,17 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun spxCalendarFetch() {
+        shot { SpxDaySheet(spxDays(), "2026-08-14", start = spxDays().first { !it.stored }.day) {} }
+        capture()
+    }
+
+    @Test fun spxFetching() {
+        shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), null, spxDays(), null, coNow, fetch = FetchNow("Fetch of 2026-08-14: running…")) }
+        compose.onNodeWithText("Fetching…").assertIsNotEnabled()
+        capture()
+    }
+
     @Test fun spxNoDay() {
         shot { SpxGammaScreen(spxFresh, SpxAnswer(null, "No SPX Gamma day is stored yet. The nightly run stores the first one."), null, spxDays(), null, coNow) }
         capture()
@@ -944,6 +958,16 @@ class ScreenShotsTest {
     // Earnings Radar, on the web's invented page.
     private fun earnShot(key: String = "page", set: EarningsUiState.() -> Unit = {}) = shot { EarningsScreen(spxFresh, earningsAnswer(key), coNow, remember { EarningsUiState().apply(set) }) }
     private fun earnSheet(ticker: String, window: Int = 8) = earningsAnswer("page").page!!.let { p -> shot { EarningsNameSheet(p, p.names.first { it.ticker == ticker }, window, {}) } }
+
+    @Test fun earningsFetchDays() {
+        shot { EarningsFetchSheet(LocalDate.parse("2026-12-24"), setOf(LocalDate.parse("2026-12-28"), LocalDate.parse("2026-12-29"))) {} }
+        capture()
+    }
+
+    @Test fun earningsFetchRefused() {
+        shot { EarningsScreen(spxFresh, earningsAnswer("page"), coNow, fetch = FetchNow(null, "Fetch refused: The prices build starts at 12:25. Press Fetch again when it has ended.", ok = false)) }
+        capture()
+    }
 
     @Test fun earningsScan() {
         earnShot()

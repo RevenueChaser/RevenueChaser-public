@@ -24,9 +24,9 @@ let routes: Route[];
 function open(address = '', answer: unknown = sample.page, status = 200) {
   window.history.replaceState(null, '', `/?view=board&board=module_earnings_radar&now=2026-12-24T12:30:00Z${address}`);
   routes = [[/\/api\/earnings\/v2(\?refresh=1)?$/, answer, status], ...WATCH];
-  const calls: Array<{ url: string; method: string }> = [];
+  const calls: Array<{ url: string; method: string; body: unknown }> = [];
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
-    calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET' });
+    calls.push({ url: url.replace(/^.*\/api\/v1\/(proxy)?/, ''), method: init?.method ?? 'GET', body: init?.body });
     const hit = routes.find(([when]) => when.test(url));
     return hit === undefined ? json({ ok: true, views: {} }) : json(hit[1], hit[2]);
   }));
@@ -322,6 +322,50 @@ it('REFRESH reads the page again and starts no run; a failed read keeps the boar
   await waitFor(() => expect(notices()).toContain('could not be read now (The dashboard is restarting)'));
   expect(shown()).toHaveLength(6);
   expect(calls.filter((c) => c.url.startsWith('/api/earnings/')).map((c) => `${c.method} ${c.url}`)).toEqual(['GET /api/earnings/v2', 'GET /api/earnings/v2?refresh=1']);
+});
+
+const started: Route[] = [[/\/run\/earnings$/, { ok: true, job_id: 'j1' }, 202], [/\/api\/job\/j1$/, { ok: true, job: { status: 'done', message: 'No earnings events on these days.' } }]];
+const presses = (calls: Array<{ url: string; method: string; body: unknown }>) => calls.filter((c) => c.method === 'POST' && c.url.includes('/run/')).map((c) => [c.url, c.body]);
+
+it('Fetch: today, or the days picked one by one or a month at a time; the board is read again and the run is heard (ER9a, ER9b, SH6m)', async () => {
+  const { calls } = open();
+  await settled();
+  routes = [...started, ...routes];
+  press('Fetch…');
+  const days = part('earnings-days');
+  expect(days.querySelectorAll('table')).toHaveLength(6);
+  expect(days.querySelector('[aria-current="date"]')?.getAttribute('aria-label')).toBe('2026-12-24');
+  const pick = (name: string) => fireEvent.click(within(days).getByRole('button', { name }));
+  expect((screen.getByRole('button', { name: 'Fetch selected (0)' }) as HTMLButtonElement).disabled).toBe(true);
+  pick('2026-12 · all weekdays');
+  expect(screen.getByRole('button', { name: 'Fetch selected (23)' })).toBeTruthy();
+  pick('2026-12 · all weekdays');
+  pick('2026-12-29');
+  pick('2026-12-28');
+  pick('2026-12-30');
+  pick('2026-12-30');
+  expect(presses(calls)).toEqual([]);
+  press('Fetch selected (2)');
+  expect(part('earnings-days')).toBeNull();
+  expect((screen.getByRole('button', { name: 'Fetching…' }) as HTMLButtonElement).disabled).toBe(true);
+  await waitFor(() => expect(notices()).toContain('No earnings events on these days.'), { timeout: 6000 });
+  expect(presses(calls)).toEqual([['/run/earnings', 'dates=2026-12-28%2C2026-12-29']]);
+  await waitFor(() => expect(calls.filter((c) => c.url === '/api/earnings/v2?refresh=1')).toHaveLength(1));
+  press('Fetch…');
+  press('Fetch today');
+  await waitFor(() => expect(calls.filter((c) => c.url === '/api/earnings/v2?refresh=1')).toHaveLength(2), { timeout: 6000 });
+  expect(presses(calls).map((p) => p[1])).toEqual(['dates=2026-12-28%2C2026-12-29', 'dates=2026-12-24']);
+}, 15_000);
+
+it('a board with no name on it can be fetched too; a refused press says why and the board stays (ER9a)', async () => {
+  const { calls } = open('', sample.none);
+  await waitFor(() => expect(notices()).toContain(sample.none.message));
+  routes = [[/\/run\/earnings$/, { ok: false, error: 'Another job or a store build is running. Press Fetch again when it has ended.' }, 409], ...routes];
+  press('Fetch…');
+  press('Fetch today');
+  await waitFor(() => expect(notices()).toContain('Fetch refused: Another job or a store build is running. Press Fetch again when it has ended.'));
+  expect(notices()).toContain(sample.none.message);
+  expect(calls.filter((c) => c.url.includes('refresh=1'))).toHaveLength(0);
 });
 
 it('a board that never loaded says why and how to try again (SH9a)', async () => {

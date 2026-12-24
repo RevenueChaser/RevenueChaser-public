@@ -170,11 +170,11 @@ ROUTES: tuple[Route, ...] = (
         "/api/rotation/v2/heatmap",
         "/api/rotation/v2/holdings",
         "/api/rotation/v2/trail",
-        # SPX Gamma (step 13): v1's page of one stored day as data, and the days its calendar offers. The Fetch, the history pull and v1's
-        # Refresh write files and move the board's newest day, so their jobs have no row.
+        # SPX Gamma (step 13): v1's page of one stored day as data, and the days its calendar offers. Its Fetch is a press,
+        # below; the history pull and v1's Refresh have no row.
         "/api/spxgamma/v2",
         "/api/spxgamma/v2/days",
-        # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. The Fetch (`/run/earnings`) writes that page, so it has no row.
+        # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
         "/api/earnings/v2",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
         "/api/welcome/v2",
@@ -246,6 +246,11 @@ ROUTES: tuple[Route, ...] = (
         # SEC 13F's REFRESH (same plan, step 7): v1's own job route. The job reads the store and asks no provider, so the
         # board has no Fetch to keep apart (`app/runners.build_sec13f`).
         "/run/module_sec_13f",
+        # The Fetch of SPX Gamma for one day and of Earnings Radar for the picked days, v1's own job routes (parity with
+        # v1, 24 Dec 2026). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets.
+        # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
+        "/run/spxgamma",
+        "/run/earnings",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(
@@ -291,6 +296,11 @@ MAX_BODY_BYTES = 64 * 1024
 #: Fetch (no ``no_fetch``) or a universe refresh, and v2 presses Refresh only.
 ONLY_BODY = dict.fromkeys(("/run/module_fundamentals", "/run/swing", "/run/module_asymmetric_growth"), b"no_fetch=1")
 FORM = "application/x-www-form-urlencoded"
+
+#: The two Fetches carry days and nothing else: the field, and how many days it may name. So ``force`` (which stores a
+#: past SPX Gamma day again) and Earnings Radar's open ``start``/``end`` range never cross.
+BODY_DAYS = {"/run/spxgamma": ("date", 1), "/run/earnings": ("dates", 200)}
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z", re.ASCII)
 
 
 class UnsafeUpstream(RuntimeError):
@@ -365,7 +375,7 @@ def decide(method: str, path: str, headers) -> Decision:
     The order matters and is the order a reader would ask the questions in: is this route one we proxy at all; is
     it one we never press; is the method one it answers; and then, for a write only, is the caller who they must
     be. Nothing here reads a body or a query string: a rule that depended on either would be a rule the dashboard
-    should be making. The one exception, a route that takes a single fixed body, is :func:`body_allowed`.
+    should be making. The one exception, a route whose body is fixed, is :func:`body_allowed`.
     """
     got = _lower(headers)
     route = classify(path)
@@ -396,16 +406,30 @@ def decide(method: str, path: str, headers) -> Decision:
     return Decision(True, 200, RouteClass.WRITE, "write", _upstream_path(route, path))
 
 
-def body_allowed(upstream_path: str, headers, body: bytes) -> bool:
-    """Whether this press carries the one body its route takes; a route without one takes any body.
+def body_allowed(upstream_path: str, headers, body: bytes, query: str = "") -> bool:
+    """Whether this press carries the body its route takes; a route without such a rule takes any body.
 
     The content type counts too: the dashboard reads ``no_fetch=1`` sent as plain text as an empty form.
     """
-    only = ONLY_BODY.get(upstream_path)
-    if only is None:
+    only, days = ONLY_BODY.get(upstream_path), BODY_DAYS.get(upstream_path)
+    if only is None and days is None:
         return True
-    media = (_lower(headers).get("content-type") or "").partition(";")[0].strip().lower()
-    return body == only and media == FORM
+    got = _lower(headers)
+    if (got.get("content-type") or "").partition(";")[0].strip().lower() != FORM:
+        return False
+    if days is None:
+        return body == only
+    # The dashboard keeps a Fetch from v2 off a busy store by this header's value, so no other value may cross.
+    return (got.get(PANEL_HEADER.lower()) or "").strip() == "v2" and not query and _names_days(body, *days)
+
+
+def _names_days(body: bytes, field: str, most: int) -> bool:
+    """Whether the form is ``field`` alone, naming one to ``most`` days as ``YYYY-MM-DD`` with commas between them."""
+    fields = urllib.parse.parse_qsl(body.decode("latin-1"), keep_blank_values=True)
+    if len(fields) != 1 or fields[0][0] != field:
+        return False
+    named = fields[0][1].split(",")
+    return len(named) <= most and all(_DAY.match(day) for day in named)
 
 
 def _lower(headers) -> dict[str, str]:

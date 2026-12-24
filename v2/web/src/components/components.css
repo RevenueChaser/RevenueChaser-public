@@ -889,3 +889,19 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
    behind the name, not through it (VD9). */
 .rc-vc-graph text { fill: var(--fg); font-size: var(--fs-sm); paint-order: stroke; stroke: var(--card); stroke-width: 8px; stroke-linejoin: round; }
 .rc-vc-graph g[data-kind='focal'] text { font-weight: 600; }
+
+/* The calendars of the boards that open or Fetch a day. */
+.rc-days { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-3) 0; }
+.rc-days caption { color: var(--muted); font-size: var(--fs-xs); text-align: left; }
+.rc-days :is(th, td) { width: 36px; padding: 1px; text-align: center; }
+.rc-days th { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
+.rc-days button { width: 32px; height: 28px; padding: 0; color: var(--fg); background: transparent; border: 1px solid var(--grid); border-radius: var(--r-sm); cursor: pointer; }
+.rc-days button[data-tone='pos'] { color: var(--gex-pos-fg); background: var(--gex-pos-bg); }
+.rc-days button[data-tone='neg'] { color: var(--gex-neg-fg); background: var(--gex-neg-bg); }
+.rc-days button[aria-current] { outline: 2px solid var(--accent); }
+.rc-days button:disabled { opacity: 0.45; cursor: default; }
+.rc-days button[data-stored='false'] { opacity: 0.55; border-style: dashed; }
+.rc-days button[aria-pressed='true'] { color: var(--primary-fg); background: var(--primary-bg); border-color: transparent; opacity: 1; }
+.rc-days caption button { width: auto; height: auto; padding: 2px 0; color: var(--muted); border: 0; font-size: inherit; text-decoration: underline; }
+.rc-fetch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0; }
+.rc-fetch p { flex: 1 1 260px; margin: 0; color: var(--muted); font-size: var(--fs-sm); }

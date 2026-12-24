@@ -84,13 +84,3 @@
 .rc-spx-table + p { margin-top: var(--sp-1); }
 
 .rc-spx-strikes { width: fit-content; max-height: 360px; overflow-y: auto; }
-
-.rc-spx-days { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin: var(--sp-3) 0; }
-.rc-spx-days caption { color: var(--muted); font-size: var(--fs-xs); text-align: left; }
-.rc-spx-days :is(th, td) { width: 36px; padding: 1px; text-align: center; }
-.rc-spx-days th { color: var(--muted); font-size: var(--fs-xs); font-weight: 400; }
-.rc-spx-days button { width: 32px; height: 28px; padding: 0; color: var(--fg); background: transparent; border: 1px solid var(--grid); border-radius: var(--r-sm); cursor: pointer; }
-.rc-spx-days button[data-tone='pos'] { color: var(--gex-pos-fg); background: var(--gex-pos-bg); }
-.rc-spx-days button[data-tone='neg'] { color: var(--gex-neg-fg); background: var(--gex-neg-bg); }
-.rc-spx-days button[aria-current] { outline: 2px solid var(--accent); }
-.rc-spx-days button:disabled { opacity: 0.45; cursor: default; }

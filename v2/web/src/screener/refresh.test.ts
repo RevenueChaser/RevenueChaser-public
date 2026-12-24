@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { JOB_URL, runRefresh } from './refresh';
+import { JOB_URL, runJob, runRefresh } from './refresh';
 
 /** D7 = B: the REFRESH press posts v1's job route through the door, then polls the job until it ends. */
 function reply(status: number, body: unknown) {
@@ -65,5 +65,26 @@ describe('runRefresh', () => {
   it('a door that is down says so', async () => {
     const fetchFn = vi.fn().mockRejectedValueOnce(new Error('Failed to fetch'));
     expect(await runRefresh('module_fundamentals', fetchFn as unknown as typeof fetch, noPause)).toBe('Refresh failed: Failed to fetch');
+  });
+});
+
+describe('runJob', () => {
+  it("posts the body it is given and hands back the job's own message at the end", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockReturnValueOnce(reply(202, { ok: true, job_id: 'j7' }))
+      .mockReturnValueOnce(reply(200, { ok: true, job: { status: 'done', message: 'No earnings events on 2026-12-25.' } }));
+    expect(await runJob('earnings', 'dates=2026-12-25', 'Fetch', undefined, fetchFn as unknown as typeof fetch, noPause)).toEqual({ ok: true, said: 'No earnings events on 2026-12-25.' });
+    expect(fetchFn.mock.calls[0][0]).toBe('/api/v1/proxy/run/earnings');
+    expect(fetchFn.mock.calls[0][1].body).toBe('dates=2026-12-25');
+  });
+
+  it.each([
+    [409, { ok: false, error: "This board's Fetch is already queued or running.", job_id: 'j7' }, "Fetch refused: This board's Fetch is already queued or running."],
+    [403, { detail: 'login required: no Tailscale-User-Login' }, 'Fetch refused: login required: no Tailscale-User-Login'],
+  ])('a press answered %i is refused in the words of the answer and follows nothing', async (status, body, said) => {
+    const fetchFn = vi.fn().mockReturnValueOnce(reply(status, body));
+    expect(await runJob('spxgamma', 'date=2026-12-22', 'Fetch', undefined, fetchFn as unknown as typeof fetch, noPause)).toEqual({ ok: false, said });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });

@@ -154,7 +154,7 @@ it("the strike profile: v1's value of every bar in a table that sorts, a bar pas
   expect(first.endsWith(order[0]) || first.endsWith(order[order.length - 1])).toBe(true);
 });
 
-it('the calendar: coloured by the sign of the net gamma, a day that is not stored cannot be picked, and a picked day is read and stands in the address (SP1a)', async () => {
+it('the calendar: coloured by the sign of the net gamma, a day that is not stored is marked, and a picked day is read and stands in the address (SP1a)', async () => {
   const { calls } = open();
   await settled(sample.uw);
   await waitFor(() => expect((screen.getByRole('button', { name: `Day ${sample.uw.day} ▾` }) as HTMLButtonElement).disabled).toBe(false));
@@ -162,7 +162,7 @@ it('the calendar: coloured by the sign of the net gamma, a day that is not store
   press(`Day ${sample.uw.day} ▾`);
   const days = part('spxgamma-days');
   const buttons = [...days.querySelectorAll('button')];
-  expect(buttons.map((b) => [b.title, b.disabled, b.dataset.tone ?? ''])).toEqual(sample.days.days.map((d) => [d.title || d.day, !d.stored, d.tone]));
+  expect(buttons.map((b) => [b.title, b.dataset.stored, b.dataset.tone ?? ''])).toEqual(sample.days.days.map((d) => [d.title || d.day, String(d.stored), d.tone]));
   expect(days.querySelector('[aria-current="date"]')?.textContent).toBe('14');
   fireEvent.click(within(days).getByRole('button', { name: sample.days.days.find((d) => d.day === sample.later.day)!.title }));
   await settled(sample.later);
@@ -171,6 +171,51 @@ it('the calendar: coloured by the sign of the net gamma, a day that is not store
   expect(reads(calls)).toEqual(['/api/spxgamma/v2', `/api/spxgamma/v2?day=${sample.later.day}`]);
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
 });
+
+const missing = sample.days.days.find((d) => !d.stored)!.day;
+const fetched = (day: string): Route[] => [
+  [/\/run\/spxgamma$/, { ok: true, job_id: 'j1' }, 202],
+  [/\/api\/job\/j1$/, { ok: true, job: { status: 'done' } }],
+  [new RegExp(`/api/spxgamma/v2\\?day=${day}$`), { ...sample.later, day }],
+];
+const presses = (calls: Array<{ url: string; method: string; body: unknown }>) => calls.filter((c) => c.method === 'POST' && c.url.includes('/run/')).map((c) => [c.url, c.body]);
+
+it('Fetch for a day that is not stored: asked first, started once, then the day is open (SP1b, SH6c)', async () => {
+  const { calls } = open('', fetched(missing));
+  await settled(sample.uw);
+  await waitFor(() => expect((screen.getByRole('button', { name: `Day ${sample.uw.day} ▾` }) as HTMLButtonElement).disabled).toBe(false));
+  press(`Day ${sample.uw.day} ▾`);
+  expect(part('spxgamma-fetch')).toBeNull();
+  fireEvent.click(within(part('spxgamma-days')).getByRole('button', { name: sample.days.days.find((d) => d.day === missing)!.title || missing }));
+  expect(part('spxgamma-fetch').textContent).toContain(`${missing} is not stored; a Fetch builds and stores it`);
+  expect(presses(calls)).toEqual([]);
+  routes = [[/\/v2\/days$/, { ok: true, days: sample.days.days.map((d) => (d.day === missing ? { ...d, stored: true } : d)) }], ...routes];
+  press(`Fetch ${missing}`);
+  expect((screen.getByRole('button', { name: 'Fetching…' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(part('status-bar').textContent).toContain(`Fetch of ${missing}: queued…`);
+  await waitFor(() => expect(screen.getByRole('button', { name: `Day ${missing} ▾` })).toBeTruthy(), { timeout: 6000 });
+  expect(presses(calls)).toEqual([['/run/spxgamma', `date=${missing}`]]);
+  expect(screen.getByRole('button', { name: 'Fetch…' })).toBeTruthy();
+  expect(notices()).toBe('');
+}, 15_000);
+
+it('Fetch… starts on the newest day; a day the chain does not hold is said, a refusal too (SP1b, SH6c)', async () => {
+  const newest = sample.days.days.at(-1)!.day;
+  const { calls } = open('', fetched(missing));
+  await settled(sample.uw);
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Fetch…' }) as HTMLButtonElement).disabled).toBe(false));
+  press('Fetch…');
+  expect(screen.getByRole('button', { name: `Fetch ${newest}` })).toBeTruthy();
+  fireEvent.click(within(part('spxgamma-days')).getByRole('button', { name: sample.days.days.find((d) => d.day === missing)!.title || missing }));
+  press(`Fetch ${missing}`);
+  await waitFor(() => expect(notices()).toContain(`The stored option chain has no session of ${missing}, so the Fetch built the last one before it.`), { timeout: 6000 });
+  await settled(sample.uw);
+  routes = [[/\/run\/spxgamma$/, { ok: false, error: 'The prices build starts at 12:25. Press Fetch again when it has ended.' }, 409], ...routes];
+  press('Fetch…');
+  press(`Fetch ${newest}`);
+  await waitFor(() => expect(notices()).toContain('Fetch refused: The prices build starts at 12:25. Press Fetch again when it has ended.'));
+  expect(presses(calls)).toHaveLength(2);
+}, 15_000);
 
 it('the newest day leaves the address, and a day of no shape is not asked for', async () => {
   const { calls } = open(`&day=${sample.uw.day}`);

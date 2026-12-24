@@ -266,4 +266,32 @@ class SpxGammaTest {
         s.read()
         assertEquals("2026-08-14" to true, s.board.parsed.value!!.page!!.day to (s.board.snapshot.value!!.problem != null))
     }
+
+    private val job = "api/v1/proxy/api/job/j1"
+    private val run = "api/v1/proxy/run/spxgamma"
+
+    @Test fun aFetchedDayIsOpenAtTheEnd() = runTest {
+        val missing = spxDays().first { !it.stored }.day
+        served[run] = 202 to """{"ok":true,"job_id":"j1"}"""
+        served[job] = 200 to """{"ok":true,"job":{"status":"done"}}"""
+        val s = state()
+        s.read()
+        s.fetchDay(missing, pollMs = 1)
+        assertEquals("The chain holds no session of that day", "The stored option chain has no session of $missing, so the Fetch built the last one before it.", s.fetch.state.value.said)
+        assertNull(s.picked.value)
+        asked.clear()
+        s.fetchDay("2026-08-13", pollMs = 1)
+        assertEquals("2026-08-13" to null, s.picked.value!!.page!!.day to s.fetch.state.value.said)
+        assertEquals(listOf(run, job), asked.take(2))
+    }
+
+    @Test fun aRefusedFetchLeavesTheBoardAndReadsNothing() = runTest {
+        served[run] = 409 to """{"ok":false,"error":"Another job or a store build is running."}"""
+        val s = state()
+        s.read()
+        asked.clear()
+        s.fetchDay("2026-08-13", pollMs = 1)
+        assertEquals("Fetch refused: Another job or a store build is running.", s.fetch.state.value.said)
+        assertEquals(listOf(run) to null, asked.toList() to s.picked.value)
+    }
 }

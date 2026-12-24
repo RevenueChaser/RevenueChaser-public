@@ -172,21 +172,23 @@ def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
-def test_spx_gamma_is_read_live_and_its_jobs_stay_closed():
+def test_spx_gamma_is_read_live_and_its_history_pull_stays_closed():
+    assert proxy.classify("/run/spxgamma").klass is proxy.RouteClass.WRITE
     for path in ("/api/spxgamma/v2", "/api/spxgamma/v2/days"):
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405
-    for path in ("/run/spxgamma", "/run/spxgamma_history", "/run/module_spx_gamma/refresh", "/api/spxgamma/history", "/api/spxgamma/latest"):
+    for path in ("/run/spxgamma_history", "/run/module_spx_gamma/refresh", "/api/spxgamma/history", "/api/spxgamma/latest"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
 
 
-def test_earnings_radar_is_read_live_and_its_fetch_stays_closed():
+def test_earnings_radar_is_read_live_and_v1s_refresh_stays_closed():
+    assert proxy.classify("/run/earnings").klass is proxy.RouteClass.WRITE
     d = proxy.decide("GET", "/api/earnings/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2"
     assert proxy.decide("POST", "/api/earnings/v2", LOGIN).status == 405
-    for path in ("/run/earnings", "/run/earnings/refresh", "/run/module_earnings_radar/refresh"):
+    for path in ("/run/earnings/refresh", "/run/module_earnings_radar/refresh"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
 
@@ -560,6 +562,39 @@ def test_the_swing_refresh_press_is_a_write_and_is_forwarded_as_sent(client):
     r = client.post(_url("/run/swing"), headers={**PRESS, "Content-Type": FORM}, content=b"no_fetch=1")
     assert r.status_code == 200
     assert client.sent[0]["body"] == b"no_fetch=1"
+
+
+DAYS = {"/run/spxgamma": b"date=2026-12-22", "/run/earnings": b"dates=2026-12-22%2C2026-12-23"}
+
+
+@pytest.mark.parametrize("path", sorted(DAYS))
+def test_a_fetch_for_picked_days_is_a_write_and_is_forwarded_as_sent(client, path):
+    route = proxy.classify(path)
+    assert route is not None and route.klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", path, {}).allowed, "no login, no press"
+    assert not proxy.decide("GET", path, LOGIN).allowed
+    assert not proxy.decide("POST", path, {**LOGIN, "Sec-Fetch-Site": "cross-site"}).allowed
+    r = client.post(_url(path), headers={**PRESS, "Content-Type": FORM}, content=DAYS[path])
+    assert r.status_code == 200
+    assert client.sent[0]["body"] == DAYS[path] and client.sent[0]["headers"]["X-RC-Panel"] == "v2"
+
+
+@pytest.mark.parametrize("path, body, headers", [
+    ("/run/spxgamma", b"", {}), ("/run/spxgamma", b"date=2026-12-22&force=1", {}), ("/run/spxgamma", b"force=1", {}),
+    ("/run/spxgamma", b"date=2026-12-22,2026-12-23", {}), ("/run/spxgamma", b"date=today", {}), ("/run/spxgamma", b"date=", {}),
+    ("/run/spxgamma", b"asof=2026-12-22", {}), ("/run/spxgamma", b"date=2026-12-22&date=2026-12-23", {}),
+    ("/run/spxgamma", b"date=2026-12-22", {"Content-Type": "text/plain"}), ("/run/spxgamma", b"date=2026-12-22", {"X-RC-Panel": "cli"}),
+    ("/run/earnings", b"", {}), ("/run/earnings", b"start=2020-01-01&end=2026-12-23", {}), ("/run/earnings", b"dates=2026-12-22,", {}),
+    ("/run/earnings", b"dates=" + b",".join([b"2026-12-22"] * 201), {}), ("/run/earnings", b"dates=2026-12-22", {"X-RC-Panel": "dashboard"})])
+def test_a_fetch_that_names_anything_but_its_days_is_400_and_is_never_forwarded(client, path, body, headers):
+    assert client.post(_url(path), headers={**PRESS, "Content-Type": FORM, **headers}, content=body).status_code == 400
+    assert client.sent == [], "the press reached the dashboard"
+
+
+@pytest.mark.parametrize("path", sorted(DAYS))
+def test_a_fetch_carries_no_query_string(client, path):
+    assert client.post(_url(path) + "?force=1", headers={**PRESS, "Content-Type": FORM}, content=DAYS[path]).status_code == 400
+    assert client.sent == [], "the press reached the dashboard"
 
 
 @pytest.mark.parametrize("body, media", FETCHES)
