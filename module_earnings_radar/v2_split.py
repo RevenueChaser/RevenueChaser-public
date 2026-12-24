@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
@@ -417,6 +417,21 @@ def _mean(values: list[float]) -> float | None:
 TWO_DAY = " (two-day)"
 
 
+def _quarter_before(quarters: list[dict], latest: dict) -> dict | None:
+    """``quarterBefore``: the quarter just before ``latest``, or None where it is not in the list (#2852)."""
+    place = next(i for i, q in enumerate(quarters) if q is latest)
+    if place == 0:
+        return None
+    before = quarters[place - 1]
+    labels = [re.fullmatch(r"Q([1-4]) ([0-9]+)", q["q"]) for q in (before, latest)]
+    if all(labels):
+        first, last = (int(m[2]) * 4 + int(m[1]) for m in labels)
+        days = (date.fromisoformat(latest["date"]) - date.fromisoformat(before["date"])).days
+        if last - first > 1 and days > 120:
+            return None
+    return before
+
+
 def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     """``renderPriceMetrics``, ``renderEpsMetrics`` and ``renderRevenueMetrics``: three figures under each chart."""
     both = [q for q in quarters if q["actual"] is not None and q["implied"] is not None]
@@ -439,7 +454,8 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     }
     sold = [q for q in quarters if q["revenue_actual"] is not None or q["revenue_est"] is not None]
     if sold:
-        last, before = sold[-1], sold[-2]["revenue_actual"] if len(sold) > 1 else None
+        last = sold[-1]
+        before = (_quarter_before(quarters, last) or {}).get("revenue_actual")
         any_est = any(q["revenue_est"] is not None for q in sold)
         # v1 reads a quarter without revenue as 0 and prints -100.0%; no revenue is no growth figure (ledger ER8).
         growth = (last["revenue_actual"] / before - 1) * 100 if before and last["revenue_actual"] is not None else None
