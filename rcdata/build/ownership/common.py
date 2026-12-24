@@ -24,11 +24,14 @@ Form 4's symbol) names each row by that day (:class:`Naming` ``date``) through C
 """
 from __future__ import annotations
 
+import time
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable, Iterable, NamedTuple
 
 import duckdb
+import httpx
 
 from ....core import calendar
 from ....core.identity.sources import norm_ticker
@@ -37,6 +40,7 @@ from .. import base, cik_history, dirty, ticker_history
 from ..spine.security import squash
 
 SPINE = "spine"
+CHUNK = 1 << 20
 # How a source's symbol became a ticker (``ticker_source``).
 EXACT, SQUASHED = "spine:exact", "spine:squash"
 RENAMED, REUSED = "spine:renamed", "spine:reused"
@@ -54,6 +58,44 @@ def norm_symbol(raw) -> str:
     """A source's symbol in the app's ticker form: ``BRK.B``, ``BRK/B`` and ``BRK B`` all read ``BRK-B``."""
     text = norm_ticker(raw)
     return "-".join(part for part in text.replace("/", " ").replace("-", " ").split())
+
+
+def norm_cik(raw) -> str | None:
+    """A CIK without its leading zeros, so the forms' and the spine's join; text that is not a number is kept as
+    filed (#495 review), a blank is None. ``isascii``: ``"²".isdigit()`` is true and ``int`` refuses it."""
+    text = str(raw or "").strip()
+    return str(int(text)) if text.isascii() and text.isdigit() else (text or None)
+
+
+def stream_zip(ctx: base.RunContext, provider: str, url: str, tmp: Path, label: str) -> str | None:
+    """Stream the zip at ``url`` to ``tmp``, for a body too large for ``base.http_get``'s memory; the answer's
+    Last-Modified. Counted and logged as ``http_get`` counts and logs. An answer that is not a zip is refused and not
+    kept; the caller writes the meta file and renames ``tmp``.
+
+    shortcut: one attempt, no retry ladder; a failed run is asked again by the next one, since nothing is kept."""
+    ctx.check_cap(provider)
+    ctx.count(provider, calls=1, logged=True)
+    started = time.monotonic()
+    try:
+        with ctx.http.stream("GET", url) as r:
+            base._log_http(ctx, provider, "GET", url, f"HTTP {r.status_code}", started)
+            if r.status_code >= 400:
+                ctx.count(provider, failures=1, logged=True)
+                raise base.SourceError(f"{label}: HTTP {r.status_code}", status=r.status_code)
+            with open(tmp, "wb") as f:
+                for chunk in r.iter_bytes(CHUNK):
+                    f.write(chunk)
+            last_modified = r.headers.get("last-modified")
+    except httpx.HTTPError as e:
+        base._log_http(ctx, provider, "GET", url, type(e).__name__, started)
+        ctx.count(provider, failures=1, logged=True)
+        tmp.unlink(missing_ok=True)
+        raise base.SourceError(f"{label}: {type(e).__name__}", transport=True) from e
+    if not zipfile.is_zipfile(tmp):
+        size = tmp.stat().st_size
+        tmp.unlink()
+        raise base.SourceError(f"{label}: the answer is not a zip ({size} bytes)")
+    return last_modified
 
 
 def spine_tickers() -> set[str] | None:

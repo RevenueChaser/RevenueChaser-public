@@ -75,11 +75,6 @@ def _flag(raw) -> bool | None:
     return True if text in ("1", "true", "y", "yes") else False if text in ("0", "false", "n", "no") else None
 
 
-def _cik(raw) -> str | None:
-    text = str(raw or "").strip()
-    return str(int(text)) if text.isdigit() else (text or None)
-
-
 def _value(el, path: str) -> str | None:
     return edgar.text(el, f"{path}/value")
 
@@ -110,11 +105,11 @@ def parse(text: str, entry: dict, index_day: date) -> list[dict]:
     first = owners[0] if owners else None
     rel = first.find("reportingownerrelationship") if first is not None else None
     head.update({
-        "issuer_cik": _cik(edgar.text(root, "issuer/issuercik")) or head["issuer_cik"],
+        "issuer_cik": common.norm_cik(edgar.text(root, "issuer/issuercik")) or head["issuer_cik"],
         "issuer_name": edgar.text(root, "issuer/issuername") or head["issuer_name"],
         "issuer_symbol": symbol_raw,
         "symbol": (common.norm_symbol(symbol_raw) or None) if (symbol_raw or "").upper() not in ("", "NONE") else None,
-        "owner_cik": _cik(edgar.text(first, "reportingownerid/rptownercik")),
+        "owner_cik": common.norm_cik(edgar.text(first, "reportingownerid/rptownercik")),
         "owner_name": edgar.text(first, "reportingownerid/rptownername"), "owners": len(owners),
         "is_director": _flag(edgar.text(rel, "isdirector")), "is_officer": _flag(edgar.text(rel, "isofficer")),
         "officer_title": edgar.text(rel, "officertitle"), "is_ten_pct": _flag(edgar.text(rel, "istenpercentowner")),
