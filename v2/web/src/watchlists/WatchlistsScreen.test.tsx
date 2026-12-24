@@ -371,6 +371,33 @@ describe('the Watch lists screen', () => {
     await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
   });
 
+  it('a list deleted late does not read the list opened since again while that one is being saved (#2690)', async () => {
+    const answers: Record<string, (r: Response) => void> = {};
+    const slow = (name: string) => () => new Promise<Response>((done) => (answers[name] = done));
+    const other = { ...payload(['NYSE:TSM', 'NYSE:IBM']), list: { ...payload([]).list, id: 'other', name: 'Other' } };
+    const calls = open('/?view=watchlists&list=core', {
+      '/core/board': boardOf(payload(['NASDAQ:NVDA'])),
+      '/other/board': boardOf(other),
+      '/core/delete': slow('delete'),
+      '/other/symbol/move': slow('move'),
+    });
+    await screen.findByText('NVDA');
+    fireEvent.click(screen.getByText('Delete list'));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    window.history.pushState(null, '', '/?view=watchlists&list=other');
+    fireEvent.popState(window);
+    await screen.findByText('IBM');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move TSM' }), { key: 'ArrowDown' });
+    answers.delete(await answer({ ok: true, payload: payload([]) }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.filter((c) => c.url.endsWith('/other/board'))).toHaveLength(1);
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    answers.move(await answer({ ok: true, payload: { ...other, sections: payload(['NYSE:IBM', 'NYSE:TSM']).sections } }));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+    const text = document.body.textContent ?? '';
+    expect(text.indexOf('IBM')).toBeLessThan(text.indexOf('TSM'));
+  });
+
   it('a question answered after the save it was opened during is sent (#2690)', async () => {
     let saved: (r: Response) => void = () => undefined;
     const data = payload(['NASDAQ:NVDA', 'NASDAQ:AMD']);

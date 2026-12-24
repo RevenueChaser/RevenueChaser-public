@@ -490,6 +490,8 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
     const grip = (name: string) => screen.getByRole('button', { name: `Move ${name}` });
     grip('BBB').focus();
     fireEvent.keyDown(grip('BBB'), { key: 'ArrowDown' });
+    rerender(table([...rows])); // drawn once more while the move is being saved
+    expect(document.activeElement).toBe(grip('BBB'));
     rerender(table([rows[0], { ...rows[1], id: 'b2', group: 'Later' }, rows[2]]));
     expect(document.activeElement).toBe(grip('BBB'));
     // A press elsewhere lets go of it.

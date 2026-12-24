@@ -243,16 +243,19 @@ export function DataTable({
   }
 
   // A move draws the table again and the browser lets go of the grip: the focus goes back to it (`data-grip`), so the
-  // next arrow key moves the same row again. A press or a focus elsewhere ends that.
+  // next arrow key moves the same row again. Until the move is drawn, the grip pressed (`from`) keeps the focus itself.
+  // A press or a focus elsewhere ends that.
   const grid = useRef<HTMLDivElement>(null);
-  const held = useRef<string | null>(null);
+  const held = useRef<{ from: string; to: string } | null>(null);
   useEffect(() => {
-    if (held.current === null) return;
+    const grip = held.current;
+    if (grip === null) return;
     if (document.activeElement !== document.body) {
-      if ((document.activeElement as HTMLElement | null)?.dataset.grip !== held.current) held.current = null;
+      const on = (document.activeElement as HTMLElement | null)?.dataset.grip;
+      if (on !== grip.from && on !== grip.to) held.current = null;
       return;
     }
-    [...(grid.current?.querySelectorAll<HTMLElement>('.rc-grip') ?? [])].find((grip) => grip.dataset.grip === held.current)?.focus();
+    [...(grid.current?.querySelectorAll<HTMLElement>('.rc-grip') ?? [])].find((one) => one.dataset.grip === grip.to)?.focus();
   });
   useEffect(() => {
     const letGo = () => (held.current = null);
@@ -454,7 +457,7 @@ export function DataTable({
           const down = event.key === 'ArrowDown';
           const to = kind === 'row' ? stepRow(key, group, down) : stepGroup(key, down);
           if (to === null || event.repeat) return;
-          held.current = gripKey(kind, to.group, name);
+          held.current = { from: gripKey(kind, group, name), to: gripKey(kind, to.group, name) };
           if (kind === 'row') onMove?.(key, to.group, to.before);
           else onMoveGroup?.(key, to.before);
         }}

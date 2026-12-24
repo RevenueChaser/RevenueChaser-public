@@ -408,6 +408,7 @@ export default function WatchlistsScreen() {
         done: () =>
           save(`${encodeURIComponent(listId)}/delete`, {}, (_, here) => {
             if (here) openList('');
+            else if (saving.current !== null) return; // a save on the list opened since: its own answer carries the lists
             setReload((n) => n + 1); // the first list's address may already be the open one; the picker loses the name
           }),
       });
