@@ -177,14 +177,14 @@ test('a phone-width page stays readable, which is the floor and not a design rou
   // No screenshot: contract §5.1 — no v2 web screen is drawn, shot or approved at a phone width.
 });
 
-test('the Dashboard prototype draws its fifteen widgets on a drag grid, and says so when the door is away', async ({ page }) => {
+test('Welcome draws its twenty panels on a drag grid, and says so when the door is away', async ({ page }) => {
   // CI has no door: every widget must land in its own "upstream down" notice, never a spinner that never ends
   // (contract §8), and the frame must still fit 1187 px.
   await openAt(page, 'light', 1187, '&view=dashboard');
   await expect(page.locator('[data-rc="dashboard"]')).toBeVisible();
-  // Six board slices, the derivatives stress block (#64), the seven macro widgets (#1820, #1834 N7) and the price history (#1762).
-  await expect(page.locator('[data-widget]')).toHaveCount(15);
-  await expect(page.locator('[data-widget] [data-rc="notice"]')).toHaveCount(15);
+  // The five panels of the day, six board slices, the derivatives stress block (#64), the seven macro widgets (#1820, #1834 N7) and the price history (#1762).
+  await expect(page.locator('[data-widget]')).toHaveCount(20);
+  await expect(page.locator('[data-widget] [data-rc="notice"]')).toHaveCount(20);
   await expect(page.locator('[data-rc="status-cost"]')).toHaveCount(4);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   mkdirSync(SHOTS, { recursive: true });
@@ -193,7 +193,7 @@ test('the Dashboard prototype draws its fifteen widgets on a drag grid, and says
 
 test('the Dashboard grid fills the 1884 px work area and is one column at 411 px (#1812)', async ({ page }) => {
   await openAt(page, 'light', 1884, '&view=dashboard');
-  await expect(page.locator('[data-widget]')).toHaveCount(15);
+  await expect(page.locator('[data-widget]')).toHaveCount(20);
   const work = await page.locator('[data-rc="work-area"]').boundingBox();
   const grid = await page.locator('[data-rc="dashboard"]').boundingBox();
   // The work area's padding aside, the grid takes all of it, not one of the two columns of `.rc-work-panels`.
@@ -202,7 +202,7 @@ test('the Dashboard grid fills the 1884 px work area and is one column at 411 px
   await page.screenshot({ path: join(SHOTS, 'dashboard-1884-light-no-door.png'), fullPage: true });
 
   await openAt(page, 'light', 411, '&view=dashboard');
-  await expect(page.locator('[data-widget]')).toHaveCount(15);
+  await expect(page.locator('[data-widget]')).toHaveCount(20);
   // The grid measures its width after mount and its items move there with a 200 ms transition: wait for one column.
   const lefts = () => page.locator('[data-widget]').evaluateAll((items) =>
     new Set(items.map((item) => Math.round(item.getBoundingClientRect().left))).size);
@@ -252,10 +252,10 @@ test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put
 test('a panel that was off during a drag comes back in its own place, and the drag is kept (#2198)', async ({ page }) => {
   await openAt(page, 'light', 1187, '&view=dashboard');
   await expect(page.locator('[data-widget]').first()).toBeVisible();
-  const box = async (id: string) => {
-    const at = (await page.locator(`[data-widget="${id}"]`).boundingBox())!;
-    return [Math.round(at.x), Math.round(at.y)];
-  };
+  const box = (id: string) => page.locator(`[data-widget="${id}"]`).evaluate((item) => {
+    const at = item.getBoundingClientRect();
+    return [Math.round(at.x), Math.round(at.y + window.scrollY)];
+  });
   await page.waitForTimeout(400);
   const [breadth, beside] = [await box('macro-breadth'), await box('macro-risk')];
   const add = page.locator('[data-rc="add-menu"]');
@@ -266,6 +266,8 @@ test('a panel that was off during a drag comes back in its own place, and the dr
     await page.waitForTimeout(400);
   };
   await toggle();
+  // The mouse reaches only what is on the screen, and these panels stand under the day's.
+  await page.locator('[data-widget="macro-vix"]').evaluate((item) => item.scrollIntoView({ block: 'center' }));
   const title = (await page.locator('[data-widget="macro-vix"] .rc-panel-title').boundingBox())!;
   await page.mouse.move(title.x + 5, title.y + 5);
   await page.mouse.down();

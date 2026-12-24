@@ -53,10 +53,9 @@ NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported a
 MAX_CHARS = 160_000
 #: The release is cut at a paragraph boundary past this length (a release's tail is tables and safe harbor).
 RELEASE_MAX_CHARS = 40_000
-#: The most items one field keeps; a longer list is cut, in the order the model gave it.
-MAX_ITEMS = 12
-#: A release's reconciliation is a table: AAOI's has 27 lines, and 12 cut it without a word (#2780).
-MAX_RECONCILIATION = 40
+#: The most checked items one field keeps, in the order the model gave them; an item that fails its check takes no
+#: place. 40 is a bound on a runaway answer, not a page's length (lists ran to 41 valid items, 24 Dec 2026).
+MAX_ITEMS = 40
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
 #: The lists whose quote may run over several release lines (:func:`in_source`). No page shows them: when a release
@@ -388,9 +387,7 @@ def parse(raw) -> dict | None:
         if not isinstance(items, list):
             return None
         kept = []
-        cap = MAX_RECONCILIATION if field == "reconciliation" else MAX_ITEMS
-        out["dropped"] += [{"field": field, "index": i, "why": OVER} for i in range(cap, len(items))]
-        for i, item in enumerate(items[:cap]):
+        for i, item in enumerate(items):
             shaped, why = _shape(field, item)
             if shaped is None:
                 out["dropped"].append({"field": field, "index": i, "why": why})
@@ -568,8 +565,8 @@ def check(answer: dict | None, message: str) -> dict | None:
         kept = []
         for i, item in enumerate(answer.get(field) or []):
             why = _why_not(field, item, src, bool(fmt.get("prepared_separately")))
-            if why:
-                dropped.append({"field": field, "index": i, "why": why})
+            if why or len(kept) >= MAX_ITEMS:
+                dropped.append({"field": field, "index": i, "why": why or OVER})
             else:
                 kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
         out[field] = kept
