@@ -98,8 +98,6 @@ PERIODIC_FORMS = ("10-Q", "10-K", "10-QT", "10-KT")
 #: days before the calendar's day: the quarter before the awaited one ended a further quarter back. It errs where a company
 #: files a 10-K 82 to 99 days after its year and reports the next quarter within ten days of that quarter's end.
 SAME_PERIOD_DAYS = 100
-#: The names the last calendar read moved to a filing day it was not asked for, so they stand on none of its pages (#2830).
-FILED_ON_ANOTHER_DAY: list[str] = []
 
 
 def reports_already_filed(rows, today: date) -> dict[tuple[str, date], tuple[date, str]]:
@@ -140,8 +138,10 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     ``afterhours`` with ``earnings_time`` "Other", as the watchlist augmentation does. Which rows stand, and how old
     a snapshot may be, is ``core.earnings_dates.calendar_rows``. Read only.
 
-    A report the calendar still waits for although its 10-Q or 10-K is out (``reports_already_filed``) stands on the filing
-    day, without a time of day; its ``calendar_date`` and ``filed_form`` keep what moved it (#2830).
+    A report the calendar still waits for although its 10-Q or 10-K is out (``reports_already_filed``) carries the filing day
+    as its ``report_day``, without a time of day; its ``calendar_date`` and ``filed_form`` keep what moved it (#2830). It
+    stands under the filing day, and under the calendar's day when only that one was asked for: the page of today must not
+    lose a company because its report came out earlier.
     """
     wanted = [d for d in days or () if isinstance(d, date) and d.weekday() < 5]
     if not wanted:
@@ -159,20 +159,19 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     last = max(_as_date(r["report_date"]) for r, _ in used)
     out = {(d, s): [] for d in wanted if d <= last for s in ("premarket", "afterhours")}
     filed = reports_already_filed([r for r, _ in used], today)
-    FILED_ON_ANOTHER_DAY.clear()
     for r, label in used:
         day = _as_date(r["report_date"])
         moved = filed.get((str(r.get("cik")), day))
         session = None if moved else _calendar_session(r.get("report_time"))
-        key = (moved[0] if moved else day, session or "afterhours")
+        key = (day, session or "afterhours")
+        if moved and (moved[0], "afterhours") in out:
+            key = (moved[0], "afterhours")
         if key not in out:
-            if moved and day in wanted:
-                FILED_ON_ANOTHER_DAY.append(str(r["ticker"]).upper())
             continue
         item = {"symbol": str(r["ticker"]).upper(), "street_mean_est": _num(r.get("eps_estimate")),
                 "report_time": "" if moved else r.get("report_time") or "", "source": label}
         if moved:
-            item |= {"calendar_date": day.isoformat(), "filed_form": moved[1]}
+            item |= {"report_day": moved[0], "calendar_date": day.isoformat(), "filed_form": moved[1]}
         if session is None:
             item["earnings_time"] = "Other"
         out[key].append(item)
