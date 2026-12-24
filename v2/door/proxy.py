@@ -176,6 +176,8 @@ ROUTES: tuple[Route, ...] = (
         "/api/spxgamma/v2/days",
         # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. The Fetch (`/run/earnings`) writes that page, so it has no row.
         "/api/earnings/v2",
+        # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
+        "/api/welcome/v2",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so

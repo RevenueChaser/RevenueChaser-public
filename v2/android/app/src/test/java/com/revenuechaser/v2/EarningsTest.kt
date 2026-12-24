@@ -93,7 +93,7 @@ class EarningsTest {
         assertTrue(earningsAnswer("bare").let { it.page!!.names.isEmpty() && it.message.startsWith("No card in this Fetch") })
         listOf("none", "old").forEach { key ->
             assertNull(key, earningsAnswer(key).page)
-            assertTrue(key, "The run on weekdays at 12:35 Amsterdam" in earningsAnswer(key).hint)
+            assertTrue(key, "started by hand" in earningsAnswer(key).hint)
         }
         assertTrue(runCatching { parseEarnings("""{"ok":false,"message":"no"}""".encodeToByteArray()) }.isFailure)
     }
@@ -133,7 +133,8 @@ class EarningsTest {
         assertEquals("R5 is a tag and R6 a warning: they stand at 0", listOf(0.0, 0.0), a.radar.filter { it.first.take(2) in setOf("R5", "R6") }.map { it.second })
         assertEquals(setOf("4", "8"), a.figures.keys)
         assertEquals("Over-implied rate", a.figures.getValue("8").move.last().first)
-        assertTrue(name("ZQCC").card.let { it.radar.isEmpty() && it.quarters.isEmpty() && it.figures.isEmpty() })
+        assertTrue(name("ZQCC").card.let { it.radar.isEmpty() && it.quarters.isEmpty() })
+        assertEquals("A name without quarters lists its averages, as v1", listOf("N/A", "N/A", "Insufficient history"), name("ZQCC").card.figures.getValue("8").move.map { it.second })
     }
 
     @Test fun theChartsHoldTheQuartersAndAnAwaitedRevenueIsNoBar() {

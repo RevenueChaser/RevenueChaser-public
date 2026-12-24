@@ -40,8 +40,8 @@
 .rc-er-bars > span { display: flex; flex-direction: column; align-items: center; min-width: 26px; }
 .rc-er-bars i { width: 10px; background: currentColor; border-radius: 1px 1px 0 0; }
 .rc-er-bars small { color: inherit; line-height: 1.2; }
-.rc-er-beats { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 24px; gap: 1px; }
-.rc-er-beats > i { height: 18px; line-height: 18px; background: var(--grid); border-radius: 2px; font-size: var(--fs-xs); text-align: center; overflow: hidden; }
+.rc-er-beats { display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(24px, max-content); gap: 1px; }
+.rc-er-beats > i { height: 18px; line-height: 18px; background: var(--grid); border-radius: 2px; font-size: var(--fs-xs); text-align: center; }
 .rc-er-beats > i[data-tone='pos'] { background: var(--pos-soft); }
 .rc-er-beats > i[data-tone='neg'] { background: var(--neg-soft); }
 .rc-er-cell em { padding: 0 3px; border: 1px solid var(--border); border-radius: 3px; font-style: normal; }
@@ -53,8 +53,10 @@
 .rc-er-track { position: relative; display: block; height: 6px; margin: 3px 18px; background: var(--grid); border-radius: var(--r-pill); }
 .rc-er-track > i { position: absolute; top: -3px; width: 2px; margin-left: -1px; height: 12px; background: currentColor; border-radius: 1px; }
 .rc-er-track > i[data-kind='spot'] { width: 3px; color: var(--bright); }
-.rc-er-levels { position: relative; display: block; height: 28px; margin: 0 18px; font-size: var(--fs-xs); line-height: 14px; }
+.rc-er-levels { position: relative; display: block; height: 52px; margin: 0 18px; font-size: var(--fs-xs); line-height: 14px; }
 .rc-er-levels > span { position: absolute; top: 0; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); white-space: nowrap; }
+/* The level's name in v1's words, a word a line: beside each other two names would run together. */
+.rc-er-levels small { width: min-content; color: var(--muted); font-size: inherit; line-height: 12px; text-align: center; white-space: normal; }
 
 /* The open name */
 .rc-er-rail { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-sm); --touch: 28px; overflow-wrap: anywhere; }

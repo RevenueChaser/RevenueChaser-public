@@ -23,6 +23,12 @@ describe('the six widgets', () => {
     expect(WIDGET_BOARDS).toHaveLength(6);
   });
 
+  it('print every name whole where the card has the width for it (VD2)', () => {
+    const words = WIDGETS.map((item) => item.select(null).columns.filter((column) => column.kind === 'text'));
+    expect(words.map((columns) => columns.length)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(words.flat().every((column) => column.whole === true)).toBe(true);
+  });
+
   it('give the skeleton its real columns from an empty board, without a row', () => {
     for (const item of WIDGETS) {
       const empty = item.select(null);
@@ -129,6 +135,12 @@ describe('the price-history widget', () => {
     expect(body.xKind).toBe('time');
     expect(body.t).toEqual(part.t);
     expect(body.series).toEqual([{ name: 'AAPL close', c: part.c }]);
+  });
+
+  it('draws the price on an axis that doubles, where a price of 0 has no place (VD4)', () => {
+    const body = PRICE_WIDGET.select({ ...part, c: [350.95, 0, 345.87] });
+    expect(body.doubling).toBe(true);
+    expect(body.series[0]).toMatchObject({ c: [350.95, null, 345.87] });
   });
 
   it('gives an empty chart, not an error, before the part is in', () => {

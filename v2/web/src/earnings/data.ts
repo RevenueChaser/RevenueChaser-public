@@ -43,7 +43,7 @@ export type Card = {
   structure: Array<{ k: string; v: string; tone?: Tone }>;
   quarters: Quarter[];
   /** By the number of quarters shown; empty with no quarter. */
-  figures: Partial<Record<Window, Figures>>;
+  figures: Record<Window, Figures>;
 };
 export type Name = { ticker: string; name: string; session: string; passes: string[]; sort: Record<string, number | string>; cells: Record<string, Cell>; card: Card };
 export type Part = { t: string; tone?: Tone; strong?: boolean };

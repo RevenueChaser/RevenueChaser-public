@@ -420,15 +420,15 @@ def _ipo_panel(w: dict) -> str:
         f'<p class="muted">{w["note"]}</p>' if w["note"] else "")
 
 
-def ipo_line(rows: list[dict], today: date) -> str:
+def ipo_text(rows: list[dict], today: date) -> str:
     """The Welcome card's one line (#1855): listings today, priced in the last week, expected. Empty with no rows."""
     if not rows:
         return ""
     groups = ipo_groups(rows, today)
     n_today = sum(1 for k in ("expected", "priced") for r in groups[k] if r["ipo_date"] == today)
     week = sum(1 for r in groups["priced"] if today - timedelta(days=IPO_WEEK_DAYS) < r["ipo_date"] <= today)
-    return (f'<div class="muted sub">IPOs · {n_today or "none"} today · {week} priced in the last {IPO_WEEK_DAYS} '
-            f'days · {len(groups["expected"])} expected</div>')
+    return (f'IPOs · {n_today or "none"} today · {week} priced in the last {IPO_WEEK_DAYS} days · '
+            f'{len(groups["expected"])} expected')
 
 
 def _hms(seconds: float) -> str:
