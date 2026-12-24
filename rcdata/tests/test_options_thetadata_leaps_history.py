@@ -38,7 +38,10 @@ def _store(day: date, oi: list, eod: list) -> None:
         path = lh.answer_path(day, stem)
         path.parent.mkdir(parents=True, exist_ok=True)
         values = ", ".join(str(r) for r in rows)
-        duckdb.connect().execute(f"COPY (SELECT * FROM (VALUES {values}) t({COLUMNS[stem]})) "
+        # the stored files' own types (read on the server, 24 Dec 2026)
+        duckdb.connect().execute("COPY (SELECT * REPLACE (CAST(expiration AS DATE) AS expiration, "
+                                 "CAST(strike AS DOUBLE) AS strike) "
+                                 f"FROM (VALUES {values}) t({COLUMNS[stem]})) "
                                  f"TO {base.sql_path(path)} (FORMAT parquet)")
 
 

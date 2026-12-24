@@ -9,7 +9,8 @@ ThetaData's column names. It is complete and nothing adds to it: the evenings fr
 **What this reads.** ``sessions()`` lists the stored sessions; ``session_rows(D)`` gives D's rows of
 ``option_far_contract`` by the evening's own rule (``ibkr_far_contracts.contract_rows``), so a past session and an
 evening are the same kind of row. ThetaData answered some market holidays with end-of-day rows; a day that is not a
-trading day is no session here.
+trading day is no session here. Read it day by day: the open interest file of 7 Sep 2026, a holiday, has no rows and one
+column of another name, on which a read over the whole folder fails.
 
 **It is not served.** No row of it goes into ``option_far_contract``. The LEAPS test (#746 step 6) has its rule fixed
 before anybody looks at an opened share, and the LEAPS board counts the sessions of that table to say how far it is:
