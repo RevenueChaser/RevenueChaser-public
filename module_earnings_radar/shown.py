@@ -62,4 +62,7 @@ def since_print_note(past: list[dict], bars) -> str:
         return "No price is stored for this company."
     if last[0] < calendar.latest_complete_session().isoformat():
         return f"The stored prices end on {last[0]}, before the latest session: no return is measured to an old close."
-    return f"The stored prices end on {last[0]}: no close after the report of {newest} yet." if last[0] <= newest else ""
+    if last[0] <= newest:
+        return f"The stored prices end on {last[0]}: no close after the report of {newest} yet."
+    first = session_closes(bars)[0][0]
+    return f"The stored prices start on {first}, after the report of {newest}." if newest < first else ""

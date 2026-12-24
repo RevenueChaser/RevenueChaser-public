@@ -1648,7 +1648,7 @@
        "edge": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves are known, and those are not compared with the expected move."
+        "tip": "Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the store gives only two-day moves, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
@@ -1829,7 +1829,7 @@
        "edge": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves are known, and those are not compared with the expected move."
+        "tip": "Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the store gives only two-day moves, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
@@ -2194,7 +2194,7 @@
        "edge": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves are known, and those are not compared with the expected move."
+        "tip": "Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the store gives only two-day moves, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",

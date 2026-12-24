@@ -1472,8 +1472,8 @@ def _action_tip(card) -> str:
 
 def _edge_cell(card) -> str:
     if not card.edge_ratio or not card.edge_median_realized:
-        why = ("Edge needs three past 1-day moves. The time of day of a past report is not stored, so only two-day moves "
-               "are known, and those are not compared with the expected move.")
+        why = ("Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the "
+               "store gives only two-day moves, and those are not compared with the expected move.")
         return f'<span style="color:#484f58" title="{why}">N/A</span>'
     ratio = card.edge_ratio
     color = "#3fb950" if ratio > 1 else ("#f85149" if ratio < 1 else "#8b949e")

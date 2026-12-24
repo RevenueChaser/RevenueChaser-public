@@ -88,7 +88,7 @@ def test_the_past_quarters_and_their_two_day_moves_come_from_the_store(time, aft
     assert [q["actual"] for q in quarters] == pytest.approx([REPORTS[d] for d in sorted(REPORTS)])
     assert all(q["implied"] is None and (q["eps_actual"], q["eps_est"]) == (1.1, 1.0) for q in quarters)
     assert (card.earn_m1_pct, card.earn_m2_pct, card.earn_m1_eps, card.earn_note) == ("+0.0%", "+10.0%", "+10.0%", "")      # after its own reaction
-    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "only two-day moves" in _edge_cell(card)
+    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "gives only two-day moves" in _edge_cell(card)
 
 
 def test_no_close_after_the_report_yet_is_said_in_the_cell():
@@ -100,6 +100,8 @@ def test_no_close_after_the_report_yet_is_said_in_the_cell():
     assert "The stored prices end on 2026-12-23" in _er_spark_cell(alone) and ">N/A<" in _er_spark_cell(alone)
     assert "No past report is stored" in _er_spark_cell(_pipeline(rows=[])._score("ZQAA"))
     assert "No price is stored" in _er_spark_cell(_pipeline(bars=[])._score("ZQAA"))
+    young = _pipeline(bars=_bars()[-5:])._score("ZQAA")
+    assert "The stored prices start on 2026-12-17, after the report of 2026-09-17." in _er_spark_cell(young)
 
 
 def test_no_return_is_measured_to_an_old_close():
