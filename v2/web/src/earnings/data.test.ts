@@ -72,6 +72,7 @@ describe('the rows', () => {
     expect(folded({})).toEqual(['s4', 's5']);
     expect(folded({ s4: false, s0: true })).toEqual(['s0', 's5']);
     expect(folded({}, at4[0].name.ticker)).toEqual(['s5']);
+    expect(folded({ s4: true }, at4[0].name.ticker)).toEqual(['s5']);
     expect([...foldedOf(page, items, {}, '')]).toEqual([]);
   });
   it('j and k walk what is on screen and stop at its ends', () => {

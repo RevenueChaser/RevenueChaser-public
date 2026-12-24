@@ -102,6 +102,9 @@ it("v1 opens its folded section when the search finds a name in it, and its keys
   was.STATE.q = ticker.toLowerCase();
   was.applyFilters();
   expect([fold.open, walked()]).toEqual([true, [ticker]]);
+  was.STATE.q = '';
+  was.applyFilters();
+  expect(fold.open).toBe(false);
 });
 
 describe('a header press', () => {

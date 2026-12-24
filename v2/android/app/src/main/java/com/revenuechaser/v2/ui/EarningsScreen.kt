@@ -177,7 +177,7 @@ fun EarningsScreen(
                 }
             }
             shown.forEachIndexed { i, s ->
-                val closed = pressed[i] ?: s.closed
+                val closed = s.closed && pressed[i] != false
                 item(key = "s$i") {
                     // Only a section v1 folds is a press; the others stay as they are.
                     val fold = if (p.sections[i].closed) Modifier.clickable { pressed = pressed + (i to !closed) }.heightIn(min = 28.dp) else Modifier

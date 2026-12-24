@@ -220,11 +220,7 @@ def test_the_names_without_an_option_row_stand_in_one_closed_section_under_the_l
     assert answer["sections"][-1]["title"] == NO_OPTIONS and sorted(r["ticker"] for r in _rows(answer)) == sorted(c.ticker for c in cards)
     assert all(r["card"]["tiles"] for r in _rows(answer))
     assert [f["title"] for f in answer["folds"]] == ["Scoring formulas (Rotation + NRC)", "Methodology"]
-
-
-def test_a_run_in_which_no_name_has_an_option_row_groups_none(tmp_path):
-    """The chain itself was not readable then: it says nothing about a name, and a closed group would leave the page bare."""
-    cards = rows.cards()
+    # No name of a run has a row: the chain itself was not readable, it says nothing about a name, and none is grouped.
     for card in cards:
         card.badges_json = '["NO SCREENER ROW"]'
     sections = v2_split.read_page(rows.write_page(tmp_path / "page.html", cards))["sections"]

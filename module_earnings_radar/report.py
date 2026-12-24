@@ -1018,7 +1018,11 @@ function applyFilters() {
       if (show) tShown++;
     }
     var n = sec.querySelector('.n');
-    if (q && tShown && sec.tagName === 'DETAILS') sec.open = true;   // a searched name is never hidden in a closed group
+    if (sec.tagName === 'DETAILS') {   // a searched name is never hidden in a closed group; the end of the search closes it again
+      var found = !!q && tShown > 0;
+      if (found && !sec.open) { sec.open = true; sec.setAttribute('data-found', '1'); }
+      else if (!found && sec.hasAttribute('data-found')) { sec.open = false; sec.removeAttribute('data-found'); }
+    }
     if (n) n.textContent = filtering ? (tShown + '/' + rows.length) : ('(' + rows.length + ')');
     shown += tShown;
     total += rows.length;
@@ -1143,6 +1147,7 @@ document.addEventListener('input', function(e){
 });
 window.addEventListener('keydown', function(e) {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === 'Enter' && e.target && e.target.closest && e.target.closest('summary')) return;   // it opens or closes the fold
   var vis = visibleRows();
   var i = vis.findIndex(function(r){ return r.getAttribute('data-ticker') === CUR_DETAIL.ticker; });
   if (e.key === 'j') { var nx = vis[Math.min(vis.length - 1, i + 1)]; if (nx) toggleDetail(nx.getAttribute('data-ticker'), nx); }

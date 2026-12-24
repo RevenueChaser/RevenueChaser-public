@@ -160,10 +160,10 @@ export function ordered(items: readonly Item[], sort: Sort | null): Item[] {
 /** v1's header press: down, up, then the page's own order again. `next` is what the table asks for. */
 export const pressed = (now: Sort | null, next: Sort): Sort | null => (now?.key === next.key && now.direction === 'asc' ? null : next);
 
-/** The sections that are folded: v1's own until one is pressed; a search unfolds the ones it finds a name in, as v1. */
+/** The sections that are folded: v1's own until one is pressed. One a search finds a name in is open, as v1. */
 export function foldedOf(d: Page, shown: readonly Item[], pressed: Record<string, boolean>, q: string): Set<string> {
   const found = new Set(q.trim() === '' ? [] : shown.map((item) => item.row.group));
-  return new Set((d.sections ?? []).flatMap((s, i) => (pressed[`s${i}`] ?? (s.closed === true && !found.has(`s${i}`)) ? [`s${i}`] : [])));
+  return new Set((d.sections ?? []).flatMap((s, i) => (!found.has(`s${i}`) && (pressed[`s${i}`] ?? s.closed === true) ? [`s${i}`] : [])));
 }
 /** The groups with their counts: "3/12" while something is filtered. */
 export function groupsOf(d: Page, shown: readonly Item[], filtered: boolean): Array<{ key: string; label: string; count: string }> {
