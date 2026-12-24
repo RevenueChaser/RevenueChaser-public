@@ -136,13 +136,28 @@ def test_a_stored_result_near_the_calendars_day_is_the_cards_own():
     assert not any("not_this" in q for q in json.loads(card.detail_json))
 
 
-def test_the_confirmed_reports_are_the_8ks_around_the_cards_day(monkeypatch):
-    def row(day, confirmed=True, ticker="ZQAA"):
-        return {"ticker": ticker, "report_date": date.fromisoformat(day), "confirmed": confirmed}
-    rows = [row("2026-12-01"), row("2026-12-17"), row("2026-12-18", confirmed=False), row("2026-12-18", ticker="ZQZZ")]
+def test_an_8k_filed_the_session_after_confirms_the_cards_day():
+    assert _passed(confirmed=["2026-12-21"]).earn_days[0] == "2026-12-18"          # Friday's report, Monday's filing
+    assert _passed(confirmed=["2026-12-22"]).earn_days[0] == "2026-12-22"
+
+
+def test_no_result_and_old_prices_are_both_said():
+    card = _pipeline(report="2026-12-18", bars=_bars(last=date(2026, 12, 21)))._score("ZQAA")
+    assert "no result of it is stored yet. The stored prices end on 2026-12-21, before" in _er_spark_cell(card)
+
+
+def test_the_confirmed_reports_are_the_companys_8ks_around_the_cards_day(monkeypatch):
+    """An 8-K row has a CIK and no ticker, as the build writes it; two share classes share one."""
+    def row(day, cik="0000000001", confirmed=True):
+        return {"cik": cik, "ticker": None if confirmed else "ZQAA", "report_date": date.fromisoformat(day), "confirmed": confirmed}
+    rows = [row("2026-12-01"), row("2026-12-17"), row("2026-12-18", confirmed=False), row("2026-12-18", cik="0000000009")]
     asked = {}
     monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda **kw: asked.update(kw) or rows)
-    assert stored_inputs.confirmed_reports({"ZQAA": date(2026, 12, 18), "ZQBB": None}) == {"ZQAA": ["2026-12-17"]}
+    monkeypatch.setattr(stored_inputs.market_read, "fundamental_companies",
+                        lambda names: [{"ticker": t, "cik": "0000000001"} for t in names if t != "ZQBB"])
+    day = date(2026, 12, 18)
+    assert stored_inputs.confirmed_reports({"ZQAA": day, "ZQAB": day, "ZQBB": day, "ZQCC": None}) == {
+        "ZQAA": ["2026-12-17"], "ZQAB": ["2026-12-17"]}
     assert asked == {"start": date(2026, 12, 8), "end": date(2026, 12, 24)}
     assert stored_inputs.confirmed_reports({"ZQAA": date(2027, 2, 1)}) == {}
 

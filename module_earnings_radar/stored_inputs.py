@@ -320,24 +320,25 @@ def ohlc_bars(tickers) -> dict[str, list[dict]]:
 
 
 def confirmed_reports(report_days: dict) -> dict[str, list[str]]:
-    """``{ticker: ISO days}`` of the results that happened: the served 8-Ks with item 2.02 around each name's report day, up to
-    today. Shown only (#2819); a failed read leaves every name without one."""
+    """``{ticker: ISO days}`` of the results that happened: the filing days of the served 8-Ks with item 2.02 around each name's
+    report day, up to today. Such a row has a CIK and no ticker, so the names are matched by company. Shown only (#2819);
+    a failed read leaves every name without one."""
     from .shown import OWN_REPORT_DAYS
     span, today = timedelta(days=OWN_REPORT_DAYS), calendar.today_ny()
     past = {str(t).upper(): d for t, d in report_days.items() if d is not None and d - span <= today}
     if not past:
         return {}
     try:
-        rows = market_read.earnings_events(start=min(past.values()) - span, end=today)
+        cik_of = {str(c["ticker"]).upper(): str(c["cik"]) for c in market_read.fundamental_companies(past) if c.get("cik")}
+        filed: dict[str, set[date]] = {}
+        for r in market_read.earnings_events(start=min(past.values()) - span, end=today):
+            if r.get("confirmed") and (day := _as_date(r.get("report_date"))) is not None:
+                filed.setdefault(str(r.get("cik")), set()).add(day)
     except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
-        _note_once("earnings_event", exc)
+        _note_once("earnings_event 8-K", exc)
         return {}
-    out: dict[str, list[str]] = {}
-    for r in rows:
-        ticker, day = str(r.get("ticker") or "").upper(), _as_date(r.get("report_date"))
-        if r.get("confirmed") and ticker in past and day is not None and abs(day - past[ticker]) <= span:
-            out.setdefault(ticker, []).append(day.isoformat())
-    return out
+    near = {t: sorted(d.isoformat() for d in filed.get(cik_of.get(t), ()) if abs(d - past[t]) <= span) for t in past}
+    return {t: days for t, days in near.items() if days}
 
 
 def past_closes(tickers) -> dict[str, list[dict]]:

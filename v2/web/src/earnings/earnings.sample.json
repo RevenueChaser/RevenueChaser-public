@@ -3150,7 +3150,7 @@
        "· Shown only. No rule, score, gate or order reads anything in this list.",
        "· Price: the last stored daily close, with its day when it is older than the latest session.",
        "· Past move, two-day: the first close after the report day against the last close before it. The time of day of a past report is not stored, and these two days hold the reaction either way.",
-       "· Return since print: from the first close after the report day to the last stored close. Once this report has passed, -1E is this report and never an older one: without a stored result or an 8-K of it the bar is empty. It is also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty.",
+       "· Return since print: from the first close after the report day to the last stored close. Once this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty.",
        "· Past implied move: empty. No option price from before those reports is stored.",
        "· Edge: empty. It compares past 1-day moves with the expected move, and a two-day move is not compared with it.",
        "· GEX after the report: the last stored evening before the report day, against that evening's close."
@@ -3670,7 +3670,7 @@
        "· Shown only. No rule, score, gate or order reads anything in this list.",
        "· Price: the last stored daily close, with its day when it is older than the latest session.",
        "· Past move, two-day: the first close after the report day against the last close before it. The time of day of a past report is not stored, and these two days hold the reaction either way.",
-       "· Return since print: from the first close after the report day to the last stored close. Once this report has passed, -1E is this report and never an older one: without a stored result or an 8-K of it the bar is empty. It is also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty.",
+       "· Return since print: from the first close after the report day to the last stored close. Once this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty.",
        "· Past implied move: empty. No option price from before those reports is stored.",
        "· Edge: empty. It compares past 1-day moves with the expected move, and a two-day move is not compared with it.",
        "· GEX after the report: the last stored evening before the report day, against that evening's close."

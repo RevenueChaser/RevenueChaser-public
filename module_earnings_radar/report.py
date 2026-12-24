@@ -1244,8 +1244,8 @@ def _agh_accel_cell(accel) -> str:
 def _er_spark_cell(card) -> str:
     """Four bars for -4E..-1E with the % printed under each bar.
 
-    Each value is the return from that print's reaction-session close to today's close
-    (pipeline._compute_earnings_reactions), not a one-day move.
+    Each value is the return from the first close after that report's day to the last stored close (``shown.since_prints``;
+    with a stored tape ``pipeline._compute_earnings_reactions``), not a one-day move.
 
     Height = |value| (scaled to the max), green positive / red negative; exact
     value stays in the bar tooltip.
@@ -1784,7 +1784,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += ('· <b style="color:#c9d1d9">Past move, two-day</b>: the first close after the report day against the last close before it. The time '
           'of day of a past report is not stored, and these two days hold the reaction either way.<br>')
     h += ('· <b style="color:#c9d1d9">Return since print</b>: from the first close after the report day to the last stored close. Once '
-          'this report has passed, -1E is this report and never an older one: without a stored result or an 8-K of it the bar is empty. It is '
+          'this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is '
           'also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says '
           'which report it starts from, or why it is empty.<br>')
     h += '· <b style="color:#c9d1d9">Past implied move</b>: empty. No option price from before those reports is stored.<br>'

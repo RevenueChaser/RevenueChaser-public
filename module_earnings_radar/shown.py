@@ -58,8 +58,9 @@ def past_reports(rows, bars, today: date) -> list[dict]:
 
 def own_report(report_date: str, past: list[dict], confirmed=()) -> tuple[str | None, bool]:
     """``(day, stored)`` of the report the card is about, once it has happened: the day of its row in ``past`` (``stored``
-    True), else of the 8-K with results nearest to the card's day (``confirmed``, ISO days). ``(None, False)``: neither
-    lies within ``OWN_REPORT_DAYS`` of the card's day, which is then a calendar's guess."""
+    True), else the filing day of the 8-K with results nearest to the card's day (``confirmed``, ISO days). A company files it
+    up to a session late, so one filed on the session after the card's day confirms that day. ``(None, False)``: neither lies
+    within ``OWN_REPORT_DAYS`` of the card's day, which is then a calendar's guess."""
     def gap(day: str) -> int:
         return abs((date.fromisoformat(day) - date.fromisoformat(report_date)).days)
     if not report_date:
@@ -67,7 +68,8 @@ def own_report(report_date: str, past: list[dict], confirmed=()) -> tuple[str | 
     for days, stored in (([h["report_date"] for h in past], True), (confirmed, False)):
         near = min(days, key=gap, default=None)
         if near and gap(near) <= OWN_REPORT_DAYS:
-            return near, stored
+            late = not stored and near == calendar.next_trading_day(date.fromisoformat(report_date)).isoformat()
+            return (report_date if late else near), stored
     return None, False
 
 
@@ -96,11 +98,14 @@ def since_print_note(report_date: str, days: list[str], bars) -> str:
     dates, own = session_closes(bars)[0], days[0]
     if not dates:
         return "No price is stored for this company."
+    old = (f"The stored prices end on {dates[-1]}, before the latest session: no return is measured to an old close."
+           if dates[-1] < calendar.latest_complete_session().isoformat() else "")
     if not own:
-        return (f"The calendar put this report on {report_date}, and no result of it is stored yet."
-                if any(days) or report_date and report_date < calendar.today_ny().isoformat() else "No past report is stored for this company.")
-    if dates[-1] < calendar.latest_complete_session().isoformat():
-        return f"The stored prices end on {dates[-1]}, before the latest session: no return is measured to an old close."
+        if not (report_date and report_date < calendar.today_ny().isoformat()):
+            return "No past report is stored for this company."
+        return f"The calendar put this report on {report_date}, and no result of it is stored yet. {old}".strip()
+    if old:
+        return old
     if dates[-1] <= own:
         return f"The stored prices end on {dates[-1]}: no close after the report of {own} yet."
     return f"The stored prices start on {dates[0]}, after the report of {own}." if own < dates[0] else ""
