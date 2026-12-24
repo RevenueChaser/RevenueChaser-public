@@ -28,8 +28,12 @@ const FIRST = 'SPY';
 const VIEWS = ['Probability', 'Expiry map'] as const;
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready' };
 
-async function read(ticker: string | null): Promise<Answer> {
-  const r = await fetch(new URL(`/api/v1/proxy/api/oipd/v2${ticker === null ? '' : `?ticker=${encodeURIComponent(ticker)}`}`, window.location.href).href);
+/** What the dashboard takes for a ticker (`app/dashboard.py` `_TICKER_RE`). */
+const TICKER = /^[A-Z0-9][A-Z0-9.-]{0,9}$/i;
+/** `again` fits the chain anew, where the dashboard would give the answer it kept. */
+async function read(ticker: string | null, again: boolean): Promise<Answer> {
+  const asked = new URLSearchParams({ ...(ticker === null ? {} : { ticker }), ...(again ? { refresh: '1' } : {}) }).toString();
+  const r = await fetch(new URL(`/api/v1/proxy/api/oipd/v2${asked && `?${asked}`}`, window.location.href).href);
   const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
   const why = [body.message ?? body.error, body.remedy].filter((part) => typeof part === 'string').join(' ').replace(/\.$/, '');
   if (!r.ok || body.ok !== true) throw new Error(why || `HTTP ${r.status}`);
@@ -41,8 +45,9 @@ export default function OipdScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [first] = useState(() => new URLSearchParams(address).get('ticker'));
-  const [want, setWant] = useState<string | null>(first);
+  const [want, setWant] = useState<string | null>(first !== null && TICKER.test(first) ? first : null);
   const [turn, setTurn] = useState(0);
+  const fitted = useRef(0);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [d, setD] = useState<Answer | null>(null);
   const [place, setPlace] = useState<Place>(() => {
@@ -60,7 +65,9 @@ export default function OipdScreen() {
   useEffect(() => {
     let live = true;
     setLoaded({ status: 'loading' });
-    read(want)
+    const again = turn !== fitted.current;
+    fitted.current = turn;
+    read(want, again)
       .then((body) => {
         if (!live) return;
         setD(body);
@@ -137,7 +144,7 @@ export default function OipdScreen() {
     (state: ScreenState | null) => {
       const s = state ?? {};
       const q = typeof s.query === 'string' ? s.query : '';
-      change({ ...filtersFrom(s.filters), q });
+      change({ ...filtersFrom(s.filters), q }, true);
       setQuery(q);
       setPlace(placeFrom((key) => s[key]));
       picker.ask(typeof s.focal === 'string' ? s.focal : FIRST);
@@ -208,7 +215,7 @@ export default function OipdScreen() {
               onLinked={setLinked}
               notes={notes}
               onClear={() => {
-                change(defaults());
+                change(defaults(), true);
                 setQuery('');
                 setEditing(null);
               }}
@@ -255,6 +262,7 @@ export default function OipdScreen() {
         {watchOpen !== null && <WatchSheet key={watchOpen} ticker={watchOpen} watch={watch} onClose={() => setWatchOpen(null)} />}
         {shown === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '26%', '24%', '26%']} rows={10} running={running} />}
         {shown !== null && shown.error !== null && <Notice tone="neg">{shown.error}</Notice>}
+        {shown !== null && shown.error !== null && map === null && <p className="rc-op-quiet">Nothing to show yet.</p>}
         {shown !== null && shown.error === null && (
           <>
             {shown.warnings.length > 0 && (
@@ -284,7 +292,7 @@ export default function OipdScreen() {
           <>
             <section className="rc-op-panel">
               <h2>Probability fan</h2>
-              {shown.fan !== null && <Fan d={shown} />}
+              {shown.fan === null ? <p className="rc-op-quiet">Every fitted expiry is flagged, so no fan is drawn.</p> : <Fan d={shown} />}
             </section>
             <div className="rc-op-days" role="group" aria-label="Expiry">
               <span>Expiry</span>
@@ -320,8 +328,8 @@ function Fan({ d }: { d: Answer }) {
 
 /** One expiry: its eight figures, its three charts, the odds of a typed price, the quantiles and the Greeks. */
 function OneExpiry({ e, d }: { e: Expiry; d: Answer }) {
-  const [typed, setTyped] = useState(() => num(d.spot));
-  useEffect(() => setTyped(num(d.spot)), [d.ticker, d.spot]);
+  const [typed, setTyped] = useState('');
+  useEffect(() => setTyped(d.spot === null ? '' : num(d.spot)), [d.ticker, d.spot]);
   const charts = useMemo(() => ({ density: densityChart(e), cumulative: cumulativeChart(e), smile: smileChart(e) }), [e]);
   const flat = greeks(e);
   const flagged = unreliable(e);

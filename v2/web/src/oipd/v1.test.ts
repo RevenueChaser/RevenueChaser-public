@@ -34,7 +34,7 @@ function v1(d: Answer) {
   ) as V1;
   return { ...page, boxes, charts };
 }
-const words = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&nbsp;', ' ').replaceAll('—', '–').replace(/\s+/g, ' ').trim();
+const words = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&nbsp;', ' ').replace(/\s+/g, ' ').trim();
 const text = (rows: ReadonlyArray<readonly string[]>) => rows.flat().join(' ');
 const ours = sample.aldr as unknown as Answer;
 const bare: Expiry = { ...ours.expiries[0], greeks: {}, mean: null, prob_below_spot: null, density_g_min_shown: null, density_flag: true, density_note: 'negative density!' };

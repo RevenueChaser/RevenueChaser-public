@@ -4,6 +4,8 @@ the words v1's page writes on the server as plain text. No provider call, no wri
 """
 from __future__ import annotations
 
+import json
+
 from revenuechaser.core.html_safe import plain
 from revenuechaser.core.reporting_common import filters_meta
 
@@ -20,7 +22,7 @@ def answer(ticker: str | None = None) -> dict:
     payload.pop("expiry_map", None)          # ``map`` says it whole, in words
     if words is not None:
         words["note"] = plain(words["note"])
-    return {
+    out = {
         **payload, "ok": True,
         "sub": report.sub(payload), "sync": report._friendly(payload.get("asof")),
         "share_price": report._share_price(payload.get("spot")),
@@ -31,3 +33,5 @@ def answer(ticker: str | None = None) -> dict:
         "universe": None if names is None else report._filter_universe(names, thin or ()),
         "filters": filters_meta("oipd", earnings_mode="filter", themes=report._theme_catalog()),
     }
+    # v1's page script takes a NaN; a JSON answer that holds one cannot be read at all.
+    return json.loads(json.dumps(out), parse_constant=lambda _: None)

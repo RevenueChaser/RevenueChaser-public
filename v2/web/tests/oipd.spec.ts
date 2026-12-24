@@ -76,15 +76,32 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('the ranges, the points and the lines are painted, each on its own canvas (IP3, IP5)', async ({ page }) => {
-  await open(page, 'light');
-  await expect(page.locator('.rc-op canvas')).toHaveCount(4);
-  const inked = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLCanvasElement>('.rc-op canvas')].map((c) => {
+test('the ranges and the measured points are painted (IP3, IP5)', async ({ page }) => {
+  /** The ink of one chart in full pixels, the axes and the lines included; a faint fill counts for its strength. */
+  const ink = (label: string) =>
+    page.locator(`[aria-label="${label}"] canvas`).evaluate((c: HTMLCanvasElement) => {
       const px = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-      const seen = new Set<string>();
-      for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 0) seen.add(`${px[i]},${px[i + 1]},${px[i + 2]},${px[i + 3]}`);
-      return seen.size;
-    }));
-  for (const colours of inked) expect(colours).toBeGreaterThan(3);
+      let n = 0;
+      for (let i = 3; i < px.length; i += 4) n += px[i] / 255;
+      return n;
+    });
+  const read = async (answer: Answer) => {
+    await open(page, 'light', '', answer);
+    await expect(page.locator('.rc-op canvas')).toHaveCount(4);
+    return { fan: await ink('Market-implied price fan'), smile: await ink('Implied volatility by log strike over forward') };
+  };
+  const whole = await read(sample.aldr);
+  // The same charts, the inner range closed on the median, then half of the outer one, and every quote but the two outer ones gone.
+  const bare = structuredClone(sample.aldr);
+  const q = bare.fan!.quantiles;
+  for (const key of ['0.25', '0.75'] as const) q[key] = q['0.50'];
+  const s = bare.expiries[0].smile;
+  const ends = [s.k_mkt.indexOf(Math.min(...s.k_mkt)), s.k_mkt.indexOf(Math.max(...s.k_mkt))];
+  s.iv_mkt = ends.map((i) => s.iv_mkt[i]);
+  s.k_mkt = ends.map((i) => s.k_mkt[i]);
+  const less = await read(bare);
+  expect(whole.smile).toBeGreaterThan(less.smile + 50);
+  expect(whole.fan).toBeGreaterThan(less.fan + 500);
+  q['0.05'] = q['0.50'];
+  expect(less.fan).toBeGreaterThan((await read(bare)).fan + 500);
 });

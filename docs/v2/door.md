@@ -84,7 +84,7 @@ And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live 
 `/api/sec_13f/etfs/{etf}` · `/api/sec_13f/congress`. All read the store; the board's v1 chart routes are not in the table.
 And the LEAPS board's: `/api/leaps/v2` (`?session=` picks a stored session). It is a live read of the store, as v1's page is;
 the board has no job, so it has no press either (`/run/module_leaps` is 404 here).
-And Implied Probability's: `/api/oipd/v2` (`?ticker=`): the stored chain of one name, fitted when it is asked for as on
+And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
 v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
 
 Class **Write**, the presses Settings makes:

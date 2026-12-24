@@ -394,8 +394,8 @@
     "theme_ids": [],
     "earnings_date": null
    },
-   {"ticker": "ECHO", "name": "ECHO", "dim": true},
-   {"ticker": "SPY", "name": "SPY"}
+   {"ticker": "ECHO", "name": "ECHO", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null, "dim": true},
+   {"ticker": "SPY", "name": "SPY", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null}
   ],
   "filters": {"board": "oipd", "earnings_mode": "filter", "themes": {}, "indexes": ["S&P 500", "Russell 2000"], "index_labels": {}}
  },
@@ -555,8 +555,8 @@
     "theme_ids": [],
     "earnings_date": null
    },
-   {"ticker": "ECHO", "name": "ECHO", "dim": true},
-   {"ticker": "SPY", "name": "SPY"}
+   {"ticker": "ECHO", "name": "ECHO", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null, "dim": true},
+   {"ticker": "SPY", "name": "SPY", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null}
   ],
   "filters": {"board": "oipd", "earnings_mode": "filter", "themes": {}, "indexes": ["S&P 500", "Russell 2000"], "index_labels": {}}
  },
@@ -728,8 +728,8 @@
     "theme_ids": [],
     "earnings_date": null
    },
-   {"ticker": "ECHO", "name": "ECHO", "dim": true},
-   {"ticker": "SPY", "name": "SPY"}
+   {"ticker": "ECHO", "name": "ECHO", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null, "dim": true},
+   {"ticker": "SPY", "name": "SPY", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null}
   ],
   "filters": {"board": "oipd", "earnings_mode": "filter", "themes": {}, "indexes": ["S&P 500", "Russell 2000"], "index_labels": {}}
  },
@@ -808,8 +808,8 @@
     "theme_ids": [],
     "earnings_date": null
    },
-   {"ticker": "ECHO", "name": "ECHO", "dim": true},
-   {"ticker": "SPY", "name": "SPY"}
+   {"ticker": "ECHO", "name": "ECHO", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null, "dim": true},
+   {"ticker": "SPY", "name": "SPY", "sector": "Unclassified", "industry": "", "gics": ["Unclassified", ""], "market_cap": null, "index": [], "theme_ids": [], "earnings_date": null}
   ],
   "filters": {"board": "oipd", "earnings_mode": "filter", "themes": {}, "indexes": ["S&P 500", "Russell 2000"], "index_labels": {}}
  }

@@ -14,11 +14,11 @@ const json = (body: unknown, status = 200) => Promise.resolve({ ok: status < 400
 type Route = [when: RegExp, body: unknown, status?: number];
 const SPY = { ...sample.aldr, ticker: 'SPY', sub: sample.aldr.sub.replace('ALDR', 'SPY') };
 const ROUTES: Route[] = [
-  [/\/api\/oipd\/v2\?ticker=ALDR$/, sample.aldr],
-  [/\/api\/oipd\/v2\?ticker=CASK$/, sample.thin],
-  [/\/api\/oipd\/v2\?ticker=BRIO$/, sample.noquote],
-  [/\/api\/oipd\/v2\?ticker=DUNE$/, sample.nochain],
-  [/\/api\/oipd\/v2(\?ticker=SPY)?$/, SPY],
+  [/\/api\/oipd\/v2\?ticker=ALDR(&refresh=1)?$/, sample.aldr],
+  [/\/api\/oipd\/v2\?ticker=CASK(&refresh=1)?$/, sample.thin],
+  [/\/api\/oipd\/v2\?ticker=BRIO(&refresh=1)?$/, sample.noquote],
+  [/\/api\/oipd\/v2\?ticker=DUNE(&refresh=1)?$/, sample.nochain],
+  [/\/api\/oipd\/v2(\?(ticker=SPY)?&?(refresh=1)?)?$/, SPY],
   [/\/api\/oipd\/v2\?ticker=ZZZZ$/, { ...sample.nochain, ticker: 'ZZZZ', error: 'ZZZZ is not on the option list nor in the newest served chain.' }],
   [/\/api\/watchlists$/, { ok: true, lists: [{ id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['ALDR'] }] }],
   [/\/api\/settings\/tickers$/, { tickers: [] }],
@@ -40,7 +40,11 @@ function open(address = '', more: Route[] = []) {
 const fits = (calls: Array<{ url: string }>) => calls.map((c) => c.url).filter((u) => u.startsWith('/api/oipd/'));
 const picker = () => screen.getByRole('combobox', { name: 'Name to fit: ticker or name' }) as HTMLInputElement;
 const part = (name: string) => document.querySelector(`[data-rc="${name}"]`);
-const settled = (ticker: string) => waitFor(() => expect(part('oipd-sub')?.textContent).toContain(`where ${ticker} can be`));
+const settled = (ticker: string) =>
+  waitFor(() => {
+    expect(part('oipd-sub')?.textContent).toContain(`where ${ticker} can be`);
+    expect(picker().value).toMatch(new RegExp(`^${ticker} — `));
+  });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 const notices = () => [...document.querySelectorAll('[data-rc="notice"]')].map((n) => n.textContent).join(' | ');
 function choose(text: string) {
@@ -167,6 +171,7 @@ it.each([['BRIO', sample.noquote.error], ['DUNE', sample.nochain.error]])('%s sa
   open(`&ticker=${ticker}`);
   await settled(ticker);
   expect(notices()).toContain(error);
+  expect(document.body.textContent?.includes('Nothing to show yet.')).toBe(ticker === 'DUNE');
 });
 
 it('a name that is not on the option list is said, and the first name opens (IP8, SH16)', async () => {
@@ -184,6 +189,47 @@ it('the option list could not be read: its sentence, and REFRESH asks again (IP8
   press('REFRESH');
   await waitFor(() => expect(part('oipd-boxes')).toBeTruthy());
   expect(calls.every((c) => c.method === 'GET')).toBe(true);
+});
+
+it('REFRESH fits the open name anew; the pick after it takes what the dashboard kept', async () => {
+  const { calls } = open('&ticker=ALDR');
+  await settled('ALDR');
+  press('REFRESH');
+  await waitFor(() => expect(fits(calls)).toEqual(['/api/oipd/v2?ticker=ALDR', '/api/oipd/v2?ticker=ALDR&refresh=1']));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'REFRESH' }).hasAttribute('disabled')).toBe(false));
+  choose('BRIO');
+  await settled('BRIO');
+  expect(fits(calls).at(-1)).toBe('/api/oipd/v2?ticker=BRIO');
+});
+
+it('an answer that comes after another name was picked is not drawn', async () => {
+  let late: () => void = () => undefined;
+  open('&ticker=ALDR');
+  await settled('ALDR');
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation((url, init) => (String(url).endsWith('ticker=CASK') ? new Promise((done) => (late = () => void answer(url, init).then(done))) : answer(url, init)));
+  choose('CASK');
+  await waitFor(() => expect(document.body.textContent).toContain('Fitting the stored chain of CASK…'));
+  choose('BRIO');
+  await settled('BRIO');
+  await act(async () => late());
+  await settled('BRIO');
+  expect(notices()).toContain(sample.noquote.error);
+});
+
+it('no share price and no fan: a dash, an empty price box and a sentence, never a blank panel (IP3, IP6)', async () => {
+  open('&ticker=ALDR', [[/ticker=ALDR$/, { ...sample.aldr, spot: null, share_price: '—', fan: null, expiries: sample.aldr.expiries.filter((e) => e.density_flag) }]]);
+  await settled('ALDR');
+  expect(document.body.textContent).toContain('Every fitted expiry is flagged, so no fan is drawn.');
+  expect(part('oipd-expiry')?.textContent).toContain('below —');
+  expect((screen.getByRole('spinbutton', { name: 'P(S < X)' }) as HTMLInputElement).value).toBe('');
+});
+
+it('an address that holds no ticker opens the first name and says so', async () => {
+  const { calls } = open('&ticker=NOT%2FA%20TICKER');
+  await settled('SPY');
+  expect(fits(calls)).toEqual(['/api/oipd/v2']);
+  await waitFor(() => expect(notices()).toContain('NOT/A TICKER is not on the option list'));
 });
 
 it('a locked store: says why and what to do, and REFRESH fits again while the numbers stay (SH9a, SH9b)', async () => {

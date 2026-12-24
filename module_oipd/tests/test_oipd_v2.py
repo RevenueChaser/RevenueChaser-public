@@ -99,6 +99,35 @@ def test_it_writes_no_file_and_fits_a_name_once_while_the_data_stands(served):
     assert before == [p.stat().st_mtime_ns if p.exists() else None for p in (config.OIPD_LATEST, config.OIPD_JSON)]
 
 
+def test_a_changed_file_and_a_refresh_fit_again_and_the_last_used_names_are_kept(served, monkeypatch):
+    stamp = ["one"]
+    monkeypatch.setattr(dashboard, "_data_version", lambda: tuple(stamp))
+    _get(), _get("?ticker=TST&refresh=1"), _get()
+    assert served == ["TST", "TST"]
+    stamp[0] = "two"
+    _get()
+    assert served == ["TST"] * 3
+    monkeypatch.setattr(dashboard, "_OIPD_MEMO_SIZE", 2)
+    _get("?ticker=THIN"), _get(), _get("?ticker=ZZZZ"), _get()       # TST was used after THIN, so THIN gives way
+    assert served == ["TST"] * 3 + ["THIN"]
+    _get("?ticker=THIN")
+    assert served == ["TST"] * 3 + ["THIN"] * 2
+
+
+def test_no_ticker_and_the_first_name_are_one_fit(served, monkeypatch):
+    monkeypatch.setattr(config, "DEFAULT_TICKER", "TST")
+    assert _get("")["ticker"] == "TST" and _get()["ticker"] == "TST"
+    assert served == ["TST"]
+
+
+def test_a_number_that_is_none_is_null_and_another_site_starts_no_fit(served, monkeypatch):
+    whole = engine.build
+    monkeypatch.setattr(engine, "build", lambda t=None: {**whole(t), "horizon_years": float("nan")})
+    assert _get()["horizon_years"] is None
+    r = dashboard.app.test_client().get("/api/oipd/v2?ticker=THIN", headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and served == ["TST"]
+
+
 def test_an_unreadable_list_is_said_and_asked_for_again(served, monkeypatch):
     from revenuechaser.rcdata import read
     asked = []

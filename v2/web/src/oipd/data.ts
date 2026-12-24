@@ -1,6 +1,7 @@
 /** The numbers of the Implied Probability screen. v1 (`module_oipd/report.py`, its page script) is the input:
  * `v1.test.ts` runs v1's own functions beside these. Every other word comes from the server. */
 import type { ChartBody } from '../board/envelope';
+import { MISSING } from '../format/format';
 import type { FilterMeta, FilterRow } from '../screener/filters';
 
 export type Expiry = {
@@ -30,7 +31,7 @@ export type Answer = {
   boxes: Array<{ value: string; label: string; line: string }>;
   map: { note: string; measures: Measure[] } | null;
   /** Null where the option list could not be read; `error` says so. */
-  universe: Array<Partial<Name> & Pick<Name, 'ticker' | 'name'>> | null;
+  universe: Name[] | null;
   filters: FilterMeta;
 };
 
@@ -38,8 +39,8 @@ export type Tone = 'pos' | 'neg' | 'accent' | undefined;
 export type Figure = { label: string; value: string; line: string; tone: Tone };
 
 // v1's forms: `pct`, `num`; a dash where there is no value.
-export const pct = (x: number | null | undefined) => (x == null ? '–' : `${(x * 100).toFixed(1)}%`);
-export const num = (x: number | null | undefined, d = 2) => (x == null ? '–' : Number(x).toFixed(d));
+export const pct = (x: number | null | undefined) => (x == null ? MISSING : `${(x * 100).toFixed(1)}%`);
+export const num = (x: number | null | undefined, d = 2) => (x == null ? MISSING : Number(x).toFixed(d));
 
 /** v1 `kpis`. The numbers of a flagged density carry no colour: they are not to be relied on. */
 export function figures(e: Expiry, spot: number | null): Figure[] {
@@ -88,7 +89,7 @@ export function odds(e: Expiry, typed: string): string {
   const x = parseFloat(typed);
   if (!Number.isFinite(x)) return 'Enter a price to read the implied odds.';
   const below = interp(e.curve.S, e.curve.cdf, x);
-  return below === null ? '–' : `P(S < ${x}) = ${pct(below)} · P(S > ${x}) = ${pct(1 - below)}`;
+  return below === null ? MISSING : `P(S < ${x}) = ${pct(below)} · P(S > ${x}) = ${pct(1 - below)}`;
 }
 
 export const tabOf = (e: Expiry) => `${e.date.slice(5)} ${e.dte}d`;
@@ -121,7 +122,7 @@ export function densityChart(e: Expiry): ChartBody {
 }
 export function cumulativeChart(e: Expiry): ChartBody {
   return {
-    kind: 'chart', xKind: 'value', yLabel: 'Cumulative', t: e.curve.S, legend: 'names', fixedRange: [0, 1],
+    kind: 'chart', xKind: 'value', yLabel: 'Cumulative', t: e.curve.S, legend: 'names',
     series: [{ name: 'CDF', c: e.curve.cdf }],
     method: `The probability of ending below each price. It reaches one half at ${num(e.quantiles.median)}.`,
   };
@@ -152,8 +153,6 @@ export function placeFrom(get: (key: string) => unknown): Place {
   const measure = get('measure');
   return { tab: get('tab') === 'map' ? 'map' : 'prob', measure: typeof measure === 'string' && measure !== '' ? measure : null };
 }
-/** The fields the filters read, on a name the server has only a ticker for (SPY, SPX): it passes no filter, as in v1. */
-const BARE = { index: [], market_cap: null, theme_ids: [], earnings_date: null, rules: {} };
 /** The picker's names: the ones with no fittable expiry last, still there to be picked (avo 10 Dec 2026). */
-export const listed = (names: ReadonlyArray<Partial<Name> & Pick<Name, 'ticker' | 'name'>>): Name[] => names.map((n) => ({ ...BARE, ...n })).sort((a, b) => Number(a.dim ?? false) - Number(b.dim ?? false));
+export const listed = (names: readonly Name[]) => [...names].sort((a, b) => Number(a.dim ?? false) - Number(b.dim ?? false));
 export const THIN = 'no fittable expiry';
