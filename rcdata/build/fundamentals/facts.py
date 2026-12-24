@@ -239,15 +239,15 @@ def _in_usd(body: dict, fx: dict, only: str | None = None, usd_reports: set[str]
             for f in conv:
                 k = (f.get("start"), f.get("end"), _annual_report_fact(f))
                 last[k] = max(last.get(k, ("", "", 0)), (f.get("filed") or "", f.get("accn") or "", f["val"]))
-            mine, kept = {id(f) for f in own}, []
+            mine, newer, others = {id(f) for f in own}, [], []
             for f in out.get(usd) or []:
                 *filing, val = last.get((f.get("start"), f.get("end"), _annual_report_fact(f)), ("", "", None))
                 if (f.get("start"), f.get("end")) not in spans:
-                    kept.append(f)
+                    others.append(f)
                 elif id(f) in mine and [f.get("filed") or "", f.get("accn") or ""] > filing:
                     moved = val is not None and abs(f["val"] - val) > (PART_OF_DEBT - 1) * abs(val)
-                    kept.append({**f, "basis": "restated"} if moved else f)
-            out[usd] = kept + conv  # the reader takes the first of two reports filed on one day
+                    newer.append({**f, "basis": "restated"} if moved else f)
+            out[usd] = newer + conv + others     # the reader takes the first of two facts filed on one day
             changed = True
     return {**body, "units": out} if changed else body
 

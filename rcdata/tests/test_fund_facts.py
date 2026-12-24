@@ -978,6 +978,18 @@ def test_which_usd_figure_replaces_the_converted_one_2840(usd, annual, quarterly
     assert got == [annual, quarterly], why
 
 
+def test_a_usd_fact_without_a_start_does_not_push_the_converted_one_of_its_report_out_2840():
+    # GLXG's 20-F tags its year's EPS in its own currency, and 0.001 in USD on the last day alone.
+    filer = _ifrs_filer("USD")
+    accn, filed, end = "0000000002-25-000001", "2025-03-01", "2024-12-31"
+    filer["facts"]["ifrs-full"]["BasicEarningsLossPerShare"] = {"units": {
+        "EUR/shares": [fx._fact(0.18, end, accn, filed, "20-F", "FY", 2024, "2024-01-01")],
+        "USD/shares": [fx._fact(0.001, end, accn, filed, "20-F", "FY", 2024)]}}
+    rates = fx_rates.index_rates([("EUR", d, 1.0) for d in ("2024-01-01", end)])
+    row = _by_key(facts.fact_rows(filer, "2", rates)[0])[("eps_basic", "annual", date(2024, 12, 31))]
+    assert row["value"] == pytest.approx(0.18)
+
+
 def test_a_translation_in_an_older_report_stays_one_after_the_move_to_usd_2840():
     # JOYY reported in CNY until 2021 with a USD column at the year-end rate; its newest report is in USD.
     filer = _ifrs_filer("USD")
