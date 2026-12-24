@@ -262,37 +262,39 @@ def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cove
 def test_a_share_count_far_too_high_is_corrected_and_the_filed_value_stands(monkeypatch, http_mock):
     """#2850, live: BAC-PL 2021 Q4 at 1,000 times its shares made $79M read as $79B. Filer 5 has a big book, so only
     the other holders say its MSFT count is wrong (Russell); its AAPL columns are swapped (OFI Invest 2023 Q1); its
-    BF-A value really is in thousands. Filer 6's MSFT would be worth more than its book; its BF-B value is 580 times
-    too low, which says nothing against the count (PNC's IVV, 2026 Q3)."""
+    BF-A value really is in thousands. Filer 6's MSFT would be worth more than its book. Filer 7's would too, but it is
+    in thousands (Athos 2023 Q1), and its BF-B value, 580 times too low, says nothing against the count (PNC's IVV)."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
     e = ox.Edgar()
     filers = [_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 5)]
     five = {"594918104": (40_000, 100_000), "037833100": (100, 23_000), "115637100": (6, 100)}
-    six = {"594918104": (140, 350), "115637209": (0.1, 1)}
+    six, seven = {"594918104": (56, 350)}, {"594918104": (140, 350), "115637209": (0.1, 1)}
 
     def lines(odd, n):
         return [_h(f"ISSUER {c}", c, *odd.get(c, (px * n, n))) for c, px in PRICES.items()]
 
     filers += [_f("0002000005-26-000005", 2000005, "2026-10-27",
                   lines(five, 100) + [_h("NO PRICE", "999999999", 1_000_000_000, 1)]),
-               _f("0002000006-26-000006", 2000006, "2026-10-27", lines(six, 1))]
+               _f("0002000006-26-000006", 2000006, "2026-10-27", lines(six, 1)),
+               _f("0002000007-26-000007", 2000007, "2026-10-27", lines(seven, 1))]
     e.add_day("2026-10-27", filers)
     e.install(http_mock)
     _thirteen_f(as_of="2026-10-28")
     row = _serve()
     assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
     got = {t: (s, v) for t, s, v in _served("SELECT ticker, shares, value FROM sec13f_ticker_period")}
-    assert got["MSFT"] == pytest.approx((500.35, 200_140), rel=1e-4)
-    assert got["AAPL"] == pytest.approx((501, 115_230), rel=1e-4)
-    assert _served("SELECT sum(value) FROM sec13f_cusip_map WHERE cusip = '115637100'") == [(30_060.0,)]
+    assert got["MSFT"] == pytest.approx((850.14, 340_056), rel=1e-4)
+    assert got["AAPL"] == pytest.approx((502, 115_460), rel=1e-4)
+    assert _served("SELECT sum(value) FROM sec13f_cusip_map WHERE cusip = '115637100'") == [(30_120.0,)]
     issues = _issues()
     assert issues[("share_row_replaced", "2000005|2026-09-30|594918104")] == (
         "MANAGER 2000005, 2026-09-30, 594918104: 100,000 shares read as 100 ($40,000)")
     assert {k for k in issues if k[0] == "value_row_replaced"} == {
         ("value_row_replaced", "2000005|2026-09-30|115637100"),
-        ("value_row_replaced", "2000006|2026-09-30|115637209")}
+        ("value_row_replaced", "2000007|2026-09-30|115637209"),
+        ("value_row_replaced", "2000007|2026-09-30|594918104")}
     assert "3 holdings whose share count was wrong by 300 times or more" in row["note"]
 
 

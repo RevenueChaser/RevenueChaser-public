@@ -33,14 +33,19 @@
   filer's factor, is read at that price (``value_row_replaced`` on the issues board), unless its share count is what
   is wrong.
 - *A share count that is wrong* (#2850: BAC-PL 2021 Q4, 54.5 million shares of a $1,000 preferred at a filed $79M,
-  read as $79B). Of a holding whose VALUE lies 300 times or more **below** its price: when the two columns are
-  swapped (the VALUE field times the price is the share field, within ``SWAP_ROOM``, and the gap is not ``UNIT_BAND``),
-  they are swapped back; else, in a filer the median test can judge (``MIN_NAMES``), the VALUE stands and the shares
-  are read as VALUE over price when the count cannot be right: at the price the filer's lines of the CUSIP would be
-  worth more than its whole book, or hold more than all the holders whose lines agree with the price. Any other such
-  line is read at the price as before: tried on six live quarters (24 Dec 2026), a rule that also doubted the lines
-  not 1,000 times off took away real positions (PNC's IVV, 13 million shares). ``share_row_replaced`` on the issues
-  board. Nothing else changes a filed share count, but a line's units (``LINE_MOVES``).
+  read as $79B). A holding whose VALUE lies 300 times or more **below** its price is read at that price, as above,
+  unless its share count cannot be right. Then the VALUE stands and the shares are VALUE over price, in a filer the
+  median test can judge (``MIN_NAMES``), when at the price the filer's lines of the CUSIP
+
+  - would be worth more than its whole book, while few of its names (``FAR_SHARE``) are this far off, so the book can
+    be trusted, and the gap is not ``UNIT_BAND``, which is a VALUE in thousands (Athos, 2023 Q1); or
+  - would hold more than all the holders whose lines agree with the price, for a price of ``DEAR`` or more or a gap
+    beyond any step of 1,000: one fund can hold most of a small company (Stonepine's RADX, 2026 Q2).
+
+  Two columns that are swapped (the VALUE field times the price is the share field, within ``SWAP_ROOM``) are swapped
+  back when the filer has ``SWAPS`` such lines or the count is too high in one of the two ways. ``share_row_replaced``
+  on the issues board. The limits were set on six live quarters (24 Dec 2026) so that no real position goes: some
+  wrong counts stay priced up. Nothing else changes a filed share count, but a line's units (``LINE_MOVES``).
 - *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
   the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
   units: ``line_moved``; (1) Compustat's dated identifier
@@ -216,10 +221,12 @@ DOWN_STEPS = (10.0, 100.0)
 # the median test) but not by more (#932).
 COVER_ROOM = 1.0 / SCALE_BAND[0]
 ROW_BAND = 300.0                         # one holding this far from its consensus price is read at that price (#780)
-# The two columns of a holding are swapped when VALUE times the price is the share field (#2850). A VALUE in thousands
-# looks the same at a price near 32, so a gap of about 1,000 is never read as a swap.
+# When a share count and not the VALUE is wrong (#2850, module doc).
 SWAP_ROOM = 1.01
-UNIT_BAND = (750.0, 1250.0)
+SWAPS = 3                                # one line can look swapped by chance (GFS Advisors' ET, 2026 Q2)
+UNIT_BAND = (750.0, 1250.0)              # a VALUE in thousands, with room for the filer's own price
+FAR_SHARE = 0.2
+DEAR = 300.0                             # dollars a share: BRK-A, a preferred of $1,000 counted by its face amount
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -1229,7 +1236,7 @@ class OwnershipServe:
         (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
         _by_period(con, periods, "_far", f"""
             SELECT l.rowid, l.cik, l.period, l.cusip, l.filer_name, l.shares, l.value_usd * coalesce(x.factor, 1.0),
-                   p.px, coalesce(x.factor, 1.0), l.value_scale, coalesce(x.names, 0) >= {MIN_NAMES},
+                   p.px, coalesce(x.factor, 1.0), l.value_scale, coalesce(x.names, 0),
                    l.cover_value * coalesce(x.factor, 1.0)
             FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
             LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
@@ -1238,7 +1245,7 @@ class OwnershipServe:
                    OR l.value_usd * coalesce(x.factor, 1.0) * {ROW_BAND!r} < l.shares * p.px)""",
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("shares", "DOUBLE"), ("value", "DOUBLE"), ("px", "DOUBLE"), ("factor", "DOUBLE"),
-                    ("scale", "INTEGER"), ("judged", "BOOLEAN"), ("cover", "DOUBLE")])
+                    ("scale", "INTEGER"), ("names", "BIGINT"), ("cover", "DOUBLE")])
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _rowfix AS
             WITH book AS (SELECT cik, period, sum(value_usd) AS filed FROM _long SEMI JOIN _far USING (cik, period)
                           GROUP BY ALL),
@@ -1246,21 +1253,30 @@ class OwnershipServe:
                  mine AS (SELECT cik, cusip, period, sum(shares) AS shares FROM _far GROUP BY ALL),
                  every AS (SELECT cusip, period, sum(shares) AS shares FROM _long SEMI JOIN _far USING (cusip, period)
                            GROUP BY ALL),
-                 w AS (SELECT f.*, f.shares * f.px / f.value AS gap, f.value / f.factor / f.scale AS field,
-                              m.shares * f.px > greatest(b.filed * f.factor, coalesce(f.cover, 0))
-                              OR m.shares > e.shares - o.shares AS too_many
+                 low AS (SELECT cik, period, count(DISTINCT cusip) AS far FROM _far WHERE shares * px > value
+                         GROUP BY ALL),
+                 w AS (SELECT f.*, f.shares * f.px / f.value AS gap,
+                              gap BETWEEN {UNIT_BAND[0]!r} AND {UNIT_BAND[1]!r} AS thousands,
+                              gap > 1 AND NOT thousands AND f.value / f.factor / f.scale * f.px
+                                BETWEEN f.shares / {SWAP_ROOM!r} AND f.shares * {SWAP_ROOM!r} AS swap,
+                              m.shares * f.px > greatest(b.filed * f.factor, coalesce(f.cover, 0)) AS over_book,
+                              m.shares > e.shares - o.shares AS over_others, coalesce(n.far, 0) AS far
                        FROM _far f JOIN book b USING (cik, period) JOIN off o USING (cusip, period)
-                       JOIN mine m USING (cik, cusip, period) JOIN every e USING (cusip, period)),
-                 k AS (SELECT *, CASE WHEN gap > 1 AND gap NOT BETWEEN {UNIT_BAND[0]!r} AND {UNIT_BAND[1]!r}
-                                           AND field * px BETWEEN shares / {SWAP_ROOM!r} AND shares * {SWAP_ROOM!r}
-                                        THEN 'swapped'
-                                      WHEN gap > 1 AND judged AND too_many THEN 'shares'
+                       JOIN mine m USING (cik, cusip, period) JOIN every e USING (cusip, period)
+                       LEFT JOIN low n USING (cik, period)),
+                 k AS (SELECT *, CASE WHEN swap AND (over_book OR over_others OR count(*) FILTER (WHERE swap)
+                                                       OVER (PARTITION BY cik, period) >= {SWAPS}) THEN 'swapped'
+                                      WHEN gap > 1 AND names >= {MIN_NAMES}
+                                           AND ((over_book AND NOT thousands AND far <= {FAR_SHARE!r} * names)
+                                                OR (over_others AND (px >= {DEAR!r} OR gap > {COVER_ROOM!r})))
+                                        THEN 'shares'
                                       WHEN cover IS NULL OR shares * px <= cover * {COVER_ROOM!r} THEN 'value'
                                  END AS how
                        FROM w)
             SELECT rid, cik, period, cusip, filer_name, value AS old_value, factor, shares AS old_shares, how,
                    CASE how WHEN 'swapped' THEN shares WHEN 'shares' THEN value ELSE shares * px END AS new_value,
-                   CASE how WHEN 'swapped' THEN field WHEN 'shares' THEN value / px ELSE shares END AS new_shares
+                   CASE how WHEN 'swapped' THEN value / factor / scale WHEN 'shares' THEN value / px
+                            ELSE shares END AS new_shares
             FROM k WHERE how IS NOT NULL""")
         con.execute("UPDATE _long SET value_usd = r.new_value / r.factor, shares = r.new_shares FROM _rowfix r "
                     "WHERE _long.rowid = r.rid")
