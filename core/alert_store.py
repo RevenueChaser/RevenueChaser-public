@@ -14,7 +14,6 @@ Both halves are rows of the ops store's append-only ``board_setting_change`` tab
 from __future__ import annotations
 
 import json
-import math
 import re
 import secrets
 import time
@@ -53,11 +52,21 @@ def met(op: str, level: float, price: float) -> bool:
 
 def money(price: float) -> str:
     """Two decimals, up to four when the price has them: 150.00, 0.0532."""
-    return f"{price:,.2f}" if round(price, 2) == price else f"{price:,.4f}".rstrip("0")
+    return f"{price:,.2f}" if round(price, 2) == price else f"{price:,.4f}".rstrip("0")     # save() refuses a fifth decimal
 
 
 def words(alert: dict) -> str:
     return f"{alert['ticker']} {OPS[alert['op']]} {money(alert['price'])}"
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and -1e15 < v < 1e15      # NaN, inf and 10**400 fail
+
+
+def _readable(alert) -> bool:
+    """Whether this code knows the alert; another kind of a later version is not shown and not touched."""
+    return (isinstance(alert, dict) and alert.get("kind") == "price" and isinstance(alert.get("ticker"), str)
+            and alert.get("op") in list(OPS) and _number(alert.get("price")) and type(alert.get("armed_at")) is int)
 
 
 # ── reads ──
@@ -70,7 +79,7 @@ def fired() -> list[dict]:
             body = json.loads(row.get("value_text") or "")
         except ValueError:
             continue
-        if isinstance(body, dict):
+        if isinstance(body, dict) and _number(body.get("at")):
             out.setdefault(row["key"], {**body, "key": row["key"]})
     return list(out.values())
 
@@ -83,10 +92,13 @@ def alerts(firings: list[dict] | None = None) -> list[dict]:
     out = []
     for alert_id, text in settings_store.fold(ops.setting_changes(BOARD)).items():
         try:
-            alert = {**json.loads(text), "id": alert_id}
-            off = by_key.get(fire_key(alert))
-        except (TypeError, ValueError, KeyError):   # an unreadable row is left out, never an error for the rest
+            alert = json.loads(text)
+        except (TypeError, ValueError):
             continue
+        if not _readable(alert):          # left out, never an error for the rest
+            continue
+        alert["id"] = alert_id
+        off = by_key.get(fire_key(alert))
         out.append({**alert, "armed": off is None, "fired": off})
     return sorted(out, key=lambda a: a["armed_at"], reverse=True)
 
@@ -136,11 +148,10 @@ def save(ticker, op, price, note="", *, by: str, sure: bool = False) -> dict:
         errors.append("ticker must be a symbol such as NVDA or BRK-B")
     if not isinstance(op, str) or op not in OPS:
         errors.append("op must be above or below")
-    if (isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 < price <= PRICE_MAX
-            or not math.isfinite(price)):
-        errors.append("price must be a number above 0")
+    if not _number(price) or not 0 < price <= PRICE_MAX or round(price, 4) != price:
+        errors.append("price must be a number above 0 with at most 4 decimals")
     note = unicodedata.normalize("NFC", note).strip() if isinstance(note, str) else None
-    if note is None or len(note) > NOTE_MAX or any(unicodedata.category(c).startswith("C") for c in note):
+    if note is None or len(note) > NOTE_MAX or any(unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp") for c in note):
         errors.append(f"note must be one line of at most {NOTE_MAX} characters")
     if errors:
         raise AlertError(errors)

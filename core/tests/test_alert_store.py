@@ -67,8 +67,9 @@ def test_a_deleted_alert_is_gone_while_its_rows_stay(backend):
     ("", "above", 1, "", "ticker"), (None, "above", 1, "", "ticker"), ("NV DA", "above", 1, "", "ticker"),
     ("NVDA\n", "above", 0, "", "price"), ("NVDA", "near", 1, "", "op"), ("NVDA", ["above"], 1, "", "op"),
     ("NVDA", "above", True, "", "price"), ("NVDA", "above", "150", "", "price"), ("NVDA", "above", -1, "", "price"),
-    ("NVDA", "above", float("nan"), "", "price"), ("NVDA", "above", float("inf"), "", "price"),
-    ("NVDA", "above", 1, "x" * 81, "note"), ("NVDA", "above", 1, "a\nb", "note"), ("NVDA", "above", 1, None, "note"),
+    ("NVDA", "above", float("nan"), "", "price"), ("NVDA", "above", float("inf"), "", "price"), ("NVDA", "above", 10**400, "", "price"),
+    ("NVDA", "above", 1, "x" * 81, "note"), ("NVDA", "above", 1, "a\nb", "note"), ("NVDA", "above", 1, "a\u2028b", "note"),
+    ("NVDA", "above", 149.99999, "", "decimals"), ("NVDA", "above", 0.00001, "", "decimals"), ("NVDA", "above", 1, None, "note"),
     ("NOPE", "above", 1, "", "NOPE"),
 ])
 def test_a_bad_alert_is_refused_by_name_and_nothing_is_written(ticker, op, price, note, word):
@@ -109,8 +110,11 @@ def test_the_armed_cap_holds_for_a_new_alert_and_for_arming_an_old_one(monkeypat
 
 
 def test_a_row_this_code_cannot_read_leaves_the_others_in_place():
-    ops.setting_change(alert_store.BOARD, {"bad": "not json", "old": "{}"}, by="x")
-    ops.setting_change(alert_store.FIRED, {"k": "not json"}, by="x")
+    ops.setting_change(alert_store.BOARD, {
+        "bad": "not json", "old": "{}", "list": "[1]", "bare": '{"kind":"price","armed_at":1}',
+        "text": '{"kind":"price","ticker":"X","op":"above","price":1,"armed_at":"now"}',
+        "board": '{"kind":"board","ticker":"X","op":"above","price":1,"armed_at":1}'}, by="x")
+    ops.setting_change(alert_store.FIRED, {"k": "not json", "l": "{}", "m": '{"at":"now"}'}, by="x")
     alert_store.save("NVDA", "above", 150, by="avo")
     assert [a["ticker"] for a in alert_store.payload()["alerts"]] == ["NVDA"] and alert_store.fired() == []
 
