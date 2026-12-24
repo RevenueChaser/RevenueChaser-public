@@ -112,7 +112,7 @@ def _shape(item) -> tuple[dict | None, str]:
     if high is False:
         return None, "a number is not a number"
     out = {"kind": kind, "point": cr._text(item.get("point"), 200), "source": cr._source(item.get("source")),
-           "quote": cr._text(item.get("quote")), "value": value, "value_high": high,
+           "quote": cr.quote_text(item.get("quote")), "value": value, "value_high": high,
            "unit": cr._text(item.get("unit"), 40)}
     if not out["source"] or not out["quote"]:
         return None, "no source or quote"
