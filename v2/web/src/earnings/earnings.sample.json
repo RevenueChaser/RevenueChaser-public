@@ -800,6 +800,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -820,6 +821,7 @@
          "date": "2025-05-12",
          "implied": 6.75,
          "actual": -7.9,
+         "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -840,6 +842,7 @@
          "date": "2025-08-12",
          "implied": 7.0,
          "actual": 9.4,
+         "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -860,6 +863,7 @@
          "date": "2025-11-12",
          "implied": 7.25,
          "actual": 0.0,
+         "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
          "surprise_dollar": -0.06,
@@ -880,6 +884,7 @@
          "date": "2026-02-12",
          "implied": 7.5,
          "actual": -2.35,
+         "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
          "surprise_dollar": 0.08,
@@ -900,6 +905,7 @@
          "date": "2026-05-12",
          "implied": 7.75,
          "actual": 11.05,
+         "two_day": false,
          "eps_actual": 1.33,
          "eps_est": 1.25,
          "surprise_dollar": 0.08,
@@ -920,6 +926,7 @@
          "date": "2026-08-12",
          "implied": 8.0,
          "actual": 6.0,
+         "two_day": false,
          "eps_actual": 1.24,
          "eps_est": 1.3,
          "surprise_dollar": -0.06,
@@ -940,6 +947,7 @@
          "date": "2026-11-12",
          "implied": 8.25,
          "actual": -12.5,
+         "two_day": false,
          "eps_actual": 1.43,
          "eps_est": 1.35,
          "surprise_dollar": 0.08,
@@ -1137,7 +1145,8 @@
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No past report is shown."
        },
        "beatMiss": {
         "t": "+1 +0",
@@ -1345,6 +1354,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -1365,6 +1375,7 @@
          "date": "2025-05-12",
          "implied": 6.75,
          "actual": -7.9,
+         "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -1385,6 +1396,7 @@
          "date": "2025-08-12",
          "implied": 7.0,
          "actual": 9.4,
+         "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -1405,6 +1417,7 @@
          "date": "2025-11-12",
          "implied": 7.25,
          "actual": 0.0,
+         "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
          "surprise_dollar": -0.06,
@@ -1425,6 +1438,7 @@
          "date": "2026-02-12",
          "implied": 7.5,
          "actual": -2.35,
+         "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
          "surprise_dollar": 0.08,
@@ -1445,6 +1459,7 @@
          "date": "2026-05-12",
          "implied": 7.75,
          "actual": 11.05,
+         "two_day": false,
          "eps_actual": 1.33,
          "eps_est": 1.25,
          "surprise_dollar": 0.08,
@@ -1632,11 +1647,13 @@
        },
        "edge": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the store gives only two-day moves, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No price is stored for this company."
        },
        "beatMiss": {
         "t": "—",
@@ -1649,12 +1666,13 @@
        },
        "price": {
         "t": "—",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No stored price for this name"
        },
        "gex": {
         "t": "N/A",
         "tone": "muted",
-        "tip": "waiting for ThetaData (#2015 GEX)"
+        "tip": "No stored options for this report; they are kept from two evenings before it"
        },
        "liquidity": {
         "t": "N/A",
@@ -1737,7 +1755,7 @@
           ],
           [
            "Avg implied move",
-           "N/A"
+           "not stored"
           ],
           [
            "Over-implied rate",
@@ -1768,7 +1786,7 @@
           ],
           [
            "Avg implied move",
-           "N/A"
+           "not stored"
           ],
           [
            "Over-implied rate",
@@ -1873,11 +1891,13 @@
        },
        "edge": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the store gives only two-day moves, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No past report is shown."
        },
        "beatMiss": {
         "t": "—",
@@ -1892,20 +1912,9 @@
         "t": "$41.20"
        },
        "gex": {
-        "t": "flip N/A",
+        "t": "N/A",
         "tone": "muted",
-        "tip": "Call wall — · Put wall — · Flip — · Magnet —",
-        "levels": [
-         {
-          "key": "S",
-          "kind": "spot",
-          "name": "spot",
-          "strike": "41.20",
-          "tip": "Spot — current price $41.20",
-          "tick": 0.0,
-          "at": 0.0
-         }
-        ]
+        "tip": "No stored options for this report; they are kept from two evenings before it"
        },
        "liquidity": {
         "t": "Tradeable",
@@ -2003,6 +2012,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -2023,6 +2033,7 @@
          "date": "2025-05-12",
          "implied": 6.75,
          "actual": -7.9,
+         "two_day": false,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -2043,6 +2054,7 @@
          "date": "2025-08-12",
          "implied": 7.0,
          "actual": 9.4,
+         "two_day": false,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
@@ -2063,6 +2075,7 @@
          "date": "2025-11-12",
          "implied": 7.25,
          "actual": 0.0,
+         "two_day": false,
          "eps_actual": 1.09,
          "eps_est": 1.15,
          "surprise_dollar": -0.06,
@@ -2083,6 +2096,7 @@
          "date": "2026-02-12",
          "implied": 7.5,
          "actual": -2.35,
+         "two_day": false,
          "eps_actual": 1.28,
          "eps_est": 1.2,
          "surprise_dollar": 0.08,
@@ -2242,11 +2256,13 @@
        },
        "edge": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "Edge needs three past 1-day moves and an expected move. The time of day of a past report is not stored, so the store gives only two-day moves, and those are not compared with the expected move."
        },
        "surprises": {
         "t": "N/A",
-        "tone": "muted"
+        "tone": "muted",
+        "tip": "No past report is shown."
        },
        "beatMiss": {
         "t": "—",
@@ -2261,20 +2277,9 @@
         "t": "$41.20"
        },
        "gex": {
-        "t": "flip N/A",
+        "t": "N/A",
         "tone": "muted",
-        "tip": "Call wall — · Put wall — · Flip — · Magnet —",
-        "levels": [
-         {
-          "key": "S",
-          "kind": "spot",
-          "name": "spot",
-          "strike": "41.20",
-          "tip": "Spot — current price $41.20",
-          "tick": 0.0,
-          "at": 0.0
-         }
-        ]
+        "tip": "No stored options for this report; they are kept from two evenings before it"
        },
        "liquidity": {
         "t": "Tradeable",
@@ -2343,6 +2348,7 @@
          "date": "2025-02-12",
          "implied": 6.5,
          "actual": 4.2,
+         "two_day": false,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -2543,13 +2549,13 @@
          {
           "t": "-9%",
           "tone": "neg",
-          "tip": "Return since print: -9%",
+          "tip": "Return since the report of 2025-02-12: -9%",
           "h": 13.0
          },
          {
           "t": "-14%",
           "tone": "neg",
-          "tip": "Return since print: -14%",
+          "tip": "Return since the report of 2025-05-12: -14%",
           "h": 20.0
          },
          {
@@ -2561,10 +2567,11 @@
          {
           "t": "-2%",
           "tone": "neg",
-          "tip": "Return since print: -2%",
+          "tip": "Return since the report of 2026-12-16: -2%",
           "h": 3.0
          }
-        ]
+        ],
+        "sub": "-1E from 12/16"
        },
        "beatMiss": {
         "t": "+4 -2 -6",
@@ -2643,12 +2650,14 @@
         }
        },
        "price": {
-        "t": "$41.20"
+        "t": "$41.20",
+        "tip": "The last stored close, of 2026-12-04",
+        "sub": "close 12/04"
        },
        "gex": {
-        "t": "-6.4% vs flip",
+        "t": "-3.2% vs flip · 12/21",
         "tone": "neg",
-        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $44.00 · Magnet —",
+        "tip": "Call wall $45.00 · Put wall $38.00 · Flip $44.00 · Magnet — · stored evening of 2026-12-21, spot is that day's close",
         "levels": [
          {
           "key": "P",
@@ -2663,10 +2672,10 @@
           "key": "S",
           "kind": "spot",
           "name": "spot",
-          "strike": "41.20",
-          "tip": "Spot — current price $41.20",
-          "tick": 45.7,
-          "at": 45.7
+          "strike": "42.60",
+          "tip": "Spot — close of 2026-12-21 $42.60",
+          "tick": 65.7,
+          "at": 65.7
          },
          {
           "key": "F",
@@ -2789,6 +2798,7 @@
          "date": "2025-02-12",
          "implied": null,
          "actual": 4.2,
+         "two_day": true,
          "eps_actual": 0.94,
          "eps_est": 1.0,
          "surprise_dollar": -0.06,
@@ -2799,7 +2809,7 @@
           "eps": "$0.94",
           "est": "$1.00",
           "surprise": "-$0.06 (-6.0%)",
-          "actual": "+4.2%",
+          "actual": "+4.2% (two-day)",
           "implied": "N/A",
           "revenue": "N/A"
          }
@@ -2809,6 +2819,7 @@
          "date": "2025-05-12",
          "implied": null,
          "actual": -7.9,
+         "two_day": true,
          "eps_actual": 1.13,
          "eps_est": 1.05,
          "surprise_dollar": 0.08,
@@ -2819,7 +2830,7 @@
           "eps": "$1.13",
           "est": "$1.05",
           "surprise": "+$0.08 (+7.6%)",
-          "actual": "-7.9%",
+          "actual": "-7.9% (two-day)",
           "implied": "N/A",
           "revenue": "N/A"
          }
@@ -2829,17 +2840,19 @@
          "date": "2025-08-12",
          "implied": null,
          "actual": 9.4,
+         "two_day": true,
          "eps_actual": 1.18,
          "eps_est": 1.1,
          "surprise_dollar": 0.08,
          "surprise_pct": 7.27,
          "revenue_actual": null,
          "revenue_est": null,
+         "not_this": "2026-12-04",
          "words": {
           "eps": "$1.18",
           "est": "$1.10",
           "surprise": "+$0.08 (+7.3%)",
-          "actual": "+9.4%",
+          "actual": "+9.4% (two-day)",
           "implied": "N/A",
           "revenue": "N/A"
          }
@@ -2850,11 +2863,11 @@
          "move": [
           [
            "Avg actual move",
-           "7.2%"
+           "7.2% (two-day)"
           ],
           [
            "Avg implied move",
-           "N/A"
+           "not stored"
           ],
           [
            "Over-implied rate",
@@ -2873,6 +2886,10 @@
           [
            "Latest consensus",
            "$1.10"
+          ],
+          [
+           "Newest quarter",
+           "report of 2025-08-12, not of 2026-12-04"
           ]
          ],
          "revenue": []
@@ -2881,11 +2898,11 @@
          "move": [
           [
            "Avg actual move",
-           "7.2%"
+           "7.2% (two-day)"
           ],
           [
            "Avg implied move",
-           "N/A"
+           "not stored"
           ],
           [
            "Over-implied rate",
@@ -2904,6 +2921,10 @@
           [
            "Latest consensus",
            "$1.10"
+          ],
+          [
+           "Newest quarter",
+           "report of 2025-08-12, not of 2026-12-04"
           ]
          ],
          "revenue": []
@@ -3073,7 +3094,7 @@
         "R4 · Volatility",
         "vehicle 0%",
         "Expected-move box, volume-book GEX regime, last-4 straddle",
-        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"
+        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
         "R5 · Positioning",
@@ -3118,6 +3139,22 @@
        "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
        "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
        "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Price, past quarters and GEX — where they come from"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "· Shown only. No rule, score, gate or order reads anything in this list.",
+       "· Price: the last stored daily close, with its day when it is older than the latest session.",
+       "· Past move, two-day: the first close after the report day against the last close before it. The time of day of a past report is not stored, and these two days hold the reaction either way.",
+       "· Return since print: from the first close after the report day to the last stored close. Once this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty.",
+       "· Past implied move: empty. No option price from before those reports is stored.",
+       "· Edge: empty. It compares past 1-day moves with the expected move, and a two-day move is not compared with it.",
+       "· GEX after the report: the last stored evening before the report day, against that evening's close."
       ]
      },
      {
@@ -3577,7 +3614,7 @@
         "R4 · Volatility",
         "vehicle 0%",
         "Expected-move box, volume-book GEX regime, last-4 straddle",
-        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"
+        "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; a name the nightly option chain does not hold has none"
        ],
        [
         "R5 · Positioning",
@@ -3622,6 +3659,22 @@
        "The sum on top runs over the voting rules that returned data. The denominator is fixed: the weights of R3, R7 and R8 while all three voted. Since 23 Dec 2026 only R8 (0.10) votes, so with R8 fully covered Coverage = 0.10 / 0.45 = 22.2%, never 100%, and one rule alone calls no trade.",
        "This is not a hit rate. A 22 does not mean “right 22% of the time.” It means R8 returned data.",
        "A trade call needs ≥50%, so until another rule earns a vote a card with a direction reads WATCH_LOW_COVERAGE."
+      ]
+     },
+     {
+      "kind": "head",
+      "text": "Price, past quarters and GEX — where they come from"
+     },
+     {
+      "kind": "note",
+      "lines": [
+       "· Shown only. No rule, score, gate or order reads anything in this list.",
+       "· Price: the last stored daily close, with its day when it is older than the latest session.",
+       "· Past move, two-day: the first close after the report day against the last close before it. The time of day of a past report is not stored, and these two days hold the reaction either way.",
+       "· Return since print: from the first close after the report day to the last stored close. Once this report has passed, -1E is this report and never an older one: without a stored result or an 8-K with results within ten days of it the bar is empty. It is also empty until a close after it is stored and while the stored prices are older than the latest session. The bar says which report it starts from, or why it is empty.",
+       "· Past implied move: empty. No option price from before those reports is stored.",
+       "· Edge: empty. It compares past 1-day moves with the expected move, and a two-day move is not compared with it.",
+       "· GEX after the report: the last stored evening before the report day, against that evening's close."
       ]
      },
      {

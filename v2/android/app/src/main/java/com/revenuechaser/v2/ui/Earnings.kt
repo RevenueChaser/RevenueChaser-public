@@ -175,7 +175,7 @@ fun earnBody(p: ErPage, tab: String): List<ErColumn> = p.views[tab].orEmpty().fi
 
 // ── the drawings ──
 
-/** v1's scale of the 1D move: 0 in the middle, the largest move or implied move on it and 15% over. */
+/** v1's scale of the report move: 0 in the middle, the largest move or implied move on it and 15% over. */
 fun earnReach(quarters: List<ErQuarter>): Double = 1.15 * maxOf(1.0, quarters.maxOfOrNull { maxOf(abs(it.implied ?: 0.0), abs(it.actual ?: 0.0)) } ?: 1.0)
 /** v1's `yAxisLabels`: round steps of 1, 2, 5 or 10, about five over the scale. */
 fun earnTicks(max: Double): List<Double> {

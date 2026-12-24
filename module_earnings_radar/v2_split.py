@@ -196,7 +196,8 @@ def _prints(td: Node) -> dict:
     for col in box.all(cls="spark-col"):
         bar, label = col.one(cls="spark-track").one("span"), col.one(cls="spark-pct")
         bars.append({"t": label.text(), "tone": tone_of(label), "tip": bar.get("title"), "h": _percent(bar.get("style"), "height")})
-    return {"t": " ".join(b["t"] for b in bars), "tip": box.get("title"), "bars": bars}
+    day = td.one(cls="tw-pct")
+    return {"t": " ".join(b["t"] for b in bars), "tip": box.get("title"), "bars": bars, **({"sub": day.text()} if day else {})}
 
 
 def _beats(td: Node) -> dict:
@@ -413,6 +414,10 @@ def _mean(values: list[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
+#: v1's word beside a past move over both days a report can move, where its time of day is not stored (#2819).
+TWO_DAY = " (two-day)"
+
+
 def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     """``renderPriceMetrics``, ``renderEpsMetrics`` and ``renderRevenueMetrics``: three figures under each chart."""
     both = [q for q in quarters if q["actual"] is not None and q["implied"] is not None]
@@ -424,12 +429,13 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     surprise = _mean([q["surprise_pct"] for q in quarters if q["surprise_pct"] is not None])
     consensus = next((q["eps_est"] for q in reversed(quarters) if q["eps_est"] is not None), None)
     out = {
-        "move": [["Avg actual move", "N/A" if moved is None else f"{_fixed(moved, 1)}%"],
-                 ["Avg implied move", "N/A" if implied is None else f"{_fixed(implied, 1)}%"],
+        "move": [["Avg actual move", "N/A" if moved is None else f"{_fixed(moved, 1)}%" + (TWO_DAY if any(q.get("two_day") for q in quarters) else "")],
+                 ["Avg implied move", "not stored" if implied is None else f"{_fixed(implied, 1)}%"],
                  ["Over-implied rate", f"{_fixed(over / len(both) * 100, 0)}%" if len(both) >= 2 else "Insufficient history"]],
         "eps": [["EPS beat rate", f"{_fixed(beats / len(known) * 100, 0)}%" if known else "N/A"],
                 ["Avg EPS surprise", _pct(surprise)],
-                ["Latest consensus", "N/A" if consensus is None else f"${_fixed(consensus, 2)}"]],
+                ["Latest consensus", "N/A" if consensus is None else f"${_fixed(consensus, 2)}"],
+                *([["Newest quarter", f"report of {quarters[-1]['date']}, not of {quarters[-1]['not_this']}"]] if quarters and quarters[-1].get("not_this") else [])],
         "revenue": [],
     }
     sold = [q for q in quarters if q["revenue_actual"] is not None or q["revenue_est"] is not None]
@@ -453,7 +459,7 @@ def _quarter(q: dict) -> dict:
     surprise = "N/A" if q["eps_est"] is None else _dollar(q["surprise_dollar"]) + (f" ({_pct(q['surprise_pct'])})" if q["surprise_pct"] is not None else "")
     return {**q, "words": {"eps": "N/A" if q["eps_actual"] is None else f"${_fixed(q['eps_actual'], 2)}",
                            "est": "N/A" if q["eps_est"] is None else f"${_fixed(q['eps_est'], 2)}", "surprise": surprise,
-                           "actual": _pct(q["actual"]), "implied": "N/A" if q["implied"] is None else f"±{_fixed(q['implied'], 1)}%",
+                           "actual": _pct(q["actual"]) + (TWO_DAY if q.get("two_day") else ""), "implied": "N/A" if q["implied"] is None else f"±{_fixed(q['implied'], 1)}%",
                            "revenue": _revenue(q["revenue_actual"])}}
 
 

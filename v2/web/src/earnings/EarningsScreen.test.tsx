@@ -228,14 +228,21 @@ it("an open name holds v1's drawer: tiles, rules, radar, structure and every col
   }
 });
 
-it('a name without quarters lists its averages as N/A, as v1, and draws no empty chart (ER8)', async () => {
+it('an old close stands with its day in the panel too (#2819)', async () => {
+  open();
+  await settled();
+  fireEvent.click(rowOf('ZQBB'));
+  expect(rail().textContent).toContain('$41.20 close 12/04 · AM');
+});
+
+it('a name without quarters lists its averages in the words of v1, and draws no empty chart (ER8)', async () => {
   open();
   await settled();
   const n = names.find((x) => x.ticker === 'ZQCC') as Name;
   expect(n.card.quarters).toEqual([]);
   fireEvent.click(rowOf('ZQCC'));
   const drawn = tight(rail().textContent);
-  for (const said of ['Avg actual move: N/A', 'Avg implied move: N/A', 'Over-implied rate: Insufficient history', 'EPS beat rate: N/A', 'Avg EPS surprise: N/A', 'Latest consensus: N/A']) expect(drawn).toContain(tight(said));
+  for (const said of ['Avg actual move: N/A', 'Avg implied move: not stored', 'Over-implied rate: Insufficient history', 'EPS beat rate: N/A', 'Avg EPS surprise: N/A', 'Latest consensus: N/A']) expect(drawn).toContain(tight(said));
   expect(rail().textContent?.match(/No completed earnings history\./g)).toHaveLength(2);
   expect(rail().querySelector('canvas, .rc-er-move')).toBeNull();
 });
