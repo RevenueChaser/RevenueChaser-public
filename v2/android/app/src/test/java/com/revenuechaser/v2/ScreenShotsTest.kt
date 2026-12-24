@@ -1,5 +1,20 @@
 package com.revenuechaser.v2
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.Json
+import com.revenuechaser.v2.ui.take
+import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.WatchListScreen
+import com.revenuechaser.v2.ui.LiveUiState
+import com.revenuechaser.v2.ui.LivePane
+import com.revenuechaser.v2.ui.Bars
+import com.revenuechaser.v2.repo.parseWatchBoard
+import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,18 +23,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -54,6 +66,10 @@ import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
 import com.revenuechaser.v2.ui.LeapsUiState
 import com.revenuechaser.v2.ui.LiveScreen
+import com.revenuechaser.v2.ui.OipdPlace
+import com.revenuechaser.v2.ui.OipdRead
+import com.revenuechaser.v2.ui.OipdScreen
+import com.revenuechaser.v2.ui.OipdUiState
 import com.revenuechaser.v2.ui.REL_RULES
 import com.revenuechaser.v2.ui.RelHeadPart
 import com.revenuechaser.v2.ui.RelUiState
@@ -80,8 +96,6 @@ import com.revenuechaser.v2.ui.passAll
 import com.revenuechaser.v2.ui.themeNodes
 import com.revenuechaser.v2.ui.FundMatrix
 import com.revenuechaser.v2.repo.SLIDER_START
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.VIX_TERM
 import com.revenuechaser.v2.ui.VixRun
@@ -120,6 +134,9 @@ class ScreenShotsTest {
     @get:Rule val compose = createComposeRule()
 
     private val now = Instant.parse("2026-12-10T09:00:00Z").toEpochMilli()
+
+    @Before fun emptyHub() = QuoteHub.reset()
+
     private val body = fixture("fundamentals.json")
     private val board = parseScreener(body, now)!!
     private val head = parsePart(fixture("fund-head.json"))
@@ -484,6 +501,74 @@ class ScreenShotsTest {
         capture()
     }
 
+    // Implied Probability, on the web's invented names.
+    private fun oipdShot(key: String = "aldr", problem: Problem? = null, set: OipdUiState.() -> Unit = {}) {
+        val d = oipdAnswer(key)
+        shot {
+            OipdScreen(
+                OipdRead(d.ticker, d, reading = false, snapshot = Snapshot(null, coNow, problem, checked = true)), d, coNow,
+                remember { OipdUiState().apply { ticker = d.ticker; set() } }, listOf(WatchList("c", "Core", listOf("ALDR"))),
+            )
+        }
+    }
+    private fun scrollTo(text: String) = compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text, substring = true))
+
+    @Test fun oipdFan() {
+        oipdShot()
+        capture()
+    }
+
+    @Test fun oipdExpiry() {
+        oipdShot { expiry = "2027-03-20" }
+        scrollTo("P(S < X)")
+        capture()
+    }
+
+    /** The figures of a flagged expiry have no colour, and the reason stands under them. */
+    @Test fun oipdFlaggedToTheEnd() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("density clipped 118.24%: statistics unreliable")
+        scrollTo("What am I looking at?")
+        capture()
+    }
+
+    @Test fun oipdMap() {
+        oipdShot { place = OipdPlace(map = true) }
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdNotFitted() {
+        oipdShot("noquote", Problem.ServerDown)
+        capture()
+    }
+
+    @Test fun oipdPicking() {
+        oipdShot()
+        compose.onNodeWithText("Search ticker or name").performClick()
+        compose.onNodeWithText("Cask Foods · no fittable expiry").assertExists()
+        capture()
+    }
+
+    @Test fun oipdNoAnswer() {
+        shot { OipdScreen(OipdRead("SPY", reading = false, snapshot = Snapshot(null, null, Problem.ServerDown, "HTTP 503", checked = true)), null, coNow) }
+        compose.onNodeWithText("The board did not load (HTTP 503). Press Refresh to try again.").assertExists()
+        capture()
+    }
+
+    /** No expiry could be fitted, but its open interest still has a map. */
+    @Test fun oipdTooThin() {
+        oipdShot("thin")
+        scrollTo("All strikes")
+        capture()
+    }
+
+    @Test fun oipdFitting() {
+        shot { OipdScreen(OipdRead("BRIO"), oipdAnswer("aldr"), coNow, remember { OipdUiState().apply { ticker = "BRIO" } }) }
+        compose.onNodeWithText("Fitting the stored chain of BRIO…").assertExists()
+        capture()
+    }
+
     // VIX, on the web's invented envelope.
     private val vix = parseVix(VIX_SAMPLE)!!
 
@@ -675,5 +760,106 @@ class ScreenShotsTest {
         )
         shot { LiveScreen(emptyList(), null, now) {} }
         capture()
+    }
+
+    // ── Live's opened ticker, and the watch list's order ──
+
+    private val opening = Instant.parse("2026-12-09T14:30:00Z").epochSecond
+
+    /** Two sessions of invented minutes: a slow wave with a spike of volume every half hour; the last minute still runs. */
+    private fun liveBars(): Bars {
+        val t = (0 until 240).map { opening + 60L * it }
+        fun close(i: Int) = 100 + 4 * kotlin.math.sin(i / 17.0) + 1.1 * kotlin.math.sin(i / 3.0)
+        return Bars(
+            t, t.indices.map { close(it - 1) }, t.indices.map { maxOf(close(it), close(it - 1)) + 0.3 }, t.indices.map { minOf(close(it), close(it - 1)) - 0.25 },
+            t.indices.map(::close), t.indices.map { if (it % 30 == 0) 48_000.0 else 9_000.0 + 70 * (it % 13) }, t.last() + 20.0, null,
+        )
+    }
+
+    private val liveNow = (opening + 60 * 239 + 22) * 1000
+
+    private fun liveFrame() {
+        val ts = opening + 60 * 239 + 20
+        QuoteHub.applyFrame(
+            """{"seq":50,"feed":{"state":"live","since":"","lines_used":"4","last_error":"","not_live":{"DUNE":"its line went to the options flow"},"trading_day":true},
+               "quotes":{"ALDR":{"last":103.42,"bid":103.4,"ask":103.45,"vol":1284300,"ts":$ts,"seq":50},"BRIO":{"last":0.8421,"bid":0.84,"ask":0.8444,"vol":90210,"ts":${ts - 86_400},"seq":49}}}""",
+        )
+    }
+
+    @Test fun liveList() {
+        liveFrame()
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
+        compose.onNodeWithText("not live (options flow)").assertExists()
+        capture()
+    }
+
+    private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
+        liveFrame()
+        val ui = LiveUiState().apply { open("ALDR"); showFlow(flow); bars = liveBars(); set() }
+        shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
+    }
+
+    @Test fun liveChart() {
+        livePane(false)
+        capture()
+    }
+
+    @Test fun liveChartDragged() {
+        livePane(false)
+        val chart = compose.onNodeWithContentDescription("ALDR, one-minute candles", substring = true)
+        chart.performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
+        chart.performTouchInput { click(center) }
+        compose.onNodeWithText("To the newest minute").assertExists()
+        compose.onNodeWithText("Minute 9 Dec", substring = true).assertExists()
+        capture()
+    }
+
+    @Test fun liveFlow() {
+        val step = Json.parseToJsonElement(java.io.File("../../web/src/live/flow.sample.json").readText()).jsonObject["steps"]!!.jsonArray[0].jsonObject
+        val flow = parseLiveFlow(step["flow"].toString().replace("1797604318", "${liveNow / 1000 - 1}").replace("1797604200", "${liveNow / 1000 - 119}"))!!
+        livePane(true) { table = take(null, flow) }
+        compose.onNodeWithContentDescription("Strike 100. Calls: since 19:27 480K 1.2K · 100% ask, today 95.0K 900.", substring = true).assertExists()
+        compose.onNodeWithText("102.50").performScrollTo()
+        capture()
+    }
+
+    private val watchBody = """
+        {"ok":true,"payload":{"lists":[{"id":"mine","name":"Mine","symbols":4,"job":false,"fed":""}],
+          "list":{"id":"mine","name":"Mine","description":"Invented names","job":"","fed":"","map":false,"served":null},
+          "sections":[{"id":"a","name":"Ideas","rows":[
+             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
+             {"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000},
+             {"sym":"NYSE:DUNE","t":"DUNE","nm":"Dune Energy","cov":"us_equity","last":61.75,"chgp":4.1,"chg":2.43,"cap":12000000000},
+             {"sym":"XETR:ECHO","t":"ECHO","why":"no source for a foreign listing","cov":"foreign"}]}],
+          "counts":{"symbols":4,"sections":1,"unsupported":1},"session":"2026-12-09",
+          "tabs":[{"key":"price","label":"Price"},{"key":"performance","label":"Performance"}],"tab":"price","asked":null},
+         "columns":{"price":[["t","Symbol",null,"sym"],["last","Last","$","num"],["chgp","Chg%",null,"pct"],["chg","Chg","$","signed"],["cap","Mkt cap","$","big"]]}}
+    """.trimIndent().toByteArray()
+
+    private fun watchList() {
+        val lines = parseTabValues(
+            """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),
+        )
+        shot {
+            WatchListScreen(
+                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, "price",
+                {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
+            )
+        }
+    }
+
+    /** Each row with its 3-month line, in avo's own order. */
+    @Test fun watchListPrice() {
+        watchList()
+        capture()
+    }
+
+    @Test fun `a watch list sorted by the day's change ends with the name without figures`() {
+        watchList()
+        compose.onNodeWithText("Sort").performClick()
+        compose.onNodeWithText("Chg%").performClick()
+        compose.onNodeWithText("Sort: Chg% ↓").assertExists()
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().positionInRoot.y
+        org.junit.Assert.assertEquals(listOf("DUNE", "ALDR", "CASK", "ECHO"), listOf("ALDR", "CASK", "DUNE", "ECHO").sortedBy(::top))
     }
 }

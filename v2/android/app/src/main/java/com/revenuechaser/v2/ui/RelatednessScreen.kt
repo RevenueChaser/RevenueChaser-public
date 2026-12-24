@@ -236,7 +236,7 @@ private fun RelHeadCard(head: RelHead) = CoPanel {
 
 /** One of v1's four tiles with every line of it. */
 @Composable
-private fun RelTileCard(tile: RelTile, modifier: Modifier) {
+internal fun RelTileCard(tile: RelTile, modifier: Modifier) {
     val c = LocalRc.current
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(c.card2).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(tile.label, color = c.muted, fontSize = 11.sp)

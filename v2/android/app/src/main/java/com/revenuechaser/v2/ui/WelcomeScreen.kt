@@ -117,8 +117,7 @@ private fun toneColor(c: com.revenuechaser.v2.contract.RcColors, tone: Int): Col
 
 /** A tile sparkline in the same 64×20 dp box as a table row's line. */
 @Composable
-private fun RcSparkline(points: List<Double>, modifier: Modifier = Modifier) {
-    val c = LocalRc.current
+internal fun RcSparkline(points: List<Double>, modifier: Modifier = Modifier, color: Color = LocalRc.current.accent) {
     Canvas(modifier.size(width = 64.dp, height = 20.dp)) {
         if (points.size < 2) return@Canvas
         val lo = points.min()
@@ -133,7 +132,7 @@ private fun RcSparkline(points: List<Double>, modifier: Modifier = Modifier) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(
-            path, c.accent,
+            path, color,
             style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
