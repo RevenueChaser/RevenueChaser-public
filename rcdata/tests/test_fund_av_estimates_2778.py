@@ -22,8 +22,11 @@ ANSWER = json.dumps({"symbol": "MSFT", "estimates": [
 E = av_estimates.FUNCTION
 
 
-def _list(*names: str) -> None:
-    base.write_raw(av_estimates.list_path(), "\n".join(names).encode())
+COMPANIES = av_estimates.companies                                 # the ``av`` fixture replaces it
+
+
+def _list(monkeypatch, *names: str) -> None:
+    monkeypatch.setattr(av_estimates, "companies", lambda: list(names))
 
 
 def _meta(ticker: str) -> dict:
@@ -37,7 +40,7 @@ def test_estimates_go_after_the_newest_calls_and_before_the_older_quarters(av, m
     monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"] if t == "HEI" else [])
     av.add(f"function={E}", ANSWER)
     av.add("av.test/query", MEASURED)
-    _list("TM", "GONEQ")
+    _list(monkeypatch, "TM", "GONEQ")
     fx.run(transcripts.NAME, "2026-10-28")
     F = transcripts.FUNCTION
     assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "HEI", "2024Q4"), (E, "TM", None), (E, "GONEQ", None),
@@ -47,14 +50,14 @@ def test_estimates_go_after_the_newest_calls_and_before_the_older_quarters(av, m
     assert av.requests == []                                       # one answer is enough: never asked again
 
 
-def test_the_answer_is_kept_whole_and_an_empty_one_too_but_never_a_refusal(av):  # noqa: F811
+def test_the_answer_is_kept_whole_and_an_empty_one_too_but_never_a_refusal(av, monkeypatch):  # noqa: F811
     def answer(request):
         t = request.url.params.get("symbol")
         body = {"TM": ANSWER, "NONE": "{}", "BAD": '{"Error Message": "Invalid API call"}',
                 "SLOW": '{"Note": "Please spread out your requests."}'}.get(t, MEASURED)
         return 200, body.encode(), {}
     av.add("av.test/query", answer)
-    _list("TM", "NONE", "BAD", "SLOW")
+    _list(monkeypatch, "TM", "NONE", "BAD", "SLOW")
     check = fx.run(transcripts.NAME, "2026-10-28")
     folder = common.raw_dir(av_estimates.FOLDER)
     assert base.read_raw(folder / "TM" / "2026-10-28.json.gz") == ANSWER.encode()
@@ -79,21 +82,20 @@ def test_an_endpoint_that_answers_nothing_does_not_eat_the_list(av, monkeypatch,
     def answer(request):
         return 200, (body if request.url.params.get("function") == E else MEASURED.encode()), {}
     av.add("av.test/query", answer)
-    _list(*(f"T{n}" for n in range(calls + 5)))
+    _list(monkeypatch, *(f"T{n}" for n in range(calls + 5)))
     for _ in range(2):                                             # the rotation starts a run every two minutes
         fx.run(transcripts.NAME, "2026-10-28")
     assert sum(f == E for f, _, _ in _asked(av)) == calls
 
 
-def test_without_a_list_and_for_a_named_ticker_no_estimate_is_asked(av):  # noqa: F811
+def test_a_run_for_a_named_ticker_asks_no_estimate(av, monkeypatch):  # noqa: F811
     av.add("av.test/query", MEASURED)
-    fx.run(transcripts.NAME, "2026-10-28")
-    _list("TM")
-    fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])
-    assert E not in {f for f, _, _ in _asked(av)}
+    _list(monkeypatch, "TM")
+    fx.run(transcripts.NAME, "2026-10-28", names=["MSFT"])
+    assert av.requests and E not in {f for f, _, _ in _asked(av)}
 
 
-def test_the_list_is_the_watch_lists_then_the_universe_then_the_companies_that_left(av, monkeypatch):  # noqa: F811
+def test_the_watch_lists_are_asked_first_then_the_rest_of_the_universe(av, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(av_estimates, "companies", COMPANIES)
     monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"TM", "HEI-A"})
-    assert av_estimates.write_list(["GONEQ", "MSFT"]) == 5
-    assert av_estimates.waiting() == ["HEI-A", "TM", "MSFT", "ORCL", "GONEQ"]
+    assert av_estimates.waiting() == ["HEI-A", "TM", "MSFT", "ORCL"]

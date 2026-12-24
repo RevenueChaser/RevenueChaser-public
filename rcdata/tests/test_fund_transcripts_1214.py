@@ -12,7 +12,7 @@ from revenuechaser.rcdata.build.fundamentals.av_earnings import fiscal_of as _re
 
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.fundamentals import av_earnings, transcripts
+from revenuechaser.rcdata.build.fundamentals import av_earnings, av_estimates, transcripts
 
 from . import fund_fixture as fx
 
@@ -71,6 +71,8 @@ def av(monkeypatch, http_mock):
     # Alpha Vantage's own labels, as its EARNINGS answers on disk give them (#1870); the fetch tests below are about
     # the calls, so the answers are taken as held. ``test_a_company_with_no_av_answer_...`` asks one for real.
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    # The estimates lane of the same run has its own tests (``test_fund_av_estimates_2778``).
+    monkeypatch.setattr(av_estimates, "companies", lambda: [])
     return http_mock
 
 

@@ -388,7 +388,7 @@ class EarningsTranscripts:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         due, ask, rest_newest, rest_ask, rest_panel = self._due(ctx, as_of)
-        estimates = not (ctx.scope and ctx.scope.names) and bool(av_estimates.waiting())
+        estimates = [] if ctx.scope and ctx.scope.names else av_estimates.waiting()
         if not (due or ask or rest_newest or rest_ask or rest_panel or estimates):
             return []
         if not credentials.key_for(KEY):
@@ -409,8 +409,8 @@ class EarningsTranscripts:
             for part, p_due, p_ask in (("watch lists", due, ask), ("rest of the universe", rest_newest, rest_ask),
                                        ("estimates", [], []), ("older quarters", rest_panel, [])):
                 if part == "estimates":
-                    left, capped = 0, estimates and av_estimates.pull(
-                        ctx, lambda call: self._with_key(ctx, keys, turn, call), as_of)
+                    left, capped = 0, av_estimates.pull(
+                        ctx, estimates, lambda call: self._with_key(ctx, keys, turn, call), as_of)
                 else:
                     left, capped = self._part(ctx, keys, turn, out, p_due, p_ask, as_of, part)
                 missing += left
