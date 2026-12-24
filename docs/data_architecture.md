@@ -325,7 +325,7 @@ date; no table or board does its own `date.today()` or UTC-date cut.
 - Open items, kept out of this slice so no board display changes: `provenance._day` still reads epoch as the UTC
   date; the move to `provenance.session_of` happens in wave 5 (#182, Rotation and Co-movement), because it changes
   data-date labels (a Saturday fetch would read as Friday). Early-close days (13:00 ET) stay full days on purpose
-  (conservative: 13:00-16:30 reads `intraday`); revisit only if a writer needs the early-close time.
+  (conservative: 13:00-16:30 reads `intraday`); the real close, 13:00 on a half day, is `calendar.market_close`, for screens.
 
 **The forecast-ledger writer (#128).** `core/ledger.py` is the only code that writes `forecast_ledger`,
 through `rawstore.write_rows` alone. A board freezes its shown picks at the end of a **Fetch** (`no_fetch=False`;

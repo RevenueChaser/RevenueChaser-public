@@ -21,9 +21,10 @@ const TICKER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const HOLD_MS = 45_000;
 const CHART_PX = { Compact: 320, Expanded: 520 } as const;
 
-/** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays (`Feed.trading_day`).
- * shortcut: a half day (24 Dec, closes at 13:00) reads as open until 16:00; needs the early closes in core/calendar.py. */
-export function marketOpen(ms: number): boolean {
+/** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays (`Feed.trading_day`) and
+ * when today ends (`Feed.closes`): 13:00 on a half day. */
+export function marketOpen(ms: number, closes?: number | null): boolean {
+  if (closes != null && ms >= closes * 1000) return false;
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York',
     weekday: 'short',
@@ -67,9 +68,13 @@ type RowProps = {
   onOpenLists: (sym: string) => void;
 };
 
-/** The quote's own mark: live with its age, the time of the last one, or why the ticker has none (A17). */
-function QuoteMark({ ts, why, nowMs, open }: { ts?: number; why?: string; nowMs: number; open: boolean }) {
-  if (why !== undefined) return <span className="rc-live-off" title={why}>not live{why.includes('cap') ? ' (line cap)' : why.includes('options flow') ? ' (options flow)' : ''}</span>;
+/** Why a ticker has no live quote, in the few words a cell holds. What is not the ingest's own reason is IBKR's refusal. */
+const notLive = (why: string) => `not live (${why.includes('cap') ? 'line cap' : why.includes('options flow') ? 'options flow' : 'IBKR refused'})`;
+
+/** The quote's own mark: live with its age, the time of the last one, or why the ticker has none (A17): in short in a
+ * row, in full (`whole`) at the opened ticker. */
+function QuoteMark({ ts, why, nowMs, open, whole = false }: { ts?: number; why?: string; nowMs: number; open: boolean; whole?: boolean }) {
+  if (why !== undefined) return <span className="rc-live-off" title={why}>{whole ? `not live: ${why}` : notLive(why)}</span>;
   if (ts === undefined) return '—';
   const live = open && sameSession(ts * 1000, nowMs); // an older session's price is never live
   return <span className={live ? 'rc-live-mark' : 'rc-live-age'}>{live ? 'live · ' : ''}{quoteTime(ts, nowMs)}</span>;
@@ -113,7 +118,7 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow }
     >
       <p className="rc-live-last">
         <b className="num">{q?.last === undefined ? '—' : price(q.last, '$')}</b>{' '}
-        <QuoteMark ts={q?.ts} why={feed.not_live[sym]} nowMs={nowMs} open={open} />
+        <QuoteMark ts={q?.ts} why={feed.not_live[sym]} nowMs={nowMs} open={open} whole />
         <button type="button" className="rc-button" aria-pressed={flow} onClick={onFlow}>Options flow</button>
       </p>
       {bars !== null && bars.t.length > 0 ? (
@@ -169,7 +174,7 @@ export default function LiveScreen() {
   // The first ticker is open from the start, so the pane never jumps in later.
   const sym = asked ?? tickers[0] ?? null;
 
-  const open = marketOpen(nowMs) && feed.trading_day !== false;
+  const open = marketOpen(nowMs, feed.closes) && feed.trading_day !== false;
   // A tab hidden for longer lets the option contracts go, until it is looked at again. Not while the market is closed:
   // they hold no lines then, and asking again would empty the closing table.
   const [released, setReleased] = useState(false);
