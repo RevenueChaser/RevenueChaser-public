@@ -1,0 +1,203 @@
+package com.revenuechaser.v2.ui
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** What the phone shows of one opened ticker: its one-minute bars (`v2/web/src/live/bars.ts`) and its option flow
+ * (`flow.ts`). The ingest holds both only while the quotes request names the ticker. Pure, so that the test holds it
+ * to the web's own answers (`flow.sample.json`). */
+
+private val AMS = ZoneId.of("Europe/Amsterdam")
+private val NEW_YORK = ZoneId.of("America/New_York")
+private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY_CLOCK = DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.UK)
+private val DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
+
+private fun at(ms: Long, format: DateTimeFormatter) = Instant.ofEpochMilli(ms).atZone(AMS).format(format)
+
+/** True for two times of one New York day: an older session's price is never live. */
+fun sameSession(a: Long, b: Long): Boolean = Instant.ofEpochMilli(a).atZone(NEW_YORK).toLocalDate() == Instant.ofEpochMilli(b).atZone(NEW_YORK).toLocalDate()
+
+/** `19:00` for a time of today's New York day, `23 Dec 19:00` for an older one (`format.ts` `stamp`). */
+fun stamp(ms: Long, nowMs: Long): String = at(ms, if (sameSession(ms, nowMs)) CLOCK else DAY_CLOCK)
+
+private fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+// ── the chart ──
+
+/** The columns are aligned: [t] is a bar's start in seconds, [ts] when the ingest wrote them. */
+class Bars(val t: List<Long>, val o: List<Double>, val h: List<Double>, val l: List<Double>, val c: List<Double>, val v: List<Double>, val ts: Double, val error: String?) {
+    /** The last bar's minute was still running when it was written: its numbers will still move. */
+    val forming: Boolean get() = t.isNotEmpty() && ts < t.last() + 60
+}
+
+fun parseBars(body: String): Bars? = runCatching {
+    val o = Json.parseToJsonElement(body).jsonObject
+    fun column(key: String) = (o[key] as? JsonArray).orEmpty().map { (it as JsonPrimitive).content.toDouble() }
+    val t = column("t").map { it.toLong() }
+    val rest = listOf("o", "h", "l", "c", "v").map(::column)
+    require(rest.all { it.size == t.size })
+    Bars(t, rest[0], rest[1], rest[2], rest[3], rest[4], o.number("ts") ?: 0.0, o.text("error"))
+}.getOrNull()
+
+/** The bars on screen: [fit] of them, up to the one at [end] seconds, or to the newest. */
+fun barsShown(b: Bars, end: Long?, fit: Int): IntRange {
+    val last = if (end == null) b.t.lastIndex else b.t.indexOfLast { it <= end }
+    val to = last.coerceIn(minOf(fit, b.t.size) - 1, b.t.lastIndex)
+    return maxOf(0, to - fit + 1)..to
+}
+
+internal fun amsterdamClock(ms: Long): String = at(ms, CLOCK)
+
+fun barTime(t: Long): String = at(t * 1000, DAY_CLOCK)
+
+/** The clock alone where the label before it already said the day. */
+fun barTicks(b: Bars, shown: IntRange): List<String> {
+    var day = ""
+    return listOf(shown.first, (shown.first + shown.last) / 2, shown.last).distinct().map { i ->
+        val ms = b.t[i] * 1000
+        val said = at(ms, DAY)
+        if (said == day) at(ms, CLOCK) else barTime(b.t[i]).also { day = said }
+    }
+}
+
+fun barSaid(b: Bars, i: Int): String {
+    val which = if (i < b.t.lastIndex) "Minute" else if (b.forming) "Running minute" else "Last minute"
+    fun p(v: Double) = priceText(v, "", null)
+    return "$which ${barTime(b.t[i])}: open ${p(b.o[i])}, high ${p(b.h[i])}, low ${p(b.l[i])}, close ${p(b.c[i])}, volume ${fixed(b.v[i], 0, grouped = true)}."
+}
+
+// ── the option flow ──
+
+/** One contract. Money is in dollars; the `5` figures are this minute's and the four before it. */
+class Contract(
+    val id: Long, val exp: String, val strike: Double, val call: Boolean, val vol: Double?,
+    /** The day's premium, volume times the average price; null where IBKR sent no average. */
+    val prem: Double?,
+    /** The premium that traded since the panel was opened. */
+    val seen: Double,
+    val vol5: Double, val prem5: Double, val above5: Double, val below5: Double,
+)
+
+class Flow(
+    val ts: Double, val since: Double?,
+    /** The option market's own hours. */
+    val open: Boolean,
+    val contracts: List<Contract>, val refused: Int, val delayed: Int, val error: String?,
+)
+
+/** An answer's own time as the door wrote it, which the next question sends back. */
+fun storedAt(body: String): String? = runCatching { Json.parseToJsonElement(body).jsonObject.text("ts") }.getOrNull()
+
+fun parseLiveFlow(body: String): Flow? = runCatching { parseLiveFlow(Json.parseToJsonElement(body).jsonObject) }.getOrNull()
+
+internal fun parseLiveFlow(o: JsonObject) = Flow(
+    o.number("ts") ?: 0.0, o.number("since"), (o["open"] as? JsonPrimitive)?.booleanOrNull == true,
+    (o["contracts"] as? JsonArray).orEmpty().map { el ->
+        val c = el.jsonObject
+        fun sum(key: String) = c.number(key) ?: 0.0
+        Contract(
+            c.number("id")!!.toLong(), c.text("exp")!!, c.number("strike")!!, c.text("right") == "C", c.number("vol"), c.number("prem"),
+            sum("seen"), sum("vol5"), sum("prem5"), sum("above5"), sum("below5"),
+        )
+    },
+    o.number("refused")?.toInt() ?: 0, o.number("delayed")?.toInt() ?: 0, o.text("error"),
+)
+
+/** The ingest writes once a second while the market is open, so figures older than this are not live. */
+private const val OLD_S = 10
+
+fun isOld(f: Flow, nowMs: Long): Boolean = f.open && nowMs / 1000.0 - f.ts > OLD_S
+
+fun expiries(f: Flow): List<String> = f.contracts.map { it.exp }.distinct().sorted()
+
+/** `20261224` as `24 Dec`. */
+fun expiryDay(exp: String): String = runCatching { LocalDate.parse(exp, DateTimeFormatter.BASIC_ISO_DATE).format(DAY) }.getOrDefault(exp)
+
+class StrikeRow(val strike: Double, val call: Contract?, val put: Contract?)
+
+/** One expiry's strikes, ascending; a strike with only one side keeps its row. */
+fun strikes(f: Flow, exp: String): List<StrikeRow> = f.contracts.filter { it.exp == exp }.groupBy { it.strike }.toSortedMap()
+    .map { (strike, both) -> StrikeRow(strike, both.lastOrNull { it.call }, both.lastOrNull { !it.call }) }
+
+/** Which side of the midpoint the last five minutes' premium leaned to, as a share of what had a side. */
+fun lean(c: Contract): String {
+    val sided = c.above5 + c.below5
+    if (sided <= 0) return ""
+    if (abs(c.above5 - c.below5) / c.prem5 < 0.02) return "balanced"   // of all the premium (avo's rule)
+    val (share, side) = if (c.above5 > c.below5) c.above5 to "ask" else c.below5 to "bid"
+    return "${(share / sided * 100).roundToInt()}% $side"
+}
+
+/** What is missing from the table and why, or an empty line. */
+fun flowGaps(f: Flow): String {
+    val total = f.contracts.size + f.refused
+    return listOfNotNull(
+        if (f.refused > 0) "IBKR refused ${f.refused} of $total contracts." else null,
+        if (f.delayed > 0) "${f.delayed} of $total contracts have only delayed prices; their figures stay empty." else null,
+    ).joinToString(" ")
+}
+
+/** The last answer, and when each contract joined: the server counts one from zero when the price moves and its strike comes in. */
+class FlowTable(val flow: Flow, val joined: Map<Long, Double>)
+
+/** The next answer beside what is drawn. Opened again after the close, the server has no contracts: the last table stays. */
+fun take(before: FlowTable?, next: Flow): FlowTable {
+    if (before != null && before.flow.contracts.isNotEmpty() && !next.open && next.contracts.isEmpty())
+        return FlowTable(before.flow.let { Flow(it.ts, it.since, false, it.contracts, it.refused, it.delayed, it.error) }, before.joined)
+    val known = before?.takeIf { it.flow.since == next.since }?.joined
+    val first = next.since ?: next.ts
+    return FlowTable(next, next.contracts.associate { it.id to if (known == null) first else known[it.id] ?: next.ts })
+}
+
+/** What the last-five-minutes columns really hold for the expiry on screen. */
+fun fiveLabel(table: FlowTable, exp: String?): String {
+    val f = table.flow
+    val started = f.since ?: 0.0
+    val late = f.contracts.any { c -> (table.joined[c.id] ?: started).let { c.exp == exp && it > started && f.ts - it < 300 } }
+    if (late) return "up to 5 min"
+    return if (f.since == null || f.ts - f.since >= 300) "5 min" else "since ${at((f.since * 1000).toLong(), CLOCK)}"
+}
+
+private fun count(v: Double) = if (v < 1_000) fixed(v, 0) else fmtCompact(v)
+
+/** A cell: the premium, and the small line under it. */
+data class FlowCell(val figure: String, val detail: String)
+
+fun lastFive(c: Contract?): FlowCell =
+    if (c == null || c.vol5 <= 0) FlowCell(DASH, "") else FlowCell(fmtCompact(c.prem5), listOf(count(c.vol5), lean(c)).filter { it.isNotEmpty() }.joinToString(" · "))
+
+/** The day so far. Without an average price the premium is only what was seen while the panel was open, and it says "partial". */
+fun wholeDay(c: Contract?): FlowCell = when {
+    c == null || c.vol == null || c.vol == 0.0 -> FlowCell(DASH, "")
+    c.prem != null -> FlowCell(fmtCompact(c.prem), count(c.vol))
+    c.seen > 0 -> FlowCell(fmtCompact(c.seen), "partial")
+    else -> FlowCell(DASH, count(c.vol))
+}
+
+/** The line over the table: the feed is off, the figures are old, or the market is closed. The flag is amber's. */
+fun flowBanner(f: Flow, feedOff: Boolean, nowMs: Long): Pair<String, Boolean>? {
+    val ms = (f.ts * 1000).toLong()
+    val last = stamp(ms, nowMs)
+    val behind = ((nowMs - ms) / 1000.0).roundToInt()
+    return when {
+        feedOff -> "The live feed is not running. These are the last figures, from $last." to true
+        isOld(f, nowMs) -> "Old figures: the last update came at $last, ${if (behind < 60) "${behind}s ago" else age(nowMs - ms)}." to true
+        !f.open -> "Options are closed. These are the last figures, from $last." to false
+        else -> null
+    }
+}

@@ -1,5 +1,20 @@
 package com.revenuechaser.v2
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.Json
+import com.revenuechaser.v2.ui.take
+import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.WatchListScreen
+import com.revenuechaser.v2.ui.LiveUiState
+import com.revenuechaser.v2.ui.LivePane
+import com.revenuechaser.v2.ui.Bars
+import com.revenuechaser.v2.repo.parseWatchBoard
+import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -587,5 +602,106 @@ class ScreenShotsTest {
         )
         shot { LiveScreen(emptyList(), null, now) {} }
         capture()
+    }
+
+    // ── Live's opened ticker, and the watch list's order ──
+
+    private val opening = Instant.parse("2026-12-09T14:30:00Z").epochSecond
+
+    /** Two sessions of invented minutes: a slow wave with a spike of volume every half hour; the last minute still runs. */
+    private fun liveBars(): Bars {
+        val t = (0 until 240).map { opening + 60L * it }
+        fun close(i: Int) = 100 + 4 * kotlin.math.sin(i / 17.0) + 1.1 * kotlin.math.sin(i / 3.0)
+        return Bars(
+            t, t.indices.map { close(it - 1) }, t.indices.map { maxOf(close(it), close(it - 1)) + 0.3 }, t.indices.map { minOf(close(it), close(it - 1)) - 0.25 },
+            t.indices.map(::close), t.indices.map { if (it % 30 == 0) 48_000.0 else 9_000.0 + 70 * (it % 13) }, t.last() + 20.0, null,
+        )
+    }
+
+    private val liveNow = (opening + 60 * 239 + 22) * 1000
+
+    private fun liveFrame() {
+        val ts = opening + 60 * 239 + 20
+        QuoteHub.applyFrame(
+            """{"seq":50,"feed":{"state":"live","since":"","lines_used":"4","last_error":"","not_live":{"DUNE":"its line went to the options flow"},"trading_day":true},
+               "quotes":{"ALDR":{"last":103.42,"bid":103.4,"ask":103.45,"vol":1284300,"ts":$ts,"seq":50},"BRIO":{"last":0.8421,"bid":0.84,"ask":0.8444,"vol":90210,"ts":${ts - 86_400},"seq":49}}}""",
+        )
+    }
+
+    @Test fun liveList() {
+        liveFrame()
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
+        compose.onNodeWithText("not live (options flow)").assertExists()
+        capture()
+    }
+
+    private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
+        liveFrame()
+        val ui = LiveUiState().apply { open("ALDR"); flowOn = flow; bars = liveBars(); set() }
+        shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
+    }
+
+    @Test fun liveChart() {
+        livePane(false)
+        capture()
+    }
+
+    @Test fun liveChartDragged() {
+        livePane(false)
+        val chart = compose.onNodeWithContentDescription("ALDR, one-minute candles", substring = true)
+        chart.performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
+        chart.performTouchInput { click(center) }
+        compose.onNodeWithText("To the newest minute").assertExists()
+        compose.onNodeWithText("Minute 9 Dec", substring = true).assertExists()
+        capture()
+    }
+
+    @Test fun liveFlow() {
+        val step = Json.parseToJsonElement(java.io.File("../../web/src/live/flow.sample.json").readText()).jsonObject["steps"]!!.jsonArray[0].jsonObject
+        val flow = parseLiveFlow(step["flow"].toString().replace("1797604318", "${liveNow / 1000 - 1}").replace("1797604200", "${liveNow / 1000 - 119}"))!!
+        livePane(true) { table = take(null, flow) }
+        compose.onNodeWithText("Puts $", substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("102.50").performScrollTo()
+        capture()
+    }
+
+    private val watchBody = """
+        {"ok":true,"payload":{"lists":[{"id":"mine","name":"Mine","symbols":4,"job":false,"fed":""}],
+          "list":{"id":"mine","name":"Mine","description":"Invented names","job":"","fed":"","map":false,"served":null},
+          "sections":[{"id":"a","name":"Ideas","rows":[
+             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
+             {"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000},
+             {"sym":"NYSE:DUNE","t":"DUNE","nm":"Dune Energy","cov":"us_equity","last":61.75,"chgp":4.1,"chg":2.43,"cap":12000000000},
+             {"sym":"XETR:ECHO","t":"ECHO","why":"no source for a foreign listing","cov":"foreign"}]}],
+          "counts":{"symbols":4,"sections":1,"unsupported":1},"session":"2026-12-09",
+          "tabs":[{"key":"price","label":"Price"},{"key":"performance","label":"Performance"}],"tab":"price","asked":null},
+         "columns":{"price":[["t","Symbol",null,"sym"],["last","Last","$","num"],["chgp","Chg%",null,"pct"],["chg","Chg","$","signed"],["cap","Mkt cap","$","big"]]}}
+    """.trimIndent().toByteArray()
+
+    private fun watchList() {
+        val lines = parseTabValues(
+            """{"ok":true,"tab":"trend","values":{"NASDAQ:ALDR":{"p3M":12.5,"line":[90,92,91,97,101,103.4]},"NYSE:CASK":{"p3M":-8.1,"line":[22,23,21.5,21,20.6,20.1]},"NYSE:DUNE":{"p3M":3.0,"line":[60,58,57,59,60,61.75]}}}""".toByteArray(),
+        )
+        shot {
+            WatchListScreen(
+                Snapshot(watchBody, now, checked = true), parseWatchBoard(watchBody), null, lines, emptyList(), now, false, "price",
+                {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
+            )
+        }
+    }
+
+    /** Each row with its 3-month line, in avo's own order. */
+    @Test fun watchListPrice() {
+        watchList()
+        capture()
+    }
+
+    @Test fun `a watch list sorted by the day's change ends with the name without figures`() {
+        watchList()
+        compose.onNodeWithText("Sort").performClick()
+        compose.onNodeWithText("Chg%").performClick()
+        compose.onNodeWithText("Sort: Chg% ↓").assertExists()
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().positionInRoot.y
+        org.junit.Assert.assertEquals(listOf("DUNE", "ALDR", "CASK", "ECHO"), listOf("ALDR", "CASK", "DUNE", "ECHO").sortedBy(::top))
     }
 }

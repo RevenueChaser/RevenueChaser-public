@@ -38,6 +38,8 @@ data class Feed(
     val linesUsed: String,
     val lastError: String,
     val notLive: Map<String, String>,
+    /** False on a New York holiday; the door knows the calendar, this phone only the clock. */
+    val tradingDay: Boolean = true,
 )
 
 private val QJSON = Json { ignoreUnknownKeys = true }
@@ -82,8 +84,10 @@ object QuoteHub {
         if (!hasSeq && feedObj == null && quotesObj == null) return false
 
         val frameSeq = root.long("seq")
-        if (frameSeq != null && frameSeq < _seq.value && quotesObj.isNullOrEmpty()) return false
-        if (frameSeq != null && frameSeq > _seq.value) _seq.value = frameSeq
+        // An old, empty answer. A feed that is not live is news at any number: Redis was emptied and counts again.
+        val bothLive = _feed.value.state == "live" && (feedObj == null || feedObj.str("state") == "live")
+        if (frameSeq != null && frameSeq < _seq.value && quotesObj.isNullOrEmpty() && bothLive) return false
+        if (frameSeq != null) _seq.value = frameSeq
 
         if (feedObj != null) {
             val notLive = mutableMapOf<String, String>()
@@ -97,6 +101,7 @@ object QuoteHub {
                 linesUsed = feedObj.str("lines_used") ?: "",
                 lastError = feedObj.str("last_error") ?: "",
                 notLive = notLive,
+                tradingDay = feedObj["trading_day"].prim()?.booleanOrNull != false,
             )
         }
 
@@ -112,7 +117,8 @@ object QuoteHub {
             )
             val flow = quotes.getOrPut(sym) { MutableStateFlow(null) }
             val old = flow.value
-            if (old == null || old.seq < q.seq) flow.value = q
+            // Never back to an older quote. A lower number with a later time is new: Redis was emptied and counts again.
+            if (old == null || old.seq < q.seq || old.ts < q.ts) flow.value = q
         }
         reached.value = true
         return true
@@ -126,7 +132,8 @@ object QuoteHub {
     }
 
     /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next. */
-    suspend fun poll(door: Door, list: String?, board: String?, metered: () -> Boolean) {
+    /** [sym] is the one ticker the screen opened, which also gets its bars, and [flow] that ticker again while its option flow is on screen. */
+    suspend fun poll(door: Door, list: String?, board: String?, sym: String? = null, flow: String? = null, metered: () -> Boolean) {
         // The last feed the door itself sent: a 204 after a down feed of ours puts it back (as the web, #2352 F3).
         var doorFeed: Feed? = null
         while (currentCoroutineContext().isActive) {
@@ -134,6 +141,8 @@ object QuoteHub {
                 append("api/v1/quotes?since=${_seq.value}")
                 if (!list.isNullOrEmpty()) append("&list=${enc(list)}")
                 if (!board.isNullOrEmpty()) append("&board=${enc(board)}")
+                if (!sym.isNullOrEmpty()) append("&sym=${enc(sym)}")
+                if (!flow.isNullOrEmpty()) append("&flow=${enc(flow)}")
             }
             try {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
@@ -148,5 +157,27 @@ object QuoteHub {
             }
             delay(if (metered()) 3_000L else 1_000L)
         }
+    }
+}
+
+/** Until the first answer: a chart just opened does not wait a whole turn for it. */
+private const val FIRST_MS = 1_000L
+/** A ticker without an answer after this many (a fifth chart, or past the line cap) is asked for at the slow pace. */
+private const val FIRST_TRIES = 10
+
+/** Poll what the ingest stored for one ticker, `bars` or `flow`, until cancelled (`bars.ts` `startStored`). [onNew] hears
+ * every new answer and gives its time back, as written; a failed read keeps the last one on screen. */
+suspend fun pollStored(door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, onNew: suspend (String) -> String?) {
+    var since = "0"
+    var tries = 0
+    while (currentCoroutineContext().isActive) {
+        tries += 1
+        try {
+            val (code, text) = withContext(Dispatchers.IO) { door.getText("api/v1/$kind/${enc(sym)}?since=$since") }
+            if (code == 200) onNew(text)?.let { since = it }
+        } catch (_: IOException) {
+            // The feed line above the table already says that the door is away.
+        }
+        delay(if (since == "0" && tries < FIRST_TRIES) FIRST_MS else if (metered()) maxOf(everyMs, 3_000L) else everyMs)
     }
 }
