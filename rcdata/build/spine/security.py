@@ -708,12 +708,12 @@ class SpineSecurity:
         names = "FROM stg_wrds_idhist WHERE upper(item) = 'TIC' AND itemvalue IS NOT NULL AND"
         former = {(gk, ii, compustat_ticker(tic)) for gk, ii, tic in con.execute(
             f"SELECT gvkey, iid, itemvalue {names} NOT {still_open}").fetchall()}
-        newest = con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom), FALSE {names} {still_open} "
+        newest = con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom), FALSE, NULL {names} {still_open} "
                              "GROUP BY gvkey, iid").fetchall()
-        newest += [(gk, ii, t, True) for t, (gk, ii, _) in etf.etf_series(
+        newest += [(gk, ii, t, True, ex) for t, (gk, ii, ex) in etf.daily_tickers(
             [r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of).items()]
         renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
-        for gk, ii, tic, daily in newest:
+        for gk, ii, tic, daily, exchg in newest:
             new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
             for s in securities.get(gk, []):
                 old, listed = compustat_ticker(s.get("tic")), sec_tickers_of_cik.get(cik, ())
@@ -721,7 +721,7 @@ class SpineSecurity:
                         and not (daily and old in listed and (gk, ii, new) in former)):
                     s["tic"] = tic
                     if daily:
-                        s["exchg"] = None       # of before the rename (RITR: still OTC); the SEC file's exchange counts
+                        s["exchg"] = exchg      # the name file's is of before the rename (RITR: still OTC)
                     if old in listed:
                         renamed[old] = (cik, gk, ii, new)
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}

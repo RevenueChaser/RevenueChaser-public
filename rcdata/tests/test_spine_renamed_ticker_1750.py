@@ -49,26 +49,28 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     """#2747, 23 Dec 2026: ``comp.secd`` carried OMSW while ``security.tic`` and the open ``TIC`` period still said OMH.
     RITR: the name file's open ticker is one the SEC file does not list, its former one is. A ticker the SEC file gives
     another company is not taken, nor a former ticker beside the present one (a last priced day before the rename), nor
-    an OTC one (AMZED). The name file's venue is of before the rename too: RITR stood there as OTC, which is Tier C."""
+    an OTC one (AMZED). The name file's venue is of before the rename too: RITR stood there as OTC, which is Tier C; and
+    a renamed stock that fell to OTC (FELN) is Tier C by the daily file's venue, whatever the SEC file still says."""
     _with(monkeypatch,
           [[4000041, "DAILY BIO INC", "DAYO", "Nasdaq"], [4000041, "DAILY BIO INC", "DAYN", "Nasdaq"],
            [4000042, "REITER CORP", "REIT", "Nasdaq"],
            [4000043, "KEPT CORP", "KEPT", "Nasdaq"], [4000044, "OTHER INC", "OTHR", "Nasdaq"],
            [4000045, "HALTED CORP", "HLTO", "Nasdaq"], [4000045, "HALTED CORP", "HLTN", "Nasdaq"],
-           [4000046, "COUNTER CORP", "CNTR", "Nasdaq"], [4000046, "COUNTER CORP", "CNTRD", "OTC"]],
+           [4000046, "COUNTER CORP", "CNTR", "Nasdaq"], [4000046, "COUNTER CORP", "CNTRD", "OTC"],
+           [4000047, "FELL CORP", "FELO", "Nasdaq"], [4000047, "FELL CORP", "FELN", "Nasdaq"]],
           [_co("050041", "DAILY BIO", "0004000041"), _co("050042", "REITER", "0004000042"),
            _co("050043", "KEPT", "0004000043"), _co("050045", "HALTED", "0004000045"),
-           _co("050046", "COUNTER", "0004000046")],
+           _co("050046", "COUNTER", "0004000046"), _co("050047", "FELL", "0004000047")],
           [_security("050041", "DAYO", "75500X201"), _security("050042", "REITD", "75500X202", exchg=19),
            _security("050043", "KEPT", "75500X203"), _security("050045", "HLTN", "75500X205"),
-           _security("050046", "CNTR", "75500X206")])
+           _security("050046", "CNTR", "75500X206"), _security("050047", "FELO", "75500X207")])
     monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
         _tic("050041", "DAYO", "2021-07-29", None), _tic("050042", "REITD", "2026-11-12", None),
         _tic("050042", "REIT", "2024-08-23", "2026-11-11"), _tic("050043", "KEPT", "2020-01-01", None),
         _tic("050045", "HLTO", "2020-01-01", "2026-11-19"), _tic("050045", "HLTN", "2026-11-20", None)])
-    put_secd([r for g, t in (("050041", "DAYN"), ("050042", "REIT"), ("050043", "OTHR"), ("050045", "HLTO"),
-                               ("050046", "CNTRD"))
-              for r in series(g, "01", t, 3, 1e6, last=date(2026, 11, 20))])
+    put_secd([r for g, t, ex in (("050041", "DAYN", 14), ("050042", "REIT", 14), ("050043", "OTHR", 14),
+                                   ("050045", "HLTO", 14), ("050046", "CNTRD", 19), ("050047", "FELN", 19))
+              for r in series(g, "01", t, 3, 1e6, last=date(2026, 11, 20), exchg=ex)])
     _wrds_snapshot(ARMED_DAY)
 
     assert (_sec("DAYN")["gvkey"], _sec("DAYN")["link_source"]) == ("050041", "tic")
@@ -77,6 +79,7 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
     assert _sec("CNTR")["gvkey"] == "050046" and _sec("CNTRD")["gvkey"] is None
+    assert (_sec("FELN")["gvkey"], _sec("FELN")["tier"]) == ("050047", "C")
 
     # OMEX and TGL: OpenFIGI answers the old ticker too, which kept it a common stock of the universe beside the new one
     monkeypatch.setitem(fx.TICKER_FIGI, "DAYO", {"figi": "BBG0000DAYO1", "ticker": "DAYO", "exchCode": "US",
@@ -87,3 +90,16 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
                                "WHERE asked_ticker = 'DAYO'") == [("present",)]
     assert (_sec("DAYO")["figi"], _sec("DAYO")["security_type"]) == (None, "unknown")
     assert _sec("DAYN")["gvkey"] == "050041"
+
+
+def test_of_two_securities_on_one_ticker_the_one_priced_last_holds_it(built, monkeypatch):
+    """Compustat can write a ticker back over the days before a rename: the older line stays out."""
+    _with(monkeypatch,
+          [[4000048, "TWOLINE CORP", "TWLB", "Nasdaq"], [4000048, "TWOLINE CORP", "TWLN", "Nasdaq"]],
+          [_co("050048", "TWOLINE", "0004000048")],
+          [_security("050048", "TWLX", "75500X208"),
+           {**_security("050048", "TWLB", "75500X209"), "iid": "02"}])
+    put_secd(series("050048", "01", "TWLN", 3, 9e6, last=date(2026, 11, 17))
+             + series("050048", "02", "TWLN", 3, 1e6, last=date(2026, 11, 20)))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("TWLN")["gvkey"], _sec("TWLN")["iid"]) == ("050048", "02")
