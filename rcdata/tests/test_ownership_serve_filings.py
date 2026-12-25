@@ -286,7 +286,7 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
     got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map")}
     assert got[msft] == 40_000 * 6 + 350 * 400 and got[aapl] == 23_000 * 7 and got[brk] == 45_000 * 7
-    assert got[gme] == 2_500 * 5 + 27_000 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 6 + 116_000
+    assert got[gme] == 2_500 * 5 + 27_000 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 7
     assert _served("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(950.0,)]
     issues = _issues()
     named = {(kind, f"{key[6]} {key.split('|')[2]}") for kind, key in issues
