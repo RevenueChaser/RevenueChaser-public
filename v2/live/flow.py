@@ -42,15 +42,15 @@ def _nearest(strikes: list[float], spot: float) -> int:
     return min(range(len(strikes)), key=lambda i: abs(strikes[i] - spot))
 
 
-def pick(rows: list[tws.OptionContract], spot: float, today: date) -> dict[int, tws.OptionContract]:
-    """The ``STRIKES`` strikes nearest ``spot`` of the ``EXPIRIES`` nearest expiries that have not passed."""
+def pick(rows: list[tws.OptionContract], spot: float, today: date, strikes: int = STRIKES) -> dict[int, tws.OptionContract]:
+    """The ``strikes`` strikes nearest ``spot`` of the ``EXPIRIES`` nearest expiries that have not passed."""
     by_expiry: dict[str, list[tws.OptionContract]] = {}
     for c in rows:
         if c.expiry >= today.strftime("%Y%m%d"):
             by_expiry.setdefault(c.expiry, []).append(c)
     out = {}
     for expiry in sorted(by_expiry)[:EXPIRIES]:
-        near = sorted({c.strike for c in by_expiry[expiry]}, key=lambda k: (abs(k - spot), k))[:STRIKES]
+        near = sorted({c.strike for c in by_expiry[expiry]}, key=lambda k: (abs(k - spot), k))[:strikes]
         # SPX lists a monthly and a weekly class on one day. A strike is shown once, from the weekly (SPXW): the
         # monthly settles in the morning.
         for c in sorted(by_expiry[expiry], key=lambda c: c.trading_class):
@@ -115,6 +115,7 @@ class OptionFlow:
         self.figures: dict[int, _Contract] = {}
         self.refused: dict[int, str] = {}
         self.delayed: set[int] = set()     # IBKR has only delayed figures for these, and they are not read
+        self.strikes = STRIKES
         self.centre = self.chosen_at = 0.0
         self.spot: float | None = None
         self.since: float | None = None
@@ -123,8 +124,9 @@ class OptionFlow:
         self.written = float("-inf")
         self.closed_written = False
 
-    def choose(self, now: float, quotes: dict[str, dict]) -> dict[int, tws.OptionContract]:
-        """The contracts that should be on a line now, none while the option market is closed."""
+    def choose(self, now: float, quotes: dict[str, dict], room: int = MAX_FLOW) -> dict[int, tws.OptionContract]:
+        """The contracts that should be on a line now, none while the option market is closed. ``room`` is how many lines
+        they may take: under ``MAX_FLOW`` (price alerts hold the rest) every expiry shows fewer strikes."""
         sym, day = self.want(), self.today()
         if (sym, day) != (self.sym, self.day):
             self._start(sym, day)
@@ -139,8 +141,10 @@ class OptionFlow:
         self.open = self.is_open()
         q = quotes.get(sym, {})
         self.spot = q.get("last") or q.get("bid") or self.spot
-        if self.open and self.rows and self.spot and (not self.chosen or self._moved(now)):
-            self.chosen = pick(self.rows, self.spot, day)
+        strikes = max(1, min(STRIKES, room // (EXPIRIES * 2)))
+        if self.open and self.rows and self.spot and (not self.chosen or strikes != self.strikes or self._moved(now)):
+            self.strikes = strikes
+            self.chosen = pick(self.rows, self.spot, day, strikes)
             self.error = "" if self.chosen else f"the option list of {sym} has no expiry left"
             self.centre, self.chosen_at = self.spot, now
             self.since = self.since or now

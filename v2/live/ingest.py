@@ -34,10 +34,13 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    and asks for every silent chart once more. The key goes when the ticker has been closed for ``RELEASE_S``.
 6. **Option flow** (#1684, ``flow.py``). One ticker's contracts, up to 80 lines, taken before the lists: while the
    panel is open the list keeps its first rows live and the rest are named in ``not_live``. No hold after it closes.
-7. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
+7. **Price alerts** (#1238 step 17, ``alerts.py``). The armed tickers hold a line while New York trades, before anything a
+   screen wants, and the option flow leaves them room. A fault of the alerts is printed and never stops a price.
+8. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
    ``feed_status``.
 
-Nothing is written to a store. Redis keeps latest values only, no history and no pub/sub.
+No quote is written to a store: Redis keeps latest values only, no history and no pub/sub. The one exception is an alert
+that fired, one row of the ops store, written by the alerts' own thread.
 """
 from __future__ import annotations
 
@@ -48,6 +51,7 @@ MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo
 MAX_CHARTS = 4               # bar streams at once; each counts as a line (whether IBKR counts it was not measurable)
 CHART_REPEAT_S = 15          # IBKR refuses the same history request again sooner than this (162)
 CHART_RETRY_S = 60           # a chart can fail for a passing reason (10182, 162), so it is asked again; a quote is not
+SPARE_LINES = 2              # besides the charts: lines the option flow leaves for the opened tickers' own quotes
 MAX_BARS = 800               # two regular sessions of minutes, 780
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
 SYMBOLS_EVERY_S = 2          # how often the wanted set is read (Redis keys; the HTTP reads are cached in wants)
@@ -94,9 +98,11 @@ def feed_status(feed: dict, now: float) -> str:
 
 class Ingest:
     def __init__(self, source: Source, r, symbols: Callable[[], list[str]], *, prefix: str = "rc",
-                 charts: Callable[[], list[str]] = list, flow=None):
+                 charts: Callable[[], list[str]] = list, flow=None, alerts=None):
         self.source, self.r, self.p, self.symbols, self.charts = source, r, prefix, symbols, charts
         self.flow = flow                       # a flow.OptionFlow; not imported here, because the door loads this file
+        self.alerts = alerts                   # an alerts.PriceAlerts; not imported here either
+        self.alerts_faults: set[str] = set()
         self.options: dict[int, object] = {}   # contract id -> the contract on a line
         self.seen: dict[str, float] = {}       # symbol -> the last read that named it
         self.order: list[str] = []
@@ -216,8 +222,21 @@ class Ingest:
             self._ask_silent_charts(now)
             if self.flow is not None:
                 self.flow.write(self.r, self.p, now, live=self.state == "up" and self.options_fault_at is None)
+        self._alerting("step", now, self.last, self.state == "up", self.last_error, self.refused)
         self._write_symbols()
         self._write_feed(now)
+
+    def _alerting(self, what: str, *args):
+        """One call of the alerts; what goes wrong there is printed once and costs no price."""
+        if self.alerts is None:
+            return None
+        try:
+            return getattr(self.alerts, what)(*args)
+        except Exception as e:
+            if (said := f"{what}: {type(e).__name__}: {e}") not in self.alerts_faults:
+                self.alerts_faults.add(said)
+                print(f"live alerts: {said}", flush=True)
+            return None
 
     def _wanted(self, now: float) -> list[str]:
         """The symbols that want a line, in list order; a failed read keeps the last set and says why."""
@@ -240,7 +259,8 @@ class Ingest:
         return self.order
 
     def _sync(self, now: float) -> None:
-        order = self._wanted(now)
+        armed = self._alerting("symbols", now) or []
+        order = list(dict.fromkeys(armed + self._wanted(now)))
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
             self._ask_again(now)
@@ -257,7 +277,8 @@ class Ingest:
         self.refused = {s: why for s, why in self.refused.items() if s in order}
         # The first of the order hold the lines, so a ticker opened now gets one from the end of a full list.
         asked = [s for s in order if s not in self.refused]
-        options = self.flow.choose(now, self.last) if self.flow is not None else {}
+        flow_room = MAX_LINES - MAX_CHARTS - SPARE_LINES - len(armed)
+        options = self.flow.choose(now, self.last, flow_room) if self.flow is not None else {}
         for con_id in sorted(self.options.keys() - options):
             self.source.unsubscribe_option(con_id)
         room = MAX_LINES - len(charts) - len(options)
@@ -444,6 +465,7 @@ class Ingest:
         pipe.zadd(f"{self.p}:quote:changed", {sym: seq})
         pipe.expire(f"{self.p}:quote:changed", QUOTE_TTL_S)
         pipe.execute()
+        self._alerting("tick", sym, self.last[sym], now)
 
     def _bars(self, sym: str, rows: list[tuple], now: float) -> None:
         """Merge ``(t, open, high, low, close, volume)`` rows by their minute; an update replaces the forming bar."""
