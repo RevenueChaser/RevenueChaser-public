@@ -59,6 +59,22 @@ def test_a_stored_against_answer_is_rechecked_offline_and_rewritten_only_with_ap
     assert row["run_id"].startswith("recheck-")
 
 
+def test_a_recheck_keeps_the_time_the_answer_was_read_2719():
+    fx.parquet_root()
+    said = {"at": "2026-12-28T10:00:00+00:00", "run_id": "run-1", "model": "evren-real"}
+    q = questions.register(questions.Question(
+        id="test.read", owner="test", system="s", prompt_version="v1", scope=lambda: ["789019"],
+        inputs=lambda wanted: {"789019": questions.Input("acc", "d.htm", date(2026, 2, 1), "text")},
+        parse=lambda raw: json.loads(raw), check=lambda answer, message: {"x": answer["x"] + 1}, recheck_ok=True,
+        stamp_reading=True))
+    inp = q.inputs(["789019"])["789019"]
+    store(q, "789019", inp, {"x": 1, "read": said}, ['{"x": 1}'])
+    assert reads.recheck("test.read", apply=True)["changed"] == 1
+    row = next(iter(reads.held(q.id).values()))
+    assert json.loads(row["answer"]) == {"x": 2, "read": said} and row["run_id"].startswith("recheck-")
+    assert reads.recheck("test.read")["changed"] == 0
+
+
 def test_a_row_whose_input_moved_is_left_alone_and_counted_text_moved():
     fx.parquet_root()
     q = questions.register(questions.Question(

@@ -2701,7 +2701,10 @@ not pay for the answer again. An `ok` answer on (question, prompt version, compa
 an answer under the question's current prompt version first, then the newest filing. Every call writes one row to the request log (the
 question, the company, the chunk, and `ok`, `unusable reply` or the error with its words). One asker at a time,
 whoever started the run (the lock `sec_reads_ask`); a question is finished and in Parquet before the next one is
-planned, so registration order is run order. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
+planned, so registration order is run order. Inside one question the companies are asked by CIK, unless it names an `order`:
+`earnings.call` asks the watch lists first, then every company by its next report day (#2719). A question with
+`stamp_reading` keeps in its answer when, by which run and by which model it was read (`answer.read`); a recheck moves
+`fetched_at` and `run_id` and leaves that alone. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
 refusal waited out) skips that writer's questions and does **not** fail the run (`reads.outage`): every company stays
 stale for the next pass and the note names the writer, because a failed run exits 1 and the chain behind it does not
 run that night. A rejected key still fails it, and a run whose first five replies are all unusable stops as failed and
