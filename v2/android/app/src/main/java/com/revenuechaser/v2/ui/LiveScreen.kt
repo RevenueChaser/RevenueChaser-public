@@ -346,6 +346,8 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
 
 /** A candle's share of the width: its body and wick are apart from here on; the minutes before are a drag away. */
 private val BAR = 4.dp
+/** Fewer candles than fit (two days of 15 minutes are 52) widen up to this. */
+private val WIDEST_BAR = 14.dp
 
 /** An indicator's own pane adds this to the chart, so the candles keep their height (contract §10). */
 private val OWN_PANE = 72.dp
@@ -397,6 +399,7 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val fit = ((maxWidth - 50.dp) / BAR).toInt().coerceAtLeast(10)
         val shown = barsShown(b, end, fit)
+        val wide = if (shown.count() < fit) minOf((maxWidth - 50.dp) / shown.count(), WIDEST_BAR) else BAR
         // The scale takes the lines in: a Bollinger band lies outside the candles.
         val lines = over.flatMap { x -> x.value.lines.flatMap { line -> shown.mapNotNull { line.v.getOrNull(it) } } }
         val high = maxOf(shown.maxOf { b.h[it] }, lines.maxOrNull() ?: Double.NEGATIVE_INFINITY)
@@ -418,8 +421,8 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
                             CustomAccessibilityAction("Next $one") { step(1) }, CustomAccessibilityAction("Previous $one") { step(-1) },
                             CustomAccessibilityAction("Earlier ${one}s") { move(shown, -fit / 2); true }, CustomAccessibilityAction("Later ${one}s") { move(shown, fit / 2); true },
                         )
-                    }.pointerInput(sym, fit, b.tf) {
-                        val bar = BAR.toPx()
+                    }.pointerInput(sym, fit, b.tf, wide) {
+                        val bar = wide.toPx()
                         var from = shown
                         var gone = 0f
                         detectHorizontalDragGestures(onDragStart = { from = barsShown(newest, end, fit); gone = 0f }) { change, by ->
@@ -427,8 +430,8 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
                             gone += by
                             move(from, -(gone / bar).roundToInt())
                         }
-                    }.pointerInput(sym, fit, b.tf) {
-                        val bar = BAR.toPx()
+                    }.pointerInput(sym, fit, b.tf, wide) {
+                        val bar = wide.toPx()
                         detectTapGestures { tap ->
                             val seen = barsShown(newest, end, fit)
                             val t = newest.t.getOrNull(seen.first + (tap.x / bar).toInt())?.takeIf { it <= newest.t[seen.last] }
@@ -436,7 +439,7 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
                         }
                     },
                 ) {
-                    val bar = BAR.toPx()
+                    val bar = wide.toPx()
                     val pane = OWN_PANE.toPx()
                     val floor = size.height - pane * under.size
                     val prices = floor * 0.74f
@@ -478,8 +481,10 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(end = 50.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                barTicks(b, shown).forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
+            // As wide as the candles, so a time stands under its own; under a few candles only the first has room.
+            val across = if (shown.count() < fit) wide * shown.count() else maxWidth - 50.dp
+            Row(Modifier.width(maxOf(across, 80.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
+                barTicks(b, shown).take(if (across < 160.dp) 1 else 3).forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
             }
         }
     }
