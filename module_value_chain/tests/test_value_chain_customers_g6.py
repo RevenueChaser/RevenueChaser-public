@@ -141,19 +141,21 @@ def test_a_sync_counts_the_customers_a_filing_does_not_name(layer):
     assert info["unnamed"] == {"MSFT": ["Customer B"]}
 
 
-@pytest.mark.parametrize("filing, compustat, want", [
-    (["Customer A", "Customer B"], ["One customer"], ["Customer A", "Customer B"]),
-    ([], ["One customer"], ["One customer"]),
-])
-def test_a_sync_never_adds_compustats_unnamed_customers_to_the_filings(layer, monkeypatch, filing, compustat, want):
+def test_a_sync_never_adds_compustats_unnamed_customers_to_the_filings(layer, monkeypatch):
     """#2637: Compustat's "One customer" is one the filing calls "Customer A" (WDC, DXCM and 20 more)."""
     _filing("We build cloud software for enterprises around the world.")
-    rows = [{"customer": n, "share": 0.2, "period_end": "2025-06-30", "source": source}
-            for source, names in (("wrds/segments", compustat), ("sec/filings", filing)) for n in names]
-    monkeypatch.setattr(engine, "_stored_customers", lambda _rows: {"MSFT": rows})
-    info: dict = {}
-    engine.build_edges(info)
-    assert info["unnamed"] == {"MSFT": want}
+
+    def counted(*rows):
+        monkeypatch.setattr(engine, "_stored_customers", lambda _rows: {"MSFT": [
+            {"customer": n, "share": 0.2, "period_end": "2025-06-30", "source": source} for n, source in rows]})
+        info: dict = {}
+        engine.build_edges(info)
+        return info["unnamed"]["MSFT"]
+
+    compustat = ("One customer", "wrds/segments")
+    filing = [("Customer A", "sec/filings"), ("Customer B", "sec/filings")]
+    assert counted(compustat, *filing) == ["Customer A", "Customer B"]
+    assert counted(compustat) == ["One customer"]
 
 
 def test_an_xbrl_edge_carries_the_corpus_filing_date_not_a_period_end():
