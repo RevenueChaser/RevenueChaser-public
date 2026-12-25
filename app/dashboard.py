@@ -940,18 +940,20 @@ def _view_credit_report() -> str:
 
     ``?week=yyyy-mm-dd`` picks a read report; an unknown one shows the newest.
     """
-    from revenuechaser.module_credit_report import board as cr_board
+    from revenuechaser.module_credit_report import board as cr_board, ingest as cr_ingest
     week = (request.args.get("week") or "").strip() or None
-    return _memo_render("module_credit_report", week, lambda: cr_board.render_html(cr_board.payload(week)))
+    return _memo_render("module_credit_report", (week, cr_ingest.inbox_stamp()), lambda: cr_board.render_html(cr_board.payload(week)))
 
 
 @app.route("/api/credit-report/v2")
 def api_credit_report_v2():
     """What v2's Credit Report screen draws of one weekly report (#1238): v1's page as words for ``?week=yyyy-mm-dd`` (an
-    unknown one is the newest), read from the board's store and re-used while no data file changed. Starts nothing."""
-    from revenuechaser.module_credit_report import board as cr_board, v2 as cr_v2
+    unknown one is the newest), read from the board's store and re-used while no data file and no file of its inbox
+    changed. Starts nothing."""
+    from revenuechaser.module_credit_report import board as cr_board, ingest as cr_ingest, v2 as cr_v2
     week = (request.args.get("week") or "").strip() or None
-    return jsonify(_memo_render("module_credit_report_v2", week, lambda: cr_v2.report_answer(cr_board.report(week))))
+    return jsonify(_memo_render("module_credit_report_v2", (week, cr_ingest.inbox_stamp()),
+                                lambda: cr_v2.report_answer(cr_board.report(week))))
 
 
 @app.route("/api/credit-report/v2/debts")
