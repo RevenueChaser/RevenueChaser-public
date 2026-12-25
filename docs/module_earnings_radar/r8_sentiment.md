@@ -37,8 +37,9 @@ word lists the rule counted until then were not the Master Dictionary (truncated
   `<RC_MARKET_RAW_DIR>/reference/loughran_mcdonald/master_dictionary.csv`, with `SOURCE.txt` naming the edition; `rules/lm_dictionary.py`). Not in this
   repository: the authors ask for a licence for commercial use. No file, no text figures.
 - **Halves:** management's words only (`rules/transcript_split.management_halves`). The boundary is the first analyst
-  turn or the operator's hand-over to the questions after management spoke; the operator, investor relations and the
-  analysts are left out, and safe-harbor sentences dropped. Measured on the 56: 54 split at the analyst, 1 at the
+  turn, the hand-over to the questions after management spoke, or the first question the company reads out for a
+  shareholder, whichever comes first (version 2, #2298); the operator, the company's host and the
+  analysts are left out, and safe-harbor sentences dropped. Version 1, measured on the 56: 54 split at the analyst, 1 at the
   hand-over (moderator-read questions), 1 with no Q&A; 53 have both halves.
 - **Source:** `alphavantage/earnings_transcripts` -> `earnings_transcript` (need `earnings.transcript`), read by
   `store_reads.transcript_halves`. The quarter label is the provider's fiscal quarter; for fiscal years ending
