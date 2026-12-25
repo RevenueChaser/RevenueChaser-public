@@ -305,10 +305,11 @@ know its datasets until its due step has run, so it takes them in the drain rath
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes
-  them; Sector Rotation, LEAPS and Watch lists within an hour of a build that changed the market data; every board once
-  after a restart. `kind` is `went` (it had values before), `start` (empty the first time it was counted) or `listed` (on
-  the list of columns empty on purpose, and filled again). home-server's Grafana Home reads it. The counts behind it are
-  in each job's record, `job_runs2.counts["fill"]`.
+  them; Sector Rotation, LEAPS and Watch lists within an hour of a build that changed the market data (Sector Rotation
+  also of its own job); a board with a named column every hour; every board once after a restart. `kind` is `went` (it had
+  values before), `start` (empty the first time it was counted) or `listed` (on the list of columns empty on purpose, and
+  filled again). home-server's Grafana Home reads it. The counts of the boards that a job writes to a file are in that
+  job's record, `job_runs2.counts["fill"]`.
 
 ### The needs routes (#290, renamed in #329)
 

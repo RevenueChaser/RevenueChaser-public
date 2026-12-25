@@ -406,3 +406,10 @@ def test_a_page_a_job_counted_meanwhile_is_not_judged_by_the_older_one(due, monk
     due.on["file"] = lambda: due.on.pop("file") and column_fill.after_job(["file"])       # the job ends while the old page is read
     column_fill.count_due()
     assert judged == [["first"], ["file"], ["asked"]]
+    del due[:]
+    due.on["first"] = lambda: due.on.pop("first") and column_fill.after_job(["first"])
+    column_fill.after_job(["first"])
+    column_fill.count_due()
+    assert len(judged) == 3 and due == ["first"]                    # read before its job ended: the next look counts it
+    column_fill.count_due()
+    assert judged[3:] == [["first"]]

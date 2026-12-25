@@ -6,8 +6,8 @@ values and has almost none now is named from that day until it has values again,
 ``EMPTY_ON_PURPOSE``. ``GET /api/column-fill`` gives the names; home-server's Grafana Home shows them.
 
 ``watch``, a thread of the running dashboard, looks every hour: a board without a file of its own (Sector Rotation, LEAPS,
-Watch lists) is counted from what its screen reads once a build has changed the market data, and every board's standing page
-once after a restart. No job waits for it.
+Watch lists) is counted from what its screen reads once a build has changed the market data or its own job has run, a board
+with a named column again, and every board's standing page once after a restart. No job waits for it.
 
 It sees a missing value, not a wrong one. Nothing here asks a provider or changes a page.
 """
@@ -304,7 +304,7 @@ def _states() -> dict[str, dict]:
 
 
 #: board -> the market data (its files and their times) this process last counted it on.
-_counted: dict[str, list] = {}
+_counted: dict[str, object] = {}
 _LOCK = threading.Lock()      # two lanes and ``watch`` read the state before they write it
 
 
@@ -323,10 +323,10 @@ def _judge(counted: dict[str, dict]) -> None:
 
 def after_job(boards: list[str]) -> dict:
     """Count the boards a job wrote and judge each: ``{board: {table: {"rows", "cols": {column: rows with a value}}}}``. One
-    without a file takes seconds to read, so it is left to ``watch``, which finds it not counted."""
+    without a file takes seconds to read, so it is left to ``watch``."""
     mine = [board for board in boards if board in READERS and READERS[board][1]]
     for board in set(boards) - set(mine):
-        _counted.pop(board, None)
+        _counted[board] = object()        # equal to no build, so it is due, also when ``watch`` reads the board right now
     if not mine:
         return {}
     built = _built()
