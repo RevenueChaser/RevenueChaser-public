@@ -481,8 +481,9 @@ def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str
 
     #2919: a reverse merger changes the name too. Fulcrum (FULC) became Slate Medicines (SLTE) on 15 Dec 2026;
     Compustat holds SLTE under another CIK and the new name while the SEC file still had the old one. ``holder``,
-    the ``(gvkey, iid)`` the daily price file has under the ticker on a US exchange, stands in for the shared word:
-    a ticker names one listed security at a time."""
+    the ``(gvkey, iid)`` the daily price file has under the ticker on a US exchange, stands in for the shared word.
+    It says the candidate traded there within ``etf.TIC_RECENT_DAYS``, not that the SEC row is the same issuer: a
+    ticker another company takes over within those days could link wrongly."""
     own = norm_cik(cik)
     cands = by_tic.get(ticker) or []
     empty = [sr for sr, c in cands if not c]
