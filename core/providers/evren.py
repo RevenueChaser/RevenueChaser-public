@@ -1,4 +1,4 @@
-"""EVREN chat client (#360): an OpenAI-compatible endpoint with no fee, the default Relatedness profile writer.
+"""EVREN chat client (#360): an OpenAI-compatible endpoint paid with the account's own credits, the default Relatedness profile writer.
 
 Access order: **cache -> key -> HTTP**. There is no off-peak gate (EVREN does not bill by time of day) and no
 thinking knob. The key is ``LITELLM_RC_KEY``, the LiteLLM gate key (``core.credentials``), read from the environment at call time; the
@@ -74,7 +74,7 @@ class EvrenAuthError(EvrenError, deepseek.DeepSeekAuthError):
 
 
 class EvrenTransientError(EvrenError, deepseek.DeepSeekTransientError):
-    """A 429 after the retry, a 5xx, or a network failure."""
+    """A 429 after the retry, a 5xx, a 402 (no credits left), or a network failure."""
 
 
 def _sleep(seconds: float) -> None:
@@ -228,6 +228,10 @@ def complete(system: str, user: str, *, thinking: bool = False,
             if 500 <= r.status_code < 600:
                 _failed()
                 raise EvrenTransientError(f"EVREN HTTP {r.status_code}: {text}")
+            if r.status_code == 402:
+                # The account's credits are used up (EVREN bills every call since 1 Dec 2026): no next call can do
+                # better, so the run stops as for a writer that is down and no company is marked as a failed try.
+                raise EvrenTransientError(f"EVREN HTTP 402, the account has no credits left: {text}")
             if r.status_code in (401, 403):
                 if r.status_code == 403:
                     _failed()
