@@ -34,7 +34,7 @@ def test_the_seed_holds_the_hand_reviewed_pairs_as_predecessor_to_successor():
     pairs = cik_history.seed()
     assert pairs[XOM_OLD] == XOM_NEW
     assert pairs["96021"] == "2134688"            # Sysco Corp -> Sysco Holdings Corp, 16 Dec 2026
-    assert len(pairs) == 13 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+    assert len(pairs) == 19 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
 
 
 def test_a_company_that_moved_twice_lists_every_cik_upstream_of_it():

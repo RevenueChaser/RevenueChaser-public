@@ -59,8 +59,8 @@ def seed() -> dict[str, str]:
 
 def seed_state() -> str:
     """A hash of the pairs, for a dataset's ``rules_state()``: a new pair restates rows that no Parquet file marks as
-    changed, and this module and its file are outside the package folders ``dirty.code_files`` hashes. Of the pairs
-    and not of the file, so a reworded note builds nothing again."""
+    changed, and the list is no code, so ``dirty.code_files`` never sees it. Of the pairs and not of the file, so a
+    reworded note builds nothing again."""
     return hashlib.sha256(repr(sorted(seed().items())).encode()).hexdigest()
 
 

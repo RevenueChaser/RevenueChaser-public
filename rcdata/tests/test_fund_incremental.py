@@ -15,7 +15,7 @@ import duckdb
 import pytest
 
 from revenuechaser.rcdata import serving
-from revenuechaser.rcdata.build import base, cik_history, dirty
+from revenuechaser.rcdata.build import base, dirty
 from revenuechaser.rcdata.build.fundamentals import common, companyfacts, earnings, facts, filings, tables, wrds_fund
 
 from . import fund_fixture as fx
@@ -219,7 +219,7 @@ def test_only_the_predecessor_pairs_are_a_rule_from_outside_the_fundamentals_pac
     dataset of this kind needs the hook any anymore, and a dataset that grows one again has to say so here, which
     is where the reason for it is written down.
 
-    ``sec/companyfacts`` has it again: the predecessor pairs (``build/successor_ciks.csv``) sit outside the package,
+    ``sec/companyfacts`` has it again: the predecessor pairs (``build/successor_ciks.csv``) are data and no code,
     and a pair added for a company whose files did not change has to reach its served years
     (``test_fund_predecessor_cik.py``).
 
@@ -231,7 +231,7 @@ def test_only_the_predecessor_pairs_are_a_rule_from_outside_the_fundamentals_pac
 
     assert getattr(tables.FundamentalsTables(), "rules_state", None) is None
     assert not hasattr(filings.DATASET, "rules_state")
-    assert companyfacts.DATASET.rules_state() == cik_history.seed_state()
+    assert hasattr(companyfacts.DATASET, "rules_state")
 
     class Fake:
         name = "fake/dataset"

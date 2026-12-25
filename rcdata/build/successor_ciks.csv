@@ -1,8 +1,14 @@
 successor_cik,predecessor_cik,effective_date,evidence_accession,note
 2134688,96021,2026-12-16,0001104659-26-137625,Sysco Holdings Corp became the holding company of Sysco Corp (8-K12B); SYY moved; the two CIKs share 15 filings and the old shares were delisted (25-NSE) 17 Dec 2026
+2152859,1581804,2026-12-02,0001193125-26-485212,Navigator Holdings Ltd. became Navigator Gas plc (8-K12B); NVGS moved; old shares delisted (25-NSE) 3 Dec 2026
+2161815,1001085,2026-12-01,0001104659-26-133401,Brookfield Corp Ltd. took the place of Brookfield Corp (8-K12B); BN moved; old shares delisted (25-NSE) 3 Dec 2026
+2155396,1406234,2026-11-19,0001104659-26-129929,Brookfield Infrastructure Partners L.P. became Brookfield Infrastructure Partners Inc. (8-K12B); BIP moved; old units delisted (25-NSE) 23 Nov 2026
 2063345,1978867,2026-11-05,0001104659-26-122941,Cadeler A/S redomiciled as Cadeler plc (8-K12B); CDLR moved; pair seen in security_history 12 Nov 2026
 2152623,1593538,2026-10-29,0001193125-26-436899,Navient Holdings Inc. holding company of Navient Corp (now Navient LLC) (8-K12B); NAVI and JSM moved
+2115119,1723596,2026-07-21,0001193125-26-309602,Columbia Financial Inc. of Maryland took the place of Columbia Financial Inc. (8-K12B); CLBK moved; old registration ended (15-12G) the same day
+2126198,1575828,2026-07-13,0001104659-26-083106,Expro Group Holdings N.V. became Expro Ltd (8-K12B); XPRO moved; old shares delisted (25-NSE) 14 Jul 2026
 2115436,34088,2026-07-01,0001193125-26-291990,ExxonMobil Holdings Corp became the holding company of Exxon Mobil Corp; XOM moved to the successor; 230 shared facts 0 differ
+2086841,1117171,2026-06-23,0001213900-26-071131,CBAK Energy Technology Inc. became CBAK Energy Technology Ltd (8-K12B); CBAT moved; old registration ended (15-12G) 29 Jun 2026
 2119322,1438231,2026-05-18,0001437749-26-017527,Digimarc holding-company reorganization; DMRC moved; 155 shared facts 0 differ
 2081043,1840904,2025-12-31,0001140361-25-046926,atai Life Sciences N.V. redomiciled to Luxembourg (later AtaiBeckley; delisted 2026-09); 327 shared facts 16 differ
 2011641,1832433,2024-08-01,0001193125-24-190512,Ferguson plc redomiciled to Delaware as Ferguson Enterprises; FERG moved; 577 shared facts 8 differ
