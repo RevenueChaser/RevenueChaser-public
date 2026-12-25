@@ -84,6 +84,17 @@ def test_the_parts_whose_labels_failed_the_audit_are_not_shown(store):
         assert f"{1 if hidden else 2} the text did not support" in page
 
 
+def test_the_foot_counts_only_the_rows_the_card_draws(store):
+    """#2790 point 4: the reported figures and the reconciliation are stored, but no section draws them."""
+    store["reads"]["1"] = _row("1", _answer(
+        segment_kpis=[{"name": "Cloud revenue", "value": 5, "unit": "USD billion", "source": "R1", "quote": "5"}],
+        reported=[{"item": "revenue", "value": 7, "source": "R1", "quote": "7"}],
+        reconciliation=[{"item": "tax", "value": 2, "source": "R9", "quote": "2"}],
+        dropped=[{"field": "reconciliation", "index": 1, "why": "quote"}, {"field": "guide", "index": 0, "why": "quote"}],
+        checked={"kept": 3, "dropped": 2, "release": True}))
+    assert "1 items, each checked against its source; 1 the text did not support" in _page()
+
+
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
     store["reads"]["1"] = _row("1", _answer(
         guide=[{"metric": "Revenue", "period": "FY2026", "low": 4.1, "high": 4.3, "unit": "USD billion",

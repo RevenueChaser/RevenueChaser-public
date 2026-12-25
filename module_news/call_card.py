@@ -32,6 +32,8 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
 #: 23 of the 98 items of these three wrong, at most 24 of the other 382).
 HIDDEN_PARTS = dict.fromkeys(("earnings.call-4", "earnings.call-5"), ("analyst_figures", "capital_actions", "one_offs"))
+#: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
+UNDRAWN = ("reported", "reconciliation", "call_format")
 #: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
 #: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
 AGAINST = "earnings.against"
@@ -177,13 +179,12 @@ def card(ticker: str) -> dict:
         return {**base, "state": "not_audited"}
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
-    if hidden and answer.get("checked"):
+    if answer.get("checked"):
         # an item cut by its list's cap is not in the count of dropped ones (``call_read.OVER``)
-        checked, dropped = answer["checked"], [d for d in answer.get("dropped") or [] if d.get("field") in hidden
-                                               and d.get("why") != "over MAX_ITEMS"]
-        answer["checked"] = {**checked, "dropped": int(checked.get("dropped") or 0) - len(dropped),
-                             "kept": int(checked.get("kept") or 0) - sum(len(row["answer"].get(k) or [])
-                                                                         for k in hidden)}
+        dropped = [d for d in answer.get("dropped") or [] if d.get("field") in (*hidden, *UNDRAWN)
+                   and d.get("why") != "over MAX_ITEMS"]
+        answer["checked"] = {**answer["checked"],
+                             "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
             "hidden": bool(hidden), "peers": peers(ticker),
             "against": against(cik, row.get("accession"))}
@@ -325,7 +326,7 @@ def blocks(c: dict) -> dict | None:
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
             "note": "" if sections else ("Nothing to show from this read." if left else
                                         "The read found nothing the text supports."),
-            "foot": (f"{int(checked.get('kept') or 0)} items, each checked against its source; "
+            "foot": (f"{sum(len(s['rows']) for s in sections)} items, each checked against its source; "
                      f"{int(checked.get('dropped') or 0)} the text did not support were left out. {left}"
                      f"Tap a source chip for its quote. "
                      f"{'R = release, ' if checked.get('release') else ''}T = call turn.")}
