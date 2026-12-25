@@ -60,6 +60,19 @@ class TestCompressedColumns:
         got = {r["ticker"]: r["item_text"] for r in rawstore.get_all("chain_filings")}
         assert got == {"OLD": "old text", "NEW": "new text"}
 
+    def test_a_legacy_table_is_rebuilt_inside_an_open_transaction_too(self, isolate_rawstore):
+        """#2606: the rebuild asked for its own transaction with a second BEGIN, which aborts the open one."""
+        with _raw_conn(rawstore.board_db_path("value_chain")) as c:
+            c.execute("CREATE TABLE chain_filings (ticker TEXT PRIMARY KEY, cik TEXT, form TEXT, "
+                      "filed TEXT, accession TEXT, primary_doc TEXT, item_text TEXT, "
+                      "quality TEXT, fetched_at DOUBLE)")
+            c.execute("INSERT INTO chain_filings (ticker, item_text) VALUES ('OLD', 'old text')")
+        with rawstore.connect(db="value_chain") as conn, rawstore._tx(conn):
+            conn.execute("INSERT INTO chain_filings (ticker, item_text) VALUES ('NEW', 'new text')")
+            rawstore._rebuild_compressed(conn, "chain_filings", ["item_text"])
+        got = {r["ticker"]: r["item_text"] for r in rawstore.get_all("chain_filings")}
+        assert got == {"OLD": "old text", "NEW": "new text"}
+
     def test_get_all_can_skip_the_heavy_column(self, rawstore_tmp_db):
         rawstore.write_rows("chain_filings", [{"ticker": "X", "filed": "2026-01-01",
                                                "item_text": "long"}])
