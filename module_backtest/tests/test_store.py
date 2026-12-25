@@ -17,7 +17,7 @@ def _rule(days=200, hold=20):
 
 def _out(gap=0.01, **more):
     out = verdict.measure(_months(gap=gap, cost=0.001), more.pop("trades", 5000), 900)
-    return {**out, "rounds": 1200, "skipped": 7, "left_out": 3, "ended": 40, "ended_unknown": 2, "panel": "p1", "engine": 1,
+    return {**out, "rounds": 1200, "small": 600, "skipped": 7, "left_out": 3, "ended": 40, "ended_unknown": 2, "panel": "p1", "engine": 1,
             "seconds": 12.0, "peak_mb": 900, **more}
 
 
@@ -39,6 +39,8 @@ def test_a_rule_with_too_little_to_judge_is_no_try_and_shows_no_return(rawstore_
     shown = v2.one(_rule().key)
     assert (shown["word"], shown["gap"], shown["numbers"], shown["chart"]) == (verdict.NOT_TESTABLE, None, [], None)
     assert ["Purchases", "12", "1,200 more times kept for another round"] in shown["counts"]
+    store.save(_rule(), _out(trades=1000), "b")
+    assert ["Under 50 million dollars", "60 %", "of the purchases, by the company's value"] in v2.one(_rule().key)["counts"]
 
 
 def test_a_rule_the_catalogue_no_longer_holds_keeps_its_result(rawstore_tmp_db, monkeypatch):
@@ -53,7 +55,7 @@ def test_a_rule_the_catalogue_no_longer_holds_keeps_its_result(rawstore_tmp_db, 
 def test_an_old_word_is_judged_again_when_more_rules_were_tried(rawstore_tmp_db, monkeypatch):
     noise = 0.0385                                       # t near 3.2: over the bar of one try, under that of fifty
     out = {**verdict.measure(_months(gap=0.009, noise=noise), 5000, 900), **{k: v for k, v in _out().items() if k in
-           ("rounds", "skipped", "left_out", "ended", "ended_unknown", "panel", "engine", "seconds", "peak_mb")}}
+           ("rounds", "small", "skipped", "left_out", "ended", "ended_unknown", "panel", "engine", "seconds", "peak_mb")}}
     out["t"] = out["t_gross"] = 3.2
     out["halves"] = [0.004, 0.005]
     store.save(_rule(), out, "a")
@@ -80,7 +82,7 @@ def test_the_screen_carries_the_catalogue_and_what_the_next_try_costs(rawstore_t
     monkeypatch.setattr(run.config, "BACKTEST_DIR", tmp_path)
     answer = v2.answer()
     assert {k["kind"]: [f["name"] for f in k["fields"]] for k in answer["kinds"]} == {k: list(f) for k, f in rules.CATALOGUE.items()}
-    assert answer["next"] == "This will be try 1. The bar will be at least t 3.0."
+    assert answer["next"] == "A new rule that shows a result will be try 1; its bar will be at least t 3.0."
     assert (answer["ready"], answer["why"], answer["check"]) == (False, "The price file is not built yet.", None)
 
 

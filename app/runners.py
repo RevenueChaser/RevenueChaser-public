@@ -226,7 +226,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
     if not t:
         return None
     return {
-        "ticker": t, "earnings_date": d,
+        "ticker": t, "earnings_date": item.get("report_day") or d,      # the filing's day where the report is out (#2830)
         "earnings_time": item.get("earnings_time") or ("BMO" if session == "premarket" else "AMC"),
         "sector": item.get("sector", ""),
         "full_name": item.get("full_name", ""),
@@ -237,6 +237,9 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "post_earnings_close": item.get("post_earnings_close"),
         "report_time": item.get("report_time", ""),
         "source": item.get("source") or "AV",
+        "calendar_date": item.get("calendar_date", ""),      # set where the filing, not the calendar, gives the day (#2830)
+        "filed_form": item.get("filed_form", ""),
+        "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
     }
 
 
@@ -260,6 +263,15 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
         logger.warning(f"Stored calendar read failed: {e}")
         av, av_as_of = {}, None
 
+    events, raw_cal, n_av, n_missing = _calendar_events(days, av)
+    _CALENDAR_SOURCES.clear()
+    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
+                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
+    return events, raw_cal
+
+
+def _calendar_events(days: list[date], av: dict) -> tuple[list, dict, int, int]:
+    """``(events, raw_cal, pairs served, pairs missing)`` of the served calendar rows ``av`` for ``days``."""
     events = []
     raw_cal = {}
     n_av = n_missing = 0
@@ -279,10 +291,39 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
                 t = ev["ticker"]
                 if t not in raw_cal or sess == "premarket":
                     raw_cal[t] = ev
-    _CALENDAR_SOURCES.clear()
-    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
-                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
-    return events, raw_cal
+    return events, raw_cal, n_av, n_missing
+
+
+def earnings_before_fetch(days: list[date]) -> dict:
+    """What a Fetch of ``days`` would replace, and with how many companies at most (#2873; avo, 25 Dec 2026).
+
+    The picked days' names are the stored calendar's, before the gates of the run take any out. Reads only, and leaves
+    the record of a run that is going (``_CALENDAR_SOURCES``) alone.
+    """
+    from revenuechaser.module_earnings_radar import kept, stored_inputs
+    served, _ = stored_inputs.av_calendar_items(days)
+    _, raw_cal, _, missing = _calendar_events(days, served)
+    return {"board": kept.said(EARNINGS_LATEST), "kept": kept.newest(EARNINGS_LATEST),
+            "picked": {"days": len(days), "names": len(raw_cal), "days_not_covered": missing // 2}}
+
+
+def put_back_earnings(uw=None, page: str = "") -> None:
+    """Job ``earnings_put_back`` (#2873): the page the last Fetch replaced stands again."""
+    from revenuechaser.module_earnings_radar import kept
+    back = kept.put_back(EARNINGS_LATEST, page)
+    if back is None:
+        raise JobMessage(EARNINGS_KEPT_MOVED, counts={"put_back": False})
+    raise JobMessage(f"The page of {back['last_sync'] or 'an earlier Fetch'} is back"
+                     + (f", with {_companies(back['names'])}." if back["names"] else ".")
+                     + (" The page it replaced is kept." if back["kept"] else ""), counts={"put_back": True})
+
+
+def _companies(n: int) -> str:
+    return "1 company" if n == 1 else f"{n} companies"
+
+
+#: Why a kept page is not put back: another run kept or put back a page after the screen was read.
+EARNINGS_KEPT_MOVED = "The kept pages changed since this screen was read, so nothing was put back. Open Fetch again."
 
 
 def _fetch_calendar_range(start: date, end: date) -> tuple[list, dict]:
@@ -308,6 +349,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
 
     Registered with ``requires_uw=False``: ``uw`` is the job queue's slot and is never used (#1860).
     """
+    from revenuechaser.module_earnings_radar import kept
     days = _coerce_earnings_days(start, end, dates)
     run_at = time.time()   # one clock for the board stamp and the history header (ER-9, #372)
     _CALENDAR_SOURCES.clear()          # a patched calendar read leaves the slot empty, not the last run's
@@ -320,7 +362,11 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     calendar_sources = dict(_CALENDAR_SOURCES) or {"av": 0, "missing": 0, "av_as_of": None}
     if not events:
         message, hint = empty_msg
-        _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
+        standing = kept.said(EARNINGS_LATEST)["names"]
+        if standing == 0:
+            _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
+        else:                          # a day without a report takes no company off the board (#2873)
+            message += " The board was left as it was" + (f", with {_companies(standing)}." if standing else ".")
         raise JobMessage(message, counts=_earnings_counts(0, 0, {"calendar": calendar_sources}))
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
@@ -342,6 +388,10 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     from revenuechaser.module_earnings_radar.report import export_html
 
     nrc = _compute_nrc_results(cards)
+    try:
+        kept.keep(EARNINGS_LATEST)
+    except OSError as exc:
+        raise RuntimeError(f"The page on the board could not be kept ({exc}), so nothing was written.") from exc
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
                 filter_stats=pipeline._filter_stats, run_at=run_at)
     counts = _earnings_counts(len(tickers), len(cards), sources)
@@ -757,6 +807,12 @@ def spxgamma_view_report() -> Path | None:
 # The builder datasets the SPX Gamma board reads (PR 3): its Fetch asks the builder for both and renders at once with
 # what is stored (decision A4), never waiting on them.
 SPX_BUILDER_DATASETS = ("thetadata/spx_chain", "market_series")   # #2014 step 1.9: the chain, not UW
+#: The chain is asked for as the schedule asks (fetch and Parquet, no build), so the quarter-hour storage fetch takes
+#: it. A whole request waits for the options build at 06:30 Amsterdam, blocks the evening's own request while it waits
+#: (``enqueue_once``), and then asks at 00:30 New York, when ThetaData had "no data" for the day before (22, 23 and
+#: 24 Dec 2026, #2811).
+#: ``market_series`` stays whole: its builds of 00:25 and 09:25 take it.
+SPX_BUILDER_PARAMS = {"thetadata/spx_chain": {"no_duckdb": True}}
 SPX_REQUESTED_BY = "spx_gamma"
 
 
@@ -771,7 +827,7 @@ def spx_builder_request() -> dict:
     datasets: dict[str, str] = {}
     for name in SPX_BUILDER_DATASETS:
         try:
-            rid = ops.enqueue_once(name, None, by=SPX_REQUESTED_BY)
+            rid = ops.enqueue_once(name, SPX_BUILDER_PARAMS.get(name), by=SPX_REQUESTED_BY)
             datasets[name] = "queued" if rid is not None else "already queued"
         except Exception as exc:  # noqa: BLE001 - the board renders what is stored either way
             logger.warning("spx gamma: builder request for %s not queued: %s", name, exc)
@@ -1017,9 +1073,10 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
 
 def run_lifecycle(uw=None) -> Path:
     """The Lifecycle board (#65): one scan of the stored prices and statements. ``uw`` is unused: no provider is asked."""
-    from revenuechaser.module_lifecycle import build
+    from revenuechaser.module_lifecycle import build, freeze
 
     path, payload = build.run()
+    freeze.freeze_payload(payload, run_id=_freeze_run_id())       # every press scans the store anew, so each may freeze
     _end_empty_fetch(payload, no_fetch=False)
     if payload["prices_outage"]:
         raise JobMessage("Many names have no price on this session, so the list is short. Run it again after the next prices build.")

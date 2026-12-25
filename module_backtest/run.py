@@ -57,7 +57,7 @@ def work(folder: Path, raw: dict) -> dict:
     data = engine.Panel(folder)
     book, = engine.run(data, [engine.rule_picker(rule)], rule.hold, rules.columns(rule), costs.one_trade)
     out = verdict.measure(engine.monthly(book, data.days), book.trades, int(book.seen.sum()))
-    return {**out, "rounds": book.rounds, "skipped": book.skipped, "left_out": book.left_out, "ended": book.ended,
+    return {**out, "rounds": book.rounds, "small": book.small, "skipped": book.skipped, "left_out": book.left_out, "ended": book.ended,
             "ended_unknown": book.ended_unknown, "panel": data.facts["panel"], "engine": engine.VERSION,
             "seconds": round(time.time() - began, 1)}
 

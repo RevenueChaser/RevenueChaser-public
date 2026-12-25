@@ -170,5 +170,5 @@ const val LIFECYCLE_NO_MATCH_TEXT = "No company is in this group on this session
 const val LIFECYCLE_NO_FILTER_MATCH_TEXT = "No company matches the current filters."
 
 fun lifecycleFooter(shown: Int, total: Int, asof: String?, nowMs: Long, runId: String, zone: ZoneId = ZoneId.systemDefault()): String =
-    "$shown of $total companies · identity spine (names) · daily bars and market caps (prices store) · SEC annual reports · " +
+    "$shown of $total companies · stored names, prices and market caps · SEC annual reports · " +
         "${whenText(asof, nowMs, zone)} · build ${runId.take(8)}"

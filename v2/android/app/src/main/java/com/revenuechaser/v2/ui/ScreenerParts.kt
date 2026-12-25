@@ -95,6 +95,8 @@ internal fun RcField(value: String, placeholder: String, onChange: (String) -> U
     )
 }
 
+private fun namesShown(n: Int) = if (n == 1) "1 name shown" else "$n names shown"
+
 /** W6's bar on the phone: the scope sentence with the filters on, then Filters · Sort · Clear and `N names shown`. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -107,7 +109,7 @@ fun FilterBarCard(context: String?, filtersOn: Int, sortLabel: String, shown: In
             RcButton(sortLabel, onSort)
             if (filtersOn > 0) RcButton("Clear", onClear)
             Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) {
-                Text("$shown names shown", color = c.muted, fontSize = 12.sp, style = Tabular)
+                Text(namesShown(shown), color = c.muted, fontSize = 12.sp, style = Tabular)
             }
         }
     }
@@ -180,7 +182,7 @@ fun FilterSheet(
         Row(Modifier.fillMaxWidth().height(36.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RcButton("Clear", { onChange(chips.start()); onQuery("") })
             Spacer(Modifier.weight(1f))
-            Text(shown?.let { "$it names shown" } ?: "Loading rows…", color = c.muted, fontSize = 12.sp, style = Tabular)
+            Text(shown?.let(::namesShown) ?: "Loading rows…", color = c.muted, fontSize = 12.sp, style = Tabular)
         }
     }
 }

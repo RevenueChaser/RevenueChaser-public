@@ -12,6 +12,8 @@ from revenuechaser.module_backtest import engine, panel, rules
 
 SECD = ("gvkey TEXT, iid TEXT, datadate DATE, tic TEXT, cusip TEXT, curcdd TEXT, prccd DOUBLE, prchd DOUBLE, prcld DOUBLE, "
         "cshtrd DOUBLE, cshoc DOUBLE, ajexdi DOUBLE, trfd DOUBLE, div DOUBLE, divd DOUBLE, divsp DOUBLE")
+DSF = ("permno TEXT, dlycaldt DATE, dlyprc DOUBLE, dlyhigh DOUBLE, dlylow DOUBLE, dlyvol DOUBLE, shrout DOUBLE, dlyret DOUBLE, "
+       "hdrcusip TEXT, cusip TEXT")
 PROVENANCE = ", source_as_of DATE, fetched_at DOUBLE, run_id TEXT"
 PULLED = (date(2026, 11, 20), 1.7954e9)
 
@@ -37,12 +39,15 @@ def _days(first, last):
 
 class World:
     """Companies ``name -> {day: (close, more)}`` on weekdays; every company is common, in dollars, on NYSE all along unless
-    a test says otherwise. Prices are the raw close; ``ajexdi`` is 1."""
+    a test says otherwise. Prices are the raw close; ``ajexdi`` is 1. CRSP prices each of them on the days it stands on an
+    exchange, but for the names in ``no_crsp``; ``crsp`` are its other rows, ``(name, day, close, return)``."""
 
     def __init__(self, root):
         self.root, self.closes, self.more = root, {}, {}
         self.types, self.sic, self.periods, self.splits, self.delist = {}, {}, {}, [], []
         self.gvkey, self.run = {}, lambda name, day: "r1"
+        self.old_cusips = {}                  # name -> the CUSIP CRSP knows it by, dated in ``sec_idhist`` only
+        self.no_crsp, self.crsp = set(), []
 
     def add(self, name, closes, gvkey=None, iid="01", periods=(("11", date(1998, 1, 1), None),), tpci="0", sic="3570", **more):
         self.closes[name], self.more[name] = closes, more
@@ -66,15 +71,32 @@ class World:
         _write(prices / "stkdelists" / "snapshot=2026-12-01" / "part-0.parquet",
                "permno TEXT, delistingdt DATE, delret DOUBLE, delactiontype TEXT, delreasontype TEXT",
                [[f"p{n}", d, r, a, None, *PULLED, "s"] for n, d, r, a in self.delist])
-        _write(prices / "dsf" / f"year={panel.LAST_YEAR}" / "part-0.parquet", "permno TEXT, hdrcusip TEXT, cusip TEXT",
-               [[f"p{n}", f"{n:0<8}", None, *PULLED, "s"] for n in self.closes])
+        cusip = {n: self.old_cusips.get(n, f"{n:0<8}") for n in self.closes}
+        known = [[n, cusip[n], a, b or date(9999, 12, 31)] for n in self.closes if n not in self.no_crsp
+                 for x, a, b in self.periods[n] if x in ("11", "12", "14")]
+        con = duckdb.connect()
+        con.execute("CREATE TABLE known (tic TEXT, c8 TEXT, a DATE, b DATE)")
+        if known:
+            con.executemany("INSERT INTO known VALUES (?, ?, ?, ?)", known)
+        for year in years:
+            more = [[f"p{n}", d, c, c, c, 1000.0, 1000.0, back, cusip[n], None, *PULLED, "s"] for n, d, c, back in self.crsp if d.year == year]
+            path = prices / "dsf" / f"year={year}" / "part-0.parquet"
+            _write(path, DSF, more)
+            if not years[year]:
+                continue
+            con.execute(f"""CREATE OR REPLACE TABLE t AS SELECT * FROM read_parquet('{path}', hive_partitioning = false) UNION ALL
+                SELECT 'p' || tic, datadate, prccd, prchd, prcld, cshtrd, cshoc / 1000, NULL, c8, NULL, source_as_of, fetched_at, 's'
+                FROM read_parquet('{prices / "secd" / f"year={year}" / "part-0.parquet"}', hive_partitioning = false) JOIN known USING (tic) WHERE datadate BETWEEN a AND b""")
+            con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
+        con.close()
         folder = spine / "sec_idhist" / "snapshot=2026-12-01"
-        _write(folder / "security.parquet", "gvkey TEXT, iid TEXT, tic TEXT, tpci TEXT",
-               [[*self.gvkey[n], n, self.types[n], *PULLED, "s"] for n in self.closes])
+        _write(folder / "security.parquet", "gvkey TEXT, iid TEXT, tic TEXT, tpci TEXT, cusip TEXT",
+               [[*self.gvkey[n], n, self.types[n], f"{n:0<8}X", *PULLED, "s"] for n in self.closes])
         _write(folder / "company.parquet", "gvkey TEXT, sic TEXT",
                [[g, self.sic[n], *PULLED, "s"] for g, n in {self.gvkey[n][0]: n for n in self.closes}.items()])
         _write(folder / "sec_idhist.parquet", "gvkey TEXT, iid TEXT, item TEXT, itemvalue TEXT, efffrom DATE, effthru DATE",
-               [[*self.gvkey[n], "EXCHG", x, a, b, *PULLED, "s"] for n in self.closes for x, a, b in self.periods[n]])
+               [[*self.gvkey[n], "EXCHG", x, a, b, *PULLED, "s"] for n in self.closes for x, a, b in self.periods[n]]
+               + [[*self.gvkey[n], "CUSIP", f"{c}9", date(1998, 1, 1), date(1999, 1, 1), *PULLED, "s"] for n, c in self.old_cusips.items()])
         return prices, spine
 
     def stage(self, min_names=1):
@@ -99,7 +121,9 @@ def world(tmp_path):
 
 
 def test_the_list_holds_a_company_only_inside_a_dated_period(world):
+    """Of a company CRSP does not know; for the others CRSP's own days decide (next test)."""
     flat = dict.fromkeys(SPAN, 10.0)
+    world.no_crsp |= {"LATE", "FIRST", "GONE", "GAP", "NEVER"}
     world.add("LATE", flat, periods=(("19", date(1998, 1, 1), date(1998, 6, 30)), ("14", date(1998, 7, 1), None)))
     world.add("FIRST", flat, periods=(("11", date(1998, 3, 2), None),))
     world.add("GONE", flat, periods=(("11", date(1998, 1, 1), date(1998, 5, 29)),))
@@ -112,6 +136,112 @@ def test_the_list_holds_a_company_only_inside_a_dated_period(world):
     assert max(listed["GONE"]) == date(1998, 5, 29)
     assert listed["GAP"] == {d for d in SPAN if not date(1998, 2, 27) < d < date(1998, 4, 1)}   # nor that it came back
     assert listed["NEVER"] == set()
+
+
+def test_crsp_says_who_stood_on_an_exchange_that_day(world):
+    """Compustat gives a company that was dropped later the OTC code it got then, also on the days before."""
+    end = SPAN[150]
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("DROPPED", dict.fromkeys(SPAN, 10.0), periods=(("13", date(1998, 1, 1), None),))
+    world.crsp += [("DROPPED", d, 10.0, 0.0) for d in SPAN if d <= end]
+    world.add("STALE", dict.fromkeys(SPAN, 10.0), periods=())
+    world.crsp += [("STALE", d, 10.0, 0.0) for d in SPAN if d <= end]
+    world.add("ARCA", dict.fromkeys(SPAN, 10.0), periods=(("17", date(1998, 1, 1), None),))
+    world.crsp += [("ARCA", d, 10.0, 0.0) for d in SPAN]
+    con, _ = world.stage()
+    con.execute("INSERT INTO ex SELECT sid, DATE '1998-01-01', DATE '9999-12-31', 11 FROM ids WHERE gvkey = 'STALE'")
+    con.execute("DROP TABLE panel")
+    panel._stage_rows(con)                                    # a period nobody closed does not keep it on the list
+    listed = {n: {d for d, on in _column(con, n, "listed").items() if on} for n in world.closes}
+    assert listed == {"STAYS": set(SPAN), "DROPPED": set(SPAN[:151]), "STALE": set(SPAN[:151]), "ARCA": set()}
+
+
+def test_crsp_fills_a_company_and_the_days_compustat_has_no_close_for(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("MISSING", {})                                  # our Compustat pull never asked for it
+    world.crsp += [("MISSING", d, 10.0 + i, 1 / (9 + i) if i else None) for i, d in enumerate(SPAN[:100])]
+    world.crsp.append(("MISSING", SPAN[100], 21.8, -0.8))     # the row after the delisting day is the delisting return
+    world.delist.append(("MISSING", SPAN[99], -0.8, "GDR"))
+    world.no_crsp.add("PARTLY")
+    world.add("PARTLY", {d: 20.0 for i, d in enumerate(SPAN) if 50 <= i < 100 and i != 70})
+    world.crsp += [("PARTLY", d, 20.0 if i < 100 else 22.0, 0.1 if i in (50, 100) else 0.0) for i, d in enumerate(SPAN)]
+    con, _ = world.stage()
+    r1, close = _column(con, "MISSING", "r1"), _column(con, "MISSING", "close")
+    assert list(close) == SPAN[:100] and close[SPAN[99]] == 109.0
+    assert r1[SPAN[0]] == 0 and r1[SPAN[1]] == pytest.approx(0.1)
+    assert all(_column(con, "MISSING", "listed").values())
+    assert con.execute("SELECT s.d, delret, delactiontype, linked FROM endings JOIN sessions s USING (pos)").fetchall() == [
+        (SPAN[99], -0.8, "GDR", True)]
+    idx = _column(con, "PARTLY", "idx")
+    assert SPAN[70] not in idx and len(idx) == len(SPAN) - 1  # never between two of Compustat's closes
+    assert idx[SPAN[-1]] / idx[SPAN[0]] == pytest.approx(1.1 * 1.1)
+    assert _column(con, "MISSING", "cap")[SPAN[0]] == pytest.approx(10.0 * 1e6)
+
+
+def test_crsps_share_count_gives_the_size_while_compustat_has_none(world):
+    """Compustat's count begins in April 1998; without a size every company would pay the smallest one's costs."""
+    world.no_crsp.add("EARLY")
+    world.add("EARLY", dict.fromkeys(SPAN, 10.0), shares=lambda d: None if d < SPAN[80] else 2e6)
+    world.crsp += [("EARLY", d, 10.0, 0.0) for d in SPAN]
+    con, _ = world.stage()
+    cap = _column(con, "EARLY", "cap")
+    assert (cap[SPAN[0]], cap[SPAN[79]], cap[SPAN[80]]) == pytest.approx((1e7, 1e7, 2e7))
+
+
+def test_where_the_two_sources_do_not_touch_the_fall_between_them_counts(world):
+    """CRSP alone knows the company while it is listed; Compustat's closes begin on OTC, days after the drop."""
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    for name, first in (("SOON", 103), ("LATE", 140)):
+        world.add(name, dict.fromkeys(SPAN[first:], 4.0), periods=())
+        world.crsp += [(name, d, 10.0, 0.0) for d in SPAN[:100]]
+        world.delist.append((name, SPAN[99], -0.7, "GDR"))
+    con, _ = world.stage()
+    assert _column(con, "SOON", "r1")[SPAN[103]] == pytest.approx(-0.6) and _column(con, "SOON", "bad")[SPAN[-1]] == 0
+    assert _column(con, "LATE", "r1")[SPAN[140]] == 0 and _column(con, "LATE", "bad")[SPAN[140]] == 1      # not knowable: left out
+    assert con.execute("SELECT count(*) FROM endings").fetchone() == (0,)
+
+
+def test_a_rise_crsp_reports_is_real_and_a_return_it_does_not_know_is_marked(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("CURED", {})
+    world.crsp += [("CURED", d, 10.0 if i < 50 else 50.0, 4.0 if i == 50 else None if i == 80 else 0.0) for i, d in enumerate(SPAN)]
+    con, _ = world.stage()
+    r1, bad = _column(con, "CURED", "r1"), _column(con, "CURED", "bad")
+    assert r1[SPAN[50]] == pytest.approx(4.0)
+    assert (bad[SPAN[79]], bad[SPAN[80]]) == (0, 1)
+
+
+def test_a_delisting_row_from_before_the_last_close_does_not_count_the_fall_twice(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("OTC", {d: 10.0 if i < 100 else 5.0 for i, d in enumerate(SPAN[:101])}, periods=(("11", date(1998, 1, 1), SPAN[99]),))
+    world.delist.append(("OTC", SPAN[99], -0.5, "GDR"))
+    con, _ = world.stage()
+    assert _column(con, "OTC", "r1")[SPAN[100]] == pytest.approx(-0.5)
+    assert con.execute("SELECT on_exchange, delret FROM endings").fetchall() == [(False, None)]
+
+
+def test_of_two_permnos_on_one_company_the_one_with_its_close_counts(world):
+    world.add("TRUE", dict.fromkeys(SPAN, 10.0))
+    world.add("AWRONG", {})
+    world.old_cusips["AWRONG"] = f"{'TRUE':0<8}"              # another share under the same CUSIP, first in the alphabet
+    world.crsp += [("AWRONG", d, 77.0, 0.5) for d in SPAN]
+    con, _ = world.stage()
+    assert con.execute("SELECT DISTINCT permno FROM crsp WHERE mine").fetchall() == [("pTRUE",)]
+
+
+def test_one_share_on_two_compustat_lines_counts_once_and_goes_on(world):
+    first, second = {d: 10.0 for d in SPAN[:150]}, {d: 10.0 for d in SPAN[140:]}
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("OLDLINE", first)
+    world.add("NEWLINE", second)
+    world.no_crsp |= {"OLDLINE", "NEWLINE"}
+    world.old_cusips["NEWLINE"] = f"{'OLDLINE':0<8}"          # both lines carry the PERMNO's CUSIP
+    world.crsp += [("OLDLINE", d, 10.0, 0.0) for d in SPAN]
+    con, _ = world.stage()
+    a, b = _column(con, "OLDLINE", "listed"), _column(con, "NEWLINE", "listed")
+    assert all(a.get(d, False) + b.get(d, False) == 1 for d in SPAN)
+    assert con.execute("SELECT delret, delactiontype FROM endings").fetchall() == [(None, panel.GOES_ON)]
+    assert panel.gate(con)["unknown"]["1998-2006"] == (1, 0.0)
 
 
 def test_only_common_shares_and_one_class_a_company(world):
@@ -230,10 +360,12 @@ def test_no_row_changes_when_everything_after_it_changes(tmp_path):
         for i in range(6):
             w.add(f"C{i}", {d: (10 + i + (k * (i + 3)) % 7) * (1.0 if d <= cut else after * (1 + k % 3)) for k, d in enumerate(SPAN)},
                   volume=lambda d, i=i, after=after: 1000.0 * (i + 1) * (1.0 if d <= cut else after))
+        w.add("BACKUP", {})                                   # a company only CRSP prices
+        w.crsp += [("BACKUP", d, 10.0 if d <= cut else 10.0 * after, 0.0 if d <= cut else after - 1) for d in SPAN]
         con[case], _ = w.stage()
     rows = [[tuple(round(v, 9) if isinstance(v, float) else v for v in row) for row in
              con[c].execute("SELECT * FROM panel JOIN sessions USING (pos) WHERE d <= ? ORDER BY pos, sid", [cut]).fetchall()] for c in "ab"]
-    assert len(rows[0]) == 6 * 181
+    assert len(rows[0]) == 7 * 181
     assert rows[0] == rows[1]
 
 
@@ -260,6 +392,17 @@ def test_a_missing_year_stops_the_build(world):
     (prices / "secd" / "year=2005" / "part-0.parquet").unlink()
     with pytest.raises(panel.PanelError, match="2005"):
         panel.sources(prices, spine)
+
+
+def test_a_dropped_company_that_changed_its_cusip_later_is_still_the_same_company(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("DROPPED", dict.fromkeys(SPAN[:150], 10.0))
+    world.old_cusips["DROPPED"] = "OLDCUSIP"
+    world.delist.append(("DROPPED", SPAN[149], -0.3, "GDR"))
+    con, _ = world.stage()
+    assert con.execute("SELECT delret, delactiontype, linked FROM endings").fetchall() == [(-0.3, "GDR", True)]
+    bars = panel.gate(con)
+    assert bars["found"]["1998-2006", "GDR"] == (1, 100.0) and bars["unknown"]["1998-2006"] == (1, 0.0)
 
 
 def test_the_gate_and_every_count_run(world):
@@ -295,6 +438,7 @@ def test_a_dividend_only_the_dividend_file_holds(world):
 
 def test_a_later_answer_of_an_identity_table_wins(world):
     world.add("AAA", dict.fromkeys(SPAN, 10.0))
+    world.no_crsp.add("AAA")                                  # the dated periods decide only where CRSP does not
     prices, spine = world.write()
     folder = spine / "sec_idhist" / "delta=2026-12-10"
     later = [date(2026, 12, 10), PULLED[1] + 1e6, "s2"]

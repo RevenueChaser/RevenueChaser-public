@@ -119,8 +119,9 @@ def view_row(row: dict) -> dict:
             "error": row.get("error"), "message": None, "host": row.get("host"), "pid": row.get("pid"),
             "chain": params.get("chain"), "steps": _steps(counts),
             # ``steps`` has its own column on the page, so the Counts cell holds what the run counted besides it;
-            # ``chain`` likewise is a column, not a params blob the reader has to read.
-            "counts": {k: v for k, v in counts.items() if k != "steps"},
+            # ``chain`` likewise is a column, not a params blob the reader has to read. ``fill`` is a board's every column
+            # (#2910): ``GET /api/column-fill`` names the empty ones.
+            "counts": {k: v for k, v in counts.items() if k not in ("steps", "fill")},
             "params": {k: v for k, v in params.items() if k != "chain"}}
 
 

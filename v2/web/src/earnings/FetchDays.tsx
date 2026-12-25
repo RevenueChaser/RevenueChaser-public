@@ -1,8 +1,9 @@
 /** v1's "Load Earnings Today" and "Load Earnings by Day": the weekdays from 12 weeks back to 8 weeks ahead, picked one by one or a
- * month at a time. The Fetch scores the reporters of the picked days and writes the board. */
+ * month at a time. The Fetch scores the reporters of the picked days and writes the board, so the window says first what it would
+ * replace and with how many companies, and it can put the page before this one back (avo, 25 Dec 2026, #2873). */
 import { useEffect, useMemo, useState } from 'react';
 
-import { Dialog } from '../components';
+import { Dialog, Notice } from '../components';
 import { DayGrid, monthsOf } from '../components/days';
 
 const BACK = 12;
@@ -24,10 +25,56 @@ export function weekdays(now: Date): Weekday[] {
   return out;
 }
 
-export function FetchDays({ now, onFetch, onClose }: { now: Date; onFetch: (days: string[]) => void; onClose: () => void }) {
+type Standing = { names: number | null; last_sync: string };
+/** What `/api/earnings/v2/before-fetch` answers for the picked days (`app/runners.earnings_before_fetch`). */
+export type Before = { board: Standing; kept: (Standing & { id: string }) | null; picked: { days: number; names: number; days_not_covered: number } };
+
+const companies = (n: number) => `${n} ${n === 1 ? 'company' : 'companies'}`;
+/** A page in a few words; `names` is null on a page whose head the dashboard cannot read. */
+const pageOf = (p: Standing) => [p.names === null ? 'a page of an older version' : companies(p.names), p.last_sync === '' ? '' : `last sync ${p.last_sync}`].filter((w) => w !== '').join(', ');
+
+/** The window's sentences: what stands, and what a Fetch of `what` would do to it. `loses`: fewer companies would stand after it. */
+export function beforeSaid(b: Before, what: string): { stands: string; comes: string; loses: boolean } {
+  const { board, picked } = b;
+  const reach = picked.days_not_covered > 0 ? ` The stored calendar does not reach ${picked.days_not_covered === 1 ? '1 of these days' : `${picked.days_not_covered} of these days`}.` : '';
+  const stands = board.names === 0 ? 'The board shows no company now.' : `On the board now: ${pageOf(board)}.`;
+  if (picked.names === 0) return { stands, comes: `The stored calendar has no report for ${what}. A Fetch leaves the board as it is.${reach}`, loses: false };
+  const loses = board.names === null || board.names > picked.names;
+  return { stands, comes: `A Fetch for ${what} ${board.names === 0 ? 'brings' : 'replaces them with'} at most ${companies(picked.names)}.${reach}`, loses };
+}
+
+/** The counts for these days, read again a moment after the last press on a day. A failed read says so and stops no Fetch. */
+function useBefore(days: string): Before | string | null {
+  const [read, setRead] = useState<{ days: string; got: Before | string } | null>(null);
+  useEffect(() => {
+    let left = false;
+    const timer = setTimeout(async () => {
+      let got: Before | string;
+      try {
+        const response = await fetch(`/api/v1/proxy/api/earnings/v2/before-fetch?dates=${encodeURIComponent(days)}`, { cache: 'no-store' });
+        const answer = (await response.json()) as Partial<Before> & { error?: string; detail?: string };
+        got = response.ok && answer.board !== undefined && answer.picked !== undefined ? (answer as Before) : (answer.error ?? answer.detail ?? `HTTP ${response.status}`);
+      } catch (error) {
+        got = error instanceof Error ? error.message : String(error);
+      }
+      if (!left) setRead({ days, got });
+    }, 250);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [days]);
+  return read?.days === days ? read.got : null;
+}
+
+export function FetchDays({ now, onFetch, onPutBack, onClose }: { now: Date; onFetch: (days: string[]) => void; onPutBack: (page: string) => void; onClose: () => void }) {
   const months = useMemo(() => monthsOf(weekdays(now)), [now]);
   const today = iso(now);
   const [picked, setPicked] = useState<readonly string[]>([]);
+  const before = useBefore(picked.length === 0 ? today : picked.join(','));
+  const what = picked.length === 0 ? 'today' : picked.length === 1 ? picked[0] : `the ${picked.length} picked days`;
+  const said = before === null || typeof before === 'string' ? null : beforeSaid(before, what);
+  const kept = before === null || typeof before === 'string' ? null : before.kept;
   // It opens on this month, as v1's does.
   useEffect(() => {
     const at = document.querySelector('[data-rc="earnings-days"] [aria-current="date"]');
@@ -42,7 +89,19 @@ export function FetchDays({ now, onFetch, onClose }: { now: Date; onFetch: (days
         <button type="button" className="rc-button" data-variant={picked.length === 0 ? undefined : 'primary'} disabled={picked.length === 0} onClick={() => onFetch([...picked])}>
           {`Fetch selected (${picked.length})`}
         </button>
-        <p>Scores the companies that report on these days, from the stored data; no provider is asked. The result replaces this board, on v1 and the phone too.</p>
+        <p>Scores the companies that report on these days, from the stored data; no provider is asked. The result replaces this board, on v1 and the phone too; the page that stands is kept.</p>
+      </div>
+      <div className="rc-er-before" data-rc="earnings-before" aria-live="polite">
+        {before === null && <p>Counting the companies…</p>}
+        {typeof before === 'string' && <p>{`The companies could not be counted (${before}). A Fetch still works.`}</p>}
+        {said !== null && <p>{said.stands}</p>}
+        {said !== null && (said.loses ? <Notice tone="amber">{said.comes}</Notice> : <p>{said.comes}</p>)}
+        {kept !== null && (
+          <div className="rc-fetch" data-rc="earnings-kept">
+            <button type="button" className="rc-button" onClick={() => onPutBack(kept.id)}>Put it back</button>
+            <p>{`The page before this one: ${pageOf(kept)}.`}</p>
+          </div>
+        )}
       </div>
       <DayGrid
         name="earnings-days"

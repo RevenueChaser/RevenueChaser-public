@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from scipy import stats
 
 from . import engine, rules, run, selfcheck, store, verdict
+from .costs import TABLE
 from .panel import FIRST_RULE_YEAR, HALF_YEAR, LAST_YEAR
 
 TITLE = "Backtest"
@@ -16,9 +17,13 @@ MONTHS = (LAST_YEAR - FIRST_RULE_YEAR + 1) * 12
 HELP = [
     f"The list is every US common share on NYSE, NYSE American or Nasdaq on that day, {FIRST_RULE_YEAR} to {LAST_YEAR}, companies that "
     "left later included. No floor on price, size or volume; ADRs are out.",
+    "Prices are Compustat's. Many companies dropped before 2004 are not in our Compustat file; they come from CRSP, which also says who "
+    "stood on an exchange each day. For those our check only shows that they are matched, not that a second source agrees.",
     "A company that meets the rule at a close is bought at the next day's close with one equal stake and sold after the days you picked. "
     "If it still meets the rule then, it is kept for another round.",
-    "It is measured against the whole list bought on the same days and held as long. Costs depend on the company's size and the years.",
+    "It is measured against the whole list bought on the same days and held as long. A trade costs "
+    f"{100 * TABLE[1][-1]:.1f} % of the stake in the largest companies, {100 * TABLE[1][0]:.1f} % in the smallest and "
+    f"{100 * TABLE[0][0]:.1f} % in the smallest before {HALF_YEAR}, by its size on the day of the trade.",
     "Every rule that shows a result counts as a try, for good: the more rules are tried, the better the best one looks by luck, so the "
     "bar rises. Tries in your head or on another site are not counted.",
     f"Years after {LAST_YEAR} are not in the file. They stay closed for the tests that need years nobody has looked at.",
@@ -68,10 +73,11 @@ def answer() -> dict:
         "kinds": [{"kind": kind, "name": rules.NAMES[kind], "words": rules.WORDS[kind], "fields": [{"name": f, "choices": list(c)} for f, c in fields.items()]}
                   for kind, fields in rules.CATALOGUE.items()],
         "holds": list(rules.HOLDS), "most": rules.MOST_CONDITIONS,
-        "next": f"This will be try {tries + 1}. The bar will be at least t {verdict.bar(tries + 1, MONTHS):.1f}.",
+        "next": f"A new rule that shows a result will be try {tries + 1}; its bar will be at least t {verdict.bar(tries + 1, MONTHS):.1f}.",
         "check": None if check is None else
         f"Self-check: {check['rules']:,} blind rules, {100 * check['over']:.1f} % look special (at most {100 * selfcheck.MOST_OVER:.0f} %), "
-        f"their mean gap is {_pct(check['mean'], 3)} a month: {'passed' if check['ok'] else 'FAILED'}.",
+        f"their mean gap is {_pct(check['mean'], 3)} a month: {'passed' if check['ok'] else 'FAILED'}"
+        f"{' on the second draw' if check.get('draw') == 2 else ''}.",
         "tries": [_judged(row, tries, current) for row in store.newest()],
     }
 
@@ -84,6 +90,7 @@ def one(key: str) -> dict | None:
     m, head = row["result"], _judged(row, tries)
     left = [
         ["Purchases", f"{m['trades']:,}", f"{m['rounds']:,} more times kept for another round"],
+        ["Under 50 million dollars", f"{100 * m['small'] / max(m['trades'], 1):.0f} %", "of the purchases, by the company's value"],
         ["Companies", f"{m['companies']:,}", ""],
         ["Months with 10 or more held", f"{m['months']} of {MONTHS}", ""],
         ["Left the exchange while held", f"{m['ended']:,}", f"{m['ended_unknown']:,} with an ending nobody recorded"],
@@ -113,6 +120,6 @@ def one(key: str) -> dict | None:
     ]
     out["chart"] = {"months": curve["month"], "rule": curve["rule"], "list": curve["list"],
                     "names": [f"This rule after costs, {first:.1f} times", f"The whole list, {last:.1f} times"],
-                    "method": "What 1 grows to, month ends; each step up the axis is a doubling. Months with fewer than 10 companies "
+                    "method": "What 1 grows to, month ends; the same height is the same growth in per cent. Months with fewer than 10 companies "
                               "held are left out, for the rule and the list alike."}
     return out

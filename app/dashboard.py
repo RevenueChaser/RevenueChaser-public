@@ -35,6 +35,7 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
 from revenuechaser.core.reporting_common import drop_board_data, payload_path
 from revenuechaser.rcdata import caps
+from . import column_fill
 from . import runners
 from . import jobs
 from . import logview
@@ -45,6 +46,7 @@ logger = logging.getLogger("dashboard")
 # The Logs tab polls /api/logs every few seconds, the Runs tab /api/runs; keep both out of the log it shows.
 logview.quiet_polling()
 logview.quiet_path(runview.POLL_PATH)
+jobs.count_columns = column_fill.after_job
 
 app = Flask(__name__, template_folder=str(Path(__file__).resolve().parent.parent / "templates"))
 # Local tool served with debug=False, which makes Jinja compile the template once
@@ -268,6 +270,7 @@ def _no_cache(resp):
 # Register module runners with the job queue. ``produces`` lists which iframes
 # to reload when the job completes.
 jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
+jobs.register("earnings_put_back", runners.put_back_earnings, ["module_earnings_radar"], requires_uw=False)  # #2873
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -983,6 +986,21 @@ def api_company_v2():
     return jsonify(answer)
 
 
+@app.route("/api/earnings/v2/before-fetch")
+def api_earnings_before_fetch():
+    """For the Fetch window of v2 (#2873): the companies on the board, at most how many ``?dates=`` (ISO days) would bring,
+    and the page that can be put back. Starts nothing, writes nothing and asks no provider."""
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    try:
+        days = sorted({date.fromisoformat(d) for d in (request.args.get("dates") or "").split(",")})
+    except ValueError:
+        return jsonify(ok=False, error="bad date"), 400
+    if len(days) > 200:
+        return jsonify(ok=False, error="too many days"), 400
+    return jsonify(ok=True, **runners.earnings_before_fetch(days))
+
+
 @app.route("/api/spxgamma/v2/days")
 def api_spxgamma_v2_days():
     """v1's calendar for v2's SPX Gamma: each weekday's gamma sign and whether the day can be opened. Starts nothing."""
@@ -1268,6 +1286,24 @@ def run_earnings():
     if err:
         return err
     return _v2_fetch(("earnings",), lambda: _submit("earnings", params))
+
+
+@app.route("/run/earnings/put-back", methods=["POST"])
+def run_earnings_put_back():
+    """The page the last Fetch replaced stands again (#2873). ``page`` is the kept page the screen offered, so a second
+    press of the same button does not undo the first. It moves page files only, so a store build beside it does not matter."""
+    from revenuechaser.module_earnings_radar import kept
+    page = (request.form.get("page") or "").strip()
+    if not kept.NAME.match(page):
+        return jsonify({"ok": False, "error": "no such kept page"}), 400
+    with _V2_FETCH_LOCK:
+        refused = _busy(("earnings", "earnings_put_back"), "An Earnings Radar run is queued or running. Put the page back "
+                                                           "when it has ended.")
+        if refused:
+            return refused
+        if (kept.newest(runners.EARNINGS_LATEST) or {}).get("id") != page:
+            return jsonify({"ok": False, "error": runners.EARNINGS_KEPT_MOVED}), 409
+        return _submit("earnings_put_back", {"page": page})
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
@@ -3046,6 +3082,17 @@ def api_idle():
     other process's live marker in either store dir. The deploy gate reads this (F8 A)."""
     ok, reasons = jobs.idle()
     return jsonify({"idle": ok, "reasons": reasons})
+
+
+@app.route("/api/column-fill")
+def api_column_fill():
+    """The boards' shown columns that stand empty (``app/column_fill.py``, #2910), for home-server's Grafana Home. Read from the
+    ops store only: no page is counted here."""
+    try:
+        return jsonify(ok=True, empty=column_fill.named())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("column fill: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
 
 
 @app.route("/api/logs")

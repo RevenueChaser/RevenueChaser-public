@@ -34,9 +34,9 @@ def bar(tries: int, months: int) -> float:
     return max(FLOOR, float(stats.t.ppf(1 - p / 2, months / 4)))
 
 
-def luck(tries: int) -> float:
-    """The t the best of ``tries`` useless rules reaches in half of all cases."""
-    return float(stats.norm.ppf(0.5 ** (1 / max(tries, 1))))
+def luck(tries: int, months: int) -> float:
+    """The t the best of ``tries`` useless rules reaches in half of all cases, on the same curve as :func:`bar`."""
+    return float(stats.t.ppf(0.5 ** (1 / max(tries, 1)), months / 4))
 
 
 def _worst_fall(level: np.ndarray) -> float:
@@ -71,7 +71,7 @@ def word(m: dict, tries: int) -> dict:
         lacks = [f"{m[k]} of {need} {k}" for k, need in (("months", MONTHS), ("trades", TRADES), ("companies", COMPANIES)) if m[k] < need]
         return {"word": NOT_TESTABLE, "why": f"Too little to judge: {', '.join(lacks)}.", "bar": None, "smallest": None}
     need = bar(tries, m["months"])
-    out = {"bar": round(need, 2), "smallest": (need + POWER) * m["se"], "luck": round(luck(tries), 2)}
+    out = {"bar": round(need, 2), "smallest": (need + POWER) * m["se"], "luck": round(luck(tries, m["months"]), 2)}
     if m["t_gross"] <= -need:
         return {**out, "word": WORSE, "why": "Behind the list even before costs."}
     if m["t"] < need:

@@ -213,7 +213,7 @@ IDS = {
     "module_welcome": "WE1-10 VD2-4 KWE1-8",
     "module_watchlists": "WL1-20 VD6 KWL1-2",
     "module_news": "NE1-13",
-    "module_earnings_radar": "ER1-13",
+    "module_earnings_radar": "ER1-13 KER1-2",
     "module_spx_gamma": "SP1-12",
     "module_oipd": "IP1-11",
     "module_financials": "FI1-22",

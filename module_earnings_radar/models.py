@@ -228,6 +228,7 @@ class TradeCard:
     trade_read: str = ""
     trade_read_reason: str = ""
     edge_ratio: float = 0.0
+    day_note: str = ""              # why the card shows another day than the calendar's (#2830)
     earn_note: str = ""             # why -1E has no "Return since print" (#2819)
     earn_days: list = field(default_factory=list)   # the report days of -1E, -2E, -3E, -4E, "" where unknown (#2819)
     edge_median_realized: float = 0.0

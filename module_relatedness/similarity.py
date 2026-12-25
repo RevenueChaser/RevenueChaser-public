@@ -189,6 +189,16 @@ def _binary(sets: list[set[str]]):
     return csr_matrix(([1.0] * len(rows), (rows, cols)), shape=(len(sets), max(1, len(vocab))), dtype="float32")
 
 
+def vector_mean(vectors: dict):
+    """The mean of the company vectors, a company without one left out; ``None`` when nobody has one. A broken vector
+    (a NaN in it) is left out too: in the mean it would empty the whole board."""
+    import numpy as np
+
+    rows = [np.asarray(vectors[t], dtype="float32") for t in sorted(vectors)]
+    rows = [v for v in rows if v.any() and np.isfinite(v).all()]
+    return np.mean(rows, axis=0) if rows else None
+
+
 class Blend:
     """The blended score matrix of one run, available row by row (#1132).
 
@@ -199,10 +209,15 @@ class Blend:
 
     The shared-party bonus goes to two companies that name the same third one. A direct edge (A names B) earns
     nothing (#2396): a customer is no peer, and Value Chain shows that link. ``names`` is ``aliases.spine_names``.
+
+    The company vectors are centred (#2669): ``mean`` is taken out of each one and the rest brought back to length 1,
+    so ``s_do`` compares what sets two companies apart and not the wording every annual report shares. It runs from
+    -1 to 1. A company without a vector stays at zero. ``mean`` is ``vector_mean`` of these vectors when it is not
+    given; an incremental Refresh gives the one its carried scores were made with.
     """
 
     def __init__(self, profiles: dict[str, dict], pjs: dict[str, dict], vectors: dict,
-                 sectors: dict | None = None, names: dict | None = None):
+                 sectors: dict | None = None, names: dict | None = None, mean=None):
         import numpy as np
 
         self.tickers = sorted(profiles)
@@ -213,6 +228,12 @@ class Blend:
         for i, t in enumerate(self.tickers):
             if t in vectors:
                 self._E[i] = vectors[t]
+        has = self._E.any(axis=1)
+        if has.any():
+            self._E[has] -= vector_mean(vectors) if mean is None else np.asarray(mean, dtype="float32")
+            norm = np.linalg.norm(self._E, axis=1, keepdims=True)
+            # A vector equal to the mean (a board of one company) leaves rounding dust: no direction to compare.
+            self._E = np.divide(self._E, norm, out=np.zeros_like(self._E), where=norm > 1e-6)
         chains = [chain_sets(pjs.get(t), names) for t in self.tickers]
         self._T = _binary([c[0] for c in chains])
         # A profile that lists its own company or unit would turn every company naming it into a shared party.
@@ -277,15 +298,16 @@ class Blend:
 
 
 def blended_peer_lists(profiles: dict[str, dict], pjs: dict[str, dict], vectors: dict, sectors: dict | None = None,
-                       top: int = 25, chunk: int = 256, names: dict | None = None):
+                       top: int = 25, chunk: int = 256, names: dict | None = None, mean=None):
     """Top-``top`` peers per ticker on ``W_DO s_do + W_CHAIN s_chain + W_STRUCT s_struct`` -> ``(peers, scores)``.
 
-    ``s_do`` is the cosine of the company vectors (``embeddings.company_vectors``; a ticker without one scores 0 on
-    it). ``s_chain`` = ``W_CHAIN_TYPES`` x Jaccard of the customer/supplier types + ``W_CHAIN_NAMES`` when the two
+    ``s_do`` is the cosine of the centred company vectors (``embeddings.company_vectors``, ``Blend``; a ticker without
+    one scores 0 on it). ``s_chain`` = ``W_CHAIN_TYPES`` x Jaccard of the customer/supplier types + ``W_CHAIN_NAMES`` when the two
     name a customer or supplier in common. ``s_struct`` is the share of ``STRUCT_FIELDS``
     both fill with the same value. ``scores`` is the upper triangle (i < j) as one float32 array, for the percentile. The pairs
     are scored in row chunks, so memory stays ``chunk x n``, never ``n x n``. Each peer keeps the shared tags as evidence.
     ``names`` (``aliases.spine_names``) resolves the parties to tickers; without it only the hand-kept aliases do.
+    ``mean`` is ``Blend``'s.
     """
     import numpy as np
 
@@ -293,7 +315,7 @@ def blended_peer_lists(profiles: dict[str, dict], pjs: dict[str, dict], vectors:
     n = len(tickers)
     if n < 2:
         return {t: [] for t in tickers}, np.zeros(0, dtype="float32")
-    blend = Blend(profiles, pjs, vectors, sectors, names)
+    blend = Blend(profiles, pjs, vectors, sectors, names, mean)
     peers: dict[str, list] = {}
     upper = []
     for a in range(0, n, chunk):

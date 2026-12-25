@@ -96,7 +96,7 @@ route's own `/refresh` address.
 
 | Board | Fetch route | Params | Refresh |
 |---|---|---|---|
-| Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
+| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
 | Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
@@ -107,7 +107,7 @@ route's own `/refresh` address.
 | Swing Potential | `/run/swing` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
-| Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider) | — | the same job; v1's tab address serves a signpost to v2 |
+| Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
@@ -190,11 +190,13 @@ eight answers are kept while no store or board file changes; `?refresh=1` reads 
   `market_series` and `spx_gamma_expiry_strike`; VIX and COT judged against the
   day rendered), so a Fetch and a Refresh of a day render the same.
 - **SPX Gamma's Fetch (`POST /run/spxgamma`) also asks the builder** (PR 3, decision
-  A4): the job of an accepted Fetch first queues one `uw/spot_expiry_strike` and
-  one `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
+  A4): the job of an accepted Fetch first queues one `thetadata/spx_chain` fetch
+  (fetch and Parquet only, so the quarter-hour storage fetch takes it, #2811) and one
+  `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
   already queued adds nothing; a refused Fetch queues nothing), then runs the
-  board's own UW snapshot as before and renders at once with what is
-  stored, saying "builder requested at <time>; the builder runs hourly at :05". It
+  board's own job as before and renders at once with what is
+  stored, saying "builder requested at <time>; the next build adds
+  the new data". It
   never waits on the builder. There is no live fallback any more: no yfinance VIX,
   no Socrata COT, no candle fetch; an input the store does not hold for the day
   shows "<input> not stored for <day>" on its panel and in the data-quality banner,
@@ -300,6 +302,11 @@ know its datasets until its due step has run, so it takes them in the drain rath
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
   it.
+- **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
+  columns that stand empty on the boards `app/column_fill.py` counts (Earnings Radar, Fundamentals, Swing Potential,
+  Asymmetric Growth, Lifecycle, SEC 13F). `kind` is `went` (it had values before), `start` (empty the first
+  time it was counted) or `listed` (on the list of columns empty on purpose, and filled again). home-server's Grafana
+  Home reads it. The counts behind it are in each job's record, `job_runs2.counts["fill"]`.
 
 ### The needs routes (#290, renamed in #329)
 
@@ -474,7 +481,7 @@ Terminal states:
 | Status | Meaning |
 |---|---|
 | `done`, no `message` | the board was rebuilt with data |
-| `done` + `message` | **it worked, and there was nothing to show** — e.g. no earnings in the selected range. The artifact is still rewritten with an explicit empty state, and the UI surfaces the message |
+| `done` + `message` | **it worked, and there was nothing to show** — e.g. no earnings in the selected range. The artifact is still rewritten with an explicit empty state (Earnings Radar: only when no page with companies stands, #2873), and the UI surfaces the message |
 | `error` + `error` | the run failed; the string is meant to be actionable |
 
 The `done`-with-message case exists because a silent success over an empty

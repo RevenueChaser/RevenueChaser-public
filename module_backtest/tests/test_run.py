@@ -49,6 +49,8 @@ def test_no_rule_runs_before_the_price_file_the_costs_and_the_self_check(tmp_pat
 def test_the_check_of_another_price_file_is_not_shown(client, monkeypatch):
     _ready(client.folder, monkeypatch)
     assert "passed" in client.get("/api/backtest/v2").get_json()["check"]
+    _ready(client.folder, monkeypatch, draw=2)
+    assert client.get("/api/backtest/v2").get_json()["check"].endswith("passed on the second draw.")
     _ready(client.folder, monkeypatch, panel="p0")
     assert client.get("/api/backtest/v2").get_json()["check"] is None
 
@@ -60,8 +62,22 @@ def test_costs_go_by_size_and_years_and_no_size_pays_most(monkeypatch):
     assert costs.one_trade(caps, False).tolist() == [0.01, 0.01, 0.005, 0.005, 0.002, 0.001, 0.001]
 
 
-def test_the_work_of_a_child(tmp_path, monkeypatch):
-    monkeypatch.setattr(costs, "TABLE", TABLE)
+def test_the_frozen_table_falls_with_size_and_is_never_cheaper_in_the_early_years():
+    early, late = costs.TABLE
+    assert len(early) == len(late) == len(costs.EDGES) + 1
+    assert list(early) == sorted(early, reverse=True) and list(late) == sorted(late, reverse=True)
+    assert all(a >= b for a, b in zip(early, late)) and 0 < min(late) and max(early) < 0.05
+
+
+def test_a_real_child_reads_the_price_file_and_answers(tmp_path):
+    r1 = np.zeros((len(DAYS), 3))
+    r1[30, 0] = 0.05
+    _panel(tmp_path, np.ones((len(DAYS), 3)), r1=r1)
+    out = run.start(RULE, tmp_path)
+    assert (out["trades"], out["testable"], out["panel"], out["engine"]) == (1, False, "test", engine.VERSION)
+
+
+def test_the_work_of_a_child(tmp_path):
     r1 = np.zeros((len(DAYS), 3))
     r1[30, 0] = 0.05
     _panel(tmp_path, np.ones((len(DAYS), 3)), r1=r1)
