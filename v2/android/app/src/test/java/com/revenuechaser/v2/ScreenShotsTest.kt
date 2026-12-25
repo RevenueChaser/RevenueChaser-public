@@ -1025,6 +1025,7 @@ class ScreenShotsTest {
 
     @Test fun earningsScan() {
         earnShot()
+        compose.onAllNodesWithText("trade by 12/23")[0].assertExists()
         capture()
     }
 
