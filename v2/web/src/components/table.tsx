@@ -31,11 +31,10 @@ export function useNarrow(): boolean {
 
 /** The first and the end row of the slice on screen: the page scrolls, so the slice follows the top spacer's
  * place in the viewport. Rows are a fixed height, so the slice is arithmetic, never a measurement per row. */
-function useWindow(count: number, rowPx: number, on: boolean) {
+function useWindow(count: number, rowPx: number) {
   const spacer = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState<[number, number]>([0, Math.min(count, 60)]);
   useEffect(() => {
-    if (!on) return;
     let frame = 0;
     const measure = () => {
       frame = 0;
@@ -57,8 +56,26 @@ function useWindow(count: number, rowPx: number, on: boolean) {
       window.removeEventListener('resize', soon);
       if (frame !== 0) cancelAnimationFrame(frame);
     };
-  }, [count, rowPx, on]);
-  return { spacer, range: on ? range : ([0, count] as [number, number]) };
+  }, [count, rowPx]);
+  return { spacer, range };
+}
+
+/** The rows on screen of a long list, between two spacers that stand for the others. Its own component, so a scroll
+ * draws this and not the whole table; and a row drawn once is handed back as the same element, which React skips. The
+ * table makes a new `rowOf` each time it is drawn, so nothing kept outlives a change of the table's data or state. */
+function WindowedRows({ rows, rowPx, rowOf }: { rows: readonly Row[]; rowPx: number; rowOf: (row: Row) => ReactNode }) {
+  const { spacer, range } = useWindow(rows.length, rowPx);
+  const kept = useMemo(() => new Map<Row, ReactNode>(), [rowOf]);
+  return (
+    <>
+      <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />
+      {rows.slice(range[0], range[1]).map((row) => {
+        if (!kept.has(row)) kept.set(row, rowOf(row));
+        return kept.get(row);
+      })}
+      <div className="rc-tr-spacer" aria-hidden="true" style={{ height: Math.max(0, rows.length - range[1]) * rowPx }} />
+    </>
+  );
 }
 
 /** The phone's row cards: their height follows their lines, so they cannot be windowed by arithmetic as the rows
@@ -149,10 +166,13 @@ export type DataTableProps = {
   /** The groups, in order, each with its header's words: rows carry a group's `key` in `group`, each group is drawn
    * under its own header row (an empty one too, so a row can be dropped into it), keeps its order and sorts within
    * itself (a watch list's sections, as v1 draws them). A group with no words draws no header. A grouped table is
-   * never windowed: its rows are not one height. `count` replaces the header's number of rows ("4 · no numbers").
+   * windowed only with `evenRows`. `count` replaces the header's number of rows ("4 · no numbers").
    * A grouped table that keeps its own sort (no `onSortChange`) stands in avo's hand order: a header's third press
    * gives that order back, Shift adds a second column, and another column set starts unsorted. */
   groups?: readonly { key: string; label: string; count?: string }[];
+  /** The caller's word that every row fits the density's one height, so a long grouped table may be windowed (#1791).
+   * It is not while a group has a header or a row can be dragged: those need every row in the page. */
+  evenRows?: boolean;
   /** A grouped table whose rows avo orders by hand: a row is dragged by its grip and lands above or below the row it
    * is dropped on, by the half it is dropped on; the upper half of a group's header is the end of the group above,
    * the lower half the group's start (`before` null = the group's end). Rows drag only while the table is unsorted: a
@@ -160,8 +180,7 @@ export type DataTableProps = {
   onMove?: (rowId: string, group: string, before: string | null) => void;
   /** A group dragged by its header's grip lands before `before`, or last (null). Same rule as `onMove`. */
   onMoveGroup?: (group: string, before: string | null) => void;
-  /** As wide as its pane: the free width goes to the columns after the first, so the name stays beside its tile. Not
-   * for a windowed table, whose hidden sizer row measures the widest values. */
+  /** As wide as its pane: the free width goes to the columns after the first, so the name stays beside its tile. */
   fill?: boolean;
   /** The folded groups, where the caller keeps them (with `onFold`, a press on a header); else the table does. */
   folded?: ReadonlySet<string>;
@@ -194,6 +213,7 @@ export function DataTable({
   renderCell,
   drawnText,
   groups,
+  evenRows = false,
   onMove,
   onMoveGroup,
   groupActions,
@@ -264,11 +284,11 @@ export function DataTable({
   }, []);
 
   const narrow = useNarrow();
-  const windowed = !narrow && !grouped && sorted.length > WINDOW_ABOVE;
+  const plain = !grouped || (evenRows && onMove === undefined && onMoveGroup === undefined && groups.every((g) => g.label === ''));
+  const windowed = !narrow && plain && sorted.length > WINDOW_ABOVE;
   const canDrag = grouped && active.length === 0 && (onMove !== undefined || onMoveGroup !== undefined);
   // Contract §7 as amended by #2187: one density for every table, the toolbar's slider (`theme/density.ts`).
   const rowPx = ROW_PX[useDensity()];
-  const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
   const cards = useGrow(sorted.length, narrow && sorted.length > WINDOW_ABOVE);
   // A windowed grid sizes its tracks from the rows it draws, so a wide value out of the slice would move every
   // column as the page scrolls. One hidden row carries, per column, the cell of the row with the longest text.
@@ -369,8 +389,9 @@ export function DataTable({
             {columns.map((column, index) => cellOf(widest[index], column, index))}
           </div>
         )}
-        {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
-        {grouped
+        {windowed ? (
+          <WindowedRows rows={sorted} rowPx={rowPx} rowOf={rowOf} />
+        ) : grouped
           ? (groups ?? []).map((g) => {
               const hidden = closed.has(g.key);
               const mine = byGroup.get(g.key) ?? [];
@@ -400,8 +421,7 @@ export function DataTable({
                 </Fragment>
               );
             })
-          : sorted.slice(range[0], range[1]).map(rowOf)}
-        {windowed && <div className="rc-tr-spacer" aria-hidden="true" style={{ height: Math.max(0, sorted.length - range[1]) * rowPx }} />}
+          : sorted.map(rowOf)}
       </div>
     </div>
   );

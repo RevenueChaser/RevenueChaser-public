@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import WatchlistsScreen from './WatchlistsScreen';
@@ -457,6 +457,23 @@ describe('the Watch lists screen', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(asked).toBe(3));
     expect(screen.getByRole('img', { name: '3M 12.50%' })).toBeTruthy();
+  });
+
+  it("draws only the rows on screen of a long list the jobs read, and every row of avo's own and of a map list (#1791)", async () => {
+    const symbols = Array.from({ length: 300 }, (_, i) => `NASDAQ:T${i}`);
+    const rowsOn = async (list: object) => {
+      const data = payload(symbols);
+      data.sections = [{ ...data.sections[0], name: '' }];
+      data.list = { ...data.list, ...list };
+      open('/?view=watchlists', { '/first/board': boardOf(data) });
+      await screen.findByText('T0');
+      const rows = document.querySelectorAll('.rc-table-grid > .rc-tr:not(.rc-tr-head)').length;
+      cleanup();
+      return rows;
+    };
+    expect(await rowsOn({ job: 'view' })).toBeLessThan(100);
+    expect(await rowsOn({})).toBe(300);
+    expect(await rowsOn({ job: 'option', map: true })).toBe(300);
   });
 
   it('Enter adds what is typed, never a suggestion found for earlier letters', async () => {
