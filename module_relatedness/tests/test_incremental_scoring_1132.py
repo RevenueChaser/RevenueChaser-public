@@ -264,3 +264,21 @@ def test_the_score_grid_samples_the_sorted_scores_and_keeps_their_order():
 def test_a_short_run_s_grid_is_no_longer_than_its_scores():
     assert engine._score_grid(np.asarray([0.1, 0.2, 0.3], dtype="float32")) == [0.1, 0.2, 0.3]
     assert engine._score_grid(np.zeros(0)) == []
+
+
+def test_ranking_a_peer_does_not_copy_the_pair_scores():
+    """A Python float against the float32 scores made NumPy copy all of them per peer: hours on a busy server."""
+    import tracemalloc
+
+    arr = np.sort(np.random.default_rng(1).random(1_000_000).astype("float32"))
+    picks = [float(x) for x in arr[::100_000]] + [-1.0, 2.0]
+    want = [round(100.0 * float(np.searchsorted(arr, x, side="left")) / len(arr), 1) for x in picks]
+    tracemalloc.start()
+    try:
+        got = [engine._rank_percentile(arr, x) for x in picks]
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert got == want
+    assert peak < arr.nbytes / 10
+    assert engine._rank_percentile(np.zeros(0), 0.5) == 0.0

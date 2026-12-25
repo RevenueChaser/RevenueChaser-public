@@ -439,6 +439,14 @@ def _score_grid(arr) -> list[float]:
     return [round(float(x), 6) for x in np.asarray(arr)[idx]]
 
 
+def _rank_percentile(rank_over, raw: float) -> float:
+    """The share of the sorted ``rank_over`` below ``raw``, in percent. ``raw`` takes the array's own type: a Python
+    float makes NumPy copy the whole array (12.5 million pair scores) to float64 on each of 125,000 calls."""
+    if not len(rank_over):
+        return 0.0
+    return round(100.0 * float(rank_over.searchsorted(rank_over.dtype.type(raw), side="left")) / len(rank_over), 1)
+
+
 def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: str | None = None,
              write: bool = False, reuse: dict | None = None) -> dict:
     from revenuechaser.core.gics_map import canonical_sector, sector_path
@@ -516,8 +524,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         for p in scored[a]:
             p["name"] = names.get(p["peer"]) or p["peer"]
             raw = p.pop("score_raw", p["score"])    # compare the unrounded score
-            p["percentile"] = (round(100.0 * float(np.searchsorted(rank_over, raw, side="left")) / len(rank_over), 1)
-                               if len(rank_over) else 0.0)
+            p["percentile"] = _rank_percentile(rank_over, raw)
 
     # Market stats for every focal's peers, computed pair-only (never N x N); incrementally, for this run's own
     # pairs only.
