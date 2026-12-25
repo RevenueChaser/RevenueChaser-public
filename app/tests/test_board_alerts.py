@@ -96,6 +96,13 @@ def test_a_thin_run_says_nothing_and_the_names_from_before_it_stand():
     assert [t for t, _ in said()] == ["BBB passes all three rules"]
 
 
+def test_a_fetch_without_spy_is_passed_over():
+    board_alerts.save(FUND, "all", by="avo")
+    run(fund("OLD", momentum=False), summary={"spy_missing": True})
+    run(fund("OLD"), day="2026-12-29")
+    assert said() == []
+
+
 def test_a_board_that_stays_thin_becomes_the_measure_and_its_recovery_says_nothing():
     board_alerts.save(FUND, "all", by="avo")
     run(fund("OLD"), fund("AAA", quality=False))

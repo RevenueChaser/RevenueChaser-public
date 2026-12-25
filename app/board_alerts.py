@@ -223,7 +223,7 @@ def _check(board: str, payload: dict, rows: list[dict], day: str, now: float) ->
     if how != "same":
         logger.warning("board alerts: %s is a %s run (%s after %s), no message", board, how, run, last)
     if how == "thin":
-        return _keep({key: {**last, "low": day}}, by=BY)
+        return _keep({key: {**last, "low": day or "?"}}, by=BY)
     fired, keep = alert_store.fired(), {key: run}
     for alert in alerts():
         if alert["board"] != board:
@@ -243,7 +243,7 @@ def _check(board: str, payload: dict, rows: list[dict], day: str, now: float) ->
 def after_run(board: str, payload: dict, rows: list[dict] | None, asof: str | None) -> None:
     """Called by the board's job after a Fetch, once its files are written: ``payload`` is the scan's result, ``rows`` the
     board's own rows. A Refresh scores nothing, so it does not call. A fault here is logged and never fails the job."""
-    if not rows:
+    if not rows or (payload.get("summary") or {}).get("spy_missing"):     # without SPY's bars nothing relative to it was judged
         return
     try:
         _check(board, payload, rows, str(asof or "")[:10], time.time())
