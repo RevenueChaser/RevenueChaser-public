@@ -50,6 +50,9 @@ private const val ICON_LIVE = "M3 12h4l3-8 4 16 3-8h4"
 /** A bell; v1 has no Alerts tab. The web's path. */
 private const val ICON_ALERTS = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"
 
+/** The Screeners menu's own: a funnel. */
+private const val ICON_SCREENERS = "M4 5h16l-6 8v7l-4-2v-5z"
+
 /** Stroke-only v1 icon on a 24x24 viewport; path nodes are remembered per path string. */
 @Composable
 fun V1Icon(path: String, tint: Color, size: Dp = 16.dp) {
@@ -122,20 +125,28 @@ val DESTS: List<Dest> = listOf(
     ),
 )
 
-/** The web menu's order (`v2/web/src/components/boards.tsx`); Live has no place there and stands after Portfolio. */
+/** One main menu of the bottom bar: a tap on it opens its boards. */
+data class BarGroup(val label: String, val icon: String, val boards: List<BoardRef>)
+
+/** The web menu's groups and order (`v2/web/src/components/boards.tsx`); Live has no place there and stands after Portfolio. */
 private val BAR_ORDER = listOf(
-    "module_welcome", "module_watchlists", PF_BOARD, "live",
-    NEWS_BOARD, EARN_BOARD, SPX_BOARD, OIPD_BOARD, FIN_BOARD, CREDIT_BOARD, VIX_BOARD, BACKTEST_BOARD,
-    CO_BOARD, "module_value_chain", REL_BOARD,
-    ROTATION_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", "module_lifecycle",
-    F13_BOARD, LEAPS_BOARD,
-    ALERTS_SCREEN, "module_settings",
+    Triple("Home", ICON_WELCOME, listOf("module_welcome", "module_watchlists", PF_BOARD, "live")),
+    Triple("Research", ICON_NEWS, listOf(NEWS_BOARD, EARN_BOARD, SPX_BOARD, OIPD_BOARD, FIN_BOARD, CREDIT_BOARD, VIX_BOARD, BACKTEST_BOARD)),
+    Triple("Classification", ICON_RELATEDNESS, listOf(CO_BOARD, "module_value_chain", REL_BOARD)),
+    Triple("Screeners", ICON_SCREENERS, listOf(ROTATION_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", "module_lifecycle")),
+    Triple("Ownership", ICON_SEC_13F, listOf(F13_BOARD, LEAPS_BOARD)),
+    Triple("Ops", ICON_SETTINGS, listOf(ALERTS_SCREEN, "module_settings")),
 )
 
-/** Every board, as the bottom bar and the search list them; one that [BAR_ORDER] lacks stands last. */
-val BAR_BOARDS: List<BoardRef> = DESTS
-    .flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
-    .sortedBy { b -> BAR_ORDER.indexOf(b.key).let { if (it < 0) BAR_ORDER.size else it } }
+private val ALL_BOARDS: List<BoardRef> = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
+
+/** The bottom bar's main menus. A board that [BAR_ORDER] lacks is in none; `NavTest` fails on it. */
+val BAR_GROUPS: List<BarGroup> = BAR_ORDER.map { (label, icon, keys) ->
+    BarGroup(label, icon, keys.mapNotNull { key -> ALL_BOARDS.firstOrNull { it.key == key } })
+}
+
+/** Every board in the bar's order, as the search lists them. */
+val BAR_BOARDS: List<BoardRef> = BAR_GROUPS.flatMap { it.boards }
 
 /** The destination that holds the board [key], -1 for none. */
 fun destOf(key: String): Int = DESTS.indexOfFirst { d ->

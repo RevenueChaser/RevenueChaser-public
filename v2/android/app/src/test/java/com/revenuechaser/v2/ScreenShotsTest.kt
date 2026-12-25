@@ -14,6 +14,7 @@ import com.revenuechaser.v2.ui.LivePane
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -49,7 +50,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
@@ -187,7 +190,7 @@ import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
-import com.revenuechaser.v2.ui.BAR_BOARDS
+import com.revenuechaser.v2.ui.BAR_GROUPS
 import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
@@ -1813,16 +1816,34 @@ class ScreenShotsTest {
         capture()
     }
 
-    @Test fun boardBarMovesToTheShownBoard() {
+    @Test fun boardBarOpensTheBoardsOfAMainMenu() {
         val shown = androidx.compose.runtime.mutableStateOf("module_welcome")
-        shot { RcBottomBar(BAR_BOARDS, shown.value, { shown.value = it }) }
-        compose.onNodeWithText("Welcome").assertIsSelected()
-        compose.onNodeWithText("Settings").assertDoesNotExist()
-        shown.value = "module_settings"
-        compose.onNodeWithText("Settings").assertIsDisplayed().assertIsSelected()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("News"))
-        compose.onNodeWithText("News").performClick()
-        assertEquals("module_news", shown.value)
+        shot { RcBottomBar(BAR_GROUPS, shown.value, { shown.value = it }) }
+        compose.onNodeWithText("Home").assertIsSelected().assertHeightIsEqualTo(56.dp)
+        compose.onNodeWithText("News").assertDoesNotExist()
+        compose.onNodeWithText("Research").performClick()
+        assertEquals("module_welcome", shown.value)   // the main menu itself opens no board
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("Backtest").performClick()
+        assertEquals("module_backtest", shown.value)
+        compose.onNodeWithText("Research").assertIsSelected()
+        compose.onNodeWithText("News").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun boardBarMenu() {
+        shot { PreviewFrame() }
+        compose.onNodeWithText("Research").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage()   // the menu is a window of its own
+    }
+
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun boardBarNarrowAndLarge() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shot { RcBottomBar(BAR_GROUPS, "module_welcome", {}) }
+        compose.onNodeWithText("Ops").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Settings").assertIsDisplayed()
     }
 
     @Test fun jobStrip() {
@@ -1832,7 +1853,7 @@ class ScreenShotsTest {
             Column {
                 JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
                 RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
-                RcBottomBar(BAR_BOARDS, "module_leaps", {}, jobs = listOf(job("a", "running")))
+                RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
         compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()
