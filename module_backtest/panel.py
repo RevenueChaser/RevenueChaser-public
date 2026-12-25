@@ -128,7 +128,8 @@ def _stage_names(con, src) -> None:
         UNION SELECT gvkey, iid, left(upper(trim(itemvalue)), 8) FROM ({_latest(src['sec_idhist'], 'gvkey, iid, item, efffrom')})
               WHERE upper(item) = 'CUSIP' AND length(trim(itemvalue)) >= 8""")
     con.execute(f"""CREATE TABLE permno_cusip AS SELECT DISTINCT permno, unnest([left(hdrcusip, 8), left(cusip, 8)]) AS c8, last
-                    FROM (SELECT permno, hdrcusip, cusip, max(max(dlycaldt)) OVER (PARTITION BY permno) AS last FROM {_scan(src['dsf'])} GROUP BY ALL)""")
+                    FROM (SELECT permno, hdrcusip, cusip, max(until) OVER (PARTITION BY permno) AS last
+                          FROM (SELECT permno, hdrcusip, cusip, max(dlycaldt) AS until FROM {_scan(src['dsf'])} GROUP BY ALL))""")
     con.execute(f"""CREATE TABLE ids AS
         SELECT (row_number() OVER (ORDER BY gvkey, iid) - 1)::INTEGER AS sid, gvkey, iid FROM sec LEFT JOIN co USING (gvkey)
         LEFT JOIN (SELECT gvkey, iid, max(last) AS last FROM (SELECT gvkey, iid, last FROM lives UNION ALL

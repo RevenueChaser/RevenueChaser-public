@@ -84,9 +84,9 @@ class World:
             _write(path, DSF, more)
             if not years[year]:
                 continue
-            con.execute(f"""CREATE OR REPLACE TABLE t AS SELECT * FROM read_parquet('{path}') UNION ALL
+            con.execute(f"""CREATE OR REPLACE TABLE t AS SELECT * FROM read_parquet('{path}', hive_partitioning = false) UNION ALL
                 SELECT 'p' || tic, datadate, prccd, prchd, prcld, cshtrd, cshoc / 1000, NULL, c8, NULL, source_as_of, fetched_at, 's'
-                FROM read_parquet('{prices / "secd" / f"year={year}" / "part-0.parquet"}') JOIN known USING (tic) WHERE datadate BETWEEN a AND b""")
+                FROM read_parquet('{prices / "secd" / f"year={year}" / "part-0.parquet"}', hive_partitioning = false) JOIN known USING (tic) WHERE datadate BETWEEN a AND b""")
             con.execute(f"COPY t TO '{path}' (FORMAT parquet)")
         con.close()
         folder = spine / "sec_idhist" / "snapshot=2026-12-01"
