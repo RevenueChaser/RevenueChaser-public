@@ -32,7 +32,7 @@ async function open(page: Page, theme: 'light' | 'dark') {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`the Alerts screen fits 1187 px, ${theme}: nothing cut, one row to add, no CSP refusal`, async ({ page }) => {
+  test(`the Alerts screen fits 1187 px, ${theme}: nothing cut, one row for each form, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     await open(page, theme);
     const cut = await page.evaluate(() =>
@@ -41,8 +41,10 @@ for (const theme of ['light', 'dark'] as const) {
         .map((el) => el.textContent));
     expect(cut).toEqual([]);
     expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) - window.innerWidth)).toBeLessThanOrEqual(0);
-    const tops = await page.locator('.rc-al-form > *').evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((b) => Math.round(b.top + b.height / 2)));
-    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+    for (const form of await page.locator('.rc-al-form').all()) {
+      const tops = await form.locator('> *').evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((b) => Math.round(b.top + b.height / 2)));
+      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+    }
     await page.screenshot({ path: join(SHOTS, `alerts-${theme}.png`) });
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   });
