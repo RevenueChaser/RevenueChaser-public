@@ -87,11 +87,12 @@ ALIASES: dict[str, str | None] = {
     "exxon mobil": "XOM", "fresenius medical care north america": "FMS", "ge vernova international": "GEV",
     "general dynamics land systems": "GD", "general mills services": "GIS", "globalfoundries us": "GFS",
     "google client services": "GOOGL", "h and r block management llc a subsidiary of h and r block": "HRB",
-    "honeywell aerospace us": "HONA", "international paper": "IP", "jackson national life insurance": "JXN",
+    "honeywell": "HON", "honeywell aerospace us": "HONA", "honeywell technologies": "HON",
+    "international paper": "IP", "jackson national life insurance": "JXN",
     "johnson and johnson services": "JNJ", "live oak bank": "LOB", "lyondell chemical": "LYB",
     "mastercard worldwide": "MA", "molson coors beverage company usa": "TAP", "national grid usa": "NGG",
     "northrop grumman systems": "NOC", "oracle america": "ORCL", "pacific gas and electric": "PCG",
-    "paramount skydance": "PSKY", "parker meggitt": "PH", "pmi us corporate services": "PM",
+    "paramount global": "PSKY", "paramount skydance": "PSKY", "parker meggitt": "PH", "pmi us corporate services": "PM",
     "polaris industries": "PII", "rai services": "BTI", "rio tinto services": "RIO", "rocket lab usa": "RKLB",
     "sanofi us services": "SNY", "santander holdings usa": "SAN", "sap america": "SAP", "shell usa": "SHEL",
     "spotify usa": "SPOT", "state street bank and trust": "STT", "sylvamo north america": "SLVM", "t mobile": "TMUS",
@@ -224,6 +225,9 @@ def client_map(con: duckdb.DuckDBPyConnection, keys_sql: str, notes: list[str], 
     """``_client_map(client_key, ticker, ticker_source)`` (TEMP) for the distinct keys ``keys_sql`` selects."""
     keys = {r[0] for r in con.execute(f"SELECT DISTINCT client_key FROM ({keys_sql})").fetchall()}
     named = key_tickers(keys) if keys else {}
+    lost = sorted(f"{k} ({ALIASES[k]})" for k, (t, _) in named.items() if t is None and ALIASES.get(k))
+    if lost:
+        notes.append(f"{label}: alias ticker(s) the spine does not hold, left unnamed: {', '.join(lost)}")
     common.temp_rows(con, "_client_map", [("client_key", "TEXT"), ("ticker", "TEXT"), ("ticker_source", "TEXT"),
                                           *common.MAP_DAYS],
                      [{"client_key": k, "ticker": t, "ticker_source": src, "valid_from": common.FIRST,
@@ -283,10 +287,12 @@ class Lobbying:
                     shorter, state["page"] = True, 1
                     base.write_raw_json(_reread_path(quarter), state)
                 listed = answer["count"]
+                recount = _meta(path).exists() and base.read_raw_json(_meta(path))["count"] != listed
                 base.write_raw_json(_meta(path), {"url": URL, "params": {**params, "page": page},
                                                   "count": answer["count"], "fetched_at": time.time(),
                                                   "run_id": ctx.run_id})
-                if old != answer["results"] or bool(stored["next"]) != bool(answer["next"]):   # ``whole`` reads it
+                if old != answer["results"] or bool(stored["next"]) != bool(answer["next"]) or recount:
+                    # ``whole`` reads ``next``; a new count alone types the quarter again too, or its issue stays open
                     base.write_raw(path, r.content)
             if not answer["next"]:
                 last = page - past_end

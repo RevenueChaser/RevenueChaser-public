@@ -53,11 +53,21 @@ def test_a_quarter_that_lost_its_in_house_report_is_partial_not_a_fall():
     assert v["newest"]["quarter"] == "2026q2"
 
 
-def test_every_quarter_after_the_in_house_report_stopped_is_partial():
+def test_an_in_house_report_that_stays_away_marks_one_quarter_and_then_counts_as_ended():
+    """#2784: IFF's own registrant went silent without a termination, and the mark stayed for good."""
     rows = [_r("2026q1", expenses=9.0), _r("2026q2", filer="FIRM A", income=2.0),
             _r("2026q3", filer="FIRM A", income=1.0)]
     v = report.lobbying_view(rows, TODAY)
-    assert [q["partial"] for q in v["quarters"]][-3:] == [False, True, True] and v["newest"]["quarter"] == "2026q1"
+    assert [q["partial"] for q in v["quarters"]][-3:] == [False, True, False] and v["newest"]["quarter"] == "2026q3"
+    back = [_r("2025q3", expenses=9.0), _r("2026q1", expenses=8.0), _r("2026q3", filer="FIRM A", income=1.0)]
+    assert [q["partial"] for q in report.lobbying_view(back, TODAY)["quarters"]][-5:] == [
+        False, True, False, True, False]                 # a quarter with no report at all is marked too
+
+
+def test_a_quarter_still_arriving_or_not_fetched_is_no_silent_one():
+    rows = [_r("2026q2", expenses=9.0), _r("2026q3", "FIRM A", income=2.0), _r("2026q4", "FIRM A", income=1.0)]
+    v = report.lobbying_view(rows, date(2027, 2, 20), whole={"2026q2", "2026q4"})
+    assert [q["partial"] for q in v["quarters"]][-3:] == [False, True, True] and v["newest"]["quarter"] == "2026q2"
 
 
 def test_a_quarter_not_read_to_its_end_is_partial_and_not_the_newest():
