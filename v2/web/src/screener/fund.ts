@@ -30,6 +30,20 @@ export function preV6(head: Obj | null): boolean {
 export const TURN_NOTE =
   'Fiscal year FY0 against FY-1, market cap $300M-$5B. Selected: at least 2 of the 3 signals, no one-off flag, ' +
   'FY0 EBIT margin at or above -30%. Pool: enough signals, but flagged or under the floor. Momentum is not read.';
+// #61, the Long-term tab.
+export const NO_LT_TEXT = 'No long-term list yet: run a Fetch.';
+export const LT_NOTE =
+  'Untested: no test has shown that this score says anything about returns. Score: the mean of three parts, each 0 to 100 ' +
+  'against all scanned names. Fundamentals: Rule of 40, ROIC, gross margin, leverage. Momentum: 6-month strength against SPY, ' +
+  'distance to the 52-week high. LEAPS: far calls opened minus far puts opened, by company size; who opened them is not known. ' +
+  'No LEAPS reading counts 50 and the score says 2/3. No banks or real estate.';
+/** The one section of this tab's detail rail: what the LEAPS part rests on. */
+export function leapsLine(c: Obj): string {
+  const net = c.l_net;
+  if (typeof net !== 'number') return 'No reading: far contracts on fewer than 5 sessions, or no market cap.';
+  const n = Math.abs(net).toLocaleString('en-US');
+  return `${net === 0 ? 'As many far calls as far puts' : `${n} more far ${net > 0 ? 'calls than puts' : 'puts than calls'}`} opened, over ${String(c.l_sessions)} sessions.`;
+}
 export function poolButton(shown: boolean, n: number): string {
   return `${shown ? 'Hide' : 'Show'} the pool (${n})`;  // v1 report.py:746-747
 }
@@ -181,7 +195,11 @@ export function statementsFoot(head: Obj | null): string {
 /** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8> · <disclaimer>` (v1's
  * footer keeps the disclaimer in view). The date is the
  * data's day (`data_asof`), never the envelope's `built_at` (`core/v2_envelope.py`). */
-export function fundFooter(a: { shown: number; total: number; head: Obj | null; asof: string | null; nowMs: number; runId: string }): string {
+export function fundFooter(a: { from?: string; shown: number; total: number; head: Obj | null; asof: string | null; nowMs: number; runId: string }): string {
+  if (a.from === 'long_term') {
+    const ranked = (a.head?.long_term_summary as Obj | undefined)?.ranked;
+    return `${a.shown} of ${typeof ranked === 'number' ? ranked.toLocaleString('en-US') : a.total} ranked names · ${String(a.head?.long_term_dates ?? '')} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
+  }
   return `${a.shown} of ${a.total} names · Fundamentals: ${statementsFoot(a.head)} · ${whenText(a.asof, a.nowMs)} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
 }
 

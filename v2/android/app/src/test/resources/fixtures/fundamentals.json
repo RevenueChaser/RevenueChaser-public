@@ -159,6 +159,77 @@
      "detail": null,
      "sort": null
     }
+   },
+   {
+    "id": "long-term",
+    "title": "Long-term",
+    "description": "Every scanned name ranked on fundamentals, momentum and LEAPS, each 0 to 100.",
+    "honestScope": "Untested: no test has shown that the score says anything about returns. The best 200 are shown.",
+    "body": {
+     "kind": "table",
+     "columns": [
+      {
+       "key": "ticker",
+       "label": "Ticker",
+       "kind": "text",
+       "detailKey": "name"
+      },
+      {
+       "key": "rank",
+       "label": "Rank",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "score",
+       "label": "Score",
+       "kind": "number",
+       "precision": 0,
+       "detailKey": "parts"
+      },
+      {
+       "key": "f",
+       "label": "Fundamentals",
+       "kind": "number",
+       "precision": 0,
+       "detailKey": "f_parts"
+      },
+      {
+       "key": "m",
+       "label": "Momentum",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "l",
+       "label": "LEAPS",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "price",
+       "label": "Price",
+       "kind": "price",
+       "symbol": "$",
+       "precision": 2
+      },
+      {
+       "key": "market_cap",
+       "label": "Mkt cap",
+       "kind": "currency",
+       "symbol": "$"
+      },
+      {
+       "key": "sector",
+       "label": "Sector",
+       "kind": "text"
+      }
+     ],
+     "rows": [],
+     "rowsFrom": "long_term",
+     "detail": null,
+     "sort": null
+    }
    }
   ]
  },
@@ -496,6 +567,54 @@
      "oneoff"
     ],
     "commodity": true
+   }
+  ],
+  "long_term": [
+   {
+    "ticker": "ALFA",
+    "name": "Alfa Systems Inc",
+    "score": 79.6,
+    "parts": "2/3",
+    "lt_partial": true,
+    "f": 92.1,
+    "m": 96.6,
+    "price": 1234.5,
+    "d1": 0.0123,
+    "w1": -0.0341,
+    "market_cap": 412345678901.0,
+    "sector": "Technology",
+    "rank": 1
+   },
+   {
+    "ticker": "BRVO",
+    "name": "Bravo Medical Corp",
+    "score": 76.4,
+    "parts": "2/3",
+    "lt_partial": true,
+    "f": 85.1,
+    "f_parts": "3/4",
+    "m": 94.0,
+    "price": 0.8765,
+    "d1": -0.004,
+    "w1": 0.021,
+    "market_cap": 2345678901.0,
+    "adr": true,
+    "sector": "Healthcare",
+    "rank": 2
+   },
+   {
+    "ticker": "CHRL",
+    "name": "Charlie Logistics Ltd",
+    "score": 65.1,
+    "f": 86.8,
+    "m": 21.5,
+    "price": 56.0,
+    "market_cap": 845000000.0,
+    "sector": "Industrials",
+    "rank": 3,
+    "l": 87.0,
+    "l_net": 137750,
+    "l_sessions": 13
    }
   ]
  }

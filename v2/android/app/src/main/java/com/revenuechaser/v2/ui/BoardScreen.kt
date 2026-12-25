@@ -78,6 +78,13 @@ const val NO_TURN_TEXT = "No turnaround list yet: run a Fetch."
 const val TURN_NOTE =
     "Fiscal year FY0 against FY-1, market cap $300M-$5B. Selected: at least 2 of the 3 signals, no one-off flag, " +
         "FY0 EBIT margin at or above -30%. Pool: enough signals, but flagged or under the floor. Momentum is not read."
+// #61, the Long-term tab: the web's `LT_NOTE` and `NO_LT_TEXT`.
+const val NO_LT_TEXT = "No long-term list yet: run a Fetch."
+const val LT_NOTE =
+    "Untested: no test has shown that this score says anything about returns. Score: the mean of three parts, each 0 to 100 " +
+        "against all scanned names. Fundamentals: Rule of 40, ROIC, gross margin, leverage. Momentum: 6-month strength against SPY, " +
+        "distance to the 52-week high. LEAPS: far calls opened minus far puts opened, by company size; who opened them is not known. " +
+        "No LEAPS reading counts 50 and the score says 2/3. No banks or real estate."
 fun poolButton(shown: Boolean, n: Int) = "${if (shown) "Hide" else "Show"} the pool ($n)"
 
 /** The generic screener (Fundamentals plan step 7; what a board brings itself is its [ScreenKit]): the layout's
@@ -421,6 +428,12 @@ fun RcDetailSheet(
 @Composable
 fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
     val c = LocalRc.current
+    // #61: a ranked row carries no gates, period or audit, so the Long-term tab has its own one section, as the web.
+    if ("rank" in r.payload) {
+        SheetTitle("LEAPS")
+        SheetLine(leapsLine(r.payload))
+        return
+    }
     val rail = remember(r, countries) { railFor(r.payload, countries, nowMs) }
     RAIL_SECTIONS.forEach { title ->
         SheetTitle(title)

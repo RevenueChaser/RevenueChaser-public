@@ -276,6 +276,12 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun fundamentalsLongTerm() {
+        shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}) }
+        compose.onNodeWithText("Long-term 3").performClick()
+        capture()
+    }
+
     @Test fun fundamentalsFilterSheetOpen() {
         val meta = filterMeta(head)
         val facts = board.tabs[0].rows.map { factOf(it.payload) }

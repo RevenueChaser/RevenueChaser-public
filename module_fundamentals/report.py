@@ -203,7 +203,7 @@ def _theme_catalog() -> dict:
 V2_HEAD_PART = "fund-head"
 V2_COUNTRIES_PART = "fund-countries"
 V2_MATRIX_PART = "fund-matrix"
-_ROW_LISTS = ("candidates", "turnaround", "turnaround_pool", "fund_matrix")
+_ROW_LISTS = ("candidates", "turnaround", "turnaround_pool", "fund_matrix", "long_term")
 _DETAIL_KEYS = ("countries",)
 
 
@@ -224,6 +224,9 @@ def v2_head_part(payload: dict) -> dict:
     # The version the scorer runs now, so v2 says "scored before" the way v1 does (report.py stale_payload).
     from . import config as _config
     head["scorer_version"] = _config.SELECTION_VERSION
+    if head.get("long_term_summary"):       # #61: absent on a payload stored before the list
+        from .long_term import dates_line
+        head["long_term_dates"] = dates_line(head)
     if (spine := _universe.spine_provenance()) is not None:
         head["universe_spine"] = {**spine, "market_caps": _universe.has_market_caps()}
     return {V2_HEAD_PART: head}
@@ -445,6 +448,8 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
 
     # #67: the turnaround list and its pool ride in the same payload file.
     turn = {"turnaround": payload.get("turnaround") or [], "turnaround_pool": payload.get("turnaround_pool") or []}
+    if payload.get("long_term"):            # #61: v2's third tab; v1 does not read it
+        turn["long_term"] = payload["long_term"][:_config.LT_SHOWN]
     data = {"rows": rows, **turn} if rows or turn["turnaround"] or turn["turnaround_pool"] else None
     # Inline: the rows ride in the page. No rows: an empty boot, so the page keeps its message and fetches nothing.
     boot = (data or {"rows": []}) if (inline or data is None) else None     # None: the page fetches the payload

@@ -319,3 +319,9 @@ internal fun whenText(asof: String?, nowMs: Long, zone: ZoneId): String {
 fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String,
                zone: ZoneId = ZoneId.systemDefault()): String =
     "$shown of $total names · Fundamentals: ${statementsFoot(head)} · ${whenText(asof, nowMs, zone)} · build ${runId.take(8)}"
+
+/** The Long-term tab's footer (#61): `N of C ranked names · <each source's own day> · build <run_id, 8>`. */
+fun longTermFooter(shown: Int, total: Int, head: JsonObject?, runId: String): String {
+    val ranked = head?.obj("long_term_summary")?.num("ranked")?.toInt() ?: total
+    return "$shown of ${"%,d".format(Locale.US, ranked)} ranked names · ${head?.str("long_term_dates") ?: ""} · build ${runId.take(8)}"
+}

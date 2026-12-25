@@ -133,8 +133,8 @@ const TURN_WHY: Record<string, string> = {
   base: 'growth base', event: '8-K 2.01', fyshift: 'FY change', oneoff: 'one-off', ebit_floor: 'EBIT under -30%', no_ebit: 'no EBIT',
 };
 
-// W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
-const MARKS: Array<[string, string]> = [['distorted', 'rev_growth_ttm'], ['old_period', 'period']];
+// W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is; a long-term score with a part missing (#61).
+const MARKS: Array<[string, string]> = [['distorted', 'rev_growth_ttm'], ['old_period', 'period'], ['lt_partial', 'score']];
 
 /** The Period cell names the window the Rule of 40 read (avo, 11 Dec 2026): `Q3/2026 vs Q3/2025` is `TTM Q3/2026`,
  * `FY2025 vs FY2024` is `FY2025`; the comparison stays whole in the profile. Anything else is left as it is. */
@@ -216,7 +216,7 @@ export function factOf(c: Payload): FilterRow {
 
 // The payload keys the detail rail reads; the rest of a row stays in the worker (R6).
 const RAIL_KEYS = ['ticker', 'period', 'quality_basis', 'quality_period_end', 'anchor_period_end', 'gates', 'statements',
-  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic', 'latest_quarter_end', 'fy_reason'];
+  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic', 'latest_quarter_end', 'fy_reason', 'rank', 'l_net', 'l_sessions'];
 
 /** The cells of one row that are not a plain payload value: what replaces a cell keeps its place, the rest follow. */
 function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, nowMs: number): Row['cells'] {

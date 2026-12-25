@@ -250,6 +250,25 @@ describe('the Flags column (FU5): v1 card badges in one cell', () => {
   });
 });
 
+describe('the Long-term tab (#61)', () => {
+  const LONG = VIEW.panels[2].body as TableBody;
+
+  it('a score with a part missing says "2/3" under it and is marked; the missing part is a dash', () => {
+    const first = LONG.rows[0];
+    expect([text(LONG, first.id, 'score'), first.cells[col(LONG, 'score').detailKey!]]).toEqual(['80', '2/3']);
+    expect(first.partial).toEqual(['score']);
+    expect(text(LONG, first.id, 'l')).toBe('—');
+    expect(LONG.rows[1].cells.f_parts).toBe('3/4');
+  });
+
+  it('a score with all three parts carries no mark', () => {
+    const full = LONG.rows[2];
+    expect(full.partial).toBeUndefined();
+    expect(full.cells.parts).toBeNull();
+    expect(text(LONG, full.id, 'l')).toBe('87');
+  });
+});
+
 describe('the detail rail of a Turnaround pool row (W16)', () => {
   it('reads the pool row as it reads the list rows', () => {
     const data = { rows: [], turnaround: [{ ticker: 'INTC', sector: 'Technology' }], turnaround_pool: [{ ticker: 'GOLF', sector: 'Basic Materials' }] };

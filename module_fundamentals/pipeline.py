@@ -40,6 +40,7 @@ from . import config
 from . import countries
 from . import debt as _debt
 from . import events
+from . import long_term
 from . import matrix
 from . import screeners
 from . import turnaround
@@ -1056,6 +1057,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         **({"country_summary": countries.board_summary(geo)} if geo else {}),
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).
         **turnaround.build(results),
+        # #61: every scanned name ranked on three parts; the page gets the first ``LT_SHOWN``.
+        **long_term.build(results, long_term.read_leaps() if results else None),
     }
 
 

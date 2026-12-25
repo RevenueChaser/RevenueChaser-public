@@ -2518,6 +2518,28 @@ def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[
                              missing_table_ok=True))
 
 
+def far_opened(sessions: int) -> list[dict]:
+    """Per ticker, the far contracts opened over the newest ``sessions`` matched evening sessions of
+    ``option_far_contract``: ``net`` (calls minus puts), ``gross`` (every change by size), ``largest`` (the one contract
+    that changed most, by size), the name's own ``sessions``, and the window's ``first``, ``last`` and ``days``.
+
+    A row whose open interest moved by more than its volume is no opening and is left out. #61, the Long-term list."""
+    return _rows("option_far_contract",
+                 "WITH good AS (SELECT * FROM option_far_contract WHERE oi_status = 'matched' "
+                 "AND source IN ('ibkr', 'thetadata') AND abs(oi_change) <= volume), "
+                 "span AS (SELECT DISTINCT session_date FROM good ORDER BY session_date DESC LIMIT ?), "
+                 "one AS (SELECT ticker, option_symbol, "
+                 "sum(CASE WHEN option_type = 'call' THEN oi_change ELSE -oi_change END) AS net, "
+                 "sum(abs(oi_change)) AS gross FROM good JOIN span USING (session_date) GROUP BY ticker, option_symbol), "
+                 "seen AS (SELECT ticker, count(DISTINCT session_date) AS sessions "
+                 "FROM good JOIN span USING (session_date) GROUP BY ticker) "
+                 "SELECT ticker, sum(net) AS net, sum(gross) AS gross, max(gross) AS largest, any_value(sessions) AS sessions, "
+                 "(SELECT min(session_date) FROM span) AS first, (SELECT max(session_date) FROM span) AS last, "
+                 "(SELECT count(*) FROM span) AS days "
+                 "FROM one JOIN seen USING (ticker) GROUP BY ticker ORDER BY ticker",
+                 [int(sessions)], missing_table_ok=True)
+
+
 def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None,
                min_premium: float | None = None) -> list[dict]:
     """``option_far_print``: the market's prints of far-dated contracts (183 days or more, $50k premium or more), one

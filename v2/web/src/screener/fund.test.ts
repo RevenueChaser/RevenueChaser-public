@@ -12,6 +12,7 @@ import {
   didNotLoadText,
   fundFooter,
   geoMark,
+  leapsLine,
   money,
   noDataText,
   poolButton,
@@ -138,6 +139,20 @@ describe('footer (W19, avo D6 = A)', () => {
     );
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: '2025-12-31', nowMs: NOW, runId: 'abc' })).toContain('as of 31 Dec 2025 · 344 days ago');
     expect(fundFooter({ shown: 1, total: 1, head: null, asof: null, nowMs: NOW, runId: 'abc' })).toContain('as of unknown · build abc');
+  });
+
+  it('the Long-term rail says what the LEAPS part rests on', () => {
+    expect(leapsLine({ l_net: 137750, l_sessions: 13 })).toBe('137,750 more far calls than puts opened, over 13 sessions.');
+    expect(leapsLine({ l_net: -5, l_sessions: 6 })).toBe('5 more far puts than calls opened, over 6 sessions.');
+    expect(leapsLine({ l_net: 0, l_sessions: 6 })).toBe('As many far calls as far puts opened, over 6 sessions.');
+    expect(leapsLine({})).toContain('No reading');
+  });
+
+  it('the Long-term tab (#61) counts the ranked names and says each source its own day', () => {
+    const head = { long_term_summary: { ranked: 1735 }, long_term_dates: 'Statements build 25 Dec 2026 · Prices 23 Dec 2026' };
+    expect(fundFooter({ from: 'long_term', shown: 200, total: 200, head, asof: '2026-12-23', nowMs: NOW, runId: '64a92a3992bbff' })).toBe(
+      '200 of 1,735 ranked names · Statements build 25 Dec 2026 · Prices 23 Dec 2026 · build 64a92a39 · For information only, not financial advice.',
+    );
   });
 });
 
