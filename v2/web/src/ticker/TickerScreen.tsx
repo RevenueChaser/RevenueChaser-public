@@ -18,8 +18,8 @@ import './ticker.css';
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NO_VIEWS = 'The ticker page has one layout and no saved views';
-/** The boards this page draws or links itself; every other board without a card has nothing of one company. */
-const OWN = ['module_news', 'module_financials', 'module_oipd', 'module_watchlists', 'module_settings'];
+/** What this page draws or links itself, and what is no board; every other board without a card is named at the foot. */
+const OWN = ['module_news', 'module_financials', 'module_oipd', 'module_watchlists', 'module_settings', 'alerts'];
 const noCompany = (d: Answer) => V2_BOARDS.filter((b) => !OWN.includes(b.key) && !d.cards.some((c) => c.board === b.key)).map((b) => b.name).join(', ');
 const FULL_YEAR = RANGES['1Y'];
 
@@ -150,7 +150,7 @@ function Company({ ticker, address }: { ticker: string | null; address: string }
                 <Go href={boardHref('module_oipd', ticker)}>Implied Probability</Go> is fitted from the stored option chain when it opens.
               </p>
               {d.analysts?.state === 'absent' && <p>{d.analysts.words}</p>}
-              <p>{`No company view: ${noCompany(d)}.`}</p>
+              <p>{`No card on this page for ${noCompany(d)}.`}</p>
             </footer>
           </>
         )}

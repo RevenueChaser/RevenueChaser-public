@@ -152,11 +152,12 @@ export function onTickerPage(ticker: string): boolean {
   return q.get('view') === 'ticker' && q.get('ticker') === ticker;
 }
 /** `of: 'row'` is a row of the board that is shown: Back then opens the board on that row again, whatever row the address
- * asked for before. From the search box the board comes back with no row open. */
+ * asked for before. From the search box the board comes back with no row open. Portfolio's address never names a holding. */
 export function openTicker(ticker: string, of: 'row' | 'box' = 'box'): void {
   if (onTickerPage(ticker)) return;
   const q = new URLSearchParams(window.location.search);
-  if (shownBoard(window.location.search).startsWith('module_') && (of === 'row' || q.has('open'))) {
+  const board = shownBoard(window.location.search);
+  if (board.startsWith('module_') && board !== 'module_portfolio' && (of === 'row' || q.has('open'))) {
     if (of === 'row') q.set('open', ticker);
     else q.delete('open');
     const rest = q.toString();

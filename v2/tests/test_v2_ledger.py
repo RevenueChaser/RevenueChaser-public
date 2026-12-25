@@ -229,7 +229,7 @@ IDS = {
     "module_leaps": "LE1-7",
     "module_settings": "SE1-16 VD11 KSE1-3",
     "module_vix": "VD10 KVX1",
-    "module_portfolio": "KPF1-8",
+    "module_portfolio": "KPF1-9",
     "module_lifecycle": "KLC1-3",
 }
 USES = {

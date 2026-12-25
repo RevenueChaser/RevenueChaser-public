@@ -1170,11 +1170,6 @@ fun App(vm: RcViewModel) {
         }
     }
 
-    val asked by vm.asked.collectAsState()
-    LaunchedEffect(asked) {
-        asked?.let { openBoard(it); vm.asked.value = null }
-    }
-
     val alertsView by vm.alerts.view.collectAsState()
     val alertNames by vm.alerts.names.collectAsState()
     val alertsUi = remember { AlertsUiState() }
@@ -1228,6 +1223,11 @@ fun App(vm: RcViewModel) {
     val goToBoard: (String) -> Unit = { key ->
         leaveCompanies()
         openBoard(key)
+    }
+    // A tapped notification: its screen comes to the front, also from under a ticker page.
+    val asked by vm.asked.collectAsState()
+    LaunchedEffect(asked) {
+        asked?.let { goToBoard(it); vm.asked.value = null }
     }
     val companyBack = {
         companyAsked = null

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { readLive } from '../board/live';
 import { AppBar, Banner, ChartBlock, CommandBox, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, SortableHeader, StatusLine, SymbolTile, Tile } from '../components';
-import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
+import { nowFromSearch, openBoard, openTicker, useSearch, V2_BOARDS } from '../components/boards';
 import { ADD_LATER } from '../components/views';
 import { footerLine, nextSort, signTone, stamp } from '../format/format';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
@@ -189,7 +189,7 @@ function PositionRow({ p, under, d, nowMs, symbol, lists, onOpen }: RowProps) {
         <span className="rc-pf-name">
           {under || p.ticker === null ? <i /> : <SymbolTile ticker={p.ticker} etf={p.etf} mark={false} lists={lists} onOpen={() => onOpen(p.ticker as string)} />}
           <span className="rc-pf-stack">
-            <b>{title}</b>
+            <b>{option || p.ticker === null ? title : <button type="button" className="rc-pf-open" title="Open the ticker page" onClick={() => openTicker(p.ticker as string, 'row')}>{title}</button>}</b>
             <small>{about}</small>
           </span>
         </span>

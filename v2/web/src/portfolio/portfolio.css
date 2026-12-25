@@ -35,6 +35,8 @@
 .rc-pf-stack { min-width: 0; }
 .rc-pf-stack > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-pf-stack b { color: var(--bright); font-weight: 600; }
+.rc-pf-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rc-pf-open:hover { text-decoration: underline; }
 .rc-pf-table [data-under] b { color: var(--fg); font-weight: 500; }
 
 .rc-pf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }

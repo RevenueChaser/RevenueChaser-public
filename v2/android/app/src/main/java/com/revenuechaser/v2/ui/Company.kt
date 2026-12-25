@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.ui
 
+import com.revenuechaser.v2.alerts.ALERTS_SCREEN
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.filingLine
 import com.revenuechaser.v2.repo.focalRelation
@@ -120,6 +121,11 @@ class CompanyRatings(o: JsonObject) {
         CompanyDrawn(counts.map { (label, n) -> CompanyLine(label, "$n") }, "${runCatching { LocalDate.parse(month).format(MONTH) }.getOrDefault(month)}, ${coPlural(counts.sumOf { it.second }, "rating")}")
     }
 }
+
+/** What the page draws or links itself, and what is no board; every other board without a card is named at the foot, as on the web. */
+private val OWN = setOf(NEWS_BOARD, FIN_BOARD, OIPD_BOARD, "module_watchlists", "live", ALERTS_SCREEN, "module_settings")
+fun companyless(d: CompanyAnswer) = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
+    .filter { b -> b.key !in OWN && d.cards.none { it.board == b.key } }.joinToString { it.name }
 
 class CompanyAnswer(o: JsonObject) {
     val ticker = o.str("ticker") ?: ""

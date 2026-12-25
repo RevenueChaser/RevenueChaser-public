@@ -304,5 +304,5 @@ private fun Rest(d: CompanyAnswer, asks: CompanyAsks) = Column(Modifier.fillMaxW
     d.ratings?.takeIf { it.state == "absent" }?.let { CoQuiet(it.words) }
     CoQuiet("Implied Probability is fitted from the stored option chain when it opens.")
     RcButton("Open Implied Probability", { asks.board(OIPD_BOARD) })
-    CoQuiet("No company view: Sector Rotation, SPX Gamma, VIX, Credit Report, Welcome.")
+    CoQuiet("No card on this page for ${companyless(d)}.")
 }

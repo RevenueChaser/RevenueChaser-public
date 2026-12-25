@@ -16,6 +16,7 @@ import com.revenuechaser.v2.ui.commandTickers
 import com.revenuechaser.v2.ui.companyDrawn
 import com.revenuechaser.v2.ui.companyPath
 import com.revenuechaser.v2.ui.companyValuation
+import com.revenuechaser.v2.ui.companyless
 import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.finPath
 import com.revenuechaser.v2.ui.newsCallPath
@@ -124,6 +125,7 @@ class CompanyTest {
         assertEquals(0, alone.holding)
         assertEquals(alone.cards.size, alone.absent.size)
         assertEquals("No daily bars stored for LONE." to false, alone.noPrice)
+        assertEquals("Welcome, Lifecycle, Portfolio, Sector Rotation, Credit Report, SPX Gamma, VIX, Backtest", companyless(alone))
         assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
         assertTrue(companyAnswer("unknown").unknown)
         val broken = companyAnswer("broken")

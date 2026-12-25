@@ -155,6 +155,19 @@ it('leaves nothing in the address or the browser, and keeps no saved view (KPF7)
   expect(calls.filter((c) => c.url.includes('/settings/views/'))).toEqual([]);
 });
 
+it('a press on a ticker opens its page, and the address left behind names no holding (KPF7, KPF9)', async () => {
+  open();
+  const t = await table();
+  const before = window.location.href;
+  expect(within(row(t, '200 Call · 15 Jan 2027')).queryByRole('button')).toBeNull();
+  const left = vi.spyOn(window.history, 'replaceState');
+  fireEvent.click(within(row(t, 'NVDA')).getByRole('button', { name: 'NVDA' }));
+  expect(window.location.search).toBe('?view=ticker&ticker=NVDA');
+  expect(left).not.toHaveBeenCalled();
+  left.mockRestore();
+  window.history.replaceState(null, '', before);
+});
+
 it('two accounts are picked one at a time (KPF8)', async () => {
   const accounts = [{ name: '…456', base: 'USD' }, { name: '…789', base: 'EUR' }];
   const { calls } = open({ ...sample, accounts });
