@@ -54,7 +54,7 @@ _PERSONAL_MAIL_DOMAINS = frozenset({"gmail", "googlemail", "hotmail", "outlook",
                                     "zoho", "mail"})
 _PUBLIC_ADDRESSES = frozenset({"loughranmcdonald@gmail.com"})   # the Loughran-McDonald dictionary's own contact
 
-_ACCOUNT_ID = re.compile(r"\b(?:DU|U)\d{7,8}\b")                 # brokerage (IBKR-style) account ids
+_ACCOUNT_ID = re.compile(r"\b(?:D[UFI]|[UFI])\d{7,8}\b")         # brokerage (IBKR-style) account ids
 
 # Paths that never belong in the shared repo, whatever they hold.
 _PRIVATE_DIRS = (".private/", ".store/", ".cache/", "discord_media/", "edgar_docs/", ".tools/")

@@ -27,7 +27,8 @@ from enum import Enum
 from revenuechaser.core.datahealth import Health
 
 DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential", "fundamentals",
-       "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain", "credit_report")
+       "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain", "credit_report",
+       "portfolio")
 # the board files (S9, S16); the old raw, edgar, prices and history files are gone (#860)
 
 FROM_RUN_LOG = "from_run_log"
@@ -332,6 +333,15 @@ REGISTRY: tuple[DatasetSpec, ...] = (
                      "(module_credit_report/reader.py, #2346), and the pass checks every cell against the PDF's own "
                      "page text (#63); no timer yet"),
         freshness=("credit_report_reports", "report_date"),
+    ),
+    DatasetSpec(
+        key="portfolio", label="Portfolio: the owner's own positions, from IBKR's daily Flex report",
+        tables=("portfolio_reports", "portfolio_positions", "portfolio_cash", "portfolio_values", "portfolio_status"),
+        db="portfolio", source=Source.ibkr, writer=None,
+        writer_note=("module_portfolio/store.py, started by POST /run/portfolio (#1818): one read-only report a day over "
+                     "two small requests, no order and no Gateway. The rows are private: this list shows the newest "
+                     "report's day and nothing of its content; no timer yet"),
+        freshness=("portfolio_reports", "report_date"),
     ),
     DatasetSpec(
         key="welcome", label="Welcome: market closes, earnings, builder-file freshness and market breadth",
