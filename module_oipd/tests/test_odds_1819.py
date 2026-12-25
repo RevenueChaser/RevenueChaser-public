@@ -122,14 +122,25 @@ def test_the_read_time_turns_old_after_26_hours_and_nothing_stored_is_said(store
     assert {k: odds.answer(NOW)[k] for k in ("read", "fed", "inflation")} == {"read": "Not read yet", "fed": [], "inflation": []}
 
 
-def test_the_route_answers_the_stored_odds_and_refuses_another_site(stored):
+OWNER = "owner@tailnet.invalid"
+
+
+def test_the_route_answers_the_owner_alone_and_refuses_another_site(stored, monkeypatch):
+    monkeypatch.setenv("RC_OWNER_LOGIN", OWNER)
     stored(row("KXFEDDECISION-A-H0", 0.6, 0.62, closes_at=datetime.now(timezone.utc).timestamp() + 86_400))
     client = dashboard.app.test_client()
-    body = client.get("/api/oipd/odds").get_json()
+    ask = lambda login=OWNER, **headers: client.get("/api/oipd/odds", headers={"Tailscale-User-Login": login, **headers})  # noqa: E731
+    answer = ask()
+    body = answer.get_json()
+    assert answer.headers["Cache-Control"] == "no-store" and "ETag" not in answer.headers
     assert body["ok"] is True and body["fed"][0]["rows"][0][:2] == ["Label H0", "61%"]
     assert len(body["columns"]) == len(body["fed"][0]["rows"][0])
     for site in ("cross-site", "same-site"):
-        assert client.get("/api/oipd/odds", headers={"Sec-Fetch-Site": site}).status_code == 403
+        assert ask(**{"Sec-Fetch-Site": site}).status_code == 403
+    for refused in (client.get("/api/oipd/odds"), ask(""), ask("other@tailnet.invalid")):
+        assert refused.status_code == 403 and set(refused.get_json()) == {"ok", "error"}
+    monkeypatch.delenv("RC_OWNER_LOGIN")
+    assert ask().status_code == 403
 
 
 def test_the_sample_of_the_screens_has_the_shape_of_the_answer(stored):

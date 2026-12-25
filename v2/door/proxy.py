@@ -20,7 +20,7 @@ HTTP object in its signature:
     Forwarded with no login. A Read route may not change anything, which
     ``v2/tests/test_door_proxy.py`` holds to by reading the patterns themselves.
 ``PRIVATE``
-    A read of the owner's own data (#1818): forwarded only with a ``Tailscale-User-Login``, and only when the browser
+    A read of the owner's own data (#1818, #1819): forwarded only with a ``Tailscale-User-Login``, and only when the browser
     does not say the request came from another page. **Which** login may read it is the dashboard's rule, not the door's.
 ``WRITE``
     Forwarded only with a ``Tailscale-User-Login`` and the caller's ``X-RC-Panel``, and only when the browser does
@@ -172,8 +172,6 @@ ROUTES: tuple[Route, ...] = (
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
-        # Its "Fed & CPI" view (#1819): the stored market odds, about no ticker.
-        "/api/oipd/odds",
         # Financials (step 12): the models of one ticker, computed when it is asked for, and the names of its Ticker box.
         # Its Fetch writes v1's one report file, so the job (`/run/quick`) has no row.
         "/api/financials/v2",
@@ -206,7 +204,8 @@ ROUTES: tuple[Route, ...] = (
     ),
     # ── Private: the owner's own data, read with a login ────────────────────────────────────────────────────────
     # Portfolio (#1818): avo's positions as IBKR's last report has them. The job that asks IBKR has no row.
-    *_private("/api/portfolio/v2"),
+    # Implied Probability's "Fed & CPI" view (#1819): the stored market odds, whose permission is for avo's own research.
+    *_private("/api/portfolio/v2", "/api/oipd/odds"),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
     # both shapes are named rather than one wildcard: a wildcard would forward a depth the table never read.

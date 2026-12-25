@@ -42,7 +42,7 @@ mutation check needs a named function to mutate.
 | Class | What the door does |
 |---|---|
 | **Read** | forwarded with no login. A Read route may not change anything, which the tests hold to by reading the patterns themselves |
-| **Private** | a read of the owner's own data (#1818): forwarded only with a non-empty `Tailscale-User-Login`, and only when the browser does not say the request came from another page. Which login may read it is the dashboard's rule (`RC_OWNER_LOGIN`), not the door's |
+| **Private** | a read of the owner's own data (#1818, #1819): forwarded only with a non-empty `Tailscale-User-Login`, and only when the browser does not say the request came from another page. Which login may read it is the dashboard's rule (`RC_OWNER_LOGIN`), not the door's |
 | **Write** | forwarded only with a non-empty `Tailscale-User-Login` **and** the caller's own `X-RC-Panel`, and only when the browser does not say the request came from another page. Logged, allowed or refused |
 | **Guarded** | refused `403` outright, by either method, whatever headers it carries, and never forwarded |
 
@@ -95,8 +95,7 @@ PDFs read (`/run/credit_report`) is 404 here.
 And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
 reads the board's file and starts nothing.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
-v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view reads
-`/api/oipd/odds`: the market odds stored on this machine (#1819).
+v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
 two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
@@ -121,6 +120,8 @@ Class **Private**, the owner's own data:
 
 `/api/portfolio/v2` (Portfolio, #1818: the positions of the newest IBKR report; `?account=` is a place in its list). The job
 that asks IBKR (`/run/portfolio`) belongs to its timer and is 404 here.
+`/api/oipd/odds` (Implied Probability's "Fed & CPI" view, #1819: the market odds stored on this machine, whose permission is
+for the owner's own research).
 
 Class **Write**, the presses Settings makes:
 
