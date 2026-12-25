@@ -226,7 +226,7 @@ test('beside the open detail rail some columns step aside and no figure of the o
   await expect(head).toContainText('Ro40');
   await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Period');
   expect(await cutFigures(page)).toEqual([]);
-  await page.locator('[data-rc="detail-rail"] button').first().click();
+  await page.locator('[data-rc="detail-rail"]').getByRole('button', { name: 'Close' }).click();
   await expect(head).toContainText('Period');
 
   await page.getByText(/^Turnaround \d/).first().click();
