@@ -10,6 +10,11 @@ file, or whose newest one is ``DUE_DAYS`` old. The cadence is daily and the 30-d
 ``yfinance/estimates`` does with 7: a whole sweep is about 5,300 calls at the pacer's 1.1 s, more than a fetch may
 hold, so a run stops asking after ``RUN_BUDGET_S`` and the next day's run goes on (plan of 9 Dec 2026, 1b).
 
+**Whose answer.** The source answers many companies under another symbol than the one asked: another share class of
+ours (``GOOG`` -> ``GOOGL``), or the listing at home (``TSM`` -> ``2330.TW``), one name in nine of the run of 25 Dec
+2026. Such an answer is taken for a ticker of the same CIK, or when the source's own profile of the asked symbol names
+that symbol and the SEC's company name (:data:`NAME_MIN`, :data:`TRANSLATED`); one more request, for those names only.
+
 **A failed name** is one of two things. The source refuses it (a 4xx that is no stop, a body that is no list, an
 answer for another symbol): an issue and a ``.refused`` raw file, asked again after ``REFUSED_DAYS``, and it ends no
 run. Or the source is down (5xx or transport after the client's retries): an issue, no file, due at once, and
@@ -33,6 +38,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.identity.names import name_score
 from ... import retried_issues
 from .. import base, finnhub
 from .. import dirty as dirty_set
@@ -42,11 +48,29 @@ NAME = "finnhub/recommendation"
 STAGING = "stg_fh_recommendation"
 DUE_DAYS = 30
 REFUSED_DAYS = 7
+#: The last day the refusals knew the asked symbol alone (:func:`same_listing`): one of that day or before is asked
+#: again at once, ahead of the names never asked.
+OLD_RULE_UNTIL = date(2026, 12, 27)
 FAIL_STREAK = 5
 RUN_BUDGET_S = 20 * 60
 #: The kinds a later run that asks the same company again closes (``retried_issues``).
 RETRIED_KINDS = ("fetch_failed",)
 REFUSED = ".refused"
+
+#: From this ``name_score`` on, the source's company name and the SEC's are one company's: 146 of the 153 home listings
+#: refused by 25 Dec 2026 stand at 0.82 or more, and the other seven are :data:`TRANSLATED`.
+NAME_MIN = 0.8
+#: ``(asked, answered)`` of the companies the SEC names in English and the source in their own language. Read one by one
+#: on 25 Dec 2026; a new one is added by hand, from the open issue that names both, and never by a lower ``NAME_MIN``.
+TRANSLATED = frozenset({
+    ("ASR", "ASURB.MX"),         # Southeast Airport Group: Grupo Aeroportuario del Sureste
+    ("BMA", "BMA2.BA"),          # Macro Bank: Banco Macro
+    ("ELPC", "CPLE6.SA"),        # Energy Co of Parana: Companhia Paranaense de Energia
+    ("FMX", "FEMSAUBD.MX"),      # Mexican Economic Development: Fomento Economico Mexicano
+    ("LND", "AGRO3.SA"),         # BrasilAgro, Brazilian Agricultural Real Estate: Companhia Brasileira de Propriedades
+    ("PAC", "GAPB.MX"),          # Pacific Airport Group: Grupo Aeroportuario del Pacifico
+    ("SID", "CSNA3.SA"),         # National Steel: Companhia Siderurgica Nacional
+})
 
 #: Finnhub's field -> our column, in the served order.
 COUNTS = {"strongBuy": "strong_buy", "buy": "buy", "hold": "hold", "sell": "sell", "strongSell": "strong_sell"}
@@ -114,13 +138,22 @@ def newest() -> dict[str, tuple[date, bool]]:
 
 
 def due(as_of: date) -> list[tuple[str, str]]:
-    """``(cik, ticker)`` of the companies to ask on ``as_of``: never asked first, then the longest ago."""
+    """``(cik, ticker)`` of the companies to ask on ``as_of``: refused under the old rule first, then never asked, then
+    the longest ago."""
     seen, out = newest(), []
     for cik, ticker in estimates.companies():
         day, refused = seen.get(str(cik), (None, False))
-        if day is None or (as_of - day).days >= (REFUSED_DAYS if refused else DUE_DAYS):
-            out.append((day or date.min, str(cik), ticker))
-    return [(cik, ticker) for _, cik, ticker in sorted(out)]
+        old_rule = refused and day <= OLD_RULE_UNTIL < as_of
+        if day is None or old_rule or (as_of - day).days >= (REFUSED_DAYS if refused else DUE_DAYS):
+            out.append((not old_rule, day or date.min, str(cik), ticker))
+    return [(cik, ticker) for _, _, cik, ticker in sorted(out)]
+
+
+def owners() -> tuple[dict[str, str], dict[str, str]]:
+    """``({symbol: cik}, {cik: name})`` of the companies asked about, a symbol in Finnhub's spelling."""
+    rows = common.universe()
+    return ({symbol_of(r["ticker"]): common.norm_cik(r["cik"]) for r in rows},
+            {common.norm_cik(r["cik"]): r.get("name") for r in rows})
 
 
 def _unbuilt() -> list[Path]:
@@ -148,10 +181,10 @@ class Recommendation:
     def default_as_of(self) -> date:
         return calendar.today_ny()
 
-    def _ask(self, ctx: base.RunContext, symbol: str) -> tuple[list | None, str | None, bool]:
-        """``(answer, refusal, outage)`` of one company. A ``ProviderStop`` (429, 401, 403) is not caught."""
+    def _get(self, ctx: base.RunContext, path: str, symbol: str) -> tuple[object, str | None, bool]:
+        """``(body, refusal, outage)`` of one request. A ``ProviderStop`` (429, 401, 403) is not caught."""
         try:
-            r = finnhub.get(ctx, "/stock/recommendation", {"symbol": symbol})
+            r = finnhub.get(ctx, path, {"symbol": symbol})
         except base.SourceError as e:
             if e.status is None and not e.transport:
                 raise                                # no key, the pace file, a cap: the run's fault, not the name's
@@ -159,14 +192,45 @@ class Recommendation:
                 return None, f"finnhub HTTP {e.status or 'transport'}", True
             return None, f"finnhub HTTP {e.status}", False
         try:
-            body = json.loads(r.content.decode("utf-8-sig"))
+            return json.loads(r.content.decode("utf-8-sig")), None, False
         except ValueError:
             return None, "the answer is not JSON", False
+
+    def _ask(self, ctx: base.RunContext, cik: str, symbol: str) -> tuple[list | None, str | None, bool]:
+        """``(answer, refusal, outage)`` of one company."""
+        body, refusal, outage = self._get(ctx, "/stock/recommendation", symbol)
+        if refusal:
+            return None, refusal, outage
         if not isinstance(body, list):
             return None, "the answer is not a list", False
-        if any(isinstance(it, dict) and not same_listing(symbol, it.get("symbol")) for it in body):
-            return None, "the answer names another symbol", False
-        return body, None, False
+        other = {str(it.get("symbol")) for it in body
+                 if isinstance(it, dict) and not same_listing(symbol, it.get("symbol"))}
+        if other:
+            refusal, outage = self._stranger(ctx, cik, symbol, other)
+        return (None, refusal, outage) if refusal else (body, None, False)
+
+    def _stranger(self, ctx: base.RunContext, cik: str, symbol: str, answered: set[str]) -> tuple[str | None, bool]:
+        """``(refusal, outage)`` of an answer under ``answered``, not the ``symbol`` asked: ``(None, False)`` when it
+        is the company's own (the module docstring's "Whose answer")."""
+        if "_owners" not in ctx.pending:
+            ctx.pending["_owners"] = owners()
+        by_symbol, names = ctx.pending["_owners"]
+        said = f"the answer names another symbol ({', '.join(sorted(answered))})"
+        held_by = {by_symbol.get(s) for s in answered}
+        if held_by == {cik}:
+            return None, False
+        if len(answered) > 1 or held_by != {None}:
+            return f"{said}, another company's", False
+        profile, refusal, outage = self._get(ctx, "/stock/profile2", symbol)
+        if refusal:
+            return f"{said} and its profile: {refusal}", outage
+        profile = profile if isinstance(profile, dict) else {}
+        (home,) = answered
+        if profile.get("ticker") != home:
+            return f"{said}, its profile {profile.get('ticker')}", False
+        if (symbol, home) in TRANSLATED or (name_score(names.get(cik), profile.get("name")) or 0) >= NAME_MIN:
+            return None, False
+        return f"{said}: {profile.get('name')}, not {names.get(cik)}", False
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         todo = due(as_of)
@@ -180,7 +244,7 @@ class Recommendation:
                 why = f"the run's budget of {RUN_BUDGET_S // 60} minutes"
                 break
             symbol = symbol_of(ticker)
-            answer, refusal, outage = self._ask(ctx, symbol)
+            answer, refusal, outage = self._ask(ctx, cik, symbol)
             asked += 1
             retried_issues.tried(ctx, cik)
             if outage:
