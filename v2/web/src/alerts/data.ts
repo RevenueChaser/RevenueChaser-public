@@ -49,9 +49,9 @@ export function distance(alert: Alert, last: number | undefined): string {
   return `${(Math.abs(alert.price / last - 1) * 100).toFixed(1)}%`;
 }
 
-/** Whom a board alert held for: a count for any ticker, yes or no for one. */
+/** Whom a board alert held for: a count for any ticker, true or not true for one. */
 export function atLastRun(a: BoardAlert): string {
-  const held = a.ticker !== '' ? (a.true_now > 0 ? 'yes' : 'no') : `${a.true_now} ticker${a.true_now === 1 ? '' : 's'}`;
+  const held = a.ticker !== '' ? (a.true_now > 0 ? 'true' : 'not true') : `${a.true_now} ticker${a.true_now === 1 ? '' : 's'}`;
   return a.day === '' ? `${held}, when set` : `${held}, data of ${a.day}`;
 }
 

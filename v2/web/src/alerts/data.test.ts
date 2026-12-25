@@ -21,7 +21,7 @@ describe('the words of the Alerts screen', () => {
   });
 
   it('says whom a board alert held for, and when', () => {
-    expect(sample.kept.boards.map(atLastRun)).toEqual(['12 tickers, data of 2029-12-31', 'no, when set']);
+    expect(sample.kept.boards.map(atLastRun)).toEqual(['12 tickers, data of 2029-12-31', 'not true, when set']);
   });
 
   it('reads a typed price, and refuses what is none', () => {

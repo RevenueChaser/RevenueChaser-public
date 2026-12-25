@@ -138,9 +138,9 @@ fun distance(alert: PriceAlert, last: Double?): String? = when {
     else -> String.format(Locale.US, "%.1f%% to go", abs(alert.price / last - 1) * 100)
 }
 
-/** Whom a board alert held for: a count for any ticker, yes or no for one. */
+/** Whom a board alert held for: a count for any ticker, true or not true for one. */
 fun atLastRun(a: BoardAlert): String {
-    val held = if (a.ticker.isNotEmpty()) (if (a.trueNow > 0) "yes" else "no") else "${a.trueNow} ticker${if (a.trueNow == 1) "" else "s"}"
+    val held = if (a.ticker.isNotEmpty()) (if (a.trueNow > 0) "true" else "not true") else "${a.trueNow} ticker${if (a.trueNow == 1) "" else "s"}"
     return if (a.day.isEmpty()) "$held, when set" else "$held, data of ${a.day}"
 }
 

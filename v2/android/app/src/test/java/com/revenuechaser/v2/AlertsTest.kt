@@ -89,7 +89,7 @@ class AlertsTest {
     }
 
     @Test fun `board alerts are read and worded as on the web`() {
-        assertEquals(listOf("12 tickers, data of 2029-12-31", "no, when set"), ALERTS_KEPT.boards.map(::atLastRun))
+        assertEquals(listOf("12 tickers, data of 2029-12-31", "not true, when set"), ALERTS_KEPT.boards.map(::atLastRun))
         assertEquals(listOf("Any ticker", "EEE"), ALERTS_KEPT.boards.map { it.who })
         assertEquals(listOf("points"), ALERTS_KEPT.options.flatMap { it.conditions }.filter { it.level }.map { it.cond })
         assertEquals(listOf(7, null, null, null), listOf(" 7", "0", "10", "x").map { pointsFrom(it, ALERTS_KEPT.pointsMax) })

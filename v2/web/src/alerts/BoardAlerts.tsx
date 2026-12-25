@@ -82,7 +82,7 @@ export function BoardAlerts({ data, options, busy, names, askNames, onSave, onDe
         <p>A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.</p>
       ) : (
         <table className="rc-al-table rc-al-boards">
-          <thead><tr><th>Board</th><th>Ticker</th><th>Condition</th><th>Held for</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Board</th><th>Ticker</th><th>Condition</th><th>Now</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
           <tbody>{data.boards.map(row)}</tbody>
         </table>
       )}
