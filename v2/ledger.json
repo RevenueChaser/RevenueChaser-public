@@ -22,6 +22,7 @@
     "module_earnings_radar",
     "module_lifecycle",
     "module_sec_13f",
+    "module_portfolio",
     "shell"
   ],
   "boards": {

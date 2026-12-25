@@ -46,6 +46,7 @@ import duckdb
 
 from revenuechaser.core import procs
 from revenuechaser.core.config import DATA_DIR
+from revenuechaser.core.duckdb_files import file_config
 
 logger = logging.getLogger(__name__)
 
@@ -418,7 +419,7 @@ def _connect_with_retry(delays: tuple[float, ...], path: Path | None = None) -> 
     while True:
         try:
             with _ATTACH_LOCK:
-                conn = duckdb.connect(str(path))
+                conn = duckdb.connect(str(path), config=file_config())
             _register_presence(path)
             return conn
         except duckdb.Error as exc:
@@ -1756,6 +1757,17 @@ def _planner_understood() -> bool:
     return _PLANNER_OK
 
 
+def _only_reads(statement) -> bool:
+    """Whether DuckDB's own type of ``statement`` says it changes no table.
+
+    ``PRAGMA table_info`` is a SELECT to DuckDB 1.x and a PRAGMA to 2.x, whose planner cannot serialize it (#2606), so
+    that one pragma is named here; any other goes on to the planner."""
+    if statement.type == duckdb.StatementType.SELECT:
+        return True
+    return (statement.type == duckdb.StatementType.PRAGMA
+            and re.match(r"\s*PRAGMA\s+table_info\s*\(", statement.query, re.IGNORECASE) is not None)
+
+
 def _history_rewrite(conn, sql: str) -> tuple[str, str, bool] | None:
     """``(table, what, checked)`` when ``sql`` would rewrite a history table on ``conn``, else None.
 
@@ -1770,7 +1782,7 @@ def _history_rewrite(conn, sql: str) -> tuple[str, str, bool] | None:
         return None
     try:
         statements = conn.extract_statements(sql)
-        if all(s.type == duckdb.StatementType.SELECT for s in statements):
+        if all(_only_reads(s) for s in statements):
             return None
         if not _planner_understood():
             return named[0], "this DuckDB's plan JSON is not the shape the guard reads", False
@@ -1974,6 +1986,14 @@ def _note_drift(conn, name: str, existing: dict[str, str], skip: list[str],
         logger.warning("rawstore: schema drift check of %s failed", name, exc_info=True)
 
 
+def _in_transaction(conn) -> bool:
+    """Whether ``conn`` has a transaction open: its id then stays the same from one statement to the next.
+
+    Asking with a second ``BEGIN`` is not an option: DuckDB refuses it *and* aborts the open transaction (#2606)."""
+    first, second = (conn.execute("SELECT txid_current()").fetchone()[0] for _ in range(2))
+    return first == second
+
+
 def _rebuild_compressed(conn, name: str, columns: list[str]) -> None:
     """One-time rebuild of a table whose ``compress`` columns are still text/JSON.
 
@@ -1988,11 +2008,9 @@ def _rebuild_compressed(conn, name: str, columns: list[str]) -> None:
     rows = [_decode_row(name, dict(zip(names, r))) for r in cur.fetchall()]
     logger.info("rawstore: compressing %s(%s) — %d rows", name, ", ".join(columns), len(rows))
     tmp = f"{name}__rebuild"
-    try:
+    own_tx = not _in_transaction(conn)       # inside atomic()/transaction() the caller's own transaction covers it
+    if own_tx:
         conn.execute("BEGIN TRANSACTION")
-        own_tx = True
-    except duckdb.TransactionException:  # called inside atomic()/transaction()
-        own_tx = False
     try:
         conn.execute(f"DROP TABLE IF EXISTS {tmp}")
         conn.execute(_ddl(name).replace(f"EXISTS {name} (", f"EXISTS {tmp} (", 1))
