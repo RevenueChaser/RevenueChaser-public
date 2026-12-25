@@ -669,6 +669,11 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
                             filename="sec_13f_latest.html",
                             provider_health=provider_health or _uw_health(uw) or _sec13f_health(),
                             notice=notice, stamp=stamp)
+    if stamp is not None:
+        try:
+            board_store.mark_drawn(stamp)
+        except Exception:                         # noqa: BLE001 - the page is written; the next load draws it once more
+            logger.exception("13F board file: the page's stamp was not written")
     return SEC_13F_LATEST
 
 

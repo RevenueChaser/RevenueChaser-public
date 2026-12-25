@@ -146,6 +146,36 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+test('a resize keeps the minutes the reader dragged to', async ({ page }) => {
+  await open(page, 'light');
+  const canvas = page.locator('.rc-live-chart .rc-chart-canvas');
+  await expect(canvas.locator('canvas').first()).toBeVisible();
+  const look = async () => {
+    await page.mouse.move(5, 5); // no crosshair in the picture
+    return (await canvas.screenshot()).toString('base64');
+  };
+  const newest = await look();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 260, box.y + 100, { steps: 5 });
+  await page.mouse.up();
+  const dragged = await look();
+  expect(dragged).not.toBe(newest);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(box.width);
+  await page.setViewportSize({ width: 1187, height: 800 });
+  await expect.poll(look).toBe(dragged);
+});
+
+test('a chart library that does not load says so', async ({ page }) => {
+  await page.context().route(/\/assets\/lightweight-charts[^/]*\.js/, (r) => r.abort());
+  await open(page, 'light');
+  await expect(page.locator('.rc-live-chart')).toContainText('The chart could not be loaded.');
+  await expect(page.locator('.rc-chart-canvas')).toHaveCount(0);
+  await expect(page.locator('[data-rc="candle-last"]')).toBeVisible(); // the last minute's figures stay in words
+});
+
 test('a door that refuses the stream is polled instead', async ({ page }) => {
   await open(page, 'light', 503);
   await expect(page.locator('tr[data-sym="BBB"]')).toContainText('20.25');

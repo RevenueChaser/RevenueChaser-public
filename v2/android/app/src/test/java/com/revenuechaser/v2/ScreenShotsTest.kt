@@ -42,6 +42,7 @@ import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.TAILNET_OFF
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.VcData
@@ -1020,6 +1021,7 @@ class ScreenShotsTest {
 
     @Test fun earningsScan() {
         earnShot()
+        compose.onAllNodesWithText("trade by 12/23")[0].assertExists()
         capture()
     }
 
@@ -1315,6 +1317,15 @@ class ScreenShotsTest {
         liveFrame()
         shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
         compose.onNodeWithText("not live (options flow)").assertExists()
+        capture()
+    }
+
+    /** The last prices stay, and the line says the phone's own fault, not a feed that is down (#1766). */
+    @Test fun liveTailscaleOff() {
+        liveFrame()
+        QuoteHub.applyFailure("", TAILNET_OFF)
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO"))), "mine", liveNow) {} }
+        compose.onNodeWithText("Tailscale is off on this phone").assertExists()
         capture()
     }
 

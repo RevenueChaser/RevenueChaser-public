@@ -173,8 +173,11 @@ it('the X posts stand by stock, General last, with their kind, check and contrac
 
 it('asks every two seconds for what is newer, puts it in place once, and says when the door stops (NE4)', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const every = vi.spyOn(globalThis, 'setInterval');
   const { calls } = open('&page=heads');
   await settled();
+  // React starts the asking after the paint, so the heading can stand before it: a clock moved now would miss the first ask.
+  while (!every.mock.calls.some(([, ms]) => ms === 2000)) await new Promise((done) => setTimeout(done, 0));
   const polls = () => calls.filter((c) => c.url.startsWith('/api/news/headlines')).map((c) => c.url);
   const tick = () => act(async () => {
     vi.advanceTimersByTime(2000);
@@ -201,6 +204,7 @@ it('asks every two seconds for what is newer, puts it in place once, and says wh
   await tick();
   Reflect.deleteProperty(document, 'hidden');
   expect(polls()).toHaveLength(before);
+  every.mockRestore();
 });
 
 it('the clock runs by the second, and past the release the board is read again by itself (NE1, NE2)', async () => {

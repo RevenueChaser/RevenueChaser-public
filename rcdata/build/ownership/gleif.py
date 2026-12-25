@@ -41,7 +41,6 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
-import httpx
 
 from ....core import calendar
 from .. import base
@@ -53,7 +52,6 @@ TABLE = "gleif_isin_lei"
 PROVIDER = "gleif"
 MAPPING_URL = "https://mapping.gleif.org/api/v2/isin-lei"
 GOLDEN_URL = "https://goldencopy.gleif.org/api/v2/golden-copies/publishes/latest"
-CHUNK = 1 << 20
 META_SUFFIX = ".meta.json"
 # The Level 1 columns kept, CSV header to our name.
 LEVEL1 = {"LEI": "lei", "Entity.LegalName": "legal_name", "Entity.EntityStatus": "entity_status",
@@ -151,35 +149,14 @@ class GleifLei:
         return calendar.today_ny()
 
     def _download(self, ctx: base.RunContext, name: str, url: str) -> Path | None:
-        """Stream ``url`` to ``raw/gleif/lei/<name>`` through ``.tmp``; None when that file is already held. An
-        answer that is not a zip is refused and not kept. shortcut: one attempt, no retry ladder (``http_get``
-        holds a body in memory, 513 MB here); the next weekly run asks again, since nothing is kept."""
+        """Stream ``url`` to ``raw/gleif/lei/<name>`` through ``.tmp`` (``common.stream_zip``); None when that
+        file is already held."""
         path = raw_dir() / name
         if path.exists():
             return None
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
-        ctx.check_cap(PROVIDER)
-        ctx.count(PROVIDER, calls=1, logged=True)
-        started = time.monotonic()
-        try:
-            with ctx.http.stream("GET", url) as r:
-                base._log_http(ctx, PROVIDER, "GET", url, f"HTTP {r.status_code}", started)
-                if r.status_code >= 400:
-                    ctx.count(PROVIDER, failures=1, logged=True)
-                    raise base.SourceError(f"gleif {name}: HTTP {r.status_code}", status=r.status_code)
-                with open(tmp, "wb") as f:
-                    for chunk in r.iter_bytes(CHUNK):
-                        f.write(chunk)
-        except httpx.HTTPError as e:
-            base._log_http(ctx, PROVIDER, "GET", url, type(e).__name__, started)
-            ctx.count(PROVIDER, failures=1, logged=True)
-            tmp.unlink(missing_ok=True)
-            raise base.SourceError(f"gleif {name}: {type(e).__name__}", transport=True) from e
-        if not zipfile.is_zipfile(tmp):
-            size = tmp.stat().st_size
-            tmp.unlink()
-            raise base.SourceError(f"gleif {name}: the answer is not a zip ({size} bytes)")
+        common.stream_zip(ctx, PROVIDER, url, tmp, f"gleif {name}")
         base.write_raw_json(_meta(path), {"url": url, "fetched_at": time.time(), "run_id": ctx.run_id,
                                           "bytes": tmp.stat().st_size})
         os.replace(tmp, path)

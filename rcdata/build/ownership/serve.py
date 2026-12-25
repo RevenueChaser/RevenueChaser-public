@@ -78,8 +78,9 @@
   the board can list where the series broke.
 - *A share that becomes reportable is not a buy* (#2664): a share first enters the SEC's 13(f) list in a quarter
   (AstraZeneca's ordinary share, 2026 Q1, once it was listed in New York), and holders of years report it for the
-  first time. ``_reportable`` names such a ticker and quarter: one of its CUSIPs is on the quarter's list and on no
-  earlier one, ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
+  first time. A share that left the list and comes back is the same (#2849: PNI, 2026 Q1). ``_reportable`` names such a
+  ticker and quarter: one of its CUSIPs is on the quarter's list and not on the list of the quarter before,
+  ``REPORTABLE_HOLDERS`` or more filers wrote that CUSIP in both quarters before (so the share existed,
   unlike a listing or a CUSIP change), no other CUSIP of the ticker on the list of the quarter before was held then (a
   ``LINE_MOVES`` line does not count), the CUSIP's filers grew ``REPORTABLE_GROWTH`` times or more, and the buy that
   reads out of it is ``REPORTABLE_BUY`` or more of the ticker's shares. An old CUSIP no source names then counts as
@@ -144,10 +145,11 @@ copy derives again only the quarters its changed filing days reach (``_quarters`
 as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are checked against Q's,
 ``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on the SEC's data set
 flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is touched or it moved.
-Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter, once filings
-for it are held: until then a share that became reportable reads as a buy (#2664). What those quarters read goes two
-quarters further back and one further on. Measured on the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40
-report periods (amendments and late filers), so a usual day derives 9 of 54 quarters and reads 11. It derives
+Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter and, by the
+rule for a returning share, the one after it, once filings for it are held: until then a share that became reportable
+reads as a buy (#2664). What those quarters read goes two quarters further back and one further on. Measured on the
+live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a usual
+day derives 9 of 54 quarters and reads 11. It derives
 everything instead when the live file has no 13F tables of this shape or no family map, the spine Parquet it reads
 changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is read yet, the first
 served quarter moved, or a filer family changed in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole
@@ -291,7 +293,7 @@ FAMILY_HOPS = 5                          # parent links followed to a family's r
 # been measured on the live store and written into the issue.
 FAMILY_FIRMS = frozenset({"VANGUARD"})
 STARTED, STOPPED = "started", "stopped"
-REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list (#2664)
+REPORTABLE = "reportable"                # a break of the whole ticker: its share entered the 13(f) list or came back
 REPORTABLE_HOLDERS = 2                   # filers of the CUSIP in both quarters before; one can be a mistyped CUSIP
 # ... and the buy that reads out of it is at least this share of the ticker's 13F shares. A CUSIP change whose holders
 # carry over buys nothing false (XOM 2026 Q3: 5%). Measured 23 Dec 2026 over 1,172 first listings: the false ones lie
@@ -633,9 +635,9 @@ def _newly_reportable(con: duckdb.DuckDBPyConnection) -> None:
                  SELECT DISTINCT cusip, last_day(make_date(CAST(left(quarter, 4) AS INTEGER),
                                                            3 * CAST(right(quarter, 1) AS INTEGER), 1)) AS period
                  FROM read_parquet({base.sql_path(sec13f_list.parquet_path())})),
-             f AS (SELECT cusip, min(period) AS period FROM l GROUP BY cusip),
-             n AS (SELECT cusip, period, {before.format('period')} AS prev FROM f
-                   WHERE {before.format('period')} IN (SELECT period FROM l))
+             n AS (SELECT cusip, period, {before.format('period')} AS prev FROM l
+                   WHERE {before.format('period')} IN (SELECT period FROM l)
+                     AND (cusip, {before.format('period')}) NOT IN (SELECT (cusip, period) FROM l))
         SELECT DISTINCT m.ticker, m.period
         FROM n JOIN sec13f_cusip_map m ON m.cusip = n.cusip AND m.period = n.period
         JOIN sec13f_cusip_map a ON a.cusip = n.cusip AND a.period = n.prev AND a.holders >= {REPORTABLE_HOLDERS}

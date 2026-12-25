@@ -59,6 +59,16 @@ def test_every_year_agrees_with_xnys() -> None:
     )
 
 
+def test_the_half_days_agree_with_xnys() -> None:
+    years = sorted(rc_calendar.EARLY_CLOSES)
+    assert years[-1] == max(rc_calendar.MARKET_HOLIDAYS), "a year added to one table is added to the other"
+    cal = xcals.get_calendar("XNYS", start=f"{years[0]}-01-01", end=f"{years[-1]}-12-31")
+    theirs = {d.date() for d in cal.early_closes}
+    ours = set().union(*rc_calendar.EARLY_CLOSES.values())
+    assert ours == theirs, "check https://www.nyse.com/markets/hours-calendars and fix whichever is wrong"
+    assert {cal.session_close(d.isoformat()).to_pydatetime() for d in ours} == {rc_calendar.market_close(d) for d in ours}
+
+
 def test_the_cross_check_covers_our_whole_span() -> None:
     """A silent empty comparison would pass; this is what makes the test above mean something."""
     theirs = _xnys_weekday_closures()
