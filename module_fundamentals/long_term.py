@@ -30,7 +30,8 @@ def inputs(metrics: dict) -> dict[str, float]:
     """One name's usable inputs, each turned so that higher is better; a missing or set-aside one is left out."""
     st = matrix.states(metrics)
     out = {k: st[k][1] for k in ("ro40", "roic", "gross_margin", *M_INPUTS) if st[k][0] == "v"}
-    state, ratio = st["net_debt_ebitda"]
+    state = st["net_debt_ebitda"][0]
+    ratio = metrics.get("net_debt_ebitda")      # the raw figure: the shown one rounds a small debt down to zero
     if state == "P" or (state == "v" and ratio <= 0):
         out["leverage"] = 0.0                   # net cash: all equal, below zero the ratio's size says nothing
     elif state == "F":
@@ -64,12 +65,15 @@ def read_mergers(results: list[dict], as_of: str | None) -> dict[str, date]:
         return {}
 
 
-def leaps_reading(rec: dict | None, market_cap, price) -> float | None:
+def leaps_reading(rec: dict | None, market_cap, price, adr=False) -> float | None:
     """The one rule for what counts as a LEAPS reading: the net opened contracts as a share of the company, or None.
 
-    Open (plan section 5, asked of the outside review): a floor on ``rec["gross"]``, the contracts the reading rests
-    on, and a cap on ``rec["largest"] / rec["gross"]``, one contract's part of it. Both would go here."""
-    if not rec or rec["sessions"] < config.LT_MIN_SESSIONS or not (market_cap and market_cap > 0 and price and price > 0):
+    None for an ADR (its market cap ignores the depositary ratio, ``pipeline.compute_metrics``), for a name with few
+    sessions or few contracts behind it, and where one contract holds most of what was opened: that can be one buyer.
+    The two limits are choices, not fitted to returns (plan section 5)."""
+    if not rec or adr or rec["sessions"] < config.LT_MIN_SESSIONS or not (market_cap and market_cap > 0 and price and price > 0):
+        return None
+    if rec["gross"] * 100 * price < config.LT_MIN_NOTIONAL or rec["largest"] > config.LT_MAX_ONE_CONTRACT * rec["gross"]:
         return None
     return float(rec["net"]) * 100 * price / market_cap
 
@@ -91,7 +95,7 @@ def build(results: list[dict], opened: list[dict] | None = None, mergers: dict[s
     ordered = {k: sorted(x[k] for _, x in read if k in x) for k in (*F_INPUTS, *M_INPUTS)}
     far = {o["ticker"]: o for o in opened or []}
     readings = {r["ticker"]: v for r, _ in read
-                if (v := leaps_reading(far.get(r["ticker"]), r.get("market_cap"), r.get("price"))) is not None}
+                if (v := leaps_reading(far.get(r["ticker"]), r.get("market_cap"), r.get("price"), r.get("adr"))) is not None}
     scores = leaps_scores(readings)
     rows = []
     for r, x in read:

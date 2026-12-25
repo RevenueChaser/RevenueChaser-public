@@ -41,7 +41,7 @@ export const LT_NOTE =
 /** The one section of this tab's detail rail: what the LEAPS part rests on. */
 export function leapsLine(c: Obj): string {
   const net = c.l_net;
-  if (typeof net !== 'number') return 'No reading: far contracts on fewer than 5 sessions, or no market cap.';
+  if (typeof net !== 'number') return 'No reading: too few far contracts, more than half of them in one contract, an ADR, or no market cap.';
   const n = Math.abs(net).toLocaleString('en-US');
   return `${net === 0 ? 'As many far calls as far puts' : `${n} more far ${net > 0 ? 'calls than puts' : 'puts than calls'}`} opened, over ${String(c.l_sessions)} sessions.`;
 }

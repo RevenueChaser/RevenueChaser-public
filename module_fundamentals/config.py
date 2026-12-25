@@ -100,6 +100,8 @@ LT_F_MIN_INPUTS = 3                  # of Rule of 40, ROIC, gross margin and lev
 LT_NEUTRAL = 50.0                    # what a part with no reading counts as
 LT_SESSIONS = 20                     # the LEAPS part's window, in matched evening sessions
 LT_MIN_SESSIONS = 5                  # sessions of it a name needs for a LEAPS reading
+LT_MIN_NOTIONAL = MIN_DOLLAR_VOLUME * LT_MIN_SESSIONS  # $ of shares behind the opened contracts, below it no LEAPS reading
+LT_MAX_ONE_CONTRACT = 0.5            # one contract holding more than this share of the opened ones: no reading
 LT_SHOWN = 200                       # rows the page gets; the stored payload keeps every ranked name
 
 # ── ROIC ──

@@ -33,7 +33,7 @@ def test_the_better_name_ranks_first_and_a_missing_leaps_part_counts_neutral():
 
 
 def _o(ticker, net, sessions=10, **kw):
-    return {"ticker": ticker, "net": net, "gross": abs(net), "largest": abs(net), "sessions": sessions,
+    return {"ticker": ticker, "net": net, "gross": 10_000, "largest": 1_000, "sessions": sessions,
             "first": date(2026, 12, 7), "last": date(2026, 12, 23), "days": 13, **kw}
 
 
@@ -48,6 +48,20 @@ def test_a_reading_needs_sessions_a_cap_and_a_price_and_is_relative_to_company_s
     assert long_term.leaps_reading(_o("A", 50), None, 10.0) is None
     assert long_term.leaps_reading(_o("A", 50), 1e9, 0) is None
     assert long_term.leaps_reading(None, 1e9, 10.0) is None
+
+
+def test_no_reading_for_an_adr_a_thin_name_or_one_big_contract():
+    assert long_term.leaps_reading(_o("A", 50), 1000.0, 10.0, True) is None
+    floor = config.LT_MIN_NOTIONAL / 100 / 10.0
+    assert long_term.leaps_reading(_o("A", 50, gross=floor, largest=1), 1000.0, 10.0) == 50.0
+    assert long_term.leaps_reading(_o("A", 50, gross=floor - 1, largest=1), 1000.0, 10.0) is None
+    assert long_term.leaps_reading(_o("A", 50, largest=5_000), 1000.0, 10.0) == 50.0
+    assert long_term.leaps_reading(_o("A", 50, largest=5_001), 1000.0, 10.0) is None
+
+
+def test_a_small_net_debt_is_not_net_cash():
+    small, cash = (long_term.inputs({**GOOD, "net_debt_ebitda": x})["leverage"] for x in (0.004, -0.004))
+    assert small == -0.004 and cash == 0.0
 
 
 def test_a_full_score_carries_no_mark_and_the_summary_the_window():
