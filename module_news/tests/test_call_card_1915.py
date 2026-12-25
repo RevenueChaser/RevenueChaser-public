@@ -124,6 +124,28 @@ def test_the_six_questions_stand_on_the_card_with_the_speaker(store, monkeypatch
     assert "Tonewords" not in _flat(b) and b["foot"].startswith("6 items, each checked")
 
 
+def test_questions_without_a_label_are_never_counted_as_not_plain(store, monkeypatch):
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    counts = {"turns": 9, "objection": 0, "hard": 0, "plain": 5, "none": 2}
+    for unlabelled, said in ((2, ["5 of 5 analyst questions were plain questions; 2 more were not sorted."]), (7, [])):
+        questions = {**counts, "plain": min(5, 7 - unlabelled), "unlabelled": unlabelled}
+        store["reads"]["1"] = _row("1", {"guide": [], "pushes": [], "questions": questions}, version="earnings.call-5")
+        b = call_card.blocks(call_card.card("ACME"))
+        assert [p["t"] for s in b["sections"] for r in s["rows"] for p in r["parts"]] == said
+
+
+def test_items_on_another_role_can_be_hidden(store, monkeypatch):
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "analyst"}
+    store["reads"]["1"] = _row("1", {"guide": [], "risks": [{**row, "risk": "Own words"},
+                                                             {**row, "risk": "Other role", "role_read": "management"}]},
+                               version="earnings.call-5")
+    for show, risks in ((True, ["Own words", "Other role"]), (False, ["Own words"])):
+        monkeypatch.setattr(call_card, "SHOW_ROLE_DIFFERS", show)
+        b = call_card.blocks(call_card.card("ACME"))
+        assert [p["t"] for s in b["sections"] for r in s["rows"] for p in r["parts"]] == risks
+
+
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
     store["reads"]["1"] = _row("1", _answer(
         guide=[{"metric": "Revenue", "period": "FY2026", "low": 4.1, "high": 4.3, "unit": "USD billion",

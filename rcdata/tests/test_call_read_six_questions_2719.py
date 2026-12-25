@@ -46,8 +46,9 @@ def test_the_speaker_is_the_cited_turns_and_never_the_models():
 def test_a_reason_takes_its_side_and_its_numbers_from_its_quote():
     base = {"subject": "demand", "source": "T1", "quote": "Demand grew because of our new plant in Ohio"}
     got = read(cause=[{**base, "direction": "up", "reason": "new plant"}, {**base, "direction": "down", "reason": "plant"},
-                      {**base, "direction": "up", "reason": "a plant for $5 million"}])
-    assert [c["direction"] for c in got["cause"]] == ["up", ""] and why(got) == ["a number is not in the quote"]
+                      {**base, "direction": "up", "reason": "a plant for $5 million"},
+                      {**base, "direction": "up", "reason": "Q2 grew with the plant"}])
+    assert [c["direction"] for c in got["cause"]] == ["up", "", "up"] and why(got) == ["a number is not in the quote"]
 
 
 def test_a_risk_is_new_only_when_the_quote_says_so():
@@ -77,6 +78,19 @@ def test_an_objection_holds_the_analysts_own_words_of_doubt(change, reason):
     assert [p["speaker"] for p in got["pushes"]] == ([] if reason else ["Bob Lee"])
 
 
+@pytest.mark.parametrize("words, asks", [
+    ("was weaker than we expected", False), ("is hard to believe given the backlog", False),
+    ("If I look at your peers, that seems light", False), ("was the weakest in years", False),
+    ("is that sustainable", True), ("could you give more color", True), ("If you could walk us through it", True),
+    ("that looks light, no?", True), ("what drove the decline", True),
+])
+def test_words_of_doubt_may_open_like_a_question(words, asks):
+    turns = [turn("Analyst", "Bob Lee", f"The margin {words}")]
+    got = cr.check(cr.parse(json.dumps({"pushes": [{**OBJECTION, "source": "T0", "quote": f"The margin {words}",
+                                                    "challenge": words}]})), cr.build_user("ACME", "2026Q2", turns, None))
+    assert why(got) == (["a question is not an objection"] if asks else [])
+
+
 def test_every_analyst_turn_is_counted_once_and_a_row_agrees_with_its_turns_label():
     got = read(pushes=[OBJECTION], question_kinds={"T2": "objection", "T4": "plain", "T6": "none", "T3": "hard",
                                                     "T99": "plain", "T5": "nonsense"})
@@ -102,6 +116,15 @@ def test_a_turn_the_provider_titled_wrong_counts_by_what_it_says_and_is_marked()
     assert (got["question_speaker"], got["question_role"], got["answer_role"], got["answer_role_read"]) == (
         "Dee Fox", "analyst", "analyst", "management")
     assert "question_role_read" not in got, "a role with no words behind it is not taken"
+
+
+def test_an_item_on_another_role_is_counted_and_an_unknown_label_is_unclear():
+    q = {"topic": "margins", "label": "evasive", "question_source": "T4", "question_quote": "How should we think",
+         "answer_source": "T5", "answer_quote": "close to last year"}
+    role = {"source": "T5", "role": "management", "quote": "They will be close to last year"}
+    got = read(unanswered=[q], roles_differ=[role], pushes=[OBJECTION])
+    assert got["unanswered"][0]["label"] == "unclear"
+    assert got["checked"]["role_differs"] == 1 and [cr.role_differs(got[f][0]) for f in ("unanswered", "pushes")] == [True, False]
 
 
 def test_a_tone_stands_on_managements_words_of_its_own_part_of_the_call():

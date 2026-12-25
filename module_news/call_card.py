@@ -24,8 +24,6 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 """
 from __future__ import annotations
 
-import re
-
 from revenuechaser.rcdata import call_read
 
 QUESTION = "earnings.call"
@@ -39,6 +37,8 @@ HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_o
 _PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
          "cause": "reasons", "risks": "risks", "pushes": "analysts' objections", "unanswered": "unanswered questions",
          "key_numbers": "main numbers"}
+#: Whether an item is shown whose turn the provider gives another role than the model read; the sample decides (#2719).
+SHOW_ROLE_DIFFERS = True
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
 UNDRAWN = ("reported", "reconciliation", "call_format", "tone_prepared", "tone_answers", "roles_differ")
 #: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
@@ -170,6 +170,9 @@ def card(ticker: str) -> dict:
         return {**base, "state": "not_audited"}
     hidden = HIDDEN_PARTS.get(row["prompt_version"], ())
     answer = {k: v for k, v in row["answer"].items() if k not in hidden}
+    if not SHOW_ROLE_DIFFERS:
+        answer = {k: [i for i in v if not (isinstance(i, dict) and call_read.role_differs(i))] if isinstance(v, list) else v
+                  for k, v in answer.items()}
     if answer.get("checked"):
         # an item cut by its list's cap is not in the count of dropped ones (``call_read.OVER``)
         dropped = [d for d in answer.get("dropped") or [] if d.get("field") in (*hidden, *UNDRAWN)
@@ -269,9 +272,11 @@ def _push_rows(a: dict) -> list[dict]:
     out = [_row([_t(x.get("topic"))], _tags(("objection", "bad") if x.get("kind") == "objection" else
                                            ("hard question", "warn")), _cite(x)) for x in a.get("pushes") or []]
     q = a.get("questions") or {}
-    asked = int(q.get("turns") or 0) - int(q.get("none") or 0)
+    unsorted = int(q.get("unlabelled") or 0)
+    asked = int(q.get("turns") or 0) - int(q.get("none") or 0) - unsorted
     if "pushes" in a and asked > 0:
-        out.append(_row([_t(f"{int(q.get('plain') or 0)} of {asked} analyst questions were plain questions.", "muted")]))
+        out.append(_row([_t(f"{int(q.get('plain') or 0)} of {asked} analyst questions were plain questions"
+                            + (f"; {unsorted} more were not sorted." if unsorted else "."), "muted")]))
     return out
 
 

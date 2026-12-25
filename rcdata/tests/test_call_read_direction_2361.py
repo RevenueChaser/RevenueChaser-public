@@ -13,11 +13,15 @@ import pytest
 from revenuechaser.rcdata import call_read as cr
 
 
-def number(quote: str, **item) -> list[dict]:
-    turns = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": quote}]
+def read(quote: str, call: str = "2026Q2", **item) -> dict:
+    turns = [{"quarter": call, "speaker": "Jane CFO", "title": "CFO", "content": quote}]
     body = {"key_numbers": [{"name": "revenue", "unit": "USD million", "period": "quarter", "source": "T0",
                              "quote": quote, "change_unit": "%", **item}]}
-    return cr.check(cr.parse(json.dumps(body)), cr.build_user("ACME", "2026Q2", turns, None))["key_numbers"]
+    return cr.check(cr.parse(json.dumps(body)), cr.build_user("ACME", call, turns, None))
+
+
+def number(quote: str, **item) -> list[dict]:
+    return read(quote, **item)["key_numbers"]
 
 
 @pytest.mark.parametrize("quote, value, change, stored", [
@@ -34,6 +38,54 @@ def test_a_change_is_against_last_year_and_signed_by_its_quote(quote, value, cha
     (got,) = number(quote, value=value, change=change)
     assert (got["value"], got["change"]) == (value, stored)
     assert got["change_unit"] == ("%" if stored is not None else "")
+
+
+@pytest.mark.parametrize("quote, change, stored", [
+    ("Revenue was $40 million, 12% above last year's weak quarter", 12, 12),
+    ("Revenue of $40 million was 15% ahead of last year, despite headwinds from currency", 15, 15),
+    ("Revenue was $40 million, 9% below last year's record quarter", 9, -9),
+    ("Revenue grew to $40 million, or 8% year over year", 8, 8),
+    ("Revenue of $40 million grew 5% sequentially and 12% year over year", 12, 12),
+    ("Revenue of $40 million, 12% versus last year, despite weak demand", 12, None),
+])
+def test_a_word_about_something_else_does_not_sign_a_change(quote, change, stored):
+    assert number(quote, value=40, change=change)[0]["change"] == stored
+
+
+@pytest.mark.parametrize("quote, call, change, stored", [
+    ("Revenue increased 4% compared to the fourth quarter of 2025, to $40 million", "2026Q1", 4, None),
+    ("Revenue increased 4% compared to the fourth quarter of 2025, to $40 million", "2026Q4", 4, 4),
+    ("Revenue of $40 million increased 4% compared to Q1 2026", "2026Q2", 4, None),
+    ("Revenue of $40 million was up 10% sequentially with over 2000 new customers", "2026Q2", 10, None),
+    ("Revenue of $40 million grew 5% sequentially and 12% year over year", "2026Q2", 5, None),
+    ("Revenue of $40 million grew 12% year over year and 5% sequentially", "2026Q2", 12, 12),
+    ("Revenue was $40 million, up from $37 million in fiscal 2025, an 8% increase", "2026Q2", 8, 8),
+])
+def test_a_change_against_another_quarter_is_not_one_against_last_year(quote, call, change, stored):
+    assert number(quote, call=call, value=40, change=change)[0]["change"] == stored
+
+
+@pytest.mark.parametrize("quote, kept", [
+    ("We expect revenue of $40 million next quarter, up 8% year over year", False),
+    ("Our guidance for revenue is $40 million", False),
+    ("Compared with our guidance, revenue was $40 million", True),
+    ("Better than expected revenue of $40 million grew 8% year over year", True),
+    ("Revenue was $40 million, and we expect more next quarter", True),
+])
+def test_an_expectation_is_no_main_number(quote, kept):
+    got = read(quote, value=40)
+    assert [k["value"] for k in got["key_numbers"]] == ([40] if kept else [])
+    assert [d["why"] for d in got["dropped"]] == ([] if kept else ["an expectation, not a result"])
+
+
+def test_a_number_that_goes_takes_no_place_and_keeps_its_index():
+    quote = "Revenue was $40 million, up 8% sequentially"
+    turns = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": quote}]
+    row = {"name": "revenue", "unit": "%", "period": "quarter", "source": "T0", "quote": quote}
+    body = {"key_numbers": [{**row, "value": 40}, {**row, "change": 8}, {**row, "value": 40}, {**row, "value": 40}]}
+    got = cr.check(cr.parse(json.dumps(body)), cr.build_user("ACME", "2026Q2", turns, None))
+    assert len(got["key_numbers"]) == 3
+    assert got["dropped"] == [{"field": "key_numbers", "index": 1, "why": "a change that is not against last year"}]
 
 
 def test_a_change_alone_that_is_not_against_last_year_is_no_number():

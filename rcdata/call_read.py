@@ -158,6 +158,8 @@ SYSTEM = (
     "Return JSON only."
 )
 
+#: The quarter's number in the message's head (:func:`build_user`).
+_CALL = re.compile(r"^Call: \d{4}Q([1-4])\b", re.M)
 _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
@@ -186,16 +188,48 @@ _MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
                     rf"\s*{_ABOUT}$", re.I)
 _UP_WORD = re.compile(rf"\b(?:{_UP}|higher|stronger|strength|record|accelerat\w*)\b", re.I)
 _DOWN_WORD = re.compile(rf"\b(?:{_DOWN}|lower|weak\w*|soft\w*|slow\w*|headwinds?|pressur\w*)\b", re.I)
-#: The same period of last year, the one comparison a key number's ``change`` may have.
-_LAST_YEAR = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year|"
-                        r"a year (?:ago|earlier)|year[- ]ago|(?:compared (?:to|with)|versus|vs\.?|from|over) (?:the )?(?:same "
-                        r"(?:quarter|period)|(?:first|second|third|fourth) quarter of (?:fiscal )?(?:20)?\d\d|"
-                        r"(?:fiscal )?20\d\d|q[1-4] (?:of )?(?:fiscal )?(?:20)?\d\d)", re.I)
+#: "Revenue grew to $40 million, or 8%": the move's word stands before the level, the figure after it.
+_MOVED_TO = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+to\s+{_ABOUT}[\d.,]+\s*(?:thousand|million|billion)?,?"
+                       rf"\s*(?:or\s+)?{_ABOUT}$", re.I)
+#: "Grew 5% sequentially and 12% year over year": one move's word for two figures, with no other such word between.
+_MOVED_AND = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\s+(?:by\s+)?{_ABOUT}\d[\d.,]*\s*(?:%|percent)?"
+                        rf"(?:(?!\b(?:{_UP}|{_DOWN})\b)[^\d;.]){{1,40}}?\band\s+{_ABOUT}$", re.I)
+#: The word right behind the figure: "12% above last year's weak quarter", "an 8% decrease".
+_SIDE_AFTER = re.compile(
+    r"\s*(?:%|percent(?:age points?)?|basis points|bps?|points|cents|thousand|million|billion)?"
+    r"(?:\s+(?:year[- ](?:over|on)[- ]year|y/?o/?y|organic|constant[- ]currency|reported|annual|net|sales|revenue|"
+    rf"comparable|adjusted))*\s+(?:(?P<up>above|ahead of|higher|better|{_UP})|(?P<down>below|behind|lower|worse|fewer|{_DOWN}))\b",
+    re.I)
+#: The same period of last year, the one comparison a key number's ``change`` may have. A quarter named by its number
+#: (``word``, ``digit``) is last year's only when it is the call's own (:func:`_vs_last_year`).
+_LAST_YEAR = re.compile(
+    r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year|a year (?:ago|earlier)|year[- ]ago|"
+    r"\b(?:compared (?:to|with)|versus|vs\.?|from|over) (?:[$€£]?\d[\d.,]*\s*(?:%|percent|cents|thousand|million|billion)? "
+    r"(?:in|for) )?(?:the )?(?:same (?:quarter|period)|(?P<word>first|second|third|fourth) (?:fiscal )?quarter of (?:fiscal )?"
+    r"(?:20)?\d\d|q(?P<digit>[1-4]) (?:of )?(?:fiscal )?(?:20)?\d\d|"
+    r"(?:fiscal )?20[1-3]\d\b(?! (?:new|customers|stores|units|employees|locations)\b))", re.I)
+_NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
+#: A change against the quarter before.
+_SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|(?:prior|previous|last|preceding) quarter",
+                         re.I)
+#: The next figure of a quote, a year or a quarter's number aside.
+_NEXT_FIGURE = re.compile(r"(?<![\dq.,])(?!20[1-3]\d\b)\d", re.I)
+#: Words of an expectation, and of a result: the one nearest before a figure says which of the two it is.
+_FORECAST = re.compile(r"\b(?:expects?|anticipates?|projects?|forecasts?|targets?|targeting|plans? (?:to|for)|we see|guide|guiding|"
+                       r"guidance|outlook|will|(?:is|are) (?:expected|projected|anticipated))\b", re.I)
+_RESULT = re.compile(r"\b(?:was|were|grew|rose|fell|declined|decreased|increased|improved|came|reported|delivered|generated|"
+                     r"achieved|reached|total+ed|recorded|posted|had|ended|finished|exceeded|beat)\b", re.I)
 #: Words that say a risk is new.
 _NEW = re.compile(r"\b(?:new|newly|first time|emerg\w*|beg[au]n|begin\w*|start(?:ed|ing)|recent(?:ly)?|just)\b", re.I)
-#: How a plain question starts: such words are no doubt of the analyst's own (#2889).
-_ASKS = re.compile(r"\W*(?:and |so |just |then )*(?:how|what|when|where|which|who|why|whether|if|any|can|could|would|will|"
-                   r"should|do|does|did|is|are|was|were|has|have)\b", re.I)
+#: A question, which is no doubt of the analyst's own (#2889): it ends in "?", or opens as one. "Was weaker than we
+#: expected" and "if I look at your peers, that seems light" open with such a word and are statements.
+_ASKS = re.compile(r".*\?\W*$|\W*(?:and |so |just |then )*(?:(?:how|what|when|where|which|who|why|whether|any)\b|"
+                   r"if you (?:could|can|would|might)\b|"
+                   r"(?:can|could|would|will|should|do|does|did|is|are|was|were|has|have)(?:n't)? (?:you|we|i|it|they|he|she|"
+                   r"there|this|that|these|those|your|our|any|the(?! (?:\w+est|worst|most|least|first|second|third)\b))\b)",
+                   re.I | re.S)
+#: Period and year labels a line may name without its quote writing them ("Q3", "FY2026", "2026"); ``against_read`` too.
+_PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 #: What a result is compared with (``against_read``'s miss and decline rules).
 _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
                        r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
@@ -395,7 +429,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
             return None, "no turn or role"
     elif field == "unanswered":
         out = {"topic": _text(item.get("topic"), 200),
-               "label": _choice(item.get("label"), UNANSWERED_LABELS) or "no_number",
+               "label": _choice(item.get("label"), UNANSWERED_LABELS) or "unclear",
                "question_source": _source(item.get("question_source")),
                "question_quote": quote_text(item.get("question_quote")),
                "answer_source": _source(item.get("answer_source")),
@@ -569,7 +603,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return "words not in the quote"
     # A line built from the quote ("reason", "risk") may carry no number the quote does not write.
     if not numbers_written([item.get(k) for k in _NUMS.get(field, ())]
-                           + numbers_in(item.get("reason") or item.get("risk") or ""), quote):
+                           + numbers_in(_PERIOD.sub(" ", item.get("reason") or item.get("risk") or "")), quote):
         return "a number is not in the quote"
     if field == "pushes" and item["kind"] == "objection":
         words = item.get("challenge") or ""
@@ -592,13 +626,60 @@ def _who(item: dict, src: dict[str, tuple[str, str]], who: dict[str, str], read_
     return out
 
 
+def role_differs(item: dict) -> bool:
+    """Whether an item cites a turn whose role the model read otherwise than the provider's title (:func:`_who`)."""
+    return any(k.endswith("role_read") for k in item)
+
+
+def _figure(value: float, quote: str) -> re.Match | None:
+    """Where ``quote`` writes the figure ``value``."""
+    return re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+
+
 def move_sign(value, quote: str) -> str:
     """``"+"`` or ``"−"`` when ``quote`` names the figure ``value`` as a move, not a level; else ``""``."""
     if value is None or value <= 0:
         return ""
-    at = re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+    at = _figure(value, quote)
     m = _MOVED.search(quote[:at.start()]) if at else None
     return "" if m is None else "+" if m["up"] else "−"
+
+
+def _change_sign(size: float, quote: str) -> str:
+    """The sign of a change, from the words that stand at the figure; "" when they do not settle it. A word elsewhere in
+    the quote ("last year's weak quarter", "despite headwinds") is about something else."""
+    if sign := move_sign(size, quote):
+        return sign
+    at = _figure(size, quote)
+    before = quote[:at.start()] if at else ""
+    m = at and (_SIDE_AFTER.match(quote, at.end()) or _MOVED_TO.search(before) or _MOVED_AND.search(before))
+    return "" if not m else "+" if m["up"] else "−"
+
+
+def _vs_last_year(size: float, quote: str, quarter: int | None) -> bool:
+    """Whether ``quote`` compares the change ``size`` with last year. Beside a change against another quarter, only the
+    words between this figure and the next one count. ``quarter``: the number of the call's own quarter."""
+    def compared(text: str) -> tuple[bool, bool]:
+        named = [(m["word"] or m["digit"], m) for m in _LAST_YEAR.finditer(text)]
+        own = [not n or (_NTH.get(n.lower()) or int(n)) == quarter for n, _ in named]
+        return any(own), not all(own) or bool(_SEQUENTIAL.search(text))
+
+    last_year, other = compared(quote)
+    if other:
+        at = _figure(size, quote)
+        rest = quote[at.end():] if at else ""
+        after = _NEXT_FIGURE.search(rest)
+        last_year, other = compared(rest[:after.start()] if after else rest)
+    return last_year and not other
+
+
+def _forecast(it: dict) -> bool:
+    """Whether the quote states a key number as an expectation: the nearest such word before it is a forecast's."""
+    value = it["value"] if it["value"] is not None else it["change"]
+    at = _figure(abs(value), it["quote"]) if value is not None else None
+    before = it["quote"][:at.start()] if at else ""
+    last = {kind: max((m.start() for m in kind.finditer(before)), default=-1) for kind in (_FORECAST, _RESULT)}
+    return last[_FORECAST] > last[_RESULT]
 
 
 def _one_way(quote: str) -> str:
@@ -607,18 +688,21 @@ def _one_way(quote: str) -> str:
     return "" if up == down else "up" if up else "down"
 
 
-def _mark_number(it: dict) -> None:
+def _mark_number(it: dict, quarter: int | None) -> str:
     """A key number's span from its quote, and its ``change`` signed by the quote's words. A change that is not against
-    last year, or whose side the words do not settle, is taken off: the level still stands."""
+    last year, or whose side the words do not settle, is taken off: the level still stands. Returns why the whole item
+    goes, or ""."""
     quote = it["quote"]
+    if _forecast(it):
+        return "an expectation, not a result"
     it["period"] = quote_period(quote) or it["period"]                       # the quote's own words win
-    if it["change"] is None:
-        return
-    size = abs(it["change"])
-    sign = move_sign(size, quote) or {"up": "+", "down": "−"}.get(_one_way(quote), "")
-    it["change"] = None if not sign or not _LAST_YEAR.search(quote) else -size if sign == "−" else size
-    if it["change"] is None:
-        it["change_unit"] = ""
+    if it["change"] is not None:
+        size = abs(it["change"])
+        sign = _change_sign(size, quote) if _vs_last_year(size, quote, quarter) else ""
+        it["change"] = None if not sign else -size if sign == "−" else size
+        if it["change"] is None:
+            it["change_unit"] = ""
+    return "a change that is not against last year" if it["value"] is None and it["change"] is None else ""
 
 
 def _tone(t: dict, field: str, src: dict[str, tuple[str, str]], who: dict[str, str], first: int | None,
@@ -700,6 +784,8 @@ def check(answer: dict | None, message: str) -> dict | None:
     if answer is None:
         return None
     src, who = said(sources(message))
+    call = _CALL.search(message)
+    quarter = int(call[1]) if call else None
     out = dict(answer)
     dropped = list(answer.get("dropped") or [])
     fmt = dict(answer.get("call_format") or {})
@@ -720,6 +806,9 @@ def check(answer: dict | None, message: str) -> dict | None:
             why = _why_not(field, item, src, separately, read_as)
             if not why and field == "pushes" and kinds.get(item["source"], item["kind"]) != item["kind"]:
                 why = "its turn has another label"
+            if not why and field == "key_numbers":
+                item = dict(item)
+                why = _mark_number(item, quarter)
             if why or len(kept) >= CAPS.get(field, MAX_ITEMS):
                 dropped.append({"field": field, "index": i, "why": why or OVER})
                 continue
@@ -730,11 +819,6 @@ def check(answer: dict | None, message: str) -> dict | None:
             kept.append({**item, "from": origin, **named})
         out[field] = kept
     _mark_guide(out["guide"], src)
-    for i, it in enumerate(out["key_numbers"]):
-        _mark_number(it)
-        if it["value"] is None and it["change"] is None:
-            dropped.append({"field": "key_numbers", "index": i, "why": "a change that is not against last year"})
-    out["key_numbers"] = [it for it in out["key_numbers"] if it["value"] is not None or it["change"] is not None]
     for it in out["cause"]:
         it["direction"] = it["direction"] if it["direction"] == _one_way(it["quote"]) else ""
     for it in out["risks"]:
@@ -761,5 +845,7 @@ def check(answer: dict | None, message: str) -> dict | None:
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
                       + separately,
                       "dropped": sum(1 for x in dropped if x.get("why") != OVER),
+                      # kept although the provider gives a cited turn another role than the model read
+                      "role_differs": sum(1 for f in LIST_FIELDS if f != "roles_differ" for it in out[f] if role_differs(it)),
                       "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}
     return out
