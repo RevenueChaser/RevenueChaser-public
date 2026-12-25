@@ -75,6 +75,17 @@ class LiveTest {
         assertFalse(marketOpen(ny(2026, 12, 20, 10, 0)))
     }
 
+    @Test fun `a half day ends when the door says`() {
+        val closes = ny(2026, 12, 24, 13, 0) / 1000
+        QuoteHub.applyFrame("""{"seq":1,"feed":{"state":"live","trading_day":true,"closes":$closes},"quotes":{}}""")
+        assertEquals(closes, QuoteHub.feed.value.closes)
+        assertTrue(marketOpen(ny(2026, 12, 24, 12, 59), closes))
+        assertFalse(marketOpen(ny(2026, 12, 24, 13, 0), closes))
+        assertFalse(marketOpen(ny(2026, 12, 24, 9, 0), closes))
+        QuoteHub.applyFrame("""{"seq":1,"feed":{"state":"live","trading_day":false,"closes":null},"quotes":{}}""")
+        assertNull(QuoteHub.feed.value.closes)
+    }
+
     @Test fun feedLineSaysWhatTheFeedIsDoing() {
         assertEquals("muted" to "Connecting to the live feed", feedLine(feed(), false, true, null, NOW))
 
@@ -123,7 +134,7 @@ class LiveTest {
     }
 
     @Test fun `why a ticker is not live, and what is a ticker`() {
-        assertEquals(listOf("not live (line cap)", "not live (options flow)", "not live"), listOf("past the 90-line cap", "its line went to the options flow", "no contract").map(::notLiveText))
+        assertEquals(listOf("not live (line cap)", "not live (options flow)", "not live (IBKR refused)"), listOf("past the 90-line cap", "its line went to the options flow", "200 No security definition").map(::notLiveText))
         assertEquals(listOf("BRK.B", null, null, null), listOf(" brk.b ", "", "two words", ".X").map(::typedTicker))
     }
 
@@ -167,8 +178,10 @@ class LiveTest {
         val b = parseBars("""{"t":[60,120],"o":[1,2],"h":[3,4],"l":[0.5,1],"c":[2,3],"v":[10,20],"ts":179.5}""")!!
         assertEquals(listOf(60L, 120L), b.t)
         assertEquals(listOf(2.0, 3.0), b.c)
-        assertTrue(b.forming)   // written in the last bar's own minute
-        assertFalse(bars(2).forming)
+        assertTrue(b.forming(179_900))   // written in the last bar's own minute
+        assertTrue(b.forming(184_999))
+        assertFalse(b.forming(185_000))  // that minute is over, and after the close nothing newer is written
+        assertFalse(bars(2).forming(0))
         assertNull(parseBars("""{"t":[60,120],"o":[1],"h":[3,4],"l":[0.5,1],"c":[2,3],"v":[10,20],"ts":1}"""))
         assertEquals("no security definition", parseBars("""{"t":[],"o":[],"h":[],"l":[],"c":[],"v":[],"ts":1.25,"error":"no security definition"}""")!!.error)
     }
@@ -183,9 +196,9 @@ class LiveTest {
 
     @Test fun `a minute is said with its figures, and the day once`() {
         val b = bars(3, late = -30.0)
-        assertEquals("Minute 18 Dec 15:30: open 10.00, high 11.00, low 9.00, close 10.00, volume 1,234.", barSaid(b, 0))
-        assertTrue(barSaid(b, 2).startsWith("Running minute 18 Dec 15:32"))
-        assertTrue(barSaid(bars(3), 2).startsWith("Last minute 18 Dec 15:32"))
+        assertEquals("Minute 18 Dec 15:30: open 10.00, high 11.00, low 9.00, close 10.00, volume 1,234.", barSaid(b, 0, true))
+        assertTrue(barSaid(b, 2, true).startsWith("Running minute 18 Dec 15:32"))
+        assertTrue(barSaid(bars(3), 2, false).startsWith("Last minute 18 Dec 15:32"))
         assertEquals(listOf("18 Dec 15:30", "15:31", "15:32"), barTicks(b, 0..2))
     }
 

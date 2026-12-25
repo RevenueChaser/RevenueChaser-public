@@ -170,6 +170,15 @@ def test_no_guide_is_not_said_of_a_company_with_a_guide(store):
     assert "No guide" in _page(), "a company without a guide still says so"
 
 
+def test_no_guide_is_not_said_when_the_check_dropped_the_guide(store):
+    """A guide the model read and the check dropped leaves it unknown whether there is one (PR 2820's review)."""
+    none = {"value": "none", "source": "", "quote": ""}
+    dropped = [{"field": "guide", "index": 0, "why": "quote not in its source"}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction=none, dropped=dropped))
+    store["reads"]["2"] = _row("2", _answer(guide_direction=none, dropped=dropped), acc="PEER:2026Q3")
+    assert call_card.card("ACME")["peers"] == [] and "No guide" not in _page()
+
+
 def test_a_peer_read_under_an_unaudited_prompt_is_left_out(store):
     store["reads"]["1"] = _row("1", _answer())
     store["reads"]["2"] = _row("2", _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}),

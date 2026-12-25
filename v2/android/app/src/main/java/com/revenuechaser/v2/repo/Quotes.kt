@@ -45,6 +45,8 @@ data class Feed(
     val notLive: Map<String, String>,
     /** False on a New York holiday; the door knows the calendar, this phone only the clock. */
     val tradingDay: Boolean = true,
+    /** When today's session ends, epoch seconds: 13:00 in New York on a half day. */
+    val closes: Long? = null,
 )
 
 private val QJSON = Json { ignoreUnknownKeys = true }
@@ -115,6 +117,7 @@ object QuoteHub {
                 lastError = feedObj.str("last_error") ?: "",
                 notLive = notLive,
                 tradingDay = feedObj["trading_day"].prim()?.booleanOrNull != false,
+                closes = feedObj.long("closes"),
             )
         }
 
