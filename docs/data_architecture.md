@@ -1705,7 +1705,8 @@ every new year partition. The stored file stays a faithful copy of what WRDS ans
 **The one primary source (avo, 3 Nov 2026: the whole history and what follows from Compustat).** A served bar is
 Compustat's `comp.secd` bar, a priced day up to today on which the security was on exchg 11, 12, 14, 17 or 21 by
 `comp.sec_idhist`'s dated EXCHG periods (`SECD_LISTED`; `secd.exchg` is today's code; before 1998 the first known
-exchange), from 1983-12-30 (its earliest priced day,
+exchange; a bar the live file already serves stays when a newer name snapshot says the security had left the exchange by
+that day, `UNLISTED_DAYS`), from 1983-12-30 (its earliest priced day,
 `wrds_history.COMPUSTAT_START`), with its splits from `comp.sec_split` and, where that has none, from a change of
 `ajexdi` within one answer (`AJEXDI_SPLITS`), and its dividends from the secd row itself (`div`, `divd`, `divsp`;
 `div` is the day's total, the special row part of it, the regular row `div - divsp`; `comp.sec_divid` only where

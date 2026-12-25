@@ -894,6 +894,12 @@ _PRED_BARS = f"""
       AND p.security_id IN (SELECT security_id FROM _universe)
     WINDOW w AS (PARTITION BY gvkey, iid ORDER BY datadate)"""
 COMP_BARS = f"SELECT * FROM ({COMP_BARS}) UNION ALL BY NAME SELECT * FROM ({_PRED_BARS})"
+# The priced days, with their close, of the stored securities that the exchange history calls not listed:
+# ``serving._refuse_shrink`` keeps the bars the live file already holds of them. The close says that the live bar is this
+# series' own, not a predecessor's or another series' of one fund.
+UNLISTED_DAYS = f"""
+    SELECT {_COMP_BAR_ID} AS security_id, datadate AS session_date, prccd AS close FROM _secd_listed
+    WHERE NOT listed AND {secd.PRICED_USD} AND {_COMP_BAR_ID} IN (SELECT security_id FROM _universe)"""
 
 # Each ``comp.secd`` row with ``listed``: whether the security was on one of ``SERVED_EXCHG`` that day
 # (``serving`` makes it the temp table ``_secd_listed``; ``COMP_BARS`` serves the listed rows). homesrv, 3 Nov 2026:
