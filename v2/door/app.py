@@ -213,7 +213,7 @@ def _routes(app: FastAPI) -> None:
 
     @app.api_route(f"{PROXY_PREFIX}/{{path:path}}", methods=["GET", "POST"])
     async def proxied(path: str, request: Request) -> Response:
-        """One of the dashboard's routes, pressed under its class — Read, Write or Guarded.
+        """One of the dashboard's routes, pressed under its class — Read, Private, Write or Guarded.
 
         ``async def`` so the body is read without blocking, and :func:`v2.door.proxy.forward` — a blocking
         loopback call with a timeout — is handed to the threadpool, so one slow press does not stop the event loop
@@ -247,7 +247,8 @@ async def _answer(decision: proxy.Decision, request: Request) -> tuple[Response,
         return JSONResponse({"detail": f"a press carries at most {proxy.MAX_BODY_BYTES} bytes"},
                             status_code=413), 413
     if not proxy.body_allowed(decision.upstream_path, request.headers, body, request.url.query):
-        return JSONResponse({"detail": "this press takes one form only: no_fetch=1 for a Refresh, the days for a Fetch"},
+        return JSONResponse({"detail": "this press takes one form only: no_fetch=1 for a Refresh, the days for a Fetch, "
+                                       "the kept page to put back"},
                             status_code=400), 400
     try:
         status, headers, out = await run_in_threadpool(

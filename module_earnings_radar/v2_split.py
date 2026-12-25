@@ -40,7 +40,7 @@ TONES = {
 }
 #: Classes that say what an element is, not how it is meant.
 SHAPES = {"badge", "bd-A", "bd-B", "bd-C", "bd-I", "bd-L", "bd-W", "bd-LG", "bd-IM", "bd-bull", "bd-bear", "bd-neutral", "ticker", "num",
-          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-run",
+          "tw-pct", "score-meter", "pips", "on", "hi", "mid", "lo", "spark", "spark-col", "spark-track", "spark-pct", "bm", "bmw", "bm-cut", "bm-run",
           "bm-tag", "gex-track-wrap", "gex-cap", "gex-track", "gex-labels", "gex-lbl", "k", "strike", "m", "put", "magnet", "spot", "flip",
           "call"}
 
@@ -204,7 +204,7 @@ def _beats(td: Node) -> dict:
     if box is None:
         return _simple(td)
     run, tag = td.one(cls="bm-run"), td.one(cls="bm-tag")
-    chips = [_said(n) for n in box.all(cls="bm")]
+    chips = [_said(n, cut="bm-cut" in n.classes) for n in box.all(cls="bm")]
     return {"t": " ".join(c["t"] for c in chips), "tip": box.get("title"), "chips": chips, "sub": run.text() if run else "", "tag": tag.text()}
 
 
@@ -441,6 +441,7 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
     known = [q for q in quarters if q["eps_actual"] is not None and q["eps_est"] is not None]
     beats = sum(q["eps_actual"] > q["eps_est"] for q in known)
     surprise = _mean([q["surprise_pct"] for q in quarters if q["surprise_pct"] is not None])
+    other = sum(q.get("eps_basis") != quarters[-1].get("eps_basis") for q in quarters)
     consensus = next((q["eps_est"] for q in reversed(quarters) if q["eps_est"] is not None), None)
     out = {
         "move": [["Avg actual move", "N/A" if moved is None else f"{_fixed(moved, 1)}%" + (TWO_DAY if any(q.get("two_day") for q in quarters) else "")],
@@ -449,6 +450,7 @@ def _figures(quarters: list[dict]) -> dict[str, list[list[str]]]:
         "eps": [["EPS beat rate", f"{_fixed(beats / len(known) * 100, 0)}%" if known else "N/A"],
                 ["Avg EPS surprise", _pct(surprise)],
                 ["Latest consensus", "N/A" if consensus is None else f"${_fixed(consensus, 2)}"],
+                *([["EPS basis", f"{other} of {len(quarters)} quarters are on another basis than the newest"]] if other else []),
                 *([["Newest quarter", f"report of {quarters[-1]['date']}, not of {quarters[-1]['not_this']}"]] if quarters and quarters[-1].get("not_this") else [])],
         "revenue": [],
     }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import type { ChartBody } from '../board/envelope';
 import { cumulativeChart, densityChart, fanChart, figures, greeks, interp, num, odds, pct, quantiles, smileChart, tabOf, titleOf, unreliable, type Answer, type Expiry } from './data';
 import sample from './oipd.sample.json';
 
@@ -97,7 +98,9 @@ describe("v1's charts, one y-axis each (IP3, IP5)", () => {
     d.expiries.forEach((e, i) => {
       old.selectExpiry(i);
       const [pdf, cdf] = old.charts.dist;
-      expect([densityChart(e), cumulativeChart(e)].map((c) => [c.t, 'c' in c.series[0] && c.series[0].c])).toEqual([[pdf.x, pdf.y], [cdf.x, cdf.y]]);
+      // A curve stands in two parts where it runs past the quoted strikes; together they are v1's one line.
+      const whole = (c: ChartBody) => c.t!.map((_, j) => c.series.map((s) => ('c' in s ? s.c[j] : null)).find((v) => v !== null));
+      expect([densityChart(e), cumulativeChart(e)].map((c) => [c.t, whole(c)])).toEqual([[pdf.x, pdf.y], [cdf.x, cdf.y]]);
       const [market, fit] = old.charts.smile;
       const smile = smileChart(e);
       const points = (at: number) => {
@@ -107,5 +110,25 @@ describe("v1's charts, one y-axis each (IP3, IP5)", () => {
       expect(points(0)).toEqual(fit.x.map((k, j) => [k, fit.y[j] * 100]));
       expect(points(1)).toEqual(market.x.map((k, j) => [k, market.y[j] * 100]).sort((a, b) => a[0] - b[0]));
     });
+  });
+});
+
+describe('a curve past the quoted strikes (#2773)', () => {
+  const e: Expiry = { ...ours.expiries[0], curve: { S: [1, 2, 3, 4, 5, 6], pdf: [9, 1, 2, 3, 2, 1], cdf: [0, 0.1, 0.2, 0.6, 0.8, 1] } };
+  const drawn = (quoted: [number, number]) =>
+    densityChart({ ...e, quoted }).series.map((s) => [s.name, 'partialFrom' in s && s.partialFrom !== undefined, 'c' in s && s.c]);
+
+  it('is a dashed series of its own that starts on the last quoted point, at either end or both', () => {
+    expect(drawn([3, 5])).toEqual([['PDF', false, [null, null, 2, 3, 2, null]], ['PDF past the quotes', true, [9, 1, 2, null, 2, 1]]]);
+    expect(drawn([2, 9])).toEqual([['PDF', false, [null, 1, 2, 3, 2, 1]], ['PDF past the quotes', true, [9, 1, null, null, null, null]]]);
+    expect(drawn([0, 5])).toEqual([['PDF', false, [9, 1, 2, 3, 2, null]], ['PDF past the quotes', true, [null, null, null, null, 2, 1]]]);
+    const said = 'Dashed: outside the quoted strikes used, 3 to 5, where the curve is an estimate.';
+    for (const c of [densityChart, cumulativeChart]) expect(c({ ...e, quoted: [3, 5] }).method).toContain(said);
+  });
+
+  it('is one line where the quotes hold all of it, or an older server names none', () => {
+    expect(drawn([1, 6])).toEqual([['PDF', false, e.curve.pdf]]);
+    expect(densityChart({ ...e, quoted: undefined }).series).toHaveLength(1);
+    expect(densityChart({ ...e, quoted: [1, 6] }).method).not.toContain('Dashed');
   });
 });

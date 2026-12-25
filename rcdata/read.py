@@ -799,19 +799,23 @@ def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
                  wanted, missing_table_ok=True)
 
 
-def membership(index: str | None = None, on=None, source: str = "funds/index_holdings") -> list[dict]:
+def membership(index: str | None = None, on=None, source: str = "funds/index_holdings",
+               ticker: str | None = None) -> list[dict]:
     """``index_membership`` rows of ``index`` (every index when None) from ``source`` that hold on day ``on``
     (``valid_from <= on < valid_to``), or the current ones (``valid_to`` NULL) when ``on`` is None.
 
     ``source`` is the fund files (the membership) by default; ``"wrds/idxcst_his"`` is Compustat's history, the
     check, which also covers days before the first fund file. A row whose ticker the spine could not name is left
-    out. ``status`` is the fund files' newest check.
+    out. ``status`` is the fund files' newest check. ``ticker`` (upper case): that one's rows only.
     """
     sql = "SELECT * FROM index_membership WHERE source = ? AND ticker IS NOT NULL"
     params: list = [source]
     if index is not None:
         sql += " AND index_slug = ?"
         params.append(str(index))
+    if ticker is not None:
+        sql += " AND ticker = ?"
+        params.append(ticker)
     if on is None:
         sql += " AND valid_to IS NULL"
     else:
@@ -1766,6 +1770,14 @@ def _cik(cik) -> str:
     return str(int(text)) if text.isdigit() else text
 
 
+def recommendation(ticker: str) -> dict | None:
+    """The newest month of ``recommendation_trend`` of the company ``ticker`` belongs to: its five analyst rating counts,
+    under whichever of its share classes they were asked. ``period`` is the month they are of, and may be an old one."""
+    wanted = company_tickers(ticker)
+    return next(iter(_rows("recommendation_trend", f"SELECT * FROM recommendation_trend WHERE ticker IN "
+                           f"({', '.join('?' * len(wanted))}) ORDER BY period DESC, ticker LIMIT 1", wanted)), None)
+
+
 def statements(cik, period_type: str = "quarterly", n: int = 8, fields: Iterable[str] | None = None) -> list[dict]:
     """``fundamental_fact`` rows of company ``cik``: its ``n`` newest period ends of ``period_type`` (``annual`` or
     ``quarterly``), one row per field (``fields`` only, when given), newest first. Every SEC row carries its
@@ -1976,12 +1988,12 @@ def estimates(tickers: Iterable[str]) -> list[dict]:
 
 def filing_items(ciks: Iterable, form: str, since=None) -> list[dict]:
     """The listed filings of several companies, one row per filing and 8-K item (``item`` NULL for a filing without
-    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``item``, of ``form`` only and filed on or after ``since``
-    (when given), by company, filing date and item."""
+    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``report_date`` (the end of the period a periodic report is
+    about), ``item``, of ``form`` only and filed on or after ``since`` (when given), by company, filing date and item."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    sql = ("SELECT cik, accession, form, filing_date, item FROM filing_item WHERE kind = 'item' AND form = ? "
+    sql = ("SELECT cik, accession, form, filing_date, report_date, item FROM filing_item WHERE kind = 'item' AND form = ? "
            f"AND cik IN ({', '.join('?' * len(wanted))})")
     params: list = [str(form), *wanted]
     if since is not None:

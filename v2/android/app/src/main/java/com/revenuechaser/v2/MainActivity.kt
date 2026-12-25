@@ -2,13 +2,20 @@ package com.revenuechaser.v2
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.Manifest
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,9 +28,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,16 +42,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
-import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.alerts.ALERTS_SCREEN
+import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.AlertWatch
+import com.revenuechaser.v2.alerts.AlertWorker
+import com.revenuechaser.v2.repo.phoneDoor
 import com.revenuechaser.v2.repo.FileStore
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.Payload
+import com.revenuechaser.v2.repo.PrivateLane
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.pollStored
@@ -74,6 +92,10 @@ import com.revenuechaser.v2.repo.JOB_PRESSES
 import com.revenuechaser.v2.repo.JobRow
 import com.revenuechaser.v2.repo.cancelJobPath
 import com.revenuechaser.v2.repo.errorText
+import com.revenuechaser.v2.ui.AlertsAsks
+import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsState
+import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.BoardFacts
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
@@ -93,6 +115,7 @@ import com.revenuechaser.v2.repo.watchPostJson
 import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.DetailPart
 import com.revenuechaser.v2.ui.FUND_KIT
@@ -123,11 +146,23 @@ import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.CO_BOARD
+import com.revenuechaser.v2.ui.CompanyAsks
+import com.revenuechaser.v2.ui.CompanyPage
+import com.revenuechaser.v2.ui.CompanyScreen
+import com.revenuechaser.v2.ui.CompanyState
+import com.revenuechaser.v2.ui.CompanyTrail
+import com.revenuechaser.v2.ui.CompanyWay
+import com.revenuechaser.v2.ui.LocalCompany
+import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.F13Asks
 import com.revenuechaser.v2.ui.F13Kept
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_BOARD
 import com.revenuechaser.v2.ui.REL_BOARD
+import com.revenuechaser.v2.ui.BACKTEST_BOARD
+import com.revenuechaser.v2.ui.BacktestScreen
+import com.revenuechaser.v2.ui.BacktestState
+import com.revenuechaser.v2.ui.BacktestUiState
 import com.revenuechaser.v2.ui.CREDIT_BOARD
 import com.revenuechaser.v2.ui.CreditScreen
 import com.revenuechaser.v2.ui.CreditState
@@ -147,9 +182,16 @@ import com.revenuechaser.v2.ui.FinState
 import com.revenuechaser.v2.ui.FinUiState
 import com.revenuechaser.v2.ui.FinancialsScreen
 import com.revenuechaser.v2.ui.OIPD_BOARD
+import com.revenuechaser.v2.ui.OipdOddsState
 import com.revenuechaser.v2.ui.OipdScreen
 import com.revenuechaser.v2.ui.OipdState
 import com.revenuechaser.v2.ui.OipdUiState
+import com.revenuechaser.v2.ui.PF_BOARD
+import com.revenuechaser.v2.ui.PortfolioScreen
+import com.revenuechaser.v2.ui.PortfolioUiState
+import com.revenuechaser.v2.ui.parsePortfolio
+import com.revenuechaser.v2.ui.pfWeekday
+import com.revenuechaser.v2.ui.portfolioPath
 import com.revenuechaser.v2.ui.VIX_BOARD
 import com.revenuechaser.v2.ui.VixScreen
 import com.revenuechaser.v2.ui.VixUiState
@@ -217,6 +259,9 @@ import com.revenuechaser.v2.ui.EARN_BOARD
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsUiState
 import com.revenuechaser.v2.ui.BoardFetch
+import com.revenuechaser.v2.ui.EarnBefore
+import com.revenuechaser.v2.ui.earnBeforePath
+import com.revenuechaser.v2.ui.parseEarnBefore
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.parseEarnings
 import com.revenuechaser.v2.ui.SPX_BOARD
@@ -234,7 +279,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -243,6 +287,8 @@ private const val RECHECK_MS = 15_000L
 private const val PARTS_EVERY = 4 // the two larger Settings parts: once a minute
 /** LEAPS is read whole from the store and moves twice a day at most: every 40th check, some ten minutes. */
 private const val LEAPS_EVERY = 40
+/** The Portfolio's report comes once a day: as LEAPS. */
+private const val PORTFOLIO_EVERY = 40
 /** The Credit Report gets a report a week: as LEAPS. */
 private const val CREDIT_EVERY = 40
 /** Sector Rotation is read from the store and moves once a night: as LEAPS. */
@@ -305,9 +351,7 @@ private val UNREACHED = IllegalStateException("could not reach the dashboard")
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
-    private val door = Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
-        cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-    })
+    private val door = phoneDoor(app)
     private val repo = Repository(FileStore(app.filesDir.resolve("door")), door)
     /** The in-app update: version.json of the download page, read on start and when the app comes back. */
     val updates = UpdateController(
@@ -329,9 +373,12 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val sec13f = Sec13fState(door, repo)
     val leaps = LeapsState(door, repo)
     val credit = CreditState(door, repo)
+    val backtest = BacktestState(door, repo)
     val oipd = OipdState(door, repo)
+    val oipdOdds = OipdOddsState(door)
     val financials = FinState(door, repo)
     val news = NewsState(door, repo)
+    val company = CompanyState(door)
     val rotation = RotationState(door, repo)
     val spx = SpxState(door, repo)
     val earnings = Lane(::parseEarnings)
@@ -340,7 +387,19 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val welcomePress = MutableStateFlow(false)
     private var welcomeJob: Job? = null
     val vix = Lane(::parseVix)
+    /** The owner's positions (#1818): in memory only, never a file. */
+    val portfolio = PrivateLane(door, ::parsePortfolio)
+    /** Which of the report's accounts, by its place. */
+    private var portfolioAccount = 0
     val settings = SettingsLanes()
+    val alerts = AlertsState(door)
+    /** The screen a notification was tapped for, until the frame has opened it. */
+    val asked = MutableStateFlow<String?>(null)
+    val alertAsks = AlertsAsks(
+        press = { path, body, done -> viewModelScope.launch { if (alerts.press(path, body)) done() } },
+        yes = { ask, done -> viewModelScope.launch { if (alerts.yes(ask)) done() } },
+        no = alerts::no, say = alerts::say, names = { viewModelScope.launch { alerts.readNames() } },
+    )
 
     private suspend fun readValueChain() {
         val s = valueChain
@@ -386,7 +445,19 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun openRelated(ticker: String?) = viewModelScope.launch { related.open(ticker) }
     fun rereadRelated() = viewModelScope.launch { related.again() }
 
+    fun refreshAlerts() = viewModelScope.launch { alerts.read() }
+
     fun refreshVix() = viewModelScope.launch { vix.run(repo, VIX_BOARD, "api/v1/boards/$VIX_BOARD") }
+
+    /** Portfolio is read-only: Refresh reads the stored report again and asks IBKR nothing. */
+    fun refreshPortfolio() = viewModelScope.launch { portfolio.run(portfolioPath(portfolioAccount)) }
+    fun pressPortfolioRefresh() {
+        refreshPortfolio()
+    }
+    fun pickPortfolio(account: Int) {
+        portfolioAccount = account
+        refreshPortfolio()
+    }
 
     /** LEAPS has no job: Refresh reads the store again. */
     fun refreshLeaps() = viewModelScope.launch { leaps.read() }
@@ -400,6 +471,12 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun pressCreditRefresh() {
         refreshCredit()
     }
+    /** Backtest: read only here; a rule is run on the web. */
+    fun refreshBacktest() = viewModelScope.launch { backtest.read() }
+    fun pressBacktestRefresh() {
+        refreshBacktest()
+    }
+    fun openBacktest(key: String?) = viewModelScope.launch { backtest.open(key) }
     fun pickCredit(week: String?) = viewModelScope.launch { credit.pick(week) }
 
     /** Sector Rotation has no job here: Refresh reads the store again. */
@@ -427,9 +504,22 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { news.ask(ticker) }
     }
 
+    /** The ticker page: read from the store when it opens; [again] reads it past what the door kept. */
+    fun openCompany(ticker: String, again: Boolean = false) {
+        viewModelScope.launch { company.open(ticker, again) }
+        refreshLists()
+    }
+    /** Every known name, for the search at the top: read once, when it is first opened. */
+    fun readTickers() {
+        if (settings.tickers.parsed.value == null) viewModelScope.launch { settings.tickers.run(repo, "settings.tickers", SettingsRoutes.TICKERS) }
+    }
+
     /** Implied Probability is fitted when a name is opened; [again] fits it once more. */
     fun openOipd(ticker: String, again: Boolean = false) {
         viewModelScope.launch { oipd.open(ticker, again) }
+    }
+    fun openOipdOdds() {
+        viewModelScope.launch { oipdOdds.open() }
     }
 
     /** SPX Gamma: a press of Refresh builds the open day again from the store and starts no job; [fetchSpx] is v1's Fetch. */
@@ -449,6 +539,13 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun pressEarningsRefresh() { refreshEarnings(again = true) }
     fun fetchEarnings(days: List<String>) {
         viewModelScope.launch { if (earnFetch.run(days)) refreshEarnings(again = true) }
+    }
+    /** What the Fetch window says before a press; a door that is down is said there too. */
+    suspend fun earningsBefore(days: List<String>): EarnBefore = withContext(Dispatchers.IO) {
+        runCatching { door.send(earnBeforePath(days)) }.fold({ (code, body) -> parseEarnBefore(code, body) }, { EarnBefore(down = it.javaClass.simpleName) })
+    }
+    fun putEarningsBack(page: String) {
+        viewModelScope.launch { if (earnFetch.putBack(page)) refreshEarnings(again = true) }
     }
 
     /** Financials: the models of a company are computed when it is opened; [again] computes them, and reads the names, once more. */
@@ -785,7 +882,15 @@ class MainActivity : ComponentActivity() {
         // `adb shell am start -e theme light` sets the stored theme (the screenshot runs use it).
         intent.getStringExtra("theme")?.let { ThemePref.set(this, it) }
         enableEdgeToEdge()
+        AlertWorker.schedule(applicationContext)
+        // Opened again from the recent apps, the activity still carries the tap of long ago.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) vm.asked.value = intent.getStringExtra(AlertNotices.EXTRA_SCREEN)
         setContent { App(vm) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(AlertNotices.EXTRA_SCREEN)?.let { vm.asked.value = it }
     }
 }
 
@@ -939,6 +1044,18 @@ fun App(vm: RcViewModel) {
     val liveUi = rememberSaveable(saver = LiveUiState.Saver) { LiveUiState().apply { choice = choiceOf(livePrefs.getString(LIVE_CHART, null)) } }
     LaunchedEffect(liveUi.choice) { livePrefs.edit().putString(LIVE_CHART, liveUi.choice.query).apply() }
     val vixUi = remember { VixUiState() }
+    val pfSnap by vm.portfolio.snapshot.collectAsState()
+    val pfAnswer by vm.portfolio.parsed.collectAsState()
+    val pfBusy by vm.portfolio.refreshing.collectAsState()
+    val pfUi = remember { PortfolioUiState() }
+    val onPf = page == 3 && moreKey == PF_BOARD
+    // No picture of the owner's positions, not in the list of open apps either: also while the page is swiped in or out.
+    val pfSeen by remember(moreKey) { derivedStateOf { moreKey == PF_BOARD && (pager.currentPage == 3 || pager.targetPage == 3 || pager.currentPage == 2 && pager.currentPageOffsetFraction > 0f) } }
+    val window = LocalActivity.current?.window
+    DisposableEffect(pfSeen, window) {
+        if (pfSeen) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     val onLeaps = page == 3 && moreKey == LEAPS_BOARD
     val leapsSeen = remember { booleanArrayOf(false) }
     if (moreKey == LEAPS_BOARD) leapsSeen[0] = true
@@ -959,6 +1076,13 @@ fun App(vm: RcViewModel) {
     val creditBusy = creditRead || creditDebtsRead || creditPicked?.reading == true
     val creditUi = remember { CreditUiState() }
     val onCredit = page == 3 && moreKey == CREDIT_BOARD
+    val backSnap by vm.backtest.board.snapshot.collectAsState()
+    val backAnswer by vm.backtest.board.parsed.collectAsState()
+    val backOpened by vm.backtest.opened.collectAsState()
+    val backRead by vm.backtest.board.refreshing.collectAsState()
+    val backBusy = backRead || backOpened?.reading == true
+    val backUi = remember { BacktestUiState() }
+    val onBack = page == 3 && moreKey == BACKTEST_BOARD
     val creditSeen = remember { booleanArrayOf(false) }
     if (moreKey == CREDIT_BOARD) creditSeen[0] = true
     val creditViews: ViewsUi? = if (creditSeen[0]) rememberViewsUi(
@@ -971,6 +1095,8 @@ fun App(vm: RcViewModel) {
     val oipdRead by vm.oipd.read.collectAsState()
     val oipdNames by vm.oipd.names.collectAsState()
     val oipdUi = remember { OipdUiState() }
+    val oipdOdds by vm.oipdOdds.read.collectAsState()
+    val onOipdOdds = oipdUi.place.tab == "odds"
     val onOipd = page == 3 && moreKey == OIPD_BOARD
     val oipdSeen = remember { booleanArrayOf(false) }
     if (moreKey == OIPD_BOARD) oipdSeen[0] = true
@@ -1044,7 +1170,9 @@ fun App(vm: RcViewModel) {
         when (openTab) {
             "module_welcome" -> vm.refreshWelcome(day = true)
             LEAPS_BOARD -> vm.refreshLeaps()
+            PF_BOARD -> vm.refreshPortfolio()
             CREDIT_BOARD -> vm.refreshCredit()
+            BACKTEST_BOARD -> vm.refreshBacktest()
             ROTATION_BOARD -> vm.refreshRotation()
             SPX_BOARD -> vm.refreshSpx()
             EARN_BOARD -> vm.refreshEarnings(again = true)
@@ -1066,15 +1194,37 @@ fun App(vm: RcViewModel) {
     val todayParsed by vm.today.parsed.collectAsState()
     val todayBusy by vm.welcomePress.collectAsState()
     val openBoard: (String) -> Unit = { key ->
-        val i = DESTS.indexOfFirst { d ->
-            when (d) {
-                is Dest.Single -> d.board.key == key
-                is Dest.Group -> d.boards.any { it.key == key }
-            }
-        }
+        val i = destOf(key)
         if (i >= 0) {
             (DESTS[i] as? Dest.Group)?.let { groupBoard = groupBoard + (it.label to key) }
             scope.launch { pager.animateScrollToPage(i) }
+        }
+    }
+
+    val alertsView by vm.alerts.view.collectAsState()
+    val alertNames by vm.alerts.names.collectAsState()
+    val alertsUi = remember { AlertsUiState() }
+    val onAlerts = page == 3 && moreKey == ALERTS_SCREEN
+    var canShow by remember { mutableStateOf(AlertNotices.canShow(context)) }
+    var saving by remember { mutableStateOf(!AlertWatch.exempt(context)) }
+    // Android shows its question at most twice; after a no only its own settings page can turn them on.
+    val notificationPage = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        canShow = AlertNotices.canShow(context)
+        if (canShow) AlertWorker.now(context) else if (!yes) notificationPage()
+    }
+    LaunchedEffect(page, moreKey) {
+        if (!onAlerts) return@LaunchedEffect
+        vm.refreshLists()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                canShow = AlertNotices.canShow(context)
+                saving = !AlertWatch.exempt(context)
+                vm.refreshAlerts().join()
+                vm.alerts.view.value.let { v -> v.watch?.let { AlertWatch.arrange(context, v.kept?.armed?.size ?: it.armed, it) } }
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
         }
     }
 
@@ -1083,8 +1233,72 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.updates.check() }
     }
 
+    // The ticker page stands over the boards; which companies were opened, and where Back leads, is `CompanyTrail`.
+    var trail by rememberSaveable { mutableStateOf(CompanyTrail()) }
+    val company = trail.shown
+    val companyPage by vm.company.page.collectAsState()
+    val tickerNames by vm.settings.tickers.parsed.collectAsState()
+    val vcPicked = rememberSaveable { mutableStateOf<String?>(null) }
+    // The board and the company it is to open on, until the board has taken it.
+    var companyAsked by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(company) { company?.let { vm.openCompany(it) } }
+    LaunchedEffect(search) { if (search) vm.readTickers() }
+    val openCompany: (String) -> Unit = { ticker ->
+        companyAsked = null
+        trail = trail.open(ticker, page, HashMap(groupBoard))
+    }
+    val leaveCompanies = {
+        companyAsked = null
+        trail = CompanyTrail()
+    }
+    val goToBoard: (String) -> Unit = { key ->
+        leaveCompanies()
+        openBoard(key)
+    }
+    // A tapped notification: its screen comes to the front, also from under a ticker page.
+    val asked by vm.asked.collectAsState()
+    LaunchedEffect(asked) {
+        asked?.let { goToBoard(it); vm.asked.value = null }
+    }
+    val companyBack = {
+        companyAsked = null
+        trail.home?.let { (from, groups) ->
+            groupBoard = groups
+            scope.launch { pager.scrollToPage(from) }
+        }
+        trail = trail.back()
+    }
+    LaunchedEffect(pager.settledPage, trail) {
+        val next = trail.settled(pager.settledPage)
+        if (next.companies.isEmpty()) companyAsked = null   // a swipe left the page: nothing may open on it later
+        trail = next
+    }
+    val openOn: (String, String) -> Unit = { key, ticker ->
+        when (key) {
+            FIN_BOARD -> finUi.pick(ticker)
+            OIPD_BOARD -> {
+                oipdUi.pick(ticker)
+                // The view of one company: the map and the odds show all of them, or none.
+                oipdUi.place = oipdUi.place.copy(tab = "prob")
+            }
+            REL_BOARD -> relUi.picked = ticker
+            "module_value_chain" -> vcPicked.value = ticker
+            "live" -> liveUi.open(ticker)
+            LEAPS_BOARD -> leapsUi.place = LeapsPlace(tab = "Names", query = ticker)
+            NEWS_BOARD -> {
+                newsUi.place = newsUi.place.copy(page = "heads")
+                vm.pickNews(ticker)
+            }
+            "module_watchlists" -> listsParsed?.firstOrNull { ticker in it.tickers }?.let { watchList = it.id }
+            else -> companyAsked = key to ticker
+        }
+        trail = trail.cover(destOf(key))
+        openBoard(key)
+    }
+
     // Back goes to the first destination (Welcome); back from it closes the app (contract §5.2).
     BackHandler(enabled = page != 0) { scope.launch { pager.animateScrollToPage(0) } }
+    BackHandler(enabled = trail.companies.isNotEmpty()) { companyBack() }
 
     // Re-check only while the app is on screen: the board on the current page, stopped on ON_STOP.
     LaunchedEffect(page, screenersKey) {
@@ -1195,6 +1409,20 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // Portfolio: as LEAPS.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != PF_BOARD) return@LaunchedEffect
+        vm.refreshLists()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var turn = 0
+            while (true) {
+                if (turn++ % PORTFOLIO_EVERY == 0) vm.refreshPortfolio().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     // LEAPS is read when its page opens and now and then after; stopped on ON_STOP.
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != LEAPS_BOARD) return@LaunchedEffect
@@ -1222,10 +1450,25 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // Backtest: a rule runs only on a press on the web, so the list is read when its page opens and on Refresh.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != BACKTEST_BOARD) return@LaunchedEffect
+        vm.refreshBacktest().join()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     // Implied Probability fits a name when it is opened, and again only on Refresh; the clock is for the age in the footer.
     LaunchedEffect(page, moreKey, oipdUi.ticker) {
         if (page != 3 || moreKey != OIPD_BOARD) return@LaunchedEffect
         vm.openOipd(oipdUi.ticker)
+    }
+    LaunchedEffect(page, moreKey, onOipdOdds) {
+        if (page == 3 && moreKey == OIPD_BOARD && onOipdOdds) vm.openOipdOdds()
     }
     LaunchedEffect(page, moreKey, finUi.ticker) {
         if (page != 3 || moreKey != FIN_BOARD) return@LaunchedEffect
@@ -1401,13 +1644,14 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
-            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (onCredit) creditSnap else if (onOipd) oipdRead?.snapshot else if (onFin) finRead?.snapshot else if (onNews) newsSnap else if (onRot) rotSnap else if (onSpx) spxSnap else if (onEarn) earnSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (onCo) coSnap else if (onRel) relSnap else if (onF13) f13Snap else if (onLeaps) leapsSnap else if (onPf) pfSnap else if (onCredit) creditSnap else if (onBack) backSnap else if (onOipd) oipdRead?.snapshot else if (onFin) finRead?.snapshot else if (onNews) newsSnap else if (onRot) rotSnap else if (onSpx) spxSnap else if (onEarn) earnSnap else if (moreKey == VIX_BOARD) vixSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
         val dot = when {
             page == 0 && (todaySnap?.problem != null || welcomePanels.any { it.second.snapshot?.problem != null }) -> c.amber
             page == 0 -> if (welcomeChecked != null) c.pos else c.muted
+            onAlerts -> if (alertsView.keptWhy != null || alertsView.watchWhy != null) c.amber else if (alertsView.kept != null) c.pos else c.muted
             currentSnap?.problem != null -> c.amber
             currentSnap?.checked == true -> c.pos
             else -> c.muted
@@ -1424,14 +1668,17 @@ fun App(vm: RcViewModel) {
                 onCo -> coSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRel -> relSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onF13 -> f13Snap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onPf -> pfSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onLeaps -> leapsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onCredit -> creditSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
-                onOipd -> oipdRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onBack -> backSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onOipd -> oipdRead?.snapshot?.savedAtMs?.takeIf { !onOipdOdds }?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onFin -> finRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onNews -> newsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onEarn -> earnSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onSpx -> spxSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRot -> rotSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onAlerts -> alertsView.readAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == VIX_BOARD -> vixSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 else -> "—"
@@ -1457,15 +1704,18 @@ fun App(vm: RcViewModel) {
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
+                ALERTS_SCREEN -> if (alertsView.reading) "Refreshing…" else "armed"
+                PF_BOARD -> if (pfBusy) "Refreshing…" else pfAnswer?.report?.let { "report of ${pfWeekday(it.day, now)}" }
                 VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
                 SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
                 EARN_BOARD -> if (earnBusy) "Refreshing…" else earnAnswer?.asof?.let { "as of ${asofText(it, now)}" }
                 ROTATION_BOARD -> if (rotBusy) "Refreshing…" else rotAnswer?.board?.asOf
-                OIPD_BOARD -> if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
+                OIPD_BOARD -> if (onOipdOdds) oipdOdds?.answer?.asof?.let { "as of $it" } else if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
                 FIN_BOARD -> if (finRead?.reading == true) "Computing…" else finRead?.answer?.asOf?.let { "as of $it" }
                 LEAPS_BOARD -> if (leapsBusy) "Refreshing…" else (leapsPicked?.session ?: leapsAnswer?.session)?.let { "session of ${it.date}" }
                 CREDIT_BOARD -> if (creditBusy) "Refreshing…" else (creditPicked?.report ?: creditAnswer)?.shown?.let { "report of $it" }
+                BACKTEST_BOARD -> if (backBusy) "Refreshing…" else "1998 to 2016"
                 else -> null
             }
             else -> null
@@ -1473,12 +1723,12 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onCredit) creditAnswer?.weeks?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) spxDays?.count { it.stored } else if (onEarn) earnUi.count else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onPf) pfAnswer?.report?.positions?.size else if (onCredit) creditAnswer?.weeks?.size else if (onBack) backAnswer?.tries?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) spxDays?.count { it.stored } else if (onEarn) earnUi.count else if (onAlerts) alertsView.kept?.armed?.size else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onCredit && creditBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (page == 0 && todayBusy)
-        val canRefresh = page == 0 || (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onCredit || onOipd || onFin || onNews || onRot || onSpx || onEarn
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onPf && pfBusy) || (onCredit && creditBusy) || (onBack && backBusy) || (onOipd && (if (onOipdOdds) oipdOdds?.reading else oipdRead?.reading) == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (onAlerts && alertsView.reading) || (page == 0 && todayBusy)
+        val canRefresh = page == 0 || (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onPf || onCredit || onBack || onOipd || onFin || onNews || onRot || onSpx || onEarn || onAlerts
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
@@ -1486,7 +1736,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onPf) vm.pressPortfolioRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onBack) vm.pressBacktestRefresh() else if (onOipd) { if (onOipdOdds) vm.openOipdOdds() else vm.openOipd(oipdUi.ticker, again = true) } else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else if (onAlerts) { vm.refreshAlerts(); Unit } else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -1501,16 +1751,19 @@ fun App(vm: RcViewModel) {
                     onTheme = { theme = ThemePref.next(theme).also { ThemePref.set(context, it) } },
                     onAbout = { about = true; checkNote = null },
                 )
-                RcScreenToolbar(
+                if (company == null) RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
                     views = if (page == 2) viewsUi else if (onCo) coViews else if (onRel) relViews else if (onF13) f13Views else if (onLeaps) leapsViews else if (onCredit) creditViews else if (onOipd) oipdViews else if (onFin) finViews else if (onNews) newsViews else if (onRot) rotViews else if (onSpx) spxViews else if (onEarn) earnViews else null,
                 )
-                if (page == 2 && canRefresh) {
+                if (page == 2 && canRefresh && company == null) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
                 }
-                HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { p ->
+                CompositionLocalProvider(LocalCompany provides CompanyWay(company != null, openCompany, companyAsked) { companyAsked = null }) {
+                Box(Modifier.weight(1f)) {
+                // Under the ticker page the boards keep their place and are not there for a reader or a finger.
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().then(if (company == null) Modifier else Modifier.clearAndSetSemantics {})) { p ->
                     when (p) {
-                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now, day = TodayState(todayParsed, todaySnap), onOpen = openBoard)
+                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now, day = TodayState(todayParsed, todaySnap), onOpen = goToBoard)
                         1 -> WatchListScreen(
                             snapshot = watchSnap,
                             board = watchParsed,
@@ -1536,10 +1789,11 @@ fun App(vm: RcViewModel) {
                         )
                         2 -> {
                             val s = remember(screenersKey) { vm.screener(screenersKey) }
-                            val snap by s.board.snapshot.collectAsState()
-                            val parsed by s.board.parsed.collectAsState()
+                            // Keyed: without it the first frame after a change of board still holds the last board's rows.
+                            val snap by key(screenersKey) { s.board.snapshot.collectAsState() }
+                            val parsed by key(screenersKey) { s.board.parsed.collectAsState() }
                             val busy by s.board.refreshing.collectAsState()
-                            val head by s.head.parsed.collectAsState()
+                            val head by key(screenersKey) { s.head.parsed.collectAsState() }
                             val openPart by s.openPart.collectAsState()
                             val detail by remember(s, openPart) {
                                 openPart?.let { s.detail(it).parsed } ?: MutableStateFlow<DetailPart?>(null)
@@ -1580,6 +1834,7 @@ fun App(vm: RcViewModel) {
                                 nowMs = now,
                                 reload = vcReload,
                                 onPart = { path, parse, done -> vm.doorGet(path, parse, done) },
+                                picked = vcPicked,
                             )
                             CO_BOARD -> ComovementScreen(
                                 snapshot = coSnap,
@@ -1626,7 +1881,33 @@ fun App(vm: RcViewModel) {
                                 viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
                                 asks = f13Asks,
                             )
+                            ALERTS_SCREEN -> AlertsScreen(
+                                view = alertsView,
+                                names = alertNames,
+                                canShow = canShow,
+                                saving = saving,
+                                nowMs = now,
+                                ui = alertsUi,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                asks = vm.alertAsks,
+                                onNotifications = {
+                                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                                        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    else notificationPage()
+                                },
+                                onBattery = { AlertWatch.askExempt(context) },
+                            )
                             VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
+                            PF_BOARD -> PortfolioScreen(
+                                snapshot = pfSnap,
+                                answer = pfAnswer,
+                                nowMs = now,
+                                ui = pfUi,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                onAccount = { vm.pickPortfolio(it) },
+                            )
                             ROTATION_BOARD -> RotationScreen(
                                 run = RotRun(rotSnap, rotAnswer, rotExtras, rotExtrasSnap, rotHeat, rotHeatSnap, rotTrail, rotOpened),
                                 nowMs = now,
@@ -1660,6 +1941,7 @@ fun App(vm: RcViewModel) {
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
                                 viewsNote = oipdViews?.down?.let { "Saved views are not reachable: $it" },
+                                odds = oipdOdds,
                             )
                             EARN_BOARD -> EarningsScreen(
                                 snapshot = earnSnap,
@@ -1671,6 +1953,8 @@ fun App(vm: RcViewModel) {
                                 viewsNote = earnViews?.down?.let { "Saved views are not reachable: $it" },
                                 fetch = earnFetch,
                                 onFetch = { vm.fetchEarnings(it) },
+                                beforeFetch = vm::earningsBefore,
+                                onPutBack = { vm.putEarningsBack(it) },
                             )
                             SPX_BOARD -> SpxGammaScreen(
                                 snapshot = spxSnap,
@@ -1706,6 +1990,7 @@ fun App(vm: RcViewModel) {
                                 onDay = { vm.pickLeaps(it) },
                                 viewsNote = leapsViews?.down?.let { "Saved views are not reachable: $it" },
                             )
+                            BACKTEST_BOARD -> BacktestScreen(backSnap, backAnswer, backOpened, now, backUi) { vm.openBacktest(it) }
                             CREDIT_BOARD -> CreditScreen(
                                 snapshot = creditSnap,
                                 answer = creditAnswer,
@@ -1729,17 +2014,36 @@ fun App(vm: RcViewModel) {
                         }
                     }
                 }
+                company?.let { ticker ->
+                    Box(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+                        CompanyScreen(
+                            page = companyPage?.takeIf { it.ticker == ticker } ?: CompanyPage(ticker),
+                            nowMs = now,
+                            asks = CompanyAsks(
+                                back = companyBack,
+                                refresh = { vm.openCompany(ticker, again = true) },
+                                company = openCompany,
+                                board = { openOn(it, ticker) },
+                            ),
+                            lists = listsParsed,
+                            onTick = { id, name, on, done -> vm.watchTick(id, name, on, done) },
+                        )
+                    }
+                }
+                }
+                }
                 offer?.let { info ->
                     UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
                 }
                 val openFacts = facts?.takeIf { it.board == openTab }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
-                RcStatusLine(listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
+                RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 RcBottomBar(
                     DESTS, selected = page, current = currentGroups,
-                    onSelect = { i -> scope.launch { pager.animateScrollToPage(i) } },
+                    onSelect = { i -> leaveCompanies(); scope.launch { pager.animateScrollToPage(i) } },
                     onBoard = { i, key ->
                         val g = DESTS[i] as Dest.Group
+                        leaveCompanies()
                         groupBoard = groupBoard + (g.label to key)
                         scope.launch { pager.animateScrollToPage(i) }
                     },
@@ -1755,17 +2059,16 @@ fun App(vm: RcViewModel) {
                     is Dest.Group -> d.boards.filter { it.native }
                 }
             }
-            val tickers = listsParsed.orEmpty().flatMap { it.tickers }.distinct()
             RcCommandSheet(
                 boards = nativeBoards,
-                tickers = tickers,
+                names = tickerNames.orEmpty(),
                 onBoard = { key ->
                     search = false
-                    openBoard(key)
+                    goToBoard(key)
                 },
                 onTicker = {
                     search = false
-                    scope.launch { pager.animateScrollToPage(1) }
+                    openCompany(it)
                 },
                 onDismiss = { search = false },
             )

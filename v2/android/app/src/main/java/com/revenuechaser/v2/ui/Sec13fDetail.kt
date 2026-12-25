@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.pow
 
 /** One row of the SEC 13F board opened (`Detail.tsx`): v1's figures, charts, quarters, filer breaks and live extras. */
 @Composable
@@ -197,7 +199,8 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
                 fun top(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
                 if (name in p.levels) values.forEachIndexed { at, v -> if (v != null) drawLine(colors[i % colors.size], Offset(xs[at] - 7.dp.toPx(), top(v)), Offset(xs[at] + 7.dp.toPx(), top(v)), 2.5.dp.toPx()) }
                 else if (name in p.points) values.forEachIndexed { at, v -> if (v != null) drawCircle(colors[i % colors.size], 2.5.dp.toPx(), Offset(xs[at], top(v))) }
-                else series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined)
+                else if (name in p.dashed) dashedLine(values, xs, colors[i % colors.size], ::top)
+                else series(values, xs, colors[i % colors.size], p.bars, p.partialFrom, low, high, if (beside == 1) 0 else i, beside, p.joined, parted = p.dashed.isNotEmpty())
             }
             p.across?.marker?.let { (at, _) -> ((at + 0.5) * size.width / p.labels.size).toFloat().let { x -> drawLine(c.amber, Offset(x, 0f), Offset(x, size.height), 1.5.dp.toPx()) } }
             pressed?.let { drawLine(c.muted, Offset(xs[it], 0f), Offset(xs[it], size.height), 1.dp.toPx()) }
@@ -205,7 +208,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             // Below a tenth the short form would say 0.0 three times.
             val small = maxOf(abs(high), abs(low)) < 0.1
-            listOf(high, (high + low) / 2, low).forEach { Text((if (small) fixed(it, p.decimals) else compact(if (p.across?.mirrored == true) abs(it) else it)) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+            listOf(high, (high + low) / 2, low).forEach { Text((if (p.doubling) fixed(2.0.pow(it), 1) else if (small) fixed(it, p.decimals) else compact(if (p.across?.mirrored == true) abs(it) else it)) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
         }
     }
     // The pressed place stands between the ends of the axis, so that the chart does not move under the finger.
@@ -248,7 +251,14 @@ private fun DrawScope.band(b: F13Band, xs: List<Float>, color: Color, low: Doubl
     }, color)
 }
 
-private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double, nth: Int, beside: Int, joined: Boolean = false) {
+/** One path, not a line per step: a dash that starts anew at every close point looks solid. */
+private fun DrawScope.dashedLine(values: List<Double?>, xs: List<Float>, color: Color, y: (Double) -> Float) {
+    val path = Path()
+    values.forEachIndexed { i, v -> if (v != null) { if (values.getOrNull(i - 1) == null) path.moveTo(xs[i], y(v)) else path.lineTo(xs[i], y(v)) } }
+    drawPath(path, color, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+}
+
+private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Color, bars: Boolean, partialFrom: Int?, low: Double, high: Double, nth: Int, beside: Int, joined: Boolean = false, parted: Boolean = false) {
     val step = size.width / values.size
     val stroke = 2.dp.toPx()
     fun y(v: Double) = (size.height * (1 - (v - low) / (high - low))).toFloat()
@@ -261,8 +271,10 @@ private fun DrawScope.series(values: List<Double?>, xs: List<Float>, color: Colo
         if (bars) {
             val top = y(maxOf(v, 0.0))
             drawRect(color.copy(alpha = if (arriving) 0.4f else 1f), Offset(x - step * 0.36f + step * 0.72f / beside * nth, top), Size(step * 0.72f / beside, y(minOf(v, 0.0)) - top))
-        } else if (before == null) drawCircle(color, stroke, Offset(x, y(v)))
-        else drawLine(color, Offset(xs[from], y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
+        } else if (before == null) {
+            // A line parted into a solid and a dashed series starts where the other ends: no dot marks that place.
+            if (!parted || values.getOrNull(i + 1) == null) drawCircle(color, stroke, Offset(x, y(v)))
+        } else drawLine(color, Offset(xs[from], y(before)), Offset(x, y(v)), stroke, StrokeCap.Round, pathEffect = if (arriving) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())) else null)
     }
 }
 

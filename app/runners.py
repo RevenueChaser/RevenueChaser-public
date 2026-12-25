@@ -14,6 +14,7 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.core import calendar, job_lock, ledger, v2_widget_parts
+from . import board_alerts
 from .jobs import GAPS, JobMessage, run_id
 
 logger = logging.getLogger(__name__)
@@ -203,6 +204,7 @@ OIPD_LATEST = OUTPUT_DIR / "oipd_latest.html"
 OIPD_JSON = OUTPUT_DIR / "oipd" / "oipd_latest.json"
 SETTINGS_LATEST = OUTPUT_DIR / "settings_latest.html"
 VIX_LATEST = OUTPUT_DIR / "vix_latest.html"
+LIFECYCLE_LATEST = OUTPUT_DIR / "lifecycle_latest.html"
 
 def _load_watchlist() -> set:
     """avo's picks (``rcdata.read.picked``: his own watch lists and the stock list): Earnings' and Welcome's watched
@@ -224,7 +226,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
     if not t:
         return None
     return {
-        "ticker": t, "earnings_date": d,
+        "ticker": t, "earnings_date": item.get("report_day") or d,      # the filing's day where the report is out (#2830)
         "earnings_time": item.get("earnings_time") or ("BMO" if session == "premarket" else "AMC"),
         "sector": item.get("sector", ""),
         "full_name": item.get("full_name", ""),
@@ -235,6 +237,9 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "post_earnings_close": item.get("post_earnings_close"),
         "report_time": item.get("report_time", ""),
         "source": item.get("source") or "AV",
+        "calendar_date": item.get("calendar_date", ""),      # set where the filing, not the calendar, gives the day (#2830)
+        "filed_form": item.get("filed_form", ""),
+        "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
     }
 
 
@@ -258,6 +263,15 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
         logger.warning(f"Stored calendar read failed: {e}")
         av, av_as_of = {}, None
 
+    events, raw_cal, n_av, n_missing = _calendar_events(days, av)
+    _CALENDAR_SOURCES.clear()
+    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
+                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
+    return events, raw_cal
+
+
+def _calendar_events(days: list[date], av: dict) -> tuple[list, dict, int, int]:
+    """``(events, raw_cal, pairs served, pairs missing)`` of the served calendar rows ``av`` for ``days``."""
     events = []
     raw_cal = {}
     n_av = n_missing = 0
@@ -277,10 +291,39 @@ def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
                 t = ev["ticker"]
                 if t not in raw_cal or sess == "premarket":
                     raw_cal[t] = ev
-    _CALENDAR_SOURCES.clear()
-    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
-                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
-    return events, raw_cal
+    return events, raw_cal, n_av, n_missing
+
+
+def earnings_before_fetch(days: list[date]) -> dict:
+    """What a Fetch of ``days`` would replace, and with how many companies at most (#2873; avo, 25 Dec 2026).
+
+    The picked days' names are the stored calendar's, before the gates of the run take any out. Reads only, and leaves
+    the record of a run that is going (``_CALENDAR_SOURCES``) alone.
+    """
+    from revenuechaser.module_earnings_radar import kept, stored_inputs
+    served, _ = stored_inputs.av_calendar_items(days)
+    _, raw_cal, _, missing = _calendar_events(days, served)
+    return {"board": kept.said(EARNINGS_LATEST), "kept": kept.newest(EARNINGS_LATEST),
+            "picked": {"days": len(days), "names": len(raw_cal), "days_not_covered": missing // 2}}
+
+
+def put_back_earnings(uw=None, page: str = "") -> None:
+    """Job ``earnings_put_back`` (#2873): the page the last Fetch replaced stands again."""
+    from revenuechaser.module_earnings_radar import kept
+    back = kept.put_back(EARNINGS_LATEST, page)
+    if back is None:
+        raise JobMessage(EARNINGS_KEPT_MOVED, counts={"put_back": False})
+    raise JobMessage(f"The page of {back['last_sync'] or 'an earlier Fetch'} is back"
+                     + (f", with {_companies(back['names'])}." if back["names"] else ".")
+                     + (" The page it replaced is kept." if back["kept"] else ""), counts={"put_back": True})
+
+
+def _companies(n: int) -> str:
+    return "1 company" if n == 1 else f"{n} companies"
+
+
+#: Why a kept page is not put back: another run kept or put back a page after the screen was read.
+EARNINGS_KEPT_MOVED = "The kept pages changed since this screen was read, so nothing was put back. Open Fetch again."
 
 
 def _fetch_calendar_range(start: date, end: date) -> tuple[list, dict]:
@@ -306,6 +349,7 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
 
     Registered with ``requires_uw=False``: ``uw`` is the job queue's slot and is never used (#1860).
     """
+    from revenuechaser.module_earnings_radar import kept
     days = _coerce_earnings_days(start, end, dates)
     run_at = time.time()   # one clock for the board stamp and the history header (ER-9, #372)
     _CALENDAR_SOURCES.clear()          # a patched calendar read leaves the slot empty, not the last run's
@@ -318,7 +362,11 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     calendar_sources = dict(_CALENDAR_SOURCES) or {"av": 0, "missing": 0, "av_as_of": None}
     if not events:
         message, hint = empty_msg
-        _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
+        standing = kept.said(EARNINGS_LATEST)["names"]
+        if standing == 0:
+            _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
+        else:                          # a day without a report takes no company off the board (#2873)
+            message += " The board was left as it was" + (f", with {_companies(standing)}." if standing else ".")
         raise JobMessage(message, counts=_earnings_counts(0, 0, {"calendar": calendar_sources}))
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
@@ -340,6 +388,10 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     from revenuechaser.module_earnings_radar.report import export_html
 
     nrc = _compute_nrc_results(cards)
+    try:
+        kept.keep(EARNINGS_LATEST)
+    except OSError as exc:
+        raise RuntimeError(f"The page on the board could not be kept ({exc}), so nothing was written.") from exc
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
                 filter_stats=pipeline._filter_stats, run_at=run_at)
     counts = _earnings_counts(len(tickers), len(cards), sources)
@@ -960,6 +1012,7 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
                 extras={**v2_widget_parts.asymmetric_growth({"cards": cards}), **v2_split.head_part(result), **detail},
                 envelope_data=view, layout=ag_layout())
     if not no_fetch:
+        board_alerts.after_run("module_asymmetric_growth", result, cards, _run_asof(result))
         # Only a Fetch rewrites the durable per-ticker table; a Refresh renders and leaves it alone (#145 D5).
         ticker_store.write_from_cards(result["cards"], result.get("asof"))
         from revenuechaser.core.reporting_common import write_artifact
@@ -1005,10 +1058,23 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
                  extras={**_price_parts(), **v2_split.head_part(payload), **rules}, envelope_data=view,
                  layout=swing_layout(v2_split.RECLAIMS in payload))
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
+        board_alerts.after_run("module_swing_potential", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
     _end_empty_fetch(payload, no_fetch)
     return SWING_LATEST
+
+
+def run_lifecycle(uw=None) -> Path:
+    """The Lifecycle board (#65): one scan of the stored prices and statements. ``uw`` is unused: no provider is asked."""
+    from revenuechaser.module_lifecycle import build, freeze
+
+    path, payload = build.run()
+    freeze.freeze_payload(payload, run_id=_freeze_run_id())       # every press scans the store anew, so each may freeze
+    _end_empty_fetch(payload, no_fetch=False)
+    if payload["prices_outage"]:
+        raise JobMessage("Many names have no price on this session, so the list is short. Run it again after the next prices build.")
+    return path
 
 
 def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Path:
@@ -1032,6 +1098,7 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
                  extras={**v2_head_part(payload), **v2_matrix_part(payload), **detail}, envelope_data=view,
                  layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
+        board_alerts.after_run("module_fundamentals", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
         fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source
@@ -1624,3 +1691,14 @@ def run_credit_report(uw=None) -> None:
         reading_said += f"; stopped: {out['stopped']}"
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
     ledger.add_note(f"{reading_said}. Credit report: {said or 'no report files in the inbox'}")
+
+
+def run_backtest(uw=None, *, rule: dict) -> None:
+    """RUN on the Backtest board (#2325): one rule on the past in a child process, its numbers into ``boards/backtest.duckdb``.
+    The child writes nothing, so a run that fails or is cancelled leaves no row and is no try."""
+    from revenuechaser.app import jobs
+    from revenuechaser.module_backtest import rules, run, store
+    parsed = rules.parse(rule)
+    out = run.start(parsed)
+    store.save(parsed, out, jobs.run_id())
+    ledger.add_note(f"Backtest: {rules.sentence(parsed)} {out['seconds']:.0f} s, at most {out['peak_mb']} MB")

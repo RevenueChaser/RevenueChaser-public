@@ -61,7 +61,7 @@ class IndicatorParam(val name: String, val min: BigDecimal, val max: BigDecimal,
 class IndicatorRow(val id: String, val label: String, val rule: String, val own: Boolean, val presets: List<List<BigDecimal>>, val params: List<IndicatorParam>)
 
 class IndicatorRegistry(val sizes: List<Int>, val overCandles: Int, val ownPanes: Int, val rows: List<IndicatorRow>) {
-    fun row(key: String): IndicatorRow? = rows.firstOrNull { it.id == idOf(key) }
+    fun row(key: String): IndicatorRow? = rows.firstOrNull { it.id == indicatorOf(key) }
     fun limit(row: IndicatorRow) = if (row.own) ownPanes else overCandles
 }
 
@@ -96,7 +96,7 @@ fun choiceOf(kept: String?): LiveChoice {
     return LiveChoice(said["tf"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1, said["ind"].orEmpty().split(",").filter(INDICATOR_KEY::matches).distinct())
 }
 
-fun idOf(key: String): String = key.substringBefore(":")
+fun indicatorOf(key: String): String = key.substringBefore(":")
 fun valuesOf(key: String): List<BigDecimal> = key.split(":").drop(1).map(::BigDecimal)
 private fun plain(v: BigDecimal): String = v.stripTrailingZeros().toPlainString()
 private fun keyOf(id: String, values: List<BigDecimal>) = (listOf(id) + values.map(::plain)).joinToString(":")
@@ -109,7 +109,7 @@ fun clean(choice: LiveChoice, registry: IndicatorRegistry): LiveChoice {
     val used = mutableMapOf<Boolean, Int>()
     return LiveChoice(
         choice.tf.takeIf { it in registry.sizes } ?: 1,
-        choice.ind.map { keyOf(idOf(it), valuesOf(it)) }.distinct().filter { key ->
+        choice.ind.map { keyOf(indicatorOf(it), valuesOf(it)) }.distinct().filter { key ->
             val row = registry.row(key) ?: return@filter false
             val values = valuesOf(key)
             if (values.size != row.params.size || !row.params.zip(values).all { (p, v) -> allowed(p, v) }) return@filter false

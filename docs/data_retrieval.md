@@ -96,7 +96,7 @@ route's own `/refresh` address.
 
 | Board | Fetch route | Params | Refresh |
 |---|---|---|---|
-| Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
+| Earnings Radar | `/run/earnings`; `/run/earnings/put-back` (#2873: the page the last Fetch replaced stands again) | `start`, `end` or `dates` (ISO); `page` | **live-only**. A Fetch keeps the page it replaces (the last seven, `module_earnings_radar/kept.py`), and one that finds no report leaves the page as it is |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
 | Co-movement | `/run/module_comovement` | `mode=fetch` | model-only; writes .cache only (runs persist on Fetch). v1's page load writes its own page and rows, never v2's envelope; v2 posts `/run/module_comovement/refresh`, and `/run/module_comovement/variant/<universe>/<market>/<horizon>/<window>` for another setting |
@@ -107,6 +107,7 @@ route's own `/refresh` address.
 | Swing Potential | `/run/swing` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
+| Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
@@ -159,6 +160,16 @@ The two refresh flavours differ only in mechanism:
 Both are in `_STORE_REFRESHABLE`, and the client mirrors that set as
 `STORE_BACKED` in `templates/dashboard.html` — **keep the two in sync**, or the
 button silently degrades to a plain iframe reload.
+
+### The ticker page's route
+
+`GET /api/company/v2?ticker=` (`app/company.py`, #1238 step 10) gives v2's ticker page one company's stored facts: its
+spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
+parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums), and
+the newest month of the analyst rating counts (`recommendation_trend`, #1856; no trend). It
+is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
+company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
+eight answers are kept while no store or board file changes; `?refresh=1` reads again.
 
 ### Routes that are not what their name suggests
 
@@ -341,6 +352,13 @@ that request is the only way a paid writer is ever asked, and it is avo's own wo
 current prompt with the LLM job `news.sentiment` (`module_news/sentiment_llm.py`; writer on Settings, EVREN by
 default), and writes `news_sentiment`. Queued hourly at :50 by `RC-News-Sentiment-Hourly`.
 
+**`POST /run/portfolio`** (#1818) asks IBKR's Flex Web Service for the owner's report and writes
+`boards/portfolio.duckdb`. Queued hourly at :55 by `RC-Fetch-Portfolio` with `scheduled=1`, which asks nothing unless the
+last session's report is missing between 07:00 and 15:00 Amsterdam. Without a key it is 400.
+
+**`GET /api/portfolio/v2`** (#1818) is what the Portfolio screen draws, for the login `RC_OWNER_LOGIN` names and nobody
+else (403; unset is nobody). It is never tagged and always `no-store`, and a failure is one fixed sentence.
+
 ### The watch-list routes (PR 4)
 
 The two watch lists (D2) are lists of `boards/watchlists.duckdb` marked for the jobs (`wl_list.feeds` `option` /
@@ -456,7 +474,7 @@ Terminal states:
 | Status | Meaning |
 |---|---|
 | `done`, no `message` | the board was rebuilt with data |
-| `done` + `message` | **it worked, and there was nothing to show** — e.g. no earnings in the selected range. The artifact is still rewritten with an explicit empty state, and the UI surfaces the message |
+| `done` + `message` | **it worked, and there was nothing to show** — e.g. no earnings in the selected range. The artifact is still rewritten with an explicit empty state (Earnings Radar: only when no page with companies stands, #2873), and the UI surfaces the message |
 | `error` + `error` | the run failed; the string is meant to be actionable |
 
 The `done`-with-message case exists because a silent success over an empty

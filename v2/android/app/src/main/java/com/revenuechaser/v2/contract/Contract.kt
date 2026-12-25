@@ -100,6 +100,26 @@ data class FundamentalsEnvelope(
     @SerialName("data") val data: FundamentalsData,
 )
 
+/** Lifecycle (v2 envelope): `data` of module_lifecycle.schema.json. */
+@Serializable
+data class LifecycleData(
+    @SerialName("rows") val rows: List<JsonObject>,
+)
+
+/** One row per listed company (module_lifecycle/build.view_rows); the counts, the funnel and the notice are in the lifecycle-head part. */
+@Serializable
+data class LifecycleEnvelope(
+    @SerialName("schema_version") val schemaVersion: Int,
+    @SerialName("board") val board: String,
+    @SerialName("run_id") val runId: String,
+    @SerialName("data_asof") val dataAsof: String? = null,
+    @SerialName("built_at") val builtAt: String,
+    @SerialName("private") val isPrivate: Boolean,
+    @SerialName("renderer") val renderer: String,
+    @SerialName("layout") val layout: JsonObject? = null,
+    @SerialName("data") val data: LifecycleData,
+)
+
 /** Relatedness (v2 envelope): `data` of module_relatedness.schema.json. */
 @Serializable
 data class RelatednessData(
@@ -243,4 +263,4 @@ data class WelcomeEnvelope(
 )
 
 /** Every board key a schema exists for, in file order. */
-val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_vix", "module_welcome")
+val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_lifecycle", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_vix", "module_welcome")

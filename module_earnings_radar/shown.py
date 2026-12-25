@@ -15,6 +15,19 @@ from revenuechaser.core.reaction_anchor import session_closes
 #: A result this many days from the card's day is the card's own report: the calendar's day can be a guess, and the next
 #: report is a quarter away.
 OWN_REPORT_DAYS = 10
+#: Alpha Vantage's EPS numbers, reported and estimate, change once, for reports from this day on (#2777, counted 24 Dec
+#: 2026). Both numbers equal Nasdaq's page in 34 % of the quarters reported before July 2026 and in 97 % after. The older
+#: quarters were not rewritten by December 2026, so a company's last eight reports stand on two bases until spring 2028.
+EPS_BASIS_BREAK = "2026-06-22"
+
+
+def eps_basis(row) -> str:
+    """Which EPS numbers an ``earnings_reported`` row holds: ``"yahoo"``, or Alpha Vantage's ``"before"`` or ``"after"``
+    ``EPS_BASIS_BREAK``. The frozen Unusual Whales rows hold Alpha Vantage's numbers on both sides of it. A row without a
+    report day (the build serves none) is ``"before"``."""
+    if row.get("source") == "yfinance/earnings":
+        return "yahoo"
+    return "after" if str(row.get("report_date") or "")[:10] >= EPS_BASIS_BREAK else "before"
 
 
 def last_close(bars) -> tuple[str, float] | None:
@@ -51,7 +64,7 @@ def past_reports(rows, bars, today: date) -> list[dict]:
         if not day or day > today.isoformat() or r.get("eps_reported") is None:
             continue
         out.append({"report_date": day, "ending_fiscal_quarter": str(r.get("period_end") or "")[:10],
-                    "actual_eps": r["eps_reported"], "street_mean_est": r.get("eps_estimate"),
+                    "actual_eps": r["eps_reported"], "street_mean_est": r.get("eps_estimate"), "eps_basis": eps_basis(r),
                     "post_earnings_move_2d": move_2d(bars, day)})
     return sorted(out, key=lambda h: h["report_date"], reverse=True)
 

@@ -63,6 +63,8 @@ BOARDS: dict[str, str] = {
     "module_welcome": "welcome_latest",
     # VIX (#options 8): the v2 VIX board; its v1 HTML is only a signpost to the v2 door.
     "module_vix": "vix_latest",
+    # Lifecycle (#65): v2 only as well, its v1 HTML the same kind of signpost.
+    "module_lifecycle": "lifecycle_latest",
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 

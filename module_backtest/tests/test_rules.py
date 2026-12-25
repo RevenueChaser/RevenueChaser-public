@@ -25,7 +25,7 @@ def test_the_sentence():
 
 
 def test_every_condition_has_words_with_a_place_for_each_field():
-    assert set(rules.WORDS) == set(rules.CATALOGUE)
+    assert set(rules.WORDS) == set(rules.NAMES) == set(rules.CATALOGUE)
     for kind, fields in rules.CATALOGUE.items():
         assert {f for _, f, *_ in string.Formatter().parse(rules.WORDS[kind]) if f} == set(fields), kind
 

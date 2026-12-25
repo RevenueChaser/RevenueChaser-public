@@ -52,3 +52,28 @@ def last_run() -> dict | None:
     """The row :func:`note` left, or None before the first run."""
     rows = rawstore.query(f"SELECT kind, said, run_at FROM {STATUS} WHERE id = 'last'", db=DB)
     return rows[0] if rows else None
+
+
+def newest_reports() -> list[dict]:
+    """The newest day's report of every account in it, by account."""
+    return rawstore.query(f"SELECT * FROM {REPORTS} WHERE report_date = (SELECT max(report_date) FROM {REPORTS}) "
+                          "ORDER BY account", db=DB)
+
+
+def held(account: str, day: date) -> dict:
+    """The account's positions and cash on ``day``, and the quantities (``{conid: quantity}``) of the stored report
+    before it; None when there is none."""
+    rows = {table: rawstore.query(f"SELECT * FROM {table} WHERE report_date = ? AND account = ?", [day, account], db=DB)
+            for table in (POSITIONS, CASH)}
+    before = rawstore.query(f"SELECT max(report_date) AS d FROM {REPORTS} WHERE report_date < ? AND account = ?",
+                            [day, account], db=DB)[0]["d"]
+    quantities = None if before is None else {r["conid"]: r["quantity"] for r in rawstore.query(
+        f"SELECT conid, quantity FROM {POSITIONS} WHERE report_date = ? AND account = ?", [before, account], db=DB)}
+    return {"positions": rows[POSITIONS], "cash": sorted(rows[CASH], key=lambda r: r["currency"]),
+            "before_day": before, "before": quantities}
+
+
+def account_values(account: str, until: date) -> list[dict]:
+    """The account's value of each stored day up to ``until``, the oldest first."""
+    return rawstore.query(f"SELECT value_date, total, cash FROM {VALUES} WHERE account = ? AND value_date <= ? "
+                          "ORDER BY value_date", [account, until], db=DB)
