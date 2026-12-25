@@ -955,7 +955,7 @@ def _view_credit_report() -> str:
 def _is_owner() -> bool:
     """True when the Tailscale login that asks is the one ``RC_OWNER_LOGIN`` names. With the variable unset it is nobody."""
     owner = (os.getenv("RC_OWNER_LOGIN") or "").strip().lower()
-    return bool(owner)
+    return bool(owner) and (request.headers.get("Tailscale-User-Login") or "").strip().lower() == owner
 
 
 @app.route("/api/portfolio/v2")
