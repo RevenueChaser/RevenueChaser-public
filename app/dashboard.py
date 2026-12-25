@@ -1203,7 +1203,7 @@ def run_portfolio():
     from revenuechaser.core.providers import ibkr_flex
     if not ibkr_flex.configured():
         return jsonify({"ok": False, "error": ibkr_flex.NOT_SET[1]}), 400
-    return _submit("portfolio", {"scheduled": request.form.get("scheduled") == "1"})
+    return _submit("portfolio", {"scheduled": request.form.get("scheduled") == "1", "asked_at": time.time()})
 
 
 @app.route("/run/module_news", methods=["POST"])

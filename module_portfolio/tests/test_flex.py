@@ -80,6 +80,14 @@ def test_a_field_not_ticked_is_named(field):
         flex.parse(xml.report(xml.statement((row,), values=[xml.value_day("20261223", xml.POSITIONS[:1])])))
 
 
+@pytest.mark.parametrize("field", flex.OPTION_FIELDS)
+def test_an_option_without_its_terms_is_named_and_a_share_needs_none_of_them(field):
+    share, option = ({k: v for k, v in p.items() if k != field} for p in (xml.POSITIONS[0], xml.POSITIONS[3]))
+    with pytest.raises(flex.ReportError, match=f"no field {field}"):
+        flex.parse(xml.report(xml.statement((option,))))
+    assert _one(xml.report(xml.statement((share,))))["report"]["positions"] == 1
+
+
 @pytest.mark.parametrize("shape, ok", [("20261223", True), ("2026-12-23", True), ("23-Dec-26", True), ("12/23/2026", False)])
 def test_a_date_that_could_be_read_two_ways_is_refused(shape, ok):
     rows = ({**xml.POSITIONS[0], "reportDate": shape},)

@@ -57,6 +57,7 @@ NOT_SET = ("no_key", "Waiting for the IBKR key.")
 BUSY = ("later", "IBKR was still making the report. The next run asks again.")
 UNREACHED = ("later", "IBKR did not answer. The next run asks again.")
 STRANGE = ("later", "IBKR answered something that is no report. The next run asks again.")
+NO_XML = ("query", "The report is no XML. Set the query's format to XML.")
 TOO_BIG = ("query", "The report is larger than 20 MB. Take sections out of the query.")
 
 _PLAIN = re.compile(r"[0-9A-Za-z]{1,64}\Z")
@@ -139,8 +140,8 @@ def _ask(step: str, params: dict[str, str], until: float, sleep, clock) -> tuple
     while True:
         body = _get(step, params)
         root = safe_root(body)
-        if root is None:
-            raise FlexError(*STRANGE)
+        if root is None:                     # a page of IBKR's is markup too; a CSV report is not
+            raise FlexError(*(STRANGE if step == "SendRequest" or body.lstrip()[:1] == b"<" else NO_XML))
         code = _code(root)
         if code is None:
             return body, root

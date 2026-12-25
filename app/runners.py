@@ -7,7 +7,7 @@ import json
 import logging
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from revenuechaser.core.providers.unusual_whales import UWClient
@@ -1590,7 +1590,7 @@ def run_storage_picture(uw=None) -> Path:
         + (f" \u2014 {len(capped)} folders ran out of time, so their counts are a floor" if capped else ""))
 
 
-def run_portfolio(uw=None, scheduled: bool = False) -> None:
+def run_portfolio(uw=None, scheduled: bool = False, asked_at: float | None = None) -> None:
     """The Portfolio board's run (#1818): IBKR's Flex report into ``boards/portfolio.duckdb``.
 
     The note is a day, counts and a state. A failure is one fixed sentence with no cause behind it: this job's error and
@@ -1598,7 +1598,8 @@ def run_portfolio(uw=None, scheduled: bool = False) -> None:
     """
     from revenuechaser.core.providers import ibkr_flex
     from revenuechaser.module_portfolio import job
-    ledger.add_note(job.run(ibkr_flex.fetch, scheduled=scheduled))
+    asked = None if asked_at is None else datetime.fromtimestamp(asked_at, job.LOCAL)
+    ledger.add_note(job.run(ibkr_flex.fetch, scheduled=scheduled, now=asked))
 
 
 def run_credit_report(uw=None) -> None:

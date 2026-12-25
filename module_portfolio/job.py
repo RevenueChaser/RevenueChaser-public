@@ -33,11 +33,17 @@ def expected_day(now: datetime) -> date:
     return calendar.previous_trading_day(now.astimezone(LOCAL).date() - timedelta(days=1))
 
 
+def _local_day(at: float) -> date:
+    return datetime.fromtimestamp(at, LOCAL).date()
+
+
 def run(fetch: Callable[[], bytes], *, scheduled: bool = False, now: datetime | None = None) -> str:
     """One pass; returns its note: a day, counts and a state. ``fetch`` gives the report's XML.
 
     A scheduled run asks IBKR nothing outside :data:`ASK_FROM` to :data:`ASK_UNTIL`, or when the last session's report is
-    already stored. A run by hand always asks. A report of an earlier day is stored and is no error."""
+    already stored, or when IBKR refused the key or the query earlier that day (it blocks a key after too many refused
+    requests). A run by hand always asks. A report of an earlier day is stored and is no error. ``now`` is when the run
+    was asked for, so one that waited behind a long job still counts for its own hour."""
     now = now or datetime.now(LOCAL)
     want = expected_day(now)
     if scheduled:
@@ -46,8 +52,11 @@ def run(fetch: Callable[[], bytes], *, scheduled: bool = False, now: datetime | 
         have = _step(store.newest_day, "store", UNSTORED)
         if have is not None and have >= want:
             return f"Portfolio: the report of {have} is already stored."
+        last = _step(store.last_run, "store", UNSTORED)
+        if last and last["kind"] in ("key", "query") and _local_day(last["run_at"]) == now.astimezone(LOCAL).date():
+            return f"Portfolio: {last['said']} Not asked again today."
     try:
-        body = _step(fetch, "later", UNREADABLE)
+        body = _step(fetch, "report", UNREADABLE)
         accounts = _step(lambda: flex.parse(body), "report", UNREADABLE)
         _step(lambda: store.save(accounts), "store", UNSTORED)
     except PortfolioError as exc:

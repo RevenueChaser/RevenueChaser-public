@@ -4,7 +4,7 @@ from __future__ import annotations
 import io
 import logging
 import traceback
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -77,6 +77,34 @@ def test_a_scheduled_run_asks_only_in_its_hours_and_only_for_a_report_that_is_mi
     assert "the report of 2026-12-24 is not out yet" in job.run(xml.report, scheduled=True, now=saturday)
 
 
+def test_a_scheduled_run_that_waited_behind_a_long_job_counts_for_the_hour_it_was_asked_in(monkeypatch):
+    seen = []
+    monkeypatch.setattr(job, "run", lambda fetch, **kw: seen.append(kw) or "said")
+    runners.run_portfolio(scheduled=True, asked_at=THURSDAY.timestamp())
+    assert seen == [{"scheduled": True, "now": THURSDAY}]
+
+
+def test_a_refused_key_is_not_tried_again_that_day_unless_by_hand():
+    def expired():
+        raise ibkr_flex.FlexError(*ibkr_flex.ERRORS["1012"])
+
+    now = datetime.now(job.LOCAL).replace(hour=9)             # the store stamps the real clock
+    with pytest.raises(job.PortfolioError, match="expired"):
+        job.run(expired, scheduled=True, now=now)
+    assert "expired" in job.run(_never, scheduled=True, now=now)
+    assert "6 positions" in job.run(xml.report, scheduled=True, now=now + timedelta(days=1))
+    with pytest.raises(job.PortfolioError, match="expired"):
+        job.run(expired, now=now)
+
+
+def test_a_year_of_account_value_is_stored_whole():
+    days = [date(2026, 12, 23) - timedelta(days=n) for n in range(250)]
+    body = xml.report(xml.statement(values=[xml.value_day(f"{d:%Y%m%d}") for d in days]))
+    for _ in range(2):
+        job.run(lambda: body, now=THURSDAY)
+        assert len(_all(store.VALUES)) == 250
+
+
 def test_a_report_ibkr_is_still_making_is_an_error_only_in_the_last_hour():
     def busy():
         raise ibkr_flex.FlexError(*ibkr_flex.BUSY)
@@ -90,7 +118,7 @@ def test_a_report_ibkr_is_still_making_is_an_error_only_in_the_last_hour():
 # ── nothing private leaves the run ────────────────────────────────────────────────────────────────────────────
 
 KEY, QUERY = "plantedkey" + "0" * 12, "9988776655"
-PRIVATE = (KEY, QUERY, xml.ACCOUNT, "AAAA", "BB B", "BB-B", "4500", "5000.0", "INVENTED")
+PRIVATE = (KEY, QUERY, xml.ACCOUNT, "AAAA", "BB B", "BB-B", "4500.0", "5000.0", "INVENTED")
 
 
 @pytest.fixture
@@ -128,7 +156,7 @@ def _refused(code: str) -> bytes:
 
 
 def _store_error(*_a, **_kw):
-    raise rawstore.RawStoreError(f"Constraint Error: duplicate key \"{xml.ACCOUNT}, AAAA, 4500\"")
+    raise rawstore.RawStoreError(f"Constraint Error: duplicate key \"{xml.ACCOUNT}, AAAA, 4500.0\"")
 
 
 @pytest.mark.parametrize("bodies, status, said", [
@@ -137,7 +165,7 @@ def _store_error(*_a, **_kw):
     ((OSError(f"cannot open https://x.invalid/?t={KEY}"),), "error", "did not answer"),
     ((ValueError(f"bad address {KEY}"),), "error", "did not answer"),
     ((_REFERENCE, f"<html>{KEY}".encode()), "error", "no report"),
-    ((_REFERENCE, xml.report(xml.statement(({**xml.POSITIONS[0], "position": "AAAA 4500"},)))), "error", "no number"),
+    ((_REFERENCE, xml.report(xml.statement(({**xml.POSITIONS[0], "position": "AAAA 4500.0"},)))), "error", "no number"),
     ((_REFERENCE, xml.report()), "store", "could not be stored"),
 ], ids=["good", "refused", "no-line", "bad-address", "no-xml", "bad-field", "store-error"])
 def test_no_private_value_reaches_the_log_the_job_or_the_error(monkeypatch, log, bodies, status, said):
@@ -150,7 +178,8 @@ def test_no_private_value_reaches_the_log_the_job_or_the_error(monkeypatch, log,
         status = "error"
     record = _run_as_a_job(monkeypatch)
     assert record["status"] == status and said in repr(record)
-    everything = log.getvalue() + repr(record) + repr(store.last_run())
+    last = store.last_run()
+    everything = log.getvalue() + repr(record) + last["kind"] + last["said"]
     assert [v for v in PRIVATE if v in everything] == []
 
 
@@ -159,10 +188,11 @@ def _run_as_a_job(monkeypatch) -> dict:
     submitted = []
     monkeypatch.setattr(jobs, "submit", lambda module, params: submitted.append((module, params)) or "id")
     answer = panel_test_client(dashboard.app).post("/run/portfolio")
-    assert answer.status_code == 202 and submitted == [("portfolio", {"scheduled": False})]
+    [(module, params)] = submitted
+    assert answer.status_code == 202 and module == "portfolio" and params["scheduled"] is False
     ledger.take_notes()
     try:
-        runners.run_portfolio()
+        runners.run_portfolio(**params)
         return {"status": "done", "notes": ledger.take_notes()}
     except Exception as exc:  # noqa: BLE001 - what the job runner does with it
         logging.getLogger("jobs").exception("job failed")

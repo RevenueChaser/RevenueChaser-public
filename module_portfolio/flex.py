@@ -13,7 +13,10 @@ from revenuechaser.core.safe_xml import safe_root
 
 #: What a position needs. A field that is not in the report was not ticked in the query.
 POSITION_FIELDS = ("accountId", "assetCategory", "conid", "currency", "description", "fxRateToBase", "markPrice",
-                   "position", "positionValue", "symbol", "costBasisPrice", "costBasisMoney", "fifoPnlUnrealized")
+                   "position", "positionValue", "symbol", "costBasisPrice", "costBasisMoney", "fifoPnlUnrealized",
+                   "listingExchange")
+#: What an option needs besides.
+OPTION_FIELDS = ("underlyingSymbol", "underlyingListingExchange", "expiry", "strike", "putCall", "multiplier")
 VALUE_FIELDS = ("reportDate", "cash", "stock", "options", "bonds", "funds", "total")
 #: The report's kind of a position -> the account value column that sums it. Kinds not named here are not compared.
 SUMMED = {"STK": "stock", "OPT": "options", "BOND": "bonds", "FUND": "funds"}
@@ -81,9 +84,11 @@ def _account(account: str, statements: list) -> dict:
 
 def _positions(account: str, statement) -> list[dict]:
     rows = list(statement.iter("OpenPosition"))
-    for name in POSITION_FIELDS:
-        if any(name not in r.attrib for r in rows):
-            raise ReportError(f"Open Positions has no field {name}. Tick it in the query.")
+    options = [r for r in rows if (r.get("assetCategory") or "").strip().upper() == "OPT"]
+    for names, needing in ((POSITION_FIELDS, rows), (OPTION_FIELDS, options)):
+        for name in names:
+            if any(name not in r.attrib for r in needing):
+                raise ReportError(f"Open Positions has no field {name}. Tick it in the query.")
     levels = {(r.get("levelOfDetail") or "SUMMARY").upper() for r in rows}
     if rows and "SUMMARY" not in levels:
         raise ReportError("Open Positions has lots only. Tick Summary in the query.")

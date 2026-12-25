@@ -90,6 +90,13 @@ def test_a_failure_carries_a_fixed_sentence_and_no_cause(ibkr, body, kind):
     assert caught.value.kind == kind and KEY not in str(caught.value) and caught.value.__context__ is None
 
 
+def test_a_report_in_another_format_is_a_mistake_in_the_query(ibkr):
+    ibkr(_said(reference="77"), b'"ClientAccountID","Symbol"')
+    with pytest.raises(ibkr_flex.FlexError, match="format to XML") as caught:
+        ibkr.fetch()
+    assert caught.value.kind == "query"
+
+
 def test_a_redirect_is_not_followed():
     assert ibkr_flex._NoRedirect().redirect_request(None, None, 302, "moved", {}, "https://x.invalid") is None
 
