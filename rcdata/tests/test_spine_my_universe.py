@@ -560,7 +560,9 @@ def test_a_vanished_fund_that_entered_on_its_aum_stays_only_while_it_is_priced(l
     con = _con(securities=[_sec("CORZ", tier="C")], etfs=[_etf("SLV", adv=50_000_000.0)])
     rows, changes, issues = _rows(con)
     assert sorted(rows) == ["QQQ", "SLV"]
-    assert (rows["QQQ"]["rule"], rows["QQQ"]["aum"], rows["QQQ"]["entered_on"]) == ("etf_aum", 4e11, date(2026, 10, 1))
+    # its size is the day's shares times close, not the last build's (#2788)
+    assert (rows["QQQ"]["rule"], rows["QQQ"]["aum"], rows["QQQ"]["entered_on"]) == ("etf_aum", 1e11, date(2026, 10, 1))
+    assert (rows["QQQ"]["aum_as_of"], rows["QQQ"]["reason"]) == (date(2026, 11, 3), "AUM 100,000.0M USD")
     assert sorted(c["ticker"] for c in changes if c["change"] == "left") == ["CCOI", "CORZ"]
     assert [k for k, _, _ in issues] == ["my_universe_etf_row_gone"]
     assert "QQQ" in issues[0][2] and "CCOI" not in issues[0][2]

@@ -655,6 +655,8 @@ def _hold_vanished_row(live: list[dict] | None, known_etf: dict[str, dict], kept
     held, as in :func:`_hold_lost_volume`; an ``etf_aum`` one only while Compustat still prices its ticker
     (:func:`etf.etf_series`) and ``security`` (``known``) types it nothing else: QQQ left on 22 Dec 2026 because Alpha
     Vantage's list dropped it for four days (#2757), and a fund that closed stops being priced.
+    That fund's AUM is measured again from its shares and close (:func:`etf.shares_x_close`), so the size shown is not
+    the one of the day it vanished (#2788); it stays under the floor too (avo, 23 Dec 2026: "fiyatı geldikçe kalsın").
     A ticker in ``renamed`` is no outage: its fund is on its new ticker.
     """
     if not live:
@@ -666,6 +668,8 @@ def _hold_vanished_row(live: list[dict] | None, known_etf: dict[str, dict], kept
     by_ticker = {r["ticker"]: r for r in live}
     for ticker in gone:
         kept[ticker] = {c: by_ticker[ticker].get(c) for c, _ in SCHEMA}
+    for ticker, (aum, day) in etf_mod.shares_x_close([t for t in gone if out[t] == "etf_aum"], as_of).items():
+        kept[ticker].update(aum=aum, aum_as_of=day, reason=f"AUM {_money(aum)}")
     return gone
 
 

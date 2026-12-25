@@ -1603,7 +1603,8 @@ table when that source comes back short, and the `left` row that followed was ir
 `etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves. An
 `etf_aum` fund that vanished is held too, but only while Compustat still prices its ticker (a priced day at most 14
 days before its newest) and `security` types it nothing else (#2757: QQQ left on 22 Dec 2026 because Alpha Vantage's
-list dropped it for four days); a fund that closed stops being priced and leaves.
+list dropped it for four days), with its AUM measured again from shares times close; a fund that closed stops being
+priced and leaves.
 
 **Tier rule v10** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
