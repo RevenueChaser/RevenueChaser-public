@@ -262,7 +262,7 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     the others together at $400 (Russell's BAC-PL); its GME too, but at $25 a fund can (Stonepine's RADX); its BF-B is
     1,160 times off, no error of units (Squarepoint's BRK-A 2022 Q3). Filer 6 has three swapped lines and a fourth
     at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000 times off, as units are, and no more
-    than the others hold."""
+    than the others hold; its BF-B is 1,450 times off, but small beside its clean lines."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
@@ -279,14 +279,14 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
         filing(5, 100, {msft: (40_000, 100_000), gme: (2_500, 100_000), bfb: (5_800, 116_000)}),
         filing(6, 100, {msft: (100, 40_000), aapl: (100, 23_000), brk: (100, 45_000),
                          gme: (900, 27_000)}),
-        filing(7, 100, {msft: (140, 350)})])
+        filing(7, 100, {msft: (140, 350), bfb: (4, 100)})])
     e.install(http_mock)
     _thirteen_f(as_of="2026-10-28")
     row = _serve()
     assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
     got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map")}
     assert got[msft] == 40_000 * 6 + 350 * 400 and got[aapl] == 23_000 * 7 and got[brk] == 45_000 * 7
-    assert got[gme] == 2_500 * 5 + 27_000 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 7
+    assert got[gme] == 2_500 * 5 + 27_000 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 6 + 116_000
     assert _served("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(950.0,)]
     issues = _issues()
     named = {(kind, f"{key[6]} {key.split('|')[2]}") for kind, key in issues
@@ -296,7 +296,7 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert issues[("share_row_replaced", f"2000005|2026-09-30|{msft}")] == (
         f"MANAGER 2000005, 2026-09-30, {msft}: 100,000 shares read as 100 ($40,000)")
     assert {k for kind, k in named if kind == "value_row_replaced"} == {
-        f"5 {gme}", f"7 {msft}"}
+        f"5 {gme}", f"7 {msft}", f"7 {bfb}"}
     assert "6 holdings whose share count was wrong by 300 times or more" in row["note"]
 
 
