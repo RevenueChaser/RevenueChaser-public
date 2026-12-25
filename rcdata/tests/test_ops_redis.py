@@ -92,7 +92,11 @@ def _script() -> dict:
     # A job the dashboard ran whose dashboard went away: both backends must close it the same way (#1239).
     ops.start_run("t3", None, "dashboard", job="news_headlines")
     ops.put_rows("job_runs2", [{**next(r for r in ops.rows("job_runs2") if r["run_id"] == "t3"), "pid": 999_999}])
+    # A fetch-only run that is still alive has no builder marker: both leave it running (#2854).
+    ops.start_run("t4", "sec/reads", "queue")
+    ops.put_rows("job_runs2", [{**next(r for r in ops.rows("job_runs2") if r["run_id"] == "t4"), "pid": os.getppid()}])
     out["fail_orphans"] = ops.fail_orphans()
+    out["left_running"] = [r["status"] for r in ops.rows("job_runs2") if r["run_id"] == "t4"]
     out["interrupted"] = [(r["run_id"], r["status"], r["error"], r["finished_at"] is None)
                           for r in ops.rows("job_runs2") if r["run_id"] == "t3"]
     today = ops._today()

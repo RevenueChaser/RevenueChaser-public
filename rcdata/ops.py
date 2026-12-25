@@ -593,7 +593,7 @@ def fail_orphans(*, dead_pids_only: bool = False) -> tuple[int, int]:
         runs = [dict(r) for r in con.execute("SELECT run_id, dataset, trigger, pid, host, started_at FROM job_runs2 "
                                              "WHERE status = 'running' AND pid IS NOT ? ORDER BY started_at",
                                              (me,))]
-        alive = {r["run_id"]: _run_alive(r["pid"], dead_pids_only, r["host"]) for r in runs}
+        alive = {r["run_id"]: _run_alive(r["pid"], dead_pids_only, r["host"], r["started_at"]) for r in runs}
         n_reqs = 0
         for req in con.execute("SELECT id, dataset, started_at FROM build_requests WHERE status = 'running' "
                                "ORDER BY id").fetchall():
@@ -671,18 +671,33 @@ def _orphan_tail(me: int, dead_pids_only: bool) -> str:
             else f"builder died; {_noticed(me, dead_pids_only)}")
 
 
-def _run_alive(pid: int | None, dead_pids_only: bool, host: str | None = None) -> bool:
-    """The builder's start asks whether the run's builder is alive; a reader asks only whether its pid is gone.
+#: How far the kernel's start time of a process may lie after the run row it wrote and still be that process: the
+#: boot time it is counted from is read in whole seconds and moves when the clock is set.
+_CLOCK_SLACK_S = 5.0
+
+
+def _run_alive(pid: int | None, dead_pids_only: bool, host: str | None = None,
+               started_at: float | None = None) -> bool:
+    """The builder's start asks whether the run's own process is alive; a reader asks only whether its pid is gone.
+
+    At a builder's start a run lives when its builder marker does (``_builder_alive``), and also without one: a
+    fetch-only run writes no marker on purpose (``build/__main__.py``), so its process is asked for by pid (#2854). A
+    process that started after the run did only got the same number later, so it does not count.
 
     A reader never judges a run another host started (#611): that pid names nothing here. A row with no host (written
     before the column was filled) is taken as this host's."""
+    import socket
+
+    from ..core import procs
+    here = not host or host == socket.gethostname()
     if dead_pids_only:
-        import socket
-        from ..core import procs
-        if host and host != socket.gethostname():
-            return True
-        return not pid or procs.pid_alive(pid)
-    return _builder_alive(pid)
+        return not here or not pid or procs.pid_alive(pid)
+    if _builder_alive(pid):
+        return True
+    if not here or started_at is None or not procs.pid_alive(pid):
+        return False
+    born = procs.process_started_at(pid)
+    return born is None or born <= started_at + _CLOCK_SLACK_S
 
 
 def fail_dead_requests() -> tuple[int, int]:

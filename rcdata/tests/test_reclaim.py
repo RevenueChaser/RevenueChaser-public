@@ -74,6 +74,49 @@ def test_a_running_request_whose_builder_is_alive_is_left_alone():
     assert _request(rid)["note"].startswith(f"lost: pid {sleeper.pid} gone")
 
 
+# #2854: a fetch-only run writes no builder marker on purpose, and every builder start called the living one lost.
+
+def test_a_living_fetch_only_run_is_left_alone_when_a_builder_starts():
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        rid = _taken_and_started("market_series", "fetch-only", sleeper.pid)
+        assert ops.fail_orphans() == (0, 0)
+        assert _request(rid)["status"] == "running"
+        assert _run_row("fetch-only")["status"] == "running"
+        assert ops.latest_check("market_series") is None
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    assert ops.fail_orphans() == (1, 1)
+    assert _request(rid)["note"].startswith(f"lost: pid {sleeper.pid} gone")
+
+
+def test_a_dead_run_whose_pid_a_later_process_took_is_reclaimed():
+    later = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        rid = _taken_and_started("market_series", "pid-taken", later.pid)
+        run = _run_row("pid-taken")
+        [req] = [r for r in ops.rows("build_requests") if r["id"] == rid]
+        ops.put_rows("build_requests", [{**req, "started_at": req["started_at"] - 3600}])
+        ops.put_rows("job_runs2", [{**run, "started_at": run["started_at"] - 3600}])
+        assert ops.fail_orphans() == (1, 1)
+        assert _request(rid)["status"] == "failed"
+    finally:
+        later.kill()
+        later.wait()
+
+
+def test_another_hosts_run_is_not_judged_alive_by_a_pid_of_this_host():
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        _taken_and_started("market_series", "other-host", sleeper.pid)
+        ops.put_rows("job_runs2", [{**_run_row("other-host"), "host": "some-other-host"}])
+        assert ops.fail_orphans() == (1, 1)
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+
 # #602: between builder starts (the timer is off), a reader closes what a SIGKILL or an OOM kill left running.
 
 def test_a_request_whose_run_pid_is_gone_is_closed_without_a_builder_start():
