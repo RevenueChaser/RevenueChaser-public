@@ -89,7 +89,14 @@ def test_a_company_kept_pays_what_a_trade_costs_now(tmp_path):
     p = _panel(tmp_path, _grow([0.02, 0.0]), cap=np.where(np.arange(len(DAYS))[:, None] < 13, 1e9, 1e7))
     book, = engine.run(p, [_buy((10, 0), (15, 0))], 5, (), lambda cap, early: np.where(cap < 1e8, 0.03, 0.01))
     worth = 1.02 ** 5
+    assert (book.trades, book.rounds, book.small) == (1, 1, 0)          # small by its value when it was bought
     assert book.cost[0, [11, 15, 20]] == pytest.approx([0.01, 0.03 * (worth - 1), 0.03 * worth], rel=1e-4)
+
+
+def test_purchases_of_the_smallest_companies_are_counted(tmp_path):
+    p = _panel(tmp_path, _grow([0.0, 0.0, 0.0]), cap=np.tile([49e6, 50e6, np.nan], (len(DAYS), 1)))
+    book, = engine.run(p, [_buy((10, 0), (10, 1), (10, 2), (15, 0))], 5, (), FREE)
+    assert (book.trades, book.rounds, book.small) == (3, 1, 2)
 
 
 def test_a_signal_is_bought_a_day_later_and_a_day_without_trade_is_no_purchase(tmp_path):

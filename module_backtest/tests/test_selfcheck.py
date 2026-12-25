@@ -36,3 +36,6 @@ def test_the_check_leaves_its_result_beside_the_prices(tmp_path, monkeypatch):
     assert set(said["means"]) == {"12", "20"}
     assert code == (0 if said["ok"] else 1)
     assert not list(tmp_path.glob("*.part"))
+    selfcheck.main(["--panel", str(tmp_path), "--draw", "2"])
+    again = json.loads((tmp_path / selfcheck.FILE).read_text())
+    assert (said["draw"], again["draw"]) == (1, 2) and said["mean"] != again["mean"]

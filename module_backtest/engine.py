@@ -21,6 +21,7 @@ import numpy as np
 
 from . import panel as _panel
 from . import rules as _rules
+from .costs import EDGES
 
 HARSH = -0.30                      # Shumway (1997), the mean return on a delisting for cause
 MAIN, RAW, LOSS = 0, 1, 2
@@ -94,6 +95,7 @@ class Book:
     counts_skipped: bool = True
     trades: int = 0
     rounds: int = 0
+    small: int = 0                 # purchases in companies of the smallest size of the cost table, or of no known size
     skipped: int = 0               # chosen the evening before, no trade on the day
     left_out: int = 0              # company-days of the list whose window crosses a turn no split explains
     ended: int = 0
@@ -185,6 +187,7 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
                     sids = sids[~busy]
                     if len(sids) and curve is None:
                         curve = [(v[t:end + 1, pool] / v[t, pool]).mean(axis=1, dtype=np.float64) for v in values]
+                    book.small += int((~(evening["cap"][sids] >= EDGES[0]) & (book.free_at[sids] != at)).sum())
                     _cohort(book, sids, at, hold, values, first, curve, costs(evening["cap"][sids], year < _panel.HALF_YEAR), stop)
                     over = (stop[sids] >= at) & (stop[sids] < first + end)
                     book.ended += int(over.sum())

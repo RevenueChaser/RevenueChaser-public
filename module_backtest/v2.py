@@ -89,6 +89,7 @@ def one(key: str) -> dict | None:
     m, head = row["result"], _judged(row, tries)
     left = [
         ["Purchases", f"{m['trades']:,}", f"{m['rounds']:,} more times kept for another round"],
+        ["Under 50 million dollars", f"{100 * m['small'] / max(m['trades'], 1):.0f} %", "of the purchases, by the company's value"],
         ["Companies", f"{m['companies']:,}", ""],
         ["Months with 10 or more held", f"{m['months']} of {MONTHS}", ""],
         ["Left the exchange while held", f"{m['ended']:,}", f"{m['ended_unknown']:,} with an ending nobody recorded"],

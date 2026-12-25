@@ -44,7 +44,7 @@ def rows() -> list[dict]:
         rule = rules.parse(raw)
         result = verdict.measure(months(gap, cost, seed), trades, min(trades, 3120))
         curve = result.pop("curve", None)
-        result |= {"rounds": trades // 4, "skipped": trades // 200, "left_out": 812, "ended": trades // 60,
+        result |= {"rounds": trades // 4, "small": trades // 5, "skipped": trades // 200, "left_out": 812, "ended": trades // 60,
                    "ended_unknown": trades // 900, "sentence": rules.sentence(rule)}
         out.append({"rule_key": rule.key, "rule": rule.as_dict(), "testable": result["testable"], "tries_then": then,
                     "panel": panel, "engine": engine.VERSION, "result": result, "curve": curve, "run_at": NOW + 86400 * days})

@@ -3,6 +3,9 @@
 An engine without a tilt gives them no gap on average, and calls few of them special. By hand, once a price file or a
 change of the engine: ``python -m revenuechaser.module_backtest.selfcheck --panel DIR``; it leaves ``selfcheck.json``
 beside the prices, and the board runs no rule on a price file whose check is missing, of another engine, or failed.
+
+A sound engine still fails about one time in twenty. Fixed before the first run: a fail gets one second draw of other
+companies (``--draw 2``), and if that fails too, the engine is looked at and no third is drawn.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ A_HOLD = 250
 PER_DAY = (5, 20)
 OVER, MOST_OVER = 1.96, 0.08
 WITHIN = 2.0                      # standard errors of the mean gap
-WITHIN_EACH = 3.0                 # the same for each number a day alone: more looks, so a wider limit
+WITHIN_EACH = 3.0                 # the same for each number a day and each hold alone: more looks, so a wider limit
 FILE = "selfcheck.json"
 
 
@@ -36,17 +39,17 @@ def judge(gaps: np.ndarray, ts: np.ndarray) -> dict:
 
 
 def each_ok(gaps: np.ndarray) -> bool:
-    """No tilt that shows only at one number of purchases a day; ``gaps`` has a row for each of them."""
+    """No tilt that shows only at one number of purchases a day, or at one hold; ``gaps`` has a row for each of them."""
     se = gaps.std(axis=1, ddof=1) / np.sqrt(gaps.shape[1])
     return bool((np.abs(gaps.mean(axis=1)) <= WITHIN_EACH * se).all())
 
 
-def check(panel: engine.Panel, show=print) -> dict:
+def check(panel: engine.Panel, draw: int = 1, show=print) -> dict:
     gaps, ts = [], []
     free = lambda cap, early: np.zeros(len(cap))  # noqa: E731
     for hold in rules.HOLDS:
         began = time.time()
-        books = engine.run(panel, [engine.random_picker(PER_DAY[i % len(PER_DAY)], 1000 * hold + i) for i in range(A_HOLD)], hold, (), free)
+        books = engine.run(panel, [engine.random_picker(PER_DAY[i % len(PER_DAY)], (draw - 1) * 10 ** 6 + 1000 * hold + i) for i in range(A_HOLD)], hold, (), free)
         months = [engine.monthly(b, panel.days) for b in books]
         mean, se = verdict.newey_west(np.array([m["gross"][engine.MAIN] - m["list"][engine.MAIN] for m in months]))
         gaps.append(mean)
@@ -54,15 +57,16 @@ def check(panel: engine.Panel, show=print) -> dict:
         show(f"hold {hold}: {json.dumps(judge(gaps[-1], ts[-1]))}, {time.time() - began:.0f} s")
     out = judge(np.concatenate(gaps), np.concatenate(ts))
     each = np.stack([np.concatenate([g[k::len(PER_DAY)] for g in gaps]) for k in range(len(PER_DAY))])
-    out["ok"] = out["ok"] and each_ok(each)
-    return {"panel": panel.facts["panel"], "engine": engine.VERSION, **out, "means": dict(zip(map(str, PER_DAY), each.mean(axis=1).tolist()))}
+    out["ok"] = out["ok"] and each_ok(each) and each_ok(np.stack(gaps))
+    return {"panel": panel.facts["panel"], "engine": engine.VERSION, "draw": draw, **out, "means": dict(zip(map(str, PER_DAY), each.mean(axis=1).tolist()))}
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="module_backtest.selfcheck")
     ap.add_argument("--panel", type=Path, required=True)
+    ap.add_argument("--draw", type=int, default=1, choices=(1, 2))
     a = ap.parse_args(argv)
-    out = check(engine.Panel(a.panel))
+    out = check(engine.Panel(a.panel), a.draw)
     part = a.panel / f"{FILE}.part"
     part.write_text(json.dumps(out, indent=1), encoding="utf-8")
     os.replace(part, a.panel / FILE)
