@@ -49,6 +49,7 @@ def _redirect_data_roots() -> None:
     # The market store's SSD and HDD roots (#206).
     os.environ.setdefault("RC_MARKET_DIR", str(_root / "market"))
     os.environ.setdefault("RC_MARKET_RAW_DIR", str(_root / "market_raw"))
+    os.environ.setdefault("RC_BACKTEST_DIR", str(_root / "backtest"))
     # A runner's disk is not the server's: the free-space floor of a build is the server's rule, not a test's.
     os.environ["RC_BUILD_MIN_FREE"] = "1KB"
     # The backup start gate (#212) is the server's rule too: a runner has no backup folder at all, and a

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import sample from './alerts.sample.json';
-import { distance, money, phoneLine, priceFrom, watchLine, type Alert, type Watch } from './data';
+import { atLastRun, distance, money, phoneLine, priceFrom, watchLine, type Alert, type Watch } from './data';
 
 const watch = sample.watch as unknown as Watch;
 const [above, below] = sample.kept.alerts as unknown as Alert[];
@@ -20,6 +20,10 @@ describe('the words of the Alerts screen', () => {
     expect(distance(above, undefined)).toBe('—');
   });
 
+  it('says whom a board alert held for, and when', () => {
+    expect(sample.kept.boards.map(atLastRun)).toEqual(['12 tickers, data of 2029-12-31', 'not true, when set']);
+  });
+
   it('reads a typed price, and refuses what is none', () => {
     expect(['150', ' $12.50 ', '12,5', '1,234.50', '.5'].map(priceFrom)).toEqual([150, 12.5, 12.5, 1234.5, 0.5]);
     expect(['', '0', '-3', 'abc', '1.2.3', '1e5', '12,34,5', '1,234'].map(priceFrom)).toEqual([null, null, null, null, null, null, null, null]);
@@ -31,7 +35,7 @@ describe('the words of the Alerts screen', () => {
     const early = watch.open - 3600;
     expect(watchLine(armed, { ...watch, at: early }, null, early * 1000).text).toBe('3 alerts armed. New York is closed; watching starts 15:30.');
     expect(watchLine(armed, null, 'HTTP 502', NOW).tone).toBe('amber');
-    expect(watchLine([], null, 'HTTP 502', NOW)).toEqual({ tone: 'neutral', text: 'No alert is armed.' });
+    expect(watchLine([], null, 'HTTP 502', NOW)).toEqual({ tone: 'neutral', text: 'No price alert is armed.' });
   });
 
   it('counts only what is watched: not a refused ticker, nor one the live lane has not read yet', () => {

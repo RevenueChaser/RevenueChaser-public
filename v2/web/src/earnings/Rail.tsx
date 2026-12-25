@@ -176,7 +176,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
               </td>
               <td data-tone={q.eps_actual === null || q.eps_est === null || q.eps_actual === q.eps_est ? undefined : q.eps_actual > q.eps_est ? 'pos' : 'neg'}>{q.words.surprise}</td>
               <td>
-                <span data-tone={q.actual === null || q.actual === 0 ? undefined : q.actual > 0 ? 'pos' : 'neg'}>{q.words.actual}</span>
+                <span data-tone={q.actual === null || q.actual === 0 ? undefined : q.actual > 0 ? 'pos' : 'neg'}>{whole(q.words.actual)}</span>
                 <small>{q.words.implied}</small>
               </td>
               <td>{q.words.revenue}</td>
@@ -187,6 +187,9 @@ function Charts({ card, window }: { card: Card; window: Window }) {
     </>
   );
 }
+
+/** "+4.2% (two-day)": the line breaks between the two, never inside one (#2852). */
+const whole = (words: string) => words.split(' ').flatMap((w, i) => [i === 0 ? '' : ' ', <i key={i}>{w}</i>]);
 
 const [W, H, LEFT, TOP, FOOT] = [320, 140, 40, 8, 18];
 /** The move on the report's day against the move the options implied before it: a dot on a dashed ± band, ringed where the move

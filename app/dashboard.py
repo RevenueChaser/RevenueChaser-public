@@ -35,6 +35,7 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
 from revenuechaser.core.reporting_common import drop_board_data, payload_path
 from revenuechaser.rcdata import caps
+from . import column_fill
 from . import runners
 from . import jobs
 from . import logview
@@ -45,6 +46,7 @@ logger = logging.getLogger("dashboard")
 # The Logs tab polls /api/logs every few seconds, the Runs tab /api/runs; keep both out of the log it shows.
 logview.quiet_polling()
 logview.quiet_path(runview.POLL_PATH)
+jobs.count_columns = column_fill.after_job
 
 app = Flask(__name__, template_folder=str(Path(__file__).resolve().parent.parent / "templates"))
 # Local tool served with debug=False, which makes Jinja compile the template once
@@ -238,8 +240,8 @@ def _compress_and_tag(resp):
     return resp
 
 
-#: Answers with the owner's own positions (#1818): never tagged, never kept by a browser.
-_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2"})
+#: Answers for the owner alone, his positions (#1818) and the market odds (#1819): never tagged, never kept by a browser.
+_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2", "api_oipd_odds"})
 
 
 @app.after_request
@@ -268,6 +270,7 @@ def _no_cache(resp):
 # Register module runners with the job queue. ``produces`` lists which iframes
 # to reload when the job completes.
 jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
+jobs.register("earnings_put_back", runners.put_back_earnings, ["module_earnings_radar"], requires_uw=False)  # #2873
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -296,6 +299,9 @@ jobs.register("swing", runners.run_swing, ["module_swing_potential"],
               requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_fundamentals", runners.run_fundamentals,
               ["module_fundamentals"], requires_uw=False, lane="long", cancellable=True)
+# Lifecycle (#65): store only, so its one job is the v2 screen's REFRESH; it stops between two price reads.
+jobs.register("module_lifecycle", runners.run_lifecycle, ["module_lifecycle"],
+              requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -345,6 +351,8 @@ jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False,
 # Portfolio (#1818): the owner's positions from IBKR's Flex report into boards/portfolio.duckdb. On the long lane because
 # IBKR can take minutes to make a report. Produces nothing: the screen reads the board file.
 jobs.register("portfolio", runners.run_portfolio, [], requires_uw=False, lane="long")
+# Backtest (#2325): one rule on the past, in a child process with its own memory limit, so on the long lane and cancellable.
+jobs.register("backtest", runners.run_backtest, ["module_backtest"], requires_uw=False, lane="long", cancellable=True, deadline_s=900)
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -404,6 +412,7 @@ def _module_file(mod: str) -> Path:
         "module_welcome": runners.WELCOME_LATEST,
         "module_settings": runners.SETTINGS_LATEST,
         "module_vix": runners.VIX_LATEST,
+        "module_lifecycle": runners.LIFECYCLE_LATEST,
     }.get(mod)
 
 
@@ -837,6 +846,17 @@ def api_oipd_v2():
     return jsonify(answer)
 
 
+@app.route("/api/oipd/odds")
+def api_oipd_odds():
+    """What the "Fed & CPI" view of v2's Implied Probability screen draws (#1819): the stored odds, by meeting and
+    release, for the owner's login only: Kalshi's permission is for his own research and offers its data to nobody. A route
+    of its own: it is about no ticker, so no fit waits for it. Starts nothing, calls no provider."""
+    from revenuechaser.module_oipd import odds
+    if _from_another_site() or not _is_owner():
+        return jsonify(ok=False, error="This view opens with its owner's login only."), 403
+    return jsonify(odds.answer())
+
+
 #: The last used answers of ``/api/financials/v2``, newest last, as ``_OIPD_MEMO``.
 _FINANCIALS_MEMO: OrderedDict[tuple, dict] = OrderedDict()
 _FINANCIALS_MEMO_SIZE = 8
@@ -966,6 +986,21 @@ def api_company_v2():
     return jsonify(answer)
 
 
+@app.route("/api/earnings/v2/before-fetch")
+def api_earnings_before_fetch():
+    """For the Fetch window of v2 (#2873): the companies on the board, at most how many ``?dates=`` (ISO days) would bring,
+    and the page that can be put back. Starts nothing, writes nothing and asks no provider."""
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    try:
+        days = sorted({date.fromisoformat(d) for d in (request.args.get("dates") or "").split(",")})
+    except ValueError:
+        return jsonify(ok=False, error="bad date"), 400
+    if len(days) > 200:
+        return jsonify(ok=False, error="too many days"), 400
+    return jsonify(ok=True, **runners.earnings_before_fetch(days))
+
+
 @app.route("/api/spxgamma/v2/days")
 def api_spxgamma_v2_days():
     """v1's calendar for v2's SPX Gamma: each weekday's gamma sign and whether the day can be opened. Starts nothing."""
@@ -1033,6 +1068,18 @@ def api_credit_report_v2_debts():
     return jsonify(_memo_whole("module_credit_report_v2_debts", None,
                                lambda: cr_v2.debts_answer(ai_debt.payload(), own_debt.payload()),
                                lambda answer: answer["whole"]))
+
+
+@app.route("/api/backtest/v2")
+def api_backtest_v2():
+    """What v2's Backtest screen draws (#2325): what a rule may be, whether one can be run and every rule tried, or with
+    ``?run=`` one rule's result. Read from the board's file; starts nothing."""
+    from revenuechaser.module_backtest import v2 as bt_v2
+    key = (request.args.get("run") or "").strip()
+    if not key:
+        return jsonify(bt_v2.answer())
+    answer = bt_v2.one(key)
+    return jsonify(answer) if answer else (jsonify(ok=False, error="no such rule was run"), 404)
 
 
 def _view_watchlists() -> str:
@@ -1207,28 +1254,28 @@ def _minutes_now() -> int:
     return now.tm_hour * 60 + now.tm_min
 
 
-def _v2_fetch(modules: tuple[str, ...], submit):
-    """``submit()`` for a board's Fetch. One pressed in v2 (``X-RC-Panel: v2``: the web and the phone) is a 409 while
-    any job is queued or running, while anything else writes the stores (``jobs.idle``, the deploy gate's question), or
-    just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
+    """``submit()`` for a board's Fetch; ``press`` is the button's word. One pressed in v2 (``X-RC-Panel: v2``: the web
+    and the phone) is a 409 while any job is queued or running, while anything else writes the stores (``jobs.idle``, the
+    deploy gate's question), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
     button and the timers queue behind a running job, as before."""
     if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
         return submit()
     from revenuechaser.core.automations import STORE_BUILD_TIMES
 
     with _V2_FETCH_LOCK:
-        refused = _busy(modules, "This board's Fetch is already queued or running.")
+        refused = _busy(modules, f"This board's {press} is already queued or running.")
         if refused:
             return refused
         idle, reasons = jobs.idle()
         if not idle:
             logger.info("v2 Fetch refused: %s", "; ".join(reasons))
-            return jsonify({"ok": False, "error": "Another job or a store build is running. Press Fetch again when it "
+            return jsonify({"ok": False, "error": f"Another job or a store build is running. Press {press} again when it "
                                                   "has ended."}), 409
         at = STORE_BUILD_TIMES["prices"]
         hours, minutes = at.split(":")
         if 0 <= int(hours) * 60 + int(minutes) - _minutes_now() <= _BEFORE_PRICES_MIN:
-            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press Fetch again when it has "
+            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press {press} again when it has "
                                                   "ended."}), 409
         return submit()
 
@@ -1239,6 +1286,24 @@ def run_earnings():
     if err:
         return err
     return _v2_fetch(("earnings",), lambda: _submit("earnings", params))
+
+
+@app.route("/run/earnings/put-back", methods=["POST"])
+def run_earnings_put_back():
+    """The page the last Fetch replaced stands again (#2873). ``page`` is the kept page the screen offered, so a second
+    press of the same button does not undo the first. It moves page files only, so a store build beside it does not matter."""
+    from revenuechaser.module_earnings_radar import kept
+    page = (request.form.get("page") or "").strip()
+    if not kept.NAME.match(page):
+        return jsonify({"ok": False, "error": "no such kept page"}), 400
+    with _V2_FETCH_LOCK:
+        refused = _busy(("earnings", "earnings_put_back"), "An Earnings Radar run is queued or running. Put the page back "
+                                                           "when it has ended.")
+        if refused:
+            return refused
+        if (kept.newest(runners.EARNINGS_LATEST) or {}).get("id") != page:
+            return jsonify({"ok": False, "error": runners.EARNINGS_KEPT_MOVED}), 409
+        return _submit("earnings_put_back", {"page": page})
 
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
@@ -1275,6 +1340,34 @@ def run_portfolio():
     if not ibkr_flex.configured():
         return jsonify({"ok": False, "error": ibkr_flex.NOT_SET[1]}), 400
     return _submit("portfolio", {"scheduled": request.form.get("scheduled") == "1", "asked_at": time.time()})
+
+
+_BACKTEST_LOCK = threading.Lock()
+
+
+@app.route("/run/backtest", methods=["POST"])
+def run_backtest():
+    """RUN on the Backtest board (#2325): ``rule``, as JSON in the form, checked against the catalogue. A rule already run on
+    this price file by this engine is refused: its result stands on the board and would be the same."""
+    from revenuechaser.core import job_lock
+    from revenuechaser.module_backtest import engine as bt_engine, rules as bt_rules, run as bt_run, store as bt_store
+    try:
+        rule = bt_rules.parse(json.loads(request.form.get("rule") or "null"))
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    state = bt_run.state()
+    if not state["ready"]:
+        return jsonify({"ok": False, "error": state["why"]}), 409
+    with _BACKTEST_LOCK:                                 # two presses at once: the second sees the first one's job
+        was = bt_store.one(rule.key)
+        if was and (was["panel"], was["engine"]) == (state["panel"]["panel"], bt_engine.VERSION):
+            return jsonify({"ok": False, "error": "This rule was run already. Its result is in the list."}), 409
+        if any(name == "rcdata_build" for name, _ in job_lock.holders()):
+            return jsonify({"ok": False, "error": "A store build is running. Press RUN again when it has ended."}), 409
+        refused = _busy(("backtest",), "Another rule is queued or running.")
+        if refused:
+            return refused
+        return _submit("backtest", {"rule": rule.as_dict()})
 
 
 @app.route("/run/module_news", methods=["POST"])
@@ -1670,6 +1763,14 @@ def run_swing():
     return _universe_press("swing")
 
 
+@app.route("/run/module_lifecycle", methods=["POST"])
+def run_module_lifecycle():
+    """One scan reads every stored price, so a press in v2 stands back for a store build, as SPX Gamma's Fetch does."""
+    modules = ("module_lifecycle",)
+    return (_busy(modules, "A Lifecycle scan is already queued or running.")
+            or _v2_fetch(modules, lambda: _submit("module_lifecycle", {}), press="Refresh"))
+
+
 @app.route("/run/module_fundamentals", methods=["POST"])
 def run_module_fundamentals():
     return _universe_press("module_fundamentals")
@@ -1913,14 +2014,16 @@ def api_settings_views_delete(screen: str):
 
 @app.route("/api/settings/alerts")
 def api_settings_alerts():
-    """avo's price alerts, armed and fired (RC-public #1238 step 17). Read-only."""
+    """avo's price and board alerts, and what fired (RC-public #1238 step 17). Read-only."""
+    from revenuechaser.app import board_alerts
     from revenuechaser.core import alert_store
-    return jsonify({"ok": True, **alert_store.payload()})
+    return jsonify({"ok": True, **alert_store.payload(), **board_alerts.payload()})
 
 
 def _alert_write(write):
     """``write(body, alert_store)`` on the JSON body: 400 with every broken rule, 404 for an unknown alert, and 409 with the
     question when the alert would fire at once; the same press with ``"sure": true`` then saves it."""
+    from revenuechaser.app import board_alerts
     from revenuechaser.core import alert_store
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -1933,12 +2036,17 @@ def _alert_write(write):
         return jsonify({"ok": False, "ask": str(exc)}), 409
     if not done:
         return jsonify({"ok": False, "error": "no alert by that id"}), 404
-    return jsonify({"ok": True, **alert_store.payload()})
+    return jsonify({"ok": True, **alert_store.payload(), **board_alerts.payload()})
 
 
 @app.route("/api/settings/alerts/save", methods=["POST"])
 def api_settings_alerts_save():
-    """Save ``{"ticker", "op": "above"|"below", "price", "note"}`` as a new armed alert."""
+    """Save ``{"ticker", "op": "above"|"below", "price", "note"}`` as a new armed price alert, or ``{"board", "cond",
+    "ticker" (may be empty: any name), "level", "note"}`` as a board alert."""
+    from revenuechaser.app import board_alerts
+    if isinstance(body := request.get_json(silent=True), dict) and "board" in body:
+        return _alert_write(lambda b, _: board_alerts.save(b.get("board"), b.get("cond"), b.get("ticker", ""), b.get("level"), b.get("note", ""),
+                                                           by=_setting_by(), sure=b.get("sure") is True))
     return _alert_write(lambda b, store: store.save(b.get("ticker"), b.get("op"), b.get("price"), b.get("note", ""),
                                                     by=_setting_by(), sure=b.get("sure") is True))
 
@@ -1952,7 +2060,8 @@ def api_settings_alerts_arm():
 @app.route("/api/settings/alerts/delete", methods=["POST"])
 def api_settings_alerts_delete():
     """Stop the alert ``{"id"}``: a NULL row, the history kept."""
-    return _alert_write(lambda b, store: store.delete(b.get("id"), by=_setting_by()))
+    from revenuechaser.app import board_alerts
+    return _alert_write(lambda b, store: store.delete(b.get("id"), by=_setting_by()) or board_alerts.delete(b.get("id"), by=_setting_by()))
 
 
 @app.route("/api/settings/lookup/<ticker>")
@@ -2975,6 +3084,17 @@ def api_idle():
     return jsonify({"idle": ok, "reasons": reasons})
 
 
+@app.route("/api/column-fill")
+def api_column_fill():
+    """The boards' shown columns that stand empty (``app/column_fill.py``, #2910), for home-server's Grafana Home. Read from the
+    ops store only: no page is counted here."""
+    try:
+        return jsonify(ok=True, empty=column_fill.named())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("column fill: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
 @app.route("/api/logs")
 def api_logs():
     """The Logs tab's poll: the tail of one of the dashboard's own log files, named by a source key."""
@@ -3918,6 +4038,7 @@ def main(port: int = 8000, open_browser: bool = True):
         raise SystemExit(2) from exc
     if open_browser:
         webbrowser.open(f"http://localhost:{port}")
+    threading.Thread(target=column_fill.watch, daemon=True, name="column-fill").start()
     app.run(host="127.0.0.1", port=port, debug=False)
 
 

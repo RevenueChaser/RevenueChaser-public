@@ -168,10 +168,10 @@ export function smileChart(e: Expiry): ChartBody {
 
 // ── the address and the saved view ──────────────────────────────────────────────────────────────────────────
 
-export type Place = { tab: 'prob' | 'map'; measure: string | null };
+export type Place = { tab: 'prob' | 'map' | 'odds'; measure: string | null };
 export function placeFrom(get: (key: string) => unknown): Place {
-  const measure = get('measure');
-  return { tab: get('tab') === 'map' ? 'map' : 'prob', measure: typeof measure === 'string' && measure !== '' ? measure : null };
+  const [tab, measure] = [get('tab'), get('measure')];
+  return { tab: tab === 'map' || tab === 'odds' ? tab : 'prob', measure: typeof measure === 'string' && measure !== '' ? measure : null };
 }
 /** The picker's names: the ones with no fittable expiry last, still there to be picked (avo 10 Dec 2026). */
 export const listed = (names: readonly Name[]) => [...names].sort((a, b) => Number(a.dim ?? false) - Number(b.dim ?? false));

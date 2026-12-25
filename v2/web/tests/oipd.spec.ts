@@ -9,6 +9,8 @@ import type { Answer } from '../src/oipd/data';
 
 const sample = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'oipd', 'oipd.sample.json'), 'utf8')) as Record<'aldr' | 'thin' | 'noquote' | 'nochain', Answer>;
 
+const odds = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'oipd', 'odds.sample.json'), 'utf8')) as unknown;
+
 /** `v2/door/app.py` `_csp()` with no Grafana origin. */
 const CSP = [
   "default-src 'self'",
@@ -36,6 +38,7 @@ for (const m of WIDE.map!.measures) {
 async function open(page: Page, theme: 'light' | 'dark', query = '', answer: Answer = sample.aldr) {
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.route(/\/api\/v1\/proxy\/api\/oipd\/v2/, (r) => r.fulfill(json(answer)));
+  await page.route(/\/api\/v1\/proxy\/api\/oipd\/odds$/, (r) => r.fulfill(json(odds)));
   await page.route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) => r.fulfill(json({ ok: true, lists: [] })));
   // The page under the door's CSP: the HTML answer carries the header the door sends.
   await page.route(/\/\?view=board/, async (r) => {
@@ -49,7 +52,7 @@ async function open(page: Page, theme: 'light' | 'dark', query = '', answer: Ans
   }, theme);
   await page.setViewportSize({ width: 1187, height: 800 });
   await page.goto(`/?view=board&board=module_oipd&now=2026-12-23T22:00:00Z&ticker=${answer.ticker}${query}`);
-  await expect(page.locator('[data-rc="oipd-sub"]')).toBeVisible();
+  await expect(page.locator(query.includes('tab=odds') ? '[data-rc="oipd-odds"]' : '[data-rc="oipd-sub"]')).toBeVisible();
 }
 
 /** The cells and lines whose text does not fit their box. */
@@ -61,7 +64,7 @@ const cut = (page: Page) =>
 const sideways = (page: Page) => page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) - window.innerWidth);
 
 const VIEWS = [
-  ['probability', '', sample.aldr], ['flagged', '&expiry=2027-05-21', sample.aldr], ['map', '&tab=map', WIDE], ['thin', '', sample.thin],
+  ['probability', '', sample.aldr], ['flagged', '&expiry=2027-05-21', sample.aldr], ['map', '&tab=map', WIDE], ['thin', '', sample.thin], ['odds', '&tab=odds', sample.aldr],
 ] as const;
 for (const theme of ['light', 'dark'] as const) {
   test(`every Implied Probability view fits 1187 px, ${theme}: nothing cut, no sideways scroll, no CSP refusal`, async ({ page }) => {

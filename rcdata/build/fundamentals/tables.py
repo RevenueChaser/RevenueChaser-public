@@ -43,10 +43,11 @@ FACT = [(c, "TEXT NOT NULL" if c in ("cik", "field", "period_type", "source") el
 
 # One row per filing and 8-K item (``kind`` ``item``; a filing without items has one row with ``item`` NULL), and
 # one per document text (``kind`` ``document``: ``item`` ``business`` or ``proxy``, with ``text`` and ``quality``).
+# ``accepted_at``: when EDGAR accepted the filing, in UTC (#2825); NULL where the list was typed before version 12.
 FILING_ITEM = [("cik", "TEXT NOT NULL"), ("accession", "TEXT NOT NULL"), ("form", "TEXT"), ("filing_date", "DATE"),
                ("report_date", "DATE"), ("primary_document", "TEXT"), ("kind", "TEXT NOT NULL"), ("item", "TEXT"),
                ("text", "TEXT"), ("chars", "INTEGER"), ("quality", "TEXT"), ("source", "TEXT NOT NULL"),
-               ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+               ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT"), ("accepted_at", "TIMESTAMP")]
 
 # One row per report: a coming one from a calendar (``confirmed`` false), or one that happened (an 8-K with item 2.02,
 # ``confirmed`` true, its accession kept).
@@ -380,7 +381,7 @@ def _filing_items(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     con.execute(f"""
         INSERT INTO filing_item
         SELECT cik, accession, form, filing_date, report_date, primary_document, 'item', item, NULL, NULL, NULL,
-               '{filings.NAME}', source_as_of, fetched_at, run_id FROM {filings.STAGING['filings']}""")
+               '{filings.NAME}', source_as_of, fetched_at, run_id, accepted_at FROM {filings.STAGING['filings']}""")
     _predecessor_filings(con, ciks)
     return common.count(con, "filing_item")
 

@@ -484,8 +484,9 @@ def _positioning(c: dict) -> dict:
         _head("Expiry Distribution"), _table(["Expiry", "DTE", "Band", "Net GEX", "Net DEX"], [
             [str(e[k]) for k in ("expiry", "dte", "band", "net_gex", "net_dex")] for e in c["summary_expiry"]]),
         _head("CFTC COT — E-mini S&P 500 (TFF)"), *_cot(c), _head("Net Delta — Weekly Trend"), *_trend(c["net_delta_trend"]),
-        _head("Level Migration vs Prior Snapshot"), _table(["Level", "This Week", "Previous", "Δ"], [
-            [m["level"], num(m["now"]), num(m["prev"]), num(m["delta"], "{:+,.1f}")] for m in c["migration"]]),
+        _head("Level Migration vs Prior Snapshot"), _table(["Level", *c["migration_days"], "Δ"], [
+            [m["level"], num(m["now"]), num(m["prev"]), num(m["delta"], "{:+,.1f}")] for m in c["migration"]])
+        if c["migration_days"] else _note(c["no_migration"]),
         _head("Top-10 GEX Strikes"), _table(["#", "Strike", "Net GEX", "Gamma-Flip Side"], [
             [str(i), str(int(round(t["strike"], 0))), _cell(num(t["net_gex"], "{:+,.1f}"), "pos" if t["net_gex"] >= 0 else "neg"), t["side"]]
             for i, t in enumerate(c["top_gex"], 1)])]
@@ -565,7 +566,7 @@ def page(snapshot: dict, prev_snapshot: dict | None = None) -> dict:
 
 
 def _drawn(day: str, snapshot: dict) -> dict:
-    return page(snapshot, run._load_prev_snapshot(run.DATA_ROOT, snapshot.get("asof_date") or day))
+    return page(snapshot, run._load_prev_snapshot(run.DATA_ROOT, snapshot.get("asof_date") or day, run.day_source(snapshot)))
 
 
 def newest() -> str | None:

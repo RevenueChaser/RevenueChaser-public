@@ -5,11 +5,17 @@ import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.ui.Flow
+import com.revenuechaser.v2.ui.DASH
 import com.revenuechaser.v2.ui.FlowTable
+import com.revenuechaser.v2.ui.Indicator
+import com.revenuechaser.v2.ui.IndicatorLine
+import com.revenuechaser.v2.ui.LiveChoice
 import com.revenuechaser.v2.ui.LiveUiState
 import com.revenuechaser.v2.ui.barSaid
 import com.revenuechaser.v2.ui.barTicks
 import com.revenuechaser.v2.ui.barsShown
+import com.revenuechaser.v2.ui.choiceOf
+import com.revenuechaser.v2.ui.clean
 import com.revenuechaser.v2.ui.expiries
 import com.revenuechaser.v2.ui.feedAway
 import com.revenuechaser.v2.ui.feedLine
@@ -17,13 +23,18 @@ import com.revenuechaser.v2.ui.fiveLabel
 import com.revenuechaser.v2.ui.fixed
 import com.revenuechaser.v2.ui.flowBanner
 import com.revenuechaser.v2.ui.flowGaps
+import com.revenuechaser.v2.ui.indicatorSaid
 import com.revenuechaser.v2.ui.isOld
 import com.revenuechaser.v2.ui.lastFive
 import com.revenuechaser.v2.ui.marketOpen
+import com.revenuechaser.v2.ui.nextKey
 import com.revenuechaser.v2.ui.notLiveText
+import com.revenuechaser.v2.ui.paneScale
 import com.revenuechaser.v2.ui.parseBars
 import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.parseRegistry
 import com.revenuechaser.v2.ui.quoteTime
+import com.revenuechaser.v2.ui.retyped
 import com.revenuechaser.v2.ui.sameSession
 import com.revenuechaser.v2.ui.strikes
 import com.revenuechaser.v2.ui.take
@@ -46,6 +57,14 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+
+/** The door's `GET /api/v1/indicators`, shortened. */
+internal const val LIVE_REGISTRY = """{"sizes":[1,5,15],"limits":{"price":4,"own":2},"indicators":[
+    {"id":"ema","label":"EMA","rule":"exponential mean of the closes","pane":"price","presets":[[20],[50]],"params":[{"name":"length","min":2,"max":400,"step":1}]},
+    {"id":"vwap","label":"VWAP","rule":"mean price of the day so far, weighted by volume","pane":"price","presets":[[]],"params":[]},
+    {"id":"bb","label":"Bollinger","rule":"mean and standard deviations around it","pane":"price","presets":[[20,2.0]],"params":[{"name":"length","min":2,"max":400,"step":1},{"name":"deviations","min":0.5,"max":4,"step":0.5}]},
+    {"id":"rsi","label":"RSI","rule":"average gain against average loss","pane":"own","presets":[[14]],"params":[{"name":"length","min":2,"max":100,"step":1}]},
+    {"id":"macd","label":"MACD","rule":"fast mean minus slow mean, and its signal","pane":"own","presets":[[12,26,9]],"params":[{"name":"fast","min":2,"max":200,"step":1},{"name":"slow","min":2,"max":200,"step":1},{"name":"signal","min":2,"max":200,"step":1}]}]}"""
 
 class LiveTest {
     @Before @After fun emptyHub() = QuoteHub.reset()
@@ -200,6 +219,72 @@ class LiveTest {
         assertTrue(barSaid(b, 2, true).startsWith("Running minute 18 Dec 15:32"))
         assertTrue(barSaid(bars(3), 2, false).startsWith("Last minute 18 Dec 15:32"))
         assertEquals(listOf("18 Dec 15:30", "15:31", "15:32"), barTicks(b, 0..2))
+    }
+
+    // ── indicators, held to the door's own answer (`bars.sample.json`, which the web's test reads too) ──
+
+    private val sample = Json.parseToJsonElement(File("../../web/src/live/bars.sample.json").readText()).jsonObject
+    private val answered = parseBars(sample["answer"].toString())!!
+
+    @Test fun `the door's indicators are read, each beside its bars`() {
+        assertEquals(5, answered.tf)
+        assertEquals(listOf("EMA 9", "VWAP", "Bollinger 20, 2", "RSI 14", "MACD 12, 26, 9"), answered.ind.map { it.label })
+        assertEquals(listOf(false, false, false, true, true), answered.ind.map { it.own })
+        assertEquals(listOf("dashed", "line", "line"), answered.ind[2].lines.map { it.kind })
+        assertNull(answered.ind[0].lines[0].v[7])   // the seed's start has no number
+        // One line shorter than the bars: the whole answer is no chart.
+        assertNull(parseBars(sample["answer"].toString().replaceFirst("\"v\":[null,", "\"v\":[")))
+    }
+
+    @Test fun `an indicator's last numbers read as on the web`() {
+        assertEquals(
+            listOf("181.83", "181.14", "basis 181.78 · upper 183.83 · lower 179.73", "47.19 (not settled yet)", "MACD 0.301 · signal 0.406 · histogram -0.106 (not settled yet)"),
+            answered.ind.map { indicatorSaid(it, answered.t.lastIndex) },
+        )
+        assertEquals("$DASH (not settled yet)", indicatorSaid(answered.ind[0], 0))
+        assertTrue(barSaid(answered, answered.t.lastIndex, false).startsWith("Last 5-minute candle 24 Dec 18:55: open "))
+        assertTrue(barSaid(answered, 0, false).startsWith("5-minute candle "))
+    }
+
+    @Test fun `a candle runs until the end the door names, on a half day too`() {
+        val end = ny(2026, 12, 24, 13, 0)
+        assertTrue(answered.forming(end - 1))
+        assertTrue(answered.forming(end + 4_999))   // its last trades
+        assertFalse(answered.forming(end + 5_000))
+    }
+
+    @Test fun `an own pane has its fixed range, or its numbers with zero under a histogram`() {
+        val all = answered.t.indices
+        assertEquals(0.0 to 100.0, paneScale(answered.ind[3], all))
+        val macd = Indicator("macd:2:3:2", "MACD", true, 0, null, listOf(0.0), listOf(IndicatorLine("histogram", "hist", listOf(null, 2.0, 5.0, 9.0))))
+        assertEquals(0.0 to 5.0, paneScale(macd, 0..2))
+        assertEquals(0.0 to 0.0, paneScale(Indicator("x", "X", true, 0, null, emptyList(), listOf(IndicatorLine("", "line", listOf(null)))), 0..0))
+    }
+
+    private val registry = parseRegistry(LIVE_REGISTRY.replace(""""price":4,"own":2""", """"price":2,"own":1"""))!!
+
+    @Test fun `a choice is asked for and kept in the door's words`() {
+        assertEquals("", LiveChoice().query)
+        assertEquals("&tf=5&ind=ema:20,vwap", LiveChoice(5, listOf("ema:20", "vwap")).query)
+        val kept = LiveChoice(15, listOf("bb:20:2.5", "rsi:14"))
+        assertEquals(kept, choiceOf(kept.query))
+        assertEquals(LiveChoice(), choiceOf(null))
+        assertEquals(LiveChoice(1, listOf("ema:20")), choiceOf("&tf=five&ind=ema:20,<b>,ema:20,"))
+        // Only what the registry knows, inside its limits.
+        val old = LiveChoice(7, listOf("foo:1", "ema:20", "ema:1", "ema", "bb:20:2.3", "bb:20:2.5", "vwap", "rsi:14", "rsi:9"))
+        assertEquals(LiveChoice(1, listOf("ema:20", "bb:20:2.5", "rsi:14")), clean(old, registry))
+        assertEquals(LiveChoice(5, listOf("bb:20:2")), clean(LiveChoice(5, listOf("bb:020:2.0", "bb:20:2")), registry))
+    }
+
+    @Test fun `what an Add button puts on, and what a typed number becomes`() {
+        val (ema, vwap, bb) = registry.rows
+        assertEquals("ema:20", nextKey(ema, emptyList()))
+        assertEquals("ema:51", nextKey(ema, listOf("ema:50", "ema:20")))
+        assertEquals("bb:20:2", nextKey(bb, emptyList()))   // the registry's 2.0 is the door's key 2
+        assertNull(nextKey(vwap, listOf("vwap")))
+        assertEquals("ema:34", retyped("ema:20", ema, 0, "34", listOf("ema:20", "ema:50")))
+        assertEquals("bb:20:2.5", retyped("bb:20:2", bb, 1, "2,5", listOf("bb:20:2")))
+        for (bad in listOf("", "1", "401", "20.5", "50")) assertNull(bad, retyped("ema:20", ema, 0, bad, listOf("ema:20", "ema:50")))
     }
 
     // ── the option flow, held to the web's own answers (`flow.sample.json`) ──

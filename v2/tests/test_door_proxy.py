@@ -178,12 +178,29 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
             assert proxy.decide(method, path, LOGIN).status == 404, path
 
 
+def test_lifecycle_has_one_press():
+    d = proxy.decide("POST", "/run/module_lifecycle", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/module_lifecycle"
+    assert proxy.decide("POST", "/run/module_lifecycle", {}).status == 403
+    assert proxy.decide("GET", "/run/module_lifecycle", LOGIN).status == 405
+
+
 def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
     d = proxy.decide("GET", "/api/oipd/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/oipd/v2"
     assert proxy.decide("POST", "/api/oipd/v2", LOGIN).status == 405
-    for path in ("/run/module_oipd", "/run/module_oipd/refresh", "/api/oipd/v2/SPY", "/api/oipd"):
+    for path in ("/run/module_oipd", "/run/module_oipd/refresh", "/api/oipd/v2/SPY", "/api/oipd/odds/KXCPIYOY", "/api/oipd"):
         assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_the_market_odds_are_a_private_read():
+    """#1819: Kalshi's permission is for the owner's own research, so the odds need a login and his own page."""
+    path, who = "/api/oipd/odds", {"tailscale-user-login": LOGIN["tailscale-user-login"]}
+    d = proxy.decide("GET", path, who)
+    assert d.allowed and d.klass is proxy.RouteClass.PRIVATE and d.upstream_path == path
+    for headers in ({}, {"x-rc-panel": "v2"}, {**who, "sec-fetch-site": "cross-site"}, {**who, "origin": "null"}):
+        assert proxy.decide("GET", path, headers).status == 403
+    assert proxy.decide("POST", path, LOGIN).status == 405
 
 
 def test_financials_is_read_live_and_its_job_stays_closed():
@@ -263,7 +280,7 @@ PORTFOLIO = "/api/portfolio/v2"
 
 
 def test_the_portfolio_is_read_with_a_login_only():
-    """#1818: the one private read. The panel header is a press's; the job that asks IBKR stays closed."""
+    """#1818: a private read. The panel header is a press's; the job that asks IBKR stays closed."""
     who = {"tailscale-user-login": LOGIN["tailscale-user-login"]}
     for method in ("GET", "HEAD"):
         d = proxy.decide(method, PORTFOLIO, who)
@@ -298,6 +315,17 @@ def test_credit_report_is_two_live_reads_and_its_pdf_reading_stays_closed():
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405
     for path in ("/run/credit_report", "/run/module_credit_report", "/run/module_credit_report/refresh", "/api/credit-report"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_backtest_is_one_live_read_and_one_press():
+    d = proxy.decide("GET", "/api/backtest/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/backtest/v2"
+    assert proxy.decide("POST", "/api/backtest/v2", LOGIN).status == 405
+    d = proxy.decide("POST", "/run/backtest", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/backtest"
+    assert proxy.decide("POST", "/run/backtest", {}).status == 403 and proxy.decide("GET", "/run/backtest", LOGIN).status == 405
+    for path in ("/run/module_backtest", "/run/backtest/refresh", "/api/backtest", "/api/backtest/v2/x"):
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
@@ -668,6 +696,24 @@ def test_a_fetch_that_names_anything_but_its_days_is_400_and_is_never_forwarded(
 def test_a_fetch_carries_no_query_string(client, path):
     assert client.post(_url(path) + "?force=1", headers={**PRESS, "Content-Type": FORM}, content=DAYS[path]).status_code == 400
     assert client.sent == [], "the press reached the dashboard"
+
+
+BACK = b"page=20261224T140205123456Z"
+
+
+def test_the_replaced_earnings_page_is_put_back_by_its_name_only(client):
+    path = "/run/earnings/put-back"
+    assert proxy.classify(path).klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", path, {}).allowed and not proxy.decide("GET", path, LOGIN).allowed
+    sent = {**PRESS, "Content-Type": FORM}
+    for body in (b"", b"page=", b"page=../earnings_radar_latest", BACK + b"&page=x", BACK + b"\n", b"id=20261224T140205123456Z"):
+        assert client.post(_url(path), headers=sent, content=body).status_code == 400, body
+    assert client.post(_url(path) + "?x=1", headers=sent, content=BACK).status_code == 400
+    assert client.sent == [], "the press reached the dashboard"
+    assert client.post(_url(path), headers=sent, content=BACK).status_code == 200
+    assert client.sent[0]["body"] == BACK
+    read = proxy.decide("GET", "/api/earnings/v2/before-fetch", {})
+    assert read.allowed and read.klass is proxy.RouteClass.READ
 
 
 @pytest.mark.parametrize("body, media", FETCHES)

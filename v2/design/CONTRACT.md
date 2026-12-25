@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 15
+    contract_version: 17
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -76,6 +76,10 @@ envelope, one 13F filer's holdings over time. No token, state or component row c
 `contract_version 14` (24 Dec 2026, v1's Implied Probability carried over whole): §10 names a third chart that is not
 drawn from an envelope, one name's fitted option chain, and gained ranges around a line, points beside a fitted line and
 a legend of names alone. No token, state or component row changed. `contract_version 15` (24 Dec 2026, v1's Welcome carried over): §10 gained an axis whose steps double, for one price over decades, and §11 lets a name in a list of Welcome stand whole. No token, state or component row changed.
+`contract_version 16` (25 Dec 2026, the ticker page, #1238 step 10; avo's choice A, full page): §6's ticker page replaces
+the view and is one scroll of cards, where it was to split the view 60/40; §10 names its closes. `tile` gained the tones `pos` and `neg`. No token or state changed.
+`contract_version 17` (25 Dec 2026, #1684): §9's `candle-chart` takes bar sizes and indicators, and §10 says how an
+indicator is drawn. No token or state changed.
 
 ## 1. Where every value in this file comes from
 
@@ -289,7 +293,7 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
 |---|---|---|
 | App bar | our mark · the command box · the data-freshness dot · the clock (Amsterdam) · the account | 48 dp top bar: mark · search icon opening the command sheet · freshness dot · overflow |
 | Board tab row | the same shape as the reference: one filled block per board, 12 visible and the rest behind an overflow | the bottom navigation bar's destinations, one board at a time, the rest in a sheet |
-| Document tab row | **kept, for sub-screens only.** Clicking a board replaces the view; opening a ticker page from a board **splits** the view and gives the second pane its own tab, toolbar and status line (60/40 at 1187 px, side by side at 1884 px) | **no split on a phone.** The navigation back stack carries it, and an "Open pages" sheet lists what the split would have shown |
+| Document tab row | **kept, for sub-screens only.** Clicking a board replaces the view, and so does opening a ticker page (`?view=ticker&ticker=`, avo 25 Dec 2026): one scroll of cards with its own toolbar and status line; Back returns to the board, on the row the page was opened from | the navigation back stack carries it |
 | Screen toolbar | every board carries it, same button order: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET. ADD is a menu of the Dashboard's panels or Fundamentals' columns (one list for its tabs), each ticked while it is on (#2198); on Watch lists it goes to the add box, elsewhere it is greyed | one row of the same actions in the same order, the tail behind an overflow menu |
 | Ticker tape | **off.** Our data is hourly; a moving tape would lie | not present |
 | Work area | a draggable panel grid with saved layouts, plus one fixed rail per board (freshness, running jobs, today's alerts, next earnings, market hours) | the panels stacked in one column; the rail's five items become the first card |
@@ -353,7 +357,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `command-box` | `CommandBox` | `RcCommandSheet` | one entry point: a ticker **or** a board name |
 | `board-tabs` | `BoardTabs` | `RcBoardDestinations` | bottom bar + overflow sheet on the phone |
 | `nav-group-sheet` | `BoardMenu` | `RcNavGroupSheet` | the menu a grouped bottom-bar destination opens **upward** (§5.2); the web's overflow menu is its counterpart |
-| `document-tabs` | `DocumentTabs` | `RcOpenPagesSheet` | the phone has no split view; the back stack carries it |
+| `document-tabs` | `DocumentTabs` | `RcOpenPagesSheet` | on the phone the back stack carries it |
 | `screen-toolbar` | `ScreenToolbar` | `RcScreenToolbar` | same action order, tail in an overflow menu |
 | `status-bar` | `StatusLine` | `RcStatusLine` | rows · build/job · as-of · the screen's cost where it is measured (§6); on the web the job lane (`JobLane`) stands under it: the running job with its Cancel, the universe's count, the board's data date and its last timed run (SH4, SH8) |
 | `detail-rail` | `DetailRail` | `RcDetailSheet` | a row opens it; `ModalBottomSheet` on the phone |
@@ -368,7 +372,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `range-bar` | `RangeBar` | `RcRangeBar` | in-row graphic |
 | `heat-cell` | `HeatCell` | `RcHeatCell` | the colour rule is printed on the screen, not left to a legend |
 | `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, stacked, markers) shared |
-| `candle-chart` | `CandleChart` | `RcCandleChart` | one-minute candles over their volume, two panes on one time axis (§10); lightweight-charts on the web, native on the phone |
+| `candle-chart` | `CandleChart` | `RcCandleChart` | candles of 1, 5 or 15 minutes over their volume, with the indicators the door calculated, in stacked panes on one time axis (§10); lightweight-charts on the web, native on the phone |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
 | `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on, and each one that is has its own × |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |
@@ -437,7 +441,7 @@ both surfaces.
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
   candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
-  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions.
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions. Ninth exception: the ticker page's daily closes are read from the prices store when it is opened (`/api/company/v2`), because no board's envelope has every company's. Tenth exception: the "Fed & CPI" view of Implied Probability reads the stored market odds when it is opened (`/api/oipd/odds`, #1819), for its owner's login only; they stay on the server, so no envelope and no copy on the phone holds them.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
@@ -458,6 +462,12 @@ both surfaces.
 - A line chart with a fixed axis offers a **`Fixed | Fit`** choice (avo, Energy canvas, 21 Nov 2026).
 - **Candles.** Up is `--pos`, down is `--neg`: the colour is the direction, not a series. Volume stands in its own
   pane under the price, and the minute still running is `--muted`.
+- **Indicators on candles.** The door calculates them (`core/chart_indicators.py`); a surface holds no formula. At most
+  four lie over the candles and two stand in panes of their own under the volume, 72 px each on top of the chart's
+  height. Each takes the next of `--c1 … --c6` in the order it was added, also when there are one or two, so a line
+  keeps its colour when another comes; its second lines are dashed in the same colour, a histogram is `--pos` and
+  `--neg`. The part before `from`, and the running candle's point, are `--muted`. The legend gives each its last
+  numbers, and the method line its rule.
 - **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; a stacked one (`stacked: true`) puts each series on the one before it, the first at the base, and writes the `tops` it is given over the bars; reference markers (`markers`) are vertical rules with their label. Android: the chart block (§9; `F13Chart` in the app) draws the same input as bars, stacked or mirrored, too. **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, `mark: 'levels'` short level lines under them (a consensus beside what was reported), and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
 
 ## 11. Tables, cells and order

@@ -28,7 +28,7 @@ from revenuechaser.core.datahealth import Health
 
 DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential", "fundamentals",
        "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain", "credit_report",
-       "portfolio")
+       "portfolio", "backtest")
 # the board files (S9, S16); the old raw, edgar, prices and history files are gone (#860)
 
 FROM_RUN_LOG = "from_run_log"
@@ -245,6 +245,13 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         writer_note="the board's own Fetch on the dashboard; not an automations.REGISTRY entry",
         freshness=("forecast_ledger", "forecast_date"),
     ),
+    DatasetSpec(
+        key="lifecycle_record", label="Lifecycle forward record",
+        tables=("lifecycle_record",),
+        db="forecast", source=Source.derived, writer=None,
+        writer_note="the board's own press on the dashboard; not an automations.REGISTRY entry",
+        freshness=("lifecycle_record", "forecast_date"),
+    ),
     _runlog(
         "forecast_retired", "Forecast retired tables",
         ("forecast_outcomes", "forecast_baselines", "earnings_rule_record", "earnings_report_move",
@@ -342,6 +349,14 @@ REGISTRY: tuple[DatasetSpec, ...] = (
                      "two small requests, no order and no Gateway. The rows are private: this list shows the newest "
                      "report's day and nothing of its content"),
         freshness=("portfolio_reports", "report_date"),
+    ),
+    DatasetSpec(
+        key="backtest", label="Backtest: every rule tried on the past, with its numbers",
+        tables=("backtest_runs",),
+        db="backtest", source=Source.derived, writer=None,
+        writer_note=("module_backtest/store.py, one row a press of RUN on the Backtest board (POST /run/backtest); nothing "
+                     "runs it on a timer (#2325)"),
+        freshness=("backtest_runs", "run_at"),
     ),
     DatasetSpec(
         key="welcome", label="Welcome: market closes, earnings, builder-file freshness and market breadth",

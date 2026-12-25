@@ -10,11 +10,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from revenuechaser.app import runners
-from revenuechaser.core import v2_envelope, v2_parts
+from revenuechaser.app import company, runners
+from revenuechaser.core import reporting_common, v2_envelope, v2_parts
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import report as relatedness_report
+from revenuechaser.module_relatedness import themes
 from revenuechaser.module_sec_13f import v2_split as sec13f_split
 from revenuechaser.module_value_chain import layout as value_chain_layout
 from revenuechaser.module_value_chain import report as value_chain_report
@@ -22,6 +23,7 @@ from revenuechaser.rcdata import read
 from revenuechaser.rcdata.tests import universe_store
 
 WEB = Path(__file__).resolve().parents[2] / "v2" / "web" / "src"
+SAMPLE = WEB / "ticker" / "ticker.sample.json"
 TICKER = "NWND"
 SECURITY = "figi:NWND"
 LATEST = {
@@ -99,6 +101,12 @@ def caps(security_ids, start=None, end=None) -> list[dict]:
                              (date(2026, 12, 23), 9.9e11))]
 
 
+def ratings(ticker: str) -> dict | None:
+    """NWND's newest month of analyst counts; nobody else has any."""
+    return {"cik": "1", "ticker": TICKER, "period": date(2026, 12, 1), "strong_buy": 11, "buy": 23, "hold": 6, "sell": 1, "strong_sell": 0,
+            "source_as_of": date(2026, 12, 9)} if ticker == TICKER else None
+
+
 def install(folder: Path, monkeypatch) -> None:
     """Every board's run in ``folder``, the two companies on the spine, and NWND's bars."""
     for name in (*LATEST.values(), "EARNINGS_LATEST"):
@@ -118,3 +126,37 @@ def install(folder: Path, monkeypatch) -> None:
     monkeypatch.setattr(leaps_board, "payload", lambda session_date=None, tickers=None: leaps(tickers))
     monkeypatch.setattr(read, "ticker_bars", bars)
     monkeypatch.setattr(read, "market_cap", caps)
+    monkeypatch.setattr(read, "recommendation", ratings)
+
+
+def web_sample(folder: Path, monkeypatch) -> dict[str, dict]:
+    """``v2/web/src/ticker/ticker.sample.json``: what the route answers for a company on every board, one on none, one on
+    Fundamentals' turnaround list only, a ticker nobody knows, and the first one again with boards that cannot say
+    anything: one has no file, one is of another version, one is being written, and the bars cannot be read."""
+    from revenuechaser.app import dashboard
+    install(folder, monkeypatch)
+    universe_store.put([{"ticker": "INTC", "name": "Turnaround Chips", "exchange": "Nasdaq", "sector": "Technology", "industry": "Semiconductors"}])
+    monkeypatch.setattr(themes, "themes_for_ticker", lambda t: ["AI chips"] if t == TICKER else [])
+    monkeypatch.setattr(company.calendar, "today_ny", lambda: date(2026, 12, 23))
+
+    def get(ticker: str) -> dict:
+        return dashboard.app.test_client().get(f"/api/company/v2?ticker={ticker}&refresh=1").get_json()
+
+    out = {name: get(ticker) for name, ticker in (("full", TICKER), ("alone", "LONE"), ("turnaround", "INTC"), ("unknown", "ZZZZ"))}
+    runs = boards()
+    sec, ag = runs["module_sec_13f"], runs["module_asymmetric_growth"]
+    write("module_sec_13f", sec["data"], sec["parts"], part_run="run2")
+    write("module_asymmetric_growth", {**ag["data"], "schema": 2}, ag["parts"])
+    reporting_common.drop_board_data(runners.VALUE_CHAIN_LATEST)
+
+    def broken(*a, **k):
+        raise RuntimeError("the prices file is being replaced")
+    monkeypatch.setattr(read, "ticker_bars", broken)
+    monkeypatch.setattr(read, "recommendation", broken)
+    return {**out, "broken": get(TICKER)}
+
+
+def sample_text(answers: dict[str, dict]) -> str:
+    """One line per answer: the closes alone would be 600 lines otherwise."""
+    lines = (f" {json.dumps(name)}: {json.dumps(body, ensure_ascii=False)}" for name, body in answers.items())
+    return "{\n" + ",\n".join(lines) + "\n}\n"

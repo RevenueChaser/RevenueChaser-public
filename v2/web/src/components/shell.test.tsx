@@ -47,16 +47,20 @@ describe('screen toolbar', () => {
   });
 });
 
-/** #2269 UXV2A-F10: a screen with nowhere to take a ticker does not offer tickers; one that has a route still does. */
+/** avo 25 Dec 2026 (C32): a ticker opens its own page from every screen. */
 describe('command box', () => {
   const boards = [{ key: 'module_value_chain', name: 'Value Chain' }];
-  it('asks for a board only when the screen takes no ticker', () => {
-    const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} />);
-    expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Board');
-  });
-  it('asks for a ticker or a board where a ticker has a route', () => {
-    const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />);
-    expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Ticker or board');
+  it('takes a ticker to its own page from any screen', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ tickers: [{ ticker: 'VAL', name: 'Valaris' }] }) })));
+    window.history.replaceState(null, '', '/?view=board&board=module_vix');
+    const { getByRole, findByRole } = render(<CommandBox boards={boards} onPickBoard={() => undefined} />);
+    const box = getByRole('combobox', { name: 'Ticker or board' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'val' } });
+    await findByRole('option', { name: /Valaris/ });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(window.location.search).toBe('?view=ticker&ticker=VAL');
+    vi.unstubAllGlobals();
   });
   it('Enter on a list closed with Escape opens it again; only the next Enter takes the row', () => {
     const picked = vi.fn();

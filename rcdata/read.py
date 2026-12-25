@@ -1770,6 +1770,14 @@ def _cik(cik) -> str:
     return str(int(text)) if text.isdigit() else text
 
 
+def recommendation(ticker: str) -> dict | None:
+    """The newest month of ``recommendation_trend`` of the company ``ticker`` belongs to: its five analyst rating counts,
+    under whichever of its share classes they were asked. ``period`` is the month they are of, and may be an old one."""
+    wanted = company_tickers(ticker)
+    return next(iter(_rows("recommendation_trend", f"SELECT * FROM recommendation_trend WHERE ticker IN "
+                           f"({', '.join('?' * len(wanted))}) ORDER BY period DESC, ticker LIMIT 1", wanted)), None)
+
+
 def statements(cik, period_type: str = "quarterly", n: int = 8, fields: Iterable[str] | None = None) -> list[dict]:
     """``fundamental_fact`` rows of company ``cik``: its ``n`` newest period ends of ``period_type`` (``annual`` or
     ``quarterly``), one row per field (``fields`` only, when given), newest first. Every SEC row carries its
@@ -1980,12 +1988,15 @@ def estimates(tickers: Iterable[str]) -> list[dict]:
 
 def filing_items(ciks: Iterable, form: str, since=None) -> list[dict]:
     """The listed filings of several companies, one row per filing and 8-K item (``item`` NULL for a filing without
-    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``item``, of ``form`` only and filed on or after ``since``
-    (when given), by company, filing date and item."""
+    items): ``cik``, ``accession``, ``form``, ``filing_date``, ``report_date`` (the end of the period a periodic report is
+    about), ``item`` and ``accepted_at`` (when EDGAR accepted it, UTC), of ``form`` only and filed on or after ``since``
+    (when given), by company, filing date and item. A file built before version 12 has no ``accepted_at``: its rows come
+    without that key, which is why the columns are picked by pattern."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
     if not wanted:
         return []
-    sql = ("SELECT cik, accession, form, filing_date, item FROM filing_item WHERE kind = 'item' AND form = ? "
+    sql = ("SELECT COLUMNS('^(cik|accession|form|filing_date|report_date|item|accepted_at)$') FROM filing_item "
+           "WHERE kind = 'item' AND form = ? "
            f"AND cik IN ({', '.join('?' * len(wanted))})")
     params: list = [str(form), *wanted]
     if since is not None:
@@ -2547,6 +2558,9 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #2910: how many have a value, for ``app/column_fill.py``
+                 "count(premium) AS with_premium, count(volume) AS with_volume, count(open_interest) AS with_open_interest, "
+                 "count(opened_share) AS with_opened_share, "
                  # #746 step 6: only the evening sources' sessions count toward the 20 (UW's are another source);
                  # ThetaData's since the move (avo 10 Dec 2026), under the same name
                  "count(*) FILTER (WHERE oi_status = 'matched' AND source IN ('ibkr', 'thetadata')) AS ibkr_matched "

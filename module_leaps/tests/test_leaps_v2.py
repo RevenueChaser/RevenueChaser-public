@@ -86,3 +86,14 @@ def test_named_tickers_narrow_the_rows_and_change_nothing_else(stored):  # noqa:
     assert one["prints"] == [p for p in whole["prints"] if p["t"] == "NVDA"]
     assert {k: v for k, v in one.items() if k not in ("rows", "prints")} == {k: v for k, v in whole.items() if k not in ("rows", "prints")}
     assert board.payload(tickers=["ZZZZ"])["rows"] == [] and board.payload(tickers=None) == whole
+
+
+def test_the_columns_counted_for_grafana_home_are_the_pages(stored):  # noqa: F811
+    """``app/column_fill.py`` (#2910) counts the values in the store, not in the page's rows."""
+    from revenuechaser.app import column_fill
+    rows, counts = board.payload()["rows"], column_fill.count("module_leaps")
+    shown = {"premium": "prem", "volume": "vol", "open_interest": "oi", "opened_share": "share"}
+    for table, page in counts.items():
+        assert page["rows"] == len(rows) == 6
+        assert {c: n for c, (_, n) in page["cols"].items()} == {c: sum(r[shown[c]] is not None for r in rows) for c in page["cols"]}, table
+    assert 0 < counts["matched"]["cols"]["opened_share"][1] < 6          # the stale contract has none

@@ -62,13 +62,20 @@ class TestEmptyEarningsRange:
             runners.run_earnings_range(None, date(2026, 9, 7), date(2026, 9, 11))
         assert "2026-09-07 → 2026-09-11" in exc.value.message
 
-    def test_stale_artifact_is_overwritten_not_left_in_place(self, latest, monkeypatch):
-        latest.parent.mkdir(parents=True, exist_ok=True)
-        latest.write_text("<html>OLD BOARD WITH 40 TICKERS</html>", encoding="utf-8")
+    def test_a_page_with_companies_is_left_as_it_was(self, latest, monkeypatch):
+        """avo, 25 Dec 2026 (#2873): picking a day without a report must not empty the board."""
+        page = '<html><div class="sub">40 events · 3 bullish</div></html>'
+        latest.write_text(page, encoding="utf-8")
         _no_events(monkeypatch)
-        with pytest.raises(JobMessage):
+        with pytest.raises(JobMessage) as exc:
             runners.run_earnings_range(None, date(2026, 9, 5), date(2026, 9, 5))
-        assert "OLD BOARD" not in latest.read_text(encoding="utf-8")
+        assert latest.read_text(encoding="utf-8") == page
+        assert exc.value.message.endswith("The board was left as it was, with 40 companies.")
+        latest.unlink()                                        # with no page, or an empty one, the reason is still written
+        for day in (date(2026, 9, 5), date(2026, 9, 3)):
+            with pytest.raises(JobMessage):
+                runners.run_earnings_range(None, day, day)
+        assert "2026-09-03" in latest.read_text(encoding="utf-8")
 
 
 class TestNoEventsText:

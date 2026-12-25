@@ -10,6 +10,13 @@
 .rc-al-form > * { flex: none; }
 .rc-al-form .rc-suggest { width: 200px; }
 .rc-al-form .rc-al-price { width: 110px; }
+.rc-al-form select { width: 180px; }
+.rc-al-form .rc-al-points { width: 56px; }
+.rc-al-boards th:nth-child(1) { width: 15%; }
+.rc-al-boards th:nth-child(2) { width: 14%; }
+.rc-al-boards th:nth-child(3) { width: 19%; }
+.rc-al-boards th:nth-child(4) { width: 22%; }
+.rc-al-boards th:nth-child(6) { width: 100px; }
 .rc-al-form .rc-al-note { flex: 1 1 200px; width: auto; min-width: 0; }
 
 .rc-al-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

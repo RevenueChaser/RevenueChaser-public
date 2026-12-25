@@ -85,6 +85,34 @@ def test_a_company_is_kept_for_another_round_and_pays_only_the_way_back_to_one_s
     assert book.base[0, [11, 16, 21]] == pytest.approx([1, 1, 1])
 
 
+def test_a_company_kept_pays_what_a_trade_costs_now(tmp_path):
+    p = _panel(tmp_path, _grow([0.02, 0.0]), cap=np.where(np.arange(len(DAYS))[:, None] < 13, [1e9, 1e9], 1e7))
+    book, = engine.run(p, [_buy((10, 0), (15, 0))], 5, (), lambda cap, early: np.where(cap < 1e8, 0.03, 0.01))
+    worth = 1.02 ** 5
+    assert (book.trades, book.rounds, book.small) == (1, 1, 0)          # small by its value when it was bought
+    assert book.cost[0, [11, 15, 20]] == pytest.approx([0.01, 0.03 * (worth - 1), 0.03 * worth], rel=1e-4)
+
+
+def test_a_sale_pays_by_the_size_the_company_has_that_day(tmp_path):
+    cap = np.full((len(DAYS), 2), 1e9)
+    cap[13:, 0] = 1e7                                                   # it shrinks while it is held
+    cap[13:, 1] = np.nan                                                # its size is not known again: the last one stands
+    p = _panel(tmp_path, _grow([0.0, 0.0]), cap=cap)
+    by_size = lambda cap, early: np.where(cap >= 1e8, 0.01, 0.03)  # noqa: E731
+    fell, unknown = engine.run(p, [_buy((10, 0)), _buy((10, 1))], 5, (), by_size)
+    assert fell.cost[0, [11, 15]] == pytest.approx([0.01, 0.03])
+    assert unknown.cost[0, [11, 15]] == pytest.approx([0.01, 0.01])
+    end = len(DAYS) - 1                                                 # a round still open on the last day is sold there
+    late, = engine.run(p, [_buy((end - 2, 0))], 5, (), by_size)
+    assert late.cost[0, [end - 1, end]] == pytest.approx([0.03, 0.03])
+
+
+def test_purchases_of_the_smallest_companies_are_counted(tmp_path):
+    p = _panel(tmp_path, _grow([0.0, 0.0, 0.0]), cap=np.tile([49e6, 50e6, np.nan], (len(DAYS), 1)))
+    book, = engine.run(p, [_buy((10, 0), (10, 1), (10, 2), (15, 0))], 5, (), FREE)
+    assert (book.trades, book.rounds, book.small) == (3, 1, 2)
+
+
 def test_a_signal_is_bought_a_day_later_and_a_day_without_trade_is_no_purchase(tmp_path):
     idx = _grow([0.0, 0.0, 0.0])
     idx[31:, :2] *= 1.5                         # the day after the signal moves by half: nobody who waits for the close gets it
@@ -109,7 +137,7 @@ def test_a_holding_runs_over_the_turn_of_the_year(tmp_path):
     assert book.gain[0].sum() == pytest.approx(1.01 ** 20 - 1, rel=1e-4)
 
 
-@pytest.mark.parametrize("delret,why,main,harsh", [(-0.5, "GDR", 0.5, 0.5), (None, None, 1.0, 0.7), (None, "MER", 1.0, 1.0), (0.2, "MER", 1.2, 1.2)])
+@pytest.mark.parametrize("delret,why,main,harsh", [(-0.5, "GDR", 0.5, 0.5), (None, None, 1.0, 0.7), (None, "MER", 1.0, 1.0), (None, panel.GOES_ON, 1.0, 1.0), (0.2, "MER", 1.2, 1.2)])
 def test_a_company_whose_closes_stop(tmp_path, delret, why, main, harsh):
     idx = _grow([0.0, 0.0])
     idx[13:, 0] = np.nan

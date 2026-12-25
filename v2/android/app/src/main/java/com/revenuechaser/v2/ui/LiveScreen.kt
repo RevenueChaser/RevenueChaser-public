@@ -44,6 +44,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.contract.RcColors
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Quote
 import com.revenuechaser.v2.repo.QuoteHub
@@ -63,6 +69,7 @@ import com.revenuechaser.v2.repo.TAILNET_SAID
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val NY = ZoneId.of("America/New_York")
@@ -133,6 +140,12 @@ class LiveUiState {
         private set
     var bars by mutableStateOf<Bars?>(null)
     var table by mutableStateOf<FlowTable?>(null)
+    /** One bar size and one set of indicators for every ticker. */
+    var choice by mutableStateOf(LiveChoice())
+    /** What the door can calculate; null until it said so, and then the chart offers no choice. */
+    var registry by mutableStateOf<IndicatorRegistry?>(null)
+    /** Why the door does not take [choice]. */
+    var refused by mutableStateOf<String?>(null)
     /** The option flow stays chosen for the next ticker, as on the web. */
     fun open(ticker: String?) {
         if (ticker != sym) { bars = null; table = null }
@@ -147,11 +160,13 @@ class LiveUiState {
 
     companion object {
         /** What is open outlives a turn of the phone; its figures come with the next answer. */
-        val Saver = listSaver<LiveUiState, Any?>({ listOf(it.sym, it.flowOn) }) { (sym, flow) -> LiveUiState().apply { open(sym as String?); showFlow(flow == true) } }
+        val Saver = listSaver<LiveUiState, Any?>({ listOf(it.sym, it.flowOn, it.choice.query) }) { (sym, flow, chart) ->
+            LiveUiState().apply { open(sym as String?); showFlow(flow == true); choice = choiceOf(chart as String?) }
+        }
     }
 }
 
-/** One watch list with its prices as the ingest sees them. A press on a row opens its one-minute chart, and from there
+/** One watch list with its prices as the ingest sees them. A press on a row opens its chart, and from there
  * its option flow; the mark left of the ticker opens the lists it is on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -225,7 +240,7 @@ fun LiveScreen(
         }
 
         Text(
-            "Prices from IBKR snapshots, about one a second. A board price carries its own as-of date. Press a row for its one-minute chart.",
+            "Prices from IBKR snapshots, about one a second. A board price carries its own as-of date. Press a row for its chart.",
             color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
@@ -290,7 +305,7 @@ private fun LiveRow(sym: String, why: String?, nowMs: Long, live: Boolean, chose
 private const val COMPACT = "Compact"
 private const val EXPANDED = "Expanded"
 
-/** The opened ticker: its price, its one-minute candles, and under them its option flow once asked for. */
+/** The opened ticker: its price, its candles with the indicators chosen, and under them its option flow once asked for. */
 @Composable
 fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: Boolean, nowMs: Long) {
     val c = LocalRc.current
@@ -307,10 +322,19 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
             Box(Modifier.weight(1f)) { QuoteMark(q, feed.notLive[sym], nowMs, live, whole = true) }
             RcToggle("Options flow", ui.flowOn) { ui.showFlow(!ui.flowOn) }
         }
-        CoQuiet("Trades minute by minute, as IBKR streams them. Up to four tickers are charted at once.")
+        CoQuiet("Trades, ${bars?.tf?.takeIf { it > 1 }?.let { "$it minutes a candle" } ?: "minute by minute"}, as IBKR streams them. Up to four tickers are charted at once.")
         RcSegmented(listOf(COMPACT to COMPACT, EXPANDED to EXPANDED), size, Modifier) { size = it }
+        ui.registry?.let { registry ->
+            var menu by rememberSaveable { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RcSegmented(registry.sizes.map { "$it" to "${it}m" }, "${ui.choice.tf}", Modifier.weight(1f)) { ui.choice = ui.choice.copy(tf = it.toInt()) }
+                RcToggle("Indicators" + if (ui.choice.ind.isEmpty()) "" else " ${ui.choice.ind.size}", menu) { menu = !menu }
+            }
+            if (menu) IndicatorMenu(registry, ui.choice.ind) { ui.choice = ui.choice.copy(ind = it) }
+        }
+        ui.refused?.let { RcBanner("The door does not take this choice, so the chart does not follow it: $it", c.amber, c.amberSoft) }
         when {
-            bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, bars.forming(nowMs), if (size == EXPANDED) 420.dp else 240.dp)
+            bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, bars.forming(nowMs), if (size == EXPANDED) 420.dp else 240.dp, ui.registry)
             why != null -> RcNotice("IBKR gives no minute bars for $sym: $why")
             feedOff -> RcNotice("No minute bars for $sym yet: ${feedAway(feed)}")
             else -> { CoQuiet("Waiting for the first bars of $sym"); RcSkeletonRows(listOf(1f), 4) }
@@ -322,21 +346,65 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
 
 /** A candle's share of the width: its body and wick are apart from here on; the minutes before are a drag away. */
 private val BAR = 4.dp
+/** Fewer candles than fit (two days of 15 minutes are 52) widen up to this. */
+private val WIDEST_BAR = 14.dp
 
-/** One-minute candles over their volume, on one time axis. Drag for the earlier minutes, press for one minute's figures. */
+/** An indicator's own pane adds this to the chart, so the candles keep their height (contract §10). */
+private val OWN_PANE = 72.dp
+
+/** An indicator's lines over the bars [shown], [bar] px each. What is not settled yet, and the running candle's point, is
+ * muted; a histogram stands on zero, green over it and red under it. */
+private fun DrawScope.drawIndicator(x: Indicator, tone: Color, c: RcColors, shown: IntRange, bar: Float, running: Int?, y: (Double) -> Float) {
+    x.lines.forEach { line ->
+        val settled = Path()
+        val grey = Path()
+        var on: Path? = null
+        var before = Offset.Zero
+        shown.forEachIndexed { n, i ->
+            val v = line.v.getOrNull(i)
+            val muted = i < x.from || i == running
+            val at = Offset((n + 0.5f) * bar, if (v == null) 0f else y(v))
+            when {
+                v == null -> on = null
+                line.kind == "hist" -> drawRect(if (muted) c.muted else if (v >= 0) c.pos else c.neg, Offset(n * bar + bar * 0.1f, minOf(at.y, y(0.0))), Size(bar * 0.8f, maxOf(abs(at.y - y(0.0)), 1f)))
+                else -> {
+                    val path = if (muted) grey else settled
+                    // One path as long as the colour holds, so a dash runs on; another colour goes on from the last point.
+                    if (on !== path) (if (on == null) at else before).let { path.moveTo(it.x, it.y) }
+                    path.lineTo(at.x, at.y)
+                    on = path
+                    before = at
+                }
+            }
+        }
+        val stroke = Stroke(1.2.dp.toPx(), pathEffect = if (line.kind == "dashed") PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())) else null)
+        drawPath(settled, tone, style = stroke)
+        drawPath(grey, c.muted, style = stroke)
+    }
+}
+
+/** Candles over their volume, the indicators over them and in panes of their own under them, on one time axis. Drag for the
+ * earlier ones, press for one candle's figures. */
 @Composable
-private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp) {
+private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, registry: IndicatorRegistry?) {
     val c = LocalRc.current
-    // The minute at the right edge; null follows the newest.
-    var end by remember(sym) { mutableStateOf<Long?>(null) }
-    var pressed by remember(sym) { mutableStateOf<Long?>(null) }
+    // The candle at the right edge; null follows the newest. Another bar size starts at its newest again.
+    var end by remember(sym, b.tf) { mutableStateOf<Long?>(null) }
+    var pressed by remember(sym, b.tf) { mutableStateOf<Long?>(null) }
+    val over = b.ind.withIndex().filter { !it.value.own }
+    val under = b.ind.withIndex().filter { it.value.own }
+    val one = if (b.tf == 1) "minute" else "candle"
     val newest by rememberUpdatedState(b)
     val at = pressed?.let { b.t.indexOf(it) }?.takeIf { it >= 0 }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val fit = ((maxWidth - 50.dp) / BAR).toInt().coerceAtLeast(10)
+        val plot = maxWidth - 50.dp
+        val fit = (plot / BAR).toInt().coerceAtLeast(10)
         val shown = barsShown(b, end, fit)
-        val high = shown.maxOf { b.h[it] }
-        val low = shown.minOf { b.l[it] }
+        val wide = if (shown.count() < fit) minOf(plot / shown.count(), WIDEST_BAR) else BAR
+        // The scale takes the lines in: a Bollinger band lies outside the candles.
+        val lines = over.flatMap { x -> x.value.lines.flatMap { line -> shown.mapNotNull { line.v.getOrNull(it) } } }
+        val high = maxOf(shown.maxOf { b.h[it] }, lines.maxOrNull() ?: Double.NEGATIVE_INFINITY)
+        val low = minOf(shown.minOf { b.l[it] }, lines.minOrNull() ?: Double.POSITIVE_INFINITY)
         val most = shown.maxOf { b.v[it] }
         fun move(from: IntRange, by: Int) {
             val t = newest.t
@@ -345,17 +413,17 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp) {
         }
         fun step(by: Int): Boolean { pressed = b.t[((at ?: if (by > 0) shown.first - 1 else shown.last + 1) + by).coerceIn(shown)]; return true }
         Column {
-            Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().height(height + OWN_PANE * under.size), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Canvas(
                     Modifier.weight(1f).fillMaxHeight().clipToBounds().semantics {
-                        contentDescription = "$sym, one-minute candles and volume, ${barTime(b.t[shown.first])} to ${barTime(b.t[shown.last])}"
-                        at?.let { stateDescription = barSaid(b, it, forming) }
+                        contentDescription = "$sym, ${if (b.tf == 1) "one" else "${b.tf}"}-minute candles and volume, ${barTime(b.t[shown.first])} to ${barTime(b.t[shown.last])}"
+                        at?.let { stateDescription = listOf(barSaid(b, it, forming)).plus(b.ind.map { x -> "${x.label}: ${indicatorSaid(x, it)}." }).joinToString(" ") }
                         customActions = listOf(
-                            CustomAccessibilityAction("Next minute") { step(1) }, CustomAccessibilityAction("Previous minute") { step(-1) },
-                            CustomAccessibilityAction("Earlier minutes") { move(shown, -fit / 2); true }, CustomAccessibilityAction("Later minutes") { move(shown, fit / 2); true },
+                            CustomAccessibilityAction("Next $one") { step(1) }, CustomAccessibilityAction("Previous $one") { step(-1) },
+                            CustomAccessibilityAction("Earlier ${one}s") { move(shown, -fit / 2); true }, CustomAccessibilityAction("Later ${one}s") { move(shown, fit / 2); true },
                         )
-                    }.pointerInput(sym, fit) {
-                        val bar = BAR.toPx()
+                    }.pointerInput(sym, fit, b.tf, wide) {
+                        val bar = wide.toPx()
                         var from = shown
                         var gone = 0f
                         detectHorizontalDragGestures(onDragStart = { from = barsShown(newest, end, fit); gone = 0f }) { change, by ->
@@ -363,8 +431,8 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp) {
                             gone += by
                             move(from, -(gone / bar).roundToInt())
                         }
-                    }.pointerInput(sym, fit) {
-                        val bar = BAR.toPx()
+                    }.pointerInput(sym, fit, b.tf, wide) {
+                        val bar = wide.toPx()
                         detectTapGestures { tap ->
                             val seen = barsShown(newest, end, fit)
                             val t = newest.t.getOrNull(seen.first + (tap.x / bar).toInt())?.takeIf { it <= newest.t[seen.last] }
@@ -372,9 +440,11 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp) {
                         }
                     },
                 ) {
-                    val bar = BAR.toPx()
-                    val prices = size.height * 0.74f
-                    val floor = size.height
+                    val bar = wide.toPx()
+                    val pane = OWN_PANE.toPx()
+                    val floor = size.height - pane * under.size
+                    val prices = floor * 0.74f
+                    val running = b.t.lastIndex.takeIf { forming }
                     val span = (high - low).takeIf { it > 0 } ?: 1.0
                     fun y(v: Double) = ((high - v) / span * prices).toFloat()
                     for (i in 0..2) drawLine(c.border, Offset(0f, prices * i / 2), Offset(size.width, prices * i / 2), 1f)
@@ -384,27 +454,60 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp) {
                         drawRect(tone, Offset(x + bar * 0.4f, y(b.h[i])), Size(bar * 0.2f, maxOf(y(b.l[i]) - y(b.h[i]), 1f)))
                         val top = y(maxOf(b.o[i], b.c[i]))
                         drawRect(tone, Offset(x + bar * 0.1f, top), Size(bar * 0.8f, maxOf(y(minOf(b.o[i], b.c[i])) - top, 1f)))
-                        val tall = if (most > 0) (b.v[i] / most * size.height * 0.22f).toFloat() else 0f
+                        val tall = if (most > 0) (b.v[i] / most * floor * 0.22f).toFloat() else 0f
                         drawRect(tone, Offset(x + bar * 0.1f, floor - tall), Size(bar * 0.8f, tall))
                     }
-                    at?.takeIf { it in shown }?.let { i -> ((i - shown.first + 0.5f) * bar).let { x -> drawLine(c.muted, Offset(x, 0f), Offset(x, floor), 1.dp.toPx()) } }
+                    over.forEach { (place, x) -> drawIndicator(x, c.line(place), c, shown, bar, running, ::y) }
+                    under.forEachIndexed { n, (place, x) ->
+                        val top = floor + pane * n + 4.dp.toPx()
+                        val tall = pane - 8.dp.toPx()
+                        val (from, to) = paneScale(x, shown)
+                        fun at(v: Double) = top + ((to - v) / ((to - from).takeIf { it > 0 } ?: 1.0) * tall).toFloat()
+                        drawLine(c.border, Offset(0f, floor + pane * n), Offset(size.width, floor + pane * n), 1f)
+                        x.guides.filter { it in from..to }.forEach { drawLine(c.border, Offset(0f, at(it)), Offset(size.width, at(it)), 1f) }
+                        drawIndicator(x, c.line(place), c, shown, bar, running, ::at)
+                    }
+                    at?.takeIf { it in shown }?.let { i -> ((i - shown.first + 0.5f) * bar).let { x -> drawLine(c.muted, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx()) } }
                 }
                 Column(Modifier.width(44.dp).fillMaxHeight()) {
-                    Column(Modifier.weight(0.74f), verticalArrangement = Arrangement.SpaceBetween) {
-                        listOf(high, (high + low) / 2, low).distinct().forEach { Text(priceText(it, "", null), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+                    Column(Modifier.height(height * 0.74f), verticalArrangement = Arrangement.SpaceBetween) {
+                        listOf(high, (high + low) / 2, low).distinct().forEach { AxisText(priceText(it, "", null)) }
                     }
-                    Box(Modifier.weight(0.26f), contentAlignment = Alignment.TopStart) { Text(contracts(most), color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+                    Box(Modifier.height(height * 0.26f), contentAlignment = Alignment.TopStart) { AxisText(contracts(most)) }
+                    under.forEach { (_, x) ->
+                        val (from, to) = paneScale(x, shown)
+                        Column(Modifier.height(OWN_PANE).padding(vertical = 4.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            listOf(to, from).distinct().forEach { AxisText(threeDigits(it)) }
+                        }
+                    }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(end = 50.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                barTicks(b, shown).forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
+            // As wide as the candles, so a time stands under its own; under a few candles only the first has room.
+            val across = if (shown.count() < fit) wide * shown.count() else plot
+            Row(Modifier.width(maxOf(across, 80.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
+                barTicks(b, shown).take(if (across < 160.dp) 1 else 3).forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
             }
         }
     }
-    if (end != null) RcButton("To the newest minute", { end = null })
+    if (end != null) RcButton("To the newest $one", { end = null })
     Text(barSaid(b, at ?: b.t.lastIndex, forming), color = c.fg, fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
-    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. Regular hours of two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
+    // The legend: every indicator's numbers at the pressed candle, else at the last one.
+    b.ind.forEachIndexed { place, x ->
+        Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Swatch(c.line(place))
+            Text(x.label, color = c.muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+            Text(indicatorSaid(x, at ?: b.t.lastIndex), Modifier.weight(1f), color = c.fg, fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
+        }
+    }
+    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. ${if (b.tf == 1) "" else "${b.tf}-minute candles, made at the door from one-minute trades. "}Regular hours of two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
+    if (b.ind.isNotEmpty()) {
+        val rules = b.ind.mapNotNull { registry?.row(it.key) }.distinct().joinToString(" ") { "${it.label}: ${it.rule}." }
+        CoQuiet("$rules Grey: not settled yet, or the candle still running.".trim())
+    }
 }
+
+@Composable
+private fun AxisText(text: String) = Text(text, color = LocalRc.current.muted, fontSize = 11.sp, style = Tabular, maxLines = 1)
 
 /** The option flow of the opened ticker: one expiry at a time, calls left and puts right. */
 @Composable

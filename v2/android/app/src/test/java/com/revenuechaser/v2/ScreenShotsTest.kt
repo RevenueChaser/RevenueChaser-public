@@ -5,6 +5,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.Json
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.parseBars
+import com.revenuechaser.v2.ui.parseRegistry
+import com.revenuechaser.v2.ui.LiveChoice
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.LiveUiState
 import com.revenuechaser.v2.ui.LivePane
@@ -24,10 +27,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -66,9 +74,12 @@ import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
+import com.revenuechaser.v2.ui.BacktestOpened
+import com.revenuechaser.v2.ui.BacktestScreen
 import com.revenuechaser.v2.ui.CreditPicked
 import com.revenuechaser.v2.ui.CreditScreen
 import com.revenuechaser.v2.ui.CreditUiState
+import com.revenuechaser.v2.ui.LIFECYCLE_KIT
 import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
@@ -89,6 +100,14 @@ import com.revenuechaser.v2.ui.NewsUiState
 import com.revenuechaser.v2.ui.FinRead
 import com.revenuechaser.v2.ui.FinUiState
 import com.revenuechaser.v2.ui.FinancialsScreen
+import com.revenuechaser.v2.ui.CompanyAsks
+import com.revenuechaser.v2.ui.CompanyPage
+import com.revenuechaser.v2.ui.CompanyRead
+import com.revenuechaser.v2.ui.CompanyScreen
+import com.revenuechaser.v2.ui.CompanyWay
+import com.revenuechaser.v2.ui.LocalCompany
+import com.revenuechaser.v2.ui.OipdOddsRead
+import com.revenuechaser.v2.ui.RcWatchListSheet
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -129,6 +148,8 @@ import com.revenuechaser.v2.ui.VixUiState
 import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
+import com.revenuechaser.v2.ui.EarnBefore
+import com.revenuechaser.v2.ui.EarnPage
 import com.revenuechaser.v2.ui.EarningsNameSheet
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsFetchSheet
@@ -144,6 +165,7 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
 import com.revenuechaser.v2.ui.settings.ControlParts
@@ -158,6 +180,7 @@ import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
 import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
 import com.revenuechaser.v2.ui.DESTS
@@ -203,9 +226,9 @@ class ScreenShotsTest {
         Locale.setDefault(Locale.US)
     }
 
-    private fun shot(screen: @Composable () -> Unit) {
+    private fun shot(theme: String = "light", screen: @Composable () -> Unit) {
         compose.setContent {
-            RcTheme("light") { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
+            RcTheme(theme) { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
         }
     }
 
@@ -357,6 +380,41 @@ class ScreenShotsTest {
 
     @Test fun swingScanPanel() {
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(swingHead, SWING_KIT) } }
+        capture()
+    }
+
+    // Lifecycle (RC-public #65), on the web's invented companies.
+    private val lifecycleNow = Instant.parse("2026-12-25T09:00:00Z").toEpochMilli()
+    private val lifecycleBody = LIFECYCLE_SAMPLE.obj("envelope").toString().encodeToByteArray()
+    private val lifecycle = parseScreener(lifecycleBody, lifecycleNow)!!
+    private val lifecycleHead = LIFECYCLE_SAMPLE.obj("head")!!
+
+    @Test fun lifecycleList() {
+        shot { BoardScreen("module_lifecycle", Snapshot(lifecycleBody, null), lifecycle, lifecycleHead, null, lifecycleNow, false, {}) }
+        capture()
+    }
+
+    /** The filters hold on a group's tab too: of the two Aligned companies one has fewer shares. */
+    @Test fun lifecycleGroupFiltered() {
+        val ui = ScreenerUiState(FilterState(rules = setOf("fewer"))).apply { tabId = "aligned" }
+        shot { BoardScreen("module_lifecycle", Snapshot(lifecycleBody, null), lifecycle, null, null, lifecycleNow, false, {}, ui = ui) }
+        compose.onNodeWithText("A screen, not a tested buy signal.").assertExists()   // the head part is not here yet
+        compose.onNodeWithText("NWND").assertExists()
+        compose.onNodeWithText("FABK").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun lifecycleDetailSheet() {
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                RcDetailSheet(lifecycle.tabs[0].rows[2], null, lifecycleNow, kit = LIFECYCLE_KIT, head = lifecycleHead)
+            }
+        }
+        capture()
+    }
+
+    @Test fun lifecycleScanPanel() {
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(lifecycleHead, LIFECYCLE_KIT) } }
         capture()
     }
 
@@ -550,6 +608,27 @@ class ScreenShotsTest {
     @Test fun creditCompanies() {
         shot { Credit(folds = setOf("companies")) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))
+        capture()
+    }
+
+    // Backtest, on the web's invented runs.
+    private fun backtestShot(open: String? = null) = shot {
+        BacktestScreen(Snapshot("{}".toByteArray(), null), backtestAnswer(), open?.let { backtestResult(it) }?.let { BacktestOpened(it.head.key, it) }, coNow)
+    }
+
+    @Test fun backtestTries() {
+        backtestShot()
+        capture()
+    }
+
+    @Test fun backtestHeldUp() {
+        backtestShot("held")
+        capture()
+    }
+
+    @Test fun backtestNotTestable() {
+        backtestShot("few")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Not testable"))
         capture()
     }
 
@@ -800,8 +879,24 @@ class ScreenShotsTest {
     }
 
     @Test fun oipdMap() {
-        oipdShot { place = OipdPlace(map = true) }
+        oipdShot { place = OipdPlace("map") }
         scrollTo("All strikes")
+        capture()
+    }
+
+    /** Fed & CPI (#1819): Kalshi's contracts, about no ticker. */
+    private fun oddsShot(read: OipdOddsRead) = shot {
+        OipdScreen(OipdRead("SPY"), null, coNow, remember { OipdUiState().apply { place = OipdPlace("odds") } }, odds = read)
+    }
+
+    @Test fun oipdOddsFed() {
+        oddsShot(OipdOddsRead(oipdOddsAnswer(), reading = false))
+        capture()
+    }
+
+    @Test fun oipdOddsInflation() {
+        oddsShot(OipdOddsRead(oipdOddsAnswer(), reading = false, failed = "HTTP 503"))
+        scrollTo("Core CPI, 12 months")
         capture()
     }
 
@@ -924,6 +1019,85 @@ class ScreenShotsTest {
         capture()
     }
 
+    // The ticker page, on the web's invented companies.
+    private fun companyShot(key: String, page: CompanyPage = companyPage(key)) = shot { CompanyScreen(page, companyNow, lists = listOf(WatchList("c", "Core", listOf("NWND", "BRIO")))) }
+
+    @Test fun companyTop() {
+        companyShot("full")
+        capture()
+    }
+
+    @Test fun companyChartAndValuation() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Quick remarks"))
+        capture()
+    }
+
+    @Test fun companyCards() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Co-movement"))
+        capture()
+    }
+
+    @Test fun companyFoot() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Open Implied Probability"))
+        capture()
+    }
+
+    @Test fun companyOnNoBoard() {
+        companyShot("alone")
+        capture()
+    }
+
+    @Test fun companyBoardsUnread() {
+        companyShot("broken")
+        capture()
+    }
+
+    @Test fun companyDidNotLoad() {
+        companyShot("full", CompanyPage("NWND", reading = false, answer = CompanyRead(trouble = "the door did not answer")))
+        compose.onNodeWithText("The page did not load (the door did not answer). Press Refresh to try again.").assertExists()
+    }
+
+    @Test fun companyLinesOpenTheirPages() {
+        val opened = mutableListOf<String>()
+        shot { CompanyScreen(companyPage("full"), companyNow, CompanyAsks(back = { opened += "back" }, company = { opened += it }, board = { opened += it })) }
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Live chart").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("BRIO · Brio Payments Holdings"))
+        compose.onNodeWithText("BRIO · Brio Payments Holdings").performClick()
+        assertEquals(listOf("back", "live", "BRIO"), opened)
+    }
+
+    /** The page's way to a board: it opens on the company, in the tab that has it, and says so when it has none. */
+    @Test fun companyOpensTheBoardOnItself() {
+        val ui = ScreenerUiState()
+        val opened = mutableListOf<String>()
+        var asked by mutableStateOf<Pair<String, String>?>("module_fundamentals" to "GOLF")
+        shot {
+            CompositionLocalProvider(LocalCompany provides CompanyWay(asked = asked) { asked = null }) {
+                BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ui, onOpenRow = { _, row -> opened += row.id })
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("GOLF"), opened)
+        assertEquals("Turnaround", board.tabs.first { it.id == ui.tabId }.title)
+        assertEquals(null, asked)
+        asked = "module_fundamentals" to "ZZZZ"
+        compose.onNodeWithText("ZZZZ is not on this board.").assertExists()
+    }
+
+    @Test fun companyPageFromAnyBoardsListSheet() {
+        val done = mutableListOf<String>()
+        var up by mutableStateOf(false)
+        shot { CompositionLocalProvider(LocalCompany provides CompanyWay(up, { done += it })) { RcWatchListSheet("NWND", emptyList(), { _, _, _, _ -> }) { done += "closed" } } }
+        compose.onNodeWithText("Ticker page").performClick()
+        assertEquals(listOf("closed", "NWND"), done)
+        up = true
+        compose.onNodeWithText("Ticker page").assertDoesNotExist()
+    }
+
     // SPX Gamma, on the web's invented days: "uw" from Unusual Whales, "chain" from ThetaData's evening chain.
     private val spxFresh = Snapshot(null, coNow, null, checked = true)
     private fun spxShot(key: String = "uw", vararg folds: String) = shot { SpxGammaScreen(spxFresh, spxAnswer(key), null, spxDays(), null, coNow, remember { SpxUiState().apply { this.folds = folds.toSet() } }) }
@@ -1037,7 +1211,8 @@ class ScreenShotsTest {
     private fun earnSheet(ticker: String, window: Int = 8) = earningsAnswer("page").page!!.let { p -> shot { EarningsNameSheet(p, p.names.first { it.ticker == ticker }, window, {}) } }
 
     @Test fun earningsFetchDays() {
-        shot { EarningsFetchSheet(LocalDate.parse("2026-12-24"), setOf(LocalDate.parse("2026-12-28"), LocalDate.parse("2026-12-29"))) {} }
+        shot { EarningsFetchSheet(LocalDate.parse("2026-12-24"), setOf(LocalDate.parse("2026-12-28"), LocalDate.parse("2026-12-29")),
+            before0 = EarnBefore(EarnPage(83, "Thursday, December 24, 2026 06:35 ET"), picked = 41, kept = EarnPage(1, "Wednesday, December 23, 2026 06:35 ET", "x"))) {} }
         capture()
     }
 
@@ -1388,10 +1563,10 @@ class ScreenShotsTest {
         capture()
     }
 
-    private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
+    private fun livePane(flow: Boolean, theme: String = "light", set: LiveUiState.() -> Unit = {}) {
         liveFrame()
         val ui = LiveUiState().apply { open("ALDR"); showFlow(flow); bars = liveBars(); set() }
-        shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
+        shot(theme) { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
     }
 
     @Test fun liveChart() {
@@ -1406,6 +1581,48 @@ class ScreenShotsTest {
         chart.performTouchInput { click(center) }
         compose.onNodeWithText("To the newest minute").assertExists()
         compose.onNodeWithText("Minute 9 Dec", substring = true).assertExists()
+        capture()
+    }
+
+    /** The door's answer for five indicators on 5-minute candles, two of them in panes of their own. */
+    private fun liveIndicatorPane(theme: String) {
+        val answer = Json.parseToJsonElement(java.io.File("../../web/src/live/bars.sample.json").readText()).jsonObject["answer"].toString()
+        livePane(false, theme) {
+            bars = parseBars(answer)
+            registry = parseRegistry(LIVE_REGISTRY)
+            choice = LiveChoice(5, bars!!.ind.map { it.key })
+        }
+    }
+
+    /** The line colours on the dark card: the one picture of the app in dark. */
+    @Test fun liveIndicatorsDark() {
+        liveIndicatorPane("dark")
+        capture()
+    }
+
+    @Test fun liveIndicators() {
+        liveIndicatorPane("light")
+        compose.onNodeWithText("RSI 14").assertExists()
+        compose.onNodeWithText("MACD 0.301 · signal 0.406 · histogram -0.106 (not settled yet)").assertExists()
+        capture()
+        compose.onNodeWithText("Indicators 5").performClick()
+        // Both places under the candles are taken; over them one is free.
+        compose.onNodeWithText("+ RSI").assertIsNotEnabled()
+        compose.onNodeWithText("+ EMA").performClick()
+        compose.onNodeWithText("Indicators 6").assertExists()
+        compose.onNodeWithText("+ EMA").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Remove RSI 14").performClick()
+        compose.onNodeWithText("Indicators 5").assertExists()
+        compose.onNodeWithText("15m").performClick()
+        compose.onNodeWithContentDescription("ALDR, 5-minute candles", substring = true).assertExists()   // until the door answers
+    }
+
+    @Test fun liveIndicatorMenu() {
+        livePane(false) {
+            registry = parseRegistry(LIVE_REGISTRY)
+            choice = LiveChoice(1, listOf("ema:20", "bb:20:2", "macd:12:26:9"))
+        }
+        compose.onNodeWithText("Indicators 3").performClick()
         capture()
     }
 
@@ -1583,6 +1800,15 @@ class ScreenShotsTest {
         compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
         compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
         capture()
+    }
+
+    @Test fun alertsOnABoard() {
+        val ui = AlertsUiState().apply { board = "module_asymmetric_growth"; cond = "points"; points = "7"; boardTicker = "EEE" }
+        val sent = mutableListOf<String>()
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), emptyList(), true, false, ALERTS_NOW, ui, asks = AlertsAsks(press = { path, body, _ -> sent += "$path $body" })) }
+        capture()
+        compose.onNodeWithText("Set board alert").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(listOf("""save {"board":"module_asymmetric_growth","cond":"points","ticker":"EEE","level":7,"note":""}"""), sent)
     }
 
     @Test fun alertsNotWatchedAndNotificationsOff() {

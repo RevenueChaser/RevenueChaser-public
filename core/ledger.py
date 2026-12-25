@@ -50,7 +50,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from revenuechaser.core import calendar, rawstore
 
@@ -237,6 +237,9 @@ def ohlc_complete(session: date, tickers) -> set[str]:
 # D01, the daily bars RC-Daily-Bars writes (``core/prices.py``, #156): one row per session, written once, after the
 # session's close + 30 min. It lives in its own file (prices.duckdb).
 _D01 = "price_bars_daily"
+# The session bars of the asked names. A carried-forward row of a name that stopped trading is none (#2165).
+_D01_BARS_OF = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS NULL)"
+D01_RECENT_DAYS = 14
 
 
 def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, float | None]]:
@@ -257,8 +260,7 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
     tickers = sorted({_norm(t) for t in tickers if _norm(t)})
     if not tickers:
         return {}
-    # A carried-forward row of a name that stopped trading is not a session bar (#2165).
-    where, params = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS NULL)", [tickers]
+    where, params = _D01_BARS_OF, [tickers]
     if upto is not None:
         where, params = where + " AND session_date <= ?", [tickers, upto]
     try:
@@ -270,6 +272,29 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
         logger.warning("forecast ledger: the D01 bars could not be read (%s)", exc)
         return {}
     return {r["ticker"]: (str(r["last_day"])[:10], r["fetched_at"]) for r in rows if r.get("last_day") is not None}
+
+
+def d01_newest_day(tickers) -> str | None:
+    """Newest D01 session ('YYYY-MM-DD') over ``tickers`` together, ``None`` when none has a bar or the read fails.
+
+    The last ``D01_RECENT_DAYS`` are read first: a bar there is newer than every bar before them, so the answer is the
+    same, and the view need not join its 31 million bars to their split factors for one date (12 s on a board open,
+    #2913). Every bar is read only when no name has one in those days.
+    """
+    tickers = sorted({_norm(t) for t in tickers if _norm(t)})
+    if not tickers:
+        return None
+    sql = f"SELECT max(session_date) AS day FROM {_D01} WHERE {_D01_BARS_OF}"
+    recent = calendar.today_ny() - timedelta(days=D01_RECENT_DAYS)
+    try:
+        from revenuechaser.core import prices
+        for where, params in ((" AND session_date >= ?", [tickers, recent]), ("", [tickers])):
+            rows = prices._read(sql + where, params, layer=True)
+            if rows and rows[0]["day"] is not None:
+                return str(rows[0]["day"])[:10]
+    except Exception as exc:  # noqa: BLE001 - as in d01_last_bars: no D01 is no date, never a failed Fetch
+        logger.warning("forecast ledger: the newest D01 day could not be read (%s)", exc)
+    return None
 
 
 def d01_has_session(session: date, ticker: str) -> bool:

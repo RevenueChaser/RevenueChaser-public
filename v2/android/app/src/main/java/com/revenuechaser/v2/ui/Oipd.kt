@@ -229,14 +229,15 @@ fun oipdCharts(e: OipdExpiry): List<F13Panel> {
 
 // ── the saved view: the web's keys; never the expiry, which is a day and not a way to look ──
 
-data class OipdPlace(val map: Boolean = false, val measure: String? = null)
+/** [tab] is the web's: `prob`, `map`, or `odds` for the "Fed & CPI" view. */
+data class OipdPlace(val tab: String = "prob", val measure: String? = null)
 val OIPD_VIEW_KEYS = setOf("filters", "query", "focal", "tab", "measure")
 
-fun oipdPlace(state: JsonObject?) = OipdPlace(state?.str("tab") == "map", state?.str("measure"))
+fun oipdPlace(state: JsonObject?) = OipdPlace(state?.str("tab")?.takeIf { it == "map" || it == "odds" } ?: "prob", state?.str("measure"))
 fun oipdView(place: OipdPlace, filters: FilterState, query: String, focal: String?, other: Map<String, JsonElement> = emptyMap()) = JsonObject(
     other + mapOf(
         "filters" to filtersToJson(filters.copy(q = query), REL_RULES), "query" to JsonPrimitive(query), "focal" to (focal?.let(::JsonPrimitive) ?: JsonNull),
-        "tab" to JsonPrimitive(if (place.map) "map" else "prob"),
+        "tab" to JsonPrimitive(place.tab),
     ) + (place.measure?.let { mapOf("measure" to JsonPrimitive(it)) } ?: emptyMap()),
 )
 fun oipdTicker(typed: String?): String? = typed?.trim()?.uppercase()?.takeIf(TICKER::matches)

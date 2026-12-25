@@ -9,6 +9,7 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { amsterdamTime } from '../format/format';
 import { DENSITIES, DENSITY_LABEL, setDensity, useDensity } from '../theme/density';
+import { openTicker } from './boards';
 import { Badge } from './primitives';
 import { JobLane } from './jobs';
 import { Rail } from './rail';
@@ -22,20 +23,20 @@ export type CommandBoxProps = {
   /** One entry point: a ticker **or** a board name (contract §9). */
   boards: readonly BoardRef[];
   onPickBoard: (key: string) => void;
-  /** Absent on a screen with nowhere to take a ticker: the box then suggests boards only (#2269 UXV2A-F10). */
+  /** A ticker always opens its own page, on every screen (avo 25 Dec 2026, C32); a gallery may take it itself. */
   onPickTicker?: (ticker: string) => void;
 };
 
 /** `command-box`: the app bar's one input. A ticker goes to its page, a board name opens the board. Both are
  * suggested as you type: the boards by name, the tickers from v1's list in v1's order (`tickers.ts`). */
-export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProps) {
+export function CommandBox({ boards, onPickBoard, onPickTicker = openTicker }: CommandBoxProps) {
   const [text, setText] = useState('');
   const [names, askNames] = useTickerNames();
   const suggestions = useMemo<Suggestion[]>(() => {
     const needle = text.trim().toLowerCase();
     if (needle === '') return [];
     const hits = boards.filter((board) => board.name.toLowerCase().includes(needle) || board.key.includes(needle)).slice(0, 4);
-    const tickers = (onPickTicker === undefined ? [] : matchTickers(names, text, 8 - hits.length)).map((row) => ({
+    const tickers = matchTickers(names, text, 8 - hits.length).map((row) => ({
       id: `ticker:${row.ticker}`,
       label: row.ticker,
       detail: row.name,
@@ -47,11 +48,11 @@ export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProp
       ...hits.map((board) => ({ id: `board:${board.key}`, label: board.name, detail: board.group ?? 'Board' })),
       ...(exact ? tickers.slice(1) : tickers),
     ];
-  }, [boards, names, onPickTicker, text]);
+  }, [boards, names, text]);
 
   function pick(item: Suggestion) {
     if (item.id.startsWith('board:')) onPickBoard(item.id.slice(6));
-    else onPickTicker?.(item.id.slice(7));
+    else onPickTicker(item.id.slice(7));
     setText('');
   }
 
@@ -66,17 +67,13 @@ export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProp
         onChange={setText}
         suggestions={suggestions}
         onPick={pick}
-        onEnterFree={
-          onPickTicker === undefined
-            ? undefined
-            : (typed) => {
-                onPickTicker(typed.toUpperCase());
-                setText('');
-              }
-        }
-        onFirstUse={onPickTicker === undefined ? undefined : askNames}
-        label={onPickTicker === undefined ? 'Board' : 'Ticker or board'}
-        placeholder={onPickTicker === undefined ? 'Board' : 'Ticker or board'}
+        onEnterFree={(typed) => {
+          onPickTicker(typed.toUpperCase());
+          setText('');
+        }}
+        onFirstUse={askNames}
+        label="Ticker or board"
+        placeholder="Ticker or board"
         inputClassName="rc-command-input"
       />
     </div>
@@ -306,16 +303,23 @@ export function StatusLine({ rows, build, asof, running, cost = [] }: StatusLine
 
 export type DetailRailProps = {
   title: string;
+  /** The company the rail is about: its head then leads to the company's own page. */
+  ticker?: string;
   children: ReactNode;
   onClose: () => void;
 };
 
 /** `detail-rail`: a row opens it; the phone's counterpart is a modal bottom sheet (contract §9). */
-export function DetailRail({ title, children, onClose }: DetailRailProps) {
+export function DetailRail({ title, ticker, children, onClose }: DetailRailProps) {
   return (
     <aside className="rc-detail-rail" data-rc="detail-rail" aria-label={title}>
       <header className="rc-detail-head">
         <h2 className="rc-detail-title">{title}</h2>
+        {ticker !== undefined && (
+          <button type="button" className="rc-detail-page" onClick={() => openTicker(ticker, 'row')}>
+            Ticker page
+          </button>
+        )}
         <button type="button" className="rc-icon-button" onClick={onClose} aria-label="Close">
           ×
         </button>

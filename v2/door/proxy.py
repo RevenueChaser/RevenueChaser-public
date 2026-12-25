@@ -20,7 +20,7 @@ HTTP object in its signature:
     Forwarded with no login. A Read route may not change anything, which
     ``v2/tests/test_door_proxy.py`` holds to by reading the patterns themselves.
 ``PRIVATE``
-    A read of the owner's own data (#1818): forwarded only with a ``Tailscale-User-Login``, and only when the browser
+    A read of the owner's own data (#1818, #1819): forwarded only with a ``Tailscale-User-Login``, and only when the browser
     does not say the request came from another page. **Which** login may read it is the dashboard's rule, not the door's.
 ``WRITE``
     Forwarded only with a ``Tailscale-User-Login`` and the caller's ``X-RC-Panel``, and only when the browser does
@@ -167,6 +167,8 @@ ROUTES: tuple[Route, ...] = (
         # the job that reads the PDFs (`/run/credit_report`) has no row.
         "/api/credit-report/v2",
         "/api/credit-report/v2/debts",
+        # Backtest (#2325): what a rule may be and every rule tried, or with ``?run=`` one result. RUN is a press, below.
+        "/api/backtest/v2",
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
@@ -195,6 +197,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/spxgamma/v2/days",
         # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
         "/api/earnings/v2",
+        "/api/earnings/v2/before-fetch",
         # The ticker page (step 10): one company's stored facts from every board. A live read; it has no job.
         "/api/company/v2",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
@@ -202,7 +205,8 @@ ROUTES: tuple[Route, ...] = (
     ),
     # ── Private: the owner's own data, read with a login ────────────────────────────────────────────────────────
     # Portfolio (#1818): avo's positions as IBKR's last report has them. The job that asks IBKR has no row.
-    *_private("/api/portfolio/v2"),
+    # Implied Probability's "Fed & CPI" view (#1819): the stored market odds, whose permission is for avo's own research.
+    *_private("/api/portfolio/v2", "/api/oipd/odds"),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
     # both shapes are named rather than one wildcard: a wildcard would forward a depth the table never read.
@@ -275,11 +279,18 @@ ROUTES: tuple[Route, ...] = (
         # SEC 13F's REFRESH (same plan, step 7): v1's own job route. The job reads the store and asks no provider, so the
         # board has no Fetch to keep apart (`app/runners.build_sec13f`).
         "/run/module_sec_13f",
+        # Lifecycle's REFRESH (#65): the board's one job. It reads the store, asks no provider and freezes nothing.
+        "/run/module_lifecycle",
         # The Fetch of SPX Gamma for one day and of Earnings Radar for the picked days, v1's own job routes (parity with
         # v1, 24 Dec 2026). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets.
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
         "/run/spxgamma",
         "/run/earnings",
+        # The page the last Earnings Radar Fetch replaced stands again (avo, 25 Dec 2026, #2873). A job that moves two files.
+        "/run/earnings/put-back",
+        # RUN on the Backtest board (#2325; avo, 25 Dec 2026: "Hepsini kurmaya başla"): one rule on the past. The dashboard
+        # checks it against its catalogue, runs it in a child process and adds one row to the board's own file.
+        "/run/backtest",
         # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
         # store file; the dashboard refuses a second press while one runs.
         "/run/storage-picture",
@@ -335,6 +346,9 @@ FORM = "application/x-www-form-urlencoded"
 #: past SPX Gamma day again) and Earnings Radar's open ``start``/``end`` range never cross.
 BODY_DAYS = {"/run/spxgamma": ("date", 1), "/run/earnings": ("dates", 200)}
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}\Z", re.ASCII)
+#: Putting a page back names one kept page, as ``module_earnings_radar/kept.py`` names them.
+_KEPT_PAGE = re.compile(rb"page=\d{8}T\d{12}Z\Z", re.ASCII)
+BODY_PATTERN = {"/run/earnings/put-back": _KEPT_PAGE}
 
 
 class UnsafeUpstream(RuntimeError):
@@ -449,14 +463,16 @@ def body_allowed(upstream_path: str, headers, body: bytes, query: str = "") -> b
 
     The content type counts too: the dashboard reads ``no_fetch=1`` sent as plain text as an empty form.
     """
-    only, days = ONLY_BODY.get(upstream_path), BODY_DAYS.get(upstream_path)
-    if only is None and days is None:
+    only, days, pattern = (rule.get(upstream_path) for rule in (ONLY_BODY, BODY_DAYS, BODY_PATTERN))
+    if only is None and days is None and pattern is None:
         return True
     got = _lower(headers)
     if (got.get("content-type") or "").partition(";")[0].strip().lower() != FORM:
         return False
-    if days is None:
+    if only is not None:
         return body == only
+    if pattern is not None:
+        return not query and pattern.match(body) is not None
     # The dashboard keeps a Fetch from v2 off a busy store by this header's value, so no other value may cross.
     return (got.get(PANEL_HEADER.lower()) or "").strip() == "v2" and not query and _names_days(body, *days)
 

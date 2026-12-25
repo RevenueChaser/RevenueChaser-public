@@ -35,6 +35,12 @@ def test_the_bar_rises_with_the_tries_and_never_falls_under_three():
     assert bars[2] == pytest.approx(3.46, abs=0.01) and bars[3] == pytest.approx(3.68, abs=0.01)
 
 
+def test_the_best_of_many_by_luck_is_on_the_curve_of_the_bar():
+    draws = np.random.default_rng(8).standard_t(30, (20000, 13)).max(axis=1)
+    assert verdict.luck(13, 120) == pytest.approx(np.median(draws), abs=0.02)
+    assert verdict.luck(13, 120) > verdict.luck(13, 2000)
+
+
 def test_the_error_is_newey_west_by_hand():
     x = np.array([1.0, 2.0, 4.0, 3.0, 5.0, 4.0, 6.0, 9.0])
     e, n = x - x.mean(), len(x)

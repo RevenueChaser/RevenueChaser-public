@@ -42,7 +42,7 @@ mutation check needs a named function to mutate.
 | Class | What the door does |
 |---|---|
 | **Read** | forwarded with no login. A Read route may not change anything, which the tests hold to by reading the patterns themselves |
-| **Private** | a read of the owner's own data (#1818): forwarded only with a non-empty `Tailscale-User-Login`, and only when the browser does not say the request came from another page. Which login may read it is the dashboard's rule (`RC_OWNER_LOGIN`), not the door's |
+| **Private** | a read of the owner's own data (#1818, #1819): forwarded only with a non-empty `Tailscale-User-Login`, and only when the browser does not say the request came from another page. Which login may read it is the dashboard's rule (`RC_OWNER_LOGIN`), not the door's |
 | **Write** | forwarded only with a non-empty `Tailscale-User-Login` **and** the caller's own `X-RC-Panel`, and only when the browser does not say the request came from another page. Logged, allowed or refused |
 | **Guarded** | refused `403` outright, by either method, whatever headers it carries, and never forwarded |
 
@@ -82,7 +82,7 @@ And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
 And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
 screen allowlist (`core/view_store.SCREENS`).
-And avo's price alerts (#1238 step 17): `/api/settings/alerts`, armed and fired, from the ops store.
+And avo's price and board alerts (#1238 step 17): `/api/settings/alerts`, armed and fired, from the ops store.
 And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
 (what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
 `/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
@@ -92,8 +92,10 @@ the board has no job, so it has no press either (`/run/module_leaps` is 404 here
 And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks a read report) and
 `/api/credit-report/v2/debts` (its two debt sections). Both are live reads, as v1's page is; the job that has the weekly
 PDFs read (`/run/credit_report`) is 404 here.
+And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
+reads the board's file and starts nothing.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
-v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
+v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view is class Private, below.
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
 two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
@@ -107,8 +109,9 @@ And Financials': `/api/financials/v2` (`?ticker=`: the models of one company, co
 `/api/financials/v2/names`. Its Fetch (`/run/quick`) writes v1's one report file and is 404 here.
 And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page of a stored day as data; `?rebuild=1` builds it
 again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
-And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
-is a press, below.
+And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again) and
+`/api/earnings/v2/before-fetch` (`?dates=`: the companies on the board, at most how many those days would bring, and the
+page that can be put back). Its Fetch is a press, below.
 And the ticker page's: `/api/company/v2` (`?ticker=`: one company's stored facts, cut from each board's written file and the
 stores; `?refresh=1` reads them again). It has no job.
 And Welcome's: `/api/welcome/v2` (the header and the cards of v1's page as data, read from the stores). Its Fetch
@@ -118,6 +121,8 @@ Class **Private**, the owner's own data:
 
 `/api/portfolio/v2` (Portfolio, #1818: the positions of the newest IBKR report; `?account=` is a place in its list). The job
 that asks IBKR (`/run/portfolio`) belongs to its timer and is 404 here.
+`/api/oipd/odds` (Implied Probability's "Fed & CPI" view, #1819: the market odds stored on this machine, whose permission is
+for the owner's own research).
 
 Class **Write**, the presses Settings makes:
 
@@ -139,17 +144,22 @@ board). Both only re-cluster stored prices; `/run/module_comovement`, which Fetc
 And the Relatedness board's REFRESH: `/run/module_relatedness/refresh`, a dashboard route that can only queue the
 store-only run; `/run/module_relatedness`, the weekly Fetch that may be paid, stays Guarded.
 And the SEC 13F board's REFRESH: `/run/module_sec_13f`, v1's own job route. The job reads the store and asks no provider,
-so there is no Fetch to keep apart.
+so there is no Fetch to keep apart. The Lifecycle board's is the same kind of press: `/run/module_lifecycle` (#65);
+from v2 it is refused while any job or store build runs, because one scan reads every stored price.
 And two Fetches, v1's own job routes (parity with v1, 24 Dec 2026): `/run/spxgamma` (one day) and `/run/earnings` (the
 picked days). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets. The door
 forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or `dates=YYYY-MM-DD,...` alone (else 400),
 so `force` and an open range never cross; a query string is 400 too. The dashboard answers 409 to such a press while any job is queued or running,
 while anything else writes the stores, and in the 15 minutes before the prices build; a second press gets the first one's id. That is asked once, at the press: a job
 or timer that starts later queues or waits for its lock as it does behind v1's button.
+And `/run/earnings/put-back` (avo, 25 Dec 2026, #2873): the page the last Earnings Radar Fetch replaced stands again. Its form is
+`page=` and the name of one kept page, nothing else.
+And RUN on the Backtest board (#2325): `/run/backtest`, a rule as JSON in the form. The dashboard checks it against its catalogue, runs it in
+a child process with its own memory limit and adds one row to the board's own file; it reads no store and calls no provider.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And avo's price alerts (#1238 step 17): `/api/settings/alerts/save` · `/api/settings/alerts/arm` ·
-`/api/settings/alerts/delete`. Append-only in the ops store (`core/alert_store.py`); no job, no provider.
+`/api/settings/alerts/delete`. Append-only in the ops store (`core/alert_store.py`, `app/board_alerts.py`); no job, no provider.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
 `/api/watchlists/{list_id}/tick/{ticker}`.
 And the Fundamentals scan settings' Save and Defaults (avo, 11 Dec 2026, decision J1), effective at the next scan:
