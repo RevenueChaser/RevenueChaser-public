@@ -117,6 +117,13 @@ def test_a_percent_that_is_not_that_customers_own_leaves_the_share(share, quote,
     message = f"Company: X\n{tagged}{quote}"
     assert _checked(quote, share, message)["share"] == share
     assert _checked("Acme accounted for 40% of net sales.", share)["share"] is None
+    assert _checked("Acme accounted for 40% of net sales; no other customer exceeded 10%.", share)["share"] is None
+
+
+def test_another_customers_tagged_share_does_not_save_a_wrong_one():
+    quote = "Acme accounted for 40% of net sales."
+    message = f"Company: X\n- Bolt: 12.0% of revenue in the year ended 2026-06-30\n{quote}"
+    assert _checked(quote, 0.12, message)["share"] is None
 
 
 def test_a_stand_in_name_goes_when_one_named_customer_has_its_share():

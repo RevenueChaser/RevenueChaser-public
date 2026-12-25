@@ -291,9 +291,10 @@ def _named(values) -> list[str]:
 _RECEIVABLE = re.compile(r"\breceivables?\b", re.I)
 _SALES = re.compile(r"\b(sales|revenues?)\b", re.I)
 _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|per\s?cent\b)", re.I)
-#: A percent that is a floor or of several customers together says nothing against one customer's own share.
-_NOT_ITS_OWN = re.compile(r"\b(more than|over|at least|exceed\w*|in excess|together|combined|collectively|aggregate|total of)\b",
-                          re.I)
+#: A percent that is a floor, or one of several customers together, says nothing against one customer's own share.
+_FLOOR = re.compile(r"\b(more than|over|at least|exceed\w*|in excess of|greater than)\s+(?=\d)" + _PERCENT.pattern, re.I)
+_TOGETHER = re.compile(r"\b(together|combined|collectively|aggregate|total of)\b", re.I)
+_TAGGED = re.compile(r"^- (.+): (\d+\.\d)% of revenue in the year ended ", re.M)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
 _PLACEHOLDER = re.compile(r"(customer|client|distributor)s?\s+(no\.?\s*)?"
@@ -308,11 +309,15 @@ def _year_end(message: str) -> date | None:
     return date.fromisoformat(m.group(1)) if m else None
 
 
-def _another_percent(share: float, quote: str, message: str) -> bool:
-    """Whether ``quote`` states percentages and none is ``share``. A share that a tagged line of the message gives stands,
-    whatever sentence the model quoted beside it."""
-    stated = [float(x.replace(",", ".")) for x in _PERCENT.findall(quote)]
-    if not stated or _NOT_ITS_OWN.search(quote) or f": {share:.1%} of revenue in the year" in message:
+def _another_percent(party: dict, message: str) -> bool:
+    """Whether the customer's quote states percentages and none is its share. A share that the customer's tagged line in
+    the message gives stands, whatever sentence the model quoted beside it."""
+    share, quote = party["share"], party.get("quote") or ""
+    stated = [float(x.replace(",", ".")) for x in _PERCENT.findall(_FLOOR.sub(" ", quote))]
+    if not stated or _TOGETHER.search(quote):
+        return False
+    me = resolve_key(party.get("name"))
+    if any(resolve_key(name) == me and pct == f"{100 * share:.1f}" for name, pct in _TAGGED.findall(message)):
         return False
     return round(min(abs(x - 100 * share) for x in stated), 6) > SAME_PERCENT
 
@@ -330,7 +335,7 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
     quote, year = party.get("quote") or "", party.get("share_year")
     if _RECEIVABLE.search(quote) and not _SALES.search(quote):
         return "receivables"
-    if _another_percent(party["share"], quote, message):
+    if _another_percent(party, message):
         return "another percent"
     if year and year_end and year < (year_end.year if year_end.month > 5 else year_end.year - 1):
         return "earlier year"
