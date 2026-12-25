@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from scipy import stats
 
 from . import engine, rules, run, selfcheck, store, verdict
+from .costs import TABLE
 from .panel import FIRST_RULE_YEAR, HALF_YEAR, LAST_YEAR
 
 TITLE = "Backtest"
@@ -20,7 +21,9 @@ HELP = [
     "stood on an exchange each day. For those our check only shows that they are matched, not that a second source agrees.",
     "A company that meets the rule at a close is bought at the next day's close with one equal stake and sold after the days you picked. "
     "If it still meets the rule then, it is kept for another round.",
-    "It is measured against the whole list bought on the same days and held as long. Costs depend on the company's size and the years.",
+    "It is measured against the whole list bought on the same days and held as long. A trade costs "
+    f"{100 * TABLE[1][-1]:.1f} % of the stake in the largest companies, {100 * TABLE[1][0]:.1f} % in the smallest and "
+    f"{100 * TABLE[0][0]:.1f} % in the smallest before {HALF_YEAR}.",
     "Every rule that shows a result counts as a try, for good: the more rules are tried, the better the best one looks by luck, so the "
     "bar rises. Tries in your head or on another site are not counted.",
     f"Years after {LAST_YEAR} are not in the file. They stay closed for the tests that need years nobody has looked at.",
