@@ -313,3 +313,11 @@ it('the switch turns to the stocks and back; a name without a chain can be picke
   await settled(sample.uw);
   expect(window.location.search).not.toContain('stock');
 });
+
+it('back on SPX without a page to draw, the address no longer names the stock (#62)', async () => {
+  open('&stock=TSLA', [...STOCKS, [/\/api\/spxgamma\/v2$/, { ok: true, day: null, message: 'No SPX day.' }]]);
+  await waitFor(() => expect(part('spxgamma-levels').textContent).toContain('400.00'));
+  press('SPX');
+  await waitFor(() => expect(screen.getByText('No SPX day.')).toBeTruthy());
+  expect(window.location.search).not.toContain('stock');
+});

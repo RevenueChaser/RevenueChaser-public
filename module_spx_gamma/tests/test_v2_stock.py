@@ -81,7 +81,7 @@ def test_a_missing_level_keeps_its_place_and_says_why(stored):
     assert _tiles(_get("?ticker=NOFLIP"))[3]["note"] == "no sign change within 10% of the close"
     bare = _get("?ticker=BARE")
     assert [t["value"] for t in _tiles(bare)] == ["100.00", "—", "—", "—"]
-    assert bare["banners"][1].startswith("Partial: 100%")
+    assert "is not known" in bare["banners"][1] and [c["t"] for c in bare["chips"]] == ["Untested"]
     assert [b["kind"] for b in bare["groups"][1]["blocks"]] == ["note"]
 
 
@@ -114,8 +114,8 @@ def test_what_has_no_levels_says_what_happens_next(stored):
     assert names["OLDUW"] is None                              # UW's flip was made by another rule
     assert _get()["day"] is None and _get()["message"] == v2_stock.PICK
     assert "No option chain is stored for NEW yet" in _get("?ticker=NEW")["message"]
-    for off in ("SPX", "NOTHERE"):
-        assert "is not on the option watch list" in _get(f"?ticker={off}")["message"]
+    assert "is not on the option watch list" in _get("?ticker=NOTHERE")["message"]
+    assert _get("?ticker=SPX")["message"] == "SPX has its own view: press SPX above."
 
 
 def test_a_bad_ask_is_refused_and_an_unreadable_list_is_said(stored, monkeypatch):

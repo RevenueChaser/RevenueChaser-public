@@ -65,6 +65,8 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
     is none; None for a day that is not stored."""
     if ticker is None:
         return {"day": None, "message": PICK}
+    if ticker == "SPX":
+        return {"day": None, "message": "SPX has its own view: press SPX above."}
     if ticker not in {n["t"] for n in offered}:
         return {"day": None, "message": f"{ticker} is not on the option watch list. Add it on the Watch lists board; its levels come with the next nightly run."}
     stored = stock_levels([ticker])
@@ -78,8 +80,9 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
         return {"day": None, "message": f"The stored chain of {ticker} on {on} has no close, so it has no levels. The next nightly run stores a new one."}
     chain = [r for r in stock_chain(ticker, on) if r["open_interest"]]
     whole = sum(r["open_interest"] for r in chain)
-    share = sum(r["open_interest"] for r in chain if r["gamma"] is not None) / whole if whole else 0.0
-    partial = share < WHOLE
+    # None: the contracts are served for a window of sessions, the levels for all of them.
+    share = sum(r["open_interest"] for r in chain if r["gamma"] is not None) / whole if whole else None
+    partial = share is not None and share < WHOLE
     newest = max([n["day"] for n in offered if n["day"]], default=str(on))
     levels = [("Call wall", row["call_wall"], "no strike with open interest above the close"),
               ("Put wall", row["put_wall"], "no strike with open interest below the close"),
@@ -88,7 +91,8 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
     return {
         "day": str(on), "newest": str(stored[-1]["session_date"]), "built_from": "live read", "builder": "", "title": ticker,
         "banners": [UNTESTED,
-                    *([f"Partial: {1 - share:.0%} of this name's open interest has no quote and is left out of the levels."] if partial else []),
+                    *([f"Partial: {1 - share:.0%} of this name's open interest has no gamma and is left out of the levels."] if partial else []),
+                    *([f"No open interest per contract is served for {on}, so how much of it is behind these levels is not known."] if share is None else []),
                     *([f"These levels are from {on}; the newest stored session is {newest}."] if str(on) < newest else [])],
         "chips": [{"t": t, "tone": "amber"} for t in ("Untested", *(["Partial"] if partial else []))],
         "line": (f"{ticker} · Close of {on} · Open interest: close of {calendar.previous_trading_day(on - timedelta(days=1))} · "

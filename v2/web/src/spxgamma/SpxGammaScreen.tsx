@@ -80,8 +80,8 @@ export default function SpxGammaScreen() {
 
   const page: Page | null = d !== null && d.day !== null ? d : null;
   useEffect(() => {
-    if (page === null && !single) return;
     const q = new URLSearchParams(window.location.search);
+    if (page === null && !single && !q.has('stock')) return;
     if (stock === null) q.delete('stock');
     else q.set('stock', stock);
     if (single || page === null || page.day === page.newest) q.delete('day');
