@@ -114,6 +114,7 @@ import com.revenuechaser.v2.repo.watchPost
 import com.revenuechaser.v2.repo.watchPostJson
 import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
+import com.revenuechaser.v2.ui.BAR_BOARDS
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.Dest
@@ -1159,8 +1160,9 @@ fun App(vm: RcViewModel) {
     val jobSaid by vm.jobsLane.said.collectAsState()
     val jobsDone by vm.jobsLane.done.collectAsState()
     var facts by remember { mutableStateOf<BoardFacts?>(null) }
+    val boardOn = { p: Int -> when (p) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey } }
     // The page the swipe comes to rest on: the ones it passes are not opened.
-    val openTab = when (pager.settledPage) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey }
+    val openTab = boardOn(pager.settledPage)
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watchJobs() } }
     LaunchedEffect(openTab) { vm.jobsLane.opened(openTab) }
     LaunchedEffect(openTab, jobsDone) { vm.readFacts(openTab)?.let { facts = it } }
@@ -1738,9 +1740,6 @@ fun App(vm: RcViewModel) {
             if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
             else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onPf) vm.pressPortfolioRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onBack) vm.pressBacktestRefresh() else if (onOipd) { if (onOipdOdds) vm.openOipdOdds() else vm.openOipd(oipdUi.ticker, again = true) } else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else if (onAlerts) { vm.refreshAlerts(); Unit } else vm.pressValueChainRefresh()
         }) else null
-        val currentGroups = DESTS.mapNotNull { d ->
-            (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
-        }.toMap()
 
         Box(Modifier.fillMaxSize().background(c.bg)) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -2038,29 +2037,14 @@ fun App(vm: RcViewModel) {
                 val openFacts = facts?.takeIf { it.board == openTab }
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
                 RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
-                RcBottomBar(
-                    DESTS, selected = page, current = currentGroups,
-                    onSelect = { i -> leaveCompanies(); scope.launch { pager.animateScrollToPage(i) } },
-                    onBoard = { i, key ->
-                        val g = DESTS[i] as Dest.Group
-                        leaveCompanies()
-                        groupBoard = groupBoard + (g.label to key)
-                        scope.launch { pager.animateScrollToPage(i) }
-                    },
-                    jobs = jobs,
-                )
+                // Where the pager is going, not the pages it passes on the way.
+                RcBottomBar(BAR_BOARDS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs)
             }
         }
 
         if (search) {
-            val nativeBoards = DESTS.flatMap { d ->
-                when (d) {
-                    is Dest.Single -> listOf(d.board)
-                    is Dest.Group -> d.boards.filter { it.native }
-                }
-            }
             RcCommandSheet(
-                boards = nativeBoards,
+                boards = BAR_BOARDS.filter { it.native },
                 names = tickerNames.orEmpty(),
                 onBoard = { key ->
                     search = false
