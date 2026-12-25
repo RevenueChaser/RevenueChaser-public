@@ -186,10 +186,11 @@ def test_lifecycle_has_one_press():
 
 
 def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
-    d = proxy.decide("GET", "/api/oipd/v2", {})
-    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/oipd/v2"
-    assert proxy.decide("POST", "/api/oipd/v2", LOGIN).status == 405
-    for path in ("/run/module_oipd", "/run/module_oipd/refresh", "/api/oipd/v2/SPY", "/api/oipd"):
+    for path in ("/api/oipd/v2", "/api/oipd/odds"):
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
+        assert proxy.decide("POST", path, LOGIN).status == 405
+    for path in ("/run/module_oipd", "/run/module_oipd/refresh", "/api/oipd/v2/SPY", "/api/oipd/odds/KXCPIYOY", "/api/oipd"):
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 

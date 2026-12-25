@@ -23,12 +23,14 @@ import {
   cumulativeChart, densityChart, fanChart, figures, greeks, listed, num, odds, placeFrom, quantiles, smileChart, tabOf, THIN, titleOf, unreliable,
   type Answer, type Expiry, type Measure, type Name, type Place,
 } from './data';
+import { useOdds } from './odds';
+import { OddsView } from './Odds';
 import './oipd.css';
 
 const BOARD = 'module_oipd';
 /** The name v1 opens on (`module_oipd/config.py` `DEFAULT_TICKER`). */
 const FIRST = 'SPY';
-const VIEWS = ['Probability', 'Expiry map'] as const;
+const VIEWS = { prob: 'Probability', map: 'Expiry map', odds: 'Fed & CPI' } as const;
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready' };
 
 /** What the dashboard takes for a ticker (`app/dashboard.py` `_TICKER_RE`). */
@@ -126,17 +128,23 @@ export default function OipdScreen() {
   const expiry = shown?.expiries.find((e) => e.date === day) ?? shown?.expiries[0];
   const map = shown?.map ?? null;
   const measure = map?.measures.find((m) => m.key === place.measure) ?? map?.measures[0];
-  const tab = map === null ? 'prob' : place.tab;
+  // The odds are about no ticker, so they show whatever became of the chain; a chain with no fit has its map alone.
+  const tab = shown === null || place.tab === 'odds' ? place.tab : map === null ? 'prob' : shown.error !== null ? 'map' : place.tab;
+  const [oddsTurn, setOddsTurn] = useState(0);
+  const odds = useOdds(tab === 'odds', oddsTurn);
+  const onOdds = tab === 'odds';
+  const status = onOdds ? (odds.loading ? 'loading' : odds.failed !== null ? 'down' : 'ready') : loaded.status;
 
   const near = shown?.expiries[0]?.date;
   useEffect(() => {
-    if (shown === null) return;
     const q = new URLSearchParams(window.location.search);
     const put = (key: string, value: string | null | undefined) => (value == null ? q.delete(key) : q.set(key, value));
-    put('ticker', shown.ticker === FIRST ? null : shown.ticker);
-    put('tab', place.tab === 'map' ? 'map' : null);
+    put('tab', place.tab === 'prob' ? null : place.tab);
     put('measure', place.measure);
-    put('expiry', expiry === undefined || expiry.date === near ? null : expiry.date);
+    if (shown !== null) {
+      put('ticker', shown.ticker === FIRST ? null : shown.ticker);
+      put('expiry', expiry === undefined || expiry.date === near ? null : expiry.date);
+    }
     const to = `?${q}`;
     if (to !== window.location.search) window.history.replaceState(window.history.state, '', `${window.location.pathname}${to}${window.location.hash}`);
   }, [shown, place, expiry, near]);
@@ -166,7 +174,7 @@ export default function OipdScreen() {
       appBar={
         <AppBar
           command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
-          freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
+          freshness={{ tone: status === 'ready' ? 'pos' : status === 'down' ? 'neg' : 'amber', label: status }}
           nowMs={nowMs}
           account="avo"
         />
@@ -175,149 +183,162 @@ export default function OipdScreen() {
         <>
           <ScreenToolbar
             name="Implied Probability"
-            state={loaded.status}
+            state={status}
             count={passing.length}
             scope={scope}
-            off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: 'The chain is being fitted' } : {}) }}
+            off={{ ADD: ADD_LATER, ...views.off, ...(status === 'loading' ? { REFRESH: onOdds ? 'The odds are being read' : 'The chain is being fitted' } : {}) }}
             layouts={views.layouts}
             onRefused={setNote}
             onAction={(action) => {
               setNote(null);
-              if (action === 'REFRESH') setTurn((n) => n + 1);
+              if (action === 'REFRESH') (onOdds ? setOddsTurn : setTurn)((n) => n + 1);
               else views.onPress(action);
             }}
           />
           {views.dialog}
         </>
       }
-      statusBar={<StatusLine rows={passing.length} running={running} build="live read" asof={shown?.asof ?? 'unknown'} />}
+      statusBar={<StatusLine rows={passing.length} running={onOdds ? undefined : running} build="live read" asof={(onOdds ? odds.odds?.asof : shown?.asof) ?? 'unknown'} />}
     >
       <div className="rc-op" data-rc="oipd">
+        <SegmentedControl
+          label="View"
+          options={Object.values(VIEWS)}
+          selected={VIEWS[tab]}
+          off={{
+            ...(shown !== null && map === null ? { [VIEWS.map]: 'No expiry map for this name' } : {}),
+            ...(map !== null && shown?.error != null ? { [VIEWS.prob]: 'The chain of this name could not be fitted' } : {}),
+          }}
+          onSelect={(v) => setPlace((was) => ({ ...was, tab: v === VIEWS.odds ? 'odds' : v === VIEWS.map ? 'map' : 'prob' }))}
+        />
         {note !== null && <Notice tone="neg">{note}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
-        {loaded.status === 'down' && (
-          <Notice tone="neg">
-            {shown === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The numbers below were read before; the chain could not be read now (${loaded.detail}).`}
-          </Notice>
-        )}
-        {shown !== null && (
-          <p className="rc-op-sub" data-rc="oipd-sub">
-            <span>{shown.sub}</span>
-            <span>{`Last sync: ${shown.sync}`}</span>
-          </p>
-        )}
-        {names.length > 0 && (
+        {onOdds ? (
+          <OddsView {...odds} />
+        ) : (
           <>
-            <FilterBar
-              filters={barFilters(filters, meta, now).filter((f) => f.id !== 'search' || f.on)}
-              scope={scope}
-              onRemove={(id) => {
-                if (id === 'search') setQuery('');
-                change(without(filters, id));
-              }}
-              linked={linked}
-              onLinked={setLinked}
-              notes={notes}
-              onClear={() => {
-                change(defaults(), true);
-                setQuery('');
-                setEditing(null);
-              }}
-              onOpen={(id) => (id === 'search' ? (setEditing(null), searchBox.current?.focus()) : setEditing(editing === id ? null : id))}
-              openId={editing}
-              onClose={() => setEditing(null)}
-              trail={
-                <span className="rc-filter-search">
-                  <input
-                    ref={searchBox}
-                    className="rc-input"
-                    type="search"
-                    placeholder="Search ticker or name…"
-                    aria-label="Search ticker or name"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
-                </span>
-              }
-            >
-              {editing !== null && (
-                <FilterEditor id={editing} state={filters} onChange={change} meta={meta} now={now} sectors={sectors ?? {}} themes={themes ?? {}} counts={counts} onDone={() => setEditing(null)} />
-              )}
-            </FilterBar>
-            <div className="rc-op-pick" data-rc="oipd-pick">
-              <span>Ticker</span>
-              {focal !== null && <SymbolTile ticker={focal} lists={watch.count(focal)} onOpen={() => setWatchOpen(watchOpen === focal ? null : focal)} />}
-              <SuggestBox {...box} label="Name to fit: ticker or name" placeholder="Search ticker or name" />
-              {shown !== null && (
-                <span className="rc-op-price">
-                  <b>{shown.share_price}</b> Share price
-                </span>
-              )}
-            </div>
-          </>
-        )}
-        {away !== null && (
-          <Notice tone="amber" detail={focal === null ? undefined : `${focal} stays open.`}>
-            {away.hidden
-              ? `${away.ticker} is hidden by your filters.`
-              : `${away.ticker} is not on the option list nor in the newest served chain. Add it on the Watch lists board; its chain comes with the next session's build.`}
-          </Notice>
-        )}
-        {watchOpen !== null && <WatchSheet key={watchOpen} ticker={watchOpen} watch={watch} onClose={() => setWatchOpen(null)} />}
-        {shown === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '26%', '24%', '26%']} rows={10} running={running} />}
-        {shown !== null && shown.error !== null && <Notice tone="neg">{shown.error}</Notice>}
-        {shown !== null && shown.error !== null && map === null && <p className="rc-op-quiet">Nothing to show yet.</p>}
-        {shown !== null && shown.error === null && (
-          <>
-            {shown.warnings.length > 0 && (
-              <Banner>
-                {shown.warnings.map((w) => <span key={w} className="rc-op-warning">{w}</span>)}
-              </Banner>
+            {loaded.status === 'down' && (
+              <Notice tone="neg">
+                {shown === null ? `The board did not load (${loaded.detail}). Press REFRESH to try again.` : `The numbers below were read before; the chain could not be read now (${loaded.detail}).`}
+              </Notice>
             )}
-            <div className="rc-tile-strip" data-rc="oipd-boxes">
-              {shown.boxes.map((b) => <Tile key={b.label} label={b.label} value={b.value} comparison={b.line} />)}
-            </div>
-            {map !== null && (
-              <SegmentedControl label="View" options={VIEWS} selected={VIEWS[tab === 'map' ? 1 : 0]} onSelect={(v) => setPlace((was) => ({ ...was, tab: v === VIEWS[1] ? 'map' : 'prob' }))} />
+            {shown !== null && (
+              <p className="rc-op-sub" data-rc="oipd-sub">
+                <span>{shown.sub}</span>
+                <span>{`Last sync: ${shown.sync}`}</span>
+              </p>
             )}
-          </>
-        )}
-        {map !== null && measure !== undefined && (tab === 'map' || shown?.error != null) && (
-          <section className="rc-op-panel" data-rc="oipd-map">
-            <header>
-              <h2>Expiry map</h2>
-              <SegmentedControl label="Measure" options={map.measures.map((m) => m.label)} selected={measure.label} onSelect={(v) => setPlace((was) => ({ ...was, measure: map.measures.find((m) => m.label === v)?.key ?? null }))} />
-            </header>
-            <p className="rc-op-quiet">{map.note}</p>
-            <ExpiryMap m={measure} />
-          </section>
-        )}
-        {shown !== null && shown.error === null && tab === 'prob' && expiry !== undefined && (
-          <>
-            <section className="rc-op-panel">
-              <h2>Probability fan</h2>
-              {shown.fan === null ? <p className="rc-op-quiet">Every fitted expiry is flagged, so no fan is drawn.</p> : <Fan d={shown} />}
-            </section>
-            <div className="rc-op-days" role="group" aria-label="Expiry">
-              <span>Expiry</span>
-              {shown.expiries.map((e) => (
-                <button key={e.date} type="button" className="rc-button" aria-pressed={e === expiry} data-muted={e.density_flag || undefined} onClick={() => setDay(e.date)}>
-                  {tabOf(e)}
-                </button>
-              ))}
-            </div>
-            <OneExpiry e={expiry} d={shown} />
-          </>
-        )}
-        {shown !== null && (
-          <>
-            <details className="rc-op-help" data-rc="oipd-help">
-              <summary>What am I looking at?</summary>
-              <p>{shown.help}</p>
-            </details>
-            <p className="rc-panel-footer" data-rc="panel-footer">
-              {footerLine({ source: shown.source, asof: shown.asof, nowMs, build: 'live read' })}
-            </p>
+            {names.length > 0 && (
+              <>
+                <FilterBar
+                  filters={barFilters(filters, meta, now).filter((f) => f.id !== 'search' || f.on)}
+                  scope={scope}
+                  onRemove={(id) => {
+                    if (id === 'search') setQuery('');
+                    change(without(filters, id));
+                  }}
+                  linked={linked}
+                  onLinked={setLinked}
+                  notes={notes}
+                  onClear={() => {
+                    change(defaults(), true);
+                    setQuery('');
+                    setEditing(null);
+                  }}
+                  onOpen={(id) => (id === 'search' ? (setEditing(null), searchBox.current?.focus()) : setEditing(editing === id ? null : id))}
+                  openId={editing}
+                  onClose={() => setEditing(null)}
+                  trail={
+                    <span className="rc-filter-search">
+                      <input
+                        ref={searchBox}
+                        className="rc-input"
+                        type="search"
+                        placeholder="Search ticker or name…"
+                        aria-label="Search ticker or name"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                      />
+                    </span>
+                  }
+                >
+                  {editing !== null && (
+                    <FilterEditor id={editing} state={filters} onChange={change} meta={meta} now={now} sectors={sectors ?? {}} themes={themes ?? {}} counts={counts} onDone={() => setEditing(null)} />
+                  )}
+                </FilterBar>
+                <div className="rc-op-pick" data-rc="oipd-pick">
+                  <span>Ticker</span>
+                  {focal !== null && <SymbolTile ticker={focal} lists={watch.count(focal)} onOpen={() => setWatchOpen(watchOpen === focal ? null : focal)} />}
+                  <SuggestBox {...box} label="Name to fit: ticker or name" placeholder="Search ticker or name" />
+                  {shown !== null && (
+                    <span className="rc-op-price">
+                      <b>{shown.share_price}</b> Share price
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+            {away !== null && (
+              <Notice tone="amber" detail={focal === null ? undefined : `${focal} stays open.`}>
+                {away.hidden
+                  ? `${away.ticker} is hidden by your filters.`
+                  : `${away.ticker} is not on the option list nor in the newest served chain. Add it on the Watch lists board; its chain comes with the next session's build.`}
+              </Notice>
+            )}
+            {watchOpen !== null && <WatchSheet key={watchOpen} ticker={watchOpen} watch={watch} onClose={() => setWatchOpen(null)} />}
+            {shown === null && loaded.status === 'loading' && <SkeletonRows widths={['24%', '26%', '24%', '26%']} rows={10} running={running} />}
+            {shown !== null && shown.error !== null && <Notice tone="neg">{shown.error}</Notice>}
+            {shown !== null && shown.error !== null && map === null && <p className="rc-op-quiet">Nothing to show yet.</p>}
+            {shown !== null && shown.error === null && (
+              <>
+                {shown.warnings.length > 0 && (
+                  <Banner>
+                    {shown.warnings.map((w) => <span key={w} className="rc-op-warning">{w}</span>)}
+                  </Banner>
+                )}
+                <div className="rc-tile-strip" data-rc="oipd-boxes">
+                  {shown.boxes.map((b) => <Tile key={b.label} label={b.label} value={b.value} comparison={b.line} />)}
+                </div>
+              </>
+            )}
+            {map !== null && measure !== undefined && tab === 'map' && (
+              <section className="rc-op-panel" data-rc="oipd-map">
+                <header>
+                  <h2>Expiry map</h2>
+                  <SegmentedControl label="Measure" options={map.measures.map((m) => m.label)} selected={measure.label} onSelect={(v) => setPlace((was) => ({ ...was, measure: map.measures.find((m) => m.label === v)?.key ?? null }))} />
+                </header>
+                <p className="rc-op-quiet">{map.note}</p>
+                <ExpiryMap m={measure} />
+              </section>
+            )}
+            {shown !== null && shown.error === null && tab === 'prob' && expiry !== undefined && (
+              <>
+                <section className="rc-op-panel">
+                  <h2>Probability fan</h2>
+                  {shown.fan === null ? <p className="rc-op-quiet">Every fitted expiry is flagged, so no fan is drawn.</p> : <Fan d={shown} />}
+                </section>
+                <div className="rc-op-days" role="group" aria-label="Expiry">
+                  <span>Expiry</span>
+                  {shown.expiries.map((e) => (
+                    <button key={e.date} type="button" className="rc-button" aria-pressed={e === expiry} data-muted={e.density_flag || undefined} onClick={() => setDay(e.date)}>
+                      {tabOf(e)}
+                    </button>
+                  ))}
+                </div>
+                <OneExpiry e={expiry} d={shown} />
+              </>
+            )}
+            {shown !== null && (
+              <>
+                <details className="rc-op-help" data-rc="oipd-help">
+                  <summary>What am I looking at?</summary>
+                  <p>{shown.help}</p>
+                </details>
+                <p className="rc-panel-footer" data-rc="panel-footer">
+                  {footerLine({ source: shown.source, asof: shown.asof, nowMs, build: 'live read' })}
+                </p>
+              </>
+            )}
           </>
         )}
       </div>

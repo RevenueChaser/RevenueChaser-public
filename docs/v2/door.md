@@ -95,7 +95,8 @@ PDFs read (`/run/credit_report`) is 404 here.
 And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
 reads the board's file and starts nothing.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
-v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
+v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view reads
+`/api/oipd/odds`: the market odds stored on this machine (#1819).
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
 two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language

@@ -843,6 +843,16 @@ def api_oipd_v2():
     return jsonify(answer)
 
 
+@app.route("/api/oipd/odds")
+def api_oipd_odds():
+    """What the "Fed & CPI" view of v2's Implied Probability screen draws (#1819): the stored odds, by meeting and
+    release. A route of its own: it is about no ticker, so no fit waits for it. Starts nothing, calls no provider."""
+    from revenuechaser.module_oipd import odds
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    return jsonify(odds.answer())
+
+
 #: The last used answers of ``/api/financials/v2``, newest last, as ``_OIPD_MEMO``.
 _FINANCIALS_MEMO: OrderedDict[tuple, dict] = OrderedDict()
 _FINANCIALS_MEMO_SIZE = 8

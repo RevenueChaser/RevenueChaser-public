@@ -6,6 +6,7 @@ import { forgetTickerNames } from '../components/tickers';
 import { defaults } from '../screener/filters';
 import { SHARED_KEY } from '../screener/filterState';
 import sample from './oipd.sample.json';
+import odds from './odds.sample.json';
 import OipdScreen from './OipdScreen';
 
 /** The Implied Probability screen against a door that answers from here, with the invented names of `oipd.sample.json`:
@@ -20,6 +21,7 @@ const ROUTES: Route[] = [
   [/\/api\/oipd\/v2\?ticker=DUNE(&refresh=1)?$/, sample.nochain],
   [/\/api\/oipd\/v2(\?(ticker=SPY)?&?(refresh=1)?)?$/, SPY],
   [/\/api\/oipd\/v2\?ticker=ZZZZ$/, { ...sample.nochain, ticker: 'ZZZZ', error: 'ZZZZ is not on the option list nor in the newest served chain.' }],
+  [/\/api\/oipd\/odds$/, odds],
   [/\/api\/watchlists$/, { ok: true, lists: [{ id: 'core', name: 'Core', group: 'Your lists', count: 1, tickers: ['ALDR'] }] }],
   [/\/api\/settings\/tickers$/, { tickers: [] }],
 ];
@@ -349,4 +351,67 @@ it('keeps the name and the view in a saved view, never the expiry', async () => 
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/save'))).toBe(true));
   const { view } = JSON.parse(String(calls.find((c) => c.url.endsWith('/save'))?.body)) as { view: { screen: Record<string, unknown> } };
   expect(view.screen).toEqual({ filters: defaults(), query: '', focal: 'ALDR', tab: 'map', measure: 'vanna' });
+});
+
+const shownOdds = () => waitFor(() => expect(part('oipd-odds')).toBeTruthy());
+
+it('Fed & CPI: asked for when it is opened, every block with its rows, and no ticker beside it (#1819)', async () => {
+  const { calls } = open();
+  await settled('SPY');
+  expect(fits(calls)).toEqual(['/api/oipd/v2']);
+  press('Fed & CPI');
+  await shownOdds();
+  expect(fits(calls)).toEqual(['/api/oipd/v2', '/api/oipd/odds']);
+  const view = part('oipd-odds') as HTMLElement;
+  for (const words of [odds.read, odds.note]) expect(view.textContent).toContain(words);
+  const blocks = [...odds.fed, ...odds.inflation];
+  expect(within(view).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(blocks.map((b) => b.title));
+  expect([...view.querySelectorAll('table')].map((t) => [...t.querySelectorAll('tr')].map((r) => [...r.children].map((c) => c.textContent)))).toEqual(
+    blocks.map((b) => [odds.columns, ...b.rows]),
+  );
+  for (const b of blocks) for (const words of [b.about, b.line]) expect(view.textContent).toContain(words ?? '');
+  for (const name of ['oipd-boxes', 'oipd-pick', 'oipd-sub', 'oipd-map', 'oipd-expiry', 'oipd-help']) expect(part(name)).toBeNull();
+  await waitFor(() => expect(window.location.search).toContain('tab=odds'));
+  press('REFRESH');
+  await waitFor(() => expect(fits(calls)).toEqual(['/api/oipd/v2', '/api/oipd/odds', '/api/oipd/odds']));
+  press('Probability');
+  expect(part('oipd-boxes')).toBeTruthy();
+  await waitFor(() => expect(window.location.search).not.toContain('tab='));
+});
+
+it('Fed & CPI opens from the address while the chain does not load, and an old read is amber (#1819)', async () => {
+  open('&tab=odds', [[/\/api\/oipd\/v2/, LOCKED, 503], [/\/api\/oipd\/odds$/, { ...odds, old: true }]]);
+  await shownOdds();
+  expect(notices()).toBe('');
+  expect(part('oipd-odds')?.querySelector('[data-tone="amber"]')?.textContent).toBe(odds.read);
+  press('Probability');
+  await waitFor(() => expect(notices()).toContain('The board did not load'));
+});
+
+it('Fed & CPI with nothing stored, with no open contract, and with a store that cannot be read (#1819)', async () => {
+  open('&tab=odds', [[/\/api\/oipd\/odds$/, LOCKED, 503]]);
+  await waitFor(() => expect(notices()).toBe('The odds did not load (The store is locked by the builder. Try again in a minute). Press REFRESH to try again.'));
+  const none = { title: 'Fed decision', about: null, line: 'No open contract for this release', rows: [] };
+  routes = [[/\/api\/oipd\/odds$/, { ...odds, fed: [none] }], ...ROUTES];
+  press('REFRESH');
+  await shownOdds();
+  expect(notices()).toBe('');
+  expect(part('oipd-odds')?.textContent).toContain('Fed decisionNo open contract for this release');
+  routes = [[/\/api\/oipd\/odds$/, LOCKED, 503], ...ROUTES];
+  press('REFRESH');
+  await waitFor(() => expect(notices()).toContain('The odds below were read before'));
+  routes = [[/\/api\/oipd\/odds$/, { ...odds, read: 'Not read yet', old: true, fed: [], inflation: [] }], ...ROUTES];
+  press('REFRESH');
+  await waitFor(() => expect(part('oipd-odds')?.textContent).toContain('Not read yet'));
+  expect(part('oipd-odds')?.querySelector('table')).toBeNull();
+});
+
+it('a view that this name does not have is off and says why; the odds stay open to it (#1819)', async () => {
+  open('&ticker=DUNE');
+  await waitFor(() => expect(notices()).toContain(sample.nochain.error));
+  const view = within(screen.getByRole('group', { name: 'View' }));
+  expect(view.getByRole('button', { name: 'Expiry map' }).title).toBe('No expiry map for this name');
+  expect(view.getByRole('button', { name: 'Expiry map' }).getAttribute('aria-disabled')).toBe('true');
+  press('Fed & CPI');
+  await shownOdds();
 });

@@ -178,6 +178,7 @@ import com.revenuechaser.v2.ui.FinState
 import com.revenuechaser.v2.ui.FinUiState
 import com.revenuechaser.v2.ui.FinancialsScreen
 import com.revenuechaser.v2.ui.OIPD_BOARD
+import com.revenuechaser.v2.ui.OipdOddsState
 import com.revenuechaser.v2.ui.OipdScreen
 import com.revenuechaser.v2.ui.OipdState
 import com.revenuechaser.v2.ui.OipdUiState
@@ -365,6 +366,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val credit = CreditState(door, repo)
     val backtest = BacktestState(door, repo)
     val oipd = OipdState(door, repo)
+    val oipdOdds = OipdOddsState(door)
     val financials = FinState(door, repo)
     val news = NewsState(door, repo)
     val company = CompanyState(door)
@@ -506,6 +508,9 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** Implied Probability is fitted when a name is opened; [again] fits it once more. */
     fun openOipd(ticker: String, again: Boolean = false) {
         viewModelScope.launch { oipd.open(ticker, again) }
+    }
+    fun openOipdOdds() {
+        viewModelScope.launch { oipdOdds.open() }
     }
 
     /** SPX Gamma: a press of Refresh builds the open day again from the store and starts no job; [fetchSpx] is v1's Fetch. */
@@ -1059,6 +1064,8 @@ fun App(vm: RcViewModel) {
     val oipdRead by vm.oipd.read.collectAsState()
     val oipdNames by vm.oipd.names.collectAsState()
     val oipdUi = remember { OipdUiState() }
+    val oipdOdds by vm.oipdOdds.read.collectAsState()
+    val onOipdOdds = oipdUi.place.tab == "odds"
     val onOipd = page == 3 && moreKey == OIPD_BOARD
     val oipdSeen = remember { booleanArrayOf(false) }
     if (moreKey == OIPD_BOARD) oipdSeen[0] = true
@@ -1425,6 +1432,9 @@ fun App(vm: RcViewModel) {
         if (page != 3 || moreKey != OIPD_BOARD) return@LaunchedEffect
         vm.openOipd(oipdUi.ticker)
     }
+    LaunchedEffect(page, moreKey, onOipdOdds) {
+        if (page == 3 && moreKey == OIPD_BOARD && onOipdOdds) vm.openOipdOdds()
+    }
     LaunchedEffect(page, moreKey, finUi.ticker) {
         if (page != 3 || moreKey != FIN_BOARD) return@LaunchedEffect
         vm.openFinancials(finUi.ticker)
@@ -1624,7 +1634,7 @@ fun App(vm: RcViewModel) {
                 onLeaps -> leapsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onCredit -> creditSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onBack -> backSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
-                onOipd -> oipdRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onOipd -> oipdRead?.snapshot?.savedAtMs?.takeIf { !onOipdOdds }?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onFin -> finRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onNews -> newsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onEarn -> earnSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
@@ -1663,7 +1673,7 @@ fun App(vm: RcViewModel) {
                 SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
                 EARN_BOARD -> if (earnBusy) "Refreshing…" else earnAnswer?.asof?.let { "as of ${asofText(it, now)}" }
                 ROTATION_BOARD -> if (rotBusy) "Refreshing…" else rotAnswer?.board?.asOf
-                OIPD_BOARD -> if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
+                OIPD_BOARD -> if (onOipdOdds) oipdOdds?.answer?.asof?.let { "as of $it" } else if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
                 FIN_BOARD -> if (finRead?.reading == true) "Computing…" else finRead?.answer?.asOf?.let { "as of $it" }
                 LEAPS_BOARD -> if (leapsBusy) "Refreshing…" else (leapsPicked?.session ?: leapsAnswer?.session)?.let { "session of ${it.date}" }
                 CREDIT_BOARD -> if (creditBusy) "Refreshing…" else (creditPicked?.report ?: creditAnswer)?.shown?.let { "report of $it" }
@@ -1679,7 +1689,7 @@ fun App(vm: RcViewModel) {
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onPf && pfBusy) || (onCredit && creditBusy) || (onBack && backBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (onAlerts && alertsView.reading) || (page == 0 && todayBusy)
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onPf && pfBusy) || (onCredit && creditBusy) || (onBack && backBusy) || (onOipd && (if (onOipdOdds) oipdOdds?.reading else oipdRead?.reading) == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (onAlerts && alertsView.reading) || (page == 0 && todayBusy)
         val canRefresh = page == 0 || (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onPf || onCredit || onBack || onOipd || onFin || onNews || onRot || onSpx || onEarn || onAlerts
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
@@ -1688,7 +1698,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onPf) vm.pressPortfolioRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onBack) vm.pressBacktestRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else if (onAlerts) { vm.refreshAlerts(); Unit } else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onPf) vm.pressPortfolioRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onBack) vm.pressBacktestRefresh() else if (onOipd) { if (onOipdOdds) vm.openOipdOdds() else vm.openOipd(oipdUi.ticker, again = true) } else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else if (onAlerts) { vm.refreshAlerts(); Unit } else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -1893,6 +1903,7 @@ fun App(vm: RcViewModel) {
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
                                 viewsNote = oipdViews?.down?.let { "Saved views are not reachable: $it" },
+                                odds = oipdOdds,
                             )
                             EARN_BOARD -> EarningsScreen(
                                 snapshot = earnSnap,
