@@ -122,3 +122,60 @@ def test_finnhub_answers_first_and_the_event_says_so(monkeypatch):
     monkeypatch.setattr(stored_inputs, "av_calendar_items", lambda days, today=None: (got, as_of))
     events, _ = runners._fetch_calendar_days([DAY])
     assert sorted((e["ticker"], e["source"]) for e in events) == [("AAA", "Finnhub"), ("BBB", "AV")]
+
+
+# ── #2830: the report is out and the calendar still waits for it ─────────────
+
+LATER = date(2026, 12, 18)       # Friday: the calendar's day; the filings below are of 9 December or near it
+
+
+def _filings(monkeypatch, *filed):
+    """``filed``: ``(form, filing day, period end)`` of the one company, as ``read.filing_items`` answers them."""
+    def items(ciks, form, since=None):
+        return [{"cik": "1", "accession": "x", "form": f, "filing_date": day, "report_date": period, "item": None}
+                for f, day, period in filed if f == form and "1" in ciks and (since is None or day >= since)]
+    monkeypatch.setattr(stored_inputs.market_read, "filing_items", items)
+    monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda start=None, **_: [
+        r for r in [_av("AAA", LATER, "pre-market"), {**_av("BBB", LATER, "pre-market"), "cik": "2"}] if r["report_date"] >= start])
+
+
+def _where(days, today=date(2026, 12, 16)) -> dict[str, date]:
+    got, _ = stored_inputs.av_calendar_items(days, today=today)
+    return {i["symbol"]: i.get("report_day", day) for (day, _session), items in got.items() for i in items}
+
+
+def test_a_report_whose_filing_is_out_shows_the_filing_day_on_either_days_page(monkeypatch):
+    _filings(monkeypatch, ("10-K", DAY, date(2026, 9, 30)))
+    assert _where([DAY, LATER]) == {"AAA": DAY, "BBB": LATER}
+    assert _where([LATER]) == {"AAA": DAY, "BBB": LATER}, "a run of the calendar's day alone lost a company whose report is out"
+    assert _where([DAY]) == {"AAA": DAY}
+    monkeypatch.setattr(stored_inputs.calendar, "today_ny", lambda: date(2026, 12, 16))
+    for asked in ([LATER], [DAY, LATER]):
+        events, raw = runners._fetch_calendar_days(asked)
+        assert [e["ticker"] for e in events].count("AAA") == 1
+        assert (raw["AAA"]["earnings_date"], raw["AAA"]["earnings_time"], raw["AAA"]["report_time"]) == (DAY, "Other", "")
+        assert (raw["AAA"]["calendar_date"], raw["AAA"]["filed_form"], raw["BBB"]["calendar_date"]) == ("2026-12-18", "10-K", "")
+
+
+def test_only_the_awaited_report_moves_the_day(monkeypatch):
+    run_day = date(2026, 12, 16)
+    _filings(monkeypatch, ("10-Q", date(2026, 12, 8), date(2026, 9, 30)))
+    assert _where([date(2026, 12, 8), LATER])["AAA"] == date(2026, 12, 8), "ten days before the calendar's day still counts"
+    for why, filed, today in [
+            ("a late report of the quarter before", ("10-Q", DAY, date(2026, 6, 30)), run_day),
+            ("filed eleven days before the calendar's day", ("10-Q", date(2026, 12, 7), date(2026, 9, 30)), run_day),
+            ("filed on the calendar's own day", ("10-Q", LATER, date(2026, 9, 30)), LATER),
+            ("a results 8-K alone", ("8-K", DAY, DAY), run_day),
+            ("not filed yet on the day of the run", ("10-Q", DAY, date(2026, 9, 30)), date(2026, 12, 8))]:
+        _filings(monkeypatch, filed)
+        assert _where([filed[1], DAY, LATER], today)["AAA"] == LATER, why
+    monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a: 1 / 0)
+    assert _where([DAY, LATER]) == {"AAA": LATER, "BBB": LATER}, "an unreadable filing list moves nothing"
+
+
+def test_a_period_the_calendar_names_decides(monkeypatch):
+    _filings(monkeypatch, ("10-Q", DAY, date(2026, 9, 27)))
+    for awaited, stands in [(date(2026, 9, 30), DAY), (date(2026, 12, 31), LATER)]:
+        monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda awaited=awaited, **_: [
+            {**_av("AAA", LATER), "fiscal_period_end": awaited}])
+        assert _where([DAY, LATER]) == {"AAA": stands}
