@@ -27,6 +27,15 @@
 .rc-live-last b { font-size: var(--fs-lg); }
 .rc-live-last .rc-button { --touch: 28px; margin-left: auto; }
 .rc-live-last .rc-button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent); }
+/* Bar size on the left, the indicators' button on the right; their rows open under it, over the chart. */
+.rc-live-tools { --touch: 28px; display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0 0 var(--sp-2); }
+.rc-live-tools .rc-button[aria-expanded='true'] { background: var(--accent-soft); border-color: var(--accent); }
+.rc-ind { --touch: 28px; margin: 0 0 var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-xs); }
+.rc-ind ul { display: grid; gap: 6px; margin: 0 0 var(--sp-2); padding: 0; list-style: none; }
+.rc-ind li, .rc-ind p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.rc-ind li .rc-button { margin-left: auto; }
+.rc-ind label, .rc-ind p span { color: var(--muted); }
+.rc-ind input { width: 56px; height: 28px; margin-left: 4px; padding: 0 4px; border: 1px solid var(--input-border); border-radius: var(--r-sm); background: var(--input-bg); color: var(--fg); font: inherit; }
 /* The chart and the option flow under it: together taller than the window, so they scroll as one beside the list. */
 .rc-live-chart { display: grid; gap: var(--sp-3); }
 .rc-live-panes[data-size='Compact'] .rc-live-chart[data-flow='true'] { max-height: calc(100vh - 2 * var(--sp-3)); overflow-y: auto; }

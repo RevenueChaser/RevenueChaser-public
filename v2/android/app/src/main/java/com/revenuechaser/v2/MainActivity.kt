@@ -119,10 +119,14 @@ import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.DetailPart
 import com.revenuechaser.v2.ui.FUND_KIT
+import com.revenuechaser.v2.ui.LiveChoice
 import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.LiveUiState
+import com.revenuechaser.v2.ui.choiceOf
+import com.revenuechaser.v2.ui.clean
 import com.revenuechaser.v2.ui.parseBars
 import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.parseRegistry
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
@@ -295,6 +299,8 @@ private const val SPX_EVERY = 40
 private const val EARN_EVERY = 40
 /** The day on Welcome is read again every minute, as v1 asks for its headlines. */
 private const val TODAY_EVERY = 4
+/** Where this phone keeps the live chart's bar size and indicators. */
+private const val LIVE_CHART = "rc.live.chart"
 /** v1's: the market's tape is read live, so a headline shows within seconds. */
 private const val NEWS_POLL_MS = 2_000L
 
@@ -674,9 +680,21 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         QuoteHub.poll(door, list = listId, board = null, sym = sym, flow = flow, metered = { cm.isActiveNetworkMetered })
     }
 
-    /** The opened ticker's one-minute bars, every 5 s. The ingest streams them only while [pollQuotes] names the ticker. */
-    suspend fun pollBars(ui: LiveUiState, sym: String) = pollStored(door, "bars", sym, 5_000L, { cm.isActiveNetworkMetered }) { text ->
-        withContext(Dispatchers.Default) { parseBars(text) }?.let { if (ui.sym == sym) ui.bars = it; it.ts }
+    /** The opened ticker's bars as [choice] asks for them, every 5 s. The ingest streams them only while [pollQuotes] names the
+     * ticker. The last chart stays until a new choice is answered. */
+    suspend fun pollBars(ui: LiveUiState, sym: String, choice: LiveChoice) {
+        ui.refused = null
+        pollStored(door, "bars", sym, 5_000L, { cm.isActiveNetworkMetered }, choice.query, { if (ui.choice == choice) ui.refused = it }) { text ->
+            withContext(Dispatchers.Default) { parseBars(text) }?.let { if (ui.sym == sym && ui.choice == choice) ui.bars = it; it.ts }
+        }
+    }
+
+    /** What the door can calculate, once per start; the plain chart needs none of it, so a failure only leaves the choices away. */
+    suspend fun loadIndicators(ui: LiveUiState) {
+        if (ui.registry != null) return
+        val got = withContext(Dispatchers.IO) { runCatching { door.getText("api/v1/indicators") }.getOrNull()?.takeIf { it.first == 200 }?.let { parseRegistry(it.second) } } ?: return
+        ui.registry = got
+        ui.choice = clean(ui.choice, got)
     }
 
     suspend fun pollFlow(ui: LiveUiState, sym: String) = pollStored(door, "flow", sym, 1_000L, { cm.isActiveNetworkMetered }) { text ->
@@ -1021,7 +1039,10 @@ fun App(vm: RcViewModel) {
     val leapsRead by vm.leaps.board.refreshing.collectAsState()
     val leapsBusy = leapsRead || leapsPicked?.reading == true
     val leapsUi = remember { LeapsUiState() }
-    val liveUi = rememberSaveable(saver = LiveUiState.Saver) { LiveUiState() }
+    // The bar size and the indicators are one choice for every ticker, kept on this phone.
+    val livePrefs = remember { context.getSharedPreferences("rc", Context.MODE_PRIVATE) }
+    val liveUi = rememberSaveable(saver = LiveUiState.Saver) { LiveUiState().apply { choice = choiceOf(livePrefs.getString(LIVE_CHART, null)) } }
+    LaunchedEffect(liveUi.choice) { livePrefs.edit().putString(LIVE_CHART, liveUi.choice.query).apply() }
     val vixUi = remember { VixUiState() }
     val pfSnap by vm.portfolio.snapshot.collectAsState()
     val pfAnswer by vm.portfolio.parsed.collectAsState()
@@ -1606,8 +1627,11 @@ fun App(vm: RcViewModel) {
         if (page != 3 || moreKey != "live" || liveList == null && liveOpen == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollQuotes(liveList, liveOpen, liveFlow) }
     }
+    LaunchedEffect(liveOpen, liveUi.choice) {
+        if (liveOpen != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollBars(liveUi, liveOpen, liveUi.choice) }
+    }
     LaunchedEffect(liveOpen) {
-        if (liveOpen != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollBars(liveUi, liveOpen) }
+        if (liveOpen != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.loadIndicators(liveUi) }
     }
     LaunchedEffect(liveFlow) {
         if (liveFlow != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollFlow(liveUi, liveFlow) }

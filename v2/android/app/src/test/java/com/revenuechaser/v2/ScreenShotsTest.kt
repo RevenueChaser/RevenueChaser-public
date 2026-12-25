@@ -5,6 +5,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.Json
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.parseBars
+import com.revenuechaser.v2.ui.parseRegistry
+import com.revenuechaser.v2.ui.LiveChoice
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.LiveUiState
 import com.revenuechaser.v2.ui.LivePane
@@ -223,9 +226,9 @@ class ScreenShotsTest {
         Locale.setDefault(Locale.US)
     }
 
-    private fun shot(screen: @Composable () -> Unit) {
+    private fun shot(theme: String = "light", screen: @Composable () -> Unit) {
         compose.setContent {
-            RcTheme("light") { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
+            RcTheme(theme) { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
         }
     }
 
@@ -1560,10 +1563,10 @@ class ScreenShotsTest {
         capture()
     }
 
-    private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
+    private fun livePane(flow: Boolean, theme: String = "light", set: LiveUiState.() -> Unit = {}) {
         liveFrame()
         val ui = LiveUiState().apply { open("ALDR"); showFlow(flow); bars = liveBars(); set() }
-        shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
+        shot(theme) { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
     }
 
     @Test fun liveChart() {
@@ -1578,6 +1581,48 @@ class ScreenShotsTest {
         chart.performTouchInput { click(center) }
         compose.onNodeWithText("To the newest minute").assertExists()
         compose.onNodeWithText("Minute 9 Dec", substring = true).assertExists()
+        capture()
+    }
+
+    /** The door's answer for five indicators on 5-minute candles, two of them in panes of their own. */
+    private fun liveIndicatorPane(theme: String) {
+        val answer = Json.parseToJsonElement(java.io.File("../../web/src/live/bars.sample.json").readText()).jsonObject["answer"].toString()
+        livePane(false, theme) {
+            bars = parseBars(answer)
+            registry = parseRegistry(LIVE_REGISTRY)
+            choice = LiveChoice(5, bars!!.ind.map { it.key })
+        }
+    }
+
+    /** The line colours on the dark card: the one picture of the app in dark. */
+    @Test fun liveIndicatorsDark() {
+        liveIndicatorPane("dark")
+        capture()
+    }
+
+    @Test fun liveIndicators() {
+        liveIndicatorPane("light")
+        compose.onNodeWithText("RSI 14").assertExists()
+        compose.onNodeWithText("MACD 0.301 · signal 0.406 · histogram -0.106 (not settled yet)").assertExists()
+        capture()
+        compose.onNodeWithText("Indicators 5").performClick()
+        // Both places under the candles are taken; over them one is free.
+        compose.onNodeWithText("+ RSI").assertIsNotEnabled()
+        compose.onNodeWithText("+ EMA").performClick()
+        compose.onNodeWithText("Indicators 6").assertExists()
+        compose.onNodeWithText("+ EMA").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Remove RSI 14").performClick()
+        compose.onNodeWithText("Indicators 5").assertExists()
+        compose.onNodeWithText("15m").performClick()
+        compose.onNodeWithContentDescription("ALDR, 5-minute candles", substring = true).assertExists()   // until the door answers
+    }
+
+    @Test fun liveIndicatorMenu() {
+        livePane(false) {
+            registry = parseRegistry(LIVE_REGISTRY)
+            choice = LiveChoice(1, listOf("ema:20", "bb:20:2", "macd:12:26:9"))
+        }
+        compose.onNodeWithText("Indicators 3").performClick()
         capture()
     }
 
