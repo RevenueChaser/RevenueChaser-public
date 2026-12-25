@@ -273,7 +273,7 @@ fun RotationScreen(
         item { RcFooter("Rotation Engine, stored prices · ${d.asOf} · live read${run.snapshot?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
     }
     if (sorting) ModalBottomSheet(onDismissRequest = { sorting = false }, containerColor = c.card) { SortSheet(ROT_COLUMNS, ui.sort) { ui.sort = it } }
-    d?.byTicker?.get(sheet)?.let { f ->
+    d?.byTicker?.get(sheet)?.takeIf { !LocalCompany.current.up }?.let { f ->
         ModalBottomSheet(onDismissRequest = { sheet = null; asks.close() }, containerColor = c.card) {
             RotFundSheet(f, run.money(f.ticker), run.opened?.takeIf { it.ticker == f.ticker }, onList) { watchFor = it }
         }

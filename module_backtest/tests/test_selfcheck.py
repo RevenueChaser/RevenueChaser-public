@@ -1,0 +1,30 @@
+"""``module_backtest/selfcheck.py``: a tilt, or too many special results, fails it."""
+from __future__ import annotations
+
+import json
+
+import numpy as np
+
+from revenuechaser.module_backtest import engine, rules, selfcheck
+from revenuechaser.module_backtest.tests.test_engine import DAYS, _panel
+
+
+def test_a_tilt_or_too_many_special_results_fails():
+    rng = np.random.default_rng(1)
+    gaps, ts = rng.normal(0, 0.001, 1000), rng.normal(0, 1, 1000)
+    gaps -= gaps.mean()
+    assert selfcheck.judge(gaps, ts)["ok"]
+    assert not selfcheck.judge(gaps + 0.0002, ts)["ok"]
+    assert not selfcheck.judge(gaps, ts * 1.3)["ok"]
+
+
+def test_the_check_leaves_its_result_beside_the_prices(tmp_path, monkeypatch):
+    rng = np.random.default_rng(2)
+    _panel(tmp_path, np.exp(np.cumsum(rng.normal(0, 0.02, (len(DAYS), 60)), axis=0)))
+    monkeypatch.setattr(selfcheck, "A_HOLD", 3)
+    monkeypatch.setattr(selfcheck, "PER_DAY", 12)
+    code = selfcheck.main(["--panel", str(tmp_path)])
+    said = json.loads((tmp_path / selfcheck.FILE).read_text())
+    assert (said["panel"], said["engine"], said["rules"]) == ("test", engine.VERSION, 3 * len(rules.HOLDS))
+    assert code == (0 if said["ok"] else 1)
+    assert not list(tmp_path.glob("*.part"))

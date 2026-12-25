@@ -91,6 +91,34 @@ it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 
   }
 });
 
+it.each(['scan', 'earnings', 'gex', 'full&page=gex'])("%s: the report's day stands under the ticker, the last day to trade before it in the tip and the open name (#2383)", async (tab) => {
+  open(`&tab=${tab}`);
+  await settled();
+  for (const n of names) {
+    const cell = rowOf(n.ticker).querySelector('.rc-er-cell') as HTMLElement;
+    expect(cell.querySelector('small')?.textContent, n.ticker).toBe(n.cells.datetime.t);
+    expect(cell.title, n.ticker).toBe(`trade by ${n.cells.tradeBy.t}. ${n.cells.tradeBy.tip}`);
+  }
+  fireEvent.click(rowOf('ZQFF'));
+  expect(rail().querySelector('header')?.textContent).toContain('12/28 — · trade by —');
+});
+
+it('a card that stands on the filing day says why, in every view without the day column (#2830)', async () => {
+  const why = 'The 10-K was filed on 2026-12-09, so this report is out. The calendar still waits for it on 2026-12-18.';
+  const moved = (n: Name): Name => (n.ticker === 'ZQAA' ? { ...n, cells: { ...n.cells, datetime: { ...n.cells.datetime, t: '12/09 —', tip: why } } } : n);
+  open('&tab=scan', { ...sample.page, sections: (sample.page.sections ?? []).map((s) => ({ ...s, rows: s.rows.map(moved) })) });
+  await settled();
+  const cell = rowOf('ZQAA').querySelector('.rc-er-cell') as HTMLElement;
+  expect(cell.querySelector('small')?.textContent).toBe('12/09 —');
+  expect(cell.title).toContain(`${why} trade by `);
+});
+
+it('the set of Full that has the day as a column does not say it twice (#2383)', async () => {
+  open('&tab=full&page=decision');
+  await settled();
+  for (const n of names) expect(rowOf(n.ticker).textContent?.split(n.cells.datetime.t)).toHaveLength(2);
+});
+
 it('the four views and the three sets of Full are picked by a press and stand in the address (ER3, SH14)', async () => {
   open();
   await settled();
@@ -252,7 +280,7 @@ it('an old close stands with its day in the panel too (#2819)', async () => {
   open();
   await settled();
   fireEvent.click(rowOf('ZQBB'));
-  expect(rail().textContent).toContain('$41.20 close 12/04 · AM');
+  expect(rail().textContent).toContain('$41.20 close 12/04 · 12/24 AM');
 });
 
 it('a name without quarters lists its averages in the words of v1, and draws no empty chart (ER8)', async () => {
@@ -391,4 +419,18 @@ it('a board with no name on it can be fetched too; a refused press says why and 
 it('a board that never loaded says why and how to try again (SH9a)', async () => {
   open('', { ok: false, message: 'The dashboard is down.' }, 502);
   await waitFor(() => expect(notices()).toContain('The board did not load (The dashboard is down). Press REFRESH to try again.'));
+});
+
+it('opens on the company of the address; one the filters hide, or that is not here, is said (#1238)', async () => {
+  const one = open('&open=ZQDD');
+  await settled();
+  expect(part('detail-rail').getAttribute('aria-label')).toBe('ZQDD');
+  one.unmount();
+  window.localStorage.setItem(SHARED_KEY, JSON.stringify({ ...defaults(), mc: { b: [], min: 9e15, max: null } }));
+  const hidden = open('&open=ZQDD');
+  await waitFor(() => expect(document.body.textContent).toContain('ZQDD is hidden by your filters.'));
+  expect(document.querySelector('[data-rc="detail-rail"]')).toBeNull();
+  hidden.unmount();
+  open('&open=ZZZZ');
+  await waitFor(() => expect(document.body.textContent).toContain('ZZZZ is not on this board.'));
 });

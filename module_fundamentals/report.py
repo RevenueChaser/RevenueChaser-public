@@ -214,10 +214,13 @@ def v2_matrix_part(payload: dict) -> dict:
 
 
 def v2_head_part(payload: dict) -> dict:
-    """``{"fund-head": ...}``: the run payload without its row lists, plus ``filters`` (the K1 filter meta) and
+    """``{"fund-head": ...}``: the run payload without its row lists, plus ``filters`` (the K1 filter meta),
+    ``scan_line`` (NorthStar N3: the data's day and the stored funnel's counts, ``""`` without a valid funnel) and
     ``universe_spine``, what v1's provenance line reads beside the payload (``universe_provenance_html``)."""
+    from revenuechaser.core import funnel as funnel_mod
     head = {k: v for k, v in (payload or {}).items() if k not in _ROW_LISTS}
     head["filters"] = filters_meta("fundamentals", earnings_mode="filter", themes=_theme_catalog())
+    head["scan_line"] = funnel_mod.scan_line(funnel_mod.from_dict(head.get("funnel_steps")), head.get("data_as_of"))
     # The version the scorer runs now, so v2 says "scored before" the way v1 does (report.py stale_payload).
     from . import config as _config
     head["scorer_version"] = _config.SELECTION_VERSION

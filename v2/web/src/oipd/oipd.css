@@ -42,6 +42,15 @@
 .rc-op-map tfoot :is(th, td) { color: var(--bright); font-weight: 600; }
 .rc-op-map .rc-op-spot td { width: auto; background: var(--accent-soft); color: var(--accent); font-weight: 600; text-align: left; }
 
+.rc-op .rc-op-even { margin-top: var(--sp-1); color: var(--fg); font-size: var(--fs-sm); }
+.rc-op-chances { margin-top: var(--sp-2); }
+.rc-op-chances :is(th, td):first-child { width: auto; }
+.rc-op-chances th:nth-child(n + 2) { width: 12.5%; }
+.rc-op-chances :is(th:nth-child(3), th:nth-child(4)) { width: 7.5%; }
+.rc-op-chances th:nth-child(6) { width: 13%; }
+.rc-op-chances th:nth-child(7) { width: 15.5%; }
+.rc-op-chances td:nth-child(2) { color: var(--bright); font-weight: 600; }
+
 .rc-op-help { color: var(--muted); font-size: var(--fs-sm); }
 .rc-op-help summary { min-height: 28px; color: var(--fg); cursor: pointer; }
 .rc-op-help p { margin: var(--sp-2) 0; max-width: 100ch; }

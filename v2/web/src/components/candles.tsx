@@ -4,12 +4,13 @@
  * bundle does not carry it. Its logo is an inline style element that the door's CSP refuses, so it is off and the
  * notice the licence asks for is the last line here.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 
 import { amsterdamTime, num, price } from '../format/format';
 import { lastIsForming, type Bars } from '../live/bars';
 import { Legend } from './panel';
+import { Notice } from './primitives';
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
 const BAR_PX = 4; // a candle's body and wick are apart from here on; the minutes before it are a drag away
@@ -18,7 +19,7 @@ const when = (t: number) => `${DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`
 type Drawn = { chart: IChartApi; candles: ISeriesApi<'Candlestick'>; volume: ISeriesApi<'Histogram'> };
 
 /** Colours from the tokens in force, then the bars; the forming bar is muted, never a finished candle (§10). */
-function paint({ chart, candles, volume }: Drawn, host: Element, bars: Bars) {
+function paint({ chart, candles, volume }: Drawn, host: Element, bars: Bars, running: boolean) {
   const style = getComputedStyle(host);
   const token = (name: string) => style.getPropertyValue(name).trim();
   const [pos, neg, muted, grid, border] = ['--pos', '--neg', '--muted', '--grid', '--border'].map(token);
@@ -36,7 +37,7 @@ function paint({ chart, candles, volume }: Drawn, host: Element, bars: Bars) {
     timeScale: { borderColor: border },
   });
   candles.applyOptions({ upColor: pos, downColor: neg, wickUpColor: pos, wickDownColor: neg, borderVisible: false });
-  const forming = lastIsForming(bars) ? bars.t.length - 1 : -1;
+  const forming = running ? bars.t.length - 1 : -1;
   candles.setData(
     bars.t.map((t, i) => ({
       time: t as UTCTimestamp,
@@ -56,13 +57,15 @@ function paint({ chart, candles, volume }: Drawn, host: Element, bars: Bars) {
   );
 }
 
-export type CandleChartProps = { bars: Bars; label: string; height?: number };
+export type CandleChartProps = { bars: Bars; label: string; nowMs: number; height?: number };
 
-export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
+export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartProps) {
+  const forming = lastIsForming(bars, nowMs);
+  const [failed, setFailed] = useState(false);
   const host = useRef<HTMLDivElement | null>(null);
   const drawn = useRef<Drawn | null>(null);
-  const latest = useRef(bars);
-  latest.current = bars;
+  const latest = useRef({ bars, forming });
+  latest.current = { bars, forming };
 
   useEffect(() => {
     const element = host.current;
@@ -70,7 +73,7 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
     if (element === null || typeof ResizeObserver === 'undefined') return;
     let gone = false;
     const repaint = () => {
-      if (drawn.current !== null) paint(drawn.current, element, latest.current);
+      if (drawn.current !== null) paint(drawn.current, element, latest.current.bars, latest.current.forming);
     };
     const theme = new MutationObserver(repaint);
     const scheme = window.matchMedia('(prefers-color-scheme: light)');
@@ -83,6 +86,8 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
         timeScale: {
           timeVisible: true,
           secondsVisible: false,
+          barSpacing: BAR_PX, // from the newest bar back; a resize keeps the reader's zoom and right edge by itself
+          rightOffset: 4,
           // A mark on a day's first bar (type 0-2) names the day, any other its Amsterdam time.
           tickMarkFormatter: (t: unknown, type: number) =>
             type < 3 ? DAY.format(Number(t) * 1000) : amsterdamTime(Number(t) * 1000),
@@ -94,15 +99,10 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
       chart.panes()[1].setStretchFactor(1);
       drawn.current = { chart, candles, volume };
       repaint();
-      const time = chart.timeScale();
-      const newest = (width: number) => {
-        const n = latest.current.t.length;
-        if (n > 0) time.setVisibleLogicalRange({ from: Math.max(n - Math.floor(width / BAR_PX), 0), to: n + 4 });
-      };
-      newest(time.width());
-      time.subscribeSizeChange(newest);
       theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       scheme.addEventListener('change', repaint);
+    }, () => {
+      if (!gone) setFailed(true);
     });
     return () => {
       gone = true;
@@ -114,21 +114,26 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
   }, []);
 
   useEffect(() => {
-    if (drawn.current !== null && host.current !== null) paint(drawn.current, host.current, bars);
-  }, [bars]);
+    if (drawn.current !== null && host.current !== null) paint(drawn.current, host.current, bars, forming);
+  }, [bars, forming]);
 
   const i = bars.t.length - 1;
-  const forming = lastIsForming(bars);
   return (
     <div className="rc-chart" data-rc="candle-chart" aria-label={label}>
-      <div className="rc-chart-canvas" ref={host} style={{ height }} />
-      <Legend
-        entries={[
-          { name: 'Up minute', token: '--pos' },
-          { name: 'Down minute', token: '--neg' },
-          ...(forming ? [{ name: 'Minute still running', token: '--muted' }] : []),
-        ]}
-      />
+      {failed ? (
+        <Notice tone="amber">The chart could not be loaded. Load the page again to try once more.</Notice>
+      ) : (
+        <>
+          <div className="rc-chart-canvas" ref={host} style={{ height }} />
+          <Legend
+            entries={[
+              { name: 'Up minute', token: '--pos' },
+              { name: 'Down minute', token: '--neg' },
+              ...(forming ? [{ name: 'Minute still running', token: '--muted' }] : []),
+            ]}
+          />
+        </>
+      )}
       {i >= 0 && (
         <p className="rc-candle-last" data-rc="candle-last">
           {`${forming ? 'Running' : 'Last'} minute ${when(bars.t[i])}: open ${price(bars.o[i])}, high ${price(bars.h[i])}, low ${price(bars.l[i])}, close ${price(bars.c[i])}, volume ${num(bars.v[i])}.`}

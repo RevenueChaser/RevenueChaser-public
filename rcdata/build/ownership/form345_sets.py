@@ -68,16 +68,6 @@ def index_url() -> str:
     return os.getenv(INDEX_ENV) or sec.www_base() + INDEX_PATH
 
 
-def _num(col: str, typ: str = "DOUBLE") -> str:
-    return f"TRY_CAST(TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE) AS {typ})"
-
-
-def _flag(col: str) -> str:
-    return (f"CASE lower(trim({col})) WHEN '1' THEN true WHEN 'true' THEN true WHEN 'y' THEN true "
-            "WHEN 'yes' THEN true WHEN '0' THEN false WHEN 'false' THEN false WHEN 'n' THEN false "
-            "WHEN 'no' THEN false END")
-
-
 def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, forms, fetched_at: float,
            run_id: str | None, notes: list[str]) -> None:
     """``rows``: the set's filings of ``forms`` filed from ``first`` to ``last``, one row per reported transaction,
@@ -98,7 +88,7 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
                nullif(trim(ISSUERNAME), '') AS issuer_name,
                nullif(trim(ISSUERTRADINGSYMBOL), '') AS issuer_symbol,
                TRY_CAST(trim(FORM4_TRANS_REPORTED) AS INTEGER) AS reported,
-               {_flag(AFF) if has_aff else 'CAST(NULL AS BOOLEAN)'} AS aff10b5one
+               {sec13f_sets.flag(AFF) if has_aff else 'CAST(NULL AS BOOLEAN)'} AS aff10b5one
         FROM z_submission WHERE upper(trim(DOCUMENT_TYPE)) IN ({form_list})
           AND {day('FILING_DATE')} BETWEEN DATE '{first}' AND DATE '{last}'""")
     # The ticker is the app's own function on the set's distinct symbols, not a second copy of it in SQL.
@@ -142,16 +132,16 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
     union = " UNION ALL ".join(f"""
         SELECT trim(t.ACCESSION_NUMBER) AS accession, '{label}' AS tx_table, t.{sk} AS sk,
                nullif(trim(t.SECURITY_TITLE), '') AS security_title, {day('t.TRANS_DATE')} AS transaction_date,
-               nullif(trim(t.TRANS_CODE), '') AS code, {_flag('t.EQUITY_SWAP_INVOLVED')} AS equity_swap,
-               {_num('t.TRANS_SHARES')} AS shares, {_num('t.TRANS_PRICEPERSHARE')} AS price,
+               nullif(trim(t.TRANS_CODE), '') AS code, {sec13f_sets.flag('t.EQUITY_SWAP_INVOLVED')} AS equity_swap,
+               {sec13f_sets.num('t.TRANS_SHARES')} AS shares, {sec13f_sets.num('t.TRANS_PRICEPERSHARE')} AS price,
                nullif(trim(t.TRANS_ACQUIRED_DISP_CD), '') AS acquired_disposed,
-               {_num('t.SHRS_OWND_FOLWNG_TRANS')} AS shares_after,
+               {sec13f_sets.num('t.SHRS_OWND_FOLWNG_TRANS')} AS shares_after,
                nullif(trim(t.DIRECT_INDIRECT_OWNERSHIP), '') AS direct_indirect,
-               {_num('t.CONV_EXERCISE_PRICE') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
+               {sec13f_sets.num('t.CONV_EXERCISE_PRICE') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
                    AS exercise_price,
                {"nullif(trim(t.UNDLYNG_SEC_TITLE), '')" if label == 'derivative' else 'CAST(NULL AS VARCHAR)'}
                    AS underlying_title,
-               {_num('t.UNDLYNG_SEC_SHARES') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
+               {sec13f_sets.num('t.UNDLYNG_SEC_SHARES') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
                    AS underlying_shares,
                {day('t.EXPIRATION_DATE') if label == 'derivative' else 'CAST(NULL AS DATE)'} AS expiration_date
         FROM {table} t JOIN z_head h ON h.accession = trim(t.ACCESSION_NUMBER)""" for label, table, sk in TX)

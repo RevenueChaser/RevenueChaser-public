@@ -153,6 +153,14 @@ describe('SCAN panel and the fold', () => {
     expect(fold.textContent).toContain('go whole, no cap; the largest measured segment note is 64,294 characters');
   });
 
+  it("N3: the fold says the data's day and the scan's counts, over the funnel; a run without the line shows none", () => {
+    const line = 'Data: close of 8 Dec · 4 shown of 5,123 scanned · 2 left out for a data gap';
+    const { container, rerender } = render(<AboutFold head={{ scan_line: line }} />);
+    expect(container.querySelector('[data-rc="about"] [data-rc="scan-line"]')?.textContent).toBe(line);
+    rerender(<AboutFold head={{ scan_line: '' }} />);
+    expect(container.querySelector('[data-rc="scan-line"]')).toBeNull();
+  });
+
   it("FU8: a region's Compustat figure says which countries it adds", () => {
     const rows = [
       { label: 'Europe', kind: 'agree', diff: 0, value: 10, compustat: 10, compustat_countries: ['France', 'Spain'] },

@@ -262,8 +262,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="The storage fetch (avo, 24 Nov 2026): every hour at :45, every due source fetched into the raw store "
                     "and written to Parquet; a source set to build in full is staged as Parquet only. It never "
                     "builds a serving DuckDB, so it stays on while the build timer is off. Queued Fetch requests "
-                    "that build wait for the storage build. It does not start while a job lock is held or a builder "
-                    "runs (exit 3). Writes raw files, Parquet and ops.sqlite, with its own job_runs2 row per run.",
+                    "that build wait for the storage build. It waits for no job lock and no builder, and runs beside them "
+                    "(#1541); a dataset another fetch is reading is left for the next hour. Writes raw files, Parquet and ops.sqlite, with its own job_runs2 row per run.",
         settings=TaskSettings(time_limit_minutes=120)),
     AutomationEntry(
         name="RC-Build", label="Storage build (DuckDB)",
@@ -481,6 +481,22 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "the headlines wait. The pass runs in the dashboard (POST /run/news_sentiment, the one writer): "
                     "the task only queues it and waits; with the dashboard down it exits 1.",
         settings=TaskSettings(time_limit_minutes=15)),
+    # The Portfolio board's report (#1818). Hourly at :55, a minute no other hourly row uses, because IBKR makes the
+    # report some time in its night: the job itself asks only while the last session's report is missing.
+    AutomationEntry(
+        name="RC-Fetch-Portfolio", label="Portfolio report (hourly)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "portfolio"), time="00:55", hourly=True,
+        unit_name="life-rc-fetch-portfolio",
+        tables_written=("portfolio_reports", "portfolio_positions", "portfolio_cash", "portfolio_values",
+                        "portfolio_status"),
+        description="The Portfolio board's daily report (#1818): every hour at :55 the job looks whether the last US "
+                    "session's report is stored, and only between 07:00 and 15:00 Amsterdam and only while it is missing "
+                    "asks IBKR's Flex Web Service for it (two requests, read-only: that service knows no order). It "
+                    "writes boards/portfolio.duckdb. Its note is a day and counts, never an amount or a name held. "
+                    "After IBKR refuses the key or the query it asks no more that day. The run is in the dashboard "
+                    "(POST /run/portfolio, the one writer): the task only queues it and waits; with the dashboard "
+                    "down it exits 1.",
+        settings=TaskSettings(start_when_available=False, time_limit_minutes=30)),
     # The News board's own Fetch (#1836): it had no timer, so news_events was as old as the last Fetch by hand and the
     # Welcome macro calendar went empty (6 Dec 2026). Hourly by the standing rule, at :15: clear of the builder (:05),
     # the News reading (:20) and the Welcome rebuild (:35), which then reads a calendar 20 minutes old at most.

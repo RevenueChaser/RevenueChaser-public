@@ -1,0 +1,52 @@
+/* The Portfolio board: tokens only, never a hex. */
+
+.rc-pf { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); --touch: 28px; }
+.rc-pf > .rc-segmented { align-self: flex-start; }
+.rc-pf :is(h2, p) { margin: 0; }
+.rc-pf h2 { color: var(--bright); font-size: var(--fs-md); font-weight: 600; }
+.rc-pf small { display: block; color: var(--muted); font-size: var(--fs-xs); }
+.rc-pf [data-tone='pos'], .rc-pf [data-tone='pos'] small { color: var(--pos); }
+.rc-pf [data-tone='neg']:not(.rc-notice), .rc-pf [data-tone='neg']:not(.rc-notice) small { color: var(--neg); }
+.rc-pf small[data-tone='sky'] { color: var(--sky); }
+.rc-pf-quiet { color: var(--muted); font-size: var(--fs-sm); }
+
+.rc-pf-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2); }
+.rc-pf-tiles :is(.rc-tile-value, .rc-tile-comparison) { font-variant-numeric: tabular-nums; }
+.rc-pf-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-pf-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+
+.rc-pf-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-row); font-variant-numeric: tabular-nums; }
+.rc-pf-table thead th { padding: 0; border-bottom: 1px solid var(--border); font-weight: 500; vertical-align: bottom; }
+.rc-pf-table :is(tbody th, td) { height: var(--row); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--grid); font-weight: 400; text-align: right; vertical-align: middle; }
+.rc-pf-table :is(tbody th, td:nth-last-child(-n + 2)) { text-align: left; }
+.rc-pf-table tbody tr:hover { background: var(--hover-faint); }
+.rc-pf-table td:last-child { color: var(--muted); font-size: var(--fs-xs); }
+.rc-pf-table :is(th, td):nth-child(1) { width: 25%; }
+.rc-pf-table :is(th, td):nth-child(2) { width: 13%; }
+.rc-pf-table :is(th, td):nth-child(3) { width: 9.5%; }
+.rc-pf-table :is(th, td):nth-child(4) { width: 9.5%; }
+.rc-pf-table :is(th, td):nth-child(5) { width: 10%; }
+.rc-pf-table :is(th, td):nth-child(6) { width: 10%; }
+.rc-pf-table :is(th, td):nth-child(7) { width: 9%; }
+.rc-pf-name { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+/* No tile: the name still stands under the names that have one, an option a step further in. */
+.rc-pf-name > i { flex: none; width: calc(26px + 2 * var(--sp-1)); }
+[data-under] .rc-pf-name > i { width: calc(26px + 2 * var(--sp-1) + var(--sp-4)); }
+.rc-pf-stack { min-width: 0; }
+.rc-pf-stack > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-pf-stack b { color: var(--bright); font-weight: 600; }
+.rc-pf-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rc-pf-open:hover { text-decoration: underline; }
+.rc-pf-table [data-under] b { color: var(--fg); font-weight: 500; }
+
+.rc-pf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
+.rc-pf-shares { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-pf-shares :is(th, td) { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; font-weight: 400; text-align: right; white-space: nowrap; }
+.rc-pf-shares th { width: 1%; text-align: left; }
+.rc-pf-shares td:nth-child(n + 3) { width: 1%; color: var(--bright); }
+.rc-pf-shares progress { appearance: none; display: block; width: 100%; height: 6px; overflow: hidden; border: 0; border-radius: var(--r-pill); background: var(--grid); }
+.rc-pf-shares progress::-webkit-progress-bar { background: var(--grid); }
+.rc-pf-shares progress::-webkit-progress-value { background: var(--data-1); }
+.rc-pf-shares progress::-moz-progress-bar { background: var(--data-1); }
+.rc-pf-shares progress[data-short]::-webkit-progress-value { background: var(--data-2); }
+.rc-pf-shares progress[data-short]::-moz-progress-bar { background: var(--data-2); }

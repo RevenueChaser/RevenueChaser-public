@@ -163,8 +163,11 @@ for (const { width, height } of VIEWPORTS) {
 
     // F9 (CT `:419`): rows start on the first screen, at 1187 and 412 (1884 has more room than 1187).
     const first = width === 412 ? '[data-rc="table"] [data-rc="row-card"]' : '[data-rc="table"] .rc-tr:not(.rc-tr-head)';
-    const top = await page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top);
-    expect(top, 'the first row starts above the fold').toBeLessThan(height);
+    // Asked until it holds: after the scroll back up the windowed table draws its first rows on a later frame, and
+    // until then its first drawn row is still one of the bottom's.
+    await expect
+      .poll(() => page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top), { message: 'the first row starts above the fold' })
+      .toBeLessThan(height);
 
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, `screener-fundamentals-${width}-light.png`), fullPage: true });
@@ -223,7 +226,7 @@ test('beside the open detail rail some columns step aside and no figure of the o
   await expect(head).toContainText('Ro40');
   await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Period');
   expect(await cutFigures(page)).toEqual([]);
-  await page.locator('[data-rc="detail-rail"] button').first().click();
+  await page.locator('[data-rc="detail-rail"]').getByRole('button', { name: 'Close' }).click();
   await expect(head).toContainText('Period');
 
   await page.getByText(/^Turnaround \d/).first().click();
@@ -366,3 +369,47 @@ test('a threshold moved by keyboard counts the points again (AG3)', async ({ pag
   await expect(slider.locator('[data-rc="slider-value"]')).toHaveText('100%');
   await expect(first).toContainText('G 2/3');
 });
+
+/** Lifecycle through the same screen (RC-public #65), over the unit tier's invented companies with the widest figures the board
+ * can carry repeated to 300. */
+const LIFECYCLE = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'lifecycle.sample.json'), 'utf8'));
+
+async function openLifecycle(page: Page, width: number, height: number) {
+  const base = LIFECYCLE.envelope.data.rows as Array<Record<string, unknown>>;
+  const rows = Array.from({ length: MAIN_ROWS }, (_, i) =>
+    i < base.length ? base[i] : {
+      ...base[i % base.length], ticker: `WDE${i}`, price: 1234.56, change_1d: 0.1012, change_1w: -0.1234, market_cap: 49.87e9,
+      net_income: -12.34e9, share_change: 1.2345, fall_now: -0.9876, fall_trough: -0.9987, x_trough: 123.45, base_months: 180,
+      ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
+    });
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.context().route(/\/api\/v1\/boards\/module_lifecycle$/, (route) => route.fulfill(json({ ...LIFECYCLE.envelope, data: { rows } })));
+  await page.context().route(/\/api\/v1\/boards\/module_lifecycle\/part\/lifecycle-head$/, (route) => route.fulfill(json({ data: LIFECYCLE.head })));
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) => route.fulfill(json({ ok: true, lists: [] })));
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_lifecycle');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Lifecycle screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
+    await openLifecycle(page, width, height);
+    await expect(page.locator('[data-rc="screener"]')).toContainText('A screen, not a tested buy signal.');
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+    if (width === 412) {
+      await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+      return;
+    }
+    await expect(page.locator('.rc-tr-head')).toContainText('Shares 1Y');
+    const miss = await gridMisses(page);
+    expect(miss.cells).toBeGreaterThan(0);
+    expect(Math.max(miss.edge, miss.align, miss.clip)).toBeLessThanOrEqual(0.5);
+    expect(await cutFigures(page)).toEqual([]);
+    // Beside the open rail the low, the profit, the shares and the cap step aside; the rail shows them.
+    await page.locator('.rc-tr[data-clickable="true"]').first().click();
+    await expect(page.locator('[data-rc="detail-rail"]')).toContainText('Peak $310.50 on 19 Nov 2021');
+    if (width === 1187) await expect(page.locator('.rc-tr-head')).not.toContainText('Shares 1Y');
+    expect(await cutFigures(page)).toEqual([]);
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+  });
+}

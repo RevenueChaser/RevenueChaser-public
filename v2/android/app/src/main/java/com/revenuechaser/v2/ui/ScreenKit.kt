@@ -67,6 +67,8 @@ class ScreenKit(
     val gateColumns: Map<String, String>,
     /** `pass`, `fail`, `unknown`, or `off` for a chip that says nothing bad. */
     val gateState: (JsonObject, String) -> String,
+    /** false where a chip's own word says enough (Lifecycle's `Aligned`), so the column's name does not stand before it. */
+    val gateNames: Boolean = true,
     /** The card's second line (P3); null reads it from the layout's order and kinds. */
     val face: List<String>? = null,
     /** Each face figure's share of that line; null for equal ones. */
@@ -87,6 +89,10 @@ class ScreenKit(
     val tuning: Tuning? = null,
     val problems: (JsonObject?) -> List<String>,
     val about: (JsonObject?) -> List<String>,
+    /** An amber line that stands over every tab, or null. */
+    val warning: (JsonObject?) -> String? = { null },
+    /** The tabs are parts of the first tab's list, so the filters are every tab's; false, only the first one's. */
+    val filterEveryTab: Boolean = false,
     /** The board's other lists, by the layout's `rowsFrom`. */
     val sideLists: Map<String, SideList> = emptyMap(),
     /** `from` is the open tab's `rowsFrom`. */
@@ -172,9 +178,39 @@ val AG_KIT = ScreenKit(
     sections = { row, detail, head, _ -> AgSections(row, detail, head) },
 )
 
+val LIFECYCLE_KIT = ScreenKit(
+    name = "Lifecycle",
+    unpack = ::unpackLifecycle,
+    job = "module_lifecycle",
+    rules = LIFECYCLE_RULES,
+    ruleState = ::lifecycleRule,
+    moves = "change_1d" to "change_1w",
+    tonedMoves = true,
+    gateColumns = mapOf("column" to "column", "stage" to "stage"),
+    gateState = ::lifecycleTone,
+    gateNames = false,
+    face = listOf("price", "fall_now", "x_trough"),
+    text = ::lifecycleText,
+    sortValue = ::lifecycleSort,
+    noMatch = LIFECYCLE_NO_MATCH_TEXT,
+    noFilterMatch = LIFECYCLE_NO_FILTER_MATCH_TEXT,
+    outdated = { null },
+    noData = { head -> head?.takeIf { it.truthy("no_data") }?.let { it.str("no_data_message") ?: "No data." } },
+    tiles = ::lifecycleTiles,
+    regime = false,
+    problems = ::lifecycleProblems,
+    about = ::lifecycleAbout,
+    warning = ::lifecycleWarning,
+    filterEveryTab = true,
+    footer = { _, shown, total, _, asof, nowMs, runId -> lifecycleFooter(shown, total, asof, nowMs, runId) },
+    sections = { row, _, _, nowMs -> LifecycleSections(row, nowMs) },
+)
+
 /** The boards the phone's screener draws, by board key; the bottom bar's group has the same ones native (`Nav.kt`). */
-val SCREEN_KITS: Map<String, ScreenKit> =
-    mapOf("module_fundamentals" to FUND_KIT, "module_swing_potential" to SWING_KIT, "module_asymmetric_growth" to AG_KIT)
+val SCREEN_KITS: Map<String, ScreenKit> = mapOf(
+    "module_fundamentals" to FUND_KIT, "module_swing_potential" to SWING_KIT, "module_asymmetric_growth" to AG_KIT,
+    "module_lifecycle" to LIFECYCLE_KIT,
+)
 
 /** A detail part with the run it belongs to; a part of another run is never shown under this run's scores. */
 class DetailPart(val runId: String?, val data: JsonObject) {

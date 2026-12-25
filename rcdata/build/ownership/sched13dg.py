@@ -71,11 +71,6 @@ def _date(raw) -> date | None:
     return None
 
 
-def _cik(raw) -> str | None:
-    text = str(raw or "").strip()
-    return str(int(text)) if text.isdigit() else (text or None)
-
-
 def parse(text: str, entry: dict, index_day: date) -> list[dict]:
     """One Schedule 13D/G submission as rows: one per reporting person (XML), else one ``header_only`` or
     ``unparsed`` row."""
@@ -97,7 +92,7 @@ def parse(text: str, entry: dict, index_day: date) -> list[dict]:
     except ET.ParseError as e:
         return [{**head, "status": "unparsed", "detail": f"the XML does not parse: {e}"}]
     found = {col: _first(root, names) for col, names in ISSUER_TAGS.items()}
-    head.update({"issuer_cik": _cik(found["issuer_cik"]) or head["issuer_cik"],
+    head.update({"issuer_cik": common.norm_cik(found["issuer_cik"]) or head["issuer_cik"],
                  "issuer_name": found["issuer_name"] or head["issuer_name"],
                  "cusip": (found["cusip"] or "").upper() or None, "class_title": found["class_title"],
                  "event_date": _date(found["event_date"])})

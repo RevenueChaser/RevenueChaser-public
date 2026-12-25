@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import WatchlistsScreen from './WatchlistsScreen';
@@ -272,7 +272,7 @@ describe('the Watch lists screen', () => {
       Object.defineProperty(event, 'clientY', { value: clientY });
       fireEvent(target, event);
     };
-    drop(screen.getAllByRole('button', { name: 'Move this row' })[1], 'NVDA', 0);
+    drop(screen.getByRole('button', { name: 'Move TSM' }), 'NVDA', 0);
     await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
     drop(screen.getByRole('button', { name: 'Move Chips' }), 'Later', 1);
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/sections/order'))).toBe(true));
@@ -330,6 +330,100 @@ describe('the Watch lists screen', () => {
     await waitFor(() => expect(screen.getByText('TSM')).toBeTruthy());
   });
 
+  it('a press while a save runs is refused in words, and another list starts free of that save (#2690)', async () => {
+    const saved: ((r: Response) => void)[] = [];
+    const slow = () => new Promise<Response>((done) => void saved.push(done));
+    const other = { ...payload(['NYSE:TSM', 'NYSE:IBM']), list: { ...payload([]).list, id: 'other', name: 'Other' } };
+    const calls = open('/?view=watchlists&list=core', {
+      '/core/board': boardOf(payload(['NASDAQ:NVDA', 'NASDAQ:AMD'])),
+      '/other/board': boardOf(other),
+      '/core/symbol/move': slow,
+      '/other/symbol/move': slow,
+    });
+    const press = (name: string) => fireEvent.keyDown(screen.getByRole('button', { name: `Move ${name}` }), { key: 'ArrowDown' });
+    await screen.findByText('AMD');
+    press('NVDA');
+    const refused = 'Not saved: the change before it was still being saved. Make this one again';
+    expect(screen.queryByText(refused)).toBeNull();
+    press('AMD');
+    expect(screen.getByText(refused)).toBeTruthy();
+    for (const [menu, sent] of [['Delete list', '/core/delete'], ['New list', '/new']]) {
+      fireEvent.click(screen.getByText(menu));
+      if (menu === 'New list') fireEvent.change(screen.getByRole('textbox', { name: 'New list name' }), { target: { value: 'Ideas' } });
+      fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+      expect(calls.some((c) => c.url.endsWith(sent)), menu).toBe(false);
+    }
+
+    window.history.pushState(null, '', '/?view=watchlists&list=other');
+    fireEvent.popState(window);
+    await screen.findByText('IBM');
+    expect(screen.queryByText('Saving…')).toBeNull();
+    press('TSM');
+    expect(calls.filter((c) => c.url.endsWith('/symbol/move')).map((c) => c.body)).toEqual([
+      { symbol: 'NASDAQ:NVDA', section_id: 's1', order: ['NASDAQ:AMD', 'NASDAQ:NVDA'] },
+      { symbol: 'NYSE:TSM', section_id: 's1', order: ['NYSE:IBM', 'NYSE:TSM'] },
+    ]);
+    // The first list's answer neither draws over this one nor ends its save; a refusal names the list it is about.
+    saved[0](await answer({ ok: false, error: 'held' }, 503));
+    await screen.findByText('Not saved: Core: held');
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    saved[1](await answer({ ok: true, payload: other }));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+  });
+
+  it('a list deleted late does not read the list opened since again while that one is being saved (#2690)', async () => {
+    const answers: Record<string, (r: Response) => void> = {};
+    const slow = (name: string) => () => new Promise<Response>((done) => (answers[name] = done));
+    const other = { ...payload(['NYSE:TSM', 'NYSE:IBM']), list: { ...payload([]).list, id: 'other', name: 'Other' } };
+    const calls = open('/?view=watchlists&list=core', {
+      '/core/board': boardOf(payload(['NASDAQ:NVDA'])),
+      '/other/board': boardOf(other),
+      '/core/delete': slow('delete'),
+      '/other/symbol/move': slow('move'),
+    });
+    await screen.findByText('NVDA');
+    fireEvent.click(screen.getByText('Delete list'));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    window.history.pushState(null, '', '/?view=watchlists&list=other');
+    fireEvent.popState(window);
+    await screen.findByText('IBM');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move TSM' }), { key: 'ArrowDown' });
+    answers.delete(await answer({ ok: true, payload: payload([]) }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.filter((c) => c.url.endsWith('/other/board'))).toHaveLength(1);
+    expect(screen.getByText('Saving…')).toBeTruthy();
+    answers.move(await answer({ ok: true, payload: { ...other, sections: payload(['NYSE:IBM', 'NYSE:TSM']).sections } }));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+    const text = document.body.textContent ?? '';
+    expect(text.indexOf('IBM')).toBeLessThan(text.indexOf('TSM'));
+  });
+
+  it('a question answered after the save it was opened during is sent (#2690)', async () => {
+    let saved: (r: Response) => void = () => undefined;
+    const data = payload(['NASDAQ:NVDA', 'NASDAQ:AMD']);
+    const calls = open('/?view=watchlists', {
+      '/first/board': boardOf(data),
+      '/symbol/move': () => new Promise<Response>((done) => (saved = done)),
+      '/section/add': () => answer({ ok: true, payload: data }),
+    });
+    await screen.findByText('AMD');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move NVDA' }), { key: 'ArrowDown' });
+    fireEvent.click(screen.getByRole('button', { name: '+ Section' }));
+    saved(await answer({ ok: true, payload: data }));
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+    fireEvent.change(screen.getByRole('textbox', { name: 'New section name' }), { target: { value: 'Ideas' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/section/add'))).toBe(true));
+  });
+
+  it('a press refused by a locked store says who holds it and what to do (#2690)', async () => {
+    const locked = { ok: false, error: 'store_locked', message: 'The database is currently locked by another process: python.', remedy: 'Stop that process.' };
+    open('/?view=watchlists', { '/first/board': boardOf(payload(['NASDAQ:NVDA', 'NASDAQ:AMD'])), '/symbol/move': () => answer(locked, 503) });
+    await screen.findByText('AMD');
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move NVDA' }), { key: 'ArrowDown' });
+    await screen.findByText('Not saved: The database is currently locked by another process: python. Stop that process');
+  });
+
   it('closes an open question when another list opens', async () => {
     open('/?view=watchlists&list=core', { '/board': boardOf(payload(['NASDAQ:NVDA'])) });
     fireEvent.click(await screen.findByRole('button', { name: 'Remove NASDAQ:NVDA' }));
@@ -363,6 +457,23 @@ describe('the Watch lists screen', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(asked).toBe(3));
     expect(screen.getByRole('img', { name: '3M 12.50%' })).toBeTruthy();
+  });
+
+  it("draws only the rows on screen of a long list the jobs read, and every row of avo's own and of a map list (#1791)", async () => {
+    const symbols = Array.from({ length: 300 }, (_, i) => `NASDAQ:T${i}`);
+    const rowsOn = async (list: object) => {
+      const data = payload(symbols);
+      data.sections = [{ ...data.sections[0], name: '' }];
+      data.list = { ...data.list, ...list };
+      open('/?view=watchlists', { '/first/board': boardOf(data) });
+      await screen.findByText('NASDAQ:T0'); // the name; the tile and the ticker both read T0
+      const rows = document.querySelectorAll('.rc-table-grid > .rc-tr:not(.rc-tr-head)').length;
+      cleanup();
+      return rows;
+    };
+    expect(await rowsOn({ job: 'view' })).toBeLessThan(100);
+    expect(await rowsOn({})).toBe(300);
+    expect(await rowsOn({ job: 'option', map: true })).toBe(300);
   });
 
   it('Enter adds what is typed, never a suggestion found for earlier letters', async () => {

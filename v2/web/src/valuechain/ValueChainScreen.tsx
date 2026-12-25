@@ -8,7 +8,7 @@
  * and the run's help sentences come from the part `vc-head` (#2094, plan `2026-12-13_0950_claude-b_vc-head-part-plan.md`
  * v2); without it (not built yet, or any failure) the screen draws none of them and keeps its fixed help.
  */
-import { V2_BOARDS, nowFromSearch, openBoard, useSearch } from '../components/boards';
+import { V2_BOARDS, askedFrom, nowFromSearch, openBoard, useSearch } from '../components/boards';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -220,8 +220,9 @@ export default function ValueChainScreen() {
   }, [editing, rows, filters, meta, now]);
   const byTicker = useMemo(() => new Map(rows.map((r) => [r.ticker, r.company])), [rows]);
 
+  const [from] = useState(() => askedFrom(address));
   const first = useCallback((list: readonly Row[]) => (data === null ? null : firstFocal(data, list)), [data]);
-  const picker = useFocal({ status: loaded.status, rows, visible, first });
+  const picker = useFocal({ status: loaded.status, rows, visible, first, asked: from });
   const { focal, away } = picker;
 
   useEffect(() => {
@@ -355,7 +356,7 @@ export default function ValueChainScreen() {
       onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={picker.ask} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"

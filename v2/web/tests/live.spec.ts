@@ -39,6 +39,14 @@ const FRAME = {
   },
 };
 
+/** The stored closes of the session before; CCC has no line, so its close stands in. */
+const BOARD = {
+  payload: {
+    list: { id: 'sample' },
+    sections: [{ rows: [['AAA', 100], ['BBB', 21.1], ['CCC', 1_234.5]].map(([t, last]) => ({ t, last, chg: 1, day: '2026-12-22', prev_day: '2026-12-21', split: null })) }],
+  },
+};
+
 /** Opens the screen; the answer collects the page's own errors, so a chart that throws while drawing is seen. */
 async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Promise<string[]> {
   const errors: string[] = [];
@@ -58,6 +66,9 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
       contentType: 'application/json',
       body: JSON.stringify({ ok: true, lists: [{ id: 'sample', name: 'Sample', group: 'Sample', job: false, count: 3, tickers: ['AAA', 'BBB', 'CCC'] }] }),
     }),
+  );
+  await page.context().route(/\/api\/watchlists\/sample\/board$/, (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD) }),
   );
   await page.route(/\/\?view=live/, async (r) => {
     const res = await r.fetch();
@@ -122,7 +133,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`live screen, ${theme}: prices, candles, another ticker, no scroll, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     const errors = await open(page, theme);
-    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('not live (line cap)');
+    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('close 22 Dec · line cap');
 
     const chart = page.locator('.rc-live-chart');
     await expect(chart.locator('[data-rc="candle-last"]')).toBeVisible();
@@ -145,6 +156,36 @@ for (const theme of ['light', 'dark'] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a resize keeps the minutes the reader dragged to', async ({ page }) => {
+  await open(page, 'light');
+  const canvas = page.locator('.rc-live-chart .rc-chart-canvas');
+  await expect(canvas.locator('canvas').first()).toBeVisible();
+  const look = async () => {
+    await page.mouse.move(5, 5); // no crosshair in the picture
+    return (await canvas.screenshot()).toString('base64');
+  };
+  const newest = await look();
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 260, box.y + 100, { steps: 5 });
+  await page.mouse.up();
+  const dragged = await look();
+  expect(dragged).not.toBe(newest);
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeLessThan(box.width);
+  await page.setViewportSize({ width: 1187, height: 800 });
+  await expect.poll(look).toBe(dragged);
+});
+
+test('a chart library that does not load says so', async ({ page }) => {
+  await page.context().route(/\/assets\/lightweight-charts[^/]*\.js/, (r) => r.abort());
+  await open(page, 'light');
+  await expect(page.locator('.rc-live-chart')).toContainText('The chart could not be loaded.');
+  await expect(page.locator('.rc-chart-canvas')).toHaveCount(0);
+  await expect(page.locator('[data-rc="candle-last"]')).toBeVisible(); // the last minute's figures stay in words
+});
 
 test('a door that refuses the stream is polled instead', async ({ page }) => {
   await open(page, 'light', 503);

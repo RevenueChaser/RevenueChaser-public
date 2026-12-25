@@ -24,10 +24,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -42,6 +47,7 @@ import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.TAILNET_OFF
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.VcData
@@ -65,9 +71,12 @@ import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
+import com.revenuechaser.v2.ui.BacktestOpened
+import com.revenuechaser.v2.ui.BacktestScreen
 import com.revenuechaser.v2.ui.CreditPicked
 import com.revenuechaser.v2.ui.CreditScreen
 import com.revenuechaser.v2.ui.CreditUiState
+import com.revenuechaser.v2.ui.LIFECYCLE_KIT
 import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
@@ -88,6 +97,14 @@ import com.revenuechaser.v2.ui.NewsUiState
 import com.revenuechaser.v2.ui.FinRead
 import com.revenuechaser.v2.ui.FinUiState
 import com.revenuechaser.v2.ui.FinancialsScreen
+import com.revenuechaser.v2.ui.CompanyAsks
+import com.revenuechaser.v2.ui.CompanyPage
+import com.revenuechaser.v2.ui.CompanyRead
+import com.revenuechaser.v2.ui.CompanyScreen
+import com.revenuechaser.v2.ui.CompanyWay
+import com.revenuechaser.v2.ui.LocalCompany
+import com.revenuechaser.v2.ui.OipdOddsRead
+import com.revenuechaser.v2.ui.RcWatchListSheet
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -120,6 +137,8 @@ import com.revenuechaser.v2.ui.FundMatrix
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.PortfolioScreen
+import com.revenuechaser.v2.ui.parsePortfolio
 import com.revenuechaser.v2.ui.VixRun
 import com.revenuechaser.v2.ui.VixScreen
 import com.revenuechaser.v2.ui.VixUiState
@@ -141,6 +160,7 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import com.revenuechaser.v2.repo.JobEnd
 import com.revenuechaser.v2.ui.settings.ControlParts
@@ -154,7 +174,12 @@ import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsAsks
+import com.revenuechaser.v2.ui.AlertsUiState
+import com.revenuechaser.v2.ui.AlertsView
 import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -353,6 +378,41 @@ class ScreenShotsTest {
         capture()
     }
 
+    // Lifecycle (RC-public #65), on the web's invented companies.
+    private val lifecycleNow = Instant.parse("2026-12-25T09:00:00Z").toEpochMilli()
+    private val lifecycleBody = LIFECYCLE_SAMPLE.obj("envelope").toString().encodeToByteArray()
+    private val lifecycle = parseScreener(lifecycleBody, lifecycleNow)!!
+    private val lifecycleHead = LIFECYCLE_SAMPLE.obj("head")!!
+
+    @Test fun lifecycleList() {
+        shot { BoardScreen("module_lifecycle", Snapshot(lifecycleBody, null), lifecycle, lifecycleHead, null, lifecycleNow, false, {}) }
+        capture()
+    }
+
+    /** The filters hold on a group's tab too: of the two Aligned companies one has fewer shares. */
+    @Test fun lifecycleGroupFiltered() {
+        val ui = ScreenerUiState(FilterState(rules = setOf("fewer"))).apply { tabId = "aligned" }
+        shot { BoardScreen("module_lifecycle", Snapshot(lifecycleBody, null), lifecycle, null, null, lifecycleNow, false, {}, ui = ui) }
+        compose.onNodeWithText("A screen, not a tested buy signal.").assertExists()   // the head part is not here yet
+        compose.onNodeWithText("NWND").assertExists()
+        compose.onNodeWithText("FABK").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun lifecycleDetailSheet() {
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                RcDetailSheet(lifecycle.tabs[0].rows[2], null, lifecycleNow, kit = LIFECYCLE_KIT, head = lifecycleHead)
+            }
+        }
+        capture()
+    }
+
+    @Test fun lifecycleScanPanel() {
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(lifecycleHead, LIFECYCLE_KIT) } }
+        capture()
+    }
+
     // Asymmetric Growth (its plan, PR C), on the web's invented cards.
     private val agBody = AG_SAMPLE.obj("envelope").toString().encodeToByteArray()
     private val ag = parseScreener(agBody, now)!!
@@ -533,9 +593,37 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The AI debt card itself, its chart included, scrolled to the link at its foot. */
+    @Test fun creditAiDebtChart() {
+        shot { Credit() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("TickerInside ↗ (CC BY 4.0)"))
+        capture()
+    }
+
     @Test fun creditCompanies() {
         shot { Credit(folds = setOf("companies")) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))
+        capture()
+    }
+
+    // Backtest, on the web's invented runs.
+    private fun backtestShot(open: String? = null) = shot {
+        BacktestScreen(Snapshot("{}".toByteArray(), null), backtestAnswer(), open?.let { backtestResult(it) }?.let { BacktestOpened(it.head.key, it) }, coNow)
+    }
+
+    @Test fun backtestTries() {
+        backtestShot()
+        capture()
+    }
+
+    @Test fun backtestHeldUp() {
+        backtestShot("held")
+        capture()
+    }
+
+    @Test fun backtestNotTestable() {
+        backtestShot("few")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Not testable"))
         capture()
     }
 
@@ -771,9 +859,39 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The sentence under the figures (#2773). */
+    @Test fun oipdPastTheQuotes() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("The 5% point lies below the lowest quoted strike used (76)")
+        capture()
+    }
+
+    /** The curves are dashed outside the strikes (#2773). */
+    @Test fun oipdDashedCurves() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("It reaches one half at 83.76. Dashed: outside the quoted strikes used, 76 to 132")
+        capture()
+    }
+
     @Test fun oipdMap() {
-        oipdShot { place = OipdPlace(map = true) }
+        oipdShot { place = OipdPlace("map") }
         scrollTo("All strikes")
+        capture()
+    }
+
+    /** Fed & CPI (#1819): Kalshi's contracts, about no ticker. */
+    private fun oddsShot(read: OipdOddsRead) = shot {
+        OipdScreen(OipdRead("SPY"), null, coNow, remember { OipdUiState().apply { place = OipdPlace("odds") } }, odds = read)
+    }
+
+    @Test fun oipdOddsFed() {
+        oddsShot(OipdOddsRead(oipdOddsAnswer(), reading = false))
+        capture()
+    }
+
+    @Test fun oipdOddsInflation() {
+        oddsShot(OipdOddsRead(oipdOddsAnswer(), reading = false, failed = "HTTP 503"))
+        scrollTo("Core CPI, 12 months")
         capture()
     }
 
@@ -894,6 +1012,85 @@ class ScreenShotsTest {
         shot { FinancialsScreen(FinRead("BNKX"), finNames(), null, coNow, remember { FinUiState().apply { ticker = "BNKX" } }) }
         compose.onNodeWithText("Computing the models of BNKX…").assertExists()
         capture()
+    }
+
+    // The ticker page, on the web's invented companies.
+    private fun companyShot(key: String, page: CompanyPage = companyPage(key)) = shot { CompanyScreen(page, companyNow, lists = listOf(WatchList("c", "Core", listOf("NWND", "BRIO")))) }
+
+    @Test fun companyTop() {
+        companyShot("full")
+        capture()
+    }
+
+    @Test fun companyChartAndValuation() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Quick remarks"))
+        capture()
+    }
+
+    @Test fun companyCards() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Co-movement"))
+        capture()
+    }
+
+    @Test fun companyFoot() {
+        companyShot("full")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Open Implied Probability"))
+        capture()
+    }
+
+    @Test fun companyOnNoBoard() {
+        companyShot("alone")
+        capture()
+    }
+
+    @Test fun companyBoardsUnread() {
+        companyShot("broken")
+        capture()
+    }
+
+    @Test fun companyDidNotLoad() {
+        companyShot("full", CompanyPage("NWND", reading = false, answer = CompanyRead(trouble = "the door did not answer")))
+        compose.onNodeWithText("The page did not load (the door did not answer). Press Refresh to try again.").assertExists()
+    }
+
+    @Test fun companyLinesOpenTheirPages() {
+        val opened = mutableListOf<String>()
+        shot { CompanyScreen(companyPage("full"), companyNow, CompanyAsks(back = { opened += "back" }, company = { opened += it }, board = { opened += it })) }
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Live chart").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("BRIO · Brio Payments Holdings"))
+        compose.onNodeWithText("BRIO · Brio Payments Holdings").performClick()
+        assertEquals(listOf("back", "live", "BRIO"), opened)
+    }
+
+    /** The page's way to a board: it opens on the company, in the tab that has it, and says so when it has none. */
+    @Test fun companyOpensTheBoardOnItself() {
+        val ui = ScreenerUiState()
+        val opened = mutableListOf<String>()
+        var asked by mutableStateOf<Pair<String, String>?>("module_fundamentals" to "GOLF")
+        shot {
+            CompositionLocalProvider(LocalCompany provides CompanyWay(asked = asked) { asked = null }) {
+                BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}, ui = ui, onOpenRow = { _, row -> opened += row.id })
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("GOLF"), opened)
+        assertEquals("Turnaround", board.tabs.first { it.id == ui.tabId }.title)
+        assertEquals(null, asked)
+        asked = "module_fundamentals" to "ZZZZ"
+        compose.onNodeWithText("ZZZZ is not on this board.").assertExists()
+    }
+
+    @Test fun companyPageFromAnyBoardsListSheet() {
+        val done = mutableListOf<String>()
+        var up by mutableStateOf(false)
+        shot { CompositionLocalProvider(LocalCompany provides CompanyWay(up, { done += it })) { RcWatchListSheet("NWND", emptyList(), { _, _, _, _ -> }) { done += "closed" } } }
+        compose.onNodeWithText("Ticker page").performClick()
+        assertEquals(listOf("closed", "NWND"), done)
+        up = true
+        compose.onNodeWithText("Ticker page").assertDoesNotExist()
     }
 
     // SPX Gamma, on the web's invented days: "uw" from Unusual Whales, "chain" from ThetaData's evening chain.
@@ -1020,6 +1217,7 @@ class ScreenShotsTest {
 
     @Test fun earningsScan() {
         earnShot()
+        compose.onAllNodesWithText("trade by 12/23")[0].assertExists()
         capture()
     }
 
@@ -1133,6 +1331,38 @@ class ScreenShotsTest {
         vixShot { tab = VIX_TERM }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
+    }
+
+    // Portfolio (#1818), on the web's invented report.
+    private val pfNow = Instant.parse("2026-12-24T09:20:00Z").toEpochMilli()
+
+    private fun portfolioShot(body: ByteArray = PORTFOLIO_SAMPLE) = shot { PortfolioScreen(Snapshot(null, pfNow, checked = true), parsePortfolio(body), pfNow, lists = listOf(WatchList("c", "Core", listOf("NVDA")))) }
+
+    @Test fun portfolioTop() {
+        portfolioShot()
+        capture()
+    }
+
+    @Test fun portfolioPositions() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("BRK-B"))
+        capture()
+    }
+
+    @Test fun portfolioEnd() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("IBKR Flex report", substring = true))
+        capture()
+    }
+
+    @Test fun portfolioWithoutAKey() {
+        portfolioShot("""{"ok":true,"state":"no_key","message":"Waiting for the IBKR key.","warnings":[],"accounts":[]}""".toByteArray())
+        compose.onNodeWithText("Waiting for the IBKR key.").assertExists()
+    }
+
+    @Test fun portfolioOfAnotherLogin() {
+        shot { PortfolioScreen(Snapshot(null, null, Problem.Refused, "HTTP 403", checked = true, said = "This board opens with its owner's login only."), null, pfNow) }
+        compose.onNodeWithText("This board opens with its owner's login only.").assertExists()
     }
 
     // SEC 13F (its plan, section 5), on the web's invented run.
@@ -1315,6 +1545,15 @@ class ScreenShotsTest {
         liveFrame()
         shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO", "CASK", "DUNE"))), "mine", liveNow) {} }
         compose.onNodeWithText("not live (options flow)").assertExists()
+        capture()
+    }
+
+    /** The last prices stay, and the line says the phone's own fault, not a feed that is down (#1766). */
+    @Test fun liveTailscaleOff() {
+        liveFrame()
+        QuoteHub.applyFailure("", TAILNET_OFF)
+        shot { LiveScreen(listOf(WatchList("mine", "Mine", listOf("ALDR", "BRIO"))), "mine", liveNow) {} }
+        compose.onNodeWithText("Tailscale is off on this phone").assertExists()
         capture()
     }
 
@@ -1503,5 +1742,39 @@ class ScreenShotsTest {
         org.junit.Assert.assertEquals(emptyList<String>(), cancelled)
         compose.onNodeWithText("Cancel the job").performClick()
         org.junit.Assert.assertEquals(listOf("a"), cancelled)
+    }
+
+    private fun alerts(view: AlertsView, canShow: Boolean = true, saving: Boolean = false, ui: AlertsUiState = AlertsUiState(), names: List<FilterRow> = emptyList()) =
+        shot { AlertsScreen(view, names, canShow, saving, ALERTS_NOW, ui) }
+
+    @Test fun alertsArmedAndFired() {
+        alerts(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW - 4_000))
+        compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
+        compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
+        capture()
+    }
+
+    @Test fun alertsOnABoard() {
+        val ui = AlertsUiState().apply { board = "module_asymmetric_growth"; cond = "points"; points = "7"; boardTicker = "EEE" }
+        val sent = mutableListOf<String>()
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), emptyList(), true, false, ALERTS_NOW, ui, asks = AlertsAsks(press = { path, body, _ -> sent += "$path $body" })) }
+        capture()
+        compose.onNodeWithText("Set board alert").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(listOf("""save {"board":"module_asymmetric_growth","cond":"points","ticker":"EEE","level":7,"note":""}"""), sent)
+    }
+
+    @Test fun alertsNotWatchedAndNotificationsOff() {
+        alerts(AlertsView(ALERTS_KEPT.copy(fired = emptyList()), watchWhy = "no live lane", readAtMs = ALERTS_NOW, note = "Not done: NOPE is not a ticker we hold prices for."), canShow = false)
+        compose.onNodeWithText("Turn on").assertExists()
+        capture()
+    }
+
+    @Test fun alertsTyping() {
+        val ui = AlertsUiState().apply { ticker = "NV"; price = "150" }
+        alerts(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), saving = true, ui = ui, names = listOf(FilterRow("NVDA", "NVIDIA Corporation"), FilterRow("NVO", "Novo Nordisk")))
+        compose.onNodeWithText("NV").performClick()
+        capture()
+        compose.onNodeWithText("NVDA").performClick()
+        org.junit.Assert.assertEquals("NVDA", ui.ticker)
     }
 }

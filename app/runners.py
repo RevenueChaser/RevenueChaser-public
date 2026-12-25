@@ -7,13 +7,14 @@ import json
 import logging
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.core import calendar, job_lock, ledger, v2_widget_parts
+from . import board_alerts
 from .jobs import GAPS, JobMessage, run_id
 
 logger = logging.getLogger(__name__)
@@ -203,6 +204,7 @@ OIPD_LATEST = OUTPUT_DIR / "oipd_latest.html"
 OIPD_JSON = OUTPUT_DIR / "oipd" / "oipd_latest.json"
 SETTINGS_LATEST = OUTPUT_DIR / "settings_latest.html"
 VIX_LATEST = OUTPUT_DIR / "vix_latest.html"
+LIFECYCLE_LATEST = OUTPUT_DIR / "lifecycle_latest.html"
 
 def _load_watchlist() -> set:
     """avo's picks (``rcdata.read.picked``: his own watch lists and the stock list): Earnings' and Welcome's watched
@@ -669,6 +671,11 @@ def run_sec_13f_latest(uw: UWClient | None = None, notice: str | None = None,
                             filename="sec_13f_latest.html",
                             provider_health=provider_health or _uw_health(uw) or _sec13f_health(),
                             notice=notice, stamp=stamp)
+    if stamp is not None:
+        try:
+            board_store.mark_drawn(stamp)
+        except Exception:                         # noqa: BLE001 - the page is written; the next load draws it once more
+            logger.exception("13F board file: the page's stamp was not written")
     return SEC_13F_LATEST
 
 
@@ -1004,6 +1011,7 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
                 extras={**v2_widget_parts.asymmetric_growth({"cards": cards}), **v2_split.head_part(result), **detail},
                 envelope_data=view, layout=ag_layout())
     if not no_fetch:
+        board_alerts.after_run("module_asymmetric_growth", result, cards, _run_asof(result))
         # Only a Fetch rewrites the durable per-ticker table; a Refresh renders and leaves it alone (#145 D5).
         ticker_store.write_from_cards(result["cards"], result.get("asof"))
         from revenuechaser.core.reporting_common import write_artifact
@@ -1049,10 +1057,23 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
                  extras={**_price_parts(), **v2_split.head_part(payload), **rules}, envelope_data=view,
                  layout=swing_layout(v2_split.RECLAIMS in payload))
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
+        board_alerts.after_run("module_swing_potential", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
     _end_empty_fetch(payload, no_fetch)
     return SWING_LATEST
+
+
+def run_lifecycle(uw=None) -> Path:
+    """The Lifecycle board (#65): one scan of the stored prices and statements. ``uw`` is unused: no provider is asked."""
+    from revenuechaser.module_lifecycle import build, freeze
+
+    path, payload = build.run()
+    freeze.freeze_payload(payload, run_id=_freeze_run_id())       # every press scans the store anew, so each may freeze
+    _end_empty_fetch(payload, no_fetch=False)
+    if payload["prices_outage"]:
+        raise JobMessage("Many names have no price on this session, so the list is short. Run it again after the next prices build.")
+    return path
 
 
 def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Path:
@@ -1076,6 +1097,7 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
                  extras={**v2_head_part(payload), **v2_matrix_part(payload), **detail}, envelope_data=view,
                  layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
+        board_alerts.after_run("module_fundamentals", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
         fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source
@@ -1634,6 +1656,18 @@ def run_storage_picture(uw=None) -> Path:
         + (f" \u2014 {len(capped)} folders ran out of time, so their counts are a floor" if capped else ""))
 
 
+def run_portfolio(uw=None, scheduled: bool = False, asked_at: float | None = None) -> None:
+    """The Portfolio board's run (#1818): IBKR's Flex report into ``boards/portfolio.duckdb``.
+
+    The note is a day, counts and a state. A failure is one fixed sentence with no cause behind it: this job's error and
+    its traceback are read by anyone who opens the log.
+    """
+    from revenuechaser.core.providers import ibkr_flex
+    from revenuechaser.module_portfolio import job
+    asked = None if asked_at is None else datetime.fromtimestamp(asked_at, job.LOCAL)
+    ledger.add_note(job.run(ibkr_flex.fetch, scheduled=scheduled, now=asked))
+
+
 def run_credit_report(uw=None) -> None:
     """The Credit report board's Fetch (#63): EVREN reads the waiting weekly PDFs and the pass checks them.
 
@@ -1656,3 +1690,14 @@ def run_credit_report(uw=None) -> None:
         reading_said += f"; stopped: {out['stopped']}"
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
     ledger.add_note(f"{reading_said}. Credit report: {said or 'no report files in the inbox'}")
+
+
+def run_backtest(uw=None, *, rule: dict) -> None:
+    """RUN on the Backtest board (#2325): one rule on the past in a child process, its numbers into ``boards/backtest.duckdb``.
+    The child writes nothing, so a run that fails or is cancelled leaves no row and is no try."""
+    from revenuechaser.app import jobs
+    from revenuechaser.module_backtest import rules, run, store
+    parsed = rules.parse(rule)
+    out = run.start(parsed)
+    store.save(parsed, out, jobs.run_id())
+    ledger.add_note(f"Backtest: {rules.sentence(parsed)} {out['seconds']:.0f} s, at most {out['peak_mb']} MB")

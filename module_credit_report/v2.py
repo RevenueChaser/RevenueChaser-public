@@ -37,6 +37,7 @@ def report_answer(data: dict, today: date | None = None) -> dict:
                   "rows": [{"name": t["name"], "unit": "%" if t["unit"] == "pct" else "bp",
                             "cells": [board.trend_words(c) for c in t["cells"]]} for t in data["trend"]]},
         "sections": [_section(key, data["cells"]) for key in extract.SECTIONS] if latest else [],
+        "skipped": board.skipped_words(data.get("skipped") or []),
         "files": board.status_words(data["reports"]),
     }
 
