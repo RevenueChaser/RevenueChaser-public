@@ -71,6 +71,14 @@ def test_one_row_with_its_figures(market):
     assert p["counts"] == {"aligned": 1, "turning": 0, "desert": 0}
 
 
+def test_a_company_without_statements_keeps_the_spines_cik(market, monkeypatch):
+    """The names most likely to vanish have no statements; without a CIK a frozen one could not be found again."""
+    monkeypatch.setattr(fundamentals_layer, "records_many", lambda *a, **k: {})
+    monkeypatch.setattr(pipeline.read, "identity", lambda tickers: [{"ticker": t, "cik": "0000000009"} for t in tickers])
+    (row,) = _scan()["rows"]
+    assert (row["stage"], row["cik"]) == ("no_data", "0000000009")
+
+
 def test_every_other_name_leaves_under_one_reason(market):
     steps = _scan()["funnel_steps"]
     assert funnel.validate(steps) == []

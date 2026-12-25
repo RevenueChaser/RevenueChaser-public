@@ -1,4 +1,4 @@
-"""Build and write the v2 Lifecycle board (#65) from the store, with no provider call and nothing frozen.
+"""Build and write the v2 Lifecycle board (#65) from the store, with no provider call.
 
 The v2 door and the Android app draw the board from the envelope and its head part; the HTML only says where to open it,
 as VIX's does. A scan without data writes the board with its reason, but never over a list that is already there.

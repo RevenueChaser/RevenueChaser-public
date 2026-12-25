@@ -75,8 +75,8 @@ def _change(now: float, before: float | None) -> float | None:
     return now / before - 1 if before else None
 
 
-def build_row(row: dict, facts: dict, records, splits, as_of: date) -> dict:
-    """One listed name's payload row."""
+def build_row(row: dict, facts: dict, records, splits, as_of: date, cik: str | None = None) -> dict:
+    """One listed name's payload row; ``cik`` is the spine's, for a company without stored statements."""
     annual, quarterly, meta = records or ([], [], {})
     b = engine.business(annual, quarterly, splits, as_of)
     state = engine.chart(facts)
@@ -94,7 +94,7 @@ def build_row(row: dict, facts: dict, records, splits, as_of: date) -> dict:
         "sma150": facts["sma150"], "sma200": facts["sma200"], "sma200_before": facts["sma200_before"],
         "first_day": _iso(facts["first_session"]), "relisted": _iso(facts["relisted"]),
         "spin_off": _iso(facts["spin_off"]), "odd_prints": facts["spikes"], "dollar_volume": facts["dollar_volume"],
-        "security_id": facts["security_id"], "cik": meta.get("cik"),
+        "security_id": facts["security_id"], "cik": meta.get("cik") or cik,
     }
 
 
@@ -170,7 +170,9 @@ def run_scan(now=None) -> dict:
     names = [r["ticker"] for r in fallen]
     records = fundamentals_layer.records_many(names, config.ANNUAL_YEARS, config.QUARTERS) if names else {}
     splits = _splits({t: facts[t] for t in names})
-    rows = [build_row(r, facts[r["ticker"]], records.get(r["ticker"]), splits.get(r["ticker"], ()), as_of) for r in fallen]
+    ciks = {str(r["ticker"]).upper(): r["cik"] for r in read.identity(names)}
+    rows = [build_row(r, facts[r["ticker"]], records.get(r["ticker"]), splits.get(r["ticker"], ()), as_of,
+                      ciks.get(r["ticker"])) for r in fallen]
     rows, second = _one_class(rows)
     if second:
         dropped["second_class"] = second

@@ -245,6 +245,13 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         writer_note="the board's own Fetch on the dashboard; not an automations.REGISTRY entry",
         freshness=("forecast_ledger", "forecast_date"),
     ),
+    DatasetSpec(
+        key="lifecycle_record", label="Lifecycle forward record",
+        tables=("lifecycle_record",),
+        db="forecast", source=Source.derived, writer=None,
+        writer_note="the board's own press on the dashboard; not an automations.REGISTRY entry",
+        freshness=("lifecycle_record", "forecast_date"),
+    ),
     _runlog(
         "forecast_retired", "Forecast retired tables",
         ("forecast_outcomes", "forecast_baselines", "earnings_rule_record", "earnings_report_move",

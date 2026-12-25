@@ -1017,9 +1017,10 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
 
 def run_lifecycle(uw=None) -> Path:
     """The Lifecycle board (#65): one scan of the stored prices and statements. ``uw`` is unused: no provider is asked."""
-    from revenuechaser.module_lifecycle import build
+    from revenuechaser.module_lifecycle import build, freeze
 
     path, payload = build.run()
+    freeze.freeze_payload(payload, run_id=_freeze_run_id())       # every press scans the store anew, so each may freeze
     _end_empty_fetch(payload, no_fetch=False)
     if payload["prices_outage"]:
         raise JobMessage("Many names have no price on this session, so the list is short. Run it again after the next prices build.")
