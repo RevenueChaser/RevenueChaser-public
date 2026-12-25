@@ -251,7 +251,7 @@ USES = {
     "module_leaps": "SH9ac SH11-12",
     "module_settings": "SH9ab SH10-11 SH16 VD1",
     "module_vix": "VD1",
-    "module_lifecycle": "SH9b",
+    "module_lifecycle": "SH9abd SH10-15",
 }
 # The items that name a tooltip, so a case has to show it.
 TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FI13 FI15 FU5 FU8 OF2h SH8d SR4e SR5 SR15 SR22-23 WL4-5"

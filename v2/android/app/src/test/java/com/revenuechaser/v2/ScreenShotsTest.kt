@@ -69,6 +69,7 @@ import com.revenuechaser.v2.ui.F13_RULES
 import com.revenuechaser.v2.ui.CreditPicked
 import com.revenuechaser.v2.ui.CreditScreen
 import com.revenuechaser.v2.ui.CreditUiState
+import com.revenuechaser.v2.ui.LIFECYCLE_KIT
 import com.revenuechaser.v2.ui.LeapsPicked
 import com.revenuechaser.v2.ui.LeapsPlace
 import com.revenuechaser.v2.ui.LeapsScreen
@@ -351,6 +352,41 @@ class ScreenShotsTest {
 
     @Test fun swingScanPanel() {
         shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(swingHead, SWING_KIT) } }
+        capture()
+    }
+
+    // Lifecycle (RC-public #65), on the web's invented companies.
+    private val lifecycleNow = Instant.parse("2026-12-25T09:00:00Z").toEpochMilli()
+    private val lifecycleBody = LIFECYCLE_SAMPLE.obj("envelope").toString().encodeToByteArray()
+    private val lifecycle = parseScreener(lifecycleBody, lifecycleNow)!!
+    private val lifecycleHead = LIFECYCLE_SAMPLE.obj("head")!!
+
+    @Test fun lifecycleList() {
+        shot { BoardScreen("module_lifecycle", Snapshot(lifecycleBody, null), lifecycle, lifecycleHead, null, lifecycleNow, false, {}) }
+        capture()
+    }
+
+    /** The filters hold on a group's tab too: of the two Aligned companies one has fewer shares. */
+    @Test fun lifecycleGroupFiltered() {
+        val ui = ScreenerUiState(FilterState(rules = setOf("fewer"))).apply { tabId = "aligned" }
+        shot { BoardScreen("module_lifecycle", Snapshot(lifecycleBody, null), lifecycle, null, null, lifecycleNow, false, {}, ui = ui) }
+        compose.onNodeWithText("A screen, not a tested buy signal.").assertExists()   // the head part is not here yet
+        compose.onNodeWithText("NWND").assertExists()
+        compose.onNodeWithText("FABK").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun lifecycleDetailSheet() {
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                RcDetailSheet(lifecycle.tabs[0].rows[2], null, lifecycleNow, kit = LIFECYCLE_KIT, head = lifecycleHead)
+            }
+        }
+        capture()
+    }
+
+    @Test fun lifecycleScanPanel() {
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(lifecycleHead, LIFECYCLE_KIT) } }
         capture()
     }
 

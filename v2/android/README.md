@@ -11,7 +11,7 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
 - Screens: Watch lists (through the door's read proxy) and Screeners, a menu upward from the bottom bar. Fundamentals
   and Swing Potential are drawn natively by the generic screener (`ui/Screener.kt` maps the envelope's `layout` +
   `data` to row cards in the web's number forms); what a board brings itself is its `ScreenKit` (`ui/ScreenKit.kt`:
-  `Fund.kt` and `FundRail.kt`, `Swing.kt` and `SwingParts.kt`). The other boards say "open on the web".
+  `Fund.kt` and `FundRail.kt`, `Swing.kt` and `SwingParts.kt`, `Lifecycle.kt` and `LifecycleParts.kt`). The other boards say "open on the web".
 - Screenshots: `ScreenShotsTest` (Roborazzi under Robolectric, 411 dp, light) on the invented fixtures in
   `app/src/test/resources/fixtures/`. The baselines are committed in `app/src/test/screenshots/` and CI's Android
   job runs `verifyRoborazziDebug` against them (#2246 xs3-32-I1, avo 20 Dec 2026), so a changed pixel fails the job

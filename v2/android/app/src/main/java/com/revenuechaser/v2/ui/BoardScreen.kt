@@ -65,6 +65,7 @@ val SCREENERS = listOf(
     "module_asymmetric_growth" to "Asymmetric Growth",
     "module_swing_potential" to "Swing Potential",
     "module_fundamentals" to "Fundamentals",
+    "module_lifecycle" to "Lifecycle",
 )
 
 /** Boards this app draws itself; any other shows "open on the web" (plan section 5, "Layout"). */
@@ -159,7 +160,7 @@ fun BoardScreen(
         val all = tuned?.rows ?: tab?.rows.orEmpty()
         val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload, kit) } }
         // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
-        val filtered = filtersApply(parsed, tab)
+        val filtered = filtersApply(parsed, tab, kit.filterEveryTab)
         val mode = if (meta.earningsMode == "mark") "mark" else "filter"
         // Remembered: a keystroke in the search box recomposes before its 150 ms pause, and must not filter and sort again.
         val outdated = kit.outdated(head)
@@ -180,6 +181,7 @@ fun BoardScreen(
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (outdated != null) item { RcBanner(outdated, c.amber, c.amberSoft) }
+                kit.warning(head)?.let { item { RcBanner(it, c.amber, c.amberSoft) } }
                 if (side != null) item { Text(side.note, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
                 if (kit.tuning != null && tuned != null && shown != null && noData == null) item {
                     kit.tuning.controls(TuningAt(head, state.thresholds, all, shown.size, tuned, matrixAnswered, onWantMatrix) { state.thresholds = it })
@@ -352,13 +354,16 @@ private fun toned(moves: String): AnnotatedString = buildAnnotatedString {
     }
 }
 
-/** W16's red FY0 EBIT margin when negative; W17's amber where a figure is partial. */
+/** The figures the web prints red below zero: Turnaround's FY0 EBIT margin (W16) and Lifecycle's net income. */
+private val RED_BELOW_ZERO = setOf("ebit_margin_fy0", "net_income")
+
+/** [RED_BELOW_ZERO]; W17's amber where a figure is partial. */
 @Composable
 private fun tone(l: Line): Color {
     val c = LocalRc.current
     return when {
         l.partial -> c.amber
-        l.key == "ebit_margin_fy0" && l.value.startsWith("-") -> c.neg
+        l.key in RED_BELOW_ZERO && l.value.startsWith("-") -> c.neg
         l.key == "change_1m" -> moveTone(l.value) ?: c.fg
         else -> c.fg
     }

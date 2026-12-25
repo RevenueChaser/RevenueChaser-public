@@ -19,7 +19,8 @@
     "module_settings",
     "module_swing_potential",
     "module_welcome",
-    "module_earnings_radar"
+    "module_earnings_radar",
+    "module_lifecycle"
   ],
   "boards": {
     "shell": {
@@ -775,11 +776,33 @@
     },
     "module_lifecycle": {
       "compared_at": "",
-      "shell": {"SH9b": "v2/web/src/screener/LifecycleParts.test.tsx::no run yet says so under the name of the board"},
+      "shell": {
+        "SH9a": "v2/web/src/screener/ScreenerScreen.test.tsx::a job that met a locked store: REFRESH shows who holds it and what to do, and the table stays (SH9a)",
+        "SH9b": "v2/web/src/screener/LifecycleParts.test.tsx::no run yet says so under the name of the board",
+        "SH9d": "v2/web/src/screener/ScreenerScreen.test.tsx::no run yet says so, or that the universe is loading; a door that is down is another text (SH9b, SH9d)",
+        "SH10": "v2/web/src/screener/lifecycle.test.ts::a session with a hole in the prices, or with no data, says so + v2/web/src/screener/fund.test.ts::the provenance line: the identity spine and its caps, as v1; the old store without one (SH10, FU2)",
+        "SH11": "v2/web/src/screener/LifecycleParts.test.tsx::is closed and says everything that is not measured",
+        "SH12a": "v2/web/src/components/panel.test.tsx::wears the number of lists the name is on, with v1\\'s words on hover, and nothing at none + v2/web/tests/screener.spec.ts::the symbol tile opens the watch lists and wears the mark for a listed name (W11)",
+        "SH12b": "v2/web/src/screener/watch.test.tsx::opens the menu on a tap, ticked from the lists, and does not open the row",
+        "SH12c": "v2/web/src/screener/watch.test.tsx::leaves the ticks alone when the press is refused, and says so in the menu (contract §8)",
+        "SH12d": "v2/web/src/screener/watch.test.tsx::keeps v1's keys: opens on the first list, arrows walk, Escape closes and gives the focus back, a click outside closes",
+        "SH12e": "v2/web/src/screener/watch.test.tsx::keeps v1's keys: opens on the first list, arrows walk, Escape closes and gives the focus back, a click outside closes",
+        "SH13a": "v2/web/src/screener/filters.test.ts::an index, its family counted once per name, its own pick left out + v2/web/src/screener/editors.test.tsx::lists the families in the menu itself; a family opens in place to its indexes (avo 12 Dec 2026)",
+        "SH13b": "v2/web/src/screener/filters.test.ts::a size, a sector at every level, a theme and Unthemed, a week + v2/web/src/screener/editors.test.tsx::counts each size, and says why one under the board's floor is off (v1)",
+        "SH13c": "v2/web/src/screener/filters.test.ts::a size, a sector at every level, a theme and Unthemed, a week + v2/web/src/screener/editors.test.tsx::greys a sector no name is in, and a press on it does nothing; a picked one stays pressable (v1) + v2/web/src/screener/editors.test.tsx::finds a group by name and shows the sector over it + v2/web/src/screener/editors.test.tsx::walks by arrow keys: down from the box, right opens, left goes to the sector above and closes it (v1)",
+        "SH13d": "v2/web/src/screener/filters.test.ts::a size, a sector at every level, a theme and Unthemed, a week + v2/web/src/screener/editors.test.tsx::finds a group by name and shows the sector over it + v2/web/src/screener/editors.test.tsx::walks by arrow keys: down from the box, right opens, left goes to the sector above and closes it (v1)",
+        "SH13e": "v2/web/src/screener/filters.test.ts::a size, a sector at every level, a theme and Unthemed, a week + v2/web/src/screener/editors.test.tsx::counts each earnings week",
+        "SH14a": "v2/web/src/screener/filterState.test.ts::on every board, in this browser and in the address, without the search",
+        "SH14b": "v2/web/src/screener/filterState.test.ts::on every board, in this browser and in the address, without the search + v2/web/src/screener/filterState.test.ts::a link wins over what this browser kept; a broken one or a broken store opens unfiltered",
+        "SH14c": "v2/web/src/screener/filterState.test.ts::follows another tab while the filters are shared",
+        "SH14d": "v2/web/src/screener/filterState.test.ts::a sector with no names here, or a theme that is gone, is dropped and said + v2/web/src/components/panel.test.tsx::takes one filter off at its chip, or all of them, and carries the switch and the notes (v1 \"Active\" line)",
+        "SH14e": "v2/web/src/screener/filterState.test.ts::on this board only once \"Same filters on every board\" is off + v2/web/src/components/panel.test.tsx::takes one filter off at its chip, or all of them, and carries the switch and the notes (v1 \"Active\" line)",
+        "SH15": "v2/web/src/components/panel.test.tsx::takes one filter off at its chip, or all of them, and carries the switch and the notes (v1 \"Active\" line)"
+      },
       "ids": {
-        "KLC1": {"item": "The whole board", "state": "same", "note": "Only v2 has it (#65). On the web; the phone follows in its own step.", "proof": "v2/web/tests/screener.spec.ts::the Lifecycle screener at ${width} px: no sideways scroll, its grid, nothing cut"},
-        "KLC2": {"item": "The line over the list: a screen, not a tested buy signal, and what is not measured", "state": "same", "note": "The words come from the head part, so the web and the phone say the same.", "proof": "v2/web/src/screener/LifecycleParts.test.tsx::the warning stands over every tab before anything is clicked"},
-        "KLC3": {"item": "The filters work on every tab", "state": "same", "note": "The tabs are parts of one list.", "proof": "v2/web/src/screener/LifecycleParts.test.tsx::a filter holds on every tab"}
+        "KLC1": {"item": "The whole board", "state": "same", "note": "Only v2 has it (#65). On the web and on the phone.", "proof": "v2/web/tests/screener.spec.ts::the Lifecycle screener at ${width} px: no sideways scroll, its grid, nothing cut + v2/android/app/src/test/java/com/revenuechaser/v2/LifecycleTest.kt::everyTextPrintsWhatTheWebPrints"},
+        "KLC2": {"item": "The line over the list: a screen, not a tested buy signal, and what is not measured", "state": "same", "note": "The words come from the head part, so the web and the phone say the same.", "proof": "v2/web/src/screener/LifecycleParts.test.tsx::the warning stands over every tab before anything is clicked + v2/android/app/src/test/java/com/revenuechaser/v2/LifecycleTest.kt::theListNeverStandsWithoutItsWarning"},
+        "KLC3": {"item": "The filters work on every tab", "state": "same", "note": "The tabs are parts of one list.", "proof": "v2/web/src/screener/LifecycleParts.test.tsx::a filter holds on every tab + v2/android/app/src/test/java/com/revenuechaser/v2/ScreenShotsTest.kt::lifecycleGroupFiltered"}
       }
     }
   }
