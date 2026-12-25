@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from revenuechaser.core import calendar, job_control, merger_filings, screen_common
+from revenuechaser.core import calendar, job_control, merger_filings
 from revenuechaser.core import universe as _universe
 from revenuechaser.core.config import to_float
 from revenuechaser.core.gics_map import canonical_sector
@@ -25,7 +25,8 @@ OUTAGE_SHARE = 0.05                  # more names than this without the session'
 
 
 def session(now=None) -> date | None:
-    stored = screen_common.bars_reference_session()
+    # Not ``screen_common.bars_reference_session``: the view it reads takes 1.4 GB for the same date (25 Dec 2026).
+    stored = read.last_sessions(["SPY"]).get("SPY")
     return None if stored is None else min(stored, calendar.latest_complete_session(now))
 
 

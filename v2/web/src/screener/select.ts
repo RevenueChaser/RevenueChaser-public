@@ -26,9 +26,9 @@ export function fmtPct(v: number): string {
   return `${(v * 100).toFixed(1)}%`;
 }
 
-/** v1 `pts` (Turnaround's Ro40 change): signed, one decimal. */
+/** v1 `pts` (Turnaround's Ro40 change): signed, one decimal; a fall too small to print is "0.0", not "-0.0". */
 export function pts(v: number): string {
-  return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
+  return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`.replace(/^-0\.0$/, '0.0');
 }
 
 /** v1 `priceMoves` (D2) for a move already in percent: `+` from zero up, one decimal as `fmtPct`; missing is "—" in its place. */

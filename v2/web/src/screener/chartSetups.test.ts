@@ -31,6 +31,7 @@ describe('the tabs', () => {
     expect(texts('episodic_pivot', 'CNTS')).toEqual({ ticker: 'CNTS', gap: '+41.7%', volx: '23.4×', in_range: '91%', r60_before: '+14.6%', market_cap: '$310.0M' });
     expect(texts('episodic_pivot', 'ADVW').market_cap).toBe('—');
     expect(texts('squeeze', 'FABK')).toEqual({ ticker: 'FABK', over21: '+0.9%', over200: '+18.7%', atr14: '2.1%', high252: '-1.3%', market_cap: '$48.70B' });
+    expect(chartSetupsText(body('ema200_touch').columns.find((c) => c.key === 'le200')!, -0.0004)).toBe('0.0%');
     expect(texts('ema200_touch', 'LTWR')).toEqual({ ticker: 'LTWR', le200: '-0.4%', over200: '+0.5%', atr14: '2.8%', high252: '-21.4%', market_cap: '$27.30B' });
   });
 
