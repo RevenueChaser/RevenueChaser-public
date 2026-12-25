@@ -14,8 +14,7 @@ def _customers(*rows) -> list[dict]:
     return sec_profile.parse(json.dumps({"summary": "S.", "customers": list(rows)}))["customers"]
 
 
-def test_the_prompt_asks_for_the_share_year_under_a_new_version():
-    assert sec_profile.PROMPT_VERSION == "v3e"
+def test_the_prompt_asks_for_the_share_year():
     assert "share_year" in sec_profile.SYSTEM
 
 

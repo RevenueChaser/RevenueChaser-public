@@ -32,8 +32,11 @@ import re
 
 # v3e (#2273 item 21, avo's card B of 21 Dec 2026 01:18 Amsterdam): a customer's share carries the fiscal year it is
 # for, so Value Chain stops serving a prior year's share as the current one (MU: 17% was FY2025's, read off the 2026
-# filing). Every v3d answer reads stale and is asked again on a request with reread.
-PROMPT_VERSION = "v3e"
+# filing).
+# v3f (#2928, avo 25 Dec 2026): a share is of the company's total sales, never of accounts receivable (Veeva, Vulcan and
+# W&T gave a receivable's), and only of the newest fiscal year, else null; a customer is listed once. Every older answer
+# reads stale and is asked again on a request with reread.
+PROMPT_VERSION = "v3f"
 MAX_KEYWORDS = 15
 MAX_LIST = 30
 # A customer's or supplier's quote: one sentence, kept short so a reply of 30 parties fits ``token_budget``.
@@ -70,10 +73,15 @@ SYSTEM = (
     "Rules: a segment's share is its fraction of revenue (0 to 1) when the text or a table states it, else null; "
     "source is \"table\" only when the share comes from a segment table or note. A customer's or supplier's name is "
     "a named company, never a category; its type says what it is (\"distributor\", \"oem\", \"government\"); its "
-    "share is the stated fraction of sales or purchases, else null; share_year is the fiscal year that share is for, "
-    "as the text states it (2025 for \"fiscal 2025\"), else null; when the text gives a customer's share for several "
-    "years, share and share_year are the newest year's; quote is the one sentence that names it, "
-    f"copied as written (at most {MAX_QUOTE} characters). parent is the larger company the text says this party "
+    "share is the stated fraction of the company's total sales (revenue), else null: a percentage of accounts "
+    "receivable, or of any other balance, is never a share, so that customer is listed with share null; share_year is "
+    "the fiscal year that share is for, as the text states it (2025 for \"fiscal 2025\"), else null; share and "
+    "share_year are the newest fiscal year's only: when the text gives several years take the newest, and when it gives "
+    "a customer no share for the newest year, or says no customer reached 10% in it, both are null, never an earlier "
+    "year's; list a customer once: when the text names a customer it also calls \"Customer A\", list it "
+    "under its name only; "
+    f"quote is the one sentence that names it, copied as written (at most {MAX_QUOTE} characters). "
+    "parent is the larger company the text says this party "
     "belongs to (\"Amazon Web Services, a subsidiary of Amazon.com\" -> \"Amazon.com\"), null when the text says "
     "nothing; public is true only when the text presents the party as a publicly traded company, false when it "
     "calls it private, and null when the text does not say. Never guess parent or public from what you know of the "
@@ -93,6 +101,8 @@ def _context_lines(context: dict | None) -> list[str]:
     for key, label in (("sic", "SIC"), ("sector", "Sector"), ("industry", "Industry")):
         if c.get(key):
             out.append(f"{label}: {c[key]}")
+    if c.get("fiscal_year_end"):
+        out.append(f"Newest fiscal year: the one that ended {c['fiscal_year_end']}")
     if c.get("segment_note"):
         out.append(f"Segment note (same filing):\n{c['segment_note']}")
     if c.get("segment_block"):
@@ -275,10 +285,24 @@ def _named(values) -> list[str]:
     return out[:MAX_LIST]
 
 
+_RECEIVABLE = re.compile(r"\breceivables?\b", re.I)
+_SALES = re.compile(r"\b(sales|revenues?)\b", re.I)
+
+
+def _of_receivables(party: dict) -> bool:
+    """Whether a customer's share is a receivable's: its own quote speaks of receivables and of no sales (#2928).
+
+    shortcut: a quote that states both ("10% of revenue and 22% of accounts receivable") is left to the prompt."""
+    quote = party.get("quote") or ""
+    return party.get("share") is not None and bool(_RECEIVABLE.search(quote)) and not _SALES.search(quote)
+
+
 def check(prof: dict | None, message: str) -> dict | None:
     """``prof`` (:func:`parse`'s) with every customer or supplier quote that is not in ``message`` emptied (#2354,
     #2266 LA1-F2): the name, type and share stay, ``quotes_dropped`` counts what was emptied. The message holds the
-    context lines too, so a quote taken from them is kept; a quote cut at :data:`MAX_QUOTE` is its own prefix."""
+    context lines too, so a quote taken from them is kept; a quote cut at :data:`MAX_QUOTE` is its own prefix.
+
+    A customer's share of accounts receivable is taken out with its year (:func:`_of_receivables`, #2928)."""
     if prof is None:
         return None
     from .call_read import quoted
@@ -286,6 +310,8 @@ def check(prof: dict | None, message: str) -> dict | None:
     for key in ("customers", "suppliers"):
         rows = []
         for p in prof.get(key) or []:
+            if _of_receivables(p):
+                p = {**{k: v for k, v in p.items() if k != "share_year"}, "share": None}
             if p.get("quote") and not quoted(p["quote"], message):
                 p, dropped = {**p, "quote": ""}, dropped + 1
             rows.append(p)

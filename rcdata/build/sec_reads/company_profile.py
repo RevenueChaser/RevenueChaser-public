@@ -1,7 +1,7 @@
 """The questions ``business.locate`` and ``company.profile`` (#894; plan 2026-11-15_1722 §12.3 step 2).
 
 ``company.profile`` is the structured profile of a company, read from the business section of its newest annual
-report (``rcdata/sec_profile.py``, prompt ``v3e``); the Relatedness and Value Chain boards read its answer.
+report (``rcdata/sec_profile.py``, prompt ``v3f``); the Relatedness and Value Chain boards read its answer.
 ``business.locate`` asks where that section is, from the document's heading list, for a filing whose rule cut is
 suspect (``rcdata/sec_locator.py``); only ``company.profile`` reads its answer.
 
@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import replace
+from datetime import date
 
 from ... import read, sec_forms_label, sec_locator, sec_profile
 from ...sec_profile_input import MAX_XBRL_CUSTOMERS, clean_input, filing_sentences, text_status
@@ -51,6 +52,8 @@ NOT_IN_DOCUMENT = ("crossref",)
 NOTE_BLOCKS = (("segment_block", "SegmentReportingDisclosureTextBlock"),
                ("concentration_block", "ConcentrationRiskDisclosureTextBlock"))
 MAX_SEGMENT_LINES = 15
+#: Two period ends this close are one fiscal year (``read.customer_shares`` uses the same 31 days).
+SAME_YEAR_DAYS = 31
 #: Companies whose business sections one read holds at once (each is up to ~50 KB of prose).
 BATCH = 200
 #: Business rows cut off the pin that :func:`survey` skips one by one; more is a pin move in progress and stops the run.
@@ -210,7 +213,29 @@ def _note_block(cik: str, local_name: str) -> str:
     return "\n".join(p for p in parts if p).strip()
 
 
-def _extras(cik: str, text: str) -> dict:
+def _day(value) -> date | None:
+    return date.fromisoformat(str(value)[:10]) if value else None
+
+
+def _customer_lines(rows: list[dict], year_end) -> list[str]:
+    """The newest period's customers as lines: a share only when it is one of revenue, any other customer by name.
+
+    A share of accounts receivable, or of a base the filer did not state, is left out: sent, it came back as a share of
+    sales (#2928). So is every line when the newest period is not the report's own fiscal year (``year_end``, None when
+    not known); Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`."""
+    newest = rows[0].get("period_end") if rows else None
+    end, year_end = _day(newest), _day(year_end)
+    if end and year_end and abs((end - year_end).days) > SAME_YEAR_DAYS:
+        return []
+    rows = [r for r in rows if r.get("period_end") == newest]
+    share = {r.get("customer"): r["share"] for r in reversed(rows)
+             if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)}
+    when = f" in the year ended {end}" if end else ""
+    return [f"{name}: {share[name]:.1%} of revenue{when}" if name in share else str(name)
+            for name in dict.fromkeys(r.get("customer") for r in rows)][:MAX_XBRL_CUSTOMERS]
+
+
+def _extras(cik: str, text: str, year_end=None) -> dict:
     """The filing's customer sentences that ``text`` does not hold, its two note blocks and its XBRL customers."""
     out: dict = {}
     sents = filing_sentences((_whole(cik) or {}).get("text") or "", text)
@@ -224,11 +249,7 @@ def _extras(cik: str, text: str) -> dict:
             continue
         if block:
             out[key] = block
-    rows = read.customers(cik)
-    newest = rows[0].get("period_end") if rows else None
-    lines = [f"{r.get('customer')}: {r['share']:.1%} of {r.get('benchmark') or 'revenue'}"
-             if isinstance(r.get("share"), float) else str(r.get("customer"))
-             for r in rows if r.get("period_end") == newest][:MAX_XBRL_CUSTOMERS]
+    lines = _customer_lines(read.customers(cik), year_end)
     if lines:
         out["xbrl_customers"] = lines
     return out
@@ -239,6 +260,9 @@ def _context(cik: str, company: dict, got: dict) -> dict:
     it, as the board does; each part is optional, and a read that fails gives none of it."""
     out = {k: str(company[k]) for k in ("sic", "sector", "industry") if company.get(k)}
     doc = got["doc"] or {}
+    year_end = _day(doc.get("report_date"))
+    if year_end:
+        out["fiscal_year_end"] = str(year_end)
     try:
         note = _segment_note(doc.get("cik") or cik, doc.get("accession"))
         if note:
@@ -246,7 +270,7 @@ def _context(cik: str, company: dict, got: dict) -> dict:
     except Exception:  # noqa: BLE001 - optional context
         logger.debug("%s: no segment note for cik %s", PROFILE_ID, cik, exc_info=True)
     try:
-        out.update(_extras(cik, got["text"]))
+        out.update(_extras(cik, got["text"], year_end))
     except Exception:  # noqa: BLE001 - optional context, as the rest of it
         logger.debug("%s: no filing extras for cik %s", PROFILE_ID, cik, exc_info=True)
     return out
