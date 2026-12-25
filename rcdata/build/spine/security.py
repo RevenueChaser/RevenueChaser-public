@@ -27,7 +27,8 @@ match, a CIK with one SEC ticker and one active US security takes that one (``on
 is linked to the one active US security of its ticker whose Compustat company has no CIK at all (``tic_nocik``,
 #1334 K-C, :func:`link_by_ticker`); one under another company CIK is refused, unless the company moved to a new
 CIK (``tic_cikmoved``, #1601: the old CIK is gone from the SEC file, the new one has no Compustat company, the names
-share a word -- a re-domiciled de-SPAC such as AGLT). Last, an ``etp`` row still unlinked and with no composite
+share a word or the daily price file has that security under the ticker on a US exchange, #2919 -- a re-domiciled
+de-SPAC such as AGLT, a reverse merger such as SLTE). Last, an ``etp`` row still unlinked and with no composite
 FIGI takes the Compustat series its ``etf`` row resolved (``etf_series``, #1334 K-A, :func:`link_funds`). A ticker
 link whose SEC name and
 Compustat ``conm`` share no word (:func:`names_share_word`) stays, and is named. That scan, and the delisted rule
@@ -154,7 +155,8 @@ ISSUE_KINDS = {
                                 "another company CIK: refused, not linked (K-C)"),
     "linked_cik_moved": ("a name linked by its ticker to the one active US Compustat security of that ticker whose "
                          "company carries an older CIK the SEC file no longer lists, while the SEC CIK has no "
-                         "Compustat company and the names share a word (#1601, link_source tic_cikmoved)"),
+                         "Compustat company and the names share a word, or the daily price file has it on a US "
+                         "exchange (#1601, #2919, link_source tic_cikmoved)"),
     "compustat_renamed": ("an SEC ticker whose Compustat security now trades under another ticker the SEC file "
                           "lists under the same CIK: the link went to the new ticker, this row has none (#1750)"),
     "tier_a_compustat_inactive": ("a name the SEC file lists that would be Tier A, whose linked Compustat security "
@@ -458,7 +460,7 @@ def names_share_word(a, b) -> bool:
 
 
 def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str | None]]],
-                   sec_ciks=frozenset(), has_company: bool = True, name: str = "", conm=None,
+                   sec_ciks=frozenset(), has_company: bool = True, name: str = "", conm=None, holder=None,
                    ) -> tuple[dict | None, str | None, list[tuple[str, str, str]]]:
     """K-C (#1334, plan v4 S6c): ``(security row, link_source, issues)`` for an SEC ticker :func:`link` left unlinked.
 
@@ -475,14 +477,21 @@ def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str
     other-CIK candidate links (``tic_cikmoved``) when its CIK is in none of ``sec_ciks`` (the SEC file's CIKs, so
     no listed issuer owns it), the SEC row's CIK has no Compustat company (``has_company`` False) and the SEC name
     shares a word with the candidate's ``conm`` (``conm``: gvkey -> name). WISeQey (WQEY) stays refused: the
-    SEC file still lists its old CIK (11 linked of 22 refused on the 22 Nov snapshot)."""
+    SEC file still lists its old CIK (11 linked of 22 refused on the 22 Nov snapshot).
+
+    #2919: a reverse merger changes the name too. Fulcrum (FULC) became Slate Medicines (SLTE) on 15 Dec 2026;
+    Compustat holds SLTE under another CIK and the new name while the SEC file still had the old one. ``holder``,
+    the ``(gvkey, iid)`` the daily price file has under the ticker on a US exchange, stands in for the shared word.
+    It says the candidate traded there within ``etf.TIC_RECENT_DAYS``, not that the SEC row is the same issuer: a
+    ticker another company takes over within those days could link wrongly."""
     own = norm_cik(cik)
     cands = by_tic.get(ticker) or []
     empty = [sr for sr, c in cands if not c]
     other = [(sr, c) for sr, c in cands if c and c != own]
     if not empty and len(other) == 1 and not has_company:
         sr, c = other[0]
-        if c not in sec_ciks and names_share_word(name, (conm or {}).get(sr["gvkey"])):
+        if c not in sec_ciks and (names_share_word(name, (conm or {}).get(sr["gvkey"]))
+                                  or holder == (sr["gvkey"], sr["iid"])):
             return sr, "tic_cikmoved", [("linked_cik_moved", ticker,
                                          f"gvkey {sr['gvkey']} iid {sr['iid']}: Compustat CIK {c} is in no SEC row, "
                                          f"the SEC file says {own}: linked as the same company")]
@@ -740,8 +749,8 @@ class SpineSecurity:
                     renamed[old] = (cik, gk, ii, new)
         # All the day's holders are read against the name file before any ticker moves, so their order says nothing.
         holds = []
-        for new, (gk, ii, exchg) in etf.daily_tickers(
-                [r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of).items():
+        daily = etf.daily_tickers([r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of)
+        for new, (gk, ii, exchg) in daily.items():
             cik, s = cik_of_gvkey.get(gk), line_of.get((gk, ii))
             listed = sec_tickers_of_cik.get(cik, ())
             old = compustat_ticker(s.get("tic")) if s else None
@@ -811,7 +820,8 @@ class SpineSecurity:
             if sec_row is None and armed:
                 sec_row, how, by_tic_issues = link_by_ticker(
                     r["ticker"], r["cik"], by_tic, sec_ciks, bool(gvkeys_of_cik.get(norm_cik(r["cik"]))),
-                    r.get("name") or "", conm)
+                    r.get("name") or "", conm,
+                    d[:2] if (d := daily.get(r["ticker"])) and d[2] in US_EXCHG else None)
                 found += by_tic_issues
                 if sec_row and not names_share_word(r["name"], conm.get(sec_row["gvkey"])):
                     found.append(("linked_by_ticker_name_differs", r["ticker"],

@@ -143,3 +143,30 @@ def test_two_lines_of_one_company_move_whatever_the_order_of_the_daily_file(buil
     _wrds_snapshot(ARMED_DAY)
     assert (_sec("ORDB")["gvkey"], _sec("ORDB")["iid"]) == ("050050", "01")
     assert _sec("ORDD")["gvkey"] is None
+
+
+def test_a_reverse_merger_links_by_the_daily_file_when_cik_and_name_both_changed(built, monkeypatch):
+    """#2919 (FULC -> SLTE): the SEC file has both tickers under the old name, Compustat has the new one under another
+    CIK and name, OpenFIGI has no answer. Without a listed series of that security in the daily file (NODY, OTCD, HLDR)
+    nothing says it is the same one, and a CIK the SEC file lists (OWND) is another issuer's."""
+    _with(monkeypatch,
+          [[4000061, "FULMER BIO INC", "FULM", "Nasdaq"], [4000061, "FULMER BIO INC", "SLAT", "Nasdaq"],
+           [4000062, "NODAILY INC", "NODY", "Nasdaq"], [4000063, "COUNTED INC", "OTCD", "Nasdaq"],
+           [4000064, "OWNED INC", "OWND", "Nasdaq"], [4000065, "LISTED OWNER INC", "LOWN", "Nasdaq"],
+           [4000066, "HOLDER INC", "HLDR", "Nasdaq"]],
+          [_co("050061", "SLATER MEDICINES", "0004999961"), _co("050062", "SOMETHING ELSE", "0004999962"),
+           _co("050063", "ANOTHER THING", "0004999963"), _co("050065", "DIFFERENT NAME", "0004000065"),
+           _co("050066", "UNLIKE", "0004999966")],
+          [_security("050061", "SLAT", "75500X215"), _security("050062", "NODY", "75500X216"),
+           _security("050063", "OTCD", "75500X217"), _security("050065", "OWND", "75500X218"),
+           _security("050066", "HLDR", "75500X219")])
+    put_secd([r for g, t, ex in (("050061", "SLAT", 14), ("050063", "OTCD", 19), ("050065", "OWND", 14),
+                                   ("050067", "HLDR", 14))
+              for r in series(g, "01", t, 3, 1e6, last=date(2026, 11, 20), exchg=ex)])
+    _wrds_snapshot(ARMED_DAY)
+    row = _sec("SLAT")
+    assert (row["gvkey"], row["link_source"]) == ("050061", "tic_cikmoved")
+    assert (row["tier"], row["security_type"]) == ("A", "common")
+    assert {("linked_cik_moved", "SLAT"), ("linked_by_ticker_name_differs", "SLAT")} <= _issues()
+    for t in ("NODY", "OTCD", "OWND", "HLDR"):
+        assert _sec(t)["gvkey"] is None, t
