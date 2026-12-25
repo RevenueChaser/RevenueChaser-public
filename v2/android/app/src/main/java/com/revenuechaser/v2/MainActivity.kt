@@ -1245,7 +1245,11 @@ fun App(vm: RcViewModel) {
     val openOn: (String, String) -> Unit = { key, ticker ->
         when (key) {
             FIN_BOARD -> finUi.pick(ticker)
-            OIPD_BOARD -> oipdUi.pick(ticker)
+            OIPD_BOARD -> {
+                oipdUi.pick(ticker)
+                // The view of one company: the map and the odds show all of them, or none.
+                oipdUi.place = oipdUi.place.copy(tab = "prob")
+            }
             REL_BOARD -> relUi.picked = ticker
             "module_value_chain" -> vcPicked.value = ticker
             "live" -> liveUi.open(ticker)
