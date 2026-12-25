@@ -40,10 +40,13 @@ private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive
 
 // ── the chart ──
 
+/** One bar's length in seconds: the ingest streams minutes. */
+private const val BAR_S = 60
+
 /** The columns are aligned: [t] is a bar's start in seconds, [ts] when the ingest wrote them. */
 class Bars(val t: List<Long>, val o: List<Double>, val h: List<Double>, val l: List<Double>, val c: List<Double>, val v: List<Double>, val ts: Double, val error: String?) {
-    /** The last bar's minute was still running when it was written: its numbers will still move. */
-    val forming: Boolean get() = t.isNotEmpty() && ts < t.last() + 60
+    /** The last bar's minute runs, by its writing and, with 5 s of grace for its last trades, by this phone's clock: after the close nothing is written any more. */
+    fun forming(nowMs: Long): Boolean = t.isNotEmpty() && ts < t.last() + BAR_S && nowMs < (t.last() + BAR_S + 5) * 1000
 }
 
 fun parseBars(body: String): Bars? = runCatching {
@@ -76,8 +79,8 @@ fun barTicks(b: Bars, shown: IntRange): List<String> {
     }
 }
 
-fun barSaid(b: Bars, i: Int): String {
-    val which = if (i < b.t.lastIndex) "Minute" else if (b.forming) "Running minute" else "Last minute"
+fun barSaid(b: Bars, i: Int, forming: Boolean): String {
+    val which = if (i < b.t.lastIndex) "Minute" else if (forming) "Running minute" else "Last minute"
     fun p(v: Double) = priceText(v, "", null)
     return "$which ${barTime(b.t[i])}: open ${p(b.o[i])}, high ${p(b.h[i])}, low ${p(b.l[i])}, close ${p(b.c[i])}, volume ${fixed(b.v[i], 0, grouped = true)}."
 }

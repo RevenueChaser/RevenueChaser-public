@@ -337,7 +337,7 @@ fun WatchListScreen(
                         .mapNotNull { r -> feed.notLive[r.str("t") ?: ""] }.firstOrNull()
                     val lastQuoteMs = rows.mapNotNull { r -> QuoteHub.currentQuote(r.str("t") ?: "")?.ts }
                         .maxOrNull()?.let { (it * 1000).toLong() }
-                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
+                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs, feed.closes) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
                     val own = p.lists.filter { !it.job && !it.isFed() }
                     val jobs = p.lists.filter { it.job || it.fed.isNotEmpty() }
                     val intoId = into?.takeIf { id -> p.sections.any { it.id == id } } ?: p.sections.firstOrNull()?.id
