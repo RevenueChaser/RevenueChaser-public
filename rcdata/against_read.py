@@ -26,7 +26,9 @@ from . import call_read as cr
 #: its comparison, and the prompt names what is not against the quarter. ``-3``: the -2 audit (273 items) had the
 #: numbers right but 22 % wrong labels, so a point carries only its quote's numbers, the role fits the kind
 #: (an analyst turn is a pushback and only it), a reaffirmed outlook is no cut, and a compared decline is a miss.
-PROMPT_VERSION = "earnings.against-3"
+#: ``-4`` (#2889, the audit of 25 Dec 2026): 33 to 42 % of the pushbacks were plain questions, so a pushback names the
+#: analyst's own words of doubt (``challenge``), and a question alone is no item.
+PROMPT_VERSION = "earnings.against-4"
 
 #: The most checked items one answer keeps, in the order the model gave them.
 MAX_ITEMS = cr.MAX_ITEMS
@@ -44,11 +46,12 @@ SYSTEM = (
     "Read only the text you are given; never use what you know about the company. Every source is numbered: [R<n>] "
     "is a paragraph of the release, [T<n>] a turn of the call, with its role in brackets (operator, ir, management, "
     "analyst) and the speaker.\n"
-    "Each item: {kind, point, source, quote, value, value_high, unit}. kind is one of miss (a reported result below "
+    "Each item: {kind, point, source, quote, challenge, value, value_high, unit}. kind is one of miss (a reported result below "
     "what it is compared with: prior year, prior quarter, guidance or consensus; the quote must name that "
     "comparison), guide_cut (an outlook lower than before; a reaffirmed or unchanged outlook is never a cut), risk "
-    "(a future risk or headwind management names, not a reported result), pushback (an analyst's challenge; an "
-    "analyst turn is always pushback and only an analyst turn is), flattering_one_off (a one-time GAIN that lifts "
+    "(a future risk or headwind management names, not a reported result), pushback (an analyst SAYS that a result, "
+    "the outlook or an answer is weak, disappointing, inconsistent or hard to believe; only an analyst turn can be "
+    "pushback, and an analyst turn is never another kind), flattering_one_off (a one-time GAIN that lifts "
     "this quarter's result), other. A reported result that is down, lower or worse than a prior period is a miss, "
     "never risk or other. point is your one line, at most 200 characters, built only from its quote: no number, "
     "fact or comparison from another source. source names ONE source (\"R3\" or \"T12\"); quote is words copied "
@@ -56,6 +59,11 @@ SYSTEM = (
     "most 300 characters. value is a number written in the quote, as written (no sign the quote does not write), "
     "or null; when the quote gives a range, value is its low end and value_high its top, else value_high is null; "
     "unit as the quote gives it. An operator turn is never a source.\n"
+    "challenge is for pushback only, else \"\": the analyst's own words of doubt or criticism, copied EXACTLY from the "
+    "quote, such as \"that looks light against your peers\". A question is not a challenge. An analyst who only asks for "
+    "a number, an update, a cause, an outlook or more detail gives NO item, also on a weak subject (\"how should we "
+    "think about margins\", \"any update on the lawsuit\", \"what drove the decline\"). When no words of doubt can be "
+    "copied, leave the item out.\n"
     "NOT against the quarter, so never an item: a loss or cost that improved on its comparison; a prior-year item; "
     "a plan, pipeline, renewal, investment or milestone management expects or reaffirms; hiring or spending plans; a "
     "neutral deal term, tax rate or accounting note; a seasonal pattern or lumpiness management calls normal; a flat "
@@ -91,6 +99,9 @@ _PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequenti
                               r"(?:(?:fiscal\s+)?(?:19|20)\d{2}|prior|last|year[- ]ago|same)", re.IGNORECASE)
 #: Words that make two amounts a span even behind "from" or a change verb ("anywhere from $50 to $70 million").
 _SPAN = re.compile(r"\b(?:anywhere|somewhere|between|range[sd]?|ranging)\b", re.IGNORECASE)
+#: How a plain question starts: such words are no doubt of the analyst's own (#2889).
+_ASKS = re.compile(r"\W*(?:and |so |just |then )*(?:how|what|when|where|which|who|why|whether|if|any|can|could|would|will|"
+                   r"should|do|does|did|is|are|was|were|has|have)\b", re.IGNORECASE)
 #: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 
@@ -112,7 +123,8 @@ def _shape(item) -> tuple[dict | None, str]:
     if high is False:
         return None, "a number is not a number"
     out = {"kind": kind, "point": cr._text(item.get("point"), 200), "source": cr._source(item.get("source")),
-           "quote": cr.quote_text(item.get("quote")), "value": value, "value_high": high,
+           "quote": cr.quote_text(item.get("quote")), "challenge": cr.quote_text(item.get("challenge")),
+           "value": value, "value_high": high,
            "unit": cr._text(item.get("unit"), 40)}
     if not out["source"] or not out["quote"]:
         return None, "no source or quote"
@@ -191,6 +203,12 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
     if (s[0] == "analyst") != (item["kind"] == "pushback"):
         return "an analyst's turn is a pushback" if s[0] == "analyst" else "a pushback is an analyst's turn"
     quote = item["quote"]
+    if item["kind"] == "pushback":
+        words = item.get("challenge") or ""
+        if len(words.split()) < 2 or not cr.quoted(words, quote):
+            return "a pushback without the analyst's words of doubt"
+        if _ASKS.match(words):
+            return "a question is not a pushback"
     # Both comparisons: the miss rule reads ``cr._COMPARED``, so a decline it would refuse as a miss stays a risk.
     if item["kind"] in ("risk", "other") and _DECLINE.search(quote) and _PERIOD_COMPARED.search(quote) \
             and cr._COMPARED.search(quote) and not _FUTURE.search(quote):

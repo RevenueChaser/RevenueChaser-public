@@ -20,6 +20,5 @@ def test_a_call_with_its_release_carries_no_such_note():
     assert cr.NO_RELEASE_NOTE not in cr.build_user("ACME", "2026Q2", TURNS, RELEASE)
 
 
-def test_the_system_prompt_names_the_no_release_rule_and_the_version_moved():
+def test_the_system_prompt_names_the_no_release_rule():
     assert "no release is given" in cr.SYSTEM.lower()
-    assert cr.PROMPT_VERSION == "earnings.call-4"

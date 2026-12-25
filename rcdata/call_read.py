@@ -43,10 +43,13 @@ import unicodedata
 #: ``-4`` (#1931, the TradingAgents review of 7 Dec 2026: its real runs estimated a prior-year figure and called a
 #: beat a miss when the release was missing): a call with no paired release says so in the message
 #: (:data:`NO_RELEASE_NOTE`) and the prompt, so reported numbers and a beat or miss never come from memory.
-PROMPT_VERSION = "earnings.call-4"
+#: ``-5`` (#2889, the audits of 25 Dec 2026): a KPI names the ``period`` its figure covers. 14 of the 235 KPI rows read
+#: held a full-year or year-to-date figure that nothing marked, so it stood as the quarter's.
+PROMPT_VERSION = "earnings.call-5"
 #: The version of the rules that keep or drop an item, here and in ``against_read``; an answer holds it in ``checked``
 #: (#2790). Raise it with every such change: the prompt's version does not move with the check. No value: before 2.
-CHECK_VERSION = 2
+#: 3: a KPI's period follows its quote, and a pushback names the analyst's doubt (#2889).
+CHECK_VERSION = 3
 
 #: The line a message carries when no release is paired (#1931). It is not a numbered source, so nothing cites it.
 NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported and reconciliation empty; never "
@@ -71,6 +74,8 @@ ROLES = ("operator", "ir", "management", "analyst", "unknown")
 BASES = ("gaap", "adjusted", "unspecified")
 DIRECTIONS = ("raise", "cut", "reaffirm", "withdraw", "mixed", "initiate", "none")
 KPI_DIRECTIONS = ("beat", "miss", "above_plan", "below_plan", "up", "down", "flat", "stated")
+#: The span a KPI's figure covers. ``unclear`` when the text does not settle it, so a page says so.
+KPI_PERIODS = ("quarter", "year_to_date", "full_year", "unclear")
 CHANGES = ("departure", "appointment", "interim", "transition")
 CAPITAL_KINDS = ("dividend", "buyback", "debt", "m_and_a", "other")
 REPORTED_METRICS = ("revenue", "eps")
@@ -105,9 +110,14 @@ SYSTEM = (
     "impairments); never a prior-year item named for comparison: {item, amount (number or null), unit, source, "
     "quote}.\n"
     "  segment_kpis: list of the quarter's segment or KPI RESULTS named (an expectation for a coming period is "
-    "guide): {name, direction, value (number or null), value_high (the top of a range, else null), unit, source, "
+    "guide): {name, period, direction, value (number or null), value_high (the top of a range, else null), unit, source, "
     "quote}. direction is beat, miss, above_plan, below_plan, up, down or flat ONLY when the quote states what it is "
-    "compared with (year over year, sequentially, versus plan or guide); otherwise stated.\n"
+    "compared with (year over year, sequentially, versus plan or guide); otherwise stated. period is the span the "
+    "figure covers: quarter, year_to_date, full_year or unclear. Read it from the quote, from the sentences before "
+    "it or from the heading of its table, never from the call being about a quarter: a fourth-quarter release often "
+    "gives the full year beside the quarter. A count or balance on the quarter's last day is quarter. When the text "
+    "gives the same result for both, take the quarter's; when nothing settles the span, it is unclear. name says "
+    "what the figure is: for a change it is \"revenue growth\", never \"revenue\".\n"
     "  unanswered: list of analyst questions that ask for a number or a date and get none: {topic, label (no_number: "
     "the answer has no number; range_only: only a wide range; follow_up: \"we'll follow up\"; deflected: answers "
     "another question), question_source (an analyst turn), question_quote, answer_source (the management turn that "
@@ -165,6 +175,16 @@ _AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
 #: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
 _EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|(?-i:\btargets?\b)|forecast|outlook|"
                        r"\bstreet\b", re.IGNORECASE)
+#: Words that name a span longer than the quarter, and words that name the quarter (:func:`quote_period`). A year named
+#: for a date or for another year ("fiscal year-end", "last fiscal year") names no span.
+_YEAR_SPAN = re.compile(r"(?<!last )(?<!prior )(?<!previous )(?<!next )(?<!end of )(?<!end of the )"
+                        r"\b(?:(?:full|fiscal|entire|whole)[- ]year\b(?![- ]end)|for the year\b|(?:twelve|12) months\b)")
+_YTD_SPAN = re.compile(r"(?<!last )(?<!prior )\b(?:year[- ]to[- ]date|ytd|first half|first (?:six|nine|6|9) months|"
+                       r"(?:six|nine|6|9) months ended)\b")
+_QUARTER_SPAN = re.compile(r"\bquarter|\bq[1-4]\b|\b(?:three|3) months\b|\bsequential")
+#: What follows names the other side of a comparison; and a plan, whose year is not the figure's.
+_OTHER_SIDE = re.compile(r"\b(?:compared|versus|vs|than|over|from)\b")
+_PLAN = re.compile(r"guid|outlook|forecast|expect|\bplan|target")
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
 
@@ -316,8 +336,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(item=_text(item.get("item"), 200), unit=_text(item.get("unit"), 40))
         nums = {"amount": _num(item.get("amount"))}
     elif field == "segment_kpis":
-        out.update(name=_text(item.get("name"), 120), direction=_choice(item.get("direction"), KPI_DIRECTIONS),
-                   unit=_text(item.get("unit"), 40))
+        out.update(name=_text(item.get("name"), 120), period=_choice(item.get("period"), KPI_PERIODS) or "unclear",
+                   direction=_choice(item.get("direction"), KPI_DIRECTIONS), unit=_text(item.get("unit"), 40))
         nums = {"value": _num(item.get("value")), "value_high": _num(item.get("value_high"))}
         if not out["direction"]:
             return None, "unknown direction"
@@ -555,6 +575,17 @@ def a_range(quote: str) -> bool:
     return False
 
 
+def quote_period(quote: str) -> str:
+    """The span a KPI's quote itself names, ``full_year`` or ``year_to_date``; "" when its words do not settle it: they
+    name none, both, a quarter too, or a plan."""
+    q = _fold(quote)
+    said = _OTHER_SIDE.split(q, maxsplit=1)[0]
+    year, ytd = bool(_YEAR_SPAN.search(said)), bool(_YTD_SPAN.search(said))
+    if year == ytd or _QUARTER_SPAN.search(q) or _PLAN.search(q):
+        return ""
+    return "full_year" if year else "year_to_date"
+
+
 def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]]) -> None:
     """Each guide item stated on the call gets ``in_release``: whether every number of it is written in the release
     (None when no release is paired), and ``release_conflict``: whether the release guides the same metric and
@@ -601,6 +632,7 @@ def check(answer: dict | None, message: str) -> dict | None:
     _mark_guide(out["guide"], src)
     for it in out["segment_kpis"]:
         quote = it.get("quote") or ""
+        it["period"] = quote_period(quote) or it.get("period") or "unclear"     # the quote's own words win
         it["compared"] = bool(_COMPARED.search(quote))
         # The direction is derived, not taken on trust (#2361, LA4-F1): a beat or miss needs an expectation or a
         # plan in the quote, not only last year; any other direction needs a comparison, or it is a stated level.
