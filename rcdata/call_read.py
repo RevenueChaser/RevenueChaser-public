@@ -214,11 +214,20 @@ _SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o
                          re.I)
 #: The next figure of a quote, a year or a quarter's number aside.
 _NEXT_FIGURE = re.compile(r"(?<![\dq.,])(?!20[1-3]\d\b)\d", re.I)
-#: Words of an expectation, and of a result: the one nearest before a figure says which of the two it is.
+#: Words of an expectation, and of a result: the one nearest before a figure, in its own clause, says which it is.
 _FORECAST = re.compile(r"\b(?:expects?|anticipates?|projects?|forecasts?|targets?|targeting|plans? (?:to|for)|we see|guide|guiding|"
-                       r"guidance|outlook|will|(?:is|are) (?:expected|projected|anticipated))\b", re.I)
+                       r"guidance(?!-)|outlook|will|should|likely|estimates?|looking for|range (?:is|of|for)|"
+                       r"(?:is|are) (?:expected|projected|anticipated))\b", re.I)
 _RESULT = re.compile(r"\b(?:was|were|grew|rose|fell|declined|decreased|increased|improved|came|reported|delivered|generated|"
                      r"achieved|reached|total+ed|recorded|posted|had|ended|finished|exceeded|beat)\b", re.I)
+#: A result's verb right behind the figure ("revenue of $5 billion grew 12%").
+_RESULT_AFTER = re.compile(r"\s*(?:%|percent|cents|thousand|million|billion)?\s*(?:grew|rose|fell|declined|decreased|increased|"
+                           r"improved|came in|beat|exceeded|(?:was|were) (?:up|down|above|below|ahead))\b", re.I)
+#: The guidance a result is held against ("above the midpoint of our guidance"): no word of an expectation.
+_HELD_AGAINST = re.compile(r"\b(?:above|below|ahead of|exceed\w*|beat(?:ing|s)?|versus|vs\.?|against|in line with|within|than|"
+                           r"compared (?:to|with)|(?:high|low|top|upper|lower) end of)\s+(?:[\w'-]+\s+){0,5}?"
+                           r"(?:guidance|outlook|forecasts?|targets?|estimates?|range)\b(?: of\b)?", re.I)
+_CLAUSE = re.compile(r";|\.(?=\s|$)")
 #: Words that say a risk is new.
 _NEW = re.compile(r"\b(?:new|newly|first time|emerg\w*|beg[au]n|begin\w*|start(?:ed|ing)|recent(?:ly)?|just)\b", re.I)
 #: A question, which is no doubt of the analyst's own (#2889): it ends in "?", or opens as one. "Was weaker than we
@@ -633,7 +642,9 @@ def role_differs(item: dict) -> bool:
 
 def _figure(value: float, quote: str) -> re.Match | None:
     """Where ``quote`` writes the figure ``value``."""
-    return re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+    said_ = f"{value:,.10g}"
+    zeros = "0*" if "." in said_ else r"(?:\.0+)?"                             # "$1.20", "40.0"
+    return re.search(rf"(?<![\d.,]){re.escape(said_)}{zeros}(?![\d]|[.,]\d)", quote.replace("‑", "-"))
 
 
 def move_sign(value, quote: str) -> str:
@@ -674,10 +685,13 @@ def _vs_last_year(size: float, quote: str, quarter: int | None) -> bool:
 
 
 def _forecast(it: dict) -> bool:
-    """Whether the quote states a key number as an expectation: the nearest such word before it is a forecast's."""
+    """Whether the quote states a key number as an expectation: the nearest such word before it, in its own
+    clause, is a forecast's."""
     value = it["value"] if it["value"] is not None else it["change"]
     at = _figure(abs(value), it["quote"]) if value is not None else None
-    before = it["quote"][:at.start()] if at else ""
+    if at is None or _RESULT_AFTER.match(it["quote"], at.end()):
+        return False
+    before = _HELD_AGAINST.sub(" ", _CLAUSE.split(it["quote"][:at.start()])[-1])
     last = {kind: max((m.start() for m in kind.finditer(before)), default=-1) for kind in (_FORECAST, _RESULT)}
     return last[_FORECAST] > last[_RESULT]
 

@@ -71,11 +71,25 @@ def test_a_change_against_another_quarter_is_not_one_against_last_year(quote, ca
     ("Compared with our guidance, revenue was $40 million", True),
     ("Better than expected revenue of $40 million grew 8% year over year", True),
     ("Revenue was $40 million, and we expect more next quarter", True),
+    ("ACME Raises Full-Year Outlook; First Quarter Revenue of $40 Million, Up 12% Year Over Year", True),
+    ("Above our guidance, revenue of $40 million grew 12% year over year", True),
+    ("Above the midpoint of our guidance range, revenue of $40 million", True),
+    ("We will continue to invest. Revenue of $40 million, up 12% year over year", True),
+    ("We raise our guidance to $40 million", False),
+    ("Guidance: revenue of $40 million", False),
+    ("For the second quarter, revenue should be $40 million", False),
+    ("Our full-year revenue range is now $40 million to $42 million", False),
 ])
 def test_an_expectation_is_no_main_number(quote, kept):
     got = read(quote, value=40)
     assert [k["value"] for k in got["key_numbers"]] == ([40] if kept else [])
     assert [d["why"] for d in got["dropped"]] == ([] if kept else ["an expectation, not a result"])
+
+
+def test_a_figure_written_with_a_trailing_zero_is_found():
+    assert read("We expect EPS of $1.20", value=1.2)["key_numbers"] == []
+    assert number("EPS was $1.20, up 2.50% year over year", value=1.2, change=2.5)[0]["change"] == 2.5
+    assert number("EPS was $1.20, up 2.505% year over year", value=1.2, change=2.505)[0]["change"] == 2.505
 
 
 def test_a_number_that_goes_takes_no_place_and_keeps_its_index():
