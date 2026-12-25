@@ -223,11 +223,15 @@ def test_a_failure_says_a_fixed_sentence_and_logs_only_its_kind(ask, monkeypatch
 
 def test_the_other_answers_hold_nothing_of_it(ask):
     """The pages and answers that list jobs, runs, files and tables: the day may stand there, no holding and no amount."""
-    paths = ("/api/jobs", "/api/runs", "/api/logs", "/api/automations", "/api/settings/status",
-             "/api/settings/sample/portfolio_positions", "/api/data_asof/module_portfolio")
+    paths = ("/api/jobs", "/api/runs", "/api/logs", "/api/automations", "/api/settings/status", "/api/data_asof/module_portfolio")
     for path in paths:
         text = ask(url=path).text
         assert not [v for v in ("AAAA", "BB-B", "INVENTED CO", "14700.0", "4500.0", "…789") if v in text], path
+
+
+def test_settings_has_no_sample_of_its_tables(ask):
+    for table in ("portfolio_reports", "portfolio_positions", "portfolio_cash", "portfolio_values"):
+        assert ask(url=f"/api/settings/sample/{table}").status_code == 404, table
 
 
 def test_the_job_line_is_hourly_and_only_queues_the_scheduled_run():
