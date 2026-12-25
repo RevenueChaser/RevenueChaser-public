@@ -10,9 +10,9 @@ years from 2017 on closed, so no later year file is opened.
 **The list of a day** (avo, 23 Dec 2026: the list of that day, companies that left later included, no floor): common
 shares (Compustat type 0, no unit or when-issued line, no blank-check company) on NYSE, NYSE American or Nasdaq that
 day, in dollars, with a close; of two share classes the one that trades more. **CRSP's day file is the witness**: it
-prices a share only while it stands on an exchange. ``comp.sec_idhist`` is not one before about 2004 (measured 25 Dec
-2026): it gives some 600 companies a day of 1999-2002 the OTC code they got later, and those are the ones that were
-dropped. Its dated periods decide only for a company CRSP does not know, and say which rows are NYSE Arca or Cboe BZX.
+prices a share only while it stands on an exchange. ``comp.sec_idhist`` is not one before about 2004 (seen on 25 Dec
+2026): it gives many companies that were dropped later their OTC code for the days before too. Its dated periods decide
+only for a company CRSP does not know, and say which rows are NYSE Arca or Cboe BZX.
 
 **Prices** are Compustat's, the main source (decision F7), and CRSP's, the backup, where Compustat's file has none: our
 ``secd`` pull asks only for securities with a dated period on an exchange, so many companies dropped before 2004 are not
@@ -179,7 +179,7 @@ def _stage_prices(con, src) -> None:
         con.execute(f"""INSERT INTO dv SELECT sid, datadate, sum({_DIV}) FROM {_scan(src['divid'])} JOIN ids USING (gvkey, iid)
                         GROUP BY ALL""")
     con.execute("""CREATE TABLE px (sid INTEGER, d DATE, close DOUBLE, high DOUBLE, low DOUBLE, volume DOUBLE,
-                                    shares DOUBLE, pd DATE, bad BOOLEAN, ret DOUBLE)""")
+                                    shares DOUBLE, pd DATE, bad BOOLEAN, ret DOUBLE, backup BOOLEAN)""")
     for part in range(CHUNKS):
         con.execute(f"""CREATE OR REPLACE TEMP TABLE r AS
             SELECT sid, datadate AS d, prccd AS close, prchd AS high, prcld AS low, cshtrd AS volume, cshoc AS shares,
@@ -191,32 +191,38 @@ def _stage_prices(con, src) -> None:
             FROM {_scan(src['secd'])} JOIN ids USING (gvkey, iid) LEFT JOIN dv USING (sid, datadate)
             WHERE sid % {CHUNKS} = {part} AND prccd > 0 AND ajexdi > 0 AND coalesce(upper(curcdd), 'USD') = 'USD'
             WINDOW w AS (PARTITION BY sid ORDER BY datadate)""")
-        con.execute(f"INSERT INTO px {_RETURNS}")
+        con.execute(f"INSERT INTO px SELECT *, false FROM ({_RETURNS})")
     con.execute("DROP TABLE r")
 
 
 def _stage_crsp(con, src) -> None:
     """``crsp``: CRSP's priced days up to the delisting day (the row after it holds the delisting return, which is the
-    ending's), each given to one company: of two Compustat lines of one PERMNO the one with a close that day, else the
-    one with more closes. Then its rows go into ``px`` outside the company's own closes."""
-    con.execute("CREATE TABLE span AS SELECT sid, min(d) AS a, max(d) AS b, count(*) AS n FROM px GROUP BY sid")
+    ending's), one PERMNO and one company a day: where CUSIPs tie several, the pair whose two closes agree best, then the
+    company whose own closes are nearest in time. Its rows go into ``px`` before a company's first own close and after its
+    last. Where the two sources meet, the return is CRSP's; where they do not touch, that of the two closes if they are at
+    most :data:`NEAR_DAYS` apart, else the day is ``bad``, as is a CRSP day whose return CRSP does not know."""
+    con.execute("CREATE TABLE span AS SELECT sid, min(d) AS a, max(d) AS b FROM px GROUP BY sid")
     con.execute("""CREATE TABLE crsp (sid INTEGER, d DATE, permno TEXT, mine BOOLEAN, close DOUBLE, high DOUBLE, low DOUBLE,
                                       volume DOUBLE, shares DOUBLE, ret DOUBLE)""")
-    for part in range(CHUNKS):
+    for file in src["dsf"]:                                   # a year at a time, so that ``px`` is cut as well
+        year = int(file.parent.name.split("=")[1])
         con.execute(f"""INSERT INTO crsp
-            SELECT l.sid, f.dlycaldt, f.permno, x.sid IS NOT NULL, abs(dlyprc), dlyhigh, dlylow, dlyvol, shrout * 1000, dlyret
-            FROM {_scan(src['dsf'])} f JOIN link l USING (permno) LEFT JOIN span USING (sid)
-            LEFT JOIN px x ON x.sid = l.sid AND x.d = f.dlycaldt
-            LEFT JOIN (SELECT permno, max(delistingdt) AS gone FROM delist GROUP BY 1) g USING (permno)
-            WHERE hash(f.permno) % {CHUNKS} = {part} AND dlyprc <> 0 AND f.dlycaldt <= coalesce(gone, f.dlycaldt)
-            QUALIFY row_number() OVER (PARTITION BY f.permno, f.dlycaldt ORDER BY x.sid IS NULL, coalesce(span.n, 0) DESC, l.sid) = 1""")
-    con.execute("""DELETE FROM crsp WHERE rowid IN (SELECT rowid FROM crsp
-        WHERE sid IN (SELECT sid FROM link GROUP BY sid HAVING count(*) > 1)
-        QUALIFY row_number() OVER (PARTITION BY sid, d ORDER BY permno) > 1)""")
-    # Compustat's first close has no return of its own; after CRSP's rows it has theirs
-    con.execute("""UPDATE px SET ret = c.ret FROM crsp c JOIN span USING (sid) WHERE px.sid = c.sid AND px.d = c.d AND c.d = span.a
-        AND c.ret IS NOT NULL AND EXISTS (SELECT 1 FROM crsp o WHERE o.sid = c.sid AND o.d < c.d)""")
-    con.execute("""INSERT INTO px SELECT sid, d, close, high, low, volume, shares, NULL, false, coalesce(ret, 0)
+            WITH c AS (SELECT l.sid, f.dlycaldt AS d, f.permno, x.sid IS NOT NULL AS mine, abs(dlyprc) AS close, dlyhigh, dlylow, dlyvol,
+                              shrout * 1000 AS shares, dlyret, coalesce(round(abs(ln(abs(dlyprc) / x.close)), 3), 99) AS off,
+                              CASE WHEN f.dlycaldt < a THEN a - f.dlycaldt WHEN f.dlycaldt > b THEN f.dlycaldt - b WHEN a IS NULL THEN 99999 ELSE 0 END AS far
+                       FROM {_scan([file])} f JOIN link l USING (permno) LEFT JOIN span USING (sid)
+                       LEFT JOIN (SELECT sid, d, close FROM px WHERE year(d) = {year}) x ON x.sid = l.sid AND x.d = f.dlycaldt
+                       LEFT JOIN (SELECT permno, max(delistingdt) AS gone FROM delist GROUP BY 1) g USING (permno)
+                       WHERE dlyprc <> 0 AND f.dlycaldt <= coalesce(gone, f.dlycaldt)),
+                 one AS (SELECT * FROM c QUALIFY row_number() OVER (PARTITION BY permno, d ORDER BY off, far, sid) = 1)
+            SELECT * EXCLUDE (off, far) FROM one QUALIFY row_number() OVER (PARTITION BY sid, d ORDER BY off, permno) = 1""")
+    con.execute(f"""CREATE TABLE seam AS SELECT p.sid, p.d, CASE WHEN c.d = p.d THEN coalesce(c.ret, 0) WHEN p.d - before.d <= {NEAR_DAYS} THEN p.close / before.close - 1 ELSE 0 END AS ret,
+               CASE WHEN c.d = p.d THEN c.ret IS NULL ELSE p.d - before.d > {NEAR_DAYS} END AS bad
+        FROM px p JOIN span ON span.sid = p.sid AND span.a = p.d LEFT JOIN crsp c ON c.sid = p.sid AND c.d = p.d
+        JOIN (SELECT sid, max(d) AS d, arg_max(close, d) AS close FROM crsp JOIN span USING (sid) WHERE d < a GROUP BY 1) before ON before.sid = p.sid""")
+    con.execute("UPDATE px SET ret = seam.ret, bad = seam.bad FROM seam WHERE px.sid = seam.sid AND px.d = seam.d")
+    con.execute("""INSERT INTO px SELECT sid, d, close, high, low, volume, shares, NULL,
+               ret IS NULL AND (coalesce(d > b, false) OR row_number() OVER (PARTITION BY sid ORDER BY d) > 1), coalesce(ret, 0), true
         FROM crsp LEFT JOIN span USING (sid) WHERE NOT mine AND (a IS NULL OR d < a OR d > b)""")
 
 
@@ -224,12 +230,12 @@ def _stage_steps(con) -> None:
     """``steps``: the days a close moves by :data:`STEP` times or more, with ``move``, what the main index takes for them,
     and ``raw``, what the other one does; ``kind`` says why. The only place where a later row is read, at most
     :data:`STEP_ROWS` of them: a holder knew on the day whether a jump was a split or a wrong print, Compustat's share
-    count and its next close say it a few days behind."""
+    count and its next close say it a few days behind. CRSP's returns already know the splits, so its own rows are taken as they are."""
     big = f"(ret >= {STEP} - 1 OR ret <= 1 / {STEP} - 1)"
     con.execute(f"""CREATE TABLE steps AS
-        WITH n AS (SELECT sid, d, ret, shares, row_number() OVER (PARTITION BY sid ORDER BY d) AS i FROM px
-                   WHERE sid IN (SELECT sid FROM px WHERE {big})),
-             s AS (SELECT * FROM n WHERE {big}),
+        WITH n AS (SELECT sid, d, ret, shares, backup, row_number() OVER (PARTITION BY sid ORDER BY d) AS i FROM px
+                   WHERE sid IN (SELECT sid FROM px WHERE {big} AND NOT backup)),
+             s AS (SELECT * EXCLUDE (backup) FROM n WHERE {big} AND NOT backup),
              pair AS (SELECT s.sid, s.d, s.ret, a.shares / b.shares AS ratio FROM s
                       JOIN n a ON a.sid = s.sid AND a.i BETWEEN s.i AND s.i + {STEP_ROWS} AND a.shares > 0
                       JOIN n b ON b.sid = s.sid AND b.i BETWEEN s.i - {STEP_ROWS} AND s.i - 1 AND b.shares > 0),
@@ -279,7 +285,7 @@ def _stage_rows(con) -> None:
                    coalesce(volume > 0, false), close, close * shares, adv20, idx, idx_raw, bads, move,
                    {', '.join(f'over{k}' for k in AVERAGES)}, {', '.join(f'r{k}' for k in RETURNS)}, high252, volx
             FROM f JOIN sessions c ON c.d = f.d LEFT JOIN (SELECT DISTINCT sid FROM link) k ON k.sid = f.sid
-            LEFT JOIN crsp w ON w.sid = f.sid AND w.d = f.d ASOF LEFT JOIN ex e ON e.sid = f.sid AND f.d >= e.efffrom""")
+            LEFT JOIN (SELECT sid, d FROM crsp WHERE sid % {CHUNKS} = {part}) w ON w.sid = f.sid AND w.d = f.d ASOF LEFT JOIN ex e ON e.sid = f.sid AND f.d >= e.efffrom""")
     # of two share classes on the list the one that trades more, known on the day
     con.execute("""UPDATE panel SET listed = false FROM (
             SELECT pos, sid FROM panel JOIN ids USING (sid) WHERE listed
@@ -296,15 +302,15 @@ def _stage_delist(con, src) -> None:
 
 def _stage_endings(con) -> None:
     """``endings``: companies whose closes stop for good more than 10 sessions before the end of the file, with CRSP's
-    return and reason where a delisting row stands on the last close or soon after (a day before it is allowed for the two
-    sources' own dates). The link is the 8-character CUSIP, any the security carried against any the PERMNO carried; the
+    return and reason where a delisting row stands on the last close or soon after. A row from the day before the last close is none: that close
+    already holds a part of CRSP's delisting return. The link is the 8-character CUSIP, any the security carried against any the PERMNO carried; the
     nearest row in time decides, not the newest."""
     con.execute(f"""CREATE TABLE endings AS
         WITH stop AS (SELECT sid, max(pos) AS pos, arg_max(on_exchange, pos) AS on_exchange FROM panel GROUP BY sid),
              ended AS (SELECT stop.*, s.d FROM stop JOIN sessions s USING (pos)
                        WHERE pos < (SELECT max(pos) FROM sessions) - 10),
              row_near AS (SELECT e.sid, x.delret, x.delactiontype, x.delreasontype FROM ended e JOIN link USING (sid) JOIN delist x USING (permno)
-                      WHERE date_diff('day', e.d, x.delistingdt) BETWEEN -1 AND {NEAR_DAYS}
+                      WHERE date_diff('day', e.d, x.delistingdt) BETWEEN 0 AND {NEAR_DAYS}
                       QUALIFY row_number() OVER (PARTITION BY e.sid ORDER BY abs(date_diff('day', e.d, x.delistingdt)), x.permno) = 1),
              goes_on AS (SELECT DISTINCT e.sid FROM ended e JOIN link USING (sid) JOIN crsp c USING (permno)
                       WHERE c.sid <> e.sid AND date_diff('day', e.d, c.d) BETWEEN 1 AND {NEAR_DAYS})
@@ -384,7 +390,8 @@ _SPREAD = f"""
 
 def gate(con) -> dict:
     """The two bars of the plan. ``found``: of CRSP's delistings with their action, of any share type, the share whose
-    company has a close near that day or later, Compustat's or in this file, dropped (``GDR``) against merged (``MER``). ``unknown``: of the companies that left the
+    company has a close near that day or later, in Compustat's files or, from CRSP, in this one (so where CRSP fills, the bar
+    tests the link and no longer the source; :data:`COUNTS` prints Compustat's part alone), dropped (``GDR``) against merged (``MER``). ``unknown``: of the companies that left the
     exchanges, the share with neither a later close elsewhere nor a CRSP return or reason."""
     found = {(h, a): (n, pct) for h, a, n, pct in con.execute(f"""
         WITH x AS (SELECT DISTINCT permno, delistingdt, delactiontype AS a FROM delist
@@ -420,15 +427,30 @@ COUNTS = (
                      count(*) FILTER (WHERE p.on_exchange AND w.sid IS NULL) AS no_permno, count(*) FILTER (WHERE p.on_exchange AND NOT w.mine) AS filled
               FROM panel p JOIN sessions s USING (pos) LEFT JOIN crsp w ON w.sid = p.sid AND w.d = s.d GROUP BY 1)
         JOIN (SELECT year(d) AS y, count(*) AS crsp FROM crsp JOIN sessions USING (d) GROUP BY 1) USING (y) WHERE y >= {FIRST_RULE_YEAR} ORDER BY 1"""),
-    ("CRSP's delistings by what Compustat calls the share", f"""
-        SELECT {_HALF.format('year(delistingdt)')} AS half, delactiontype, count(*) AS n, count(l.permno) AS on_our_side, count(c.permno) - count(l.permno) AS another_type,
-               count(*) - count(c.permno) AS not_in_compustat FROM delist LEFT JOIN (SELECT DISTINCT permno FROM link) l USING (permno)
+    ("linked companies kept off the list because CRSP has no price that day, though a dated period holds it, companies a session", f"""
+        SELECT year(s.d) AS y, round(count(*) / count(DISTINCT s.pos), 1) AS n, count(DISTINCT p.sid) AS companies, count(DISTINCT p.sid) FILTER (WHERE s.d > l.last) AS after_crsps_last_day
+        FROM panel p JOIN sessions s USING (pos) JOIN (SELECT sid, max(d) AS last FROM crsp GROUP BY 1) l USING (sid) LEFT JOIN crsp w ON w.sid = p.sid AND w.d = s.d
+        ASOF LEFT JOIN ex e ON e.sid = p.sid AND s.d >= e.efffrom
+        WHERE NOT p.on_exchange AND w.sid IS NULL AND e.exchg IN ({', '.join(map(str, EXCHANGES))}) AND s.d <= e.effthru AND year(s.d) >= {FIRST_RULE_YEAR} GROUP BY 1 ORDER BY 1"""),
+    ("day returns of the two sources on the list, by the number of PERMNOs a company has", f"""
+        SELECT year(x.d) AS y, k.n > 1 AS several, count(*) AS days, round(100 * avg((abs(x.ret - w.ret) <= 0.0005)::INTEGER), 2) AS within_5bp,
+               round(100 * avg((abs(x.ret - w.ret) <= 0.01)::INTEGER), 2) AS within_1pct, count(*) FILTER (WHERE abs(x.ret - w.ret) > 0.2) AS over_20pct,
+               count(*) FILTER (WHERE abs(x.ret - w.ret) > 0.2 AND x.close < 1) AS of_them_under_1_dollar, count(*) FILTER (WHERE abs(x.close / w.close - 1) > 0.01) AS closes_1pct_apart
+        FROM px x JOIN crsp w ON w.sid = x.sid AND w.d = x.d JOIN (SELECT sid, count(*) AS n FROM link GROUP BY 1) k ON k.sid = x.sid
+        WHERE w.mine AND x.pd IS NOT NULL AND w.ret IS NOT NULL AND year(x.d) >= {FIRST_RULE_YEAR} GROUP BY ALL ORDER BY 2, 1"""),
+    ("where CRSP's rows meet Compustat's first close", "SELECT ret <> 0 AS moved, bad, count(*) AS n FROM seam GROUP BY ALL ORDER BY 1, 2"),
+    ("CRSP's delistings by what Compustat calls the share, and the share with a Compustat close near the day, %", f"""
+        SELECT {_HALF.format('year(delistingdt)')} AS half, delactiontype, count(*) AS n, count(l.permno) AS on_our_side, count(c.permno) - count(l.permno) AS another_type_or_older,
+               count(*) - count(c.permno) AS not_in_compustat,
+               round(100.0 * count(*) FILTER (WHERE o.last >= delistingdt - {NEAR_DAYS}) / count(*), 1) AS near_the_day FROM delist
+        LEFT JOIN (SELECT permno, max(lives.last) AS last FROM permno_cusip JOIN cusips USING (c8) JOIN lives USING (gvkey, iid) GROUP BY 1) o USING (permno) LEFT JOIN (SELECT DISTINCT permno FROM link) l USING (permno)
         LEFT JOIN (SELECT DISTINCT permno FROM permno_cusip JOIN cusips USING (c8)) c USING (permno)
         WHERE year(delistingdt) >= {FIRST_RULE_YEAR} AND delactiontype IN ('GDR', 'MER') GROUP BY ALL ORDER BY 1, 2"""),
     ("closes that stop: on the exchange or later on OTC, CRSP row near, return held", f"""
         SELECT {_HALF.format('year(d)')} AS half, on_exchange, count(*) AS n, count(*) FILTER (WHERE linked) AS crsp_row,
                count(delret) AS with_return, count(*) FILTER (WHERE delactiontype = 'MER') AS merged, count(*) FILTER (WHERE delactiontype = 'GDR') AS dropped,
-               count(*) FILTER (WHERE delactiontype = '{GOES_ON}') AS goes_on
+               count(*) FILTER (WHERE delactiontype = '{GOES_ON}') AS goes_on, count(*) FILTER (WHERE delactiontype = 'GDR' AND delret IS NULL) AS dropped_without_return,
+               count(*) FILTER (WHERE delactiontype = 'GDR' AND delret IS NULL AND sid NOT IN (SELECT sid FROM span)) AS of_them_crsp_only
         FROM endings JOIN sessions USING (pos) WHERE year(d) >= {FIRST_RULE_YEAR} GROUP BY ALL ORDER BY 1, 2"""),
     ("steps of 3 times or more on the list, by what they are taken for", f"""
         SELECT {_HALF.format('year(t.d)')} AS half, t.kind, t.ret > 0 AS up, count(*) AS n
@@ -456,7 +478,7 @@ def counts(con, show=print) -> dict:
     bars = gate(con)
     show("\n## GATE")
     for (half, action), (n, pct) in sorted(bars["found"].items()):
-        show(f"   {half} {action}: {n} delistings, {pct:.1f} % with a Compustat close near the day")
+        show(f"   {half} {action}: {n} delistings, {pct:.1f} % with a close near the day in Compustat's files or this one")
     for half, (n, pct) in sorted(bars["unknown"].items()):
         show(f"   {half}: {n} companies left the exchanges, {pct:.1f} % with no known ending")
     show(f"   dropped against merged (at most 5 points under): {'OK' if bars['found_ok'] else 'MISS'}")

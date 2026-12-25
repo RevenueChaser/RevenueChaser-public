@@ -177,6 +177,47 @@ def test_crsp_fills_a_company_and_the_days_compustat_has_no_close_for(world):
     assert _column(con, "MISSING", "cap")[SPAN[0]] == pytest.approx(10.0 * 1e6)
 
 
+def test_where_the_two_sources_do_not_touch_the_fall_between_them_counts(world):
+    """CRSP alone knows the company while it is listed; Compustat's closes begin on OTC, days after the drop."""
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    for name, first in (("SOON", 103), ("LATE", 140)):
+        world.add(name, dict.fromkeys(SPAN[first:], 4.0), periods=())
+        world.crsp += [(name, d, 10.0, 0.0) for d in SPAN[:100]]
+        world.delist.append((name, SPAN[99], -0.7, "GDR"))
+    con, _ = world.stage()
+    assert _column(con, "SOON", "r1")[SPAN[103]] == pytest.approx(-0.6) and _column(con, "SOON", "bad")[SPAN[-1]] == 0
+    assert _column(con, "LATE", "r1")[SPAN[140]] == 0 and _column(con, "LATE", "bad")[SPAN[140]] == 1      # not knowable: left out
+    assert con.execute("SELECT count(*) FROM endings").fetchone() == (0,)
+
+
+def test_a_rise_crsp_reports_is_real_and_a_return_it_does_not_know_is_marked(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("CURED", {})
+    world.crsp += [("CURED", d, 10.0 if i < 50 else 50.0, 4.0 if i == 50 else None if i == 80 else 0.0) for i, d in enumerate(SPAN)]
+    con, _ = world.stage()
+    r1, bad = _column(con, "CURED", "r1"), _column(con, "CURED", "bad")
+    assert r1[SPAN[50]] == pytest.approx(4.0)
+    assert (bad[SPAN[79]], bad[SPAN[80]]) == (0, 1)
+
+
+def test_a_delisting_row_from_before_the_last_close_does_not_count_the_fall_twice(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("OTC", {d: 10.0 if i < 100 else 5.0 for i, d in enumerate(SPAN[:101])}, periods=(("11", date(1998, 1, 1), SPAN[99]),))
+    world.delist.append(("OTC", SPAN[99], -0.5, "GDR"))
+    con, _ = world.stage()
+    assert _column(con, "OTC", "r1")[SPAN[100]] == pytest.approx(-0.5)
+    assert con.execute("SELECT on_exchange, delret FROM endings").fetchall() == [(False, None)]
+
+
+def test_of_two_permnos_on_one_company_the_one_with_its_close_counts(world):
+    world.add("TRUE", dict.fromkeys(SPAN, 10.0))
+    world.add("AWRONG", {})
+    world.old_cusips["AWRONG"] = f"{'TRUE':0<8}"              # another share under the same CUSIP, first in the alphabet
+    world.crsp += [("AWRONG", d, 77.0, 0.5) for d in SPAN]
+    con, _ = world.stage()
+    assert con.execute("SELECT DISTINCT permno FROM crsp WHERE mine").fetchall() == [("pTRUE",)]
+
+
 def test_one_share_on_two_compustat_lines_counts_once_and_goes_on(world):
     first, second = {d: 10.0 for d in SPAN[:150]}, {d: 10.0 for d in SPAN[140:]}
     world.add("STAYS", dict.fromkeys(SPAN, 10.0))
@@ -308,10 +349,12 @@ def test_no_row_changes_when_everything_after_it_changes(tmp_path):
         for i in range(6):
             w.add(f"C{i}", {d: (10 + i + (k * (i + 3)) % 7) * (1.0 if d <= cut else after * (1 + k % 3)) for k, d in enumerate(SPAN)},
                   volume=lambda d, i=i, after=after: 1000.0 * (i + 1) * (1.0 if d <= cut else after))
+        w.add("BACKUP", {})                                   # a company only CRSP prices
+        w.crsp += [("BACKUP", d, 10.0 if d <= cut else 10.0 * after, 0.0 if d <= cut else after - 1) for d in SPAN]
         con[case], _ = w.stage()
     rows = [[tuple(round(v, 9) if isinstance(v, float) else v for v in row) for row in
              con[c].execute("SELECT * FROM panel JOIN sessions USING (pos) WHERE d <= ? ORDER BY pos, sid", [cut]).fetchall()] for c in "ab"]
-    assert len(rows[0]) == 6 * 181
+    assert len(rows[0]) == 7 * 181
     assert rows[0] == rows[1]
 
 
