@@ -93,11 +93,11 @@ export function Panel({
 }
 
 /** A list of names with their values, one to a line; a `strong` line is the list's result. */
-export function PairList({ rows, muted = false }: { rows: ReadonlyArray<readonly [label: string, value: ReactNode, strong?: boolean]>; muted?: boolean }) {
+export function PairList({ rows, muted = false }: { rows: ReadonlyArray<readonly [label: ReactNode, value: ReactNode, strong?: boolean]>; muted?: boolean }) {
   return (
     <dl className="rc-pairs" data-muted={muted || undefined}>
-      {rows.map(([label, value, strong]) => (
-        <div key={label} data-strong={strong || undefined}>
+      {rows.map(([label, value, strong], i) => (
+        <div key={typeof label === 'string' ? label : i} data-strong={strong || undefined}>
           <dt>{label}</dt>
           <dd>{value}</dd>
         </div>
@@ -115,8 +115,8 @@ export type TileProps = {
   sparkline?: readonly number[];
   /** The sparkline's series is one where a rise is bad news (#2098). */
   upIsBad?: boolean;
-  /** A figure below its gate, as v1's "stat warn" (Value Chain precision, #2094). */
-  tone?: 'warn';
+  /** `warn`: a figure below its gate, as v1's "stat warn" (Value Chain precision, #2094); `pos` and `neg`: its sign. */
+  tone?: 'warn' | 'pos' | 'neg';
 };
 
 /** `tile`: caps label · big value · delta chip · comparison line · optional sparkline (contract §9). */

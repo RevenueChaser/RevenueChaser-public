@@ -86,12 +86,14 @@ _ROOT_CONFTEST_READS = tuple(f"{m}.config" for m in (
 # test as before. scripts/tests/test_select_tests.py fails when a board folder or an e2e file is missing here.
 E2E_BY_BOARD: dict[str, tuple[str, ...]] = {
     "module_asymmetric_growth": ("test_board_asymmetric_growth.py",),
+    "module_backtest": (),   # v2 only (#2325), as module_vix
     "module_comovement": ("test_board_comovement.py",),
     "module_credit_report": (),
     "module_earnings_radar": ("test_board_earnings_radar.py", "test_earnings_radar_phone.py"),
     "module_financials": ("test_board_financials.py",),
     "module_fundamentals": ("test_board_fundamentals.py",),
     "module_leaps": ("test_board_leaps.py",),
+    "module_lifecycle": (),   # v2 only (#65), as module_vix
     "module_news": (),
     "module_oipd": ("test_board_oipd.py",),
     "module_portfolio": (),

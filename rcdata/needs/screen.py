@@ -163,6 +163,8 @@ DATASETS: dict[str, DatasetCard] = {
                                        step=11, role='first'),
     'finnhub/company_news': DatasetCard("Company news: the watch-list names' stories of the last week, read by the "
                                         'list a click on a name opens (Finnhub)', step=11, role='first'),
+    'kalshi/macro_odds': DatasetCard('Market odds for Fed decisions and inflation (Kalshi; stays on this machine)',
+                                     step=11, role='only source'),
     'finnhub/logo': DatasetCard('Company logos of the v2 symbol tiles (Finnhub; files, not served as a table)',
                                 step=11, role='only source'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
@@ -223,6 +225,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'ipo_event': 'snapshot_date',
     'market_news': 'source_as_of',
     'company_news': 'source_as_of',
+    'prediction_market': 'snapshot_date',
     'er_options': 'session_date',
     'estimate_latest': 'source_as_of',
     'recommendation_trend': 'source_as_of',
@@ -408,6 +411,7 @@ NO_TIER_DATASET_WORDS: dict[str, str] = {
     "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
     "finnhub/ipo_calendar": "one call brings the whole calendar window, no names asked.",
     "finnhub/market_news": "one call a category brings every new story, no names asked.",
+    "kalshi/macro_odds": "three calls bring every open Fed and inflation contract, no names asked.",
     "finnhub/logo": "each company is asked by its own newest answer, watch-list names first, so tiers are not used.",
     "tickerinside/archive": "the night's file list says which fund files changed; every changed one is kept, no names asked.",
 }
@@ -496,6 +500,9 @@ PROVIDERS: dict[str, ProviderWords] = {
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
     "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860) and the IPO calendar (#1855)",
                              "one request a run · one shared pacer, 1 a second", "60 a minute (free plan, personal use)"),
+    "kalshi": ProviderWords("Kalshi", "market odds for Fed decisions and inflation (#1819)",
+                            "one connection · at most one run an hour · a 429 stops the run",
+                            "none published without a key · personal, non-commercial, kept on this machine"),
     "thetadata": ProviderWords("ThetaData", "options: chains, OI, end of day, trades with the NBBO (plan step 0)",
                                "4 calls in flight for every process together (shared slot files)",
                                "4 concurrent requests (Options Standard), no rate limit", paid=True),

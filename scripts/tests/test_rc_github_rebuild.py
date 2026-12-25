@@ -101,3 +101,14 @@ def test_without_cut_nothing_is_cut(mod, tmp_path, monkeypatch):
     monkeypatch.setattr(type(forms), "backfill", lambda *a: pytest.fail("cut without --cut"))
     assert mod.main("sec_forms") == 0
     assert _result(tmp_path)["cut_s"] is None
+
+
+def test_the_market_store_is_never_built_here(mod, tmp_path):
+    """It holds Kalshi odds, whose permission keeps the data on the server; a result here is a public release (#1819)."""
+    with pytest.raises(SystemExit) as e:
+        mod.main("market")
+    assert "only rebuilt on the server" in str(e.value)
+    assert "kind" not in mod.seen and not (tmp_path / "result.json").exists()
+    workflow = (SCRIPT.parents[1] / ".github" / "workflows" / "rc-github-rebuild.yml").read_text(encoding="utf-8")
+    offered = next(line for line in workflow.splitlines() if line.strip().startswith("options: ["))
+    assert "prices" in offered and "market" not in offered

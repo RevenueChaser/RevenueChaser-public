@@ -1,0 +1,41 @@
+{
+  "kept": {
+    "ok": true,
+    "armed": 3,
+    "armed_max": 30,
+    "alerts": [
+      { "id": "a1", "kind": "price", "ticker": "AAA", "op": "above", "price": 150, "note": "breakout, look at volume first", "armed_at": 1893578400000, "armed": true, "fired": null },
+      { "id": "a2", "kind": "price", "ticker": "BRK-B", "op": "below", "price": 1234.5, "note": "", "armed_at": 1893578300000, "armed": true, "fired": null },
+      { "id": "a3", "kind": "price", "ticker": "CCC", "op": "below", "price": 0.0532, "note": "", "armed_at": 1893578200000, "armed": true, "fired": null },
+      {
+        "id": "a4", "kind": "price", "ticker": "DDD", "op": "above", "price": 20, "note": "sell half", "armed_at": 1893578100000, "armed": false,
+        "fired": { "key": "a4:1893578100000", "alert": "a4", "ticker": "DDD", "title": "DDD at or above 20.00", "text": "Last price 20.01", "price": 20.01, "note": "sell half", "at": 1893596700 }
+      }
+    ],
+    "points_max": 8,
+    "boards": [
+      { "id": "b1", "board": "module_fundamentals", "cond": "all", "ticker": "", "level": null, "note": "", "armed_at": 1893578500000, "words": "passes all three rules", "name": "Fundamentals", "true_now": 12, "day": "2029-12-31" },
+      { "id": "b2", "board": "module_asymmetric_growth", "cond": "points", "ticker": "EEE", "level": 7, "note": "on the list since May", "armed_at": 1893578450000, "words": "has 7 points or more", "name": "Asymmetric Growth", "true_now": 0, "day": "" }
+    ],
+    "board_options": [
+      { "board": "module_fundamentals", "name": "Fundamentals", "conditions": [
+        { "cond": "all", "words": "passes all three rules", "level": false }, { "cond": "rule_of_40", "words": "passes the Rule of 40", "level": false }, { "cond": "quality", "words": "passes Quality", "level": false }] },
+      { "board": "module_swing_potential", "name": "Swing Potential", "conditions": [
+        { "cond": "minervini", "words": "passes Minervini", "level": false }, { "cond": "weinstein", "words": "passes Weinstein", "level": false }, { "cond": "qullamaggie", "words": "passes Qullamaggie", "level": false }] },
+      { "board": "module_asymmetric_growth", "name": "Asymmetric Growth", "conditions": [
+        { "cond": "strong", "words": "is Strong or Balanced", "level": false }, { "cond": "points", "words": "has N points or more", "level": true }] }
+    ],
+    "fired": [
+      { "key": "b1:1893597800000", "alert": "b1", "board": "module_fundamentals", "tickers": ["FFF", "GGG"], "title": "2 new tickers in Fundamentals", "text": "Each passes all three rules: FFF, GGG. Data of 2029-12-31", "note": "", "at": 1893597800 },
+      { "key": "feed:1893597000:back", "title": "Price alerts are watched again", "text": "Live prices are back", "at": 1893597600 },
+      { "key": "feed:1893597000", "title": "Price alerts are not watched", "text": "No live prices for 5 minutes: paused: IBKR is in use in another session", "at": 1893597300 },
+      { "key": "a4:1893578100000", "alert": "a4", "ticker": "DDD", "title": "DDD at or above 20.00", "text": "Last price 20.01", "price": 20.01, "note": "sell half", "at": 1893596700 }
+    ]
+  },
+  "watch": {
+    "at": 1893598795, "armed": 3, "tickers": ["AAA", "BRK-B", "CCC"], "version": "3", "open": 1893594600, "close": 1893618000, "events": [],
+    "watched": true, "why": "", "phone_asked": 1893598740,
+    "quotes": { "AAA": { "last": 148.2, "bid": 148.19, "ts": 1893598790, "seq": 9 }, "BRK-B": { "last": 1300.25, "ts": 1893598700, "seq": 8 } },
+    "not_live": { "CCC": "200 No security definition has been found for the request" }
+  }
+}

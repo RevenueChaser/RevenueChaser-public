@@ -158,7 +158,7 @@ export default function RotationScreen() {
       statusBar={<StatusLine rows={funds.length} running={loaded.status === 'loading' ? 'Reading the board…' : undefined} build="live read" asof={d?.as_of ?? 'unknown'} />}
       detail={
         fund === undefined ? undefined : (
-          <DetailRail title={fund.ticker} onClose={() => press(fund.ticker)}>
+          <DetailRail title={fund.ticker} ticker={fund.ticker} onClose={() => press(fund.ticker)}>
             <FundRail key={`${fund.ticker} ${turn}`} fund={fund} {...lists} />
           </DetailRail>
         )

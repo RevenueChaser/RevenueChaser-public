@@ -124,6 +124,28 @@ def test_a_guide_range_stays_whole(item, shown, worded):
     assert call_card.guide_value(item) == (shown, worded)
 
 
+def test_a_kpi_change_shows_its_sign_and_a_level_does_not(store):
+    """The audit of 25 Dec 2026: a decline stood on the card as a bare figure, and "rose by $5.6 million" as the level."""
+    cases = [
+        (26, "%", "In Asia, revenue declined 26% for the quarter.", "−26 %"),
+        (50, "%", "we reduced revenue from the old line by nearly 50% in the quarter", "−50 %"),
+        (5.6, "USD million", "our service gross loss rose by $5.6 million due to demand", "+5.6 USD million"),
+        (0.55, "USD", "Tangible book value growth of $0.55 per share to $45.65", "+0.55 USD"),
+        # levels, and wordings that may be one
+        (1466, "USD million", "EBITDA increased 11.2% to $1,466 million", "1,466 USD million"),
+        (22.1, "USD million", "interest was lower at $22.1 million", "22.1 USD million"),
+        (20, "%", "a lower margin of 20%", "20 %"),
+        (6.6, "USD million", "growth driven by $6.6 million of new revenue", "6.6 USD million"),
+        (5, "%", "sales rose 15% on 5% more stores", "5 %"),
+        (-5.7, "%", "comparable sales were down 5.7%", "-5.7 %"),
+    ]
+    store["reads"]["1"] = _row("1", _answer(segment_kpis=[
+        {"name": "KPI", "value": value, "unit": unit, "direction": "stated", "source": "T2", "quote": quote}
+        for value, unit, quote, _ in cases]))
+    rows = call_card.blocks(call_card.card("ACME"))["sections"][0]["rows"]
+    assert [row["parts"][1]["t"] for row in rows] == [shown for *_, shown in cases]
+
+
 def test_a_kpi_direction_needs_its_comparison():
     assert call_card.kpi_direction({"direction": "beat", "compared": True}) == "beat"
     assert call_card.kpi_direction({"direction": "beat", "compared": False}) == ""
@@ -168,6 +190,15 @@ def test_no_guide_is_not_said_of_a_company_with_a_guide(store):
     assert c["peers"] == [] and "Gross margin" in _page() and "No guide" not in _page()
     store["reads"]["1"] = _row("1", _answer(guide_direction=none))
     assert "No guide" in _page(), "a company without a guide still says so"
+
+
+def test_no_guide_is_not_said_when_the_check_dropped_the_guide(store):
+    """A guide the model read and the check dropped leaves it unknown whether there is one (PR 2820's review)."""
+    none = {"value": "none", "source": "", "quote": ""}
+    dropped = [{"field": "guide", "index": 0, "why": "quote not in its source"}]
+    store["reads"]["1"] = _row("1", _answer(guide_direction=none, dropped=dropped))
+    store["reads"]["2"] = _row("2", _answer(guide_direction=none, dropped=dropped), acc="PEER:2026Q3")
+    assert call_card.card("ACME")["peers"] == [] and "No guide" not in _page()
 
 
 def test_a_peer_read_under_an_unaudited_prompt_is_left_out(store):

@@ -41,7 +41,9 @@ Two folders, one rule each:
   tree, not a DuckDB snapshot. Likewise the SPX Gamma tree, which the nightly backup
   mirrors incrementally (additive, verified).
 - **`.cache/`** holds **regenerable artifacts** (rendered HTML/JSON, PNGs,
-  downloaded zips). Clearable any time; a re-run rebuilds it.
+  downloaded zips). Clearable any time; a re-run rebuilds it. One exception:
+  `earnings_radar/kept/`, the last seven Earnings Radar pages a Fetch replaced
+  (#2873); clearing it only loses the way back to them.
 
 If deleting it loses *history* or *ingested* data → `.store/` (or `edgar_docs/`).
 If deleting it only costs a re-run → `.cache/`.

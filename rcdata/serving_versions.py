@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 9, "spine": 13, "ownership": 13}
+SERVING_SCHEMA_VERSION = {"market": 10, "spine": 13, "ownership": 13}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -27,6 +27,10 @@ SERVING_SCHEMA_VERSION = {"market": 9, "spine": 13, "ownership": 13}
 # market 9: ``market_news`` and ``company_news``, Finnhub's market and company stories (``build/finnhub_news.py``);
 #           #1857. Each holds the stories published in the last 7 days (every Parquet day stays), so both are in
 #           ``SHRINKS_BY_CHOICE``.
+# market 10: ``prediction_market``, Kalshi's odds for Fed decisions and inflation by snapshot day
+#            (``build/kalshi_macro_odds.py``); #1819. A day is that day's newest fetch and a contract closes between two
+#            fetches, so the table is in ``SHRINKS_BY_CHOICE``. Its data never leaves the machine: the kind is not
+#            rebuilt on GitHub any more.
 # ownership 2: ``sec13f_ticker_period`` gains ``started_filers``, ``started_shares`` and ``stopped_shares``, its flows
 #              and new/exited holders count only the filers that reported both quarters, and ``sec13f_filer_breaks``
 #              lists the filers that started or stopped reporting; ``sec13f_data_sets`` (the SEC's 13F data sets
@@ -208,12 +212,14 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     borrower it moves out of the list is gone from every set it was in, by the source's choice (#1753).
 #   ``market_news``, ``company_news``: the stories published in the last 7 days (``build/finnhub_news.py``,
 #     #1857); a quiet week holds fewer than a busy one.
+#   ``prediction_market``: a snapshot day is its newest fetch, and a contract that closed since the first one is gone
+#     from it (``build/kalshi_macro_odds.py``, #1819).
 #   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
-                     "company_news", "etf_class", "source_difference")
+                     "company_news", "etf_class", "source_difference", "prediction_market")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every

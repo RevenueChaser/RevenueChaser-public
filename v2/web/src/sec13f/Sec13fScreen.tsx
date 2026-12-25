@@ -13,7 +13,7 @@ import { providerHealth } from '../board/health';
 import {
   AppBar, CommandBox, DataTable, DetailRail, Dialog, FilterBar, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine,
 } from '../components';
-import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
+import { askedFrom, nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useNarrow } from '../components/table';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { useJobEnds } from '../components/jobs';
@@ -53,7 +53,7 @@ export default function Sec13fScreen() {
   const [query, setQuery] = useState('');
   const [pages, setPages] = useState(1);
   const [editing, setEditing] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState(() => askedFrom(address));
   const [breaksOf, setBreaksOf] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -307,7 +307,7 @@ export default function Sec13fScreen() {
       onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={setOpen} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"
@@ -334,7 +334,7 @@ export default function Sec13fScreen() {
       statusBar={<StatusLine rows={total} running={loaded.status === 'loading' || loadingAll ? 'Loading rows…' : undefined} build={build} asof={env?.data_asof ?? 'unknown'} />}
       detail={
         open === null || head === null ? undefined : (
-          <DetailRail title={open} onClose={() => setOpen(null)}>
+          <DetailRail title={open} ticker={open} onClose={() => setOpen(null)}>
             {detail.got.status === 'ready' ? (
               <TickerRail
                 key={open}

@@ -68,7 +68,8 @@ export type TableBody = {
   /** The default sort, which the URL may override. */
   sort?: { key: string; direction: SortDirection } | null;
   /** The `data` list the rows come from (`rows`, `turnaround`); `rows` stays empty so the envelope holds each row
-   * once (Fundamentals plan step 2). The renderer maps a payload row to a `Row` by the column keys. */
+   * once (Fundamentals plan step 2). The renderer maps a payload row to a `Row` by the column keys.
+   * Lifecycle's group tabs name a group here; its kit takes those rows out of `rows` (`lifecycle.ts` `unpack`). */
   rowsFrom?: string;
   /** The board part a row click fetches for the detail rail (Fundamentals: `fund-countries`). */
   detail?: { part: string } | null;

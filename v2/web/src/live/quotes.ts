@@ -27,6 +27,8 @@ export interface Feed {
   trading_day?: boolean | null;
   /** When today's session ends, epoch seconds: 13:00 in New York on a half day. Null without a session. */
   closes?: number | null;
+  /** The two sessions before today, the newest first (`2026-12-23`): a day's change is measured from the one before it. */
+  prior?: readonly [string, string] | null;
 }
 
 export interface Frame {
@@ -178,7 +180,8 @@ export function startPolling(
   let failed = store.feed.state !== 'live';
   const down = (why: string): Frame => {
     failed = true;
-    return { seq: store.seq, feed: { ...NO_FEED, last_error: why }, quotes: {} };
+    const { trading_day, closes, prior } = store.feed; // the calendar still holds while the door is away
+    return { seq: store.seq, feed: { ...NO_FEED, trading_day, closes, prior, last_error: why }, quotes: {} };
   };
   const tick = async () => {
     request = limited();

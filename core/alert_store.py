@@ -5,9 +5,10 @@ Both halves are rows of the ops store's append-only ``board_setting_change`` tab
 (``core/view_store.py``), so no store and no schema is new:
 
 - ``v2_alerts``: the key is the alert's id, ``value_text`` its JSON; a delete appends a NULL row.
-- ``v2_alerts_fired``: one row per firing. The key is ``<alert id>:<armed_at>``, so the firing and "this alert is now
+- ``v2_alerts_fired``: one row per message: a firing, or "prices are not watched" (``v2/live/alerts.py``). A firing's key is ``<alert id>:<armed_at>``, so the firing and "this alert is now
   off" are one write: an alert is armed while no row carries its key. Arming it again gives it a new ``armed_at``. A
-  key written twice (a write that timed out but landed) is one firing: the first row counts.
+  key written twice (a write that timed out but landed) is one firing: the first row counts. The board alerts
+  (``app/board_alerts.py``) write their messages here too.
 
 ``save`` is the trust boundary. An alert is data only: it buys nothing and starts no job.
 """
@@ -71,7 +72,7 @@ def _readable(alert) -> bool:
 
 # ── reads ──
 def fired() -> list[dict]:
-    """Every firing, oldest first, each key once: ``{key, by, at, ...}`` with what was stored at the firing."""
+    """Every message, oldest first, each key once: ``{key, title, text, at, ...}`` as stored."""
     from revenuechaser.rcdata import ops
     out: dict[str, dict] = {}
     for row in ops.setting_changes(FIRED):
@@ -103,15 +104,32 @@ def alerts(firings: list[dict] | None = None) -> list[dict]:
     return sorted(out, key=lambda a: a["armed_at"], reverse=True)
 
 
+def newest(firings: list[dict]) -> list[dict]:
+    return sorted(firings, key=lambda f: f["at"], reverse=True)[:FIRED_SHOWN]
+
+
 def payload() -> dict:
     """What the Alerts screen draws."""
     firings = fired()
     live = alerts(firings)
-    return {"alerts": live, "fired": sorted(firings, key=lambda f: f["at"], reverse=True)[:FIRED_SHOWN],
+    return {"alerts": live, "fired": newest(firings),
             "armed": sum(a["armed"] for a in live), "armed_max": ARMED_MAX}
 
 
 # ── writes ──
+def clean_ticker(ticker) -> tuple[str, str | None]:
+    """The ticker in our spelling, and what is wrong with it."""
+    ticker = ticker.strip().upper().replace(".", "-") if isinstance(ticker, str) else ""
+    return ticker, None if _TICKER.match(ticker) else "ticker must be a symbol such as NVDA or BRK-B"
+
+
+def clean_note(note) -> tuple[str, str | None]:
+    note = unicodedata.normalize("NFC", note).strip() if isinstance(note, str) else None
+    if note is None or len(note) > NOTE_MAX or any(unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp") for c in note):
+        return "", f"note must be one line of at most {NOTE_MAX} characters"
+    return note, None
+
+
 def _close(ticker: str) -> tuple[bool, float | None, str]:
     """Whether the spine knows ``ticker``, its newest stored close and that close's day."""
     from revenuechaser.core import spine_reads
@@ -142,17 +160,15 @@ def _room(live: list[dict]) -> list[str]:
 
 def save(ticker, op, price, note="", *, by: str, sure: bool = False) -> dict:
     """Store a new armed price alert. ``AlertError`` names every broken rule; nothing is written then."""
-    errors = []
-    ticker = ticker.strip().upper().replace(".", "-") if isinstance(ticker, str) else ""
-    if not _TICKER.match(ticker):
-        errors.append("ticker must be a symbol such as NVDA or BRK-B")
+    ticker, wrong = clean_ticker(ticker)
+    errors = [wrong] if wrong else []
     if not isinstance(op, str) or op not in OPS:
         errors.append("op must be above or below")
     if not _number(price) or not 0 < price <= PRICE_MAX or round(price, 4) != price:
         errors.append("price must be a number above 0 with at most 4 decimals")
-    note = unicodedata.normalize("NFC", note).strip() if isinstance(note, str) else None
-    if note is None or len(note) > NOTE_MAX or any(unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp") for c in note):
-        errors.append(f"note must be one line of at most {NOTE_MAX} characters")
+    note, bad = clean_note(note)
+    if bad:
+        errors.append(bad)
     if errors:
         raise AlertError(errors)
     known, close, day = _close(ticker)
@@ -194,8 +210,7 @@ def delete(alert_id, *, by: str) -> bool:
     return True
 
 
-def fire(alert: dict, price: float, at: float, text: str, *, by: str) -> None:
-    """Record that ``alert`` came true; this one row also turns it off."""
+def record(key: str, body: dict, *, by: str) -> None:
+    """Record one message, ``{title, text, at, ...}``. Under an alert's ``fire_key`` this one row also turns it off."""
     from revenuechaser.rcdata import ops
-    body = {"alert": alert["id"], "ticker": alert["ticker"], "title": words(alert), "text": text, "price": price, "at": at}
-    ops.setting_change(FIRED, {fire_key(alert): json.dumps(body, separators=(",", ":"), ensure_ascii=False)}, by=by)
+    ops.setting_change(FIRED, {key: json.dumps(body, separators=(",", ":"), ensure_ascii=False)}, by=by)

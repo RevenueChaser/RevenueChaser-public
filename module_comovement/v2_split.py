@@ -110,3 +110,31 @@ def view(payload: dict, data: dict | None, filters: bool = True) -> dict:
     :func:`report.render_comovement_board` returns them, plus ``head``. A setting that clusters nothing has no rows."""
     rows = {"schema": report.PAYLOAD_SCHEMA, **report._pack_rows([])} if data is None else data
     return {**rows, "head": head(payload or {}, filters)}
+
+
+def one(data: dict, ticker: str) -> dict | None:
+    """One company out of the envelope's ``data`` (``report._pack_rows``), read back: its groups' own fields, whether it
+    is in the core of each, its name row and its co-movers as ``[ticker, r]`` (``co`` is None when the run carries no
+    such list for it, ``co_run`` says whether the run carries any). No member lists: a loose group can hold most of the
+    names. None when no group holds the company."""
+    if "ticker" not in data["name_keys"]:              # a run that clustered nothing
+        return None
+    place = data["name_keys"].index("ticker")
+    at = next((i for i, name in enumerate(data["names"]) if name[place] == ticker), None)
+    core = {group: core for group, name, core in data["members"] if name == at} if at is not None else {}
+    if not core:
+        return None
+
+    def word(code):
+        return None if code is None else data["vocab"][code]
+
+    name = {key: value if key not in report._VOCAB_KEYS else
+            [word(v) for v in value] if isinstance(value, list) else word(value)
+            for key, value in zip(data["name_keys"], data["names"][at])}
+    pairs = next((row[1:] for row in data.get("co") or [] if row[0] == at), None)
+    return {
+        "groups": {group: data["groups"][group] for group in core}, "core": core, "name": name,
+        "co_run": "co" in data,
+        "co": pairs and [[data["names"][i][place], r / 1000] for i, r in zip(pairs[::2], pairs[1::2])],
+        "head": {key: data["head"].get(key) for key in ("cuts", "cut_words", "co_rule", "co_none")},
+    }

@@ -6,12 +6,14 @@ there is nowhere to write, and systemd starts it again.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from datetime import timedelta
 
 import redis
 
 from revenuechaser.core import calendar, ibkr_login
+from revenuechaser.v2.live.alerts import PriceAlerts
 from revenuechaser.v2.live.flow import OptionFlow
 from revenuechaser.v2.live.ibkr import POLL_WINDOW_S, IbkrSource
 from revenuechaser.v2.live.ingest import Ingest
@@ -29,8 +31,10 @@ def main() -> None:
     r = redis.Redis.from_url(os.environ["RC_REDIS_URL"], decode_responses=True, socket_timeout=5.0,
                              socket_connect_timeout=5.0)
     wants = Wants(r)
+    alerts = PriceAlerts(r)
+    threading.Thread(target=alerts.run, name="alerts", daemon=True).start()
     ingest = Ingest(IbkrSource(*ibkr_login.target()), r, wants, charts=lambda: wants.opened,
-                    flow=OptionFlow(lambda: wants.flow, options_open, calendar.today_ny))
+                    flow=OptionFlow(lambda: wants.flow, options_open, calendar.today_ny), alerts=alerts)
     said = None
     while True:
         started = time.monotonic()
