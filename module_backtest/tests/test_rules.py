@@ -1,6 +1,8 @@
 """``module_backtest/rules.py``: only what the catalogue offers is a rule, and each condition says what its words say."""
 from __future__ import annotations
 
+import string
+
 import numpy as np
 import pytest
 
@@ -22,6 +24,12 @@ def test_the_sentence():
         "Sell after 20 trading days.")
 
 
+def test_every_condition_has_words_with_a_place_for_each_field():
+    assert set(rules.WORDS) == set(rules.CATALOGUE)
+    for kind, fields in rules.CATALOGUE.items():
+        assert {f for _, f, *_ in string.Formatter().parse(rules.WORDS[kind]) if f} == set(fields), kind
+
+
 @pytest.mark.parametrize("raw", [
     None, [], {}, {"buy": [], "hold": 20}, {**GOOD, "hold": 21}, {**GOOD, "hold": True}, {**GOOD, "note": "x"},
     {"buy": GOOD["buy"] * 2, "hold": 20}, {"buy": [GOOD["buy"][0]] * 2, "hold": 20},
@@ -30,7 +38,7 @@ def test_the_sentence():
     {"buy": [{"kind": "average", "side": "above", "days": "200; DROP"}], "hold": 20},
     {"buy": [{"kind": ["average"], "side": "above", "days": 200}], "hold": 20},
     {"buy": [{"kind": "volume", "times": True}], "hold": 20},
-    {"buy": [{"kind": "high", "side": "below", "percent": 0}], "hold": 20},
+    {"buy": [{"kind": "high", "side": "at least", "percent": 0}], "hold": 20},
 ])
 def test_anything_else_is_refused(raw):
     with pytest.raises(rules.RuleError):
@@ -50,8 +58,8 @@ def test_each_condition_and_a_missing_value_meets_none():
     assert _meets("average", "over50", [0.1, -0.1, nan], side="below", days=50) == [False, True, False]
     assert _meets("return", "r20", [0.2, 0.05, nan], side="at least", days=20, percent=10) == [True, False, False]
     assert _meets("return", "r20", [-0.2, 0.05, nan], side="at most", days=20, percent=-10) == [True, False, False]
-    assert _meets("high", "high252", [0.0, -0.04, -0.4, nan], side="within", percent=5) == [True, True, False, False]
-    assert _meets("high", "high252", [0.0, -0.04, -0.4, nan], side="below", percent=30) == [False, False, True, False]
+    assert _meets("high", "high252", [0.0, -0.04, -0.4, nan], side="at most", percent=5) == [True, True, False, False]
+    assert _meets("high", "high252", [0.0, -0.04, -0.4, nan], side="at least", percent=30) == [False, False, True, False]
     assert _meets("volume", "volx", [2.5, 1.0, nan], times=2) == [True, False, False]
     assert _meets("day", "r1", [0.06, -0.06, nan], side="up", percent=5) == [True, False, False]
     assert _meets("day", "r1", [0.06, -0.06, nan], side="down", percent=5) == [False, True, False]

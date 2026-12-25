@@ -19,9 +19,20 @@ CATALOGUE: dict[str, dict[str, tuple]] = {
     "averages": {"side": ("above", "below")},
     "return": {"days": RETURNS, "side": ("at least", "at most"), "percent": (-50, -30, -20, -10, 0, 10, 20, 30, 50, 100)},
     "rank": {"days": RETURNS, "side": ("top", "bottom"), "percent": (10, 20)},
-    "high": {"side": ("within", "below"), "percent": (0, 5, 10, 20, 30, 50)},
+    "high": {"side": ("at most", "at least"), "percent": (0, 5, 10, 20, 30, 50)},
     "volume": {"times": (1.5, 2, 3)},
     "day": {"side": ("up", "down"), "percent": (3, 5, 10)},
+}
+
+#: Each condition in words. The screen puts its pickers where the fields stand, so the pickers are the sentence.
+WORDS = {
+    "average": "the close is {side} its {days}-day average",
+    "averages": "the 50-day average is {side} the 200-day average",
+    "return": "the {days}-day return is {side} {percent} %",
+    "rank": "the {days}-day return is in the {side} {percent} % of the list",
+    "high": "the close is {side} {percent} % below its 252-day high",
+    "volume": "dollar volume is at least {times} times its 20-day average",
+    "day": "the close is {side} {percent} % or more on the day",
 }
 
 
@@ -62,30 +73,16 @@ def parse(raw) -> Rule:
             if at is None:
                 raise RuleError(f"{kind}: {field} must be one of {', '.join(map(str, choices))}")
             values.append(at)
-        if (kind, *values) == ("high", "below", 0):
-            raise RuleError("0 % below the high is true every day")
+        if (kind, *values) == ("high", "at least", 0):
+            raise RuleError("at least 0 % below the high is true every day")
         out.add((kind, *values))
     if len(out) != len(raw["buy"]):
         raise RuleError("the same condition stands twice")
     return Rule(tuple(sorted(out, key=str)), int(raw["hold"]))
 
 
-def _words(kind, *v) -> str:
-    if kind == "average":
-        return f"the close is {v[0]} its {v[1]}-day average"
-    if kind == "averages":
-        return f"the 50-day average is {v[0]} the 200-day average"
-    if kind == "return":
-        return f"the {v[0]}-day return is {v[1]} {v[2]} %"
-    if kind == "rank":
-        return f"the {v[0]}-day return is in the {v[1]} {v[2]} % of the list"
-    if kind == "high":
-        if v == ("within", 0):
-            return "the close is the highest of 252 days"
-        return f"the close is within {v[1]} % of its 252-day high" if v[0] == "within" else f"the close is {v[1]} % or more below its 252-day high"
-    if kind == "volume":
-        return f"dollar volume is at least {v[0]} times its 20-day average"
-    return f"the day's move is {'+' if v[0] == 'up' else '-'}{v[1]} % or more"
+def _words(kind, *values) -> str:
+    return WORDS[kind].format(**dict(zip(CATALOGUE[kind], values)))
 
 
 def sentence(rule: Rule) -> str:
@@ -127,7 +124,7 @@ def mask(rule: Rule, row: dict[str, np.ndarray], listed: np.ndarray) -> np.ndarr
             elif kind == "rank":
                 ok &= _rank_mask(row[f"r{v[0]}"], listed, v[1], v[2])
             elif kind == "high":
-                ok &= row["high252"] >= -v[1] / 100 if v[0] == "within" else row["high252"] <= -v[1] / 100
+                ok &= row["high252"] >= -v[1] / 100 if v[0] == "at most" else row["high252"] <= -v[1] / 100
             elif kind == "volume":
                 ok &= row["volx"] >= v[0]
             else:
