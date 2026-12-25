@@ -33,7 +33,8 @@ XOM = {"ticker": "XOM", "cik": XOM_NEW, "name": "EXXON MOBIL CORP", "exchange": 
 def test_the_seed_holds_the_hand_reviewed_pairs_as_predecessor_to_successor():
     pairs = cik_history.seed()
     assert pairs[XOM_OLD] == XOM_NEW
-    assert len(pairs) == 12 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
+    assert pairs["96021"] == "2134688"            # Sysco Corp -> Sysco Holdings Corp, 16 Dec 2026
+    assert len(pairs) == 13 and all(p.isdigit() and s.isdigit() for p, s in pairs.items())
 
 
 def test_a_company_that_moved_twice_lists_every_cik_upstream_of_it():
@@ -129,6 +130,25 @@ def test_a_second_build_does_not_double_the_copied_rows(sec):
     fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
     fx.run(companyfacts.NAME, mode="backfill", to="2026-10-29")
     assert len(_annual_revenue()) == 3
+
+
+def test_a_pair_added_later_brings_the_years_back_with_no_file_changed(sec, monkeypatch):
+    """#2950 (SYY): the ticker moved to a new CIK that the list did not know, so the company was served without
+    its years. The pair alone has to bring them back: the predecessor's file is on disk and does not change again."""
+    pairs: dict[str, str] = {}
+    monkeypatch.setattr(cik_history, "seed", lambda: pairs)
+    fx.spine(rows=[{**XOM, "cik": XOM_OLD}])
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
+    assert len(_annual_revenue(XOM_OLD)) == 3
+    fx.spine(rows=[XOM])
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-28")
+    assert _annual_revenue() == [(date(2025, 12, 31), 400.0, S1)]
+
+    pairs[XOM_OLD] = XOM_NEW
+    check = fx.run(tables.NAME, "2026-10-28")
+    assert "built on the live file: 0 Parquet file(s) changed" in (check.get("note") or ""), check
+    assert _annual_revenue() == [(date(2023, 12, 31), 200.0, P2), (date(2024, 12, 31), 300.0, P2),
+                                 (date(2025, 12, 31), 400.0, S1)]
 
 
 # ── The guard, on its own ─────────────────────────────────────────────────────────────────────────────────────
