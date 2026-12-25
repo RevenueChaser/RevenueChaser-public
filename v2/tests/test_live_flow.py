@@ -293,6 +293,7 @@ def test_option_hours(monkeypatch):
     from revenuechaser.core import calendar
     from revenuechaser.v2.live import __main__ as unit
     for at, is_open in (((22, 9, 29), False), ((22, 9, 30), True), ((22, 16, 14), True), ((22, 16, 15), False),
+                        ((24, 13, 14), True), ((24, 13, 15), False),        # a half day: 13:00 and the same quarter
                         ((25, 12, 0), False), ((26, 12, 0), False)):
         monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, *at, tzinfo=calendar.NY))
         assert unit.options_open() is is_open, at

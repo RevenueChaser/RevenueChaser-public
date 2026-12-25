@@ -178,6 +178,21 @@ describe('LiveScreen', () => {
     });
   });
 
+  it('reads as closed from 13:00 New York on a half day', async () => {
+    const closes = OPEN_HOURS.getTime() / 1000; // the session ends at this moment
+    door(lists(['AAA']), { ...LIVE, trading_day: true, closes });
+    const { container } = render(<LiveScreen />);
+    expect(await screen.findByText(/Market closed/)).toBeTruthy();
+    expect(container.querySelector('.rc-live-mark')).toBeNull();
+  });
+
+  it('says why a ticker is not live without a hover: in short in its row, in full at the opened ticker', async () => {
+    door(lists(['AAA']), { ...LIVE, not_live: { AAA: '200 No security definition' } });
+    const { container } = render(<LiveScreen />);
+    await waitFor(() => expect(container.querySelector('tr[data-sym="AAA"] .rc-live-off')?.textContent).toBe('not live (IBKR refused)'));
+    expect(container.querySelector('.rc-live-last .rc-live-off')?.textContent).toBe('not live: 200 No security definition');
+  });
+
   it('reads as closed on a holiday, also in market hours', async () => {
     door(lists(['AAA']), { ...LIVE, trading_day: false });
     const { container } = render(<LiveScreen />);
