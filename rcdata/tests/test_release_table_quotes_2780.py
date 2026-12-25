@@ -31,8 +31,10 @@ def read(*items: dict) -> dict:
 def test_a_quote_takes_one_release_line_and_our_line_tag_is_no_part_of_it():
     assert cr.sources(MESSAGE)["R3"] == ("release", "$ 76,155"), "the label and its figure are two lines"
     row, one = "GAAP total gross profit (a) $ 76,155", "[R3] $ 76,155"
-    got = read(out(row, "R2"), out(one, "R3"))
-    assert [x["quote"] for x in got["not_in_guide"]] == ["$ 76,155"]
+    got = cr.check(cr.parse(json.dumps({"key_numbers": [
+        {"name": "Gross profit", "period": "quarter", "value": 76155, "unit": "USD thousand", "source": s, "quote": q}
+        for s, q in (("R2", row), ("R3", one))]})), MESSAGE)
+    assert [x["quote"] for x in got["key_numbers"]] == ["$ 76,155"]
     assert [(d["index"], d["why"]) for d in got["dropped"]] == [(0, "quote not in its source")]
     against = ar.check(ar.parse(json.dumps({"against": [
         {"source": s, "quote": q, "kind": "other", "point": "Gross profit", "value": 76155}
@@ -42,11 +44,15 @@ def test_a_quote_takes_one_release_line_and_our_line_tag_is_no_part_of_it():
 
 
 def test_a_cut_list_names_what_it_left_out():
-    got = read(*[out()] * (cr.MAX_ITEMS + 2))
-    assert len(got["not_in_guide"]) == cr.MAX_ITEMS
-    assert got["dropped"] == [{"field": "not_in_guide", "index": i, "why": "over MAX_ITEMS"}
-                              for i in (cr.MAX_ITEMS, cr.MAX_ITEMS + 1)]
-    assert (got["checked"]["kept"], got["checked"]["dropped"]) == (cr.MAX_ITEMS, 0), "a cut item failed no check"
+    """A list with a cap of its own (``risks``) and one with the common cap."""
+    risk = {"risk": "Gross profit", "source": "T0", "quote": "Gross profit was up."}
+    many = {"not_in_guide": ([out()], cr.MAX_ITEMS), "risks": ([risk], cr.CAPS["risks"])}
+    got = cr.check(cr.parse(json.dumps({f: item * (cap + 2) for f, (item, cap) in many.items()})), MESSAGE)
+    assert {f: len(got[f]) for f in many} == {f: cap for f, (_, cap) in many.items()}
+    assert got["dropped"] == [{"field": f, "index": i, "why": "over MAX_ITEMS"}
+                              for f, (_, cap) in many.items() for i in (cap, cap + 1)]
+    assert (got["checked"]["kept"], got["checked"]["dropped"]) == (sum(cap for _, cap in many.values()), 0), \
+        "a cut item failed no check"
 
 
 def test_a_long_list_is_kept_whole():
