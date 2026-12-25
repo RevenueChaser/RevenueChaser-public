@@ -27,7 +27,8 @@ today. What this layer adds:
   total: a current line alone is not the whole. **When none of those lines is tagged at all** (#737), a second pass
   reads the balances a filer may tag instead (``FALLBACK_*``, ``_debt_lines``): a whole or noncurrent line of its
   own ladder, plus a current and a short-term line. The second pass never runs for a company the first one answers.
-  **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
+  **A total that its own sheet contradicts is not served** (#2658, ``_not_a_part``). **Nor is a quarter's fallback
+  total that its yearly balance sheet contradicts** (#2857, ``_year_end_debt``). Measured on the real-data check of 2026-10-28 (PR 249): the earlier
   three-term sum served HEI 3.4 million instead of 2.17 billion (its long-term line is
   ``LongTermDebtAndCapitalLeaseObligations``), no total for ORCL (``LongTermNotesPayable`` + ``DebtCurrent``), AAPL
   without its 7.98 billion of commercial paper, and JPM its 72 billion of short-term borrowings alone (its 461
@@ -47,6 +48,9 @@ today. What this layer adds:
   ``first_accn``, ``first_filed``). Equal to the served value unless a later filing restated it. A derived value (a
   YTD difference, a sum) has none: no filing ever reported it as such.
 - **A future schedule is not a fact** (#2158): a fact filed before the period it starts is left out.
+- **A filer's wrong date is put right where its own reports prove it**: a year dated as its last quarter (#2731,
+  ``_date_the_year``) and a debt balance dated a year too early as well (#2902, ``_drop_misdated_debt``).
+- **Property income is not served as ``ebit``** (#2749, ``_drop_property_income``).
 """
 from __future__ import annotations
 
@@ -91,6 +95,16 @@ FALLBACK_DEBT_LINES = (FALLBACK_WHOLE_DEBT + FALLBACK_LONG_TERM_DEBT + FALLBACK_
 COMBINED_DEBT = "debt_combined_total"
 PROOF_LINES = ("notes_and_loans_payable", "unsecured_debt", "debt_current")
 PART_OF_DEBT = 1.1
+# #2857: a quarter's fallback total beside the last yearly balance sheet that names its debt in full (``_year_end_debt``).
+YEAR_DEBT_DAYS, YEAR_DEBT_TIMES = 400, 2
+# #2902: the tags whose older-day balance is checked for a wrong date (``_drop_misdated_debt``).
+DEBT_TAGS = tuple(sorted({c for f in DEBT_LINES + FALLBACK_DEBT_LINES + PROOF_LINES + (COMBINED_DEBT,)
+                          for c in sec_edgar.CONCEPTS[f][0]} | {COMMERCIAL_PAPER, WHOLE_LONG_TERM_DEBT}))
+# #2749: what marks a filer as a property owner, and the lines its ``OperatingIncomeLoss`` is held against.
+PROPERTY_TAGS = ("RealEstateInvestmentPropertyNet", "RealEstateInvestmentPropertyAtCost",
+                 "RealEstateInvestmentPropertyAccumulatedDepreciation")
+ALL_COSTS = ("CostsAndExpenses", "OperatingExpenses")
+PROFIT_BEFORE_TAX = tuple(sec_edgar.CONCEPTS["pretax_income"][0]) + ("ProfitLoss", "NetIncomeLoss")
 EPS_CONCEPTS = {
     "eps_basic": (["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
     "eps_diluted": (["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"], "USD/shares"),
@@ -431,6 +445,130 @@ def _drop_projections(facts: dict, counts: dict) -> dict:
     return {**facts, "facts": branches}
 
 
+def _date_the_year(facts: dict) -> dict:
+    """``facts`` with a year's figures that an annual report dates as its last quarter put right (#2731).
+
+    L3Harris' 10-K for 2025 gives the year's revenue of 21,865 m the span 4 Oct 2025 to 2 Jan 2026, so a quarter of 21.9
+    bn was served and no year. The report itself proves it: over that short span at least two of its tags give exactly
+    their own twelve-month figure, and none gives another one. In such a span a fact whose tag has no twelve-month fact
+    for that day in any report gets the year's start, one its own report also gives for twelve months is dropped, and any
+    other is left alone. Counted on 6,435 filers, 25 Dec 2026: 31 facts of 10 filers dated, 128 of 42 dropped. A size test
+    (nine months plus one quarter) was turned down: it also takes a large last quarter for a year (GoHealth 2019)."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    short: dict[tuple, dict[tuple, float]] = {}      # (accn, start, end) -> {(tag, unit): value}
+    year: dict[tuple, dict[tuple, tuple[float, str]]] = {}      # (accn, end) -> {(tag, unit): (value, start)}
+    for tag, body in gaap.items():
+        for unit, items in ((body or {}).get("units") or {}).items():
+            for f in items or []:
+                if not f.get("start") or not f.get("end") or f.get("form") not in sec_edgar._ANNUAL_FORMS:
+                    continue
+                days = sec_edgar._span_days(f["start"], f["end"])
+                if days is not None and 60 <= days <= 150:
+                    short.setdefault((f.get("accn"), f["start"], f["end"]), {})[(tag, unit)] = f.get("val")
+                elif days is not None and sec_edgar._months_of(days) == 12:
+                    year.setdefault((f.get("accn"), f["end"]), {})[(tag, unit)] = (f.get("val"), f["start"])
+    proven: dict[tuple, str] = {}      # the misdated spans, with the year's start
+    for (accn, start, end), quarter in short.items():
+        whole = year.get((accn, end)) or {}
+        twins = [k for k in quarter if k in whole]
+        if sum(bool(quarter[k]) for k in twins if k[1] == "USD") >= 2 and all(quarter[k] == whole[k][0] for k in twins):
+            proven[(accn, start, end)] = min(whole[k][1] for k in twins)
+    if not proven:
+        return facts
+
+    def put_right(tag: str, unit: str, items: list[dict]) -> list[dict]:
+        has_year = {f["end"] for f in items if f.get("start") and f.get("end")
+                    and sec_edgar._months_of(sec_edgar._span_days(f["start"], f["end"]) or 0) == 12}
+        out = []
+        for f in items:
+            span = (f.get("accn"), f.get("start"), f.get("end"))
+            if span not in proven or (tag, unit) not in short.get(span, {}):
+                out.append(f)
+            elif f["end"] not in has_year:
+                out.append({**f, "start": proven[span]})
+            elif (tag, unit) not in year[(span[0], span[2])]:
+                out.append(f)
+        return out
+    gaap = {tag: {**body, "units": {u: put_right(tag, u, items or []) for u, items in ((body or {}).get("units") or {}).items()}}
+            for tag, body in gaap.items() if body}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": gaap}}
+
+
+def _drop_misdated_debt(facts: dict) -> dict:
+    """``facts`` without a debt balance that a later report gives for its own day and, wrongly, for an older one (#2902).
+
+    Euronet's report of March 2025 tags its 294.1 m of current debt for March 2024 as well, where the report of that
+    quarter says 675.2 m, and the newest report is the one served. The newest report's figure for the older day is left
+    out when it is exactly that report's figure for its own balance day, the first report gave another one, and no other
+    report repeats it. The day before the report's own year (its prior year end) is kept whatever it says: it stands in a
+    column of its own, and a third report confirmed such a restatement 138 times and the first figure 63 times.
+    Counted on 6,435 filers, 25 Dec 2026: 128 balances (Church & Dwight, GEO, Genworth, IDEXX among them)."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    year_ends = sorted({f["end"] for f in ((gaap.get("Assets") or {}).get("units") or {}).get("USD") or []
+                        if f.get("form") in sec_edgar._ANNUAL_FORMS and f.get("end")})
+    changed = {}
+    for tag in DEBT_TAGS:
+        units = (gaap.get(tag) or {}).get("units") or {}
+        held = [f for f in units.get("USD") or [] if f.get("filed") and f.get("accn") and f.get("end") and not f.get("start")]
+        own_day: dict[str, str] = {}
+        at: dict[str, list[dict]] = {}
+        for f in held:
+            own_day[f["accn"]] = max(f["end"], own_day.get(f["accn"], ""))
+            at.setdefault(f["end"], []).append(f)
+        own_value = {(f["accn"], f["val"]) for f in held if f["end"] == own_day[f["accn"]]}
+        wrong = set()
+        for end, found in at.items():
+            newest = max(found, key=lambda f: (f["filed"], f["accn"]))
+            first = min(found, key=lambda f: (f["filed"], f["accn"]))
+            if (not newest["val"] or first["val"] == newest["val"] or own_day[newest["accn"]] <= end
+                    or (newest["accn"], newest["val"]) not in own_value
+                    or any(f["val"] == newest["val"] and f["accn"] != newest["accn"] for f in found)):
+                continue
+            before = [y for y in year_ends if y < own_day[newest["accn"]]]
+            if before and abs(_gap(before[-1], end)) <= 7:
+                continue
+            wrong.add((end, newest["accn"]))
+        if wrong:
+            kept = [f for f in units["USD"] if f.get("start") or (f.get("end"), f.get("accn")) not in wrong]
+            changed[tag] = {**gaap[tag], "units": {**units, "USD": kept}}
+    return {**facts, "facts": {**facts["facts"], "us-gaap": {**gaap, **changed}}} if changed else facts
+
+
+def _year_end_debt(rows: list[dict]) -> list[dict]:
+    """``rows`` with the quarters' total debt held against the yearly balance sheet (#2857). A yearly total counts only
+    when the debt lines of #239 gave it, never a fallback one.
+
+    **The same day** is the same balance sheet, so a quarter with no total of its own, or only a fallback one, takes the
+    year's (ORCL 31 May 2026: 129.5 bn, where the quarter's facts gave none).
+
+    **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
+    ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
+    Judged by the next balance of the #239 lines, on 6,435 filers, 25 Dec 2026: 374 such totals were too low, 45 right (a
+    real paydown) and 4 too high. From 1.5 to 2 times it was 140 against 59, so that band stays."""
+    debt = [r for r in rows if r["field"] == "total_debt"]
+    years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
+    by_day = {r["period_end"]: r for r in years}
+    out, answered = [], set()
+    for r in rows:
+        if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
+            out.append(r)
+            continue
+        if r["fallback"]:
+            if r["period_end"] in by_day:
+                continue
+            last = next((y for y in reversed(years) if y["period_end"] < r["period_end"]), None)
+            if (last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
+                    and last["value"] >= YEAR_DEBT_TIMES * r["value"]):
+                continue
+        answered.add(r["period_end"])
+        out.append(r)
+    quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
+    out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)]
+    for r in out:
+        r.pop("fallback", None)
+    return out
+
+
 STATEMENT_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
                              "20-F", "20-F/A", "40-F", "40-F/A"})
 # The served fields: the extraction's, total debt and EPS.
@@ -575,7 +713,9 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
                              "period_start": None, "period_end": max(r["period_end"] for r in terms),
                              "value": sum(r["value"] for r in terms), "unit": "USD", "accn": newest["accn"],
-                             "filed": newest["filed"], "form": newest["form"], "derived": True}
+                             "filed": newest["filed"], "form": newest["form"], "derived": True,
+                             # Taken off again by ``_year_end_debt``, which needs to know which pass answered.
+                             "fallback": any(r["field"] in FALLBACK_DEBT_LINES for r in terms)}
     return list(out.values())
 
 
@@ -687,6 +827,50 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
         if len(concepts) == 1:
             first.update(_first(index, concepts, "USD", start.isoformat(), end.isoformat(), p))
         year.update(value=value, accn=p[1], filed=_day(p[0]), form=index.form.get(p[1]), derived=False, **first)
+
+
+def _drop_property_income(rows: list[dict], index: _Index) -> list[dict]:
+    """``rows`` without the ``ebit`` of a property owner whose ``OperatingIncomeLoss`` is its property income: rent less
+    the costs of the buildings, before depreciation and overhead (#2749: HIW, REG, SLG, AVB).
+
+    Asked per year, never per quarter: a sale gain inside one quarter looks the same (FRT, UDR). A year is property
+    income when its figure lies at least 0.9 times the depreciation above revenue less all costs, and at least half of it
+    above pretax profit plus interest where those are tagged; without a cost line, 0.9 times above the latter. When the
+    two newest years that can be asked both are, the figure is not served from the first year of that run on, quarters
+    included. Counted on 25 Dec 2026: 20 filers. Unknown is right here: which costs are left out differs by filer."""
+    years: dict[int, dict[str, dict]] = {}
+    for r in rows:
+        if r["period_type"] == ANNUAL and r["field"] in ("ebit", "revenue", "depreciation"):
+            years.setdefault(r["fiscal_year"], {})[r["field"]] = r
+    if not any((t, str(y["ebit"]["period_end"])) in index.at_end for y in years.values() if "ebit" in y for t in PROPERTY_TAGS):
+        return rows
+
+    def property_income(year: dict[str, dict]) -> bool | None:
+        ebit, revenue, da = (year.get(f) for f in ("ebit", "revenue", "depreciation"))
+        if not (ebit and revenue and da) or ebit["value"] <= 0 or da["value"] <= 0:
+            return None
+
+        def tagged(concepts) -> float | None:
+            spans = ((c, str(ebit["period_start"]), str(ebit["period_end"])) for c in concepts)
+            return next((index.usd_at_span[k] for k in spans if k in index.usd_at_span), None)
+        costs, before_tax = tagged(ALL_COSTS), tagged(PROFIT_BEFORE_TAX)
+        above_tax = None if before_tax is None else (
+            ebit["value"] - before_tax - (tagged(sec_edgar.CONCEPTS["interest_expense"][0]) or 0))
+        if costs is None:
+            return None if above_tax is None else above_tax >= 0.9 * da["value"]
+        return (ebit["value"] - (revenue["value"] - costs) >= 0.9 * da["value"]
+                and (above_tax is None or above_tax >= 0.5 * da["value"]))
+    run = []
+    for year in sorted(years, reverse=True):
+        answer = property_income(years[year])
+        if answer is False:
+            break
+        if answer:
+            run.append(years[year]["ebit"])
+    if len(run) < 2:
+        return rows
+    since = run[-1]["period_start"] or run[-1]["period_end"]
+    return [r for r in rows if r["field"] != "ebit" or r["period_end"] < since]
 
 
 def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, ifrs: bool = False) -> list[dict]:
@@ -825,6 +1009,11 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
     # A whole long-term line holds its current portion, so it is never below the convertible notes due within the
     # year; one that is (NVIDIA's LongTermDebt of 31 Jan 2016 as restated: 0, beside 1.41 billion of them) leaves
     # them out, and they are added (#264).
+    if fallback and ifrs:
+        # #2853: ``Borrowings`` holds the short-term ones by its definition, so the two are never added. Counted on 788
+        # foreign filers, 25 Dec 2026: 61 sheets take this path; on 32 the two are one loan (DLO 5.000 m and 5.014 m),
+        # and on none is the short line more than 2 % above. AB InBev 2019: 102,974 m = 97,564 m noncurrent + 5,410 m.
+        return [max([whole] + short, key=lambda r: r["value"])]
     return [whole] + ([convertible] if convertible and whole["value"] < convertible["value"] else []) + short
 
 
@@ -910,6 +1099,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
     facts = _drop_projections(facts, counts)
+    facts = _drop_misdated_debt(_date_the_year(facts))
     index = _Index(facts)
     non_usd: set[str] = set()
     annual = sec_edgar.extract_annual(facts, non_usd)
@@ -920,8 +1110,10 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
     _widen_year_da(rows, index)
+    rows = _year_end_debt(rows)
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
+    rows = _drop_property_income(rows, index)
     for r in rows:
         r["cik"] = cik
         if facts.get("bank_top_line_summed") and r["field"] == "revenue_net_of_interest_expense":
