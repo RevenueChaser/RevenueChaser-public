@@ -345,8 +345,9 @@ def parse(cik: str, body: dict) -> list[dict]:
             return None
 
     def moment(v) -> datetime | None:
-        try:
-            return datetime.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S")
+        v = str(v)
+        try:                  # only a time that says UTC itself: one with another offset would be stored hours off
+            return datetime.strptime(v[:19], "%Y-%m-%dT%H:%M:%S") if v.endswith("Z") else None
         except ValueError:
             return None
 
