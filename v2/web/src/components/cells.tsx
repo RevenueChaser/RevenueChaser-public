@@ -16,16 +16,19 @@ export type SymbolTileProps = {
   etf?: boolean;
   /** On how many watch lists the name is: the number stands beside its tile (contract §9.1), none at 0. */
   lists?: number;
+  /** False: the monogram, whatever we hold. A mark is asked for by its ticker, and that request stands in the door's log
+   * and the browser's cache: a screen of private holdings may not name them there (#1818). */
+  mark?: boolean;
   /** Tapping the tile opens the watch-list sheet; the hit area is at least the row's height. */
   onOpen?: () => void;
 };
 
 /** `symbol-tile`: 26 px at every row height, and it **is** the watch-list control (contract §9.1). */
-export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTileProps) {
+export function SymbolTile({ ticker, etf = false, lists = 0, mark = true, onOpen }: SymbolTileProps) {
   // The company's own mark, served by us, never hot-linked; undefined means the monogram (contract §9.1).
   const markUrl = useMarkUrl(ticker);
   const [failedUrl, setFailedUrl] = useState<string>();
-  const showMark = markUrl !== undefined && markUrl !== failedUrl;
+  const showMark = mark && markUrl !== undefined && markUrl !== failedUrl;
   return (
     <button
       type="button"

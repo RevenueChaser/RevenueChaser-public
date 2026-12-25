@@ -30,7 +30,7 @@ by the app itself, in front of every route it has: step 7 opened one prefix for 
 A board is named by the key `app/dashboard.TABS` and `core/v2_envelope.BOARDS` already use (`module_relatedness`),
 so the door, the schemas and the Android app share one name for each board.
 
-## The proxy, and its three classes
+## The proxy, and its four classes
 
 Step 7 (#1317). A v2 screen presses a dashboard route through `/api/v1/proxy` followed by that route's own path:
 `POST /api/v1/proxy/api/build/request/spine/security` is the Fetch press. The rules are
@@ -41,6 +41,7 @@ mutation check needs a named function to mutate.
 | Class | What the door does |
 |---|---|
 | **Read** | forwarded with no login. A Read route may not change anything, which the tests hold to by reading the patterns themselves |
+| **Private** | a read of the owner's own data (#1818): forwarded only with a non-empty `Tailscale-User-Login`, and only when the browser does not say the request came from another page. Which login may read it is the dashboard's rule (`RC_OWNER_LOGIN`), not the door's |
 | **Write** | forwarded only with a non-empty `Tailscale-User-Login` **and** the caller's own `X-RC-Panel`, and only when the browser does not say the request came from another page. Logged, allowed or refused |
 | **Guarded** | refused `403` outright, by either method, whatever headers it carries, and never forwarded |
 
@@ -111,6 +112,11 @@ And the ticker page's: `/api/company/v2` (`?ticker=`: one company's stored facts
 stores; `?refresh=1` reads them again). It has no job.
 And Welcome's: `/api/welcome/v2` (the header and the cards of v1's page as data, read from the stores). Its Fetch
 (`/run/module_welcome`) belongs to its timer and is 404 here.
+
+Class **Private**, the owner's own data:
+
+`/api/portfolio/v2` (Portfolio, #1818: the positions of the newest IBKR report; `?account=` is a place in its list). The job
+that asks IBKR (`/run/portfolio`) belongs to its timer and is 404 here.
 
 Class **Write**, the presses Settings makes:
 

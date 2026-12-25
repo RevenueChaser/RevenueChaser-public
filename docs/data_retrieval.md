@@ -350,6 +350,13 @@ that request is the only way a paid writer is ever asked, and it is avo's own wo
 current prompt with the LLM job `news.sentiment` (`module_news/sentiment_llm.py`; writer on Settings, EVREN by
 default), and writes `news_sentiment`. Queued hourly at :50 by `RC-News-Sentiment-Hourly`.
 
+**`POST /run/portfolio`** (#1818) asks IBKR's Flex Web Service for the owner's report and writes
+`boards/portfolio.duckdb`. Queued hourly at :55 by `RC-Fetch-Portfolio` with `scheduled=1`, which asks nothing unless the
+last session's report is missing between 07:00 and 15:00 Amsterdam. Without a key it is 400.
+
+**`GET /api/portfolio/v2`** (#1818) is what the Portfolio screen draws, for the login `RC_OWNER_LOGIN` names and nobody
+else (403; unset is nobody). It is never tagged and always `no-store`, and a failure is one fixed sentence.
+
 ### The watch-list routes (PR 4)
 
 The two watch lists (D2) are lists of `boards/watchlists.duckdb` marked for the jobs (`wl_list.feeds` `option` /

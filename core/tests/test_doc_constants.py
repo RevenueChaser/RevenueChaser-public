@@ -92,6 +92,7 @@ def test_data_architecture_names_the_current_per_id_shrink_tolerance():
 _ENV_EXTRAS = ("RC_SEC_USER_AGENT",
                "RC_ALLOWED_HOSTS", "RC_IBKR_LOGIN_URL",                         # #159 / the gateway shortcut
                "RC_BUILDER_TIMER_URL",                                          # #527: the builder timer button
+               "RC_OWNER_LOGIN",                                                # #1818: whose login reads Portfolio
                "RC_IBKR_LOGIN_CHECK", "RC_IBKR_HOST", "RC_IBKR_PORT",           # #162
                "RC_IBKR_FLEX_QUERY_ID", "RC_IBKR_FLEX_EXPIRES",                 # #1818
                "RC_SCHEDULER", "RC_UNIT_ENV_FILE",                              # #158 / #191 item 6
