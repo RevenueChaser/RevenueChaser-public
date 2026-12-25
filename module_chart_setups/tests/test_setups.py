@@ -44,6 +44,10 @@ def test_a_day_that_misses_one_condition_is_no_pivot(day):
     assert _hits("episodic_pivot", _bars(_flat(30) + [day])) == []
 
 
+def test_a_previous_close_of_zero_is_no_rise():
+    assert _hits("episodic_pivot", _bars(_flat(30) + [(0, 0, 0, 0, 0), (111, 125, 110, 120, 9000)])) == []
+
+
 def test_the_day_itself_is_not_in_its_usual_volume():
     """Twenty days before are needed, and today's volume must not raise the average it is compared with."""
     pivot = (111, 125, 110, 120, 3000)

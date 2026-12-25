@@ -36,7 +36,7 @@ def columns(bars: pd.DataFrame) -> pd.DataFrame:
     """The rules' columns and the screen's figures for one company, a row a bar. ``bars`` is oldest first, with
     ``open`` / ``high`` / ``low`` / ``close`` on one total-return basis and ``volume`` in shares."""
     o, h, l, c = (bars[k].astype(float) for k in ("open", "high", "low", "close"))
-    before = c.shift()
+    before = c.shift().where(lambda x: x > 0)
     # shortcut: dollars at the dividend-adjusted price, off by the dividend for the 20 days after a large special one
     dollars = c * bars["volume"].astype(float).fillna(0)
     usual = dollars.shift().rolling(20).mean()
@@ -85,4 +85,6 @@ def meets(setup: str, frame: pd.DataFrame) -> np.ndarray:
             shared.append(condition)
         else:
             ok &= test(row, **fields)
-    return rules.mask(rules.parse({"buy": shared, "hold": HOLD}), row, ok) if shared else ok
+    if shared:
+        ok &= rules.mask(rules.parse({"buy": shared, "hold": HOLD}), row, np.ones(len(frame), dtype=bool))
+    return ok

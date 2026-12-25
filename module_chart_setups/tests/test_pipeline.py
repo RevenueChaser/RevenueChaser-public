@@ -44,9 +44,9 @@ def test_the_days_pivot_is_listed_and_nothing_else(market, monkeypatch):
     assert got["setups"]["squeeze"] == [] and got["setups"]["ema200_touch"] == []
 
 
-def test_a_bar_after_the_boards_session_is_not_read(market):
-    after = {"ticker": "CALM", "session_date": date(2026, 12, 24), **PIVOT}
-    prices_store.put_bars(_bars("SPY", QUIET) + _bars("CALM", QUIET) + [after])
+def test_a_session_that_is_not_complete_yet_is_not_the_boards_day(market):
+    after = [{"ticker": t, "session_date": date(2026, 12, 24), **PIVOT} for t in ("SPY", "CALM")]
+    prices_store.put_bars(_bars("SPY", QUIET) + _bars("CALM", QUIET) + after)
     got = _scan()
     assert got["data_as_of"] == "2026-12-23" and got["setups"]["episodic_pivot"] == []
 
