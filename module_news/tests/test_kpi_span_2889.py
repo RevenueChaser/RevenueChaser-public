@@ -11,6 +11,10 @@ def test_a_quote_names_a_span_only_when_its_words_settle_it():
             ("Year-to-date bookings reached 12", "year_to_date"), ("first nine months revenue of $5", "year_to_date"),
             ("revenue was $5 million in the quarter and $19 million for the year", ""),
             ("sales rose 4% year over year", ""), ("sales were $4 million versus $19 million for the year", ""),
+            ("Year to date, we opened 13 hubs, bringing the network to 46", ""),
+            ("up 4%, bringing first nine months net revenues to $3 million", "year_to_date"),
+            ("we signed 11 in the period. For comparison, we signed 7 in fiscal year 2025", ""),
+            ("share rose to 9.7% for the 12 months through October", ""),
             ("5 stores at fiscal year-end", ""), ("in line with our full-year guidance", ""), ("churn was 3%", "")):
         assert cr.quote_period(quote) == span, quote
 
