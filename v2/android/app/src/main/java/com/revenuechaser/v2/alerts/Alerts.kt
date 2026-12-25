@@ -1,0 +1,201 @@
+package com.revenuechaser.v2.alerts
+
+import com.revenuechaser.v2.ui.stamp
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import java.util.Locale
+import kotlin.math.abs
+
+/**
+ * avo's price alerts on the phone (#1238 step 17): what the dashboard keeps ([Kept]), what the door says of the watch
+ * ([Watch]) and the words for both. Pure; `AlertsTest` holds it to the web's own answers (`v2/web/src/alerts/data.ts`).
+ */
+
+/** Every row under More has a key; this one is a screen, no board. */
+const val ALERTS_SCREEN = "alerts"
+const val WATCH_PATH = "api/v1/alerts"
+const val KEPT_PATH = "api/v1/proxy/api/settings/alerts"
+
+/** One message: an alert that fired, or that prices are not watched. [atS] is epoch seconds. */
+data class AlertMessage(val key: String, val title: String, val text: String, val atS: Double, val ticker: String?, val note: String)
+
+data class PriceAlert(val id: String, val ticker: String, val above: Boolean, val price: Double, val note: String, val armed: Boolean, val firedKey: String?)
+
+data class Kept(val alerts: List<PriceAlert>, val fired: List<AlertMessage>, val armedMax: Int) {
+    val armed: List<PriceAlert> get() = alerts.filter { it.armed }
+}
+
+/** The door's answer. Times are epoch seconds; [open] and [close] are the New York session that is on or comes next. */
+data class Watch(
+    val at: Double, val armed: Int, val tickers: List<String>, val version: String, val open: Double, val close: Double,
+    val watched: Boolean, val why: String, val quotes: Map<String, AlertQuote>, val notLive: Map<String, String>,
+    val phoneAsked: Double?, val events: List<AlertMessage>,
+)
+
+data class AlertQuote(val last: Double, val ts: Double)
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+private fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+private fun JsonObject.flag(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull == true
+private fun JsonObject.rows(key: String): List<JsonObject> = (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+
+private fun message(o: JsonObject): AlertMessage? {
+    return AlertMessage(o.text("key") ?: return null, o.text("title") ?: return null, o.text("text").orEmpty(), o.number("at") ?: return null, o.text("ticker"), o.text("note").orEmpty())
+}
+
+private fun alert(o: JsonObject): PriceAlert? {
+    return PriceAlert(
+        o.text("id") ?: return null, o.text("ticker") ?: return null, o.text("op") == "above", o.number("price") ?: return null, o.text("note").orEmpty(),
+        o.flag("armed"), (o["fired"] as? JsonObject)?.text("key"),
+    )
+}
+
+private fun root(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
+
+fun parseKept(body: String): Kept? = root(body)?.takeIf { it.flag("ok") }?.let { o ->
+    Kept(o.rows("alerts").mapNotNull(::alert), o.rows("fired").mapNotNull(::message), o.number("armed_max")?.toInt() ?: 0)
+}
+
+fun parseWatch(body: String): Watch? {
+    val o = root(body) ?: return null
+    val quotes = (o["quotes"] as? JsonObject).orEmpty().mapNotNull { (sym, q) ->
+        val last = (q as? JsonObject)?.number("last") ?: return@mapNotNull null
+        sym to AlertQuote(last, q.number("ts") ?: 0.0)
+    }.toMap()
+    return Watch(
+        at = o.number("at") ?: return null, armed = o.number("armed")?.toInt() ?: 0,
+        tickers = (o["tickers"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+        version = o.text("version") ?: return null, open = o.number("open") ?: return null, close = o.number("close") ?: return null,
+        watched = o.flag("watched"), why = o.text("why").orEmpty(), quotes = quotes,
+        notLive = (o["not_live"] as? JsonObject).orEmpty().mapValues { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() },
+        phoneAsked = o.number("phone_asked"), events = o.rows("events").mapNotNull(::message),
+    )
+}
+
+/** What a press was answered: the list, a question that needs a yes ("already true"), or a refusal in its own words. */
+sealed interface Pressed {
+    data class Done(val kept: Kept) : Pressed
+    data class Ask(val question: String) : Pressed
+    data class Refused(val why: String) : Pressed
+}
+
+fun pressed(code: Int, body: String): Pressed {
+    if (code in 200..299) parseKept(body)?.let { return Pressed.Done(it) }
+    val o = root(body)
+    if (code == 409) o?.text("ask")?.let { return Pressed.Ask(it) }
+    val errors = (o?.get("errors") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    return Pressed.Refused(errors.joinToString("; ").ifEmpty { o?.text("error") ?: o?.text("detail") ?: "HTTP $code" })
+}
+
+// ── words ──
+
+fun fires(above: Boolean): String = if (above) "at or above" else "at or below"
+
+/** Two decimals, up to four when the price has them, as the messages write it (`core/alert_store.money`). */
+fun money(v: Double): String {
+    val two = String.format(Locale.US, "%,.2f", v)
+    val four = String.format(Locale.US, "%,.4f", v)
+    return if (four == two + "00") two else four.trimEnd('0')
+}
+
+/** How far the price still has to go, from the last price; null without one. */
+fun distance(alert: PriceAlert, last: Double?): String? = when {
+    last == null || last <= 0 -> null
+    if (alert.above) last >= alert.price else last <= alert.price -> "reached"
+    else -> String.format(Locale.US, "%.1f%% to go", abs(alert.price / last - 1) * 100)
+}
+
+enum class Tone { Neutral, Pos, Amber }
+data class AlertLine(val tone: Tone, val text: String)
+
+private const val LATE_S = 60
+private const val PHONE_LATE_S = 20 * 60
+private fun many(n: Int) = "$n alert${if (n == 1) "" else "s"}"
+private fun at(s: Double, nowMs: Long) = stamp((s * 1000).toLong(), nowMs)
+
+/** Whether the armed alerts are watched now. [watch] is null when the door has no word from the live lane. */
+fun watchLine(armed: List<PriceAlert>, watch: Watch?, why: String?, nowMs: Long): AlertLine {
+    if (armed.isEmpty()) return AlertLine(Tone.Neutral, "No alert is armed.")
+    val all = many(armed.size)
+    if (watch == null) return AlertLine(Tone.Amber, "$all armed, but nothing watches them now: ${why ?: "no answer from the live prices"}.")
+    val now = nowMs / 1000.0
+    if (now - watch.at > LATE_S) return AlertLine(Tone.Amber, "$all armed, but nothing watches them now: they were last read at ${at(watch.at, nowMs)}.")
+    if (now < watch.open) return AlertLine(Tone.Neutral, "$all armed. New York is closed; watching starts ${at(watch.open, nowMs)}.")
+    if (now >= watch.close) return AlertLine(Tone.Neutral, "$all armed. New York is closed.")
+    if (!watch.watched) return AlertLine(Tone.Amber, "$all armed, not watched now: ${watch.why.ifEmpty { "live prices are late" }}.")
+    val until = "watched live until ${at(watch.close, nowMs)}"
+    val seen = armed.count { it.ticker in watch.tickers && it.ticker !in watch.notLive }
+    return if (seen == armed.size) AlertLine(Tone.Pos, "$all $until.") else AlertLine(Tone.Amber, "$seen of $all $until, ${armed.size - seen} not.")
+}
+
+/** Whether a message would reach this phone: amber while an alert is armed and its look for messages is late. */
+fun phoneLine(armed: Int, watch: Watch?, nowMs: Long): AlertLine? {
+    if (watch == null) return null
+    val asked = watch.phoneAsked ?: return if (armed == 0) AlertLine(Tone.Neutral, "The phone app has not asked for messages yet.")
+        else AlertLine(Tone.Amber, "No message reaches your phone: its app has not asked for any yet.")
+    val now = nowMs / 1000.0
+    val late = armed > 0 && now - asked > PHONE_LATE_S && now >= watch.open && now < watch.close
+    return AlertLine(if (late) Tone.Amber else Tone.Neutral, "The phone last asked for messages at ${at(asked, nowMs)}${if (late) ", so a message would come late" else ""}.")
+}
+
+private val COMMA_EITHER = Regex("""\d{1,3},\d{3}""")
+private val THOUSANDS = Regex("""\d{1,3}(,\d{3})+(\.\d+)?""")
+private val PLAIN = Regex("""\d+\.?\d*|\.\d+""")
+
+/** The typed price, or null when it is no price. A comma is a decimal point when it can be nothing else; "1,234" can be
+ * both, so it is refused. */
+fun priceFrom(text: String): Double? {
+    val t = text.trim().replaceFirst("$", "")
+    if (COMMA_EITHER.matches(t)) return null
+    val plain = if (THOUSANDS.matches(t)) t.replace(",", "") else t.replaceFirst(',', '.')
+    return plain.takeIf { PLAIN.matches(it) }?.toDoubleOrNull()?.takeIf { it > 0 }
+}
+
+// ── the held line ──
+
+/** When this phone holds a line to the door: now, from a time on (epoch ms), or not at all. */
+sealed interface Hold {
+    data object Now : Hold
+    data class From(val ms: Long) : Hold
+    data object No : Hold
+}
+
+/** A little before the open, so that the line stands when trading starts. */
+private const val LEAD_S = 30
+
+/** Only while New York trades and an alert is armed. A session that is over says nothing yet of the next one. */
+fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
+    val now = nowMs / 1000.0
+    return when {
+        armed == 0 || now >= close -> Hold.No
+        now >= open - LEAD_S -> Hold.Now
+        else -> Hold.From(((open - LEAD_S) * 1000).toLong())
+    }
+}
+
+/** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
+fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
+    lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."
+    watch == null || watch.armed == 0 -> "Connecting…"
+    !watch.watched && nowMs / 1000.0 >= watch.open -> "Not watched now: ${watch.why.ifEmpty { "live prices are late" }}."
+    watch.notLive.isNotEmpty() -> "${many(watch.armed)}; not watched: ${watch.notLive.keys.sorted().joinToString(", ")}."
+    else -> "${many(watch.armed)} watched until ${at(watch.close, nowMs)}."
+}
+
+// ── what this phone has shown ──
+
+const val SHOWN_MAX = 200
+
+/** The messages to show now, oldest first. The first look ever ([shown] null) shows none: those are history. */
+fun fresh(events: List<AlertMessage>, shown: List<String>?): List<AlertMessage> =
+    if (shown == null) emptyList() else events.filter { it.key !in shown }.sortedBy { it.atS }
+
+/** The keys to remember after a look. An answer that left earlier than the last one may lack its newest key, so the
+ * older keys stay. */
+fun remember(events: List<AlertMessage>, shown: List<String>?): List<String> = (events.map { it.key } + shown.orEmpty()).distinct().take(SHOWN_MAX)

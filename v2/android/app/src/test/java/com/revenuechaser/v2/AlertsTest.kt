@@ -1,0 +1,237 @@
+package com.revenuechaser.v2
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Context
+import com.revenuechaser.v2.alerts.AlertLine
+import com.revenuechaser.v2.alerts.AlertMessage
+import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.AlertWatch
+import com.revenuechaser.v2.alerts.Hold
+import com.revenuechaser.v2.alerts.Kept
+import com.revenuechaser.v2.alerts.Pressed
+import com.revenuechaser.v2.alerts.SHOWN_MAX
+import com.revenuechaser.v2.alerts.Tone
+import com.revenuechaser.v2.alerts.Watch
+import com.revenuechaser.v2.alerts.distance
+import com.revenuechaser.v2.alerts.fresh
+import com.revenuechaser.v2.alerts.hold
+import com.revenuechaser.v2.alerts.holdWords
+import com.revenuechaser.v2.alerts.money
+import com.revenuechaser.v2.alerts.parseKept
+import com.revenuechaser.v2.alerts.parseWatch
+import com.revenuechaser.v2.alerts.phoneLine
+import com.revenuechaser.v2.alerts.pressed
+import com.revenuechaser.v2.alerts.priceFrom
+import com.revenuechaser.v2.alerts.remember
+import com.revenuechaser.v2.alerts.watchLine
+import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.ui.AlertsState
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+/** The web's invented alerts; the words below are what `v2/web/src/alerts/data.ts` prints for them. */
+private val SAMPLE: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/alerts/alerts.sample.json").readText()).jsonObject }
+val ALERTS_KEPT: Kept by lazy { parseKept(SAMPLE["kept"].toString())!! }
+val ALERTS_WATCH: Watch by lazy { parseWatch(SAMPLE["watch"].toString())!! }
+const val ALERTS_NOW = 1893598800_000L
+
+class AlertsTest {
+    private val watch = ALERTS_WATCH
+    private val armed = ALERTS_KEPT.armed
+
+    @Test fun `prices are written and read as on the web`() {
+        assertEquals(listOf("150.00", "1,234.50", "0.0532", "12.125"), listOf(150.0, 1234.5, 0.0532, 12.125).map(::money))
+        assertEquals(listOf(150.0, 12.5, 12.5, 1234.5, 0.5), listOf("150", " $12.50 ", "12,5", "1,234.50", ".5").map(::priceFrom))
+        assertEquals(List(8) { null }, listOf("", "0", "-3", "abc", "1.2.3", "1e5", "12,34,5", "1,234").map(::priceFrom))
+        assertEquals(listOf("1.2% to go", "5.1% to go", "reached", null), listOf(distance(armed[0], 148.2), distance(armed[1], 1300.25), distance(armed[0], 150.0), distance(armed[0], null)))
+    }
+
+    @Test fun `only what is watched is called watched`() {
+        assertEquals(AlertLine(Tone.Amber, "2 of 3 alerts watched live until 22:00, 1 not."), watchLine(armed, watch, null, ALERTS_NOW))
+        assertEquals(AlertLine(Tone.Pos, "2 alerts watched live until 22:00."), watchLine(armed.take(2), watch, null, ALERTS_NOW))
+        assertEquals(AlertLine(Tone.Amber, "1 alert armed, not watched now: dropped."), watchLine(armed.take(1), watch.copy(watched = false, why = "dropped"), null, ALERTS_NOW))
+        assertEquals(AlertLine(Tone.Neutral, "No alert is armed."), watchLine(emptyList(), null, "HTTP 502", ALERTS_NOW))
+        val early = watch.open - 3600
+        assertEquals("3 alerts armed. New York is closed; watching starts 15:30.", watchLine(armed, watch.copy(at = early), null, (early * 1000).toLong()).text)
+    }
+
+    @Test fun `an old copy is never read as a closed market, and a silent phone is said`() {
+        val line = watchLine(armed, watch, null, ((watch.close + 18 * 3600) * 1000).toLong())
+        assertEquals(Tone.Amber, line.tone)
+        assertTrue(line.text, "nothing watches them now: they were last read at" in line.text)
+        assertEquals(AlertLine(Tone.Neutral, "The phone last asked for messages at 16:39."), phoneLine(3, watch, ALERTS_NOW))
+        assertEquals(Tone.Amber, phoneLine(3, watch.copy(phoneAsked = ALERTS_NOW / 1000.0 - 3600), ALERTS_NOW)?.tone)
+        assertEquals(Tone.Amber, phoneLine(3, watch.copy(phoneAsked = null), ALERTS_NOW)?.tone)
+        assertNull(phoneLine(3, null, ALERTS_NOW))
+    }
+
+    @Test fun `a press is done, asked about, or refused in the server's words`() {
+        assertEquals(Pressed.Done(ALERTS_KEPT), pressed(200, SAMPLE["kept"].toString()))
+        assertEquals(Pressed.Ask("NVDA closed at 140.00"), pressed(409, """{"ok":false,"ask":"NVDA closed at 140.00"}"""))
+        assertEquals(Pressed.Refused("a; b"), pressed(400, """{"ok":false,"errors":["a","b"]}"""))
+        assertEquals(Pressed.Refused("HTTP 502"), pressed(502, "<html>"))
+    }
+
+    @Test fun `the line is held only while New York trades and an alert is armed`() {
+        fun at(s: Double) = (s * 1000).toLong()
+        val (open, close) = watch.open to watch.close
+        assertEquals(Hold.Now, hold(1, open, close, ALERTS_NOW))
+        assertEquals(Hold.Now, hold(1, open, close, at(open - 20)))
+        assertEquals(Hold.From(at(open - 30)), hold(1, open, close, at(open - 3600)))
+        assertEquals(Hold.No, hold(0, open, close, ALERTS_NOW))
+        assertEquals(Hold.No, hold(1, open, close, at(close)))
+    }
+
+    @Test fun `the quiet line says when it does not watch`() {
+        assertEquals("3 alerts; not watched: CCC.", holdWords(watch, null, ALERTS_NOW))
+        assertEquals("3 alerts watched until 22:00.", holdWords(watch.copy(notLive = emptyMap()), null, ALERTS_NOW))
+        assertEquals("Connecting…", holdWords(watch.copy(armed = 0), null, ALERTS_NOW))
+        assertEquals("Not watched now: dropped.", holdWords(watch.copy(watched = false, why = "dropped"), null, ALERTS_NOW))
+        assertEquals("No answer from homesrv since 16:30. A message may come late.", holdWords(watch, ALERTS_NOW - 10 * 60_000, ALERTS_NOW))
+    }
+
+    private fun event(n: Int) = AlertMessage("k$n", "t$n", "", n.toDouble(), null, "")
+
+    @Test fun `a message is shown once, and the first look shows none`() {
+        val events = listOf(event(3), event(2), event(1))
+        assertEquals(emptyList<AlertMessage>(), fresh(events, null))
+        assertEquals(listOf("k2", "k3"), fresh(events, listOf("k1")).map { it.key })
+        assertEquals("a late, older answer forgets nothing", listOf("k2", "k1", "k3"), remember(events.drop(1), listOf("k3", "k2", "k1")))
+        assertEquals(SHOWN_MAX, remember((0..500).map(::event), null).size)
+    }
+}
+
+class AlertsStateTest {
+    private val server = MockWebServer()
+    private val state by lazy { AlertsState(Door(server.url("/"), vpnUp = { true })) }
+    private val kept = SAMPLE["kept"].toString()
+    private fun answer(body: String, code: Int = 200) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    @Before fun start() = server.start()
+    @After fun stop() = server.shutdown()
+
+    @Test fun `a read keeps the list when the watch does not answer`() = runTest {
+        answer(kept)
+        answer("""{"detail":"no live lane"}""", 503)
+        state.read()
+        assertEquals(3, state.view.value.kept!!.armed.size)
+        assertNull(state.view.value.watch)
+        assertEquals("no live lane", state.view.value.watchWhy)
+        answer("{}", 502)
+        answer(SAMPLE["watch"].toString())
+        state.read()
+        assertEquals("HTTP 502", state.view.value.keptWhy)
+        assertEquals(3, state.view.value.kept!!.armed.size)
+        assertNotNull(state.view.value.watch)
+    }
+
+    @Test fun `an alert that is already true is sent again only with the yes`() = runTest {
+        answer("""{"ok":false,"ask":"NVDA closed at 140.00"}""", 409)
+        assertFalse(state.press("save", JsonObject(mapOf("ticker" to JsonPrimitive("NVDA")))))
+        val ask = state.view.value.ask!!
+        answer(kept)
+        assertTrue(state.yes(ask))
+        assertNull(state.view.value.ask)
+        val first = server.takeRequest()
+        assertEquals("/api/v1/proxy/api/settings/alerts/save", first.path)
+        assertEquals("v2", first.getHeader("X-RC-Panel"))
+        assertEquals("""{"ticker":"NVDA"}""", first.body.readUtf8())
+        assertEquals("""{"ticker":"NVDA","sure":true}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test fun `a press without an answer says so and is not sent twice`() = runTest {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertFalse(state.press("delete", JsonObject(emptyMap())))
+        assertTrue(state.view.value.note!!, "Look at the list" in state.view.value.note!!)
+        assertEquals(1, server.requestCount)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AlertNoticesTest {
+    private val ctx: Context = RuntimeEnvironment.getApplication()
+    private val manager = shadowOf(ctx.getSystemService(NotificationManager::class.java))
+    private val server = MockWebServer()
+    private val door by lazy { Door(server.url("/"), vpnUp = { true }) }
+
+    @Before fun start() {
+        server.start()
+        manager.setNotificationsEnabled(true)
+        AlertNotices.channels(ctx)
+    }
+    @After fun stop() = server.shutdown()
+
+    private fun look(vararg keys: String): Watch? {
+        val events = keys.joinToString(",") { """{"key":"$it","title":"AAA at or above 150.00","text":"Last price 150.02","at":1893598000,"note":"sell half"}""" }
+        server.enqueue(MockResponse().setBody("""{"at":1,"version":"${keys.size}","open":1,"close":2,"armed":1,"tickers":["AAA"],"events":[$events]}"""))
+        return AlertNotices.look(ctx, door, "1", 25)
+    }
+
+    @Test fun `each new message becomes one notification`() {
+        look("a:1")
+        assertEquals("history is not shown", 0, manager.size())
+        look("b:1", "a:1")
+        look("b:1", "a:1")
+        assertEquals(1, manager.size())
+        val shown = manager.allNotifications.single()
+        assertEquals("AAA at or above 150.00", shown.extras.getString("android.title"))
+        assertEquals(AlertNotices.CHANNEL, shown.channelId)
+        assertEquals("/api/v1/alerts?phone=1&seen=1&wait=25", server.takeRequest().path)
+    }
+
+    @Test fun `with notifications off the phone does not claim to have asked, and nothing is lost`() {
+        look("a:1")
+        server.takeRequest()
+        manager.setNotificationsEnabled(false)
+        look("b:1", "a:1")
+        assertEquals("/api/v1/alerts?phone=0&seen=1&wait=25", server.takeRequest().path)
+        assertEquals(0, manager.size())
+        manager.setNotificationsEnabled(true)
+        look("b:1", "a:1")
+        assertEquals(1, manager.size())
+    }
+
+    private fun arrange(armed: Int, opensInS: Int): Pair<Int, Boolean> {
+        val now = System.currentTimeMillis() / 1000.0
+        AlertWatch.arrange(ctx, armed, ALERTS_WATCH.copy(open = now + opensInS, close = now + opensInS + 3600))
+        return shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.size to (shadowOf(RuntimeEnvironment.getApplication()).nextStartedService != null)
+    }
+
+    @Test fun `the line starts in the session, has an alarm before it, and neither without an alert`() {
+        assertEquals("before the open: one alarm", 1 to false, arrange(armed = 1, opensInS = 3600))
+        assertEquals("asked again: still one", 1 to false, arrange(armed = 1, opensInS = 3600))
+        assertEquals("nothing armed: taken back", 0 to false, arrange(armed = 0, opensInS = 3600))
+        assertEquals("in the session: started", 0 to true, arrange(armed = 1, opensInS = -60))
+        manager.setNotificationsEnabled(false)
+        assertEquals("nothing could be shown", 0 to false, arrange(armed = 1, opensInS = -60))
+    }
+
+    @Test fun `no answer changes nothing`() {
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertNull(AlertNotices.look(ctx, door))
+        look("a:1")
+        assertEquals("still the first look", 0, manager.size())
+    }
+}
