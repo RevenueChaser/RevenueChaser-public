@@ -538,8 +538,10 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     """``rows`` with the quarters' total debt held against the yearly balance sheet (#2857). A yearly total counts only
     when the debt lines of #239 gave it, never a fallback one.
 
-    **The same day** is the same balance sheet, so a quarter with no total of its own, or only a fallback one, takes the
-    year's (ORCL 31 May 2026: 129.5 bn, where the quarter's facts gave none).
+    **The same day** is the same balance sheet, so a quarter with no total of its own takes the year's (ORCL 31 May 2026:
+    129.5 bn, where the quarter's facts gave none), and so does one with a smaller fallback total. A larger one stays: the
+    year's is then the partial one (Host Hotels 2025: 5,077 m beside 1,274 m; 99 quarter ends, judged by their
+    neighbours).
 
     **Any other quarter** loses a fallback total when the newest yearly total of the last ``YEAR_DEBT_DAYS`` is at least
     ``YEAR_DEBT_TIMES`` as large: one note issue is then read as the whole (ORCL 30 Nov 2026: senior notes of 9.95 bn).
@@ -548,13 +550,15 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
     debt = [r for r in rows if r["field"] == "total_debt"]
     years = sorted((r for r in debt if r["period_type"] == ANNUAL and not r["fallback"]), key=lambda r: r["period_end"])
     by_day = {r["period_end"]: r for r in years}
+    quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
     out, answered = [], set()
     for r in rows:
         if r["field"] != "total_debt" or r["period_type"] != QUARTERLY:
             out.append(r)
             continue
         if r["fallback"]:
-            if r["period_end"] in by_day:
+            same = by_day.get(r["period_end"])
+            if same is not None and same["value"] > r["value"] and r["period_end"] in quarters:
                 continue
             last = next((y for y in reversed(years) if y["period_end"] < r["period_end"]), None)
             if (last is not None and (r["period_end"] - last["period_end"]).days <= YEAR_DEBT_DAYS
@@ -562,7 +566,6 @@ def _year_end_debt(rows: list[dict]) -> list[dict]:
                 continue
         answered.add(r["period_end"])
         out.append(r)
-    quarters = {r["period_end"] for r in rows if r["period_type"] == QUARTERLY and r["field"] == "total_assets"}
     out += [{**by_day[day], "period_type": QUARTERLY, "fiscal_year": None} for day in sorted(quarters & set(by_day) - answered)]
     for r in out:
         r.pop("fallback", None)

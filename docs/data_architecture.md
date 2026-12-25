@@ -2209,7 +2209,7 @@ a second-pass total of 0 is never served; a current line alone is still not the 
 A total that another debt line of the same balance sheet exceeds by more than 10 % is only a part (#2658): the filer's
 own `DebtLongtermAndShorttermCombinedAmount` is then the total (GS), and beside a larger `NotesAndLoansPayable`,
 `UnsecuredDebt` or `DebtCurrent` it stays unknown (DE). A quarter's second-pass total gives way to the yearly
-balance sheet (#2857): on the same day it is the year's, and it is unknown when the newest yearly total of the last 400
+balance sheet (#2857): on the same day it is the year's where that is larger, and it is unknown when the newest yearly total of the last 400
 days is at least twice as large (ORCL's one note issue). An IFRS filer's `Borrowings` holds its short-term ones, so the
 larger of the two is served, never the sum (#2853). Measured over the board's 2,131 anchor years on 13 Nov 2026: 157 years gain a total, 0 change value
 and 0 are lost (#737). A tag that is a schedule or a contra item

@@ -48,6 +48,16 @@ def test_a_quarters_lone_note_issue_is_not_the_debt_and_the_year_ends_quarter_ta
     assert _borrower(777)[("total_debt", "quarterly", "2026-11-30")]["value"] == 777
 
 
+def test_a_year_end_quarters_larger_total_is_not_replaced_by_the_years_part_of_it():
+    # Host Hotels 2025: the 10-K tags one long-term line of 1,274 m; the quarter's own whole line says 5,077 m.
+    def quarter(whole):
+        year, q4, day = ("K25", "2026-02-20", "10-K", "FY"), ("Q26", "2026-05-05", "10-Q", "Q1"), "2025-12-31"
+        return _rows({"Assets": [_at(13_000, day, *year), _at(13_000, day, *q4)], "LongTermDebt": [_at(1_274, day, *year)],
+                      "SeniorNotes": [_at(whole, day, *q4)]})[("total_debt", "quarterly", day)]["value"]
+    assert quarter(5_077) == 5_077
+    assert quarter(900) == 1_274
+
+
 # ── #2853: IFRS ``Borrowings`` holds the short-term ones ────────────────────────────────────────────────────────
 
 def test_ifrs_borrowings_and_short_term_borrowings_are_never_added():
