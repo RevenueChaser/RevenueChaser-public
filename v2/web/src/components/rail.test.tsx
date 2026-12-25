@@ -23,7 +23,7 @@ describe('the rail in v1 groups (SH2)', () => {
       ['Welcome', 'Watch lists', 'Portfolio'],
       ['News', 'Earnings Radar', 'SPX Gamma', 'Implied Probability', 'Financials', 'Credit Report', 'VIX', 'Backtest'],
       ['Co-movement', 'Value Chain', 'Relatedness'],
-      ['Sector Rotation', 'Asymmetric Growth', 'Swing Potential', 'Fundamentals', 'Lifecycle'],
+      ['Sector Rotation', 'Asymmetric Growth', 'Swing Potential', 'Fundamentals', 'Lifecycle', 'Chart Setups'],
       ['SEC 13F', 'LEAPS'],
       ['Alerts', 'Settings'],
     ]);

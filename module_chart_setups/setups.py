@@ -34,9 +34,10 @@ _OWN = {
 
 def columns(bars: pd.DataFrame) -> pd.DataFrame:
     """The rules' columns and the screen's figures for one company, a row a bar. ``bars`` is oldest first, with
-    ``open`` / ``high`` / ``low`` / ``close`` on one total-return basis and ``volume`` in shares."""
-    o, h, l, c = (bars[k].astype(float) for k in ("open", "high", "low", "close"))
-    before = c.shift().where(lambda x: x > 0)
+    ``open`` / ``high`` / ``low`` / ``close`` on one total-return basis and ``volume`` in shares. A price of zero is a
+    missing one."""
+    o, h, l, c = (bars[k].astype(float).where(lambda x: x > 0) for k in ("open", "high", "low", "close"))
+    before = c.shift()
     # shortcut: dollars at the dividend-adjusted price, off by the dividend for the 20 days after a large special one
     dollars = c * bars["volume"].astype(float).fillna(0)
     usual = dollars.shift().rolling(20).mean()
@@ -47,6 +48,7 @@ def columns(bars: pd.DataFrame) -> pd.DataFrame:
     in_order = (ema[8] > ema[21]) & (ema[21] > ema[50]) & (ema[50] > ema[200])
     return pd.DataFrame({
         "r1": c / before - 1,
+        "r5": c / c.shift(5) - 1,
         "gap": o / before - 1,
         "volx": dollars / usual.where(usual > 0),
         "sqz": _squeeze_days(c, true_range),

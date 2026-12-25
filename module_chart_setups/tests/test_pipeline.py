@@ -28,7 +28,8 @@ def _scan():
 @pytest.fixture
 def market(monkeypatch):
     names = ["GOOD", "HALT", "FUND", "CALM"]
-    monkeypatch.setattr(core_universe, "universe_with_stats", lambda *a, **k: ([{"ticker": t} for t in names], {}))
+    monkeypatch.setattr(core_universe, "universe_with_stats", lambda *a, **k: (
+        [{"ticker": t, "name": f"{t} Inc", "sector": "Technology", "market_cap": 5e8} for t in names], {}))
     monkeypatch.setattr(core_universe, "excluded_tickers", lambda: {"FUND"})
 
 
@@ -41,6 +42,8 @@ def test_the_days_pivot_is_listed_and_nothing_else(market, monkeypatch):
     (row,) = got["setups"]["episodic_pivot"]
     assert row["ticker"] == "GOOD" and row["gap"] == pytest.approx(0.11) and row["volx"] == pytest.approx(3.6)
     assert row["le200"] is None, "a figure without its history is empty, not a number"
+    assert (row["price"], row["name"], row["sector"], row["market_cap"], row["index"]) == (120.0, "GOOD Inc", "Technology", 5e8, [])
+    assert got["newest"] == "2026-12-23" and not got["no_data"]
     assert got["setups"]["squeeze"] == [] and got["setups"]["ema200_touch"] == []
 
 
@@ -54,3 +57,10 @@ def test_a_session_that_is_not_complete_yet_is_not_the_boards_day(market):
 def test_without_stored_prices_the_scan_has_no_day(market):
     got = _scan()
     assert got["data_as_of"] is None and got["checked"] == 0 and not any(got["setups"].values())
+    assert got["no_data"] and got["no_data_message"].startswith("No stored daily prices") and not got["prices_outage"]
+
+
+def test_prices_that_are_late_show_the_day_they_are_of(market):
+    prices_store.put_bars(_bars("SPY", QUIET, DAYS[:-1]) + _bars("CALM", QUIET, DAYS[:-1]))
+    got = _scan()
+    assert (got["data_as_of"], got["newest"]) == ("2026-12-22", "2026-12-23") and got["stale"] == ["GOOD", "HALT"]

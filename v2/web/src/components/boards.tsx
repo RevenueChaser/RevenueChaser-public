@@ -55,12 +55,14 @@ const VIX = 'M3 12h3l3-7 4 14 3-7h5';
 const PORTFOLIO = 'M3 8h18v12H3zM9 8V5h6v3M3 13h18M12 12v2';
 // Lifecycle too (#65): a fall, a floor and a rise.
 const LIFECYCLE = 'M3 4l6 13h6l6-8M17 9h4v4';
+// Chart Setups too (#68): two candles.
+const CHART_SETUPS = 'M8 3v4M8 15v5M5 7h6v8H5zM17 2v3M17 12v6M14 5h6v7h-6z';
 // Backtest too (#2325): a clock that runs backwards.
 const BACKTEST = 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
- * v1's group. VIX, Backtest, Lifecycle, Portfolio and Alerts have no v1 tab: VIX and Backtest stand at the end of v1's
- * Research group, Lifecycle in Screeners, Portfolio under the watch lists, and Alerts is no board but a screen. */
+ * v1's group. VIX, Backtest, Lifecycle, Chart Setups, Portfolio and Alerts have no v1 tab: VIX and Backtest stand at
+ * the end of v1's Research group, Lifecycle and Chart Setups in Screeners, Portfolio under the watch lists, and Alerts is no board but a screen. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
@@ -81,6 +83,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_lifecycle', name: 'Lifecycle', group: 'Screeners', href: '?view=board&board=module_lifecycle', icon: <V1Icon d={LIFECYCLE} /> },
+  { key: 'module_chart_setups', name: 'Chart Setups', group: 'Screeners', href: '?view=board&board=module_chart_setups', icon: <V1Icon d={CHART_SETUPS} /> },
   { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
   { key: 'module_leaps', name: 'LEAPS', group: 'Ownership', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
   { key: 'alerts', name: 'Alerts', group: 'Ops', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
@@ -89,7 +92,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
 
 /** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to
  * Fundamentals instead of reaching a door path unchecked. */
-export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_lifecycle'];
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_lifecycle', 'module_chart_setups'];
 
 /** The jobs that load the shared universe, for every board that reads it (v1 `app/dashboard.py` `_UNIVERSE_JOBS`). */
 export const UNIVERSE_JOBS: readonly string[] = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];

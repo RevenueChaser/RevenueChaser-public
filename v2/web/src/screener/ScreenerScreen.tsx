@@ -255,9 +255,14 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const retune = filtered ? tuning?.rows : undefined;
   const rows = useMemo(() => (body === undefined ? [] : retune === undefined ? body.rows : retune(body.rows)), [body, retune]);
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
-  // The menus list the main list's names and the run's themes; undefined until they are in (`useBoardFilters`).
+  // The menus list the names the filters apply to (the main list's, or every tab's) and the run's themes; undefined until
+  // they are in (`useBoardFilters`).
+  const every = kit.filterEveryTab ? view?.facts : undefined;
   const mainFacts = tables[0] && view?.facts[tables[0].id];
-  const sectors = useMemo(() => (mainFacts === undefined ? undefined : gicsNodes(Object.values(mainFacts))), [mainFacts]);
+  const sectors = useMemo(
+    () => (mainFacts === undefined ? undefined : gicsNodes(Object.values(every === undefined ? mainFacts : Object.assign({}, ...Object.values(every))))),
+    [mainFacts, every],
+  );
   const themes = useMemo(() => (headData === null ? undefined : themeNodes(head.meta.themes)), [headData, head.meta.themes]);
   const { filters, change, search: searchFor, linked, setLinked, notes } = useBoardFilters(board, kit.rules, sectors, themes);
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
@@ -515,7 +520,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
         {loaded.status === 'no data' && loaded.why !== null && <Notice>{loaded.why}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
-        {view !== null && (tuning?.scan ?? kit.scan)(headData)}
+        {view !== null && (tuning?.scan ?? kit.scan)(headData, nowMs)}
         {outdated !== null && <Notice tone="amber">{outdated}</Notice>}
         {labels.length > 1 && !barOn && tabs}
         {side !== undefined && <p data-rc="turn-note">{side.note}</p>}
@@ -571,6 +576,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
             )}
           </FilterBar>
         )}
+        {body !== undefined && noData === null && kit.tabHead?.(body.rowsFrom, headData, nowMs)}
         {view !== null && side === undefined && filtered && cardRails && tuning?.sliders(cardRails, listed)}
         {filtered && tuning !== undefined && tuning.note !== null && <Notice tone="amber">{tuning.note}</Notice>}
         <div className="rc-screens-grid" data-rail={railBeside}>

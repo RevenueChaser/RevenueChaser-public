@@ -80,7 +80,7 @@ it('a company on no board: no empty cards, one line that says why for each', asy
   open('ticker=LONE');
   await settled('LONE');
   expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual(['module_news', 'module_watchlists']);
-  expect(document.body.textContent).toContain('No card on this page for Welcome, Portfolio, SPX Gamma, Credit Report, VIX, Backtest, Sector Rotation, Lifecycle.');
+  expect(document.body.textContent).toContain('No card on this page for Welcome, Portfolio, SPX Gamma, Credit Report, VIX, Backtest, Sector Rotation, Lifecycle, Chart Setups.');
   expect(part('ticker-absent')?.textContent).toContain('LEAPS (no far-dated contract in the newest session)');
   expect(document.body.textContent).toContain('No daily bars stored for LONE.');
   expect(document.body.textContent).toContain('No analyst rating counts stored.');

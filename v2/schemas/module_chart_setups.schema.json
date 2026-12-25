@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revenuechaser.local/v2/schemas/module_chart_setups.schema.json",
+  "title": "Chart Setups (v2 envelope)",
+  "description": "One list a setup, one row a company that meets it (module_chart_setups/build.py); what the screen says about each setup is in the chart-setups-head part.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "board",
+    "run_id",
+    "data_asof",
+    "built_at",
+    "private",
+    "renderer",
+    "layout",
+    "data"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "the envelope's own version, not the store's _SCHEMA_VERSION"
+    },
+    "board": {
+      "const": "module_chart_setups",
+      "description": "the dashboard's module key for this board"
+    },
+    "run_id": {
+      "type": "string",
+      "description": "the dashboard job that wrote it (rawstore.writer_run_id)"
+    },
+    "data_asof": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "the session the prices are of; null while no daily price is stored"
+    },
+    "built_at": {
+      "type": "string",
+      "description": "when this file was written, UTC ISO"
+    },
+    "private": {
+      "type": "boolean",
+      "description": "true: never to the AI chat, a mock, a fixture or a log"
+    },
+    "renderer": {
+      "enum": [
+        "generic",
+        "bespoke"
+      ]
+    },
+    "layout": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "the generic renderers' description; null until step 8"
+    },
+    "data": {
+      "type": "object",
+      "description": "the companies that met each rule on the session, by ticker; a company can stand in both lists",
+      "additionalProperties": false,
+      "required": [
+        "episodic_pivot",
+        "squeeze"
+      ],
+      "properties": {
+        "episodic_pivot": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "squeeze": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

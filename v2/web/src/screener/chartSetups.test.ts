@@ -1,0 +1,87 @@
+/** Chart Setups' kit without React (`chartSetups.ts`), over invented rows in the shape the job writes (`chartSetups.sample.json`). */
+import { describe, expect, it } from 'vitest';
+
+import type { ColumnSpec, Envelope, TableBody, Value } from '../board/envelope';
+import {
+  aboutLines, averageLines, CHART_SETUPS_DATA, chartSetupsFooter, chartSetupsText, dayLines, noDataText, problems, rangeLines, scanTiles, setupHead,
+} from './chartSetups';
+import sample from './chartSetups.sample.json';
+import type { Payload } from './kit';
+import { selectScreener } from './select';
+
+const NOW = Date.parse('2026-12-25T09:00:00Z');
+const HEAD = sample.head as unknown as Payload;
+const [ADVW, CNTS] = sample.envelope.data.episodic_pivot as unknown as Payload[];
+const [FABK] = sample.envelope.data.squeeze as unknown as Payload[];
+const view = selectScreener(sample.envelope as unknown as Envelope, NOW, CHART_SETUPS_DATA)!;
+const body = (id: string) => view.panels.find((p) => p.id === id)!.body as TableBody;
+const texts = (list: string, id: string) => {
+  const row = body(list).rows.find((r) => r.id === id)!;
+  return Object.fromEntries(body(list).columns.filter((c) => c.kind !== 'price')
+    .map((c: ColumnSpec) => [c.key, chartSetupsText(c, row.cells[c.key] as Value)]));
+};
+
+describe('the tabs', () => {
+  it('are one list a setup, by ticker, each with its own columns', () => {
+    expect(view.panels.map((p) => p.title)).toEqual(['Episodic Pivot', 'Squeeze']);
+    expect([body('episodic_pivot'), body('squeeze')].map((b) => b.rows.map((r) => r.id))).toEqual([['ADVW', 'CNTS', 'NWND'], ['FABK', 'TLSP']]);
+  });
+
+  it('print the figures with their sign and unit, and keep the place of a missing one', () => {
+    expect(texts('episodic_pivot', 'CNTS')).toEqual({ ticker: 'CNTS', gap: '+84.3%', volx: '108.2×', in_range: '96%', r60_before: '+33.2%', market_cap: '$310.0M' });
+    expect(texts('episodic_pivot', 'ADVW').market_cap).toBe('—');
+    expect(texts('squeeze', 'FABK')).toEqual({ ticker: 'FABK', over21: '+0.9%', over200: '+18.7%', atr14: '2.1%', high252: '-1.3%', market_cap: '$48.70B' });
+  });
+
+  it("the day's rise and the week's stand under the price", () => {
+    expect(body('episodic_pivot').rows[1].cells.price).toEqual({ price: 14.6, d1: 177, w1: 192 });
+  });
+});
+
+describe('the box over the list', () => {
+  it('says the rule of the open tab, that nobody has measured it, and the example with its post', () => {
+    const s = setupHead('episodic_pivot', HEAD, NOW);
+    expect(s.rule).toContain('opens at least 10% above the last close');
+    expect(s.state).toBe('Counted: about 11 companies a day. Nobody knows yet whether these do better than the rest.');
+    expect(s.example).toEqual({ text: 'MRNA, 19 Aug, the shared post', link: expect.stringMatching(/^https:\/\//) });
+    expect(setupHead('squeeze', HEAD, NOW).example).toEqual({ text: 'NOW, 24 Sep, your own screenshot', link: null });
+  });
+
+  it('still says that nobody has measured it while the head part is missing', () => {
+    expect(setupHead('squeeze', null, NOW)).toEqual({ rule: '', state: 'Nobody knows yet whether these do better than the rest.', example: null });
+  });
+});
+
+describe('the detail rail', () => {
+  it("shows every setup's figures for a company of either list", () => {
+    expect([dayLines(CNTS), averageLines(CNTS), rangeLines(FABK)]).toEqual([
+      ["Opened +84.3% from the last close · closed at 96% of the day's range", '108.2× the average dollar volume of the 20 days before', '+33.2% over the 60 days before'],
+      ['8, 21, 50 and 200-day averages: not in order', '+131.0% from the 21-day · +140.0% from the 200-day'],
+      ['Squeeze: day 1', 'Average true range of 14 days: 2.1% of the price', '-1.3% from the 52-week high'],
+    ]);
+  });
+
+  it('a figure without its history is unknown, not zero', () => {
+    expect([averageLines(ADVW), rangeLines(ADVW)[0]]).toEqual([['8, 21, 50 and 200-day averages: unknown, too few daily prices', '— from the 21-day · — from the 200-day'], 'Squeeze: unknown']);
+  });
+});
+
+describe('the words around the table', () => {
+  it('the strip gives the day of the lists and the companies read', () => {
+    expect(scanTiles(HEAD, NOW).map((t) => [t.label, t.value])).toEqual([['Session', '23 Dec'], ['Scanned', '5,230']]);
+    expect(scanTiles(null, NOW).map((t) => t.value)).toEqual(['—', '—']);
+  });
+
+  it('late prices, a hole in the prices and no data each say so', () => {
+    expect([problems(HEAD, NOW), problems(null, NOW)]).toEqual([[], []]);
+    expect(problems({ ...HEAD, data_as_of: '2026-12-22' }, NOW)).toEqual(["Prices are from 22 Dec; the newest session is 23 Dec. These are that day's lists."]);
+    expect(problems({ ...HEAD, prices_outage: true, missing: 900 }, NOW)[0]).toContain('900 of 5,230 companies have no price on this session');
+    expect([noDataText(HEAD), noDataText({ no_data: true, no_data_message: 'No session.' })]).toEqual([null, 'No session.']);
+  });
+
+  it('the fold names our own choices for each setup, and the footer what the list holds', () => {
+    expect(aboutLines(HEAD).slice(0, 2).map((line) => line.split(':')[0])).toEqual(['Episodic Pivot', 'Squeeze']);
+    expect(chartSetupsFooter({ shown: 2, total: 3, asof: '2026-12-23', nowMs: NOW, runId: 'testrun00000' }))
+      .toMatch(/^2 of 3 companies · .* · ADRs are in this list and not in the past test · .* · build testrun0 · /);
+  });
+});

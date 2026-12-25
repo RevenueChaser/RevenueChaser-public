@@ -91,7 +91,9 @@ export type ScreenKit = {
   renderCell: (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
   /** A gate chip's words, which are not the cell's own text: the table sizes the column by them. */
   drawnText?: (column: ColumnSpec, row: Row) => string | undefined;
-  scan: (head: Payload | null) => ReactNode;
+  scan: (head: Payload | null, nowMs: number) => ReactNode;
+  /** What stands over the open tab's list, on a board whose tabs each have their own words; `from` is its `rowsFrom`. */
+  tabHead?: (from: string | undefined, head: Payload | null, nowMs: number) => ReactNode;
   about: (head: Payload | null) => ReactNode;
   /** The part that holds a row's detail, where a board splits it over several; absent, the layout's one part. */
   detailPart?: (row: Payload) => string | null;

@@ -52,6 +52,27 @@ data class AsymmetricGrowthEnvelope(
     @SerialName("data") val data: AsymmetricGrowthData,
 )
 
+/** Chart Setups (v2 envelope): `data` of module_chart_setups.schema.json. */
+@Serializable
+data class ChartSetupsData(
+    @SerialName("episodic_pivot") val episodicPivot: List<JsonObject>,
+    @SerialName("squeeze") val squeeze: List<JsonObject>,
+)
+
+/** One list a setup, one row a company that meets it (module_chart_setups/build.py); what the screen says about each setup is in the chart-setups-head part. */
+@Serializable
+data class ChartSetupsEnvelope(
+    @SerialName("schema_version") val schemaVersion: Int,
+    @SerialName("board") val board: String,
+    @SerialName("run_id") val runId: String,
+    @SerialName("data_asof") val dataAsof: String? = null,
+    @SerialName("built_at") val builtAt: String,
+    @SerialName("private") val isPrivate: Boolean,
+    @SerialName("renderer") val renderer: String,
+    @SerialName("layout") val layout: JsonObject? = null,
+    @SerialName("data") val data: ChartSetupsData,
+)
+
 /** Co-movement (v2 envelope): `data` of module_comovement.schema.json. */
 @Serializable
 data class ComovementData(
@@ -263,4 +284,4 @@ data class WelcomeEnvelope(
 )
 
 /** Every board key a schema exists for, in file order. */
-val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_lifecycle", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_vix", "module_welcome")
+val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_chart_setups", "module_comovement", "module_fundamentals", "module_lifecycle", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_vix", "module_welcome")

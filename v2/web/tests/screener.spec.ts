@@ -413,3 +413,48 @@ for (const { width, height } of VIEWPORTS) {
     expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
   });
 }
+
+/** Chart Setups through the same screen (RC-public #68), its invented companies with the widest figures repeated to 300 a list. */
+const CHART_SETUPS = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'chartSetups.sample.json'), 'utf8'));
+
+async function openChartSetups(page: Page, width: number, height: number) {
+  const many = (base: Array<Record<string, unknown>>) => Array.from({ length: MAIN_ROWS }, (_, i) =>
+    i < base.length ? base[i] : {
+      ...base[i % base.length], ticker: `WDE${i}`, price: 1234.56, r1: 1.7712, r5: -0.1234, market_cap: 499.87e9, gap: 0.8437, volx: 1234.5,
+      in_range: 1, r60_before: 12.3456, over21: 1.3123, over200: 12.3456, atr14: 0.1234, high252: -0.9876,
+      ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
+    });
+  const { episodic_pivot, squeeze } = CHART_SETUPS.envelope.data;
+  const envelope = { ...CHART_SETUPS.envelope, data: { episodic_pivot: many(episodic_pivot), squeeze: many(squeeze) } };
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.context().route(/\/api\/v1\/boards\/module_chart_setups$/, (route) => route.fulfill(json(envelope)));
+  await page.context().route(/\/api\/v1\/boards\/module_chart_setups\/part\/chart-setups-head$/, (route) => route.fulfill(json({ data: CHART_SETUPS.head })));
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) => route.fulfill(json({ ok: true, lists: [] })));
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_chart_setups');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Chart Setups screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
+    await openChartSetups(page, width, height);
+    for (const [tab, last] of [['Episodic Pivot', '60 days before'], ['Squeeze', 'From 52-week high']]) {
+      await page.locator('.rc-segment', { hasText: tab }).click();
+      await expect(page.locator('[data-rc="setup"]')).toContainText('Not measured');
+      expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+      if (width === 412) {
+        await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+        continue;
+      }
+      await expect(page.locator('.rc-tr-head')).toContainText(last);
+      const miss = await gridMisses(page);
+      expect(miss.cells).toBeGreaterThan(0);
+      expect(Math.max(miss.edge, miss.align, miss.clip)).toBeLessThanOrEqual(0.5);
+      expect(await cutFigures(page)).toEqual([]);
+      await page.locator('.rc-tr[data-clickable="true"]').first().click();
+      await expect(page.locator('[data-rc="detail-rail"]')).toContainText('52-week high');
+      expect(await cutFigures(page)).toEqual([]);
+      expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+    }
+  });
+}

@@ -29,7 +29,7 @@ def test_a_pivot_day_worked_out_by_hand():
     day = setups.columns(bars).iloc[-1]
     assert day["gap"] == pytest.approx(0.11) and day["r1"] == pytest.approx(0.20)
     assert day["volx"] == pytest.approx(3.6)                 # 120 x 3,000 dollars against 100 x 1,000 a day
-    assert day["in_range"] == pytest.approx(10 / 15)
+    assert day["in_range"] == pytest.approx(10 / 15) and day["r5"] == pytest.approx(0.20)
     assert day["atr14"] == pytest.approx((13 * 2 + 25) / 14 / 120)      # 13 days of 2, then 125 - 100
     assert _hits("episodic_pivot", bars) == [30]
 
@@ -46,6 +46,11 @@ def test_a_day_that_misses_one_condition_is_no_pivot(day):
 
 def test_a_previous_close_of_zero_is_no_rise():
     assert _hits("episodic_pivot", _bars(_flat(30) + [(0, 0, 0, 0, 0), (111, 125, 110, 120, 9000)])) == []
+
+
+def test_a_low_of_zero_is_a_missing_low():
+    got = setups.columns(_touch(0)).iloc[-1]
+    assert got[["le200", "in_range", "atr14"]].isna().all() and 501 not in _hits("ema200_touch", _touch(0))
 
 
 def test_the_day_itself_is_not_in_its_usual_volume():

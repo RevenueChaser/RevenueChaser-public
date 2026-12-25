@@ -1,0 +1,85 @@
+"""The Chart Setups board's v2 ``layout`` (``v2/web/src/board/envelope.ts`` ``Layout``) and the words about each setup.
+
+``data`` holds one list a setup, and each is a tab with its own columns. There is no tab over all of them: two setups do
+not share a figure to compare them by.
+"""
+from __future__ import annotations
+
+from revenuechaser.module_chart_setups import setups
+
+LAYOUT_VERSION = 1
+HEAD_PART = "chart-setups-head"
+TITLE = "Chart Setups"
+
+#: A condition of ``setups.SETUPS`` in words, so the sentence on the screen carries the rule's own numbers.
+WORDS = {
+    "gap": "opens at least {percent}% above the last close",
+    "volume": "trades at least {times} times its average dollar volume of the 20 days before",
+    "day": "closes at least {percent}% {side}",
+    "squeeze": "is on the first day of a squeeze (two deviations of 20 closes are under 1.5 average true ranges)",
+    "stack": "has its 8, 21, 50 and 200-day exponential averages in that order, the shortest on top",
+}
+
+#: The setups with a list, in tab order. One stands here once its count over a year gave 1 to 80 companies on the middle
+#: day (plan section 5); ``a_day`` is that count, of 25 Dec 2026 over 252 sessions. The 200-day touch gave 250: no list.
+SHOWN = {
+    "episodic_pivot": {
+        "title": "Episodic Pivot", "a_day": 11,
+        "example": {"ticker": "MRNA", "day": "2026-08-19", "from": "the shared post",
+                    "link": "https://twitter.com/cevikfinance/status/2090447784079937979"},
+        "about": "The post asks for a big gap on news, at 3 to 5 times the usual volume. Our own choices: 10% for the gap, dollars "
+                 "over 20 days for the volume, and a close that keeps the 10%. The news itself is not checked, and neither is how long "
+                 "the stock had been forgotten: 60 days before shows it.",
+    },
+    "squeeze": {
+        "title": "Squeeze", "a_day": 34,
+        "example": {"ticker": "NOW", "day": "2026-09-24", "from": "your own screenshot", "link": None},
+        "about": "The screenshot shows a squeeze over 20 days with the four averages in order. Our own choices: the indicator's usual "
+                 "2 deviations and 1.5 ranges, and the first day only, so that a company is listed once and not every day.",
+    },
+}
+
+
+def rule(key: str) -> str:
+    """The setup's rule as one sentence."""
+    *first, last = (WORDS[c["kind"]].format(**c) for c in setups.SETUPS[key])
+    return f"Listed when the stock {' and '.join([', '.join(first), last] if first else [last])}."
+
+
+def _col(key, label, kind, **extra):
+    return {"key": key, "label": label, "kind": kind, **extra}
+
+
+# The day's own rise stands under the price as 1D, so it has no column of its own.
+_TICKER = _col("ticker", "Ticker", "text", detailKey="name")
+_PRICE = _col("price", "Price", "price", symbol="$", precision=2)
+_CAP = _col("market_cap", "Mkt cap", "currency", symbol="$")
+COLUMNS = {
+    "episodic_pivot": [
+        _TICKER, _PRICE,
+        _col("gap", "Gap", "percent", precision=1),
+        _col("volx", "Volume", "number", precision=1),
+        _col("in_range", "Close in range", "percent", precision=0),
+        _col("r60_before", "60 days before", "percent", precision=1),
+        _CAP],
+    "squeeze": [
+        _TICKER, _PRICE,
+        _col("over21", "Over EMA 21", "percent", precision=1),
+        _col("over200", "Over EMA 200", "percent", precision=1),
+        _col("atr14", "ATR 14", "percent", precision=1),
+        _col("high252", "From 52-week high", "percent", precision=1),
+        _CAP],
+}
+
+
+def layout() -> dict:
+    return {
+        "layout_version": LAYOUT_VERSION, "title": TITLE,
+        "scope": "US-listed companies whose daily bars met a written chart rule on the session",
+        "source": "identity spine (names) · daily bars and market caps (prices store)",
+        "head": HEAD_PART,
+        "panels": [{"id": key, "title": s["title"], "description": rule(key),
+                    "honestScope": "ADRs are in this list and not in the past test; nothing here is measured yet.",
+                    "body": {"kind": "table", "columns": COLUMNS[key], "rows": [], "rowsFrom": key, "sort": None}}
+                   for key, s in SHOWN.items()],
+    }
