@@ -45,7 +45,7 @@ from pathlib import Path
 
 import duckdb
 
-VERSION = 2                               # 2: CRSP linked by every CUSIP a security carried
+VERSION = 3                               # 2: CRSP linked by every CUSIP a security carried; 3: its share count where Compustat has none
 FIRST_YEAR, FIRST_RULE_YEAR, HALF_YEAR, LAST_YEAR = 1996, 1998, 2007, 2016
 EXCHANGES = (11, 12, 14)                  # NYSE, NYSE American, Nasdaq
 OTHERS = (17, 21)                         # NYSE Arca, Cboe BZX: CRSP prices them too
@@ -283,10 +283,10 @@ def _stage_rows(con) -> None:
                        FROM i)
             SELECT c.pos, f.sid,
                    {on}, {on},
-                   coalesce(volume > 0, false), close, close * shares, adv20, idx, idx_raw, bads, move,
+                   coalesce(volume > 0, false), close, close * coalesce(f.shares, w.shares), adv20, idx, idx_raw, bads, move,
                    {', '.join(f'over{k}' for k in AVERAGES)}, {', '.join(f'r{k}' for k in RETURNS)}, high252, volx
             FROM f JOIN sessions c ON c.d = f.d LEFT JOIN (SELECT DISTINCT sid FROM link) k ON k.sid = f.sid
-            LEFT JOIN (SELECT sid, d FROM crsp WHERE sid % {CHUNKS} = {part}) w ON w.sid = f.sid AND w.d = f.d ASOF LEFT JOIN ex e ON e.sid = f.sid AND f.d >= e.efffrom""")
+            LEFT JOIN (SELECT sid, d, shares FROM crsp WHERE sid % {CHUNKS} = {part}) w ON w.sid = f.sid AND w.d = f.d ASOF LEFT JOIN ex e ON e.sid = f.sid AND f.d >= e.efffrom""")
     # of two share classes on the list the one that trades more, known on the day
     con.execute("""UPDATE panel SET listed = false FROM (
             SELECT pos, sid FROM panel JOIN ids USING (sid) WHERE listed

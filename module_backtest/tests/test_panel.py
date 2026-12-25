@@ -178,6 +178,16 @@ def test_crsp_fills_a_company_and_the_days_compustat_has_no_close_for(world):
     assert _column(con, "MISSING", "cap")[SPAN[0]] == pytest.approx(10.0 * 1e6)
 
 
+def test_crsps_share_count_gives_the_size_while_compustat_has_none(world):
+    """Compustat's count begins in April 1998; without a size every company would pay the smallest one's costs."""
+    world.no_crsp.add("EARLY")
+    world.add("EARLY", dict.fromkeys(SPAN, 10.0), shares=lambda d: None if d < SPAN[80] else 2e6)
+    world.crsp += [("EARLY", d, 10.0, 0.0) for d in SPAN]
+    con, _ = world.stage()
+    cap = _column(con, "EARLY", "cap")
+    assert (cap[SPAN[0]], cap[SPAN[79]], cap[SPAN[80]]) == pytest.approx((1e7, 1e7, 2e7))
+
+
 def test_where_the_two_sources_do_not_touch_the_fall_between_them_counts(world):
     """CRSP alone knows the company while it is listed; Compustat's closes begin on OTC, days after the drop."""
     world.add("STAYS", dict.fromkeys(SPAN, 10.0))

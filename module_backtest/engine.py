@@ -21,10 +21,11 @@ import numpy as np
 
 from . import panel as _panel
 from . import rules as _rules
+from .costs import EDGES
 
 HARSH = -0.30                      # Shumway (1997), the mean return on a delisting for cause
 MAIN, RAW, LOSS = 0, 1, 2
-VERSION = 1
+VERSION = 2
 
 #: (the evening before's columns, companies of its list that can be bought today, today's session) -> companies to buy
 Picker = Callable[[dict, np.ndarray, int], np.ndarray]
@@ -94,6 +95,7 @@ class Book:
     counts_skipped: bool = True
     trades: int = 0
     rounds: int = 0
+    small: int = 0                 # purchases in companies of the smallest size of the cost table, or of no known size
     skipped: int = 0               # chosen the evening before, no trade on the day
     left_out: int = 0              # company-days of the list whose window crosses a turn no split explains
     ended: int = 0
@@ -108,12 +110,14 @@ class Book:
         self.rate = np.zeros(self.size)                   # the cost of selling it; 0 for one that ended as cash
         self.seen = np.zeros(self.size, dtype=bool)
 
-    def _settle(self, at: int, kept: np.ndarray | None = None) -> None:
-        """The trades of the rounds that end on day ``at``: the whole sale, or for a company kept the way back to one stake."""
+    def _settle(self, at: int, kept: np.ndarray | None = None, cost: np.ndarray | None = None) -> None:
+        """The trades of the rounds that end on day ``at``: the whole sale, or for a company kept the way back to one stake,
+        at ``cost``, what a trade in each of ``kept`` costs now."""
         due = np.flatnonzero(self.free_at == at)
         if len(due):
             trade = self.worth[:, due]
             if kept is not None:
+                self.rate[kept] = cost
                 stays = np.isin(due, kept)
                 trade[:, stays] = np.abs(trade[:, stays] - 1)
             self.cost[:, at] += (trade * self.rate[due]).sum(axis=1)
@@ -124,7 +128,7 @@ def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cos
     session ``first``; ``curve`` is the list's cohort of the day, for one unit."""
     end = min(at + hold, book.days - 1)
     kept = book.free_at[sids] == at
-    book._settle(at, sids[kept])
+    book._settle(at, sids[kept], cost[kept])
     if not len(sids):
         return
     for v, table in enumerate(values):
@@ -183,6 +187,7 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
                     sids = sids[~busy]
                     if len(sids) and curve is None:
                         curve = [(v[t:end + 1, pool] / v[t, pool]).mean(axis=1, dtype=np.float64) for v in values]
+                    book.small += int((~(evening["cap"][sids] >= EDGES[0]) & (book.free_at[sids] != at)).sum())
                     _cohort(book, sids, at, hold, values, first, curve, costs(evening["cap"][sids], year < _panel.HALF_YEAR), stop)
                     over = (stop[sids] >= at) & (stop[sids] < first + end)
                     book.ended += int(over.sum())
