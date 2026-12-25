@@ -100,9 +100,11 @@ def _cik_of(ticker: str) -> str | None:
 
 def _direction(answer: dict) -> str:
     """The guide's direction, or "". ``none`` beside guide rows is no "No guide": the model also writes it for a guide
-    that is not compared with the last one (#2816)."""
+    that is not compared with the last one (#2816). A guide row the check dropped counts too: it was read, so whether
+    there is a guide is unknown."""
     value = (answer.get("guide_direction") or {}).get("value") or ""
-    return "" if value == "none" and answer.get("guide") else value
+    read = answer.get("guide") or any(d.get("field") == "guide" for d in answer.get("dropped") or [])
+    return "" if value == "none" and read else value
 
 
 def peers(ticker: str) -> list[dict]:

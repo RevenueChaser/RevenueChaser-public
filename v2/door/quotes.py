@@ -9,9 +9,10 @@ banner reaches every client (A8, A14).
 
 The symbol set is the ingest's (Brain, 6 Dec 2026 18:56 Amsterdam): it reads the watch lists and writes the symbols
 on a line to ``<p>:symbols``. The door reads Redis only: no ``?symbols=``, no call to the dashboard, and no write but
-the marks of what a screen needs live.
+the marks of what a screen needs live and the time the phone last asked for alerts (``<p>:alerts:phone``).
 
 ``GET /api/v1/quotes/stream`` sends the same frames as server-sent events, so a move reaches the screen without a poll.
+``GET /api/v1/alerts`` is avo's price alerts as the live lane sees them (#1238 step 17), the phone's way to a message.
 ``GET /api/v1/bars/<sym>`` is the 1-minute chart of a ticker a screen opened with ``sym=`` (#1684). With ``tf=`` or
 ``ind=`` the door folds the bars and calculates the indicators (``core/chart_indicators.py``); ``GET /api/v1/indicators``
 says which there are.
@@ -40,6 +41,8 @@ STREAM_EVERY_S = 0.5         # how often a stream looks for moved quotes
 STREAM_BEAT_S = 10           # a frame at least this often, so a dead connection is noticed on both ends
 STREAM_MARK_S = 5            # renews the marks inside wants.WANT_TTL_S
 STREAM_MAX_S = 300           # then the browser's EventSource reconnects with Last-Event-ID and misses nothing
+ALERTS_WAIT_MAX_S = 25       # how long the alerts route holds an answer until something new fired
+ALERTS_LATE_S = 60           # the live lane reads the alerts every 15 s; older than this it is not watching
 MAX_STREAMS = 8              # one reader with a few tabs; each open stream asks Redis twice a second
 PREFIX = "rc"                # the ingest's key prefix; tests point it at their own
 KEPT_CHARTS = 16             # calculated charts held for a second reader: 4 open tickers, a few choices each
@@ -79,6 +82,28 @@ def frame(r, since: int, now: float, *, prefix: str = "rc", beat: bool = False) 
     if not quotes and feed["state"] == "live" and since and not beat:
         return None
     return {"seq": seq, "feed": feed, "quotes": quotes}
+
+
+def alerts(r, now: float, *, prefix: str = "rc") -> dict | None:
+    """The live lane's copy of the alerts (``v2/live/alerts.py``) with what the screens ask beside it: whether prices are
+    watched now and why not, the last quote of each armed ticker, and when the phone last asked. None without a copy."""
+    raw = r.get(f"{prefix}:alerts")
+    if raw is None:
+        return None
+    doc = json.loads(raw)
+    feed = r.hgetall(f"{prefix}:feed")
+    state, late = feed_status(feed, now), now - doc["at"] > ALERTS_LATE_S
+    not_live = json.loads(feed.get("not_live") or "{}")
+    pipe = r.pipeline()
+    for sym in doc["tickers"]:
+        pipe.hgetall(f"{prefix}:quote:{sym}")
+    quotes = {s: _numbers(q) for s, q in zip(doc["tickers"], pipe.execute()) if q}
+    asked = r.get(f"{prefix}:alerts:phone")
+    why = "the live lane has stopped reading the alerts" if late else feed.get("last_error") or "live prices are late"
+    return {**doc, "watched": state == "live" and not late, "quotes": quotes,
+            "why": "" if state == "live" and not late else why,
+            "not_live": {s: not_live[s] for s in doc["tickers"] if s in not_live},
+            "phone_asked": float(asked) if asked else None}
 
 
 _CLIENT: dict[str, object] = {}
@@ -231,6 +256,29 @@ def register(app, api: str) -> None:
     def get_indicators() -> Response:
         """The bar sizes and indicators ``/bars`` can be asked for. It needs no live lane."""
         return JSONResponse(chart_indicators.registry(), headers=headers)
+
+    @app.get(f"{api}/alerts")
+    async def get_alerts(request: Request, seen: str | None = Query(None, pattern=r"^\d{1,9}$"),
+                         wait: int = Query(0, ge=0, le=ALERTS_WAIT_MAX_S), phone: bool = False) -> Response:
+        """The newest messages. With ``seen`` (the ``version`` the caller has) and ``wait`` the answer is held until the
+        version changes, so a message reaches the phone within a second; ``phone`` notes when the phone last asked."""
+        def look() -> tuple[bool, Response]:
+            said = {}
+
+            def read(r):
+                if phone:
+                    r.set(f"{PREFIX}:alerts:phone", now())
+                said["doc"] = doc = alerts(r, now(), prefix=PREFIX)
+                return refuse(404, "the live lane has not read the alerts yet") if doc is None else JSONResponse(doc, headers=headers)
+            answer = lane(read)
+            return bool(said.get("doc")) and said["doc"]["version"] == seen, answer
+
+        until = time.monotonic() + wait
+        while True:
+            same, answer = await run_in_threadpool(look)
+            if not same or time.monotonic() >= until or await request.is_disconnected():
+                return answer
+            await asyncio.sleep(1)
 
     @app.get(f"{api}/bars/{{sym}}")
     def get_bars(request: Request, sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0),

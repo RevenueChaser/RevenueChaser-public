@@ -113,6 +113,8 @@ def test_project_and_public_addresses_pass(text):
 def test_a_brokerage_account_id_is_found():
     assert "account_id" in _kinds("n.md", "account " + "U" + "1234567" + " positions\n")
     assert "account_id" in _kinds("n.md", "paper " + "DU" + "7654321\n")
+    assert "account_id" in _kinds("n.md", "advisor " + "F" + "1234567\n")
+    assert "account_id" in _kinds("n.md", "older " + "I" + "1234567\n")
 
 
 # --- paths that must never be tracked ----------------------------------------------------------------------------

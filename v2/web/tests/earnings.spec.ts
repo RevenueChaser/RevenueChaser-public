@@ -54,6 +54,14 @@ const broken = (page: Page) =>
       return words;
     }),
   );
+/** The controls of the filter bar that lie over one another. */
+const over = (page: Page) =>
+  page.evaluate(() => {
+    const boxes = [...document.querySelectorAll<HTMLElement>('[data-rc="filter-bar"] :is(button, input)')].map((e) => ({ name: e.textContent || e.getAttribute('aria-label'), r: e.getBoundingClientRect() }));
+    return boxes.flatMap((a, i) =>
+      boxes.slice(i + 1).filter((b) => a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1).map((b) => `${a.name} x ${b.name}`),
+    );
+  });
 const sideways = (page: Page) => page.evaluate(() => (document.scrollingElement as Element).scrollWidth - window.innerWidth);
 
 for (const theme of ['light', 'dark'] as const) {
@@ -75,6 +83,7 @@ for (const theme of ['light', 'dark'] as const) {
       await open(page, view);
       expect(await cut(page), view).toEqual([]);
       expect(await sideways(page), view).toBeLessThanOrEqual(0);
+      expect(await over(page), view).toEqual([]);
       await page.screenshot({ path: join(SHOTS, `earnings-${i}-${theme}.png`), fullPage: true });
     }
     await page.keyboard.press('Enter');
@@ -83,6 +92,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(await cut(page), 'open name').toEqual([]);
     expect(await broken(page), 'open name').toEqual([]);
     expect(await sideways(page), 'open name').toBeLessThanOrEqual(0);
+    expect(await over(page), 'open name').toEqual([]);
     await page.screenshot({ path: join(SHOTS, `earnings-open-${theme}.png`), fullPage: true });
     expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   });

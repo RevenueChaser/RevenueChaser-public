@@ -94,6 +94,7 @@ E2E_BY_BOARD: dict[str, tuple[str, ...]] = {
     "module_leaps": ("test_board_leaps.py",),
     "module_news": (),
     "module_oipd": ("test_board_oipd.py",),
+    "module_portfolio": (),
     "module_relatedness": (),
     "module_sec_13f": ("test_board_sec_13f.py", "test_watchlist_pair.py"),
     "module_sector_rotation": ("test_board_sector_rotation.py",),
