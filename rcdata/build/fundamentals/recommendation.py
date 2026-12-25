@@ -59,11 +59,12 @@ RETRIED_KINDS = ("fetch_failed",)
 REFUSED = ".refused"
 
 #: From this likeness on, two company names are one company's (:func:`same_name`). Of the 153 answers of 25 Dec 2026
-#: that no ticker of ours explained, 142 stood at 0.82 or more and the other 11 at 0.67 or less. Not
+#: that no ticker of ours explained, 142 stood above 0.81 and the other 11 at 0.67 or less. Not
 #: ``names.name_score``: it calls a name that contains the other the same (Oracle, Oracle Financial Services Software).
 NAME_MIN = 0.8
 #: The companies' own names where the SEC's list has a translation or another form, by the ticker we ask. Each was read
 #: by hand on 25 Dec 2026; a new one is added the same way, from the open issue that names both, never by a lower bar.
+#: QVCG is left out on purpose: the source calls it "Old QVC Group", which may be the company before its restructuring.
 OWN_NAMES = {
     "ASR": "Grupo Aeroportuario del Sureste SAB de CV",
     "CRESY": "Cresud SACIF y A",
