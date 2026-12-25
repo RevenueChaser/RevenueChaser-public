@@ -36,7 +36,7 @@ def route_label(path: str) -> str:
     """
     api = config.API_PREFIX
     if path in (f"{api}/health", f"{api}/version", f"{api}/boards", f"{api}/metrics", f"{api}/quotes",   # quotes: #2135
-                f"{api}/quotes/stream"):
+                f"{api}/quotes/stream", f"{api}/indicators"):
         return path
     if path == f"{api}/marks":
         return path
