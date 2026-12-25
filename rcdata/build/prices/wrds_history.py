@@ -600,19 +600,7 @@ class WrdsPrices:
             as_of = date.fromisoformat(meta["as_of"])
             final = partition_path(table, year) if year is not None else snapshot_path(table, as_of)
             out.append(self._write(ctx, table, year, raw, meta, final))
-        ctx.next_check_due = self._next_ask(ctx.as_of)
         return out
-
-    @staticmethod
-    def _next_ask(as_of: date | None) -> str | None:
-        """The day to ask again after a run on ``as_of``: the next session, but tomorrow while Compustat does not hold
-        the newest session yet. It gets a session's bar the morning after, and that morning can be a holiday or a
-        Saturday: on 24 Dec 2026 the next ask was 28 Dec, so the bars of the 24th were four days late."""
-        session = base.session_date_of(as_of) if as_of else None
-        if session is None:
-            return None                       # past the calendar's table: ``base._finish`` decides
-        held = secd.last_session(as_of)
-        return base.next_due(as_of) if held and held >= session else (as_of + timedelta(days=1)).isoformat()
 
     def _write(self, ctx: base.RunContext, table: str, year: int | None, raw: Path, meta: dict, final: Path) -> Path:
         with tempfile.TemporaryDirectory(dir=serving.scratch_dir("wrds-prices", raw.parent),
@@ -734,7 +722,7 @@ class WrdsPrices:
                 ctx.notes.append(f"{TABLES[t]['wrds']} {span[0]}-{span[1]}: {span[2]} rows staged")
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (newest or ctx.as_of or self.default_as_of()).isoformat(), "rows": rows,
-                "added": added, "removed": removed, "coverage": None, "next_check_due": self._next_ask(ctx.as_of)}
+                "added": added, "removed": removed, "coverage": None}
 
 
 # ── The served history (read by ``prices/serving``, over the staging tables above) ───────────────────────────

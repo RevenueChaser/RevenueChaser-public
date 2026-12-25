@@ -11,7 +11,7 @@ were read from WRDS's ``information_schema`` on homesrv (1 Nov 2026)."""
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 import pytest
@@ -189,18 +189,20 @@ def _asked(conn) -> list[str]:
 def test_a_session_before_a_closed_day_is_asked_the_next_morning(fake, monkeypatch, held, ran, again):
     conn, _ = fake
     conn.data["comp.secd"] = [_secd("001690", "01", held, "AAPL", 201.0, 1.0, 1.0113)]
+    ds = DATASETS[wrds_history.NAME]
 
-    def at(day):
+    def due_on(day):
         when = datetime.fromisoformat(f"{day}T15:00:00+00:00")
         monkeypatch.setattr(calendar, "_now", lambda: when)
-    at(ran)
-    ds = DATASETS[wrds_history.NAME]
-    for params in ({"no_duckdb": True}, {"build_only": True}):      # the storage fetch, then the storage build
-        row = base.run_request({"dataset": ds.name, "requested_by": "cli", "params": params})
-        assert row["result"] != "failed" and row["next_check_due"] == again, row
-    assert due.is_due(ds, "parquet")[0] is False                    # one ask a day
-    at(again)
-    assert due.is_due(ds, "parquet")[0] is True
+        return due.is_due(ds, "parquet")[0]
+    due_on(ran)
+    row = base.run_request({"dataset": ds.name, "requested_by": "cli", "params": {"no_duckdb": True}})
+    assert row["result"] == "skipped", row                          # staged, as the storage fetch leaves it
+    day = date.fromisoformat(ran)
+    while day < date.fromisoformat(again):
+        assert due_on(day.isoformat()) is False, day                # one ask a day, none on a day with nothing new
+        day += timedelta(days=1)
+    assert due_on(again) is True
 
 
 # ── What is asked ─────────────────────────────────────────────────────────────────────────────────────────────
