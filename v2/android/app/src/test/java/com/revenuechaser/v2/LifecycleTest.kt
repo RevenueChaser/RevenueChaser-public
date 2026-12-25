@@ -110,7 +110,7 @@ class LifecycleTest {
 
     @Test fun footerAndMenu() {
         assertEquals(
-            "2 of 5 companies · identity spine (names) · daily bars and market caps (prices store) · SEC annual reports · as of 23 Dec · 2 days ago · build testrun0",
+            "2 of 5 companies · stored names, prices and market caps · SEC annual reports · as of 23 Dec · 2 days ago · build testrun0",
             lifecycleFooter(2, 5, "2026-12-23", now, "testrun00000", ZoneOffset.UTC),
         )
         assertTrue("Lifecycle" in DESTS.filterIsInstance<Dest.Group>().first { it.label == "Screeners" }.boards.filter { it.native }.map { it.name })
