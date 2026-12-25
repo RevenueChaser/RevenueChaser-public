@@ -1014,6 +1014,14 @@
     "empty": "This section is not in the reading."
    }
   ],
+  "skipped": {
+   "head": "3 reports not shown. A reading pass is started by hand and reads up to 4 reports.",
+   "lines": [
+    "weekly-2031-05-23.pdf: waiting for its reading (1 of 2 tries failed, the last: the reading has no cells) · next try: the next reading pass",
+    "weekly-2031-05-16.pdf: unreadable: a layout that is not read · no next try while its reading stays the same",
+    "weekly-2031-05-09.pdf: reading could not be checked — no date on its page · next try: the next reading pass checks its stored reading"
+   ]
+  },
   "files": [
    "weekly-2031-08-29.pdf: read, some cells rejected (2 of 24 cells rejected)",
    "weekly-2031-08-22.pdf: read, every cell checked",
@@ -1988,6 +1996,14 @@
     "empty": "This section is not in the reading."
    }
   ],
+  "skipped": {
+   "head": "3 reports not shown. A reading pass is started by hand and reads up to 4 reports.",
+   "lines": [
+    "weekly-2031-05-23.pdf: waiting for its reading (1 of 2 tries failed, the last: the reading has no cells) · next try: the next reading pass",
+    "weekly-2031-05-16.pdf: unreadable: a layout that is not read · no next try while its reading stays the same",
+    "weekly-2031-05-09.pdf: reading could not be checked — no date on its page · next try: the next reading pass checks its stored reading"
+   ]
+  },
   "files": [
    "weekly-2031-08-29.pdf: read, some cells rejected (2 of 24 cells rejected)",
    "weekly-2031-08-22.pdf: read, every cell checked",
@@ -2028,6 +2044,10 @@
    "rows": []
   },
   "sections": [],
+  "skipped": {
+   "head": "",
+   "lines": []
+  },
   "files": []
  },
  "debts": {

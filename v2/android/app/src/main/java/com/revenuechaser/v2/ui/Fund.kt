@@ -250,9 +250,10 @@ fun helpText(head: JsonObject?): String {
         "weaker evidence; Asia Pacific and EMEA not compared)."
 }
 
-/** The fold's paragraphs in the web's order: sub-line, provenance, summary, country line, funnel, help, price, disclaimer. */
+/** The fold's paragraphs in the web's order: sub-line, provenance, summary, country line, scan line, funnel, help, price,
+ * disclaimer. */
 fun aboutLines(head: JsonObject?): List<String> =
-    listOfNotNull(SUB_LINE, provenance(head), summaryProse(head), countrySummary(head)) + funnelRows(head).map(::funnelLine) +
+    listOfNotNull(SUB_LINE, provenance(head), summaryProse(head), countrySummary(head), head?.str("scan_line")) + funnelRows(head).map(::funnelLine) +
         listOf(helpText(head), PRICE_LINE, DISCLAIMER)
 
 // ── Turnaround (W16) ──

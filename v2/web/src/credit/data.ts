@@ -18,6 +18,8 @@ export type Report = {
   weeks: Array<{ date: string; label: string }>;
   trend: Trend;
   sections: Section[];
+  /** The reports that show no values, each with its reason and its next try (#1834 N5). */
+  skipped?: { head: string; lines: string[] };
   files: string[];
 };
 
