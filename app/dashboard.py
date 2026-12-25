@@ -335,6 +335,9 @@ jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], require
 # Credit report (#63): EVREN reads waiting reports (#2346, job credit_report.reading), then the pass checks the
 # inbox's weekly PDFs and their readings into boards/credit_report.duckdb. Produces nothing: the page reads the board.
 jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False, lane="long")
+# Portfolio (#1818): the owner's positions from IBKR's Flex report into boards/portfolio.duckdb. On the long lane because
+# IBKR can take minutes to make a report. Produces nothing: the screen reads the board file.
+jobs.register("portfolio", runners.run_portfolio, [], requires_uw=False, lane="long")
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -1191,6 +1194,18 @@ def run_credit_report():
     if refused:
         return refused
     return _submit("credit_report", {})
+
+
+@app.route("/run/portfolio", methods=["POST"])
+def run_portfolio():
+    """The Portfolio board's report (#1818), one pass at a time. ``scheduled=1``: only when a report is due."""
+    refused = _busy(("portfolio",), "A Portfolio report is already queued or running.")
+    if refused:
+        return refused
+    from revenuechaser.core.providers import ibkr_flex
+    if not ibkr_flex.configured():
+        return jsonify({"ok": False, "error": ibkr_flex.NOT_SET[1]}), 400
+    return _submit("portfolio", {"scheduled": request.form.get("scheduled") == "1", "asked_at": time.time()})
 
 
 @app.route("/run/module_news", methods=["POST"])
