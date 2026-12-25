@@ -63,7 +63,7 @@ export const RANGES = { '1M': 21, '3M': 63, '6M': 126, '1Y': 252, '5Y': 1260 } a
 export type Range = keyof typeof RANGES;
 export const rangeFrom = (search: string): Range => {
   const asked = new URLSearchParams(search).get('range') ?? '';
-  return asked in RANGES ? (asked as Range) : '1Y';
+  return Object.keys(RANGES).includes(asked) ? (asked as Range) : '1Y';
 };
 /** The closes of one range: the line starts at the close its return tile is measured from. */
 export function chartOf(p: Price, range: Range): ChartBody {

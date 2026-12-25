@@ -169,16 +169,19 @@ describe('the watch-list tile (W11)', () => {
 
   it("a row's list sheet leads to the company's page, and on that page has no such row (#1238)", async () => {
     window.history.replaceState(null, '', '/?view=board&board=module_leaps');
-    const { container } = render(<Harness fetchFn={vi.fn(() => answer(LISTS)) as unknown as typeof fetch} onRow={() => undefined} />);
-    await waitFor(() => expect(tile(container, 'AAPL').getAttribute('aria-pressed')).toBe('true'));
-    fireEvent.click(tile(container, 'AAPL'));
-    const row = () => [...container.querySelectorAll('.rc-sheet-row')].find((e) => e.textContent?.includes('Ticker page')) as HTMLElement | undefined;
-    fireEvent.click(row()!);
+    const sheet = async () => {
+      const { container, unmount } = render(<Harness fetchFn={vi.fn(() => answer(LISTS)) as unknown as typeof fetch} onRow={() => undefined} />);
+      await waitFor(() => expect(tile(container, 'AAPL').getAttribute('aria-pressed')).toBe('true'));
+      fireEvent.click(tile(container, 'AAPL'));
+      const rows = [...container.querySelectorAll<HTMLElement>('.rc-sheet-row')];
+      expect(rows.length).toBeGreaterThan(0);
+      return { page: rows.find((e) => e.textContent?.includes('Ticker page')), unmount };
+    };
+    const onBoard = await sheet();
+    fireEvent.click(onBoard.page!);
     expect(window.location.search).toBe('?view=ticker&ticker=AAPL');
-    fireEvent.click(tile(container, 'AAPL'));
-    if (container.querySelector('.rc-sheet-row') === null) fireEvent.click(tile(container, 'AAPL'));
-    expect(container.querySelector('.rc-sheet-row')).not.toBeNull();
-    expect(row()).toBeUndefined();
+    onBoard.unmount();
+    expect((await sheet()).page).toBeUndefined();
     window.history.replaceState(null, '', '/');
   });
 
