@@ -687,8 +687,9 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
     bars the live file holds: they are copied over before the counts, so the store is never narrowed by a source
     that stopped. So is a day the live file serves that a newer exchange history calls not listed (``_unlisted_day``):
     the name snapshots come weeks apart, so a stock that fell over the counter is served some days more, and the next
-    snapshot took those bars back (25 Dec 2026: 312 bars of 26 securities, and every build refused). They stay (S18);
-    a day the live file does not hold is not added.
+    snapshot took those bars back (25 Dec 2026: 312 bars of 26 securities, and every build refused). They stay (S18),
+    also where Yahoo has the day (25 of the bars): a change of source inside the row would drop the day's share count and
+    so its cap. A day the live file does not hold is not added.
 
     The rows are compared **per security id as well as over the file** (#1096). The file total alone let a served
     name lose bars whenever the rest of the file grew by more: the 19 Nov 2026 whole build (request #800) grew

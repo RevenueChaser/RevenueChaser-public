@@ -194,7 +194,10 @@ def test_days_a_newer_exchange_history_calls_over_the_counter_keep_their_stored_
 
 
 def test_an_unlisted_day_keeps_only_the_bar_its_own_series_gave(live):
-    """A lost bar whose close is not the unlisted day's (a predecessor's line, another series) is still a loss."""
+    """A lost bar whose close is not the unlisted day's (a predecessor's line, another series) is still a loss. A stored
+    bar stays its own where Yahoo has the day too (SAFX, HCTI: 25 days on 25 Dec 2026)."""
+    live_bars = "SELECT * FROM price_bar_daily WHERE security_id = ? ORDER BY session_date"
+    want = [tuple(r.values()) for r in _q(live_bars, [AAPL])]
     ctx = base.RunContext(run_id="t", dataset=prices_serving.NAME)
     for off, refused in ((0.0, False), (1.0, True)):
         con = _shrunk_build(f"security_id = '{AAPL}' AND session_date >= '2016-01-01'")
@@ -207,7 +210,11 @@ def test_an_unlisted_day_keeps_only_the_bar_its_own_series_gave(live):
                 with pytest.raises(ValueError, match="bars inside 1 securities"):
                     prices_serving._refuse_shrink(ctx, con)
             else:
+                con.execute("INSERT INTO price_bar_daily BY NAME SELECT * REPLACE ('yfinance/bars' AS source, "
+                            "CAST(NULL AS DOUBLE) AS shares_outstanding, DATE '2026-10-27' AS session_date) "
+                            "FROM price_bar_daily WHERE security_id = ? LIMIT 1", [AAPL])
                 prices_serving._refuse_shrink(ctx, con)
+                assert con.execute(live_bars, [AAPL]).fetchall() == want
         finally:
             con.close()
 
