@@ -11,14 +11,14 @@ were read from WRDS's ``information_schema`` on homesrv (1 Nov 2026)."""
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 import pytest
 
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import caps, ops, read, serving
-from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build import DATASETS, base, due
 from revenuechaser.rcdata.build.prices import actions, bars, cover_shares, floats, wrds_history
 from revenuechaser.rcdata.build.prices import serving as prices_serving
 from revenuechaser.rcdata.build.prices import stage as prices_stage
@@ -174,6 +174,35 @@ def _asked(conn) -> list[str]:
         year = re.search(r"BETWEEN '(\d{4})", sql)
         out.append(f"{table} {year.group(1)}" if year else table)
     return out
+
+
+# ── When it is asked again ────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("held, ran, again", [
+    ("2026-10-27", "2026-10-28", "2026-10-29"),     # an ordinary day: yesterday's bar is in, today's comes tomorrow
+    ("2026-12-23", "2026-12-24", "2026-12-25"),     # the day before a holiday: its bar comes on the holiday
+    ("2026-12-23", "2026-12-25", "2026-12-26"),     # not published on the holiday: once more the next morning
+    ("2026-12-24", "2026-12-25", "2026-12-28"),     # published: nothing new before the next session
+    ("2026-09-03", "2026-09-04", "2026-09-05"),     # the Friday before Labor Day
+    ("2026-09-04", "2026-09-05", "2026-09-08"),
+])
+def test_a_session_before_a_closed_day_is_asked_the_next_morning(fake, monkeypatch, held, ran, again):
+    conn, _ = fake
+    conn.data["comp.secd"] = [_secd("001690", "01", held, "AAPL", 201.0, 1.0, 1.0113)]
+    ds = DATASETS[wrds_history.NAME]
+
+    def due_on(day):
+        when = datetime.fromisoformat(f"{day}T15:00:00+00:00")
+        monkeypatch.setattr(calendar, "_now", lambda: when)
+        return due.is_due(ds, "parquet")[0]
+    due_on(ran)
+    row = base.run_request({"dataset": ds.name, "requested_by": "cli", "params": {"no_duckdb": True}})
+    assert row["result"] == "skipped", row                          # staged, as the storage fetch leaves it
+    day = date.fromisoformat(ran)
+    while day < date.fromisoformat(again):
+        assert due_on(day.isoformat()) is False, day                # one ask a day, none on a day with nothing new
+        day += timedelta(days=1)
+    assert due_on(again) is True
 
 
 # ── What is asked ─────────────────────────────────────────────────────────────────────────────────────────────

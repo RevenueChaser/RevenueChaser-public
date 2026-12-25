@@ -1472,7 +1472,8 @@ session short. Otherwise a dataset never built, or whose last check failed or wa
 is due. With cadence `daily` (the default, and what an unknown cadence reads as) it is due once its own
 `default_as_of()` reaches the last check's `next_check_due`: the SPX slice after the next session is complete, the
 market series (as-of today) on the first pass of each trading day. `weekly` and `monthly` are due 7 and 30 days after
-the last check. A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
+the last check. `wrds/prices` is due again the next day, trading day or not, while the newest session's bar is not in
+(Compustat publishes it the morning after). A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
 loop run (`run` without `--once`) does this once, at start. A due-step error (a due check that raised, `ops.sqlite`
 locked or Redis not answering while queueing) is printed, the queue is still drained, and the pass exits 1. A second `--once` started while
 one runs exits 3 on the `rcdata_build` lock before its due step; `--fetch-only` holds no such lock, so two of
@@ -2702,7 +2703,10 @@ not pay for the answer again. An `ok` answer on (question, prompt version, compa
 an answer under the question's current prompt version first, then the newest filing. Every call writes one row to the request log (the
 question, the company, the chunk, and `ok`, `unusable reply` or the error with its words). One asker at a time,
 whoever started the run (the lock `sec_reads_ask`); a question is finished and in Parquet before the next one is
-planned, so registration order is run order. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
+planned, so registration order is run order. Inside one question the companies are asked by CIK, unless it names an `order`:
+`earnings.call` asks the watch lists first, then every company by its next report day (#2719). A question with
+`stamp_reading` keeps in its answer when, by which run and by which model it was read (`answer.read`); a recheck moves
+`fetched_at` and `run_id` and leaves that alone. A writer that is down (a 429 after the client's own retries, a 5xx, a capacity
 refusal waited out) skips that writer's questions and does **not** fail the run (`reads.outage`): every company stays
 stale for the next pass and the note names the writer, because a failed run exits 1 and the chain behind it does not
 run that night. A rejected key still fails it, and a run whose first five replies are all unusable stops as failed and

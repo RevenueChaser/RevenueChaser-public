@@ -92,6 +92,8 @@ class Reply:
     calls: int = 0
     tokens_in: int = 0
     tokens_out: int = 0
+    #: The model the provider's last reply names, which may differ from the one asked for; "" when it names none.
+    model: str = ""
     #: Why the last unusable chunk was unusable (the error's name and words, or ``unusable reply``); "" when none.
     error: str = ""
     #: ``stop`` was a transient error the run tolerates: the company was cut short, the run goes on.
@@ -235,7 +237,7 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict)
     raws: list[str] = []
     missing: list[int] = []
     chunks = q.messages(job.input)
-    sent = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "error": ""}
+    sent = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "error": "", "model": ""}
 
     def log(i: int, result: str, t0: float) -> None:
         """One request-log row per call (avo, 15 Nov 2026: every failure is kept with how it failed)."""
@@ -268,6 +270,7 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict)
         sent["calls"] += 1
         sent["tokens_in"] += int(usage.get("prompt_tokens") or 0)
         sent["tokens_out"] += int(usage.get("completion_tokens") or 0)
+        sent["model"] = str(usage.get("model") or sent["model"])
         parsed = _parse(q, reply, chunk) if reply else None
         cut = bool(reply) and parsed is None and usage.get("finish_reason") == "length"
         with lock:
