@@ -1,6 +1,6 @@
 /** The Alerts screen (#1238 step 17): set a price, see what is armed and what fired. Not a board: it has no run and no
  * data day. The messages reach avo through the phone app; this screen says whether that path works. */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppBar, CommandBox, Dialog, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine, SymbolTile } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
@@ -35,23 +35,32 @@ export default function AlertsScreen() {
   const [names, askNames] = useTickerNames();
   const lists = useWatchLists(KEY);
 
+  /** Counts the presses: a read that began before one would put the list from before it back. */
+  const presses = useRef(0);
+
   const read = useCallback(() => {
     if (!pinned) setNowMs(Date.now());
-    kept().then((d) => (setData(d), setReadWhy(null)), (e: unknown) => setReadWhy(wordsOf(e)));
+    const before = presses.current;
+    kept().then((d) => (before === presses.current && setData(d), setReadWhy(null)), (e: unknown) => setReadWhy(wordsOf(e)));
     readWatch().then((d) => setWatch({ d, why: null }), (e: unknown) => setWatch({ d: null, why: wordsOf(e) }));
   }, [pinned]);
   useEffect(() => {
     read();
     const timer = window.setInterval(() => document.hidden || read(), READ_EVERY_MS);
-    return () => window.clearInterval(timer);
+    const back = () => document.hidden || read();
+    document.addEventListener('visibilitychange', back);
+    return () => (window.clearInterval(timer), document.removeEventListener('visibilitychange', back));
   }, [read]);
 
   /** One press; true when it was done. An alert that is already true asks first, and the yes sends the same press again. */
   async function send(press: 'save' | 'arm' | 'delete', body: object): Promise<boolean> {
     setBusy(true);
     setNote(null);
+    presses.current += 1;
     try {
-      setData(await kept(press, body));
+      const d = await kept(press, body);
+      presses.current += 1;
+      setData(d);
       return true;
     } catch (e) {
       if (e instanceof NeedsYes && press !== 'delete') setAsk({ press, body, question: e.message });
@@ -64,13 +73,14 @@ export default function AlertsScreen() {
   const clear = () => (setTicker(''), setPrice(''), setRemark(''));
   async function save() {
     const level = priceFrom(price);
-    if (ticker.trim() === '' || level === null) return setNote(ticker.trim() === '' ? 'Type a ticker first.' : 'Type a price, such as 150 or 12.50.');
+    if (ticker.trim() === '' || level === null) return setNote(ticker.trim() === '' ? 'Type a ticker first.' : 'Type a price, such as 150 or 12.50, with a point for the decimals.');
     if (await send('save', { ticker: ticker.trim(), op, price: level, note: remark })) clear();
   }
 
   const armed = data?.alerts.filter((a) => a.armed) ?? [];
   const byFiring = new Map((data?.alerts ?? []).filter((a) => a.fired !== null).map((a) => [a.fired!.key, a]));
-  const line = watchLine(armed.length, watch.d, watch.why, nowMs);
+  const line = watchLine(armed, watch.d, watch.why, nowMs);
+  const phone = phoneLine(armed.length, watch.d, nowMs);
   const status = data === null ? (readWhy === null ? 'loading' : 'down') : readWhy === null ? 'ready' : 'down';
   const suggestions = matchTickers(names, ticker).map((n) => ({ id: n.ticker, label: n.ticker, detail: n.name }));
 
@@ -170,7 +180,7 @@ export default function AlertsScreen() {
           </button>
         </form>
         <p className="rc-al-line">
-          <span data-rc="alerts-watch" data-tone={line.tone}>{line.text}</span> <span data-rc="alerts-phone">{phoneLine(watch.d?.phone_asked, nowMs)}</span>
+          <span data-rc="alerts-watch" data-tone={line.tone}>{line.text}</span> {phone !== null && <span data-rc="alerts-phone" data-tone={phone.tone}>{phone.text}</span>}
         </p>
         {data === null && readWhy === null && <SkeletonRows widths={['20%', '30%', '20%', '30%']} rows={4} running="Reading the alerts…" />}
         {data !== null && (
@@ -181,7 +191,7 @@ export default function AlertsScreen() {
                 <p>An alert fires once, in New York's regular hours, and sends a message to your phone.</p>
               ) : (
                 <table className="rc-al-table rc-al-armed">
-                  <thead><tr><th>Ticker</th><th>Fires</th><th data-end>Last price</th><th data-end>To go</th><th>Note</th><th data-end /></tr></thead>
+                  <thead><tr><th>Ticker</th><th>Fires</th><th data-end>Last price</th><th data-end>To go</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
                   <tbody>{armed.map(armedRow)}</tbody>
                 </table>
               )}
@@ -192,7 +202,7 @@ export default function AlertsScreen() {
                 <p>Nothing has fired yet.</p>
               ) : (
                 <table className="rc-al-table rc-al-fired">
-                  <thead><tr><th>Time</th><th>What</th><th>Seen</th><th data-end /></tr></thead>
+                  <thead><tr><th>Time</th><th>What</th><th>Price</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
                   <tbody>{data.fired.map(firedRow)}</tbody>
                 </table>
               )}
@@ -201,7 +211,7 @@ export default function AlertsScreen() {
         )}
         {ask !== null && (
           <Dialog
-            title="Set it anyway?"
+            title={ask.press === 'arm' ? 'Arm it anyway?' : 'Set it anyway?'}
             onDismiss={() => setAsk(null)}
             actions={
               <>
@@ -215,7 +225,7 @@ export default function AlertsScreen() {
                     void send(ask.press, { ...ask.body, sure: true }).then((done) => done && ask.press === 'save' && clear());
                   }}
                 >
-                  Set it
+                  {ask.press === 'arm' ? 'Arm it' : 'Set it'}
                 </button>
               </>
             }

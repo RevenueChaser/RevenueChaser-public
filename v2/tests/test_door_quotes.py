@@ -316,7 +316,7 @@ def test_alerts_are_not_watched_when_the_feed_is_down_or_the_copy_is_old(door, m
     ing.step(T0 + 100)
     monkeypatch.setattr(quotes, "now", lambda: T0 + 100)
     body = c.get("/api/v1/alerts").json()                              # the feed lives, the alerts' own thread does not
-    assert body["watched"] is False and body["why"] == "live prices are late"
+    assert body["watched"] is False and "stopped reading" in body["why"]
 
 
 def test_a_held_alerts_answer_comes_when_the_version_changes_and_at_its_end_without_one(door, monkeypatch):

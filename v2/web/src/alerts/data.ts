@@ -11,6 +11,8 @@ export type Kept = { alerts: Alert[]; fired: Message[]; armed: number; armed_max
 export type Watch = {
   /** When the live lane last read the alerts. */
   at: number;
+  /** The tickers it had armed then. */
+  tickers: string[];
   /** The New York session that is on or comes next. */
   open: number;
   close: number;
@@ -37,26 +39,47 @@ export function distance(alert: Alert, last: number | undefined): string {
 
 export type Line = { tone: 'pos' | 'amber' | 'neutral'; text: string };
 
+/** The live lane reads the alerts every 15 s; a copy older than this says nothing about now (the door's ALERTS_LATE_S). */
+const LATE_S = 60;
+/** The phone's own check runs every 15 minutes; in the session it holds a line and asks far more often. */
+const PHONE_LATE_S = 20 * 60;
+const manyOf = (n: number) => `${n} alert${n === 1 ? '' : 's'}`;
+
 /** Whether the armed alerts are watched now. `watch` is null when the door has no word from the live lane. */
-export function watchLine(armed: number, watch: Watch | null, why: string | null, nowMs: number): Line {
-  if (armed === 0) return { tone: 'neutral', text: 'No alert is armed.' };
-  const many = `${armed} alert${armed === 1 ? '' : 's'}`;
+export function watchLine(armed: readonly Alert[], watch: Watch | null, why: string | null, nowMs: number): Line {
+  if (armed.length === 0) return { tone: 'neutral', text: 'No alert is armed.' };
+  const many = manyOf(armed.length);
   if (watch === null) return { tone: 'amber', text: `${many} armed, but nothing watches them now: ${why ?? 'no answer from the live prices'}.` };
   const now = nowMs / 1000;
+  if (now - watch.at > LATE_S) return { tone: 'amber', text: `${many} armed, but nothing watches them now: they were last read at ${stamp(watch.at * 1000, nowMs)}.` };
   if (now < watch.open) return { tone: 'neutral', text: `${many} armed. New York is closed; watching starts ${stamp(watch.open * 1000, nowMs)}.` };
   if (now >= watch.close) return { tone: 'neutral', text: `${many} armed. New York is closed.` };
-  if (watch.watched) return { tone: 'pos', text: `${many} watched live until ${stamp(watch.close * 1000, nowMs)}.` };
-  return { tone: 'amber', text: `${many} armed, not watched now: ${watch.why || 'live prices are late'}.` };
+  if (!watch.watched) return { tone: 'amber', text: `${many} armed, not watched now: ${watch.why || 'live prices are late'}.` };
+  const until = `watched live until ${stamp(watch.close * 1000, nowMs)}`;
+  const seen = armed.filter((a) => watch.tickers.includes(a.ticker) && watch.not_live[a.ticker] === undefined).length;
+  if (seen === armed.length) return { tone: 'pos', text: `${many} ${until}.` };
+  return { tone: 'amber', text: `${seen} of ${many} ${until}, ${armed.length - seen} not.` };
 }
 
-export function phoneLine(asked: number | null | undefined, nowMs: number): string {
-  if (asked === undefined || asked === null) return 'The phone app has not asked for messages yet.';
-  return `The phone last asked for messages at ${stamp(asked * 1000, nowMs)}.`;
+/** Whether a message would reach the phone: amber while an alert is armed and the phone does not ask for them. */
+export function phoneLine(armed: number, watch: Watch | null, nowMs: number): Line | null {
+  if (watch === null) return null;
+  const { phone_asked: asked, open, close } = watch;
+  if (asked === null) {
+    return armed === 0
+      ? { tone: 'neutral', text: 'The phone app has not asked for messages yet.' }
+      : { tone: 'amber', text: 'No message reaches your phone: its app has not asked for any yet.' };
+  }
+  const now = nowMs / 1000;
+  const late = armed > 0 && now - asked > PHONE_LATE_S && now >= open && now < close;
+  return { tone: late ? 'amber' : 'neutral', text: `The phone last asked for messages at ${stamp(asked * 1000, nowMs)}${late ? ', so a message would come late' : ''}.` };
 }
 
-/** The typed price, or null when it is no price. A comma is read as a decimal point when it can be nothing else. */
+/** The typed price, or null when it is no price. A comma is read as a decimal point when it can be nothing else;
+ * "1,234" can be both, so it is refused. */
 export function priceFrom(text: string): number | null {
   const t = text.trim().replace('$', '');
+  if (/^\d{1,3},\d{3}$/.test(t)) return null;
   const plain = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replaceAll(',', '') : t.replace(',', '.');
   const n = /^(\d+\.?\d*|\.\d+)$/.test(plain) ? Number(plain) : Number.NaN;
   return Number.isFinite(n) && n > 0 ? n : null;

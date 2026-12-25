@@ -9,7 +9,7 @@ banner reaches every client (A8, A14).
 
 The symbol set is the ingest's (Brain, 6 Dec 2026 18:56 Amsterdam): it reads the watch lists and writes the symbols
 on a line to ``<p>:symbols``. The door reads Redis only: no ``?symbols=``, no call to the dashboard, and no write but
-the marks of what a screen needs live.
+the marks of what a screen needs live and the time the phone last asked for alerts (``<p>:alerts:phone``).
 
 ``GET /api/v1/quotes/stream`` sends the same frames as server-sent events, so a move reaches the screen without a poll.
 ``GET /api/v1/alerts`` is avo's price alerts as the live lane sees them (#1238 step 17), the phone's way to a message.
@@ -93,8 +93,9 @@ def alerts(r, now: float, *, prefix: str = "rc") -> dict | None:
         pipe.hgetall(f"{prefix}:quote:{sym}")
     quotes = {s: _numbers(q) for s, q in zip(doc["tickers"], pipe.execute()) if q}
     asked = r.get(f"{prefix}:alerts:phone")
+    why = "the live lane has stopped reading the alerts" if late else feed.get("last_error") or "live prices are late"
     return {**doc, "watched": state == "live" and not late, "quotes": quotes,
-            "why": "" if state == "live" and not late else feed.get("last_error") or "live prices are late",
+            "why": "" if state == "live" and not late else why,
             "not_live": {s: not_live[s] for s in doc["tickers"] if s in not_live},
             "phone_asked": float(asked) if asked else None}
 
@@ -145,7 +146,7 @@ async def events(gone, r, since: int, needs: list[tuple[str, str]], *, slot: obj
 
 
 def register(app, api: str) -> None:
-    """The live lane's three reads. Each answers 503 when there is no live lane, and nothing is ever cached."""
+    """The live lane's reads. Each answers 503 when there is no live lane, and nothing is ever cached."""
     from . import config
 
     from revenuechaser.core import v2_envelope

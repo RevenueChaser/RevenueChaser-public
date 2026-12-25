@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsScreen from './AlertsScreen';
@@ -46,7 +46,7 @@ describe('the Alerts screen', () => {
     await waitFor(() => expect(armed.getByText('1.2%')).toBeTruthy());
     expect(armed.getByText('at or above 150.00')).toBeTruthy();
     expect(armed.getByText(/not watched: 200 No security/)).toBeTruthy();
-    expect(screen.getByText('3 alerts watched live until 22:00.')).toBeTruthy();
+    expect(screen.getByText('2 of 3 alerts watched live until 22:00, 1 not.')).toBeTruthy();
     const fired = within(screen.getByRole('region', { name: 'Messages' }));
     expect(fired.getByText('at or above 20.00')).toBeTruthy();
     expect(fired.getAllByRole('button', { name: /^Arm / })).toHaveLength(1);
@@ -93,6 +93,24 @@ describe('the Alerts screen', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Delete AAA at or above 150.00' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Delete AAA at or above 150.00' }));
     await waitFor(() => expect(presses()[1]).toMatchObject({ url: '/api/v1/proxy/api/settings/alerts/delete', body: { id: 'a1' } }));
+  });
+
+  it('keeps what a press answered when a read that began before it comes later', async () => {
+    let late: ((r: Response) => void) | null = null;
+    render(<AlertsScreen />);
+    await screen.findByRole('region', { name: 'Armed' });
+    const plain = globalThis.fetch;
+    const without = { ...sample.kept, alerts: sample.kept.alerts.slice(1) };
+    vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
+      if (!String(input).includes('/settings/alerts')) return plain(input, init);
+      return init?.method === 'POST' ? Promise.resolve(answer(without)) : new Promise<Response>((done) => (late = done));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'REFRESH' }));
+    expect(late).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete AAA at or above 150.00' }));
+    await waitFor(() => expect(screen.queryByText('at or above 150.00')).toBeNull());
+    await act(async () => late!(answer(sample.kept)));
+    expect(screen.queryByText('at or above 150.00')).toBeNull();
   });
 
   it('says so when nothing watches the alerts, and keeps the list', async () => {

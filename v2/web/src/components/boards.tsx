@@ -57,7 +57,6 @@ const VIX = 'M3 12h3l3-7 4 14 3-7h5';
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
-  { key: 'alerts', name: 'Alerts', group: 'Home', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
   { key: 'module_news', name: 'News', group: 'Research', href: '?view=board&board=module_news', icon: <V1Icon d={NEWS} /> },
   { key: 'module_earnings_radar', name: 'Earnings Radar', group: 'Research', href: '?view=board&board=module_earnings_radar', icon: <V1Icon d={EARNINGS_RADAR} /> },
   { key: 'module_spx_gamma', name: 'SPX Gamma', group: 'Research', href: '?view=board&board=module_spx_gamma', icon: <V1Icon d={SPX_GAMMA} /> },
@@ -74,6 +73,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
   { key: 'module_leaps', name: 'LEAPS', group: 'Ownership', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
+  { key: 'alerts', name: 'Alerts', group: 'Ops', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
   { key: 'module_settings', name: 'Settings', group: 'Ops', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
