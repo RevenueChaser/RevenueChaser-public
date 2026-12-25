@@ -213,8 +213,12 @@ def test_an_unlisted_day_keeps_only_the_bar_its_own_series_gave(live):
                 con.execute("INSERT INTO price_bar_daily BY NAME SELECT * REPLACE ('yfinance/bars' AS source, "
                             "CAST(NULL AS DOUBLE) AS shares_outstanding, DATE '2026-10-27' AS session_date) "
                             "FROM price_bar_daily WHERE security_id = ? LIMIT 1", [AAPL])
+                con.execute("CREATE TEMP TABLE _act AS SELECT * FROM (VALUES (?, DATE '2026-10-27', 'yfinance/bars'), "
+                            "(?, DATE '2026-10-27', 'alpaca/corporate_actions')) t (security_id, ex_date, source)",
+                            [AAPL, AAPL])
                 prices_serving._refuse_shrink(ctx, con)
                 assert con.execute(live_bars, [AAPL]).fetchall() == want
+                assert con.execute("SELECT source FROM _act").fetchall() == [("alpaca/corporate_actions",)]
         finally:
             con.close()
 

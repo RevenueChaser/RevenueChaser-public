@@ -728,6 +728,9 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
             ctx.notes.append(f"{kept:,} stored bars of {len(names)} securities kept on days the exchange history now "
                              f"calls not listed: {', '.join(names[:20])}{' ...' if len(names) > 20 else ''}")
             now = served()
+            if _has(con, "_act"):       # a chunked build took Yahoo's action of the day while the bar was Yahoo's
+                con.execute(f"DELETE FROM _act WHERE source = '{yahoo_bars.NAME}' AND (security_id, ex_date) IN "
+                            "(SELECT (security_id, session_date) FROM _carried)")
     lost = sorted(set(live) - set(now) - moved)
     # Worst first, so the 20 the message names are the 20 deepest shortfalls.
     short = sorted(((sid, was, now[sid]) for sid, was in live.items()
