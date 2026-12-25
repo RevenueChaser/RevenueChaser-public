@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.JobRow
 
@@ -314,6 +316,19 @@ fun RcCommandSheet(
     }
 }
 
+/** Which main menu of the bottom bar is open, by its label; null for none. */
+class BarMenu { var open by mutableStateOf<String?>(null) }
+
+/** Over everything but the bar while a main menu is open: a tap closes the menu and goes no further. */
+@Composable
+fun RcBarScrim(menu: BarMenu) {
+    if (menu.open == null) return
+    Box(
+        Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 56.dp)
+            .clickable(interactionSource = null, indication = null, onClickLabel = "Close the menu") { menu.open = null },
+    )
+}
+
 /** The 56 dp bottom bar (contract §5.2): the main menus alone; a tap on one opens its boards upward, over the page. */
 @Composable
 fun RcBottomBar(
@@ -321,9 +336,11 @@ fun RcBottomBar(
     selected: String,
     onBoard: (String) -> Unit,
     jobs: List<JobRow> = emptyList(),
+    menu: BarMenu = remember { BarMenu() },
 ) {
     val c = LocalRc.current
-    var open by remember { mutableStateOf<String?>(null) }
+    // Entered when a menu opens, so it is asked before the screens' own Back.
+    if (menu.open != null) BackHandler { menu.open = null }
     // Above Android's own gesture strip, where a sideways swipe changes the app.
     BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
         // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
@@ -337,7 +354,7 @@ fun RcBottomBar(
                 Box {
                     Column(
                         Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
-                            .selectable(selected = on, role = Role.DropdownList) { open = g.label }.padding(horizontal = 4.dp),
+                            .selectable(selected = on, role = Role.DropdownList) { menu.open = g.label.takeIf { it != menu.open } }.padding(horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                     ) {
@@ -350,7 +367,13 @@ fun RcBottomBar(
                         }
                         Text(g.label, color = tint, fontSize = 11.sp, maxLines = 1)
                     }
-                    DropdownMenu(expanded = open == g.label, onDismissRequest = { open = null }, containerColor = c.card) {
+                    // Not focusable: a focusable menu takes the next tap for itself, and another main menu needed two.
+                    DropdownMenu(
+                        expanded = menu.open == g.label,
+                        onDismissRequest = { menu.open = null },
+                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+                        containerColor = c.card,
+                    ) {
                         g.boards.forEach { b ->
                             val shown = b.key == selected
                             val ink = if (shown) c.accent else c.fg
@@ -362,7 +385,7 @@ fun RcBottomBar(
                                         jobs.firstOrNull { b.key in it.produces }?.let { Text(jobWord(it), color = c.amber, fontSize = 11.sp, maxLines = 1) }
                                     }
                                 },
-                                onClick = { open = null; onBoard(b.key) },
+                                onClick = { menu.open = null; onBoard(b.key) },
                                 modifier = Modifier.background(if (shown) c.accentSoft else Color.Transparent).semantics { this.selected = shown },
                             )
                         }

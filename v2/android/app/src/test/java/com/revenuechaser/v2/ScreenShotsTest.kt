@@ -23,6 +23,9 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -189,6 +192,8 @@ import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
 import com.revenuechaser.v2.ui.BAR_GROUPS
+import com.revenuechaser.v2.ui.BarMenu
+import com.revenuechaser.v2.ui.RcBarScrim
 import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
@@ -1782,19 +1787,48 @@ class ScreenShotsTest {
         shot { RcBottomBar(BAR_GROUPS, shown.value, { shown.value = it }) }
         compose.onNodeWithText("Home").assertIsSelected().assertHeightIsEqualTo(56.dp)
         compose.onNodeWithText("News").assertDoesNotExist()
-        compose.onNodeWithText("Research").performClick()
+        compose.onNodeWithText("Market").performClick()
         assertEquals("module_welcome", shown.value)   // the main menu itself opens no board
         compose.onNodeWithText("News").assertIsDisplayed()
-        compose.onNodeWithText("Backtest").performClick()
-        assertEquals("module_backtest", shown.value)
-        compose.onNodeWithText("Research").assertIsSelected()
+        compose.onNodeWithText("VIX").performClick()
+        assertEquals("module_vix", shown.value)
+        compose.onNodeWithText("Market").assertIsSelected()
         compose.onNodeWithText("News").assertDoesNotExist()
+    }
+
+    @Test fun boardBarGoesFromMenuToMenuInOneTap() {
+        val menu = BarMenu()
+        var pressed = 0
+        var back: OnBackPressedDispatcher? = null
+        shot {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxSize().clickable { pressed++ }) { androidx.compose.material3.Text("the page") }
+                RcBottomBar(BAR_GROUPS, "module_welcome", {}, menu = menu)
+            }
+            RcBarScrim(menu)
+        }
+        compose.onNodeWithText("Market").performTouchInput { click() }
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("Screeners").performTouchInput { click() }
+        compose.onNodeWithText("News").assertDoesNotExist()
+        compose.onNodeWithText("LEAPS").assertIsDisplayed()
+        compose.onNodeWithText("Screeners").performTouchInput { click() }   // the same one closes
+        compose.onNodeWithText("LEAPS").assertDoesNotExist()
+        compose.onNodeWithText("System").performTouchInput { click() }
+        compose.onNodeWithText("the page").performTouchInput { click() }    // the page is not pressed through an open menu
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        assertEquals(0, pressed)
+        compose.onNodeWithText("System").performTouchInput { click() }
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+        compose.runOnUiThread { back!!.onBackPressed() }
+        compose.onNodeWithText("Settings").assertDoesNotExist()
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun boardBarMenu() {
         shot { PreviewFrame() }
-        compose.onNodeWithText("Research").performClick()
+        compose.onNodeWithText("Market").performClick()
         compose.waitForIdle()
         captureScreenRoboImage()   // the menu is a window of its own
     }
@@ -1803,7 +1837,7 @@ class ScreenShotsTest {
     @Test fun boardBarNarrowAndLarge() {
         RuntimeEnvironment.setFontScale(1.3f)
         shot { RcBottomBar(BAR_GROUPS, "module_welcome", {}) }
-        compose.onNodeWithText("Ops").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("System").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Settings").assertIsDisplayed()
     }
 
