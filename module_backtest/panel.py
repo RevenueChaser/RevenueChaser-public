@@ -381,9 +381,11 @@ COUNTS = (
                round(100.0 * avg((x.high > x.low)::INTEGER), 2) AS a_range_pct
         FROM panel p JOIN sessions s USING (pos) JOIN px x ON x.sid = p.sid AND x.d = s.d WHERE p.listed GROUP BY 1 ORDER BY 1"""),
     ("spread estimate from highs and lows, by company value", _SPREAD),
-    ("share-count unit: Apple on 31 Dec 2012, company value over its published 500 billion (must be near 1)", """
-        SELECT round(p.cap / 500e9, 3) AS ratio FROM panel p JOIN sessions s USING (pos) JOIN ids USING (sid) JOIN sec USING (gvkey, iid)
-        WHERE upper(sec.tic) = 'AAPL' AND s.d = DATE '2012-12-31'"""),
+    # The unit is seen from the whole list, not from one company: with share counts read in thousands or millions of
+    # millions the middle company would be worth thousands of dollars or trillions.
+    ("share-count unit: the middle company of the list, 31 Dec 2012, is worth between 100 million and 2 billion dollars", """
+        SELECT median(p.cap) BETWEEN 1e8 AND 2e9 AS unit_ok FROM panel p JOIN sessions s USING (pos)
+        WHERE p.listed AND s.d = DATE '2012-12-31'"""),
 )
 
 
