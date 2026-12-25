@@ -15,9 +15,13 @@ import com.revenuechaser.v2.ui.pfRow
 import com.revenuechaser.v2.ui.pfShare
 import com.revenuechaser.v2.ui.pfTiles
 import com.revenuechaser.v2.ui.portfolioPath
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +32,7 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 
 /** The web's own invented report: no account, holding or amount in it is anybody's. */
 val PORTFOLIO_SAMPLE: ByteArray by lazy { File("../../web/src/portfolio/portfolio.sample.json").readBytes() }
@@ -47,7 +52,7 @@ class PortfolioTest {
     @Test fun `the five figures, each with what it is compared to`() {
         assertEquals(
             listOf(
-                "Account value: €147,272 / +€1,956 since 22 Dec, deposits included", "Unrealised profit / loss: +€22,873 / +18.2% on its cost", "Cash: €15,120 / 10.3% of the account",
+                "Account value: €147,272 / +€1,956 since 22 Dec, deposits included", "Cash: €15,120 / 10.3% of the account", "Unrealised profit / loss: +€22,873 / +18.2% on its cost",
                 "Largest position: 23.0% / NVDA", "Next option expiry: 22 days / NVDA 200 Call · 15 Jan 2027",
             ),
             pfTiles(report, now).map { "${it.label}: ${it.value} / ${it.lines.joinToString()}" },
@@ -90,6 +95,11 @@ class PortfolioTest {
     @Test fun `a zero has no sign and a missing value is a dash`() {
         assertEquals(listOf("€0", "-€1", "+€1", "—"), listOf(-0.4, -0.5, 0.5, null).map { pfMoney(it, "€", signed = true) })
         assertEquals(listOf("0.0%", "-0.1%", "—"), listOf(-0.0004, -0.0005, null).map { pfShare(it, signed = true) })
+    }
+
+    @Test fun `a half is rounded as it is written, as on the web`() {
+        assertEquals("$121.31", pfMoney(121.305, "$", 2))
+        assertEquals("€1,234.57", pfMoney(1234.565, "€", 2))
     }
 
     @Test fun `the range counts back from the newest day`() {
@@ -145,5 +155,23 @@ class PortfolioTest {
         assertEquals(Problem.Unreadable, lane.snapshot.value!!.problem)
         assertFalse("789" in lane.snapshot.value!!.detail!!)
         assertEquals(now, lane.snapshot.value!!.savedAtMs)
+        // The login lost its right: the figures go.
+        server.enqueue(MockResponse().setResponseCode(403).setBody("{}"))
+        lane.run(portfolioPath(0))
+        assertNull(lane.parsed.value)
+    }
+
+    @Test fun `of two reads at once the account asked for last is shown`() = runTest {
+        val lane = lane()
+        fun of(account: Int) = PORTFOLIO_SAMPLE.decodeToString().replaceFirst("\"account\":0", "\"account\":$account")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) =
+                if (request.path!!.endsWith("account=1")) MockResponse().setBody(of(1)) else MockResponse().setBody(of(0)).setHeadersDelay(400, TimeUnit.MILLISECONDS)
+        }
+        val slow = launch { lane.run(portfolioPath(0)) }
+        val quick = launch { lane.run(portfolioPath(1)) }
+        listOf(slow, quick).joinAll()
+        assertEquals(1, lane.parsed.value!!.report!!.account)
+        assertFalse(lane.refreshing.value)
     }
 }

@@ -22,7 +22,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,7 +37,6 @@ import kotlin.math.abs
 
 /** What the reader picked. It holds no figure and no name, and is not saved with the app's state. */
 class PortfolioUiState {
-    var account by mutableIntStateOf(0)
     var range by mutableStateOf("1Y")
     /** Null is the board's own order, the largest first. */
     var sort by mutableStateOf<Sort?>(null)
@@ -76,16 +74,17 @@ fun PortfolioScreen(
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(Modifier.padding(top = 8.dp)) {
-                if (answer != null && snapshot?.problem != null) RcBanner("The figures below were read before; the board could not be read now (${reason(snapshot)}).", c.amber, c.amberSoft)
+                if (r != null && snapshot?.problem != null) RcBanner("The figures below were read before; the board could not be read now (${reason(snapshot)}).", c.amber, c.amberSoft)
                 if (r?.sample == true) RcBanner("Sample data: every figure below is invented.", c.amber, c.amberSoft)
-                answer?.warnings?.forEach { RcBanner(it, c.amber, c.amberSoft) }
+                answer?.warnings?.takeIf { it.isNotEmpty() }?.let { RcBanner(it.joinToString(" "), c.amber, c.amberSoft) }
             }
         }
-        if (answer == null) item {
-            if (snapshot?.problem != null) RcNotice("${reason(snapshot)}.") else CoPanel { RcSkeletonRows(listOf(1.6f, 1f, 1f)) }
+        if (r == null) {
+            item {
+                if (snapshot?.problem != null) RcNotice("${reason(snapshot)}.") else if (answer != null) RcNotice(answer.message) else CoPanel { RcSkeletonRows(listOf(1.6f, 1f, 1f)) }
+            }
+            return@LazyColumn
         }
-        if (answer != null && r == null) item { RcNotice(answer.message) }
-        if (r == null) return@LazyColumn
         if (answer.accounts.size > 1) item { RcSegmented(answer.accounts.mapIndexed { i, name -> "$i" to name }, "${r.account}", Modifier) { onAccount(it.toInt()) } }
         items(pfTiles(r, nowMs).chunked(2)) { pair ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

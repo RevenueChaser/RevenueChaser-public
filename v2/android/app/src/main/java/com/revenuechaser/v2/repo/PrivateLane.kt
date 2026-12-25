@@ -14,15 +14,21 @@ class PrivateLane<T>(private val door: Door, private val parse: (ByteArray) -> T
     /** Its body is always null: the bytes are not kept beside what was made of them. */
     val snapshot = MutableStateFlow<Snapshot?>(null)
     val refreshing = MutableStateFlow(false)
+    private var turn = 0
 
-    /** A failed read leaves the last answer where it is and says why beside it. Never throws but for cancellation. */
+    /** A failed read leaves the last answer where it is and says why beside it, but a refused one takes it off the screen. Of two
+     * reads at once the one asked for last counts. Never throws but for cancellation. */
     suspend fun run(path: String) {
+        val mine = ++turn
         refreshing.value = true
         try {
             val got = withContext(Dispatchers.IO) { door.get(path, null) }
+            if (mine != turn) return
             snapshot.value = when (got) {
                 is Fetch.Fresh -> try {
-                    parsed.value = withContext(Dispatchers.Default) { parse(got.body) }
+                    val made = withContext(Dispatchers.Default) { parse(got.body) }
+                    if (mine != turn) return
+                    parsed.value = made
                     Snapshot(null, now(), checked = true)
                 } catch (e: CancellationException) {
                     throw e
@@ -30,11 +36,14 @@ class PrivateLane<T>(private val door: Door, private val parse: (ByteArray) -> T
                     // The fault's name only: a parser's own message can quote the answer.
                     failed(Problem.Unreadable, e.javaClass.simpleName)
                 }
-                is Fetch.Failed -> failed(got.problem, got.detail, got.said)
+                is Fetch.Failed -> {
+                    if (got.problem == Problem.Refused) parsed.value = null
+                    failed(got.problem, got.detail, got.said)
+                }
                 Fetch.NotModified -> failed(Problem.Unreadable, "HTTP 304")
             }
         } finally {
-            refreshing.value = false
+            if (mine == turn) refreshing.value = false
         }
     }
 

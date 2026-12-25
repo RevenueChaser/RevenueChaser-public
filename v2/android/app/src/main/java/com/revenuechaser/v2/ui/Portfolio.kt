@@ -96,10 +96,14 @@ private val SIGNS = mapOf("USD" to "$", "EUR" to "€", "GBP" to "£", "JPY" to 
 
 private fun sign(v: Double, zero: Boolean, signed: Boolean) = if (zero) "" else if (v < 0) "-" else if (signed) "+" else ""
 
+/** The size of a figure, rounded as it is written (`121.305` is `121.31`), as the web's `toLocaleString`. */
+private fun written(v: Double, pattern: String): String =
+    DecimalFormat(pattern, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(BigDecimal.valueOf(abs(v)))
+
 /** `-€1,200`: the sign, the currency, the figure. [signed] also writes the plus. */
 fun pfMoney(v: Double?, symbol: String, digits: Int = 0, signed: Boolean = false): String {
     if (v == null) return DASH
-    val text = fixed(abs(v), digits, grouped = true)
+    val text = written(v, "#,##0" + if (digits > 0) "." + "0".repeat(digits) else "")
     return sign(v, text.none { it in '1'..'9' }, signed) + symbol + text
 }
 
@@ -111,8 +115,7 @@ fun pfShare(v: Double?, signed: Boolean = false): String {
 }
 
 /** A count of shares or contracts, with the fraction a fractional share has. */
-fun pfCount(v: Double, signed: Boolean = false): String =
-    sign(v, v == 0.0, signed) + DecimalFormat("#,##0.####", DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(BigDecimal(abs(v)))
+fun pfCount(v: Double, signed: Boolean = false): String = sign(v, v == 0.0, signed) + written(v, "#,##0.####")
 
 private val AMSTERDAM = ZoneId.of("Europe/Amsterdam")
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.US)
@@ -153,8 +156,8 @@ fun pfTiles(r: PfReport, nowMs: Long): List<RelTile> {
     val next = pfNextExpiry(r, nowMs)
     return listOf(
         RelTile("Account value", pfMoney(r.value, base), listOfNotNull(if (r.change != null && r.changeSince != null) "${pfMoney(r.change, base, signed = true)} since ${pfDay(r.changeSince, nowMs)}, deposits included" else null)),
-        RelTile("Unrealised profit / loss", pfMoney(r.pnl, base, signed = true), listOf("${pfShare(r.pnlShare, true)} on its cost")),
         RelTile("Cash", pfMoney(r.cash, base), listOf("${pfShare(r.cashShare)} of the account")),
+        RelTile("Unrealised profit / loss", pfMoney(r.pnl, base, signed = true), listOf("${pfShare(r.pnlShare, true)} on its cost")),
         RelTile("Largest position", pfShare(top?.share), listOfNotNull(top?.let { if (it.option) "${it.called} ${pfContract(it, nowMs)}" else it.called })),
         RelTile("Next option expiry", next?.let { pfInDays(pfDaysTo(it.expiry!!, nowMs)) } ?: "None", listOfNotNull(next?.let { "${it.underlying ?: it.called} ${pfContract(it, nowMs)}" })),
     )

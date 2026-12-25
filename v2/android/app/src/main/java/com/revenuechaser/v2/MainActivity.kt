@@ -155,6 +155,7 @@ import com.revenuechaser.v2.ui.PF_BOARD
 import com.revenuechaser.v2.ui.PortfolioScreen
 import com.revenuechaser.v2.ui.PortfolioUiState
 import com.revenuechaser.v2.ui.parsePortfolio
+import com.revenuechaser.v2.ui.pfWeekday
 import com.revenuechaser.v2.ui.portfolioPath
 import com.revenuechaser.v2.ui.VIX_BOARD
 import com.revenuechaser.v2.ui.VixScreen
@@ -348,6 +349,8 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val vix = Lane(::parseVix)
     /** The owner's positions (#1818): in memory only, never a file. */
     val portfolio = PrivateLane(door, ::parsePortfolio)
+    /** Which of the report's accounts, by its place. */
+    private var portfolioAccount = 0
     val settings = SettingsLanes()
 
     private suspend fun readValueChain() {
@@ -397,9 +400,13 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshVix() = viewModelScope.launch { vix.run(repo, VIX_BOARD, "api/v1/boards/$VIX_BOARD") }
 
     /** Portfolio is read-only: Refresh reads the stored report again and asks IBKR nothing. */
-    fun refreshPortfolio(account: Int) = viewModelScope.launch { portfolio.run(portfolioPath(account)) }
-    fun pressPortfolioRefresh(account: Int) {
-        refreshPortfolio(account)
+    fun refreshPortfolio() = viewModelScope.launch { portfolio.run(portfolioPath(portfolioAccount)) }
+    fun pressPortfolioRefresh() {
+        refreshPortfolio()
+    }
+    fun pickPortfolio(account: Int) {
+        portfolioAccount = account
+        refreshPortfolio()
     }
 
     /** LEAPS has no job: Refresh reads the store again. */
@@ -944,7 +951,7 @@ fun App(vm: RcViewModel) {
     val pfUi = remember { PortfolioUiState() }
     val onPf = page == 3 && moreKey == PF_BOARD
     // No picture of the owner's positions, not in the list of open apps either: also while the page is swiped in or out.
-    val pfSeen by remember(moreKey) { derivedStateOf { moreKey == PF_BOARD && (pager.currentPage == 3 || pager.currentPageOffsetFraction != 0f || pager.targetPage == 3) } }
+    val pfSeen by remember(moreKey) { derivedStateOf { moreKey == PF_BOARD && (pager.currentPage == 3 || pager.targetPage == 3 || pager.currentPage == 2 && pager.currentPageOffsetFraction > 0f) } }
     val window = LocalActivity.current?.window
     DisposableEffect(pfSeen, window) {
         if (pfSeen) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -1055,7 +1062,7 @@ fun App(vm: RcViewModel) {
         when (openTab) {
             "module_welcome" -> vm.refreshWelcome(day = true)
             LEAPS_BOARD -> vm.refreshLeaps()
-            PF_BOARD -> vm.refreshPortfolio(pfUi.account)
+            PF_BOARD -> vm.refreshPortfolio()
             CREDIT_BOARD -> vm.refreshCredit()
             ROTATION_BOARD -> vm.refreshRotation()
             SPX_BOARD -> vm.refreshSpx()
@@ -1214,7 +1221,7 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var turn = 0
             while (true) {
-                if (turn++ % PORTFOLIO_EVERY == 0) vm.refreshPortfolio(pfUi.account).join()
+                if (turn++ % PORTFOLIO_EVERY == 0) vm.refreshPortfolio().join()
                 now = System.currentTimeMillis()
                 delay(RECHECK_MS)
             }
@@ -1481,7 +1488,7 @@ fun App(vm: RcViewModel) {
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
-                PF_BOARD -> if (pfBusy) "Refreshing…" else pfAnswer?.report?.let { "report of ${asofText(it.day, now)}" }
+                PF_BOARD -> if (pfBusy) "Refreshing…" else pfAnswer?.report?.let { "report of ${pfWeekday(it.day, now)}" }
                 VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
                 SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
@@ -1511,7 +1518,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onPf) vm.pressPortfolioRefresh(pfUi.account) else if (onCredit) vm.pressCreditRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onPf) vm.pressPortfolioRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -1659,7 +1666,7 @@ fun App(vm: RcViewModel) {
                                 ui = pfUi,
                                 lists = listsParsed.orEmpty(),
                                 onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
-                                onAccount = { pfUi.account = it; vm.refreshPortfolio(it) },
+                                onAccount = { vm.pickPortfolio(it) },
                             )
                             ROTATION_BOARD -> RotationScreen(
                                 run = RotRun(rotSnap, rotAnswer, rotExtras, rotExtrasSnap, rotHeat, rotHeatSnap, rotTrail, rotOpened),
