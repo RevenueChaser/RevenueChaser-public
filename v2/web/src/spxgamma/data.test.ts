@@ -50,3 +50,9 @@ it('the calendar stands in months of five days', () => {
   expect(all[1].weeks[0].map((d) => d?.day ?? null)).toEqual([null, null, '2026-07-01', '2026-07-02', '2026-07-03']);
   expect(all.flatMap((m) => m.weeks.flat()).filter((d) => d !== null)).toEqual(sample.days.days);
 });
+
+it("a stock's strikes keep their halves and its levels their cents", () => {
+  const body = tornadoBody({ kind: 'tornado', title: 'T', range: 5, strikes: [390, 392.5, 400], values: [-1, 1, 4], texts: ['', '', ''], levels: [{ label: 'Close', value: 393.52 }] });
+  expect(body.categories).toEqual(['390', '392.5', '400']);
+  expect(body.markers!.map((m) => m.label)).toEqual(['Close 393.52']);
+});

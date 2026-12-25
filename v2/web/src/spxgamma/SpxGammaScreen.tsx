@@ -214,8 +214,9 @@ export default function SpxGammaScreen() {
           {page?.chips.map((c) => <Chip key={c.t} label={c.t} tone={chipTone(c.tone)} />)}
           {page !== null && <p className="rc-spx-quiet">{page.line}</p>}
         </header>
-        {d !== null && d.day === null && (
-          <NextStepCard title={stock || (single ? STOCK : 'SPX Gamma')} what={d.message} action="Look again" onAction={() => setTurn((n) => n + 1)} />
+        {d !== null && d.day === null && stock === '' && <p className="rc-spx-note">{d.message}</p>}
+        {d !== null && d.day === null && stock !== '' && (
+          <NextStepCard title={stock ?? 'SPX Gamma'} what={d.message} action="Look again" onAction={() => setTurn((n) => n + 1)} />
         )}
         {page !== null && (
           <>
@@ -263,7 +264,7 @@ function StockPicker({ names, open, onPick }: { names: readonly { t: string; day
         onPick(s.id);
       }}
       label="Stock"
-      placeholder="Pick a stock"
+      placeholder="Type a ticker"
     />
   );
 }

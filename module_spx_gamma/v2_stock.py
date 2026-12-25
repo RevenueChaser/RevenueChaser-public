@@ -19,7 +19,7 @@ from .v2_split import _note, _pairs, bars
 
 #: Only a result of GX03 may change this sentence.
 UNTESTED = "Untested: we have not checked whether price reacts at these levels. Not a forecast."
-PICK = "Pick a name of the option watch list."
+PICK = "Type a ticker of the option watch list in the box above."
 #: A name with less of its open interest behind the levels than this is marked as partial.
 WHOLE = 0.90
 #: A name with no stored session in this many days is greyed in the picker.

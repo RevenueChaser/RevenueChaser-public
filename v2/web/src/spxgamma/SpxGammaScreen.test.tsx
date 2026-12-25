@@ -273,3 +273,43 @@ it('a saved view keeps the open panels and not the day', async () => {
   const { view } = JSON.parse(String(calls.find((c) => c.url.endsWith('/save'))?.body)) as { view: { screen: unknown } };
   expect(view.screen).toEqual({ folds: ['g9'] });
 });
+
+const NAMES = [{ t: 'AAPL', day: '2026-08-14' }, { t: 'MRK', day: null }, { t: 'TSLA', day: '2026-08-14' }];
+const tsla = {
+  ok: true, names: NAMES, day: '2026-08-14', newest: '2026-08-14', built_from: 'live read', banners: ['Untested. Not a forecast.'], builder: '', title: 'TSLA',
+  chips: [{ t: 'Untested', tone: 'amber' }], line: 'TSLA · Close of 2026-08-14', help: ['Call wall: a rule.'], footer: 'Stored levels.', source: 'ThetaData chain',
+  groups: [{ id: 'levels', title: 'Levels, $', label: '', fold: false, blocks: [{ kind: 'tiles', tiles: [{ label: 'Call wall', value: '400.00', note: '+1.6% from the close', tone: '' }] }] }],
+};
+const STOCKS: Route[] = [
+  [/\/v2\/stock$/, { ok: true, names: NAMES, day: null, message: 'Type a ticker.' }],
+  [/\/v2\/stock\?ticker=TSLA$/, tsla],
+  [/\/v2\/stock\?ticker=MRK$/, { ok: true, names: NAMES, day: null, message: 'No option chain is stored for MRK yet.' }],
+];
+const stockReads = (calls: Array<{ url: string }>) => calls.map((c) => c.url).filter((u) => u.includes('/v2/stock'));
+
+it('?stock= opens the single-stock view: the untested line, the levels, no Day and no Fetch, no SPX read (#62)', async () => {
+  const { calls } = open('&stock=TSLA', STOCKS);
+  await waitFor(() => expect(part('spxgamma-levels').textContent).toContain('400.00'));
+  expect(document.querySelector('.rc-spx')!.textContent).toContain('Untested. Not a forecast.');
+  expect(screen.queryByRole('button', { name: /^(Day|Fetch)/ })).toBeNull();
+  expect(reads(calls)).toEqual([]);
+  press('REFRESH');
+  await waitFor(() => expect(stockReads(calls)).toHaveLength(2));
+  expect(window.location.search).toContain('stock=TSLA');
+});
+
+it('the switch turns to the stocks and back; a name without a chain can be picked and says so (#62)', async () => {
+  open('', STOCKS);
+  await settled(sample.uw);
+  press('Single stock');
+  await waitFor(() => expect(screen.getByText('Type a ticker.')).toBeTruthy());
+  expect(screen.queryByText(sample.uw.line)).toBeNull();
+  const box = screen.getByRole('combobox', { name: 'Stock' });
+  fireEvent.change(box, { target: { value: 'mr' } });
+  expect(screen.getByRole('option').textContent).toContain('no recent chain');
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(screen.getByText('No option chain is stored for MRK yet.')).toBeTruthy());
+  press('SPX');
+  await settled(sample.uw);
+  expect(window.location.search).not.toContain('stock');
+});
