@@ -38,10 +38,32 @@ def test_the_board_hides_unnamed_customers_and_counts_them_on_the_row(rawstore_t
     payload = engine._board_payload([filing], edges, "x", None)
     assert [e["dst_ticker"] for e in payload["edges"]] == ["AAPL"]
     (row,) = payload["filings"]
-    assert row["unnamed_customers"] == 3       # Customer A, Customer One (both sources), big customer
+    assert row["unnamed_customers"] == 2       # each source names two; they may be the same two (#2637)
     html = report.render_value_chain_dashboard(payload)
-    assert '"unnamed_customers": 3' in html
+    assert '"unnamed_customers": 2' in html
     assert "unnamed customers: the filing does not name them" in html
+
+
+def test_two_sources_unnamed_customers_are_not_added_up(rawstore_tmp_db, monkeypatch):
+    """#2637: OLED's filing tags "Major Customer A" to C, its profile says "Customer A" to C, and the row said 6."""
+    monkeypatch.setattr(config, "SERVE_PROFILE_EDGES", True)
+    cases = {                                       # stored labels, profile labels, the count
+        "AAA": (["Major Customer A", "Major Customer B"], ["Customer A", "Customer B"], 2),
+        "BBB": (["Customer A", "Customer B"], ["One customer"], 2),
+        "CCC": (["Customer A", "Customer B"], ["Customer A", "Customer B", "Customer C"], 3),
+        "ADI": (["Distributor 1", "Distributor 2"], ["Distributor 1", "Distributor 3"], 3),
+        "LBG": (["Customer A", "Customers"], ["Customer A", "Customer B"], 2),        # "Customers" is no "Customer S"
+        "DDD": ([], ["Customer A"], 1),
+        "EEE": (["Customer A"], [], 1),
+    }
+    rawstore.ensure_table("chain_meta")
+    rawstore.write_rows("chain_meta", [{"key": "unnamed_customers",
+                                        "value": json.dumps({t: stored for t, (stored, _, _) in cases.items()})}])
+    filings = [{"ticker": t, "form": "10-K", "filed": "2025-07-30", "quality": "ok", "primary_doc": "d"} for t in cases]
+    edges = [{**_edge(n, ""), "src": t} for t, (_, profile, _) in cases.items() for n in profile]
+    payload = engine._board_payload(filings, edges, "x", None)
+    assert ({f["ticker"]: f["unnamed_customers"] for f in payload["filings"]}
+            == {t: want for t, (_, _, want) in cases.items()})
 
 
 def test_the_board_hides_unnamed_suppliers_without_counting_them_as_customers(rawstore_tmp_db, monkeypatch):
