@@ -87,6 +87,7 @@ _ROOT_CONFTEST_READS = tuple(f"{m}.config" for m in (
 E2E_BY_BOARD: dict[str, tuple[str, ...]] = {
     "module_asymmetric_growth": ("test_board_asymmetric_growth.py",),
     "module_backtest": (),   # v2 only (#2325), as module_vix
+    "module_chart_setups": (),   # v2 only (#68), as module_vix
     "module_comovement": ("test_board_comovement.py",),
     "module_credit_report": (),
     "module_earnings_radar": ("test_board_earnings_radar.py", "test_earnings_radar_phone.py"),

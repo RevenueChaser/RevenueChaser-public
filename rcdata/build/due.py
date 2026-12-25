@@ -24,6 +24,8 @@ A dataset is due (``is_due``) when nothing holds it and its last run is old enou
 - ``daily`` (the default, and what an unknown cadence reads as): due once the dataset's own ``default_as_of()`` has
   reached the last check's ``next_check_due`` (the next session after the as-of it ran for), so the SPX slice and the
   market series (as-of: the latest complete session, #643 F4) run on the first pass after each session completes.
+  ``wrds/prices`` does not wait for that session while it lacks the newest one (``_lacks_session``): its source gives
+  a session's bar the morning after, which can be a Saturday or a holiday. It then runs once each New York day;
   A check with no ``next_check_due`` (past the calendar's table) is due once the as-of is newer than the one it ran
   for, so a calendar run out does not make a dataset due every hour;
 - its kind's automation (``ops.kind_automation``, set on the Settings page), or the dataset's own when it has one
@@ -263,6 +265,19 @@ def _key_refused(ds, today: str) -> tuple[str, str] | None:
     return None
 
 
+def _lacks_session(ds, check: dict) -> date | None:
+    """The newest session, when ``wrds/prices`` does not hold its bars and has not run today, else None. The run of
+    24 Dec 2026 held the 23rd and waited for "the next session", 28 December, for the bars of the 24th. Kept here for
+    the reason :data:`CHECK_DATES` is: a change to the dataset's own module asks for a whole prices build."""
+    today = calendar.today_ny()
+    session = base.session_date_of(today)
+    if ds.name != "wrds/prices" or session is None or str(check.get("checked_on"))[:10] >= today.isoformat():
+        return None
+    from . import secd                        # late: it reads the spine package, which imports this one
+    held = secd.last_session(today)
+    return session if held is not None and held < session else None
+
+
 def is_due(ds, mode: str = "full") -> tuple[bool, str]:
     """``(due, why)`` for dataset ``ds``, from its ``dataset_schedule`` row and its newest ``dataset_check`` row;
     ``mode`` is its kind's automation (``ops.KIND_MODES``)."""
@@ -335,7 +350,10 @@ def is_due(ds, mode: str = "full") -> tuple[bool, str]:
             if as_of > ran:
                 return True, f"no next session known; as-of {as_of} is newer"
             return False, f"no next session known; ran for {ran}"
-        return (True, f"next check {nxt} reached") if as_of >= nxt else (False, f"next check {nxt}")
+        if as_of >= nxt:
+            return True, f"next check {nxt} reached"
+        lacks = _lacks_session(ds, check)
+        return (True, f"the bars of {lacks} are not in yet") if lacks else (False, f"next check {nxt}")
     if cadence == "hourly":
         if mode in STAGE_DONE and not _stage_done(check, mode):
             # Under a partial mode the hour is the fetch's: a build of what it staged (the storage build at :05) is

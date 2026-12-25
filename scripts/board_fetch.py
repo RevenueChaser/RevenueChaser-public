@@ -58,6 +58,8 @@ ROUTES = {
     # the timer's hour is the coming New York session.
     "rotation": "rotation",
     "earnings": "earnings",
+    # Lifecycle (#65, avo 25 Dec 2026): one scan of the stored prices and statements; its one press also freezes the day.
+    "lifecycle": "module_lifecycle",
     # The News board's own Fetch (#1836): the calendar build Welcome's macro calendar reads, next week's watch-list
     # earnings, the IBKR headlines and the page; hourly at :15, before Welcome's :35 rebuild.
     "news": "module_news",
