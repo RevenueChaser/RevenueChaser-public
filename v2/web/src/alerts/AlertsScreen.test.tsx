@@ -104,7 +104,7 @@ describe('the Alerts screen', () => {
     fireEvent.change(part.getByRole('combobox', { name: 'Board condition' }), { target: { value: 'points' } });
     fireEvent.change(part.getByRole('combobox', { name: 'Board alert ticker' }), { target: { value: 'eee' } });
     fireEvent.click(part.getByRole('button', { name: 'SET ALERT' }));
-    expect(screen.getByText('Type the points, a whole number from 1 to 9.')).toBeTruthy();
+    expect(screen.getByText('Type the points, a whole number from 1 to 8.')).toBeTruthy();
     expect(presses()).toHaveLength(0);
     fireEvent.change(part.getByRole('textbox', { name: 'Points' }), { target: { value: '7' } });
     fireEvent.click(part.getByRole('button', { name: 'SET ALERT' }));

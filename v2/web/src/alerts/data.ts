@@ -64,7 +64,7 @@ const manyOf = (n: number) => `${n} alert${n === 1 ? '' : 's'}`;
 
 /** Whether the armed alerts are watched now. `watch` is null when the door has no word from the live lane. */
 export function watchLine(armed: readonly Alert[], watch: Watch | null, why: string | null, nowMs: number): Line {
-  if (armed.length === 0) return { tone: 'neutral', text: 'No alert is armed.' };
+  if (armed.length === 0) return { tone: 'neutral', text: 'No price alert is armed.' };
   const many = manyOf(armed.length);
   if (watch === null) return { tone: 'amber', text: `${many} armed, but nothing watches them now: ${why ?? 'no answer from the live prices'}.` };
   const now = nowMs / 1000;

@@ -35,7 +35,7 @@ describe('the words of the Alerts screen', () => {
     const early = watch.open - 3600;
     expect(watchLine(armed, { ...watch, at: early }, null, early * 1000).text).toBe('3 alerts armed. New York is closed; watching starts 15:30.');
     expect(watchLine(armed, null, 'HTTP 502', NOW).tone).toBe('amber');
-    expect(watchLine([], null, 'HTTP 502', NOW)).toEqual({ tone: 'neutral', text: 'No alert is armed.' });
+    expect(watchLine([], null, 'HTTP 502', NOW)).toEqual({ tone: 'neutral', text: 'No price alert is armed.' });
   });
 
   it('counts only what is watched: not a refused ticker, nor one the live lane has not read yet', () => {

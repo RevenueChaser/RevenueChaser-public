@@ -157,7 +157,7 @@ private fun at(s: Double, nowMs: Long) = stamp((s * 1000).toLong(), nowMs)
 
 /** Whether the armed alerts are watched now. [watch] is null when the door has no word from the live lane. */
 fun watchLine(armed: List<PriceAlert>, watch: Watch?, why: String?, nowMs: Long): AlertLine {
-    if (armed.isEmpty()) return AlertLine(Tone.Neutral, "No alert is armed.")
+    if (armed.isEmpty()) return AlertLine(Tone.Neutral, "No price alert is armed.")
     val all = many(armed.size)
     if (watch == null) return AlertLine(Tone.Amber, "$all armed, but nothing watches them now: ${why ?: "no answer from the live prices"}.")
     val now = nowMs / 1000.0

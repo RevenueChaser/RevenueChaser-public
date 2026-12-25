@@ -73,7 +73,7 @@ class AlertsTest {
         assertEquals(AlertLine(Tone.Amber, "2 of 3 alerts watched live until 22:00, 1 not."), watchLine(armed, watch, null, ALERTS_NOW))
         assertEquals(AlertLine(Tone.Pos, "2 alerts watched live until 22:00."), watchLine(armed.take(2), watch, null, ALERTS_NOW))
         assertEquals(AlertLine(Tone.Amber, "1 alert armed, not watched now: dropped."), watchLine(armed.take(1), watch.copy(watched = false, why = "dropped"), null, ALERTS_NOW))
-        assertEquals(AlertLine(Tone.Neutral, "No alert is armed."), watchLine(emptyList(), null, "HTTP 502", ALERTS_NOW))
+        assertEquals(AlertLine(Tone.Neutral, "No price alert is armed."), watchLine(emptyList(), null, "HTTP 502", ALERTS_NOW))
         val early = watch.open - 3600
         assertEquals("3 alerts armed. New York is closed; watching starts 15:30.", watchLine(armed, watch.copy(at = early), null, (early * 1000).toLong()).text)
     }

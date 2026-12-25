@@ -11,7 +11,7 @@ type Props = {
   busy: boolean;
   names: Parameters<typeof matchTickers>[0];
   askNames: () => void;
-  /** Sends the alert; true when it was set. */
+  /** Sends the alert; `clear` empties the row once it was set. */
   onSave: (body: object, clear: () => void) => void;
   onDelete: (id: string) => void;
   onRefused: (why: string) => void;
@@ -81,7 +81,7 @@ export function BoardAlerts({ data, busy, names, askNames, onSave, onDelete, onR
         <p>A message comes when a ticker newly meets the condition after a run of the board. The alert stays on until you delete it.</p>
       ) : (
         <table className="rc-al-table rc-al-boards">
-          <thead><tr><th>Board</th><th>Ticker</th><th>Condition</th><th>True at the last run</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Board</th><th>Ticker</th><th>Condition</th><th>Held for</th><th>Note</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
           <tbody>{data.boards.map(row)}</tbody>
         </table>
       )}

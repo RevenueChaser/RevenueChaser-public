@@ -204,7 +204,7 @@ private fun OnBoard(a: BoardAlert, busy: Boolean, onList: Boolean, asks: AlertsA
         Column(Modifier.weight(1f)) {
             Text("${a.name}: ${a.who}", color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(a.words, color = c.fg, fontSize = 12.5.sp)
-            CoQuiet("True at the last run: ${atLastRun(a)}")
+            CoQuiet("Held for: ${atLastRun(a)}")
         }
         RcButton("Delete", { asks.press("delete", idOf(a.id)) {} }, Modifier.semantics { contentDescription = "Delete ${a.name}: ${a.who} ${a.words}" }, enabled = !busy)
     }
