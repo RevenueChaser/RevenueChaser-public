@@ -437,3 +437,54 @@ def test_an_other_layout_reading_of_the_current_prompt_is_not_read_again(rawstor
     ingest.ingest(read_pages=_pages)
     fake = _use(monkeypatch, [])
     assert reader.run(read_pages=_pages)["written"] == 0 and fake.calls == []
+
+
+def _machine(prompt):
+    return {"schema": 1, "report": {"layout": "other"}, "cells": [], "reader": {"job": reader.JOB, "prompt_version": prompt}}
+
+
+@pytest.mark.parametrize("status, reading, failures, does", [
+    (ingest.WAITING, None, 0, "read"),
+    (ingest.WAITING, None, 1, "read"),
+    (ingest.WAITING, None, reader.MAX_TRIES, "left"),
+    (ingest.WAITING, {"cells": []}, 0, "check"),                             # a hand reading arrived since the last pass
+    (ingest.WAITING, {"cells": []}, reader.MAX_TRIES, "check"),
+    (ingest.UNREADABLE, {"cells": []}, 0, "check"),
+    (ingest.UNREADABLE, _machine("credit-reading-v0"), 1, "read"),
+    (ingest.UNREADABLE, _machine("credit-reading-v0"), reader.MAX_TRIES, "check"),
+    (ingest.OTHER_LAYOUT, _machine(reader.PROMPT_VERSION), 0, "nothing"),
+    (ingest.OTHER_LAYOUT, _machine("credit-reading-v0"), 0, "read"),
+    (ingest.OTHER_LAYOUT, _machine("credit-reading-v0"), reader.MAX_TRIES, "nothing"),
+])
+def test_the_next_try_of_a_skipped_report_is_what_the_pass_would_do(tmp_path, status, reading, failures, does):
+    sha = _drop(tmp_path)
+    if reading is not None:
+        (tmp_path / f"{sha}.extract.json").write_text(json.dumps(reading), encoding="utf-8")
+    if failures:
+        (tmp_path / f"{sha}.reader.json").write_text(json.dumps(
+            {"prompt_version": reader.PROMPT_VERSION, "failures": failures, "error": "no cells"}), encoding="utf-8")
+    [got] = reader.next_tries([{"sha256": sha, "status": status}], tmp_path)
+    assert got == {"does": does, "failures": failures, "error": "no cells" if failures else None}
+
+
+def test_a_renamed_pdf_is_still_read_by_the_next_pass(rawstore_tmp_db, monkeypatch):
+    """A report is its bytes: the stored name is the old one, and the pass reads it all the same."""
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    assert ingest.ingest(read_pages=_pages)["waiting"] == 1
+    (folder / "R1.pdf").rename(folder / "R9.pdf")
+    assert reader.next_tries([_reports()[sha]])[0]["does"] == "read"
+    _use(monkeypatch, [_map_reply(), _sections_reply(CELL)])
+    assert reader.run(read_pages=_pages)["written"] == 1
+
+
+def test_a_pdf_replaced_under_its_name_or_taken_away_has_no_next_try(rawstore_tmp_db):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    ingest.ingest(read_pages=_pages)
+    new = _drop(folder, data=b"%PDF-1.4 other invented bytes")
+    ingest.ingest(read_pages=_pages)
+    stored = _reports()
+    assert [t["does"] for t in reader.next_tries([stored[sha], stored[new]])] == ["gone", "read"]
+    (folder / "R1.pdf").unlink()
+    assert reader.next_tries([stored[new]])[0]["does"] == "gone"

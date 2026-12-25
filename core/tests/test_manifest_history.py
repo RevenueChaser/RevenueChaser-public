@@ -23,7 +23,7 @@ def test_mode_list_in_rawstore_matches_the_five_values():
 
 
 def test_only_the_forecast_ledger_and_the_earnings_rule_record_are_flagged_history():
-    """The rule record (#1250) and the wide record (#1964) are frozen beside the ledger under the same first-write-wins
-    rule."""
+    """The rule record (#1250), the wide record (#1964) and Lifecycle's record (#65) are frozen beside the ledger under
+    the same first-write-wins rule."""
     assert sorted(n for n, s in rawstore.MANIFEST.items() if s.get("history")) == [
-        "earnings_rule_record", "earnings_wide_record", "forecast_ledger"]
+        "earnings_rule_record", "earnings_wide_record", "forecast_ledger", "lifecycle_record"]

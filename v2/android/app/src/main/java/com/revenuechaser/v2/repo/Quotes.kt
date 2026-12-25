@@ -32,7 +32,11 @@ data class Quote(
     val seq: Long,
 )
 
-/** What the feed is doing, in the ingest's own words (`quotes.ts` `Feed`). */
+/** The one [Feed.state] the ingest does not send: this phone cannot reach the door, so nothing is known of the feed. */
+const val TAILNET_OFF = "tailnet off"
+const val TAILNET_SAID = "Tailscale is off on this phone"
+
+/** What the feed is doing, in the ingest's own words (`quotes.ts` `Feed`), or [TAILNET_OFF]. */
 data class Feed(
     val state: String,
     val since: String,
@@ -41,6 +45,8 @@ data class Feed(
     val notLive: Map<String, String>,
     /** False on a New York holiday; the door knows the calendar, this phone only the clock. */
     val tradingDay: Boolean = true,
+    /** When today's session ends, epoch seconds: 13:00 in New York on a half day. */
+    val closes: Long? = null,
 )
 
 private val QJSON = Json { ignoreUnknownKeys = true }
@@ -111,6 +117,7 @@ object QuoteHub {
                 lastError = feedObj.str("last_error") ?: "",
                 notLive = notLive,
                 tradingDay = feedObj["trading_day"].prim()?.booleanOrNull != false,
+                closes = feedObj.long("closes"),
             )
         }
 
@@ -135,12 +142,13 @@ object QuoteHub {
 
     /** A poll that did not answer 200/204: the feed is away for this screen, said in the feed line. */
     @Synchronized
-    fun applyFailure(message: String) {
-        _feed.value = Feed(state = "down", since = "", linesUsed = "", lastError = message, notLive = emptyMap())
+    fun applyFailure(message: String, state: String = "down") {
+        _feed.value = Feed(state = state, since = "", linesUsed = "", lastError = message, notLive = emptyMap())
         reached.value = true
     }
 
-    /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next. */
+    /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next.
+     * A poll that failed without a VPN is not repeated until the phone has one again (#1766). */
     /** [sym] is the one ticker the screen opened, which also gets its bars, and [flow] that ticker again while its option flow is on screen. */
     suspend fun poll(door: Door, list: String?, board: String?, sym: String? = null, flow: String? = null, metered: () -> Boolean) {
         // Everything is asked for at the start, because another list may hold quotes that do not move, and after a failure:
@@ -158,9 +166,12 @@ object QuoteHub {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
                 all = code != 200 && code != 204
                 if (code == 200) withContext(Dispatchers.Default) { applyFrame(text) } else if (all) applyFailure("door $code")
-            } catch (_: IOException) {
+            } catch (e: IOException) {
                 all = true
-                applyFailure("door unreachable")
+                if (door.tailnetOff(e)) {
+                    applyFailure("", TAILNET_OFF)
+                    door.awaitVpn()
+                } else applyFailure("door unreachable")
             }
             delay(if (metered()) 3_000L else 1_000L)
         }
@@ -173,7 +184,8 @@ private const val FIRST_MS = 1_000L
 private const val FIRST_TRIES = 10
 
 /** Poll what the ingest stored for one ticker, `bars` or `flow`, until cancelled (`bars.ts` `startStored`). [onNew] hears
- * every new answer and gives its time back, null for one that could not be read; a failed read keeps the last one on screen. */
+ * every new answer and gives its time back, null for one that could not be read; a failed read keeps the last one on screen,
+ * and without a VPN the next one waits for it, as in [QuoteHub.poll]. */
 suspend fun pollStored(door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, onNew: suspend (String) -> Double?) {
     var since = "0"
     var tries = 0
@@ -184,6 +196,7 @@ suspend fun pollStored(door: Door, kind: String, sym: String, everyMs: Long, met
             if (code == 200) onNew(text)?.let { since = BigDecimal.valueOf(it).toPlainString() }
         } catch (_: IOException) {
             // The feed line above the table already says that the door is away.
+            door.awaitVpn()
         }
         delay(if (since == "0" && tries < FIRST_TRIES) FIRST_MS else if (metered()) maxOf(everyMs, 3_000L) else everyMs)
     }

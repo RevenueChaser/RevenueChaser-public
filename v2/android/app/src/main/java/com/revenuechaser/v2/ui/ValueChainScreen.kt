@@ -27,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,6 +110,8 @@ fun ValueChainScreen(
     head: VcHead?,
     nowMs: Long,
     reload: Int = 0,
+    /** The company asked for; the ticker page sets it too. */
+    picked: MutableState<String?> = remember { mutableStateOf(null) },
     // path, parse (run off Main by the caller: the part body and the focal company's graph), done (on Main).
     onPart: (String, (Int, String) -> Pair<JsonObject?, Graph>, (Result<Pair<JsonObject?, Graph>>) -> Unit) -> Unit = { _, _, _ -> },
 ) {
@@ -127,7 +130,7 @@ fun ValueChainScreen(
 
     val rows = remember(data) { rowsOf(data) }
     val byTicker = remember(rows) { rows.associateBy { it.ticker } }
-    var pickedFocal by remember { mutableStateOf<String?>(null) }
+    var pickedFocal by picked
     val defaultFocal = remember(data, rows) { firstFocal(data, rows) }
     val focal = pickedFocal?.takeIf { f -> rows.any { it.ticker == f } } ?: defaultFocal
     val focalCompany = focal?.let { byTicker[it] }

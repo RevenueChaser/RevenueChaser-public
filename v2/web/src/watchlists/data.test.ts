@@ -98,7 +98,7 @@ describe('Watch lists data', () => {
   });
 
   it("merges a tab's numbers by the symbol as written, or by ticker for the option view, and marks an old date", () => {
-    const rows = rowsOf(ROWS, OPTIONS, { NVDA: { qto: '2026-12-10 · ibkr', qto_old: true, note: 'list, reports 2026-12-18' } });
+    const rows = rowsOf(ROWS, OPTIONS, { NVDA: { qto: '2026-12-10 · ibkr', qto_old: true, note: 'list, reports 2026-12-18' } }, true);
     expect(rows[0].cells.qto).toBe('2026-12-10');
     expect(rows[0].cells['qto~detail']).toBe('ibkr');
     expect([rows[0].cells.note, rows[0].cells['note~detail']]).toEqual(['list', 'reports 2026-12-18']);
@@ -106,8 +106,14 @@ describe('Watch lists data', () => {
     expect(rows[0].partial).toEqual(['qto']);
     expect(rows[1].cells.qto).toBeNull();
     // One reason longer than a part of a cell is cut at its last word, so the day is read and not lost.
-    const one = rowsOf(ROWS, OPTIONS, { NVDA: { note: 'reports 2026-12-18' } })[0].cells;
+    const one = rowsOf(ROWS, OPTIONS, { NVDA: { note: 'reports 2026-12-18' } }, true)[0].cells;
     expect([one.note, one['note~detail']]).toEqual(['reports', '2026-12-18']);
+  });
+
+  it("never gives a foreign share the figure of the US share with the same ticker (#2690)", () => {
+    const abroad: V1Row = { sym: 'LSE:NVDA', t: 'NVDA', cov: 'unsupported', nm: null };
+    const rows = rowsOf([ROWS[0], abroad], [['t', 'Symbol', null, 'sym'], ['pe', 'P/E', null, 'num']], { 'NASDAQ:NVDA': { pe: 60 }, NVDA: { pe: 60 } });
+    expect(rows.map((r) => r.cells.pe)).toEqual([60, null]);
   });
 
   it('reads the list from the address', () => {

@@ -8,6 +8,7 @@ import com.revenuechaser.v2.ui.MACRO_WIDGETS
 import com.revenuechaser.v2.ui.NO_CARDS
 import com.revenuechaser.v2.ui.RISK_WIDGET
 import com.revenuechaser.v2.ui.SERIES_WIDGET
+import com.revenuechaser.v2.ui.asofOf
 import com.revenuechaser.v2.ui.widgetsNow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -36,6 +37,14 @@ class WidgetsTest {
     }
 
     private fun part(json: String): JsonElement = Json.parseToJsonElement(json)
+
+    /** As `widgets.test.ts`: a part whose own date is null has no dated figure, so not the board's date (#2689). */
+    @Test fun aPartWithoutADateOfItsOwnShowsNone() {
+        fun asof(json: String) = asofOf(part(json).jsonObject)
+        assertEquals("2026-12-01", asof("""{"part":"macro-stress","data_asof":"2026-12-04","data":{"as_of":"2026-12-01"}}"""))
+        assertEquals(null, asof("""{"part":"macro-risk","data_asof":"2026-12-04","data":{"as_of":null}}"""))
+        assertEquals("2026-12-04", asof("""{"part":"ag-top","data_asof":"2026-12-04","data":{"cards":[]}}"""))
+    }
 
     private val breadth = """
         {"as_of":"2026-12-10","source":"prices store","universe":5325,"names":5299,

@@ -395,6 +395,7 @@ def _credit_report(tmp_path, monkeypatch):
            "debts": {H("ticker"): {"value": 0.0, "date": H("debt_date"), "basis": "filed"}}}
     trend = [{"name": "High yield spread", "unit": "bp", "cells": [{"value": 1.0, "unit": "bp", "printed": H("trend")}]}]
     return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai, "own_debt": own,
+                              "skipped": [{"report": other, "does": "read", "failures": 1, "error": H("reader_error")}],
                               "shown": latest, "weeks": [latest], "trend_weeks": [latest], "trend": trend,
                               # #2412: a cell drawn from its value keeps the hostile token in its title
                               "cells": [cell, dict(cell, value=-1.5, printed=H("printed_title")),
@@ -555,6 +556,13 @@ def _vix(tmp_path, monkeypatch):
             "</html>\n")
 
 
+def _lifecycle(tmp_path, monkeypatch):
+    """The Lifecycle board's v1 page: a signpost to v2 with nothing stored on it; the hostile note stands beside it."""
+    from revenuechaser.core.html_safe import esc
+    from revenuechaser.module_lifecycle import build
+    return build.placeholder_html().replace("</body>", f"<p>{esc(H('lifecycle_note'))}</p>\n</body>")
+
+
 def _logs(tmp_path, monkeypatch):
     from revenuechaser.app import logview
     from revenuechaser.core import config
@@ -635,6 +643,7 @@ BOARDS: dict[str, Board] = {
     "module_earnings_radar_detail": Board(_earnings_detail),
     "module_spx_gamma": Board(_spx_gamma),
     "module_vix": Board(_vix),
+    "module_lifecycle": Board(_lifecycle),
     "module_oipd": Board(_oipd),
     "module_financials": Board(_financials),
     "module_comovement": Board(_comovement),

@@ -5,17 +5,18 @@ import type { ReactNode } from 'react';
 import type { ChartBody } from '../board/envelope';
 import { ChartBlock, Legend, SegmentedControl, SymbolTile } from '../components';
 import { CellView } from './Cells';
-import { reach, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
+import { reach, reportOf, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
 
 type Props = { d: Page; name: Name; window: Window; onWindow: (w: Window) => void; lists: (t: string) => number; onLists: (t: string) => void };
 
 export function NameRail({ d, name, window, onWindow, lists, onLists }: Props) {
   const { card, cells } = name;
+  const report = reportOf(name);
   return (
     <div className="rc-er-rail" data-rc="earnings-rail">
       <header>
         <SymbolTile ticker={name.ticker} lists={lists(name.ticker)} onOpen={() => onLists(name.ticker)} />
-        <p>{`${name.name} · ${[cells.price?.t ?? '—', cells.price?.sub].filter(Boolean).join(' ')} · ${name.session}`}</p>
+        <p>{`${name.name} · ${[cells.price?.t ?? '—', cells.price?.sub].filter(Boolean).join(' ')} · ${report.day} · ${report.by}`}</p>
       </header>
       <Part title="Decision — which rule produced this action">
         <ul className="rc-er-tiles">
@@ -175,7 +176,7 @@ function Charts({ card, window }: { card: Card; window: Window }) {
               </td>
               <td data-tone={q.eps_actual === null || q.eps_est === null || q.eps_actual === q.eps_est ? undefined : q.eps_actual > q.eps_est ? 'pos' : 'neg'}>{q.words.surprise}</td>
               <td>
-                <span data-tone={q.actual === null || q.actual === 0 ? undefined : q.actual > 0 ? 'pos' : 'neg'}>{q.words.actual}</span>
+                <span data-tone={q.actual === null || q.actual === 0 ? undefined : q.actual > 0 ? 'pos' : 'neg'}>{whole(q.words.actual)}</span>
                 <small>{q.words.implied}</small>
               </td>
               <td>{q.words.revenue}</td>
@@ -186,6 +187,9 @@ function Charts({ card, window }: { card: Card; window: Window }) {
     </>
   );
 }
+
+/** "+4.2% (two-day)": the line breaks between the two, never inside one (#2852). */
+const whole = (words: string) => words.split(' ').flatMap((w, i) => [i === 0 ? '' : ' ', <i key={i}>{w}</i>]);
 
 const [W, H, LEFT, TOP, FOOT] = [320, 140, 40, 8, 18];
 /** The move on the report's day against the move the options implied before it: a dot on a dashed ± band, ringed where the move

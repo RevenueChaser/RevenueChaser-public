@@ -491,6 +491,8 @@ SAMPLE_NOTES: dict[str, tuple[str, ...]] = {
     "index_membership": ("A second share class does not inherit the first class's membership.",),
     "adj_factor": ("A factor's day is the day it stops applying (valid_to), which is why the card dates it on "
                    "that column.",),
+    "prediction_market": ("The rows are not shown here: the provider's permission keeps them to the Implied Probability "
+                          "board.",),
     "fundamental_fact": ("A fact's own day is the period it covers; the card dates the table by when it was "
                          "filed, which is a different column on purpose.",),
     "wrds_price_diff": ("A check that answers \"failed\" ran and could not compare, which is not the same as a "
@@ -559,8 +561,12 @@ def _cached_sample(table: str, now: datetime, read, kind: str | None = None):
 def _read_sample(con, table: str, day_column: str | None, limit: int = SAMPLE_ROWS) -> dict:
     """The newest ``limit`` rows of one table, through the read-only connection already open.
 
-    One SELECT and nothing else: this runs on a page render, against the live store, and must not write.
+    One SELECT and nothing else: this runs on a page render, against the live store, and must not write. The table
+    of a ``board_only`` need (Kalshi's odds, #1819) gives its columns and no row.
     """
+    from revenuechaser.rcdata.needs import catalog
+    if any(n.board_only and n.table == table for n in catalog.NEEDS.values()):
+        limit = 0
     order = f' ORDER BY "{day_column}" DESC' if day_column else ""
     cur = con.execute(f'SELECT * FROM "{table}"{order} LIMIT {int(limit)}')
     columns = [{"name": d[0], "type": str(d[1])} for d in cur.description]

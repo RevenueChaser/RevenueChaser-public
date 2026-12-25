@@ -39,7 +39,7 @@ RUN pip install --no-cache-dir -r /tmp/door-requirements.txt && rm /tmp/door-req
 # rcdata build, no dashboard and no test harness in this image.
 WORKDIR /srv/revenuechaser
 COPY __init__.py ./
-COPY core/__init__.py core/calendar.py core/config.py core/prometheus.py core/v2_envelope.py core/v2_parts.py core/
+COPY core/__init__.py core/calendar.py core/chart_indicators.py core/config.py core/prometheus.py core/v2_envelope.py core/v2_parts.py core/
 COPY v2/__init__.py v2/
 COPY v2/door/ v2/door/
 # The live lane's feed rules and want keys (#1764, #1765: the quotes route reads and marks through them).

@@ -25,6 +25,10 @@ export interface Feed {
   not_live: Record<string, string>;
   /** False on a New York holiday; the door knows the calendar, this screen only the clock. */
   trading_day?: boolean | null;
+  /** When today's session ends, epoch seconds: 13:00 in New York on a half day. Null without a session. */
+  closes?: number | null;
+  /** The two sessions before today, the newest first (`2026-12-23`): a day's change is measured from the one before it. */
+  prior?: readonly [string, string] | null;
 }
 
 export interface Frame {
@@ -172,10 +176,12 @@ export function startPolling(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let request: ReturnType<typeof limited>;
   // After a failure everything is asked for again: a 204 would leave the down feed made up here on screen (#2352 PD-rc-a-2-F3).
-  let failed = false;
+  // That feed may also come from the poll before this one, for another ticker.
+  let failed = store.feed.state !== 'live';
   const down = (why: string): Frame => {
     failed = true;
-    return { seq: store.seq, feed: { ...NO_FEED, last_error: why }, quotes: {} };
+    const { trading_day, closes, prior } = store.feed; // the calendar still holds while the door is away
+    return { seq: store.seq, feed: { ...NO_FEED, trading_day, closes, prior, last_error: why }, quotes: {} };
   };
   const tick = async () => {
     request = limited();

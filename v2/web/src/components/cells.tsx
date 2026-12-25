@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { PriceCell, SortDirection, Tone, Value } from '../board/envelope';
 import { caretFor, isMissing, MISSING, pct, price as priceText, signTone } from '../format/format';
-import { openBoard } from './boards';
+import { onTickerPage, openBoard, openTicker } from './boards';
 import { useMarkUrl } from './marks';
 import { monogramLetters, monogramTint, TILE_PX } from './monogram';
 
@@ -16,16 +16,19 @@ export type SymbolTileProps = {
   etf?: boolean;
   /** On how many watch lists the name is: the number stands beside its tile (contract §9.1), none at 0. */
   lists?: number;
+  /** False: the monogram, whatever we hold. A mark is asked for by its ticker, and that request stands in the door's log
+   * and the browser's cache: a screen of private holdings may not name them there (#1818). */
+  mark?: boolean;
   /** Tapping the tile opens the watch-list sheet; the hit area is at least the row's height. */
   onOpen?: () => void;
 };
 
 /** `symbol-tile`: 26 px at every row height, and it **is** the watch-list control (contract §9.1). */
-export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTileProps) {
+export function SymbolTile({ ticker, etf = false, lists = 0, mark = true, onOpen }: SymbolTileProps) {
   // The company's own mark, served by us, never hot-linked; undefined means the monogram (contract §9.1).
   const markUrl = useMarkUrl(ticker);
   const [failedUrl, setFailedUrl] = useState<string>();
-  const showMark = markUrl !== undefined && markUrl !== failedUrl;
+  const showMark = mark && markUrl !== undefined && markUrl !== failedUrl;
   return (
     <button
       type="button"
@@ -47,7 +50,8 @@ export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTil
         style={{ width: TILE_PX, height: TILE_PX, color: `var(${monogramTint(ticker)})` }}
       >
         {showMark ? (
-          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
+          // Only the marks near the screen are asked for (#2814). `loading` stands before `src`: some browsers read them in order.
+          <img className="rc-symbol-mark" loading="lazy" decoding="async" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
         ) : (
           <span className="rc-symbol-letters">{monogramLetters(ticker)}</span>
         )}
@@ -205,6 +209,14 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
           New list
         </button>
       )}
+      {!onTickerPage(ticker) && (
+        <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => openTicker(ticker, 'row')}>
+          <span className="rc-sheet-tick" aria-hidden="true">
+            →
+          </span>
+          Ticker page
+        </button>
+      )}
       <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => openBoard('module_watchlists')}>
         <span className="rc-sheet-tick" aria-hidden="true">
           →
@@ -254,7 +266,13 @@ export function SortableHeader({
   }
   return (
     <div className="rc-th" data-align={align} data-rc="column-sort">
-      <button type="button" className="rc-th-button" onClick={(event) => onSort(sortKey, event.shiftKey)} aria-label={`Sort by ${label}`}>
+      <button
+        type="button"
+        className="rc-th-button"
+        onClick={(event) => onSort(sortKey, event.shiftKey)}
+        // `aria-sort` says the way, not which of two sorted columns comes first.
+        aria-label={`Sort by ${label}${rank === undefined ? '' : rank === 1 ? ', sorts first' : ', sorts second'}`}
+      >
         <span className="rc-th-label">{label}</span>
         <span className="rc-th-caret" aria-hidden="true">
           {caretFor(current, sortKey)}

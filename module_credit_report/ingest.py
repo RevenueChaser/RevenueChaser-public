@@ -41,6 +41,18 @@ def inbox() -> Path:
     return Path(rawstore.STORE_DIR).joinpath(*INBOX_PARTS)
 
 
+def inbox_stamp() -> tuple:
+    """The inbox's files by name and mtime: what the board says of a report's next try also reads the reader's files,
+    and a failed try writes one of those and no row."""
+    stamp = []
+    for p in sorted(inbox().glob("*")):
+        try:
+            stamp.append((p.name, p.stat().st_mtime_ns))
+        except OSError:                  # gone since the listing
+            stamp.append((p.name, None))
+    return tuple(stamp)
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 

@@ -129,7 +129,9 @@ export function amsterdamTime(ms: number | null): string {
 
 const NY_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
 const AMSTERDAM_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
-export const sameSession = (a: number, b: number): boolean => NY_DAY.format(a) === NY_DAY.format(b);
+/** The New York day a time falls on, `2026-12-23`: the store's session date. */
+export const nyDay = (ms: number): string => NY_DAY.format(ms);
+export const sameSession = (a: number, b: number): boolean => nyDay(a) === nyDay(b);
 
 /** `19:00` for a time of today's New York day, `23 Dec 19:00` for an older one. */
 export function stamp(ms: number, nowMs: number): string {

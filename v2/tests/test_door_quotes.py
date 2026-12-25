@@ -53,6 +53,22 @@ def test_the_feed_says_whether_new_york_trades_today(lane):
     assert list(said.values()) == [True, False, False, None]
 
 
+def test_the_feed_says_when_todays_session_ends(lane):
+    r, p, *_ = lane
+    at = lambda *t: int(datetime(*t, tzinfo=timezone.utc).timestamp())
+    said = [quotes.frame(r, 0, at(*day, 15, 0), prefix=p)["feed"]["closes"]
+            for day in [(2026, 12, 24), (2026, 12, 23), (2026, 12, 25), (2099, 1, 5)]]
+    assert said == [at(2026, 12, 24, 18, 0), at(2026, 12, 23, 21, 0), None, None]   # 13:00 and 16:00 in New York
+
+
+def test_the_feed_names_the_two_sessions_before_today(lane):
+    r, p, *_ = lane
+    at = lambda *day: datetime(*day, 15, 0, tzinfo=timezone.utc).timestamp()
+    said = [quotes.frame(r, 0, at(*day), prefix=p)["feed"]["prior"]
+            for day in [(2026, 12, 24), (2026, 12, 25), (2026, 12, 28), (2099, 1, 5)]]
+    assert said == [["2026-12-23", "2026-12-22"], ["2026-12-24", "2026-12-23"], ["2026-12-24", "2026-12-23"], None]
+
+
 def test_only_quotes_that_moved_since_seq_are_sent(lane):
     r, p, src, ing, lists = lane
     lists[:] = ["A", "B", "C"]
@@ -199,6 +215,102 @@ def test_bars_answer_200_then_204_and_404_without_any(door, monkeypatch):
     assert c.get("/api/v1/bars/NVDA").status_code == 503
 
 
+@pytest.fixture
+def charted(door):
+    """NVDA's chart: 30 bars from the open of a full day."""
+    c, (r, p, src, ing, lists) = door
+    lists[:] = ["NVDA"]
+    ing.charts = lambda: ["NVDA"]
+    ing.step(T0)
+    first = int(datetime(2026, 12, 22, 14, 30, tzinfo=timezone.utc).timestamp())
+    src.push(("bars", "NVDA", [(first + 60 * i, 10.0 + i, 11.0 + i, 9.0 + i, 10.5 + i, 100.0) for i in range(30)]))
+    ing.step(T0 + 1)
+    yield c, door[1], first
+    quotes._CHARTS.clear()
+
+
+def test_bars_without_a_choice_are_the_stored_bytes(charted):
+    """The app from before the indicators reads these."""
+    c, (r, p, *_), _ = charted
+    got = c.get("/api/v1/bars/NVDA")
+    assert got.text == r.get(f"{p}:bars:NVDA") and "content-encoding" not in got.headers
+
+
+def test_bars_fold_and_carry_the_indicators_asked_for(charted):
+    c, _, first = charted
+    stored = c.get("/api/v1/bars/NVDA").json()
+    got = c.get("/api/v1/bars/nvda", params={"tf": 5, "ind": "sma:2,vwap"})
+    assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
+    body = got.json()
+    assert body["tf"] == 5 and body["ts"] == stored["ts"] and body["end"] == first + 1800
+    assert body["t"] == [first + 300 * i for i in range(6)] and body["v"] == [500.0] * 6
+    assert [i["key"] for i in body["ind"]] == ["sma:2", "vwap"]
+    assert body["ind"][0]["series"][0]["v"][:2] == [None, 17.0]          # closes 14.5 and 19.5
+    alone = c.get("/api/v1/bars/NVDA", params={"ind": "sma:2"}).json()
+    assert alone["tf"] == 1 and alone["t"] == stored["t"]
+
+
+def test_a_chosen_chart_answers_204_until_its_bars_change(charted):
+    c, (r, p, src, ing, lists), first = charted
+    ask = {"tf": 5, "ind": "ema:9"}
+    ts = c.get("/api/v1/bars/NVDA", params=ask).json()["ts"]
+    assert c.get("/api/v1/bars/NVDA", params={**ask, "since": ts}).status_code == 204
+    src.push(("bars", "NVDA", [(first + 60 * 29, 39.0, 90.0, 38.0, 80.0, 700.0)]))
+    ing.step(T0 + 6)
+    again = c.get("/api/v1/bars/NVDA", params={**ask, "since": ts})
+    assert again.status_code == 200 and again.json()["c"][-1] == 80.0
+
+
+def test_two_readers_of_one_chart_calculate_once(charted, monkeypatch):
+    c, *_ = charted
+    calls = []
+    real = quotes.chart_indicators.answer
+    monkeypatch.setattr(quotes.chart_indicators, "answer", lambda *a, **k: calls.append(1) or real(*a, **k))
+    ask = {"tf": 5, "ind": "ema:9"}
+    assert c.get("/api/v1/bars/NVDA", params=ask).json() == c.get("/api/v1/bars/NVDA", params=ask).json()
+    assert len(calls) == 1
+    assert c.get("/api/v1/bars/NVDA", params={**ask, "tf": 15}).json()["tf"] == 15 and len(calls) == 2
+    for n in range(2, 2 + 2 * quotes.KEPT_CHARTS):
+        assert c.get("/api/v1/bars/NVDA", params={"ind": f"sma:{n}"}).status_code == 200
+    assert len(quotes._CHARTS) == quotes.KEPT_CHARTS
+
+
+def test_a_calculated_chart_is_gzipped_for_a_client_that_takes_it(charted):
+    c, *_ = charted
+    ask = {"tf": 5, "ind": "ema:9"}
+    packed, plain = (c.get("/api/v1/bars/NVDA", params=ask, headers={"Accept-Encoding": e}) for e in ("gzip", "identity"))
+    assert packed.headers["content-encoding"] == "gzip" and "content-encoding" not in plain.headers
+    assert packed.json() == plain.json() and packed.headers["vary"] == plain.headers["vary"] == "Accept-Encoding"
+
+
+def test_a_bad_choice_is_refused_before_the_204(charted):
+    c, *_ = charted
+    late = {"since": T0 + 1000}
+    bad = c.get("/api/v1/bars/NVDA", params={**late, "ind": "ema:1"})
+    assert bad.status_code == 400 and "2 to 400" in bad.json()["detail"]
+    assert c.get("/api/v1/bars/NVDA", params={**late, "tf": 7}).status_code == 422
+    assert c.get("/api/v1/bars/NVDA", params={**late, "ind": "ema:9"}).status_code == 204
+    assert c.get("/api/v1/bars/AMD", params={"ind": "ema:9"}).status_code == 404
+
+
+def test_a_full_store_counts_as_cut(charted, monkeypatch):
+    """The ingest drops the oldest bars at its cap, so a first day that then starts late has lost its start."""
+    c, (r, p, src, ing, lists), first = charted
+    monkeypatch.setattr(ingest, "MAX_BARS", 20)
+    monkeypatch.setattr(quotes, "MAX_BARS", 20)
+    src.push(("bars", "NVDA", [(first + 60 * 30, 40.0, 41.0, 39.0, 40.5, 100.0)]))
+    ing.step(T0 + 6)
+    got = c.get("/api/v1/bars/NVDA", params={"tf": 5, "ind": "vwap"}).json()
+    assert got["t"][0] == first + 60 * 15 and set(got["ind"][0]["series"][0]["v"]) == {None}
+
+
+def test_the_indicators_are_listed_without_a_live_lane(door, monkeypatch):
+    c, _ = door
+    monkeypatch.delenv("RC_REDIS_URL")
+    got = c.get("/api/v1/indicators")
+    assert got.status_code == 200 and [i["id"] for i in got.json()["indicators"]] == ["sma", "ema", "vwap", "bb", "rsi", "macd"]
+
+
 def sent(body: str) -> list[dict]:
     """The frames of a stream's body, each checked against its event id."""
     out = []
@@ -270,3 +382,58 @@ def test_flow_is_marked_and_answers_like_the_bars(door):
     got = c.get("/api/v1/flow/nvda")
     assert got.status_code == 200 and got.json()["contracts"] == []
     assert c.get("/api/v1/flow/NVDA", params={"since": T0}).status_code == 204
+
+
+def _alerts_copy(r, p, **more):
+    doc = {"at": T0, "armed": 1, "tickers": ["NVDA"], "version": "3", "open": T0 - 60, "close": T0 + 600,
+           "events": [{"key": "a:1", "title": "NVDA at or above 150.00", "text": "Last price 150.02", "at": T0}], **more}
+    r.set(f"{p}:alerts", json.dumps(doc))
+
+
+def test_the_alerts_say_what_fired_whether_prices_are_watched_and_when_the_phone_asked(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 1)
+    assert c.get("/api/v1/alerts").status_code == 404                  # the live lane has not read them yet
+    _alerts_copy(r, p)
+    lists[:] = ["NVDA"]
+    ing.step(T0)
+    src.push(("quote", "NVDA", {"last": 149.0}))
+    ing.step(T0 + 1)
+    body = c.get("/api/v1/alerts").json()
+    assert body["watched"] is True and body["why"] == "" and body["phone_asked"] is None
+    assert body["events"][0]["key"] == "a:1" and body["quotes"]["NVDA"]["last"] == 149.0 and body["not_live"] == {}
+    assert c.get("/api/v1/alerts", params={"phone": 1}).json()["phone_asked"] == T0 + 1
+    src.push(("error", "NVDA", 200, "No security definition"))
+    ing.step(T0 + 1)
+    assert "200" in c.get("/api/v1/alerts").json()["not_live"]["NVDA"]
+
+
+def test_alerts_are_not_watched_when_the_feed_is_down_or_the_copy_is_old(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    _alerts_copy(r, p)
+    src.down = True
+    ing.step(T0)
+    monkeypatch.setattr(quotes, "now", lambda: T0)
+    body = c.get("/api/v1/alerts").json()
+    assert body["watched"] is False and "connect" in body["why"]
+    src.down = False
+    ing.step(T0 + 100)
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 100)
+    body = c.get("/api/v1/alerts").json()                              # the feed lives, the alerts' own thread does not
+    assert body["watched"] is False and "stopped reading" in body["why"]
+
+
+def test_a_held_alerts_answer_comes_when_the_version_changes_and_at_its_end_without_one(door, monkeypatch):
+    import threading
+    import time
+    c, (r, p, src, ing, lists) = door
+    _alerts_copy(r, p)
+    began = time.monotonic()
+    assert c.get("/api/v1/alerts", params={"seen": "2", "wait": 20}).json()["version"] == "3"
+    assert c.get("/api/v1/alerts", params={"seen": "3", "wait": 1}).json()["version"] == "3"
+    assert 1 <= time.monotonic() - began < 10
+    threading.Timer(1.0, lambda: _alerts_copy(r, p, version="4")).start()
+    assert c.get("/api/v1/alerts", params={"seen": "3", "wait": 20}).json()["version"] == "4"
+    assert time.monotonic() - began < 15
+    assert c.get("/api/v1/alerts", params={"wait": 26}).status_code == 422
+    assert c.get("/api/v1/alerts", params={"seen": "x"}).status_code == 422

@@ -96,6 +96,21 @@ def test_nothing_starts_just_before_the_prices_build(queue, monkeypatch, route, 
 
 
 @BOTH
+def test_a_refusal_still_says_fetch_word_for_word(queue, monkeypatch, route):
+    """These two boards do not name their button (``press`` is Lifecycle's), so their sentences stay as they were."""
+    monkeypatch.setattr(d, "_minutes_now", lambda: 12 * 60 + 20)
+    said = [_press(route).get_json()["error"]]
+    monkeypatch.setattr(d.jobs, "idle", lambda: (False, ["job module_news running (j9)"]))
+    said.append(_press(route).get_json()["error"])
+    monkeypatch.setattr(d.jobs, "active_id", lambda modules: "j1")
+    said.append(_press(route).get_json()["error"])
+    assert said == ["The prices build starts at 12:25. Press Fetch again when it has ended.",
+                    "Another job or a store build is running. Press Fetch again when it has ended.",
+                    "This board's Fetch is already queued or running."]
+    assert queue == []
+
+
+@BOTH
 def test_v1s_button_and_the_timers_still_queue_behind_a_running_job(queue, monkeypatch, route):
     monkeypatch.setattr(d.jobs, "idle", lambda: (False, ["job module_news running (j9)"]))
     monkeypatch.setattr(d, "_minutes_now", lambda: 12 * 60 + 20)

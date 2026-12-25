@@ -779,13 +779,13 @@ BEAT_QUARTERS = 8
 
 def beat_history(ticker: str) -> list[dict]:
     """The company's newest ``BEAT_QUARTERS`` reported quarters from ``earnings_reported``, newest first:
-    ``[{"period_end", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
+    ``[{"period_end", "report_date", "eps_reported", "eps_estimate", "surprise_pct", "source"}]``. The surprise is the source's own
     ratio; the EPS is usually the company's adjusted (non-GAAP) figure, never the SEC's. [] for an unknown ticker."""
     rows = read.fundamental_companies([ticker])
     cik = next((r.get("cik") for r in rows if r.get("cik")), None)
     if cik is None:
         return []
     got = sorted(read.earnings_reported(cik), key=lambda r: str(r.get("period_end")), reverse=True)
-    return [{"period_end": _iso(r.get("period_end")), "eps_reported": r.get("eps_reported"),
+    return [{"period_end": _iso(r.get("period_end")), "report_date": _iso(r.get("report_date")), "eps_reported": r.get("eps_reported"),
              "eps_estimate": r.get("eps_estimate"), "surprise_pct": r.get("surprise_pct"),
              "source": r.get("source")} for r in got[:BEAT_QUARTERS]]

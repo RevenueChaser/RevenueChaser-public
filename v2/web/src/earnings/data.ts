@@ -8,6 +8,8 @@ import type { Sort } from '../state/url';
 
 export type Tone = 'pos' | 'neg' | 'amber' | 'sky' | 'muted';
 export type Said = { t: string; tone?: Tone; tip?: string };
+/** `cut`: the EPS numbers change basis between the quarter before and this one. */
+export type Chip = Said & { cut?: boolean };
 export type Level = { key: string; kind: 'put' | 'magnet' | 'spot' | 'flip' | 'call'; name: string; strike: string; tip: string; tick: number; at: number };
 /** A cell in v1's words, with the parts v1 draws. */
 export type Cell = Said & {
@@ -19,7 +21,7 @@ export type Cell = Said & {
   of?: number;
   lit?: Tone;
   bars?: Array<Said & { h: number }>;
-  chips?: Said[];
+  chips?: Chip[];
   tag?: string;
   line?: { points: Array<[number, number]>; base: number; from: string; now: string; at: string; to: string };
   levels?: Level[];
@@ -68,6 +70,23 @@ export type Page = Common & {
 };
 export type Answer = Page | (Common & { state: 'none' | 'old' });
 
+/** The narrowest scale a GEX profile is drawn on (the table's), and what one character of a strike takes there, in pixels. */
+const SCALE = 214;
+const CHARACTER = 6.5;
+
+/** Where each level's words stand on the scale, in percent: over its own tick, moved only as far as its neighbours' words need.
+ * v1 keeps them 16 % apart whatever they say, and there "277.50" and "281.00" run together (#2852). */
+export function placed(levels: readonly Level[]): number[] {
+  const order = levels.map((_, i) => i).sort((a, b) => levels[a].tick - levels[b].tick);
+  const wide = ({ strike, name }: Level) => CHARACTER * Math.max(...[strike, ...name.split(' ')].map((w) => w.length));
+  const gaps = order.slice(1).map((n, k) => (((wide(levels[n]) + wide(levels[order[k]])) / 2 + 4) / SCALE) * 100);
+  const room = Math.min(1, 100 / gaps.reduce((a, b) => a + b, 1));
+  const at = order.map((n) => levels[n].tick);
+  for (let k = 1; k < at.length; k++) at[k] = Math.max(at[k], at[k - 1] + gaps[k - 1] * room);
+  for (let k = at.length - 1; k >= 0; k--) at[k] = Math.min(at[k], k === at.length - 1 ? 100 : at[k + 1] - gaps[k] * room);
+  return levels.map((_, i) => at[order.indexOf(i)]);
+}
+
 /* ── what is picked ───────────────────────────────────────────────────── */
 export const TABS = ['scan', 'earnings', 'gex', 'full'] as const;
 export type Tab = (typeof TABS)[number];
@@ -110,6 +129,12 @@ export function idsOf(d: Page, { tab, page }: Place): string[] {
   const ids = tab === 'full' ? ['ticker', 'price', ...all.filter((c) => (set.groups as readonly string[]).includes(c.group)).map((c) => c.id)] : inView;
   return [...new Set(ids)].filter((id) => id !== 'name' && all.some((c) => c.id === id));
 }
+/** The report's day and session, the last day to trade before it (v1's Trade By), and v1's words on both: why the day is not
+ * the calendar's (#2830), and how the last day is counted. */
+export const reportOf = ({ cells: { datetime, tradeBy } }: Name) => {
+  const by = `trade by ${tradeBy.t}`;
+  return { day: datetime.t, by, tip: [datetime.tip, `${by}.`, tradeBy.tip].filter(Boolean).join(' ') };
+};
 export function columnsOf(d: Page, place: Place, hidden: readonly string[], beside: boolean): ColumnSpec[] {
   const shown = beside ? BESIDE : idsOf(d, place).filter((id) => id === 'ticker' || !hidden.includes(id));
   return shown.flatMap((id) => {
