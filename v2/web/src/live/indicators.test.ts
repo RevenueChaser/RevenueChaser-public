@@ -74,12 +74,13 @@ describe('adding and changing', () => {
 
 describe('loadRegistry', () => {
   it('asks once, and again after a failure', async () => {
-    const answers = [new Response('', { status: 502 }), new Response(JSON.stringify(REGISTRY))];
+    const answers = [new Response('', { status: 502 }), new Response('{"seq":1}'), new Response(JSON.stringify(REGISTRY))];
     const fetchFn = vi.fn(() => Promise.resolve(answers.shift()!));
     await expect(loadRegistry(fetchFn as unknown as typeof fetch)).rejects.toThrow('502');
+    await expect(loadRegistry(fetchFn as unknown as typeof fetch)).rejects.toThrow('not a registry');
     expect(await loadRegistry(fetchFn as unknown as typeof fetch)).toEqual(REGISTRY);
     await loadRegistry(fetchFn as unknown as typeof fetch);
-    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
   });
 });
 

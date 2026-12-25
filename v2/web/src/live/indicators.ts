@@ -96,9 +96,12 @@ let loaded: Promise<Registry> | undefined;
 
 /** Once per page; a failed read is tried again by the next chart that asks. */
 export function loadRegistry(fetchFn: typeof fetch = fetch): Promise<Registry> {
-  loaded ??= fetchFn('/api/v1/indicators').then((r) => {
+  loaded ??= fetchFn('/api/v1/indicators').then(async (r) => {
     if (!r.ok) throw new Error(`indicators: ${r.status}`);
-    return r.json() as Promise<Registry>;
+    const got = (await r.json()) as Partial<Registry>;
+    // Another answer than the registry must cost the choices, not the screen.
+    if (!got.sizes || !got.limits || !got.indicators) throw new Error('indicators: not a registry');
+    return got as Registry;
   }).catch((e: unknown) => {
     loaded = undefined;
     throw e;
