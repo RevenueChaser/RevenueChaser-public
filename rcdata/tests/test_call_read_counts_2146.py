@@ -1,6 +1,6 @@
 """#2146: ``checked.kept`` counts a kept ``call_format`` the way ``dropped`` counts a failed one.
 
-The call card's footer prints the kept count ("N items, each checked against its source"); a call format whose quote
+The count says what the text supported (the call card's foot counts its own rows since #2790); a call format whose quote
 checks out was left out of it while a failed one was counted in ``dropped``.
 """
 from __future__ import annotations
