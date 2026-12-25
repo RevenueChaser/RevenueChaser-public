@@ -97,7 +97,7 @@
     {
      "id": "aligned",
      "title": "Aligned",
-     "description": "The chart has broken out and the last fiscal year was in profit.",
+     "description": "The chart broke out and the last year was in profit.",
      "honestScope": "Companies still listed only; a screen, not a tested signal.",
      "body": {
       "kind": "table",
@@ -176,7 +176,7 @@
     {
      "id": "turning",
      "title": "Turning",
-     "description": "The price is off its low and the chart is turning; a breakout or a profit is still missing.",
+     "description": "The chart is turning, or broke out without a profit.",
      "honestScope": "Companies still listed only; a screen, not a tested signal.",
      "body": {
       "kind": "table",
@@ -255,7 +255,7 @@
     {
      "id": "desert",
      "title": "Desert",
-     "description": "Far below the peak with no new low for a year, and no turn in the chart yet.",
+     "description": "No new low for a year, but no turn in the chart yet.",
      "honestScope": "Companies still listed only; a screen, not a tested signal.",
      "body": {
       "kind": "table",
@@ -645,9 +645,9 @@
    "A depositary receipt (ADR) is not listed: its market cap cannot be computed yet."
   ],
   "groups": {
-   "aligned": "The chart has broken out and the last fiscal year was in profit.",
-   "turning": "The price is off its low and the chart is turning; a breakout or a profit is still missing.",
-   "desert": "Far below the peak with no new low for a year, and no turn in the chart yet."
+   "aligned": "The chart broke out and the last year was in profit.",
+   "turning": "The chart is turning, or broke out without a profit.",
+   "desert": "No new low for a year, but no turn in the chart yet."
   },
   "universe_total": 5423,
   "scan_line": "Data: close of 23 Dec · 5 shown of 5,423 scanned · 18 left out for a data gap",
@@ -843,9 +843,9 @@
   },
   "tiles": [
    "Scanned 5,423 | every stored US-listed name",
-   "Aligned 2 | The chart has broken out and the last fiscal year was in profit.",
-   "Turning 2 | The price is off its low and the chart is turning; a breakout or a profit is still missing.",
-   "Desert 1 | Far below the peak with no new low for a year, and no turn in the chart yet."
+   "Aligned 2 | The chart broke out and the last year was in profit.",
+   "Turning 2 | The chart is turning, or broke out without a profit.",
+   "Desert 1 | No new low for a year, but no turn in the chart yet."
   ],
   "warning": "A screen, not a tested buy signal. Not measured yet: whether Aligned names later do better than Desert names, with companies that left the exchange counted.",
   "sub": "Aligned: the chart has broken out and the last year was in profit. Turning: the chart has begun to turn, or broke out without a profit. Desert: the chart has not turned.",

@@ -12,9 +12,9 @@ HEAD_PART = "lifecycle-head"
 TITLE = "Lifecycle"
 
 GROUPS = {
-    engine.ALIGNED: "The chart has broken out and the last fiscal year was in profit.",
-    engine.TURNING: "The price is off its low and the chart is turning; a breakout or a profit is still missing.",
-    engine.DESERT: "Far below the peak with no new low for a year, and no turn in the chart yet.",
+    engine.ALIGNED: "The chart broke out and the last year was in profit.",
+    engine.TURNING: "The chart is turning, or broke out without a profit.",
+    engine.DESERT: "No new low for a year, but no turn in the chart yet.",
 }
 
 
