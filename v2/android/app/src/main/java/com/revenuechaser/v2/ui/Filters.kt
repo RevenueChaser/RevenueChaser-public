@@ -359,8 +359,10 @@ fun sortTargets(columns: List<ScreenColumn>): List<Pair<String, String>> = colum
 /** A sort carries over to another tab only when that tab offers it. */
 fun sortFor(sort: Sort?, columns: List<ScreenColumn>): Sort? = sort?.takeIf { s -> sortTargets(columns).any { it.first == s.key } }
 
-/** v1 filters only its main list, the layout's first table (Fundamentals' Quality-growth), whatever its id. */
-fun filtersApply(board: ScreenerBoard?, tab: ScreenTab?): Boolean = tab != null && tab.id == board?.tabs?.firstOrNull()?.id
+/** v1 filters only its main list, the layout's first table (Fundamentals' Quality-growth), whatever its id; [every] is the
+ * kit's `filterEveryTab`. */
+fun filtersApply(board: ScreenerBoard?, tab: ScreenTab?, every: Boolean = false): Boolean =
+    tab != null && (every || tab.id == board?.tabs?.firstOrNull()?.id)
 
 /** The rows in [sort]'s order (stable); no sort keeps v1's order. */
 fun sortRows(rows: List<ScreenRow>, sort: Sort?, kit: ScreenKit = FUND_KIT): List<ScreenRow> =

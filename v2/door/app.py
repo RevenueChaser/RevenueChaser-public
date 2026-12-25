@@ -213,7 +213,7 @@ def _routes(app: FastAPI) -> None:
 
     @app.api_route(f"{PROXY_PREFIX}/{{path:path}}", methods=["GET", "POST"])
     async def proxied(path: str, request: Request) -> Response:
-        """One of the dashboard's routes, pressed under its class — Read, Write or Guarded.
+        """One of the dashboard's routes, pressed under its class — Read, Private, Write or Guarded.
 
         ``async def`` so the body is read without blocking, and :func:`v2.door.proxy.forward` — a blocking
         loopback call with a timeout — is handed to the threadpool, so one slow press does not stop the event loop

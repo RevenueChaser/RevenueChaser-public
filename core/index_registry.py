@@ -162,6 +162,16 @@ def index_for(ticker: str, registry: dict | None = None) -> list[str]:
     return list(reg.get((ticker or "").upper(), {}).get("index", []))
 
 
+def labels_of(row: dict) -> list[str]:
+    """The labels of one company, from its own spine row (``read.identity``) and memberships: what the registry says of
+    it, without building the registry of every listed name."""
+    from ..rcdata import read
+    slugs = {m["index_slug"] for m in read.membership(ticker=row["ticker"])}
+    if row.get("tier") in ("A", "B") and _listed_on_nasdaq([row]):
+        slugs.add(NASDAQ)
+    return [label for slug, label in LABELS.items() if slug in slugs]
+
+
 def annotate_cards(cards: list[dict], registry: dict | None = None) -> list[dict]:
     """Set ``card["index"]`` (list of labels) for each card, cache-first."""
     reg = registry if registry is not None else (load_registry() or {})

@@ -33,6 +33,8 @@ from revenuechaser.rcdata.build import base
 CUT = {"sec_forms": "sec/forms"}
 # The one kind whose tables may never be narrowed, whatever a run asks for (avo's standing rule; DECISIONS S18).
 NEVER_SHRINK = "prices"
+# The kinds never built here, and why: the bundle and the result are a public release.
+STAYS_HOME = {"market": "it holds Kalshi odds, and Kalshi's permission keeps its data on the server (#1819)"}
 
 
 def parse_argv(argv: list[str]) -> tuple[str, bool, bool]:
@@ -46,6 +48,8 @@ def parse_argv(argv: list[str]) -> tuple[str, bool, bool]:
 
 
 def main(kind: str, allow_shrink: bool = False, cut: bool = False) -> int:
+    if kind in STAYS_HOME:
+        sys.exit(f"refused: {kind} is only rebuilt on the server: {STAYS_HOME[kind]}")
     members = base.kind_datasets(kind)
     if not members:
         sys.exit(f"unknown kind {kind!r}")

@@ -108,8 +108,8 @@ def test_the_source_search_sees_a_need_named_in_the_board_and_not_one_named_in_i
 def test_which_boards_read_a_need_is_answered_from_the_same_record():
     assert "module_earnings_radar" in boards.readers_of("earnings.next")
     # The Watch lists board joined this need in #786: its Performance, Risk and Technicals columns are derived
-    # from the same daily bars, and the record is the one place that says so.
-    assert boards.readers_of("prices.bars") == ("module_comovement", "module_watchlists")
+    # from the same daily bars, and the record is the one place that says so. Lifecycle reads the whole history (#65).
+    assert boards.readers_of("prices.bars") == ("module_comovement", "module_lifecycle", "module_watchlists")
     with pytest.raises(needs.UnknownNeed):
         boards.readers_of("no.such.need")
 
@@ -118,7 +118,8 @@ def test_the_flow_chart_rows_come_from_the_record_and_carry_what_it_draws():
     rows = boards.flow_rows()
     row = next(r for r in rows if r["need"] == "earnings.next")
     need = needs.NEEDS["earnings.next"]
-    assert row["boards"] == ("module_earnings_radar", "module_welcome")   # Welcome reads it too (#643)
+    # Welcome (#643), Portfolio (#1818) and Lifecycle, for its Earnings filter (#65), read it too
+    assert row["boards"] == ("module_earnings_radar", "module_lifecycle", "module_portfolio", "module_welcome")
     assert row["dataset"] == need.dataset and row["kind"] == need.kind
     assert row["max_lag"] == need.max_lag and row["max_lag_unit"] == need.max_lag_unit
     assert {r["need"] for r in rows} == set(needs.NEEDS)

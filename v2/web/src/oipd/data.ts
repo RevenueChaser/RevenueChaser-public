@@ -1,11 +1,14 @@
 /** The numbers of the Implied Probability screen. v1 (`module_oipd/report.py`, its page script) is the input:
  * `v1.test.ts` runs v1's own functions beside these. Every other word comes from the server. */
-import type { ChartBody } from '../board/envelope';
+import type { ChartBody, SeriesSpec } from '../board/envelope';
 import { MISSING } from '../format/format';
 import type { FilterMeta, FilterRow } from '../screener/filters';
 
 export type Expiry = {
   date: string; dte: number; forward: number; n: number; mean: number | null; atm_iv: number | null;
+  /** The lowest and the highest strike of the fit, and the server's sentence where the 5 % or 95 % point lies outside them; an older server sends
+   * neither. */
+  quoted?: [low: number, high: number]; past_quotes?: string | null;
   density_flag: boolean; density_note: string; density_g_min_shown: number | null;
   prob_below_spot: number | null; prob_above_spot: number | null; p_up10: number | null; p_down10: number | null;
   quantiles: Record<'p05' | 'p10' | 'p25' | 'median' | 'p75' | 'p90' | 'p95', number | null>;
@@ -112,19 +115,36 @@ export function fanChart(fan: Fan, spot: number | null): ChartBody {
   };
 }
 
+/** A curve over the prices, its parts past the quoted strikes as a dashed series of their own: no quote holds them (#2773). */
+function byQuotes(e: Expiry, name: string, values: number[]): { series: SeriesSpec[]; note: string } {
+  const [low, high] = e.quoted ?? [-Infinity, Infinity];
+  const past = e.curve.S.map((s) => s < low || s > high);
+  if (!past.includes(true)) return { series: [{ name, c: values }], note: '' };
+  return {
+    series: [
+      { name, c: values.map((v, i) => (past[i] ? null : v)) },
+      // It starts on the last quoted point, so the line has no hole.
+      { name: `${name} past the quotes`, partialFrom: past.indexOf(true), c: values.map((v, i) => (past[i] || past[i - 1] || past[i + 1] ? v : null)) },
+    ],
+    note: ` Dashed: outside the quoted strikes used, ${low} to ${high}, where the curve is an estimate.`,
+  };
+}
+
 /** v1 `distChart` draws these two on two y-axes in one box; here they stand under each other on the same prices. */
 export function densityChart(e: Expiry): ChartBody {
+  const { series, note } = byQuotes(e, 'PDF', e.curve.pdf);
   return {
     kind: 'chart', xKind: 'value', yLabel: 'Density', t: e.curve.S, legend: 'names',
-    series: [{ name: 'PDF', c: e.curve.pdf }],
-    method: `How the implied probability is spread over the price at expiry. Half of it lies between ${num(e.quantiles.p25)} and ${num(e.quantiles.p75)}.`,
+    series,
+    method: `How the implied probability is spread over the price at expiry. Half of it lies between ${num(e.quantiles.p25)} and ${num(e.quantiles.p75)}.${note}`,
   };
 }
 export function cumulativeChart(e: Expiry): ChartBody {
+  const { series, note } = byQuotes(e, 'CDF', e.curve.cdf);
   return {
     kind: 'chart', xKind: 'value', yLabel: 'Cumulative', t: e.curve.S, legend: 'names',
-    series: [{ name: 'CDF', c: e.curve.cdf }],
-    method: `The probability of ending below each price. It reaches one half at ${num(e.quantiles.median)}.`,
+    series,
+    method: `The probability of ending below each price. It reaches one half at ${num(e.quantiles.median)}.${note}`,
   };
 }
 
@@ -148,10 +168,10 @@ export function smileChart(e: Expiry): ChartBody {
 
 // ── the address and the saved view ──────────────────────────────────────────────────────────────────────────
 
-export type Place = { tab: 'prob' | 'map'; measure: string | null };
+export type Place = { tab: 'prob' | 'map' | 'odds'; measure: string | null };
 export function placeFrom(get: (key: string) => unknown): Place {
-  const measure = get('measure');
-  return { tab: get('tab') === 'map' ? 'map' : 'prob', measure: typeof measure === 'string' && measure !== '' ? measure : null };
+  const [tab, measure] = [get('tab'), get('measure')];
+  return { tab: tab === 'map' || tab === 'odds' ? tab : 'prob', measure: typeof measure === 'string' && measure !== '' ? measure : null };
 }
 /** The picker's names: the ones with no fittable expiry last, still there to be picked (avo 10 Dec 2026). */
 export const listed = (names: readonly Name[]) => [...names].sort((a, b) => Number(a.dim ?? false) - Number(b.dim ?? false));

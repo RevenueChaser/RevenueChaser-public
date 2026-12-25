@@ -205,7 +205,11 @@ fun RcWatchListSheet(
         overrides = lists.associate { it.id to it.tickers.toSet() }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val way = LocalCompany.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            way.open?.takeIf { !way.up }?.let { open -> RcButton("Ticker page", { onClose(); open(ticker) }) }
+        }
         Spacer(Modifier.height(4.dp))
         lists.forEach { l ->
             val holds = overrides[l.id]?.contains(ticker) == true
@@ -337,7 +341,7 @@ fun WatchListScreen(
                         .mapNotNull { r -> feed.notLive[r.str("t") ?: ""] }.firstOrNull()
                     val lastQuoteMs = rows.mapNotNull { r -> QuoteHub.currentQuote(r.str("t") ?: "")?.ts }
                         .maxOrNull()?.let { (it * 1000).toLong() }
-                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
+                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs, feed.closes) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
                     val own = p.lists.filter { !it.job && !it.isFed() }
                     val jobs = p.lists.filter { it.job || it.fed.isNotEmpty() }
                     val intoId = into?.takeIf { id -> p.sections.any { it.id == id } } ?: p.sections.firstOrNull()?.id

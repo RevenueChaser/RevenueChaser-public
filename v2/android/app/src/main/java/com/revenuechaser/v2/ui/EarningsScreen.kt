@@ -130,6 +130,7 @@ fun EarningsScreen(
     var watchFor by remember { mutableStateOf<String?>(null) }
     // A name that left the page does not open by itself when it comes back.
     LaunchedEffect(p) { if (p?.names.orEmpty().none { it.ticker == openName }) openName = null }
+    val away = askedOf(EARN_BOARD, p != null) { t -> p!!.names.any { it.ticker == t }.also { if (it) openName = t } }
     // The sections pressed open or shut on this page.
     var pressed by remember(p) { mutableStateOf(emptyMap<Int, Boolean>()) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
@@ -140,6 +141,7 @@ fun EarningsScreen(
             Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
                 if (answer != null) snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
+                away?.let { RcBanner(it, c.amber, c.amberSoft) }
                 FetchLine(fetch)
                 p?.notices?.forEach { RcBanner(it, c.amber, c.amberSoft) }
             }
@@ -209,7 +211,7 @@ fun EarningsScreen(
         }
     }
     if (sorting) ModalBottomSheet(onDismissRequest = { sorting = false }, containerColor = c.card) { SortSheet(earnColumns(p), ui.sort) { ui.sort = it } }
-    openName?.let { ticker -> p.names.firstOrNull { it.ticker == ticker } }?.let { n ->
+    openName?.takeIf { !LocalCompany.current.up }?.let { ticker -> p.names.firstOrNull { it.ticker == ticker } }?.let { n ->
         ModalBottomSheet(onDismissRequest = { openName = null }, containerColor = c.card) {
             EarningsNameSheet(p, n, ui.window, { ui.window = it }, n.ticker in onList) { watchFor = n.ticker }
         }

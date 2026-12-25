@@ -141,7 +141,8 @@ function sided(place: Place, lists: Lists): (r: Common) => boolean {
 
 export type Name = { t: string; lev?: boolean; n: number; prem: number; vol: number; chg: number | null; read: number; calls: number; puts: number; cvol: number; pvol: number; out: number; roll: number };
 /** v1's `lpNames`: a name's contracts folded into sums. */
-export function namesOf(rows: readonly Contract[]): Name[] {
+export type Summed = Pick<Contract, 't' | 'side' | 'prem' | 'vol' | 'chg' | 'st'> & Partial<Pick<Contract, 'out' | 'roll'>>;
+export function namesOf(rows: readonly Summed[]): Name[] {
   const by = new Map<string, Name>();
   for (const r of rows) {
     let g = by.get(r.t);
@@ -217,7 +218,7 @@ function emptyText(d: Session, place: Place): string {
 
 /* ── the tables ────────────────────────────────────────────────────────── */
 /** Only Unusual Whales gave a premium and the side of a trade; the evening reads have neither. */
-export const hasPremium = (d: Session): boolean => d.source === 'uw';
+export const hasPremium = (d: Pick<Session, 'source'>): boolean => d.source === 'uw';
 
 export function columnsOf(d: Session, view: View): ColumnSpec[] {
   const col = (key: string, label: string, kind: ColumnSpec['kind'], more: Partial<ColumnSpec> = {}): ColumnSpec => ({ key, label, kind, ...more });

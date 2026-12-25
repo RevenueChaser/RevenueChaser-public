@@ -126,14 +126,7 @@ export default function NewsScreen() {
       appBar={
         <AppBar
           command={
-            <CommandBox
-              boards={V2_BOARDS}
-              onPickBoard={openBoard}
-              onPickTicker={(t) => {
-                setTicker(t);
-                setPlace((was) => ({ ...was, page: 'heads' }));
-              }}
-            />
+            <CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />
           }
           freshness={{ tone: loaded.status === 'down' || stopped !== null ? 'neg' : loaded.status === 'ready' ? 'pos' : 'amber', label: stopped === null ? loaded.status : 'stopped' }}
           nowMs={nowMs}

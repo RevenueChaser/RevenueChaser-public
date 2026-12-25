@@ -74,10 +74,19 @@ const RotationScreen = lazy(() => import('./rotation/RotationScreen'));
 // The Credit Report and LEAPS boards are live reads; each screen arrives with its view.
 const CreditScreen = lazy(() => import('./credit/CreditScreen'));
 const LeapsScreen = lazy(() => import('./leaps/LeapsScreen'));
+// The Portfolio board is a live read for its owner's login (#1818); its screen arrives with its view.
+const PortfolioScreen = lazy(() => import('./portfolio/PortfolioScreen'));
 // The VIX board (v2, part 2 of 2) arrives with its own view.
 const VixScreen = lazy(() => import('./vix/VixScreen'));
+// The Backtest board (#2325): v2 only; its screen arrives with its view.
+const BacktestScreen = lazy(() => import('./backtest/BacktestScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
 const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
+// The Alerts screen (#1238 step 17) arrives with its view.
+const AlertsScreen = lazy(() => import('./alerts/AlertsScreen'));
+
+// One company, as every board last stored it (#1238 step 10); its screen arrives with its view.
+const TickerScreen = lazy(() => import('./ticker/TickerScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -124,6 +133,20 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Watch lists board…</p>}>
         <WatchlistsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'alerts') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the alerts…</p>}>
+        <AlertsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'ticker') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the ticker page…</p>}>
+        <TickerScreen />
       </Suspense>
     );
   }
@@ -197,6 +220,13 @@ export function App() {
       </Suspense>
     );
   }
+  if (view === 'board' && screenFor(search) === 'portfolio') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Portfolio board…</p>}>
+        <PortfolioScreen />
+      </Suspense>
+    );
+  }
   if (view === 'board' && screenFor(search) === 'leaps') {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the LEAPS board…</p>}>
@@ -208,6 +238,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Co-movement board…</p>}>
         <ComovementScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'backtest') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Backtest board…</p>}>
+        <BacktestScreen />
       </Suspense>
     );
   }

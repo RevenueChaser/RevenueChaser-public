@@ -275,7 +275,7 @@ export function whyText(label: string): string {
     : `Named ${label}: the share and ×lift in the name are against all grouped names at this level (BH q < 0.01).`;
 }
 
-export const rText = (g: Group) => `r ${g.mean === null ? '—' : g.mean.toFixed(2)}`;
+export const rText = (g: Pick<Group, 'mean'>) => `r ${g.mean === null ? '—' : g.mean.toFixed(2)}`;
 export const barWidth = (r: number | null) => (r === null ? 0 : Math.max(2, Math.min(100, Math.round(r * 100))));
 export const tickAt = (noise: number) => Math.max(0, Math.min(100, Math.round(noise * 100)));
 
@@ -355,9 +355,12 @@ export function foundText(row: Name, group: Group, word: string): string {
   return `${row.ticker} (${row.name}) is in ${group.label} at the ${word} level, with ${plural(group.members.length - 1, 'other name')}.`;
 }
 export function movesWith(board: Board, ticker: string, head: Head): string {
-  if (board.co === null) return head.co_none;
+  return moversText(board.co !== null, board.co?.get(ticker), head);
+}
+/** `run`: whether the run carries the lists at all; `list`: this name's, absent when it has too few. */
+export function moversText(run: boolean, list: ReadonlyArray<[string, number]> | null | undefined, head: Pick<Head, 'co_none' | 'co_rule'>): string {
+  if (!run) return head.co_none;
   const { min_r: r, min_n: n, top } = head.co_rule;
-  const list = board.co.get(ticker);
-  if (list === undefined) return `Moves with: No reliable co-movers (fewer than ${n} names at r ≥ ${r}).`;
+  if (!list?.length) return `Moves with: No reliable co-movers (fewer than ${n} names at r ≥ ${r}).`;
   return `Moves with (r ≥ ${r}, up to ${top}): ${list.map(([t, v]) => `${t} ${v.toFixed(2)}`).join(' · ')}`;
 }

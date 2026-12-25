@@ -12,11 +12,15 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
   and not stored) shows the quote's words, never the one end.
 * **A KPI direction needs its comparison.** ``beat`` or ``up`` is shown only when the quote says what it is compared
   with (``compared``); otherwise the value stands alone.
+* **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
+  ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
   shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
 """
 from __future__ import annotations
+
+import re
 
 from revenuechaser.rcdata import call_read
 
@@ -86,6 +90,27 @@ def kpi_direction(k: dict) -> str:
     return _KPI_WORD.get(k.get("direction") or "", "") if k.get("compared") is True else ""
 
 
+_UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|up|gain(?:ed|s)?|improv(?:ed|ement|es|ing)"
+       r"|expan(?:ded|sion)")
+_DOWN = r"decreas(?:ed?|es|ing)|declin(?:ed?|es|ing)|down|fell|dropp?(?:ed)?|contract(?:ed|ion)|reduc(?:ed|tion)"
+_ABOUT = r"(?:approximately|about|around|nearly|almost|roughly|over|more than|slightly|another|(?:US)?\$|RMB|BRL|\s)*"
+#: The move's word right before the figure ("declined 26%", "growth of $0.55"), or a few words and then "by" ("reduced
+#: revenue from X by nearly 50%"). "Lower margin of 20%" and "down at 74%" may be levels, so they get no sign.
+_MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
+                    rf"|(?:(?!\b(?:to|driven|led|offset|helped|supported|impacted|fueled)\b)[^\d,;.$]){{1,50}}?\bby\b)?"
+                    rf"\s*{_ABOUT}$", re.I)
+
+
+def change_sign(k: dict) -> str:
+    """``"+"`` or ``"−"`` when the quote names the KPI's figure as a move, not a level; else ``""``."""
+    value, quote = k.get("value"), k.get("quote") or ""
+    if value is None or value <= 0:
+        return ""
+    at = re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+    m = _MOVED.search(quote[:at.start()]) if at else None
+    return "" if m is None else "+" if m["up"] else "−"
+
+
 def _quarter(accession: str) -> str:
     """``AAPL:2026Q3+0000320193-26-000101`` -> ``2026Q3``."""
     head = str(accession or "").split("+", 1)[0]
@@ -100,9 +125,11 @@ def _cik_of(ticker: str) -> str | None:
 
 def _direction(answer: dict) -> str:
     """The guide's direction, or "". ``none`` beside guide rows is no "No guide": the model also writes it for a guide
-    that is not compared with the last one (#2816)."""
+    that is not compared with the last one (#2816). A guide row the check dropped counts too: it was read, so whether
+    there is a guide is unknown."""
     value = (answer.get("guide_direction") or {}).get("value") or ""
-    return "" if value == "none" and answer.get("guide") else value
+    read = answer.get("guide") or any(d.get("field") == "guide" for d in answer.get("dropped") or [])
+    return "" if value == "none" and read else value
 
 
 def peers(ticker: str) -> list[dict]:
@@ -211,8 +238,8 @@ def _kpi_rows(a: dict) -> list[dict]:
     for k in a.get("segment_kpis") or []:
         d = kpi_direction(k)
         cls = "good" if d in ("beat", "above plan", "up") else "bad" if d in ("miss", "below plan", "down") else ""
-        out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")),
-                                                     "val")], _tags((d, cls)), _cite(k)))
+        value = change_sign(k) + _amount(k.get("value"), k.get("unit") or "", k.get("value_high"))
+        out.append(_row([_t(k.get("name"), "b"), _t(value, "val")], _tags((d, cls)), _cite(k)))
     return out
 
 
