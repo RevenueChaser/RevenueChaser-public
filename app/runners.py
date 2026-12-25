@@ -203,6 +203,7 @@ OIPD_LATEST = OUTPUT_DIR / "oipd_latest.html"
 OIPD_JSON = OUTPUT_DIR / "oipd" / "oipd_latest.json"
 SETTINGS_LATEST = OUTPUT_DIR / "settings_latest.html"
 VIX_LATEST = OUTPUT_DIR / "vix_latest.html"
+LIFECYCLE_LATEST = OUTPUT_DIR / "lifecycle_latest.html"
 
 def _load_watchlist() -> set:
     """avo's picks (``rcdata.read.picked``: his own watch lists and the stock list): Earnings' and Welcome's watched
@@ -1009,6 +1010,17 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
     _end_empty_fetch(payload, no_fetch)
     return SWING_LATEST
+
+
+def run_lifecycle(uw=None) -> Path:
+    """The Lifecycle board (#65): one scan of the stored prices and statements. ``uw`` is unused: no provider is asked."""
+    from revenuechaser.module_lifecycle import build
+
+    path, payload = build.run()
+    _end_empty_fetch(payload, no_fetch=False)
+    if payload["prices_outage"]:
+        raise JobMessage("Many names have no price on this session, so the list is short. Run it again after the next prices build.")
+    return path
 
 
 def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Path:

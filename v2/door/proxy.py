@@ -275,6 +275,8 @@ ROUTES: tuple[Route, ...] = (
         # SEC 13F's REFRESH (same plan, step 7): v1's own job route. The job reads the store and asks no provider, so the
         # board has no Fetch to keep apart (`app/runners.build_sec13f`).
         "/run/module_sec_13f",
+        # Lifecycle's REFRESH (#65): the board's one job. It reads the store, asks no provider and freezes nothing.
+        "/run/module_lifecycle",
         # The Fetch of SPX Gamma for one day and of Earnings Radar for the picked days, v1's own job routes (parity with
         # v1, 24 Dec 2026). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets.
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.

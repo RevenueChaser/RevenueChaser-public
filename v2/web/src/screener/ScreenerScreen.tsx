@@ -98,9 +98,9 @@ export function tabLabel(title: string, rows: number): string {
 }
 
 /** v1 filters only its main list, the first table panel (Quality-growth); another tab shows every row
- * and draws no filter bar, so a bar is never on screen with its filters ignored. */
-export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined): boolean {
-  return open !== undefined && open === tables[0];
+ * and draws no filter bar, so a bar is never on screen with its filters ignored. `every`: the kit's `filterEveryTab`. */
+export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined, every = false): boolean {
+  return open !== undefined && (every || open === tables[0]);
 }
 
 /** A sort carries over to another tab only when that tab has the column (`price.d1` by its head key). */
@@ -251,7 +251,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
   const body = open?.body as TableBody | undefined;
   // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
-  const filtered = filtersApply(tables, open);
+  const filtered = filtersApply(tables, open, kit.filterEveryTab);
   const retune = filtered ? tuning?.rows : undefined;
   const rows = useMemo(() => (body === undefined ? [] : retune === undefined ? body.rows : retune(body.rows)), [body, retune]);
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};

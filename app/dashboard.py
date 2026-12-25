@@ -296,6 +296,9 @@ jobs.register("swing", runners.run_swing, ["module_swing_potential"],
               requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_fundamentals", runners.run_fundamentals,
               ["module_fundamentals"], requires_uw=False, lane="long", cancellable=True)
+# Lifecycle (#65): store only, so its one job is the v2 screen's REFRESH; it stops between two price reads.
+jobs.register("module_lifecycle", runners.run_lifecycle, ["module_lifecycle"],
+              requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -404,6 +407,7 @@ def _module_file(mod: str) -> Path:
         "module_welcome": runners.WELCOME_LATEST,
         "module_settings": runners.SETTINGS_LATEST,
         "module_vix": runners.VIX_LATEST,
+        "module_lifecycle": runners.LIFECYCLE_LATEST,
     }.get(mod)
 
 
@@ -1207,28 +1211,28 @@ def _minutes_now() -> int:
     return now.tm_hour * 60 + now.tm_min
 
 
-def _v2_fetch(modules: tuple[str, ...], submit):
-    """``submit()`` for a board's Fetch. One pressed in v2 (``X-RC-Panel: v2``: the web and the phone) is a 409 while
-    any job is queued or running, while anything else writes the stores (``jobs.idle``, the deploy gate's question), or
-    just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
+    """``submit()`` for a board's Fetch; ``press`` is the button's word. One pressed in v2 (``X-RC-Panel: v2``: the web
+    and the phone) is a 409 while any job is queued or running, while anything else writes the stores (``jobs.idle``, the
+    deploy gate's question), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
     button and the timers queue behind a running job, as before."""
     if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
         return submit()
     from revenuechaser.core.automations import STORE_BUILD_TIMES
 
     with _V2_FETCH_LOCK:
-        refused = _busy(modules, "This board's Fetch is already queued or running.")
+        refused = _busy(modules, f"This board's {press} is already queued or running.")
         if refused:
             return refused
         idle, reasons = jobs.idle()
         if not idle:
             logger.info("v2 Fetch refused: %s", "; ".join(reasons))
-            return jsonify({"ok": False, "error": "Another job or a store build is running. Press Fetch again when it "
+            return jsonify({"ok": False, "error": f"Another job or a store build is running. Press {press} again when it "
                                                   "has ended."}), 409
         at = STORE_BUILD_TIMES["prices"]
         hours, minutes = at.split(":")
         if 0 <= int(hours) * 60 + int(minutes) - _minutes_now() <= _BEFORE_PRICES_MIN:
-            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press Fetch again when it has "
+            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press {press} again when it has "
                                                   "ended."}), 409
         return submit()
 
@@ -1668,6 +1672,14 @@ def run_module_asymmetric_growth():
 @app.route("/run/swing", methods=["POST"])
 def run_swing():
     return _universe_press("swing")
+
+
+@app.route("/run/module_lifecycle", methods=["POST"])
+def run_module_lifecycle():
+    """One scan reads every stored price, so a press in v2 stands back for a store build, as SPX Gamma's Fetch does."""
+    modules = ("module_lifecycle",)
+    return (_busy(modules, "A Lifecycle scan is already queued or running.")
+            or _v2_fetch(modules, lambda: _submit("module_lifecycle", {}), press="Refresh"))
 
 
 @app.route("/run/module_fundamentals", methods=["POST"])

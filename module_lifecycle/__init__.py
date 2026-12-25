@@ -6,5 +6,5 @@ signal: the prices it reads hold only companies still listed, so the board state
 """
 from __future__ import annotations
 
-READS = ("fundamentals.companies", "fundamentals.statements", "identity.universe", "prices.actions", "prices.bars",
-         "sec.read")
+READS = ("earnings.next", "fundamentals.companies", "fundamentals.earnings_event", "fundamentals.statements",
+         "identity.universe", "prices.actions", "prices.bars", "sec.read")
