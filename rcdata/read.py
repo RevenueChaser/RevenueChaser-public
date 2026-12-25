@@ -319,7 +319,7 @@ def prediction_odds(snapshot_date=None) -> list[dict]:
     this machine, so no job, mail, prompt or log reads them (``test_kalshi_macro_odds_1819.py`` holds it).
 
     A file built before market 10 has no ``prediction_market``: that reads as no rows, not an error."""
-    where, params = "snapshot_date = (SELECT min(snapshot_date) FROM prediction_market)", []
+    where, params = "snapshot_date = (SELECT max(snapshot_date) FROM prediction_market)", []
     if snapshot_date is not None:
         where, params = "snapshot_date = ?", [_day(snapshot_date)]
     return _rows("prediction_market", f"SELECT * FROM prediction_market WHERE {where} "

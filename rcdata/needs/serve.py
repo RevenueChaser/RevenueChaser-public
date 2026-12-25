@@ -228,7 +228,7 @@ def summary(need: str, *, sample: int = 0, count: bool = True) -> dict:
 
     if count:
         ops.read_log.bump(f"need:{need}")
-    if not spec.board_only and False:
+    if spec.board_only:
         sample = 0
     # A need that names its own rows inside a shared table counts only those (the review's C2).
     s = read.table_summary(spec.table, day_column=spec.day_column, key_column=spec.summary_key, sample=sample,
