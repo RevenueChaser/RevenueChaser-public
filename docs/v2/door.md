@@ -21,6 +21,7 @@ by the app itself, in front of every route it has: step 7 opened one prefix for 
 | `GET /api/v1/boards` | one row per board: `present`, `run_id`, `data_asof`, `built_at`, `renderer`, `private`, sizes — never a board's rows |
 | `GET /api/v1/boards/{board}` | that board's envelope, gzip as stored; `404` for an unknown board and `404` for a known board whose job has not run |
 | `GET /api/v1/quotes?since=&list=&board=&sym=&flow=` | the live quotes that moved after `since`, with the feed's state (#1764); `204` when nothing moved, `503` without a live lane. `list`, `board` and `sym` mark what the screen needs live; `sym`, a ticker opened on its own, comes first and also gets a chart; `flow`, one ticker's option flow, takes up to 80 of the 90 lines while it is open |
+| `GET /api/v1/alerts?seen=&wait=&phone=` | avo's price alerts as the live lane sees them (#1238 step 17): `events` (the newest 50 messages) with their `version`, `armed` and `tickers`, the New York session (`open`, `close`), `at` (when the lane last read the alerts), `watched` or `why` not, `quotes` and `not_live` of the armed tickers, `phone_asked`. With `seen` (the `version` the caller holds) and `wait` (at most 25 s) the answer is held until a new message; `phone=1` notes in Redis when the phone asked (`rc:alerts:phone`). `404` before the live lane's first read, `503` without a live lane |
 | `GET /api/v1/quotes/stream` | the same frames as server-sent events: `id` is the frame's `seq`, `Last-Event-ID` resumes, a frame at least every 10 s, closed after 300 s for the browser to reconnect; at most 8 at once, the ninth gets `503` |
 | `GET /api/v1/bars/{sym}?since=` | the 1-minute bars of a ticker opened with `sym=` (#1684): column arrays `t` (epoch seconds), `o`, `h`, `l`, `c`, `v`, plus `ts` and, when IBKR refused the chart, `error`; `204` when unchanged after `since`, `404` when there are none |
 | `GET /api/v1/flow/{sym}?since=` | the option flow of the ticker opened with `flow=` (#1684, `v2/live/flow.py`): `ts`, `spot`, `since`, `open` and one row per contract with the day's volume and premium (`vol`, `prem`; `seen` is the premium since the panel was opened) and the last five minutes' (`vol5`, `prem5`, `above5`, `below5` the midpoint); `error` says why there is none; `204` and `404` as for the bars |
@@ -79,6 +80,7 @@ And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
 And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
 screen allowlist (`core/view_store.SCREENS`).
+And avo's price alerts (#1238 step 17): `/api/settings/alerts`, armed and fired, from the ops store.
 And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
 (what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
 `/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
@@ -141,6 +143,8 @@ And RUN on the Backtest board (#2325): `/run/backtest`, a rule as JSON in the fo
 a child process with its own memory limit and adds one row to the board's own file; it reads no store and calls no provider.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
+And avo's price alerts (#1238 step 17): `/api/settings/alerts/save` · `/api/settings/alerts/arm` ·
+`/api/settings/alerts/delete`. Append-only in the ops store (`core/alert_store.py`); no job, no provider.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
 `/api/watchlists/{list_id}/tick/{ticker}`.
 And the Fundamentals scan settings' Save and Defaults (avo, 11 Dec 2026, decision J1), effective at the next scan:

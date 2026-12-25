@@ -75,7 +75,7 @@ def _db_of(name: str) -> str:
 #: never written whole.
 BOARD_DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential",
              "fundamentals", "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists",
-             "value_chain", "credit_report", "backtest")
+             "value_chain", "credit_report", "portfolio", "backtest")
 #: The folder of the board files, beside the raw store; ``rcdata/backup.py`` copies ``boards/*.duckdb``.
 BOARDS_DIRNAME = "boards"
 
@@ -1422,6 +1422,50 @@ MANIFEST: dict[str, dict] = {
             "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (sha256, seq)",
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
+    },
+    # Portfolio board (#1818): the owner's own positions from IBKR's daily Flex report, in their own file
+    # boards/portfolio.duckdb, written only by module_portfolio/store.py. Private: no other board, page or metric reads
+    # these tables. ``account`` is "…" and the account's last three characters.
+    "portfolio_reports": {
+        "key": ["report_date", "account"],
+        "columns": [
+            "report_date DATE", "account TEXT", "period_from DATE", "period_to DATE", "generated_at TEXT",
+            "base_currency TEXT", "positions INTEGER", "net_value DOUBLE", "adds_up BOOLEAN", "off_kinds TEXT",
+            "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (report_date, account)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_positions": {
+        "key": ["report_date", "account", "conid"],
+        "columns": [
+            "report_date DATE", "account TEXT", "conid TEXT", "kind TEXT", "sub_kind TEXT", "symbol TEXT", "name TEXT",
+            "ticker TEXT", "currency TEXT", "fx DOUBLE", "exchange TEXT", "isin TEXT", "underlying TEXT",
+            "underlying_conid TEXT", "multiplier DOUBLE", "strike DOUBLE", "expiry DATE", "put_call TEXT",
+            "quantity DOUBLE", "price DOUBLE", "value DOUBLE", "value_base DOUBLE", "cost_price DOUBLE", "cost DOUBLE",
+            "pnl DOUBLE", "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (report_date, account, conid)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_cash": {
+        "key": ["report_date", "account", "currency"],
+        "columns": [
+            "report_date DATE", "account TEXT", "currency TEXT", "amount DOUBLE", "run_id TEXT", "run_at DOUBLE",
+            "PRIMARY KEY (report_date, account, currency)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_values": {
+        "key": ["value_date", "account"],
+        "columns": [
+            "value_date DATE", "account TEXT", "cash DOUBLE", "stock DOUBLE", "options DOUBLE", "bonds DOUBLE",
+            "funds DOUBLE", "total DOUBLE", "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (value_date, account)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "event", "db": "portfolio", "sources": [],
+    },
+    "portfolio_status": {
+        "key": ["id"],
+        "columns": ["id TEXT PRIMARY KEY", "kind TEXT", "said TEXT", "run_id TEXT", "run_at DOUBLE"],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "portfolio", "sources": [],
     },
     # Backtest board (#2325): its own file boards/backtest.duckdb, written only by module_backtest/store.py. One row per
     # run of a rule, added and never changed or deleted: the number of rules tried is part of every result.

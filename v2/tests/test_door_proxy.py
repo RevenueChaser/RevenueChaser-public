@@ -111,6 +111,17 @@ def test_saved_views_are_read_freely_and_saved_or_deleted_only_as_a_write():
     assert proxy.decide("GET", "/api/settings/views/a/b", {}).status == 404
 
 
+def test_alerts_are_read_freely_and_set_armed_or_deleted_only_as_a_write():
+    """#1238 step 17: avo's price alerts."""
+    base = "/api/settings/alerts"
+    assert proxy.decide("GET", base, {}).allowed
+    for press in ("/save", "/arm", "/delete"):
+        d = proxy.decide("POST", base + press, LOGIN)
+        assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == base + press
+        assert proxy.decide("POST", base + press, {"x-rc-panel": "v2"}).status == 403
+        assert proxy.decide("GET", base + press, LOGIN).status == 405
+
+
 def test_value_chain_refresh_is_a_write_while_its_fetch_stays_guarded():
     """avo "5A": only the model-only route is opened; the Fetch route is still refused and never forwarded."""
     d = proxy.decide("POST", "/run/module_value_chain/refresh", LOGIN)

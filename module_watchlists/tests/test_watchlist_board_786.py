@@ -59,6 +59,24 @@ def test_a_us_listing_carries_its_close_change_volume_and_cap(monkeypatch, no_da
     assert row["cap"] == 4.19e12
 
 
+def test_a_row_names_the_day_of_its_close_and_a_split_after_it(monkeypatch, no_data):
+    """The live screen (#2390) measures today's change from this close, so it has to know both."""
+    list_id = store.create_list("Growth")
+    for symbol in ("NASDAQ:NVDA", "NASDAQ:AMD"):
+        store.add_symbol(list_id, symbol)
+    frame = _bars([(t, d, 100.0, 1.0) for t in ("NVDA", "AMD") for d in (date(2026, 12, 22), date(2026, 12, 23))])
+    frame["security_id"] = frame["ticker"].map({"NVDA": "s1", "AMD": "s2"})
+    monkeypatch.setattr(board.read, "ticker_bars", lambda *a, **k: frame)
+    monkeypatch.setattr(board.read, "actions", lambda ids, start=None, end=None: [
+        {"security_id": "s1", "ex_date": date(2026, 12, 23), "action": "split"},           # already in the close
+        {"security_id": "s1", "ex_date": date(2026, 12, 24), "action": "cash_dividend"},
+        {"security_id": "s2", "ex_date": date(2026, 12, 24), "action": "split"},
+        {"security_id": "s2", "ex_date": date(2026, 12, 29), "action": "split"}])
+    rows = {r["t"]: r for r in board.payload(list_id)["sections"][0]["rows"]}
+    assert (rows["NVDA"]["day"], rows["NVDA"]["prev_day"], rows["NVDA"]["split"]) == ("2026-12-23", "2026-12-22", None)
+    assert (rows["AMD"]["day"], rows["AMD"]["split"]) == ("2026-12-23", "2026-12-24")
+
+
 def test_one_bar_is_a_price_with_no_change_rather_than_a_change_of_zero(monkeypatch, no_data):
     list_id = store.create_list("Growth")
     store.add_symbol(list_id, "NASDAQ:NVDA")

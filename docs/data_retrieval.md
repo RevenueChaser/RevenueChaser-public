@@ -520,6 +520,7 @@ whole app at a local server:
 | `RC_FORM13F_INDEX_URL` | SEC Form 13F data-set page (zip links are resolved from it) |
 | `RC_FORM345_INDEX_URL` | SEC Insider Transactions data-set page (`sec/form4`'s first fill; same) |
 | `RC_NPORT_INDEX_URL` | SEC Form N-PORT data-set page (`sec/nport`; same) |
+| `RC_IBKR_FLEX_BASE` | IBKR's Flex Web Service, the Portfolio board's daily report (`core/providers/ibkr_flex.py`; read at call time) |
 | `RC_FRED_BASE` | FRED series (also the market store's FRED source) |
 | `RC_CBOE_BASE` | Cboe daily-price index files (`module_earnings_radar/inputs/vol_index.py`, `rcdata/build/sources/cboe.py`) |
 | `RC_CFTC_BASE` | CFTC Traders in Financial Futures (also the market store's CFTC source, `rcdata/build/sources/cftc.py`) |
