@@ -427,6 +427,7 @@ def test_a_dividend_only_the_dividend_file_holds(world):
 
 def test_a_later_answer_of_an_identity_table_wins(world):
     world.add("AAA", dict.fromkeys(SPAN, 10.0))
+    world.no_crsp.add("AAA")                                  # the dated periods decide only where CRSP does not
     prices, spine = world.write()
     folder = spine / "sec_idhist" / "delta=2026-12-10"
     later = [date(2026, 12, 10), PULLED[1] + 1e6, "s2"]
