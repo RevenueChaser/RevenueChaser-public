@@ -13,6 +13,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
 
 /*
  * The SPX Gamma board as the phone draws it, the twin of the web's `v2/web/src/spxgamma/data.ts`: what `/api/spxgamma/v2` answers,
@@ -28,6 +31,9 @@ fun spxPath(day: String? = null, rebuild: Boolean = false): String {
     val asks = listOfNotNull(day?.let { "day=$it" }, "rebuild=1".takeIf { rebuild })
     return ROUTE + if (asks.isEmpty()) "" else asks.joinToString("&", "?")
 }
+
+/** The single-stock view (`module_spx_gamma/v2_stock.py`, #62); "" asks for the names alone. */
+fun spxStockPath(ticker: String = "") = "$ROUTE/stock" + if (ticker.isEmpty()) "" else "?ticker=$ticker"
 
 /** What stands under a key, "" where nothing does. */
 private fun JsonObject.txt(key: String) = textOf(this[key])
@@ -98,7 +104,9 @@ sealed interface SpxBlock {
         val range = o.real("range")
         val strikes = o.reals("strikes"); val values = o.reals("values"); val texts = o.texts("texts")
         val levels = levels(o)
-        val spot = levels.firstOrNull { it.label == "Spot" }?.value
+        /** Only a single stock's chart has one: its strikes and levels keep their cents, and nothing is said of its dealers. */
+        val unit = o.str("unit")
+        val spot = levels.firstOrNull { it.label == if (unit == null) "Spot" else "Close" }?.value
     }
     class Cumulative(o: JsonObject) : SpxBlock {
         val title = o.txt("title")
@@ -200,13 +208,16 @@ fun spxColumns(t: SpxBlock.Table, narrow: Boolean = false): SpxColumns {
 
 private fun whole(v: Double) = fixed(v, 0, grouped = true)
 fun spxLevel(l: SpxLevel) = "${l.label} ${whole(l.value)}"
+/** A strike or a level of [t]: 392.5 stays 392.5 on a stock. */
+fun spxAt(t: SpxBlock.Tornado, v: Double): String = if (t.unit == null) whole(v) else DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.US)).format(v)
+fun spxSaid(t: SpxBlock.Tornado, levels: List<SpxLevel>) = levels.joinToString(" · ") { "${it.label} ${spxAt(t, it.value)}" }
 
 /** The strikes the tornado opens with; all of them on a press. */
 const val SPX_NEAREST = 15
 /** A line of the tornado, from the highest strike down: a strike with its bar, or the levels that stand above it. */
 sealed interface SpxBar {
     class Strike(val strike: Double, val value: Double, val text: String) : SpxBar
-    class Mark(val levels: List<SpxLevel>) : SpxBar { val text = levels.joinToString(" · ", transform = ::spxLevel) }
+    class Mark(val levels: List<SpxLevel>, val text: String) : SpxBar
 }
 /** The [SPX_NEAREST] strikes nearest spot, or [all], and the levels among them. A level on a strike stands right above it. */
 fun spxBars(t: SpxBlock.Tornado, all: Boolean): List<SpxBar> {
@@ -218,7 +229,7 @@ fun spxBars(t: SpxBlock.Tornado, all: Boolean): List<SpxBar> {
     fun marks(over: Double?): List<SpxBar> {
         val here = waiting.filter { over == null || it.value >= over }
         waiting -= here
-        return if (here.isEmpty()) emptyList() else listOf(SpxBar.Mark(here))
+        return if (here.isEmpty()) emptyList() else listOf(SpxBar.Mark(here, spxSaid(t, here)))
     }
     return shown.flatMap { i -> marks(t.strikes[i]) + SpxBar.Strike(t.strikes[i], t.values.getOrElse(i) { 0.0 }, t.texts.getOrElse(i) { DASH }) } + marks(null)
 }
@@ -273,6 +284,18 @@ fun spxFolds(state: JsonObject?) = state?.arr("folds").orEmpty().mapNotNull { e 
 
 // ── the reads ──
 
+/** A name of the option watch list; [day] is null for one without a recent chain. */
+class SpxName(val ticker: String, val day: String?)
+/** What a typed text finds: the names that start with it first. */
+fun spxFound(names: List<SpxName>, typed: String): List<SpxName> = typed.trim().uppercase().let { t -> names.filter { t in it.ticker }.sortedByDescending { it.ticker.startsWith(t) } }
+
+/** The single-stock view with [ticker] asked for, "" with none. [page] is what it shows: the name before until that one is read, or
+ * when it [failed]; without one [message] says why. */
+class SpxStock(val ticker: String, val page: SpxPage?, val message: String, val names: List<SpxName>, val reading: Boolean = false, val failed: String? = null)
+fun spxStock(ticker: String, o: JsonObject) = SpxStock(
+    ticker, if (o.str("day") == null) null else SpxPage(o), o.txt("message"), o.objects("names").map { SpxName(it.txt("t"), it.str("day")) },
+)
+
 /** The older [day] the reader picked. [page] is what the screen shows: the one before until that day is read, or when it [failed]. */
 class SpxPicked(val day: String, val page: SpxPage?, val reading: Boolean = true, val failed: String? = null)
 
@@ -284,9 +307,13 @@ class SpxState(private val door: Door, private val repo: Repository) {
     val unread = MutableStateFlow<String?>(null)
     val picked = MutableStateFlow<SpxPicked?>(null)
     val fetch = BoardFetch(door, "spxgamma", "date")
+    /** The single-stock view; null is the SPX view. */
+    val stock = MutableStateFlow<SpxStock?>(null)
 
     /** [again] is a press of Refresh: the open day is built again from the store; with no day open it only asks again. */
     suspend fun read(again: Boolean = false) {
+        // The stock view reads its own name, and like an older day only on a press or after a failure.
+        stock.value?.let { if (again || it.failed != null) openStock(it.ticker); return }
         val older = picked.value
         board.run(repo, SPX_BOARD, spxPath(rebuild = again && older == null && board.parsed.value?.page != null))
         newsRead(door, SPX_DAYS_PATH).onSuccess { o ->
@@ -295,6 +322,20 @@ class SpxState(private val door: Door, private val repo: Repository) {
         }.onFailure { unread.value = it.message ?: "no answer" }
         // A day already on screen is not read again on its own: only a press, or a failure before, asks for it.
         if (older != null && picked.value === older && (again || older.failed != null)) pick(older.day, again)
+    }
+
+    /** "" opens the single-stock view with no name, null goes back to SPX. */
+    suspend fun openStock(ticker: String?) {
+        val before = stock.value
+        val asked = ticker?.let { SpxStock(it, before?.page, "", before?.names.orEmpty(), reading = true) }
+        stock.value = asked
+        if (asked == null) return
+        val got = newsRead(door, spxStockPath(asked.ticker)).mapCatching { o ->
+            withContext(Dispatchers.Default) { runCatching { spxStock(asked.ticker, o) }.getOrNull() } ?: error("the answer is not readable")
+        }
+        // Another name or the SPX view was opened meanwhile.
+        if (stock.value !== asked) return
+        stock.value = got.getOrElse { SpxStock(asked.ticker, asked.page, "", asked.names, failed = it.message ?: "no answer") }
     }
 
     /** v1's Fetch of one day. The chain can hold no session for it: the run then builds the last one before it. */

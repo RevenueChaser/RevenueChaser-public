@@ -116,6 +116,8 @@ export default function SpxGammaScreen() {
     (state: ScreenState | null) => setFolds(Array.isArray(state?.folds) ? state.folds.filter((f): f is string => typeof f === 'string') : []),
   );
 
+  /** Why no page is open. A stock's sentence goes with the name it was read for, so it is not shown while another is read. */
+  const said = d !== null && d.day === null && (!single || loaded.status === 'ready') ? d.message : null;
   const names = d?.names ?? [];
   const stored = single ? names.length : (days ?? []).filter((x) => x.stored).length;
   const scope = single ? 'names of the option watch list' : days === null ? '' : 'stored days in the calendar';
@@ -175,7 +177,7 @@ export default function SpxGammaScreen() {
             state={loaded.status}
             count={stored}
             scope={scope}
-            off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: 'The day is being read' } : {}) }}
+            off={{ ADD: ADD_LATER, ...views.off, ...(loaded.status === 'loading' ? { REFRESH: `The ${single ? 'stock' : 'day'} is being read` } : {}) }}
             layouts={views.layouts}
             onRefused={(reason) => setNote({ ok: false, said: reason })}
             onAction={(action) => {
@@ -214,9 +216,9 @@ export default function SpxGammaScreen() {
           {page?.chips.map((c) => <Chip key={c.t} label={c.t} tone={chipTone(c.tone)} />)}
           {page !== null && <p className="rc-spx-quiet">{page.line}</p>}
         </header>
-        {d !== null && d.day === null && stock === '' && <p className="rc-spx-note">{d.message}</p>}
-        {d !== null && d.day === null && stock !== '' && (
-          <NextStepCard title={stock ?? 'SPX Gamma'} what={d.message} action="Look again" onAction={() => setTurn((n) => n + 1)} />
+        {said !== null && stock === '' && <p className="rc-spx-note">{said}</p>}
+        {said !== null && stock !== '' && (
+          <NextStepCard title={stock ?? 'SPX Gamma'} what={said} action="Look again" onAction={() => setTurn((n) => n + 1)} />
         )}
         {page !== null && (
           <>

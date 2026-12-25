@@ -19,7 +19,7 @@ from .v2_split import _note, _pairs, bars
 
 #: Only a result of GX03 may change this sentence.
 UNTESTED = "Untested: we have not checked whether price reacts at these levels. Not a forecast."
-PICK = "Type a ticker of the option watch list in the box above."
+PICK = "Pick a name of the option watch list above."
 #: A name with less of its open interest behind the levels than this is marked as partial.
 WHOLE = 0.90
 #: A name with no stored session in this many days is greyed in the picker.
@@ -57,7 +57,7 @@ def _exposure(ticker: str, day: date, close: float, levels: list[tuple[str, floa
     known = [{"label": label, "value": v} for label, v in levels if v is not None]
     inside = [e for e in known if lo <= e["value"] <= hi]
     outside = [_note(f"{e['label']} {e['value']:,.2f} lies outside the strikes drawn.", "foot") for e in known if e not in inside]
-    return [bars(f"Net gamma exposure by strike, $ per 1% move — {ticker}, {day}", rows, inside), *outside]
+    return [bars(f"Net gamma exposure by strike — {ticker}, {day}", rows, inside, unit="$ per 1% move"), *outside]
 
 
 def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | None:
@@ -91,7 +91,7 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
     return {
         "day": str(on), "newest": str(stored[-1]["session_date"]), "built_from": "live read", "builder": "", "title": ticker,
         "banners": [UNTESTED,
-                    *([f"Partial: {1 - share:.0%} of this name's open interest has no gamma and is left out of the levels."] if partial else []),
+                    *([f"Partial: {1 - share:.0%} of this name's open interest has no gamma and is left out of the walls."] if partial else []),
                     *([f"No open interest per contract is served for {on}, so how much of it is behind these levels is not known."] if share is None else []),
                     *([f"These levels are from {on}; the newest stored session is {newest}."] if str(on) < newest else [])],
         "chips": [{"t": t, "tone": "amber"} for t in ("Untested", *(["Partial"] if partial else []))],
@@ -102,7 +102,7 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
             {"id": "levels", "title": "Levels, $", "label": "", "fold": False, "blocks": [
                 {"kind": "tiles", "tiles": [{"label": "Close", "value": f"{close:,.2f}", "note": f"session of {on}", "tone": ""},
                                             *(_tile(label, v, close, missing, mark) for label, v, missing in levels)]},
-                _pairs(("Open interest, calls / puts", f"{row['call_open_interest'] or 0:,} / {row['put_open_interest'] or 0:,}", ""),
+                _pairs(("Open interest, calls / puts", " / ".join("—" if row[k] is None else f"{row[k]:,}" for k in ("call_open_interest", "put_open_interest")), ""),
                        ("Expiries · contracts", f"{row['expiries']:,} · {row['contracts']:,}", ""))]},
             {"id": "strikes", "title": "Exposure by strike", "label": "", "fold": False,
              "blocks": _exposure(ticker, on, close, [("Close", close), *((label, v) for label, v, _ in levels)])},

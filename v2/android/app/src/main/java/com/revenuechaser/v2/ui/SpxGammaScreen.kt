@@ -72,7 +72,8 @@ import kotlin.math.abs
 
 /*
  * SPX Gamma on the phone: the web's board (`v2/web/src/spxgamma/`), one stored day in v1's order and with v1's closed groups. The
- * nightly run brings the days and Fetch one that is missing; Refresh builds the open one again and starts no job.
+ * nightly run brings the days and Fetch one that is missing; Refresh builds the open one again and starts no job. Its second view
+ * is one stock of the option watch list with its stored levels (#62).
  */
 
 /** The screen's working copy: kept by the caller, so the toolbar's saved views read and set it. */
@@ -106,21 +107,32 @@ fun SpxGammaScreen(
     fetch: FetchNow = FetchNow(),
     onFetch: (String) -> Unit = {},
     viewsNote: String? = null,
+    /** The single-stock view; null is SPX. */
+    stock: SpxStock? = null,
+    onStock: (String?) -> Unit = {},
 ) {
     val c = LocalRc.current
-    val page = if (picked != null) picked.page else answer?.page
+    val page = if (stock != null) stock.page else if (picked != null) picked.page else answer?.page
     var picking by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     /** The day the calendar opens on to Fetch; null opens it to read one. */
     var toFetch by remember { mutableStateOf<String?>(null) }
     val fetchButton: @Composable () -> Unit = {
         RcButton(if (fetch.running == null) "Fetch…" else "Fetching…", { toFetch = days?.lastOrNull()?.day; picking = true }, enabled = days != null && fetch.running == null)
     }
+    val nameButton: @Composable () -> Unit = { RcButton("${stock?.ticker.orEmpty().ifEmpty { "Pick a name" }} ▾", { naming = true }, enabled = stock?.names.orEmpty().isNotEmpty()) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
+        item { RcSegmented(listOf("spx" to "SPX", "stock" to "Single stock"), if (stock == null) "spx" else "stock", Modifier) { if ((it == "stock") != (stock != null)) onStock(if (it == "stock") "" else null) } }
         item {
-            Column {
+            if (stock != null) Column {
+                viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
+                if (stock.reading && stock.ticker.isNotEmpty()) RcBanner("Reading ${stock.ticker}…", c.accent, c.accentSoft)
+                stock.failed?.let { RcBanner("${stock.ticker.ifEmpty { "The option watch list" }} could not be read ($it).${page?.let { p -> " ${p.title} stays open." } ?: " Press Refresh to try again."}", c.neg, c.negSoft) }
+                page?.banners?.forEach { RcBanner(it, c.amber, c.amberSoft) }
+            } else Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
                 if (answer != null) snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
                 unread?.let { RcBanner("The calendar could not be read ($it). Press Refresh to try again.", c.amber, c.amberSoft) }
@@ -132,7 +144,12 @@ fun SpxGammaScreen(
         }
         if (page == null) {
             item {
-                if (answer != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (stock != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    nameButton()
+                    if (stock.message.isNotEmpty()) RcNotice(stock.message)
+                    else if (stock.reading) CoPanel { RcSkeletonRows(listOf(1.6f, 1f, 1f)) }
+                }
+                else if (answer != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     RcNotice(answer.message)
                     fetchButton()
                 }
@@ -145,8 +162,10 @@ fun SpxGammaScreen(
             CoPanel {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(page.title, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    RcButton("Day ${page.day} ▾", { toFetch = null; picking = true }, enabled = days != null)
-                    fetchButton()
+                    if (stock != null) nameButton() else {
+                        RcButton("Day ${page.day} ▾", { toFetch = null; picking = true }, enabled = days != null)
+                        fetchButton()
+                    }
                 }
                 Chips(page.chips)
                 CoQuiet(page.line)
@@ -156,11 +175,39 @@ fun SpxGammaScreen(
         item { RelAbout(page.help.joinToString("\n\n"), aboutOpen) { aboutOpen = !aboutOpen } }
         items(page.groups, key = { it.id }) { g -> Group(g, page.day, g.id in ui.folds) { ui.folds = if (g.id in ui.folds) ui.folds - g.id else ui.folds + g.id } }
         item { CoQuiet(page.footer) }
-        item { RcFooter("Source: ${page.source} · as of ${page.day} · ${page.builtFrom}${snapshot?.savedAtMs?.takeIf { picked == null }?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
+        item { RcFooter("Source: ${page.source} · as of ${page.day} · ${page.builtFrom}${snapshot?.savedAtMs?.takeIf { picked == null && stock == null }?.let { " · checked ${age(nowMs - it)}" } ?: ""}") }
     }
 
     if (picking && days != null) ModalBottomSheet(onDismissRequest = { picking = false }, containerColor = c.card) {
         SpxDaySheet(days, page?.day, toFetch, fetch.running != null, { picking = false; onFetch(it) }) { picking = false; onDay(it) }
+    }
+    if (naming && stock != null) ModalBottomSheet(onDismissRequest = { naming = false }, containerColor = c.card) {
+        SpxNameSheet(stock.names, stock.ticker) { naming = false; onStock(it) }
+    }
+}
+
+/** The names of the option watch list. One without a recent chain says so and can still be picked. */
+@Composable
+internal fun SpxNameSheet(names: List<SpxName>, open: String, onPick: (String) -> Unit) = Column(
+    Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    val c = LocalRc.current
+    var typed by remember { mutableStateOf("") }
+    val found = remember(names, typed) { spxFound(names, typed) }
+    Text("Stock", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    RcField(typed, "Search a ticker", { typed = it }, Modifier.fillMaxWidth())
+    if (found.isEmpty()) CoQuiet("No name of the option watch list has $typed in it.")
+    LazyColumn {
+        items(found, key = { it.ticker }) { n ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(role = Role.Button) { onPick(n.ticker) }.semantics { selected = n.ticker == open },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(n.ticker, color = if (n.ticker == open) c.accent else c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                if (n.day == null) CoQuiet("no recent chain")
+            }
+            HorizontalDivider(color = c.border)
+        }
     }
 }
 
@@ -521,7 +568,7 @@ private fun Tornado(t: SpxBlock.Tornado) = Column(verticalArrangement = Arrangem
             when (b) {
                 is SpxBar.Mark -> Text(b.text, color = c.accent, fontSize = 11.sp, style = Tabular, modifier = Modifier.padding(top = 4.dp))
                 is SpxBar.Strike -> Row(Modifier.fillMaxWidth().height(20.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                    Text(fixed(b.strike, 0, grouped = true), color = c.muted, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(42.dp))
+                    Text(spxAt(t, b.strike), color = c.muted, fontSize = 12.sp, style = Tabular, textAlign = TextAlign.End, modifier = Modifier.width(if (t.unit == null) 42.dp else 50.dp))
                     Canvas(Modifier.weight(1f).padding(horizontal = 8.dp).height(12.dp)) {
                         val (middle, share) = size.width / 2 to (b.value / scale).toFloat()
                         val long = middle * abs(share).coerceAtMost(1f)
@@ -535,7 +582,9 @@ private fun Tornado(t: SpxBlock.Tornado) = Column(verticalArrangement = Arrangem
             }
         }
     }
-    spxOutside(t, bars).takeIf { it.isNotEmpty() }?.let { CoQuiet("Outside these strikes: ${it.joinToString(" · ", transform = ::spxLevel)}") }
-    if (t.strikes.size > SPX_NEAREST) RcButton(if (all) "Show the $SPX_NEAREST nearest spot" else "Show all ${t.strikes.size} strikes", { all = !all })
-    CoQuiet("Net GEX by strike, in notional, for the strikes within 12% of spot. Fixed cuts the scale near the 95th percentile: a bar with a gap before its tip runs past it. Fit takes the longest bar shown.")
+    spxOutside(t, bars).takeIf { it.isNotEmpty() }?.let { CoQuiet("Outside these strikes: ${spxSaid(t, it)}") }
+    if (t.strikes.size > SPX_NEAREST) RcButton(if (all) "Show the $SPX_NEAREST nearest ${if (t.unit == null) "spot" else "the close"}" else "Show all ${t.strikes.size} strikes", { all = !all })
+    val what = if (t.unit == null) "Net GEX by strike, in notional, for the strikes within 12% of spot."
+        else "Net gamma exposure by strike, in ${t.unit}, for the strikes within 12% of the close: green where calls outweigh puts, red where puts outweigh calls."
+    CoQuiet("$what Fixed cuts the scale near the 95th percentile: a bar with a gap before its tip runs past it. Fit takes the longest bar shown.")
 }

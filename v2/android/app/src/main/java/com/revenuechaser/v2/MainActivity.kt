@@ -531,6 +531,9 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     fun pickSpx(day: String?) {
         viewModelScope.launch { spx.pick(day) }
     }
+    fun openSpxStock(ticker: String?) {
+        viewModelScope.launch { spx.openStock(ticker) }
+    }
     fun fetchSpx(day: String) {
         viewModelScope.launch { spx.fetchDay(day) }
     }
@@ -1530,7 +1533,8 @@ fun App(vm: RcViewModel) {
     val spxDays by vm.spx.days.collectAsState()
     val spxUnread by vm.spx.unread.collectAsState()
     val spxFetch by vm.spx.fetch.state.collectAsState()
-    val spxBusy = spxReading || spxPicked?.reading == true
+    val spxStock by vm.spx.stock.collectAsState()
+    val spxBusy = if (spxStock != null) spxStock?.reading == true else spxReading || spxPicked?.reading == true
     val spxUi = remember { SpxUiState() }
     val onSpx = page == 3 && moreKey == SPX_BOARD
     val spxSeen = remember { booleanArrayOf(false) }
@@ -1678,7 +1682,7 @@ fun App(vm: RcViewModel) {
                 onFin -> finRead?.snapshot?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onNews -> newsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onEarn -> earnSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
-                onSpx -> spxSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onSpx -> spxSnap?.savedAtMs?.takeIf { spxStock == null }?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRot -> rotSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onAlerts -> alertsView.readAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == VIX_BOARD -> vixSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
@@ -1710,7 +1714,7 @@ fun App(vm: RcViewModel) {
                 PF_BOARD -> if (pfBusy) "Refreshing…" else pfAnswer?.report?.let { "report of ${pfWeekday(it.day, now)}" }
                 VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
-                SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
+                SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxStock != null) spxStock?.page else if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
                 EARN_BOARD -> if (earnBusy) "Refreshing…" else earnAnswer?.asof?.let { "as of ${asofText(it, now)}" }
                 ROTATION_BOARD -> if (rotBusy) "Refreshing…" else rotAnswer?.board?.asOf
                 OIPD_BOARD -> if (onOipdOdds) oipdOdds?.answer?.asof?.let { "as of $it" } else if (oipdRead?.reading == true) "Fitting…" else oipdRead?.answer?.asof?.let { "as of $it" }
@@ -1725,7 +1729,7 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onPf) pfAnswer?.report?.positions?.size else if (onCredit) creditAnswer?.weeks?.size else if (onBack) backAnswer?.tries?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) spxDays?.count { it.stored } else if (onEarn) earnUi.count else if (onAlerts) alertsView.kept?.armed?.size else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onPf) pfAnswer?.report?.positions?.size else if (onCredit) creditAnswer?.weeks?.size else if (onBack) backAnswer?.tries?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) (if (spxStock != null) spxStock?.names?.size else spxDays?.count { it.stored }) else if (onEarn) earnUi.count else if (onAlerts) alertsView.kept?.armed?.size else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
@@ -1967,6 +1971,8 @@ fun App(vm: RcViewModel) {
                                 fetch = spxFetch,
                                 onFetch = { vm.fetchSpx(it) },
                                 viewsNote = spxViews?.down?.let { "Saved views are not reachable: $it" },
+                                stock = spxStock,
+                                onStock = { vm.openSpxStock(it) },
                             )
                             FIN_BOARD -> FinancialsScreen(
                                 read = finRead,
