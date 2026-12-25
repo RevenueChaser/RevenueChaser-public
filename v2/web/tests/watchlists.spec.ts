@@ -127,3 +127,33 @@ test('a tile wears its number of lists beside the letters, not on them (VD5)', a
   const tile = (await page.locator('.rc-symbol-tile').first().boundingBox())!;
   expect(count.x).toBeGreaterThanOrEqual(tile.x + tile.width);
 });
+
+test('a long list the jobs read draws only the rows on screen, and its columns hold while it scrolls (#1791)', async ({ page }) => {
+  const rows = Array.from({ length: 744 }, (_, i) => row(`T${i}`, 10 + i));
+  // Far below the first screen: the longest name, and a shorter one in wider letters. The second sizes the column.
+  rows[600] = { ...rows[600], nm: 'Lillil Illit Fillitilli Little Trillil Ltd' };
+  rows[650] = { ...rows[650], nm: 'MGMW GROWTH MANAGEMENT COMMON WARRANT' };
+  await open(page, 'light', { ...PAYLOAD, list: { ...PAYLOAD.list, job: 'view' }, sections: [{ id: 's1', name: '', rows }] }, 0);
+  const body = page.locator('.rc-table-grid > .rc-tr:not(.rc-tr-head)');
+  const read = () =>
+    body.evaluateAll((all) => ({
+      rows: all.length,
+      heights: [...new Set(all.map((el) => Math.round(el.getBoundingClientRect().height)))],
+      widths: [...all[0].children].map((el) => Math.round(el.getBoundingClientRect().width)),
+    }));
+  await expect(page.locator('[data-rc="table"]')).toHaveAttribute('data-windowed', 'true');
+  await page.evaluate(() => document.fonts.ready);
+  const top = await read();
+  await page.evaluate(() => window.scrollTo(0, 650 * 36));
+  await expect(body.filter({ hasText: 'MGMW GROWTH' })).toBeVisible();
+  const wide = await read();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(body.last()).toContainText('T743 Holdings');
+  const end = await read();
+  for (const part of [top, wide, end]) {
+    expect(part.rows).toBeLessThan(100);
+    expect(part.heights).toEqual([36]);
+    part.widths.forEach((width, i) => expect(Math.abs(width - top.widths[i]), `column ${i}`).toBeLessThanOrEqual(1));
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});

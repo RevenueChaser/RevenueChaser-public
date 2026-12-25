@@ -76,6 +76,9 @@ class Need:
     #: ``max_lag``: one company's annual report may be 400 days old, but a table whose newest filing is weeks old
     #: means the nightly fetch stopped (#2377). None: the summary judges by ``max_lag`` too.
     table_max_lag: int | None = None
+    #: True when the provider's permission keeps the rows to one board on this machine (Kalshi, #1819): ``GET /needs/<need>``
+    #: refuses it, ``summary`` carries no example row and Settings shows the table's columns only.
+    board_only: bool = False
 
     @property
     def summary_key(self) -> str:
@@ -221,6 +224,9 @@ _NEEDS = (
          max_lag_unit=DAYS, providers=("finnhub",)),
     Need("market.company_news", "company_news", "company_news", "source_as_of", "ticker", 2,
          max_lag_unit=DAYS, providers=("finnhub",)),
+    # #1819: Kalshi's odds for Fed decisions and inflation, read twice a day; a day old is late. Implied Probability only.
+    Need("market.prediction_odds", "prediction_odds", "prediction_market", "snapshot_date", "market_ticker", 1,
+         max_lag_unit=DAYS, providers=("kalshi",), board_only=True),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
     # 20 Nov 2026). **No live board reads them**: the measuring paths only (forecast-ledger hit rate, AG-score
