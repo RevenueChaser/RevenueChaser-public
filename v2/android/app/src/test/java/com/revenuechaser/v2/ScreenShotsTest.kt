@@ -89,6 +89,7 @@ import com.revenuechaser.v2.ui.NewsUiState
 import com.revenuechaser.v2.ui.FinRead
 import com.revenuechaser.v2.ui.FinUiState
 import com.revenuechaser.v2.ui.FinancialsScreen
+import com.revenuechaser.v2.ui.OipdOddsRead
 import com.revenuechaser.v2.ui.OipdPlace
 import com.revenuechaser.v2.ui.OipdRead
 import com.revenuechaser.v2.ui.OipdScreen
@@ -800,8 +801,24 @@ class ScreenShotsTest {
     }
 
     @Test fun oipdMap() {
-        oipdShot { place = OipdPlace(map = true) }
+        oipdShot { place = OipdPlace("map") }
         scrollTo("All strikes")
+        capture()
+    }
+
+    /** Fed & CPI (#1819): Kalshi's contracts, about no ticker. */
+    private fun oddsShot(read: OipdOddsRead) = shot {
+        OipdScreen(OipdRead("SPY"), null, coNow, remember { OipdUiState().apply { place = OipdPlace("odds") } }, odds = read)
+    }
+
+    @Test fun oipdOddsFed() {
+        oddsShot(OipdOddsRead(oipdOddsAnswer(), reading = false))
+        capture()
+    }
+
+    @Test fun oipdOddsInflation() {
+        oddsShot(OipdOddsRead(oipdOddsAnswer(), reading = false, failed = "HTTP 503"))
+        scrollTo("Core CPI, 12 months")
         capture()
     }
 
