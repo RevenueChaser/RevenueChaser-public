@@ -313,7 +313,7 @@ def test_whoever_reads_the_disclaimer_in_the_opening_is_the_host_in_that_turn():
 def test_a_long_safe_harbor_text_under_the_operators_title_is_the_hosts_in_that_turn_only():
     """FROG 2024Q4."""
     turns = [turn("Operator", HARBOR * 25, "Operator"), turn("CEO", REMARKS, "E"),
-             turn("Operator", "Our first question comes from Bob.", "Operator"), turn("Analyst", "Why?", "Bob")]
+             turn("Operator", "Your line is open, Bob.", "Operator"), turn("Analyst", "Why?", "Bob")]
     assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
 
 
@@ -374,7 +374,7 @@ def test_a_first_speaker_who_presents_colleagues_at_length_is_no_host():
 
 def test_the_companys_text_under_a_named_operator_is_one_turn_only():
     turns = [turn("Operator", HARBOR * 25, "Conference Operator"), turn("CEO", REMARKS, "E"),
-             turn("Operator", "Our first question comes from Bob.", "Conference Operator"), turn("Analyst", "Why?", "Bob")]
+             turn("Operator", "Your line is open, Bob.", "Conference Operator"), turn("Analyst", "Why?", "Bob")]
     assert [transcript_split.roles(turns)[i] for i in (0, 2)] == ["ir", "operator"]
 
 
