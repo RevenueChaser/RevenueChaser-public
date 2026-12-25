@@ -60,7 +60,7 @@ import java.time.ZoneId
 
 val json = Json { ignoreUnknownKeys = true }
 
-/** The Screeners group (contract §5.2), opened as a menu upward from the bottom bar (P1). */
+/** The Screeners group. */
 val SCREENERS = listOf(
     "module_asymmetric_growth" to "Asymmetric Growth",
     "module_swing_potential" to "Swing Potential",

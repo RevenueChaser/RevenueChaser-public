@@ -58,33 +58,33 @@ const LIFECYCLE = 'M3 4l6 13h6l6-8M17 9h4v4';
 // Backtest too (#2325): a clock that runs backwards.
 const BACKTEST = 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2';
 
-/** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
- * v1's group. VIX, Backtest, Lifecycle, Portfolio and Alerts have no v1 tab: VIX and Backtest stand at the end of v1's
- * Research group, Lifecycle in Screeners, Portfolio under the watch lists, and Alerts is no board but a screen. */
+/** The menu in avo's own groups and order (25 Dec 2026, "Yeni gruplar, telefon ve web"), no longer v1's `TABS`: each group
+ * is one question. The phone's bottom bar has the same ones (`v2/android/.../ui/Nav.kt`, `NavTest` compares them), and
+ * the company page draws its cards in this order. Alerts is no board but a screen. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
   { key: 'module_portfolio', name: 'Portfolio', group: 'Home', href: '?view=board&board=module_portfolio', icon: <V1Icon d={PORTFOLIO} /> },
-  { key: 'module_news', name: 'News', group: 'Research', href: '?view=board&board=module_news', icon: <V1Icon d={NEWS} /> },
-  { key: 'module_earnings_radar', name: 'Earnings Radar', group: 'Research', href: '?view=board&board=module_earnings_radar', icon: <V1Icon d={EARNINGS_RADAR} /> },
-  { key: 'module_spx_gamma', name: 'SPX Gamma', group: 'Research', href: '?view=board&board=module_spx_gamma', icon: <V1Icon d={SPX_GAMMA} /> },
-  { key: 'module_oipd', name: 'Implied Probability', group: 'Research', href: '?view=board&board=module_oipd', icon: <V1Icon d={OIPD} /> },
-  { key: 'module_financials', name: 'Financials', group: 'Research', href: '?view=board&board=module_financials', icon: <V1Icon d={FINANCIALS} /> },
-  { key: 'module_credit_report', name: 'Credit Report', group: 'Research', href: '?view=board&board=module_credit_report', icon: <V1Icon d={CREDIT_REPORT} /> },
-  { key: 'module_vix', name: 'VIX', group: 'Research', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
-  { key: 'module_backtest', name: 'Backtest', group: 'Research', href: '?view=board&board=module_backtest', icon: <V1Icon d={BACKTEST} /> },
-  { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
-  { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
-  { key: 'module_relatedness', name: 'Relatedness', group: 'Classification', href: '?view=board&board=module_relatedness', icon: <V1Icon d={RELATEDNESS} /> },
-  { key: 'module_sector_rotation', name: 'Sector Rotation', group: 'Screeners', href: '?view=board&board=module_sector_rotation', icon: <V1Icon d={SECTOR_ROTATION} /> },
-  { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
-  { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
+  { key: 'alerts', name: 'Alerts', group: 'Home', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
+  { key: 'module_news', name: 'News', group: 'Market', href: '?view=board&board=module_news', icon: <V1Icon d={NEWS} /> },
+  { key: 'module_spx_gamma', name: 'SPX Gamma', group: 'Market', href: '?view=board&board=module_spx_gamma', icon: <V1Icon d={SPX_GAMMA} /> },
+  { key: 'module_vix', name: 'VIX', group: 'Market', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
+  { key: 'module_sector_rotation', name: 'Sector Rotation', group: 'Market', href: '?view=board&board=module_sector_rotation', icon: <V1Icon d={SECTOR_ROTATION} /> },
+  { key: 'module_credit_report', name: 'Credit Report', group: 'Market', href: '?view=board&board=module_credit_report', icon: <V1Icon d={CREDIT_REPORT} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
+  { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
+  { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
   { key: 'module_lifecycle', name: 'Lifecycle', group: 'Screeners', href: '?view=board&board=module_lifecycle', icon: <V1Icon d={LIFECYCLE} /> },
-  { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
-  { key: 'module_leaps', name: 'LEAPS', group: 'Ownership', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
-  { key: 'alerts', name: 'Alerts', group: 'Ops', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
-  { key: 'module_settings', name: 'Settings', group: 'Ops', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
+  { key: 'module_leaps', name: 'LEAPS', group: 'Screeners', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
+  { key: 'module_financials', name: 'Financials', group: 'Company', href: '?view=board&board=module_financials', icon: <V1Icon d={FINANCIALS} /> },
+  { key: 'module_earnings_radar', name: 'Earnings Radar', group: 'Company', href: '?view=board&board=module_earnings_radar', icon: <V1Icon d={EARNINGS_RADAR} /> },
+  { key: 'module_oipd', name: 'Implied Probability', group: 'Company', href: '?view=board&board=module_oipd', icon: <V1Icon d={OIPD} /> },
+  { key: 'module_sec_13f', name: 'SEC 13F', group: 'Company', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
+  { key: 'module_value_chain', name: 'Value Chain', group: 'Links', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
+  { key: 'module_relatedness', name: 'Relatedness', group: 'Links', href: '?view=board&board=module_relatedness', icon: <V1Icon d={RELATEDNESS} /> },
+  { key: 'module_comovement', name: 'Co-movement', group: 'Links', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
+  { key: 'module_backtest', name: 'Backtest', group: 'System', href: '?view=board&board=module_backtest', icon: <V1Icon d={BACKTEST} /> },
+  { key: 'module_settings', name: 'Settings', group: 'System', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
 /** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to

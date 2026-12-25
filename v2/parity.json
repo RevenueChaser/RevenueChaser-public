@@ -1,5 +1,5 @@
 {
-  "contract_version": 17,
+  "contract_version": 20,
   "contract": "v2/design/CONTRACT.md",
   "seeded": "2026-11-21",
   "why": "Seeded from section 9 of the design contract, not from finished web screens (avo, 21 Nov 2026 16:56, card answer A). A component with no Android counterpart is a contract gap, visible before the APK is written. Step 18 fails on any web-only row; `web` and `android` are the component names each surface builds, and `status` is `planned` until that surface has it.",
@@ -13,7 +13,7 @@
       "web_status": "built",
       "android_status": "built",
       "android_in": "MainActivity.kt::App",
-      "android_note": "the top bar, the pages, the status line and the bottom bar in one Column; no drawer, the boards are in the bottom bar's groups"
+      "android_note": "the top bar, the pages, the status line and the bottom bar in one Column; no drawer, the bottom bar holds the main menus"
     },
     {
       "id": "app-bar",
@@ -37,7 +37,7 @@
       "id": "board-tabs",
       "web": "BoardTabs",
       "android": "RcBoardDestinations",
-      "note": "bottom bar + overflow sheet on the phone",
+      "note": "one bottom bar on the phone, the main menus in it (\u00a75.2)",
       "web_status": "built",
       "android_status": "built",
       "android_in": "ui/Frame.kt::RcBottomBar"
@@ -46,11 +46,11 @@
       "id": "nav-group-sheet",
       "web": "BoardMenu",
       "android": "RcNavGroupSheet",
-      "note": "the menu a grouped bottom-bar destination opens **upward** (\u00a75.2); the web's overflow menu is its counterpart",
+      "note": "the boards of a main menu, opened **upward** from the phone's bar (\u00a75.2); the web's overflow menu is its counterpart",
       "web_status": "built",
       "android_status": "built",
       "android_in": "ui/Frame.kt::RcBottomBar",
-      "android_note": "the group's own menu, opened by a tap on its label"
+      "android_note": "the main menu's own DropdownMenu, opened by a tap on it"
     },
     {
       "id": "document-tabs",

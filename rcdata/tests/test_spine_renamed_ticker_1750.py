@@ -78,7 +78,8 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     _wrds_snapshot(ARMED_DAY)
 
     assert (_sec("DAYN")["gvkey"], _sec("DAYN")["link_source"]) == ("050041", "tic")
-    assert _sec("DAYO")["gvkey"] is None and ("compustat_renamed", "DAYO") in _issues()
+    assert _sec("DAYO")["gvkey"] is None
+    assert {k for k, t in _issues() if t == "DAYO"} == {"compustat_renamed"}        # no "no link", no "no FIGI" (#2788)
     assert (_sec("REIT")["gvkey"], _sec("REIT")["link_source"], _sec("REIT")["tier"]) == ("050042", "tic", "A")
     assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
@@ -109,6 +110,39 @@ def test_a_stock_the_daily_file_has_over_the_counter_is_tier_c_under_its_own_tic
     _wrds_snapshot(ARMED_DAY)
     assert (_sec("FALN")["gvkey"], _sec("FALN")["tier"]) == ("050051", "C")
     assert (_sec("UPLS")["gvkey"], _sec("UPLS")["tier"]) == ("050052", "C")
+
+
+def test_a_stock_that_fell_over_the_counter_under_a_new_ticker_keeps_its_link_as_tier_c(built, monkeypatch):
+    """#2944 (CSTE is CSTEQ, LVWR is LVWRQ): the SEC file still lists only the old ticker. Not linked: a line that is
+    inactive (BTA), one still on an exchange beside another (TWOL), two over the counter (TWOC), an old ticker whose new
+    one the SEC file lists too (DRMA), and one the daily price file has another security under (PRCD)."""
+    _with(monkeypatch,
+          [[4000061, "BANKRUPT CORP", "BNKR", "NYSE"], [4000062, "INACTIVE CORP", "INAC", "NYSE"],
+           [4000063, "TWOLIST CORP", "TWOL", "NYSE"],
+           [4000064, "BOTH CORP", "BOTO", "Nasdaq"], [4000064, "BOTH CORP", "BOTN", "OTC"],
+           [4000065, "TWOCOUNTER CORP", "TWOC", "NYSE"], [4000066, "PRICED CORP", "PRCD", "NYSE"]],
+          [_co("050061", "BANKRUPT", "0004000061"), _co("050062", "INACTIVE", "0004000062"),
+           _co("050063", "TWOLIST", "0004000063"), _co("050064", "BOTH", "0004000064"),
+           _co("050065", "TWOCOUNTER", "0004000065"), _co("050066", "PRICED", "0004000066")],
+          [_security("050061", "BNKRQ", "75500X221", exchg=19),
+           {**_security("050062", "INACQ", "75500X222", exchg=19), "secstat": "I"},
+           _security("050063", "TWOM", "75500X223"), {**_security("050063", "TWOB", "75500X224"), "iid": "02"},
+           _security("050064", "BOTN", "75500X225", exchg=19),
+           _security("050065", "TWCA", "75500X226", exchg=19),
+           {**_security("050065", "TWCB", "75500X227", exchg=19), "iid": "02"},
+           _security("050066", "PRCDQ", "75500X228", exchg=19)])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        r for g, old, new in (("050061", "BNKR", "BNKRQ"), ("050062", "INAC", "INACQ"), ("050063", "TWOL", "TWOM"),
+                              ("050064", "BOTO", "BOTN"), ("050065", "TWOC", "TWCA"), ("050066", "PRCD", "PRCDQ"))
+        for r in (_tic(g, old, "2020-01-01", "2026-11-19"), _tic(g, new, "2026-11-20", None))]
+        + [{**_tic("050065", "TWOC", "2019-01-01", "2019-12-31"), "iid": "02"}])
+    put_secd(series("050099", "01", "PRCD", 3, 1e6, last=date(2026, 11, 20), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    fell = _sec("BNKR")
+    assert (fell["gvkey"], fell["link_source"], fell["tier"]) == ("050061", "tic_former", "C")
+    assert ("fell_over_the_counter", "BNKR") in _issues()
+    assert [_sec(t)["gvkey"] for t in ("INAC", "TWOL", "BOTO", "TWOC", "PRCD")] == [None] * 5
+    assert _sec("BOTN")["gvkey"] == "050064"
 
 
 @pytest.mark.parametrize("named", ["TWLB", "TWLN"])          # the newer line in the name file: old, or caught up
@@ -170,3 +204,26 @@ def test_a_reverse_merger_links_by_the_daily_file_when_cik_and_name_both_changed
     assert {("linked_cik_moved", "SLAT"), ("linked_by_ticker_name_differs", "SLAT")} <= _issues()
     for t in ("NODY", "OTCD", "OWND", "HLDR"):
         assert _sec(t)["gvkey"] is None, t
+
+
+def test_a_security_priced_under_its_former_ticker_after_the_rename_is_back_on_it(built, monkeypatch):
+    """#2788 (INNI -> INNID -> INNI): the daily file prices the former ticker weeks after the name file ended it."""
+    _with(monkeypatch,
+          [[4000071, "BACKAGAIN INC", "BAKO", "Nasdaq"], [4000071, "BACKAGAIN INC", "BAKOD", "Nasdaq"]],
+          [_co("050071", "BACKAGAIN", "0004000071")], [_security("050071", "BAKOD", "75500X220")])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        _tic("050071", "BAKO", "2020-01-01", "2026-11-03"), _tic("050071", "BAKOD", "2026-11-04", None)])
+    put_secd(series("050071", "01", "BAKO", 3, 1e6, last=date(2026, 11, 20), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("BAKO")["gvkey"], _sec("BAKO")["link_source"]) == ("050071", "tic")
+    assert _sec("BAKOD")["gvkey"] is None and ("compustat_renamed", "BAKOD") in _issues()
+
+
+def test_an_inactive_line_priced_last_does_not_hold_the_active_lines_ticker(built, monkeypatch):
+    """#2788: the name file has the ticker on the new, active line, which has no priced day yet."""
+    _with(monkeypatch, [[4000072, "NEWLINE CORP", "NLIN", "Nasdaq"]], [_co("050072", "NEWLINE", "0004000072")],
+          [{**_security("050072", "NLIN", "75500X221"), "secstat": "I"},
+           {**_security("050072", "NLIN", "75500X222"), "iid": "02"}])
+    put_secd(series("050072", "01", "NLIN", 3, 1e6, last=date(2026, 11, 18), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("NLIN")["gvkey"], _sec("NLIN")["iid"], _sec("NLIN")["tier"]) == ("050072", "02", "A")

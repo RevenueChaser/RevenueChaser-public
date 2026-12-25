@@ -39,6 +39,7 @@ from typing import Iterable, Iterator
 import duckdb
 
 from ..core import config
+from ..core.duckdb_files import file_config
 
 # The serving schema of each kind lives in ``serving_versions.py``, not here: this file is in every kind's rules
 # fingerprint (``build/dirty.py``), so a number kept here made one kind's bump a whole build of all six (#649).
@@ -408,7 +409,7 @@ def connect_read(path: Path) -> duckdb.DuckDBPyConnection:
     space, which moves between two opens.
     """
     spill = read_spill_dir(path)
-    con = duckdb.connect(str(path), read_only=True, config={"temp_directory": str(spill)})
+    con = duckdb.connect(str(path), read_only=True, config=file_config(temp_directory=str(spill)))
     con.execute(f"SET memory_limit = '{read_memory_limit()}'")
     con.execute("SET max_temp_directory_size = "
                 f"'{_spill_cap(_size('RC_DUCKDB_READ_MAX_TEMP', READ_MAX_TEMP_DEFAULT), spill.parent)}'")
@@ -533,7 +534,7 @@ def _scratch(path: Path | None, memory_limit: str | None) -> duckdb.DuckDBPyConn
     settings = {"memory_limit": memory_limit or scratch_memory_limit(), "threads": _threads()}
     if path is None:
         spill = scratch_spill_dir()
-        con = duckdb.connect(config={**settings, "temp_directory": str(spill)})
+        con = duckdb.connect(config=file_config(**settings, temp_directory=str(spill)))
         # The folder goes when the connection does, whether the step closed it or dropped it.
         weakref.finalize(con, shutil.rmtree, spill, True)
         atexit.register(shutil.rmtree, spill, True)
@@ -542,7 +543,7 @@ def _scratch(path: Path | None, memory_limit: str | None) -> duckdb.DuckDBPyConn
     # sweep of ``scratch_spill_dir`` (which a killed process needs) would have nothing of its own to find.
     spill = path.parent / f"{path.name}.spill"
     spill.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(path), config={**settings, "temp_directory": str(spill)})
+    return duckdb.connect(str(path), config=file_config(**settings, temp_directory=str(spill)))
 
 
 def _remove(path: Path) -> None:
@@ -845,7 +846,7 @@ def build(kind: str, base: str = "fresh") -> Iterator[BuildFile]:
     try:
         mode = _copy_live(kind, path) if base == "live" else "fresh"
         settings = build_config(spill.parent)
-        con = duckdb.connect(str(path), config={**settings, "temp_directory": str(spill)})
+        con = duckdb.connect(str(path), config=file_config(**settings, temp_directory=str(spill)))
     except BaseException:
         _remove(path)      # a copy that broke mid-way is as large as the live file, on the live files' own disk
         raise

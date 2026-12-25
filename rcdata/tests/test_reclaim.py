@@ -74,6 +74,79 @@ def test_a_running_request_whose_builder_is_alive_is_left_alone():
     assert _request(rid)["note"].startswith(f"lost: pid {sleeper.pid} gone")
 
 
+# #2854: a fetch-only run writes no builder marker on purpose, and every builder start called the living one lost.
+
+def test_a_living_fetch_only_run_is_left_alone_when_a_builder_starts():
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        rid = _taken_and_started("market_series", "fetch-only", sleeper.pid)
+        assert ops.fail_orphans() == (0, 0)
+        assert _request(rid)["status"] == "running"
+        assert _run_row("fetch-only")["status"] == "running"
+        assert ops.latest_check("market_series") is None
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    assert ops.fail_orphans() == (1, 1)
+    assert _request(rid)["note"].startswith(f"lost: pid {sleeper.pid} gone")
+
+
+def test_the_rest_of_a_living_fetch_only_batch_waits_and_another_kinds_request_does_not():
+    """A pass takes every request of a kind at once; a dataset's run row comes only with its turn."""
+    from revenuechaser.rcdata.build import DATASETS
+    kind = DATASETS["market_series"].kind
+    sibling = next(n for n, d in DATASETS.items() if d.kind == kind and n != "market_series")
+    other = next(n for n, d in DATASETS.items() if d.kind != kind)
+    waiting, stranger = ops.enqueue(sibling, None, by="test"), ops.enqueue(other, None, by="test")
+    assert ops.next_request(sibling)["id"] == waiting and ops.next_request(other)["id"] == stranger
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        _taken_and_started("market_series", "first-of-the-batch", sleeper.pid)
+        assert ops.fail_orphans() == (1, 0)
+        assert _request(waiting)["status"] == "running"
+        assert _request(stranger)["note"].startswith("lost: pid unknown")
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+    assert ops.fail_orphans() == (2, 1)
+
+
+def test_a_dashboard_job_left_open_is_still_closed_while_the_dashboard_lives():
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        _dashboard_run("news-left-open", sleeper.pid)
+        assert ops.fail_orphans() == (0, 1)
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+
+def test_a_dead_run_whose_pid_a_later_process_took_is_reclaimed():
+    later = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        rid = _taken_and_started("market_series", "pid-taken", later.pid)
+        run = _run_row("pid-taken")
+        [req] = [r for r in ops.rows("build_requests") if r["id"] == rid]
+        ops.put_rows("build_requests", [{**req, "started_at": req["started_at"] - 3600}])
+        ops.put_rows("job_runs2", [{**run, "started_at": run["started_at"] - 3600}])
+        assert ops.fail_orphans() == (1, 1)
+        assert _request(rid)["status"] == "failed"
+    finally:
+        later.kill()
+        later.wait()
+
+
+def test_another_hosts_run_is_not_judged_alive_by_a_pid_of_this_host():
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        _taken_and_started("market_series", "other-host", sleeper.pid)
+        ops.put_rows("job_runs2", [{**_run_row("other-host"), "host": "some-other-host"}])
+        assert ops.fail_orphans() == (1, 1)
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+
 # #602: between builder starts (the timer is off), a reader closes what a SIGKILL or an OOM kill left running.
 
 def test_a_request_whose_run_pid_is_gone_is_closed_without_a_builder_start():
