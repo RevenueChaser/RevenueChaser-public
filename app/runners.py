@@ -239,6 +239,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "source": item.get("source") or "AV",
         "calendar_date": item.get("calendar_date", ""),      # set where the filing, not the calendar, gives the day (#2830)
         "filed_form": item.get("filed_form", ""),
+        "results_date": item.get("results_date", ""),      # an 8-K with results long before that filing (#2890)
     }
 
 
