@@ -232,18 +232,24 @@ def _map_chart(snapshot: dict) -> dict | None:
             "dates": list(trace.x), "closes": closes, "levels": levels, "zones": zones}
 
 
-def _tornado_chart(snapshot: dict) -> dict | None:
-    rows = tornado.tornado_rows(snapshot)
+def bars(title: str, rows: list[dict], levels: list[dict]) -> dict | None:
+    """The strike chart of ``rows`` (``tornado.tornado_rows``); None without one."""
     _, top = tornado.tornado_range(rows)
     if top is None:
         return None
-    strikes, cap = [r["strike"] for r in rows], top / 1.15
+    cap = top / 1.15
     marks = {True: "▸ ", False: "◂ "}
-    return {"kind": "tornado", "title": f"Strike-Based Signed Net GEX — {snapshot.get('asof_date', '')}", "range": top,
-            "strikes": strikes, "values": [r["net_gamma"] for r in rows],
+    return {"kind": "tornado", "title": title, "range": top,
+            "strikes": [r["strike"] for r in rows], "values": [r["net_gamma"] for r in rows],
             "texts": [(marks[r["net_gamma"] > 0] if tornado.bar_value_and_overflow(r["net_gamma"], cap)[1] else "")
                       + compact(r["net_gamma"]) for r in rows],
-            "levels": [{"label": e["label"], "value": e["value"]} for e in tornado._level_entries(snapshot, strikes[0], strikes[-1])]}
+            "levels": [{"label": e["label"], "value": e["value"]} for e in levels]}
+
+
+def _tornado_chart(snapshot: dict) -> dict | None:
+    rows = tornado.tornado_rows(snapshot)
+    levels = tornado._level_entries(snapshot, rows[0]["strike"], rows[-1]["strike"]) if rows else []
+    return bars(f"Strike-Based Signed Net GEX — {snapshot.get('asof_date', '')}", rows, levels)
 
 
 def _cumulative_chart(snapshot: dict) -> dict | None:

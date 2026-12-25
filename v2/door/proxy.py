@@ -195,6 +195,8 @@ ROUTES: tuple[Route, ...] = (
         # below; the history pull and v1's Refresh have no row.
         "/api/spxgamma/v2",
         "/api/spxgamma/v2/days",
+        # Its single-stock view (#62): the stored gamma levels of one option watch name, and the names it offers.
+        "/api/spxgamma/v2/stock",
         # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
         "/api/earnings/v2",
         "/api/earnings/v2/before-fetch",

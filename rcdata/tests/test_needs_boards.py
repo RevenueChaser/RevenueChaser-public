@@ -83,7 +83,7 @@ def test_spx_gamma_is_the_second_migrated_board_and_leaves_the_plan():
     reads = boards.all_reads()
     assert reads["module_spx_gamma"] == ("market.cot", "market.cot_release", "market.economic_calendar", "market.spx_close",
                                          "market.spx_expiry_strike", "market.spx_greek_expiry_strike",
-                                         "market.vix", "options.spx_chain")
+                                         "market.vix", "options.chain", "options.daily", "options.spx_chain", "options.strikes")
     assert "module_spx_gamma" not in boards.UNDECLARED and "module_spx_gamma" not in boards.PLANNED_READS
     assert boards.reads_of("module_spx_gamma") == {"declared": True, "needs": reads["module_spx_gamma"]}
     assert boards.readers_of("market.spx_close") == ("module_spx_gamma", "module_welcome")   # #643 PR 5
