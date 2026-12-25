@@ -141,9 +141,10 @@ def print_of(r: dict) -> dict:
             "iv": _num(r.get("implied_volatility")), "time": _ny_time(r.get("executed_at"))}
 
 
-def payload(session_date=None) -> dict | None:
+def payload(session_date=None, tickers=None) -> dict | None:
     """What the page draws for one session; ``None`` while no session is stored. An unknown ``session_date``
-    falls back to the newest session rather than an empty board."""
+    falls back to the newest session rather than an empty board. ``tickers`` reads those names' rows only (the v2 ticker
+    page); the counts stay the whole session's."""
     sessions = read.far_contract_sessions()
     if not sessions:
         return None
@@ -155,14 +156,14 @@ def payload(session_date=None) -> dict | None:
     source = info.get("source") if info.get("source") in SOURCES else "uw"
     # IBKR gives no premium (#1778): its sessions list the largest volume first.
     big = "prem" if source == "uw" else "vol"
-    rows = sorted((row_of(r) for r in read.far_contracts(chosen)),
+    rows = sorted((row_of(r) for r in read.far_contracts(chosen, tickers=tickers)),
                   key=lambda x: (-(x[big] or 0), x["t"], x["sym"]))
     # The spine's word on a fund (decision SP1: the spine owns ETF identity). Its whole ``etf`` table
     # (``read.etf_tickers``, #1998) says what is a fund whatever the row's own field says: IBKR rows and UW's prints
     # carry no ``issue_type`` at all, and UW sent BRZU and BSOL as stocks (17 Nov 2026). ``etf_class`` (#1031, the
     # ETFs of ``my_universe`` only) marks a leveraged, option-income or synthetic one so the page hides it until its
     # filter is switched on (avo's B). An index root stays Index. No spine file: the row's own group stands.
-    prints = [print_of(r) for r in read.far_prints(chosen, min_premium=PRINT_FLOOR)]
+    prints = [print_of(r) for r in read.far_prints(chosen, tickers=tickers, min_premium=PRINT_FLOOR)]
     names = {r["t"] for r in rows} | {p["t"] for p in prints}
     funds = {c["ticker"]: bool(c.get("hidden_by_default")) for c in read.etf_class(names)}
     etfs = read.etf_tickers(names) | set(funds)

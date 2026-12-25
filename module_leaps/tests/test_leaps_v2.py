@@ -77,3 +77,12 @@ def test_the_web_sample_has_the_shape_of_the_answer(stored):  # noqa: F811
     assert set(_shape(sample["newest"])["rows"]) - set(_shape(body)["rows"]) <= {"lev"}
     assert sorted(sample["nothing"]) == ["help", "hint", "message", "ok", "session"]
     assert sample["newest"]["help"] == body["help"]
+
+
+def test_named_tickers_narrow_the_rows_and_change_nothing_else(stored):  # noqa: F811
+    """The v2 ticker page asks for one name; the counts stay the whole session's, and no name means the board's own page."""
+    whole, one = board.payload(), board.payload(tickers=["NVDA"])
+    assert one["rows"] == [r for r in whole["rows"] if r["t"] == "NVDA"] and len(one["rows"]) == 2
+    assert one["prints"] == [p for p in whole["prints"] if p["t"] == "NVDA"]
+    assert {k: v for k, v in one.items() if k not in ("rows", "prints")} == {k: v for k, v in whole.items() if k not in ("rows", "prints")}
+    assert board.payload(tickers=["ZZZZ"])["rows"] == [] and board.payload(tickers=None) == whole

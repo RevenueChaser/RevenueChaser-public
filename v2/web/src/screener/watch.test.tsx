@@ -167,6 +167,24 @@ describe('the watch-list tile (W11)', () => {
     expect(result.current.count('AAPL')).toBe(1);
   });
 
+  it("a row's list sheet leads to the company's page, and on that page has no such row (#1238)", async () => {
+    window.history.replaceState(null, '', '/?view=board&board=module_leaps');
+    const sheet = async () => {
+      const { container, unmount } = render(<Harness fetchFn={vi.fn(() => answer(LISTS)) as unknown as typeof fetch} onRow={() => undefined} />);
+      await waitFor(() => expect(tile(container, 'AAPL').getAttribute('aria-pressed')).toBe('true'));
+      fireEvent.click(tile(container, 'AAPL'));
+      const rows = [...container.querySelectorAll<HTMLElement>('.rc-sheet-row')];
+      expect(rows.length).toBeGreaterThan(0);
+      return { page: rows.find((e) => e.textContent?.includes('Ticker page')), unmount };
+    };
+    const onBoard = await sheet();
+    fireEvent.click(onBoard.page!);
+    expect(window.location.search).toBe('?view=ticker&ticker=AAPL');
+    onBoard.unmount();
+    expect((await sheet()).page).toBeUndefined();
+    window.history.replaceState(null, '', '/');
+  });
+
   it("keeps v1's keys: opens on the first list, arrows walk, Escape closes and gives the focus back, a click outside closes", async () => {
     const fetchFn = vi.fn(() => answer(LISTS)) as unknown as typeof fetch;
     const { container } = render(<Harness fetchFn={fetchFn} onRow={() => undefined} />);

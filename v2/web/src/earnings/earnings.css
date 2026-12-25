@@ -19,6 +19,9 @@
 .rc-er-gates { padding: var(--sp-2) var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); overflow-wrap: anywhere; }
 .rc-er-gates b { color: var(--bright); font-weight: 600; }
 .rc-er-gates span { white-space: pre-wrap; }
+/* Fetch… stands beside the search: the pair takes its own line when the four filters leave it no room (a name open at
+   1187 px), instead of sliding under the last filter. */
+.rc-er .rc-filter-search { gap: var(--sp-2); min-width: min-content; }
 .rc-er-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .rc-er-pick .rc-chip { min-height: 28px; cursor: pointer; }
 
@@ -44,6 +47,7 @@
 .rc-er-beats > i { height: 18px; line-height: 18px; background: var(--grid); border-radius: 2px; font-size: var(--fs-xs); text-align: center; }
 .rc-er-beats > i[data-tone='pos'] { background: var(--pos-soft); }
 .rc-er-beats > i[data-tone='neg'] { background: var(--neg-soft); }
+.rc-er-beats > i[data-cut] { margin-left: 3px; box-shadow: -2px 0 0 var(--amber); }
 .rc-er-cell em { padding: 0 3px; border: 1px solid var(--border); border-radius: 3px; font-style: normal; }
 .rc-er-since { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .rc-er-since svg { flex: none; width: 56px; height: 24px; }
@@ -76,6 +80,9 @@
 .rc-er-pairs dt { color: var(--muted); }
 .rc-er-pairs .rc-er-cell { align-items: flex-start; }
 .rc-er-pairs .rc-er-gex { min-width: 0; }
+/* The profile takes the whole width, under its name. */
+.rc-er-pairs > div:has(.rc-er-gex) { grid-template-columns: minmax(0, 1fr); }
+.rc-er-pairs .rc-er-gex > :is(.rc-er-track, .rc-er-levels) { margin-inline: 26px; }
 .rc-er-tip { display: block; margin-top: 2px; }
 .rc-er-figures { display: flex; flex-wrap: wrap; gap: 2px var(--sp-3); font-size: var(--fs-xs); }
 .rc-er-figures b { color: var(--muted); font-weight: 400; }
@@ -85,6 +92,7 @@
 .rc-er-table thead th { color: var(--muted); font-size: var(--fs-xs); }
 .rc-er-rail .rc-er-table { font-size: var(--fs-xs); }
 .rc-er-rail .rc-er-table :is(th, td) { padding-right: var(--sp-1); overflow-wrap: normal; }
+.rc-er-table i { white-space: nowrap; }
 .rc-er-rail .rc-er-table small { display: block; white-space: nowrap; }
 .rc-er-rail svg text { fill: var(--muted); font-size: 11px; }
 .rc-er-radar { display: block; width: 100%; max-width: 280px; }
@@ -98,3 +106,6 @@
 .rc-er-move line[data-zero] { stroke: var(--muted); }
 .rc-er-move rect { fill: var(--hover-soft); stroke: var(--muted); stroke-dasharray: 3 3; }
 .rc-er-rail .rc-er-move circle[data-ring] { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.rc-er-before { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
+.rc-er-before p { margin: 0; }
+.rc-er-before .rc-fetch { margin: var(--sp-1) 0 0; }

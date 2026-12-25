@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revenuechaser.local/v2/schemas/module_lifecycle.schema.json",
+  "title": "Lifecycle (v2 envelope)",
+  "description": "One row per listed company (module_lifecycle/build.view_rows); the counts, the funnel and the notice are in the lifecycle-head part.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "board",
+    "run_id",
+    "data_asof",
+    "built_at",
+    "private",
+    "renderer",
+    "layout",
+    "data"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "the envelope's own version, not the store's _SCHEMA_VERSION"
+    },
+    "board": {
+      "const": "module_lifecycle",
+      "description": "the dashboard's module key for this board"
+    },
+    "run_id": {
+      "type": "string",
+      "description": "the dashboard job that wrote it (rawstore.writer_run_id)"
+    },
+    "data_asof": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "the session the prices are of; null while no daily price is stored"
+    },
+    "built_at": {
+      "type": "string",
+      "description": "when this file was written, UTC ISO"
+    },
+    "private": {
+      "type": "boolean",
+      "description": "true: never to the AI chat, a mock, a fixture or a log"
+    },
+    "renderer": {
+      "enum": [
+        "generic",
+        "bespoke"
+      ]
+    },
+    "layout": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "the generic renderers' description; null until step 8"
+    },
+    "data": {
+      "type": "object",
+      "description": "every listed company; a row's column says which of the four tabs hold it",
+      "required": [
+        "rows"
+      ],
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

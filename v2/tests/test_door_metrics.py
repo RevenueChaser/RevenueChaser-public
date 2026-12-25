@@ -127,6 +127,7 @@ def test_made_up_paths_add_no_series(client):
     ("/api/v1/quotes/stream", "/api/v1/quotes/stream"),
     ("/api/v1/bars/NVDA", "/api/v1/bars/{sym}"),
     ("/api/v1/flow/NVDA", "/api/v1/flow/{sym}"),
+    ("/api/v1/indicators", "/api/v1/indicators"),
     ("/api/v1/whatever", "unknown"),
     ("/api/v1", "unknown"),
     ("/assets/app.js", "static"),

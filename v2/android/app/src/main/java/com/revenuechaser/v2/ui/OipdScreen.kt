@@ -157,6 +157,7 @@ fun OipdScreen(
     lists: List<WatchList> = emptyList(),
     onTick: (String, String, Boolean, (Result<Boolean>) -> Unit) -> Unit = { _, _, _, _ -> },
     viewsNote: String? = null,
+    odds: OipdOddsRead? = null,
 ) {
     val c = LocalRc.current
     val now = remember(nowMs / 60_000) { Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -168,10 +169,21 @@ fun OipdScreen(
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     val expiry = d?.expiries?.let { all -> all.firstOrNull { it.date == ui.expiry } ?: all.firstOrNull() }
     val measure = d?.measures?.let { all -> all.firstOrNull { it.key == ui.place.measure } ?: all.firstOrNull() }
-    val onMap = measure != null && (ui.place.map || d.error != null)
+    // The odds are about no ticker, so they show whatever became of the chain; a chain with no fit has its map alone.
+    val tab = if (d == null || ui.place.tab == "odds") ui.place.tab else if (measure == null) "prob" else if (d.error != null) "map" else ui.place.tab
+    val onMap = measure != null && tab == "map"
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
+        item {
+            val off = setOfNotNull("map".takeIf { d != null && measure == null }, "prob".takeIf { measure != null && d?.error != null })
+            RcSegmented(listOf("prob" to "Probability", "map" to "Expiry map", "odds" to "Fed & CPI"), tab, Modifier, off) { ui.place = ui.place.copy(tab = it) }
+        }
+        if (tab == "odds") {
+            viewsNote?.let { item { RcBanner(it, c.amber, c.amberSoft) } }
+            oipdOdds(odds)
+            return@LazyColumn
+        }
         item {
             Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
@@ -201,10 +213,7 @@ fun OipdScreen(
         }
         d.error?.let { item { RcNotice(it) } }
         if (d.error != null && measure == null) item { CoQuiet("Nothing to show yet.") }
-        if (d.error == null) {
-            items(d.boxes.chunked(2)) { Tiles(it) }
-            if (measure != null) item { RcSegmented(listOf("prob" to "Probability", "map" to "Expiry map"), if (ui.place.map) "map" else "prob", Modifier) { ui.place = ui.place.copy(map = it == "map") } }
-        }
+        if (d.error == null) items(d.boxes.chunked(2)) { Tiles(it) }
         if (onMap) expiryMap(d, measure!!, ui)
         else if (d.error == null && expiry != null) probability(d, expiry, ui)
         item { RelAbout(d.help, aboutOpen) { aboutOpen = !aboutOpen } }
@@ -285,6 +294,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
             }
             Text(oipdTitle(e), color = LocalRc.current.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
             oipdFigures(e, d.spot).chunked(2).forEach { line -> F13Columns(2, line) { f -> F13Figure(f.label, f.value, f.tone, f.line to "zero") } }
+            e.pastQuotes?.let { CoQuiet(it) }
         }
     }
     item {

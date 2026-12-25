@@ -11,7 +11,7 @@ from datetime import date
 
 import pytest
 
-from revenuechaser.rcdata import ops
+from revenuechaser.rcdata import ops, read
 from revenuechaser.rcdata.build import DATASETS, base, finnhub
 from revenuechaser.rcdata.build.fundamentals import recommendation as rec
 
@@ -83,6 +83,9 @@ def test_a_sweep_asks_each_company_once_under_its_shortest_ticker_and_serves_the
     assert fx.q(SERVED) == [("HEI", date(2027, 3, 1), 2, 3, 1, 0, 0),
                             ("MSFT", date(2027, 2, 1), 5, 10, 6, 1, 0),
                             ("MSFT", date(2027, 3, 1), 5, 10, 4, 1, 0)]
+    newest = read.recommendation("hei-a")
+    assert (newest["ticker"], newest["period"], newest["strong_buy"]) == ("HEI", date(2027, 3, 1), 2), "another class of the company"
+    assert read.recommendation("MSFT")["period"] == date(2027, 3, 1) and read.recommendation("ORCL") is None
     assert "4 companies asked" in check["note"] and _kinds() == set()
     fh.requests.clear()
     fx.run(NAME, "2027-03-15")

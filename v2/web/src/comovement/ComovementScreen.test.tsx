@@ -391,6 +391,20 @@ describe('Find', () => {
     expect(said()).toBeUndefined();
   });
 
+  it('finds the company of the address, also under a filter; one in no group is said (#1238)', async () => {
+    const said = (c: HTMLElement) => c.querySelector('[data-rc="co-found"]')?.textContent;
+    const one = open({}, '&open=NWND');
+    await waitFor(() => expect(said(one.container)).toContain('NWND (Northwind Semiconductor) is in Semiconductors 75%'));
+    expect(rail(one.container)?.querySelector('[data-found="true"]')?.textContent).toBe('NWND');
+    one.unmount();
+    keep({ mc: { b: [], min: 9e14, max: null } });
+    const two = open({}, '&open=NWND');
+    await waitFor(() => expect(said(two.container)).toContain('NWND (Northwind Semiconductor) is in Semiconductors 75%'));
+    two.unmount();
+    const { container } = open({}, '&open=ZZZZ');
+    await waitFor(() => expect(notices(container)).toContain('ZZZZ is in no group of this run.'));
+  });
+
   it('says when this setting has no lists of what moves together (CO3)', async () => {
     const { container } = open({ '/boards/module_comovement': answer(envelope({ ...RUNS.raw, head: { ...RUNS.raw.head, filters: RESIDUAL.head.filters } })) });
     await loaded();

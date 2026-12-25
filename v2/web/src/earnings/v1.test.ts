@@ -108,10 +108,10 @@ it("v1 opens its folded section when the search finds a name in it, and its keys
 });
 
 describe('a header press', () => {
-  // One section with every row, so an order can show; v1 reads a date as its year alone, so its two date columns are apart.
+  // One section with every row, so an order can show.
   const all = [v1File.sections.flat() as Array<Record<string, string>>];
   const one = itemsOf(page).map((i) => ({ ...i, row: { ...i.row, group: 's0' } }));
-  const keys = (page.columns ?? []).filter((c) => c.sort !== '' && !['date', 'tradeby'].includes(c.sort));
+  const keys = (page.columns ?? []).filter((c) => c.sort !== '');
   const KEYS = keys.map((c) => [c.label, c] as const);
   it.each(KEYS)("%s: down, up, and back to the page's order as v1 (ER6y)", (_, c) => {
     const was = v1(all);
@@ -122,14 +122,6 @@ describe('a header press', () => {
       expect(ordered(one, sort).map((i) => i.name.ticker)).toEqual(order(was.document));
     }
     expect(sort).toBeNull();
-  });
-
-  it('v2 sorts a date by its day, where v1 left the rows as they were (ER6y)', () => {
-    const was = v1(all);
-    const before = order(was.document);
-    was.sortColumn('date', was.document.querySelector('th') as Element);
-    expect(order(was.document)).toEqual(before);
-    expect(ordered(one, { key: 'datetime', direction: 'desc' })[0].name.sort.date).toBe('2026-12-28');
   });
 });
 

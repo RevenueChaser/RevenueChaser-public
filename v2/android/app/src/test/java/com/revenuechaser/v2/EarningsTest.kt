@@ -4,6 +4,7 @@ import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.Dest
 import com.revenuechaser.v2.ui.EARN_HEAD
 import com.revenuechaser.v2.ui.EarningsUiState
+import com.revenuechaser.v2.ui.earnBeforePath
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.Sort
 import com.revenuechaser.v2.ui.SpxBlock
@@ -12,6 +13,7 @@ import com.revenuechaser.v2.ui.earnBody
 import com.revenuechaser.v2.ui.earnColumns
 import com.revenuechaser.v2.ui.earnEps
 import com.revenuechaser.v2.ui.earnMonths
+import com.revenuechaser.v2.ui.parseEarnBefore
 import com.revenuechaser.v2.ui.earnPath
 import com.revenuechaser.v2.ui.earnReach
 import com.revenuechaser.v2.ui.earnRevenue
@@ -67,6 +69,8 @@ class EarningsTest {
             assertEquals(tab, v1.toSet(), earnBody(page, tab).map { it.id }.toSet() + v1.filter { it in EARN_HEAD })
         }
         assertEquals(listOf("insiderBuys", "score", "acceleration", "liquidity", "rotation", "gex"), earnBody(page, "scan").map { it.id })
+        assertTrue("The day and the last day to trade before it stand in every card's head (#2383)", setOf("datetime", "tradeBy").all { it in EARN_HEAD })
+        assertTrue(earnBody(page, "full").none { it.id == "tradeBy" })
     }
 
     @Test fun aCellKeepsItsWordsItsDrawingAndWhatV1ShowsUnderThePointer() {
@@ -78,7 +82,9 @@ class EarningsTest {
         assertEquals("\$40.0 11/05" to "\$45.0 12/23", a.getValue("sinceEr").line!!.let { it.from to it.now })
         assertEquals(setOf("surprises", "beatMiss", "sinceEr", "gex"), a.filterValues { it.drawn }.keys)
         assertEquals("BINARY RISK", a.getValue("ticker").tips.single())
-        assertEquals("Each once, the cell's own first", listOf("EPS surprise %, last 8 quarters (non-GAAP)", 9), a.getValue("beatMiss").tips.let { listOf(it.first(), it.size) })
+        assertEquals("Each once, the cell's own first", 9, a.getValue("beatMiss").tips.size)
+        assertTrue(a.getValue("beatMiss").tips.first().startsWith("EPS surprise %, last 8 quarters (non-GAAP); a line stands where the EPS numbers change basis"))
+        assertEquals("One line, before the first quarter on the newest basis", listOf(6), a.getValue("beatMiss").chips.mapIndexedNotNull { i, chip -> i.takeIf { chip.cut } })
         assertEquals("N/A" to null, name("ZQCC").cells.getValue("liquidity").let { it.text to it.fill })
     }
 
@@ -180,6 +186,25 @@ class EarningsTest {
         val one = toggled(emptySet(), days.take(1))
         val all = toggled(one, days)
         assertEquals(listOf(1, 23, 22, 0), listOf(one.size, all.size, toggled(all, days.take(1)).size, toggled(all, days).size))
+    }
+
+    /** The web's sentences (`earnings/FetchDays.tsx`), on the same answers as its test. */
+    @Test fun theFetchWindowSaysWhatStandsAndWhatWouldStandAfter() {
+        fun answer(names: String, picked: Int, uncovered: Int = 0, kept: String = "null") = parseEarnBefore(
+            200, """{"ok":true,"board":{"names":$names,"last_sync":"Thursday 06:35 ET"},"kept":$kept,"picked":{"days":1,"names":$picked,"days_not_covered":$uncovered}}""",
+        )
+        val one = answer("83", 1, kept = """{"id":"20261224T140205123456Z","names":80,"last_sync":""}""")
+        assertEquals("On the board now: 83 companies, last sync Thursday 06:35 ET.", one.stands)
+        assertEquals("A Fetch for today replaces them with at most 1 company.", one.comes("today"))
+        assertEquals(listOf(true, "80 companies", "20261224T140205123456Z"), listOf(one.loses, one.kept!!.said, one.kept!!.id))
+        assertEquals("A Fetch for the 2 picked days replaces them with at most 90 companies.", answer("83", 90).comes("the 2 picked days"))
+        val none = answer("83", 0, uncovered = 1)
+        assertEquals("The stored calendar has no report for today. A Fetch leaves the board as it is. The stored calendar does not reach 1 of these days.", none.comes("today"))
+        assertEquals(listOf(false, null), listOf(none.loses, none.kept))
+        assertEquals("The board shows no company now.", answer("0", 3).stands)
+        assertTrue(answer("null", 3).let { it.loses && "a page of an older version" in it.stands })
+        assertEquals(listOf("the store is locked", "HTTP 502"), listOf(parseEarnBefore(500, """{"ok":false,"error":"the store is locked"}""").down, parseEarnBefore(502, "<html>").down))
+        assertEquals("api/v1/proxy/api/earnings/v2/before-fetch?dates=2026-12-28,2026-12-29", earnBeforePath(listOf("2026-12-28", "2026-12-29")))
     }
 
     // ── the saved view and the place in the app ──

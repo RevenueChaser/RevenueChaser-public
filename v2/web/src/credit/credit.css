@@ -8,6 +8,9 @@
 .rc-cr [data-tone='amber'] { color: var(--amber); }
 .rc-cr [data-tone='pos'] { color: var(--pos); }
 .rc-cr [data-tone='neg'] { color: var(--neg); }
+.rc-cr-skipped { font-size: var(--fs-sm); }
+.rc-cr-skipped ul { padding-left: var(--sp-4); }
+.rc-cr-skipped li { padding: 2px 0; overflow-wrap: anywhere; }
 .rc-cr-quiet { color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; max-width: 140ch; }
 .rc-cr-quiet a { color: var(--accent); }
 .rc-cr-bad { color: var(--amber); }

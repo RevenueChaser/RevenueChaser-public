@@ -20,15 +20,19 @@ export interface Bars {
 }
 
 export const BARS_MS = 5_000;
+/** One bar's length in seconds: the ingest streams minutes. */
+const BAR_S = 60;
 /** Until the first answer: a chart just opened should not wait a whole turn for it. */
 export const FIRST_BARS_MS = 1_000;
 /** A ticker without bars after this many answers (a fifth chart, or past the line cap) is asked for at the slow pace. */
 const FIRST_TRIES = 10;
 
-/** True while the last bar's minute was still running when the ingest wrote it: its numbers will still move. */
-export function lastIsForming(bars: Bars): boolean {
+/** True while the last bar's minute runs: its numbers will still move. The ingest wrote it inside that minute, and the
+ * minute is not over by this screen's clock either, with one poll's grace for its last trades: after the close nothing
+ * is written any more. */
+export function lastIsForming(bars: Bars, nowMs: number): boolean {
   const last = bars.t.at(-1);
-  return last !== undefined && bars.ts < last + 60;
+  return last !== undefined && bars.ts < last + BAR_S && nowMs < (last + BAR_S) * 1000 + BARS_MS;
 }
 
 export function startBars(sym: string, onBars: (bars: Bars) => void, fetchFn: typeof fetch = fetch): () => void {

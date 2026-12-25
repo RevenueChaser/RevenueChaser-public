@@ -275,6 +275,8 @@ class F13Panel(
     val bands: List<F13Band> = emptyList(),
     /** The series drawn as points, without a line. */
     val points: Set<String> = emptySet(),
+    /** The series drawn dashed from end to end. */
+    val dashed: Set<String> = emptySet(),
     /** The series drawn as short level lines under the points: a point on the same value stands on its line and both are seen. */
     val levels: Set<String> = emptySet(),
     /** A line goes on over a place where it has no value. */
@@ -283,6 +285,8 @@ class F13Panel(
     val words: Map<String, List<String>> = emptyMap(),
     /** Bars of parts: each series stands on the one before it, the first at the base. */
     val stacked: Boolean = false,
+    /** The values are powers of two: each step up the axis is a doubling, and its ends are said as what they stand for. */
+    val doubling: Boolean = false,
 ) {
     val series = listOf(name to values) + more
     /** What is drawn of each series: its values, or in a stack the height it ends at; a gap there counts as nothing. */

@@ -39,6 +39,8 @@ open class ErSaid(o: JsonObject) {
     val tip = o.txt("tip")
 }
 class ErBar(o: JsonObject) : ErSaid(o) { val high = o.real("h") }
+/** `cut`: the EPS numbers change basis between the quarter before and this one. */
+class ErChip(o: JsonObject) : ErSaid(o) { val cut = o.truthy("cut") }
 /** [tick] is where the level stands on its scale and [at] where its letter does, held clear of its neighbours; both in %. */
 class ErLevel(o: JsonObject) {
     val key = o.txt("key"); val kind = o.txt("kind"); val name = o.txt("name"); val strike = o.txt("strike"); val tip = o.txt("tip")
@@ -60,7 +62,7 @@ class ErCell(o: JsonObject) : ErSaid(o) {
     val of = o.num("of")?.toInt() ?: 0
     val lit = o.txt("lit")
     val bars = o.objects("bars").map(::ErBar)
-    val chips = o.objects("chips").map(::ErSaid)
+    val chips = o.objects("chips").map(::ErChip)
     val tag = o.txt("tag")
     val line = o.obj("line")?.let(::ErLine)
     val levels = o.objects("levels").map(::ErLevel)
@@ -171,7 +173,7 @@ fun earnShown(p: ErPage, f: FilterState, sort: Sort?, now: LocalDate): List<ErSh
 fun earnColumns(p: ErPage) = p.columns.filter { it.sort.isNotEmpty() || it.id == "ticker" }.map { ScreenColumn(it.id, it.label, "number", null, "", null) }
 
 /** What every card has in its head, so a view does not say it again. */
-val EARN_HEAD = setOf("ticker", "name", "price", "bias", "action", "datetime")
+val EARN_HEAD = setOf("ticker", "name", "price", "bias", "action", "datetime", "tradeBy")
 /** The columns of a view under the head of a card, in v1's order. */
 fun earnBody(p: ErPage, tab: String): List<ErColumn> = p.views[tab].orEmpty().filter { it !in EARN_HEAD }.mapNotNull { id -> p.columns.firstOrNull { it.id == id } }
 

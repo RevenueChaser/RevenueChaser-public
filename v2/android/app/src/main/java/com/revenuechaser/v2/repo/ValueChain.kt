@@ -128,7 +128,7 @@ private fun JsonObject.strList(key: String): List<String>? {
     return arr.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 }
 
-private fun parseCompany(o: JsonObject): Company = Company(
+internal fun parseCompany(o: JsonObject): Company = Company(
     ticker = o.s("ticker") ?: "",
     name = o.s("name") ?: "",
     sector = o.s("sector"),
