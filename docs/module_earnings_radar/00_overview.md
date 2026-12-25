@@ -108,8 +108,9 @@ kept apart from the rules' inputs: R4 still has no price and no past moves, R6 s
 The gate, R4 and the card read one expected move. For a coming report it comes from the newest option evening. Once the
 report is out, that evening prices the days after the news, so the move comes from the last stored evening before the
 report (at most five calendar days before it), and the company stays on the page (avo, 25 Dec 2026). When no such evening
-is stored, the move is empty and the 1.5 % gate does not judge the name. Volume, open interest and premium are the newest
-evening's in every case. The report's day is the calendar's, or the filing day of the 8-K with results next to it.
+is stored, the move is empty and neither move gate judges the name. Volume, open interest and premium are the newest
+evening's in every case. The report's day is the calendar's, or the filing day of the 8-K with results next to it. A name whose
+calendar day is still ahead counts as coming, also when such an 8-K is out: it can be a preliminary result.
 
 ## Sector Classification
 

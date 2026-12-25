@@ -226,21 +226,19 @@ def _straddle_move(rows: list[dict], report: date, report_time) -> float | None:
 def _moves_before(reports: dict[str, tuple[date, object]], results: dict[str, str]) -> dict[str, float]:
     """``{ticker: expected move}`` of the reports that are out, from the last stored evening before each one (#2822; avo,
     25 Dec 2026). ``reports`` holds the calendar's day and time, ``results`` the ISO day of an 8-K with results long before
-    that day. The report's own day is the one the card uses (``shown.own_report``), because the evening must be before the
-    news and the calendar's day can be a guess."""
+    that day. The evening is before the day the card takes for the report (``shown.own_report``), because the calendar's day
+    can be a guess. That day can also be a preliminary result's, so the expiry holds the later of the two days."""
     from .shown import own_report
-    filed = confirmed_reports({t: day for t, (day, _) in reports.items()})
-    own = {}
-    for t, (day, _) in reports.items():
-        known = results.get(t) or day.isoformat()
-        own[t] = _as_date(own_report(known, [], filed.get(t, ()))[0] or known)
+    known = {t: _as_date(results.get(t)) or day for t, (day, _) in reports.items()}
+    filed = confirmed_reports(known)
+    own = {t: _as_date(own_report(day.isoformat(), [], filed.get(t, ()))[0]) or day for t, day in known.items()}
     by: dict[str, list[dict]] = {}
     try:
         for r in market_read.straddles_before(own, store_reads.EVENING_BEFORE_DAYS):
             by.setdefault(r["ticker"], []).append(r)
     except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
         _note_once("option_quote", exc)
-    moves = {t: _straddle_move(rows, own[t], reports[t][1]) for t, rows in by.items()}
+    moves = {t: _straddle_move(rows, max(own[t], known[t]), reports[t][1]) for t, rows in by.items()}
     return {t: m for t, m in moves.items() if m is not None}
 
 

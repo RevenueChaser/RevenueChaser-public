@@ -71,6 +71,16 @@ def test_the_evening_is_before_the_day_the_results_were_filed(monkeypatch, cal, 
     assert _ask({"OUT": cal})["OUT"]["expected_move_perc"] == pytest.approx(0.85 * 0.06)
 
 
+def test_after_a_preliminary_result_the_expiry_still_holds_the_report(monkeypatch):
+    """Only the preliminary 8-K of the 14th is stored yet: its evening, and not the expiry that ended before the report."""
+    monkeypatch.setattr(stored_inputs, "confirmed_reports", lambda days: {"OUT": ["2026-12-14"]})
+    _newest("OUT")
+    screener_fixture._write(tables.OPTION_QUOTE, [*_pair("OUT", date(2026, 12, 11), date(2026, 12, 18), 1.0, 1.0),
+                                                  *_pair("OUT", date(2026, 12, 11), WEEK, 4.0, 2.0)])
+    got = _ask({"OUT": {"earnings_date": "2026-12-22", "report_time": "afterhours"}})
+    assert got["OUT"]["expected_move_perc"] == pytest.approx(0.85 * 0.06)
+
+
 def test_no_evening_before_the_report_leaves_the_move_out_and_a_broken_read_too(monkeypatch):
     _newest("OUT")
     cal = {"OUT": {"earnings_date": "2026-12-18", "report_time": "afterhours"}}
