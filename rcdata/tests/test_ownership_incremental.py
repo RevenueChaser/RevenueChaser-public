@@ -317,7 +317,7 @@ def test_an_amendment_of_an_old_quarter_derives_it_its_neighbours_and_the_flows_
          amendment="RESTATEMENT")
     row = _13f_run(monkeypatch)
     want = _same_as_whole(monkeypatch, row)                          # first: the rows, then how few were derived
-    assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30), read 7" in _note(row), _note(row)
+    assert "13F derived for 4 quarter(s) (2023-09-30..2024-06-30), read 8" in _note(row), _note(row)
     assert any(r[1] == date(2023, 12, 31) for r in want["sec13f_filer_period"])
 
 

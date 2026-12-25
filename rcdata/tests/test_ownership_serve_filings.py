@@ -18,7 +18,7 @@ from revenuechaser.rcdata.build.ownership import sec, sec13f, serve
 
 from . import ownership_fixture as ox
 from .ownership_serve_world import (
-    Q2, Q3, _book, _book_day, _f, _h, _issues, _serve, _served, _thirteen_f
+    PRICES, Q2, Q3, _book, _book_day, _f, _h, _issues, _serve, _served, _thirteen_f
 )  # noqa: F401 (the shared world: its helpers and the fixtures a test asks for by name)
 
 
@@ -255,6 +255,94 @@ def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cove
     _serve()
     assert _served("SELECT value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(40_000.0 * 5,)]
     assert not any(k == "value_row_replaced" for k, _ in _issues())
+
+
+def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, http_mock):
+    """#2850, live: BAC-PL 2021 Q4 at 1,000 times its shares made $79M read as $79B. Filer 5 holds more MSFT than all
+    the others together at $400 (Russell's BAC-PL); its GME too, but at $25 a fund can (Stonepine's RADX), and its
+    BF-B looks swapped in one line only. Filer 6 has three swapped lines (OFI Invest 2023 Q1). Filer 7's MSFT is far
+    from its price but no more than the others hold (PNC's IVV)."""
+    monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    msft, aapl, brk, bfa, bfb, gme = "594918104", "037833100", "084670702", "115637100", "115637209", "36467W109"
+    more = {"G29183103": 300.0, "422806109": 200.0, "422806208": 160.0, "999999999": 90.0}    # keep the medians clean
+
+    def filing(i, n, odd):
+        lines = [_h(f"ISSUER {c}", c, *odd.get(c, (px * n, n))) for c, px in {**PRICES, **more}.items()]
+        return _f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", lines)
+
+    e.add_day("2026-10-27", [filing(i, 100, {}) for i in range(1, 5)] + [
+        filing(5, 100, {msft: (40_000, 100_000), gme: (2_500, 100_000), bfb: (100, 5_800)}),
+        filing(6, 100, {msft: (100, 40_000), aapl: (100, 23_000), brk: (100, 45_000)}),
+        filing(7, 100, {msft: (100, 350)})])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    row = _serve()
+    assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
+    got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map")}
+    assert got[msft] == 40_000 * 6 + 350 * 400 and got[aapl] == 23_000 * 7 and got[brk] == 45_000 * 7
+    assert got[gme] == 2_500 * 6 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 6 + 5_800 * 58
+    assert _served("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(950.0,)]
+    issues = _issues()
+    named = {(kind, f"{key[6]} {key.split('|')[2]}") for kind, key in issues
+             if kind in ("share_row_replaced", "value_row_replaced")}
+    assert {k for kind, k in named if kind == "share_row_replaced"} == {
+        f"5 {msft}", f"6 {msft}", f"6 {aapl}", f"6 {brk}"}
+    assert issues[("share_row_replaced", f"2000005|2026-09-30|{msft}")] == (
+        f"MANAGER 2000005, 2026-09-30, {msft}: 100,000 shares read as 100 ($40,000)")
+    assert {k for kind, k in named if kind == "value_row_replaced"} == {
+        f"5 {gme}", f"5 {bfb}", f"7 {msft}"}
+    assert "4 holdings whose share count was wrong by 300 times or more" in row["note"]
+
+
+def test_the_quarter_before_says_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
+    """#2850: filer 5 held 100 MSFT and now writes 100,000 at the old value (Mizuho's ON, 2026 Q3); filer 6 holds
+    100,000 in both quarters and writes the second value in thousands (Stonepine's RADX): its shares stay."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+
+    def day(first, when, period, odd):
+        filers = []
+        for i in range(1, 7):
+            book = _book()
+            if i in odd:
+                book[0] = _h("ISSUER 594918104", "594918104", *odd[i])
+            filers.append(_f(f"000200000{i}-26-{first + i:06d}", 2000000 + i, when, book, period=period))
+        e.add_day(when, filers)
+    day(0, "2026-08-10", "06-30-2026", {6: (40_000_000, 100_000)})
+    day(10, "2026-10-27", "09-30-2026", {5: (40_000, 100_000), 6: (40_000, 100_000)})
+    e.install(http_mock)
+    for when in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": when, "to": when})
+    _serve()
+    assert _served("SELECT period, shares, value, buy_flow, sell_flow FROM sec13f_ticker_period WHERE ticker = 'MSFT' "
+                   "ORDER BY period") == [(Q2, 100_500.0, 40_200_000.0, None, None),
+                                          (Q3, 100_500.0, 40_200_000.0, 0.0, 0.0)]
+    assert {k: key.split("|")[0] for k, key in _issues() if k.endswith("_row_replaced")} == {
+        "share_row_replaced": "2000005", "value_row_replaced": "2000006"}
+
+
+def test_a_price_set_by_filers_who_wrote_dollars_too_early_is_taken_again(monkeypatch, http_mock):
+    """#2850, live MS-PG 2019 Q4: the few holders of a small preferred all wrote dollars while the rule said thousands,
+    so its price stood at $25,000 for $25 and their lines were priced up to it."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    small = _h("SMALL PFD", "999999999", 2_500, 100)
+    e.add_day("2022-08-10", [
+        _f(f"000200000{i}-22-00000{i}", 2000000 + i, "2022-08-10",
+           _book(scale=0.001) if i < 5 else [*_book(), small], period="06-30-2022") for i in range(1, 8)])
+    e.install(http_mock)
+    _thirteen_f(as_of="2022-08-11")
+    _serve()
+    assert _served("SELECT value FROM sec13f_cusip_map WHERE cusip = '999999999'") == [(7_500.0,)]
+    assert not any(k.endswith("_row_replaced") for k, _ in _issues())
 
 
 def test_a_quarter_whose_deadline_fell_before_the_first_holdings_report_is_not_served(monkeypatch, http_mock):
