@@ -10,7 +10,8 @@ Two sources, read together:
   but only as far back as our snapshots go. The ownership naming reads it (``ownership/common.py``).
 - **The seed file** ``successor_ciks.csv``, this module's data: hand-reviewed pairs that predate our snapshots.
   It is edgartools' ``edgar/reference/data/successor_registrants.csv`` at upstream ``479d350`` (MIT), copied
-  column for column, and the note of each row is theirs. It is a short list of known pairs, never a census, and
+  column for column, and the note of each row is theirs; the rows from Navient on (Oct 2026) are ours, each with
+  the accession that proves it. It is a short list of known pairs, never a census, and
   nothing in this repository has to be kept in step with it.
 
 A pair is ``(predecessor cik -> successor cik)``, so a ticker is never named here: who holds the successor CIK is
@@ -20,6 +21,7 @@ and :func:`predecessors` follows the chain.
 from __future__ import annotations
 
 import csv
+import hashlib
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
@@ -53,6 +55,13 @@ def seed() -> dict[str, str]:
             if pre and suc and pre != suc:
                 seen.setdefault(pre, set()).add(suc)
     return {pre: next(iter(sucs)) for pre, sucs in seen.items() if len(sucs) == 1}
+
+
+def seed_state() -> str:
+    """A hash of the pairs, for a dataset's ``rules_state()``: a new pair restates rows that no Parquet file marks as
+    changed, and the list is no code, so ``dirty.code_files`` never sees it. Of the pairs and not of the file, so a
+    reworded note builds nothing again."""
+    return hashlib.sha256(repr(sorted(seed().items())).encode()).hexdigest()
 
 
 def successor(cik: str, pairs: dict[str, str] | None = None) -> str | None:
