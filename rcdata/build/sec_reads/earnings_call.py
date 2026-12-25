@@ -105,6 +105,8 @@ def ask_order(ciks: list[str]) -> list[str]:
         for e in read.earnings_events(start=today, end=today + timedelta(days=transcripts.CALENDAR_DAYS)):
             coming.setdefault(common.norm_cik(e.get("cik")), e["report_date"])          # the rows come by date
         listed = transcripts.watch_tickers()
+        if not listed:
+            logger.warning("%s: no watch list read, the next report day alone orders the companies", ID)
         watched = {cik for cik, ts in _tickers_by_cik(tickers).items()
                    if any(norm_ticker(t) in listed for t in ts)}
     except Exception as e:  # noqa: BLE001 - see above
