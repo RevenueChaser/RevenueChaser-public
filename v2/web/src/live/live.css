@@ -20,6 +20,9 @@
 .rc-live-panes[data-size='Compact'] .rc-live-chart { position: sticky; top: var(--sp-3); }
 .rc-live-name { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .rc-live-open { height: calc(var(--row) - 1px); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+/* The change column's heading is its own switch: the biggest move first, or the list's order. */
+.rc-live-sort { height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.rc-live-sort[aria-pressed='true'] { color: var(--fg); }
 .rc-live-last { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
 .rc-live-last b { font-size: var(--fs-lg); }
 .rc-live-last .rc-button { --touch: 28px; margin-left: auto; }
@@ -52,6 +55,6 @@
 @media (max-width: 760px) {
   .rc-live-panes { grid-template-columns: minmax(0, 1fr); }
   .rc-live-panes[data-size='Compact'] .rc-live-chart[data-flow='true'] { max-height: none; overflow-y: visible; }
-  .rc-live-table th:nth-child(3), .rc-live-table td:nth-child(3),
-  .rc-live-table th:nth-child(4), .rc-live-table td:nth-child(4) { display: none; }
+  .rc-live-table th:nth-child(4), .rc-live-table td:nth-child(4),
+  .rc-live-table th:nth-child(5), .rc-live-table td:nth-child(5) { display: none; }
 }

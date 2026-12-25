@@ -69,6 +69,14 @@ const FRAME = {
   },
 };
 
+/** The stored closes of the session before; CCC has no line, so its close stands in. */
+const BOARD = {
+  payload: {
+    list: { id: 'sample' },
+    sections: [{ rows: [['AAA', 100], ['BBB', 21.1], ['CCC', 1_234.5]].map(([t, last]) => ({ t, last, chg: 1, day: '2026-12-22', prev_day: '2026-12-21', split: null })) }],
+  },
+};
+
 /** Opens the screen; the answer collects the page's own errors, so a chart that throws while drawing is seen. */
 async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Promise<string[]> {
   const errors: string[] = [];
@@ -90,6 +98,9 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
       contentType: 'application/json',
       body: JSON.stringify({ ok: true, lists: [{ id: 'sample', name: 'Sample', group: 'Sample', job: false, count: 3, tickers: ['AAA', 'BBB', 'CCC'] }] }),
     }),
+  );
+  await page.context().route(/\/api\/watchlists\/sample\/board$/, (r) =>
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD) }),
   );
   await page.route(/\/\?view=live/, async (r) => {
     const res = await r.fetch();
@@ -154,7 +165,7 @@ for (const theme of ['light', 'dark'] as const) {
   test(`live screen, ${theme}: prices, candles, another ticker, no scroll, no CSP refusal`, async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     const errors = await open(page, theme);
-    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('not live (line cap)');
+    await expect(page.locator('tr[data-sym="CCC"]')).toContainText('close 22 Dec · line cap');
 
     const chart = page.locator('.rc-live-chart');
     await expect(chart.locator('[data-rc="candle-last"]')).toBeVisible();
