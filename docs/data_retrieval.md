@@ -190,11 +190,13 @@ eight answers are kept while no store or board file changes; `?refresh=1` reads 
   `market_series` and `spx_gamma_expiry_strike`; VIX and COT judged against the
   day rendered), so a Fetch and a Refresh of a day render the same.
 - **SPX Gamma's Fetch (`POST /run/spxgamma`) also asks the builder** (PR 3, decision
-  A4): the job of an accepted Fetch first queues one `uw/spot_expiry_strike` and
-  one `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
+  A4): the job of an accepted Fetch first queues one `thetadata/spx_chain` fetch
+  (fetch and Parquet only, so the quarter-hour storage fetch takes it, #2811) and one
+  `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
   already queued adds nothing; a refused Fetch queues nothing), then runs the
-  board's own UW snapshot as before and renders at once with what is
-  stored, saying "builder requested at <time>; the builder runs hourly at :05". It
+  board's own job as before and renders at once with what is
+  stored, saying "builder requested at <time>; the next build adds
+  the new data". It
   never waits on the builder. There is no live fallback any more: no yfinance VIX,
   no Socrata COT, no candle fetch; an input the store does not hold for the day
   shows "<input> not stored for <day>" on its panel and in the data-quality banner,

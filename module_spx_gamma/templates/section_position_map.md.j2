@@ -246,10 +246,12 @@ Net credit **+{{ iron_butterfly.net_credit | fmtnum }}** · Max risk **{{ iron_b
 
 ## Level Migration vs Prior Snapshot
 
-| Level | This Week | Previous | Δ |
+{% if migration_days %}| Level | {{ migration_days[0] }} | {{ migration_days[1] }} | Δ |
 |---|---|---|---|
 {% for m in migration %}| {{ m.level }} | {{ m.now | fmtnum }} | {{ m.prev | fmtnum }} | {{ m.delta | fmtnum('{:+,.1f}') }} |
-{% endfor %}
+{% endfor %}{% else %}{{ no_migration }}
+
+{% endif %}
 ## Net Delta — Weekly Trend
 
 {% if net_delta_trend.rows %}| Friday close | Call + put delta |

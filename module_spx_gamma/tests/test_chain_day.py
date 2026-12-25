@@ -2,8 +2,10 @@
 marker day (owner's K1), with no provider call. The rows here are invented."""
 from __future__ import annotations
 
+import json
 import random
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -138,6 +140,62 @@ def test_a_fetch_stores_a_marker_day_of_the_newest_chain_session_and_builds_it(t
     assert out["latest"]["effective_date"] == SESSION.isoformat() and out["fetched"] is True
     assert out["snapshot"]["levels"]["upper_resistance_band"] == 6900.0
     assert chain_store[:2] == [date(2026, 12, 11), SESSION], "today first, then back to the newest session held"
+
+
+def _migration(page: str) -> str:
+    return page.split("Level Migration vs Prior Snapshot")[1].split("<h2>")[0]
+
+
+def _older_folder(root, day: str) -> None:
+    """A snapshot file of an earlier day whose levels no test day has."""
+    folder = root / "parsed" / day
+    folder.mkdir(parents=True)
+    (folder / "snapshot.json").write_text(json.dumps(
+        {"asof_date": day, "spot_source": chain_day.SOURCE, "levels": {"upper_resistance_band": 1234.0}}), encoding="utf-8")
+
+
+@pytest.mark.chain_fetch
+def test_the_levels_are_compared_with_the_session_before_though_only_the_backfill_stored_it(tmp_path, monkeypatch):
+    """#2833: 17 Dec was compared with 15 Dec, because the 16th was stored by the backfill and had no snapshot file."""
+    lower = [{**r, "session_date": date(2026, 12, 9), "strike": r["strike"] - 100} for r in ROWS]
+    held = {SESSION: ROWS, date(2026, 12, 9): lower}
+    monkeypatch.setattr(chain_day, "chain", lambda d: [dict(r) for r in held.get(d, [])])
+    monkeypatch.setattr(spx_run, "today_ny", lambda: date(2026, 12, 11))
+    _older_folder(tmp_path, "2026-12-08")
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    assert not (tmp_path / "parsed" / "2026-12-09").exists(), "the backfill leaves no snapshot file"
+    table = _migration(Path(out["paths"]["report_html"]).read_text(encoding="utf-8"))
+    assert "<th>2026-12-10</th><th>2026-12-09</th>" in table and "This Week" not in table
+    assert "6,900" in table and "6,800" in table and "+100.0" in table and "1,234" not in table
+
+
+@pytest.mark.chain_fetch
+def test_the_backfill_comes_before_the_page_and_its_failure_never_costs_the_page(tmp_path, chain_store, monkeypatch):
+    """#2833: after the page was written, the session before came too late for its table."""
+    pages: list[list] = []
+
+    def broken(*a, **k):
+        pages.append(list(tmp_path.glob("reports/*/section.html")))
+        raise RuntimeError("no history")
+    monkeypatch.setattr(spx_run, "_backfill_chain_history", broken)
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    assert pages == [[]], "no page yet when the backfill runs"
+    assert out["fetched"] is True and Path(out["paths"]["report_html"]).exists()
+    assert SESSION.isoformat() in spx_store.gex_days(), "the day's own record is the build's"
+
+
+@pytest.mark.chain_fetch
+@pytest.mark.parametrize("before", [None, "uw"])
+def test_with_no_session_before_of_the_same_source_the_table_says_so(tmp_path, chain_store, before):
+    """An older day, or the session before from another provider, is not compared (#2833)."""
+    _older_folder(tmp_path, "2026-12-08")
+    if before:
+        _older_folder(tmp_path, "2026-12-09")
+        file = tmp_path / "parsed" / "2026-12-09" / "snapshot.json"
+        file.write_text(file.read_text(encoding="utf-8").replace(chain_day.SOURCE, "uw"), encoding="utf-8")
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    part = _migration(Path(out["paths"]["report_html"]).read_text(encoding="utf-8"))
+    assert "No earlier day of the same source." in part and "<table" not in part and "1,234" not in part
 
 
 @pytest.mark.chain_fetch
