@@ -2310,6 +2310,9 @@ def needs_ask(need: str):
     if request.args.get("summary") not in (None, "", "0", "false"):
         # The Settings / Data screen asks for a need's state without naming a ticker. Read-only, never a fill.
         return jsonify(_json_safe(needs.summary(need, sample=_sample_size(request.args))))
+    if spec.board_only:
+        return jsonify({"ok": False, "error": f"{need} is read by its board only: the provider's permission "
+                                              "(?summary=1 says how fresh it is)"}), 403
     try:
         params = _data_params(spec, request.args)
     except ValueError as e:

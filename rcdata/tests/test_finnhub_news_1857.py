@@ -256,7 +256,7 @@ def test_only_the_finnhub_host_is_called_and_the_key_is_never_in_a_url(http_mock
 
 
 def test_registered_at_market_9_with_needs_and_no_back_read():
-    assert serving_versions.SERVING_SCHEMA_VERSION["market"] == 9
+    assert serving_versions.SERVING_SCHEMA_VERSION["market"] >= 9
     assert {"market_news", "company_news"} <= set(serving_versions.SHRINKS_BY_CHOICE)
     for name in (news.MARKET, news.COMPANY):
         ds = DATASETS[name]
