@@ -5,11 +5,9 @@ import gzip
 import json
 import math
 import re
-import time
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -40,7 +38,6 @@ def _clock(monkeypatch):
         def now(cls, tz=None):
             return clock[0].astimezone(tz)
     monkeypatch.setattr(column_fill, "datetime", Clock)
-    monkeypatch.setattr(column_fill, "_counted", dict.fromkeys(column_fill.READERS, (time.monotonic(), None)))      # no board is due
     return clock
 
 
@@ -293,26 +290,30 @@ def test_every_column_of_sector_rotations_table_is_counted(monkeypatch):
     shown = dict(re.findall(r"^  \{ key: '(\w+)', label: '([^']+)'", drawn, re.M))
     assert {key: label for key, (label, _) in counts["rows"]["cols"].items()} == {k: v for k, v in shown.items() if k != "ticker"}
     assert counts["rows"]["rows"] == 15 and _empty(counts["rows"]) == _empty(counts["macro"]) == []
+    whole, answers = etf_flow.read_fund_flows, [{}]
+    monkeypatch.setattr(etf_flow, "read_fund_flows", lambda *a, **k: answers.pop() if answers else whole(*a, **k))
+    assert _empty(column_fill.count("module_sector_rotation")["rows"]) == []                     # a read that failed once
     monkeypatch.setattr(etf_flow, "read_fund_flows", lambda *a, **k: {})
     assert _empty(column_fill.count("module_sector_rotation")["rows"]) == ["flow_1w", "flow_4w"]
 
 
-def test_leaps_opened_share_is_counted_on_the_session_whose_open_interest_is_read(monkeypatch):
-    from revenuechaser.module_leaps import board
+def _leaps(monkeypatch, contracts: dict, matched: dict) -> dict:
     from revenuechaser.rcdata import read
-    days = [date(2026, 12, 22), date(2026, 12, 21)]
-    stored = {days[0]: [{"prem": None, "vol": 5, "oi": 8, "share": None}] * 3, days[1]: [{"prem": None, "vol": 5, "oi": 8, "share": 0.4}] * 2}
-    monkeypatch.setattr(board, "payload", lambda day=None: {"session": str(day or days[0]), "rows": stored[day or days[0]]})
-    matched = {days[0]: 0, days[1]: 2}
-    monkeypatch.setattr(read, "far_contract_sessions", lambda: [{"session_date": d, "matched": matched[d]} for d in days])
-    counts = column_fill.count("module_leaps")
-    assert counts["rows"] == {"rows": 3, "cols": {"prem": ["Premium", 0], "vol": ["Volume", 3], "oi": ["Open int.", 3]}}
-    assert counts["matched"] == {"rows": 2, "cols": {"share": ["Opened share", 2]}}
-    matched[days[0]] = 3
-    assert column_fill.count("module_leaps")["matched"] == {"rows": 3, "cols": {"share": ["Opened share", 0]}}
-    matched.update({days[0]: 0, days[1]: 0})
-    stored[days[1]] = stored[days[0]]
-    assert _empty(column_fill.count("module_leaps")["matched"]) == ["share"]
+    monkeypatch.setattr(read, "far_contract_sessions", lambda: [{"session_date": d, "matched": n} for d, n in matched.items()])
+    monkeypatch.setattr(read, "far_contracts", lambda day: contracts[day])
+    return column_fill.count("module_leaps")
+
+
+def test_leaps_opened_share_is_counted_on_the_session_whose_open_interest_is_read(monkeypatch):
+    new, old = date(2026, 12, 22), date(2026, 12, 21)
+    waiting = {"premium": None, "volume": 5, "open_interest": 8, "opened_share": None}
+    contracts = {new: [waiting] * 3, old: [{**waiting, "opened_share": 0.4}] * 2}
+    counts = _leaps(monkeypatch, contracts, {new: 0, old: 2})
+    assert counts["rows"] == {"rows": 3, "cols": {"premium": ["Premium", 0], "volume": ["Volume", 3], "open_interest": ["Open int.", 3]}}
+    assert counts["matched"] == {"rows": 2, "cols": {"opened_share": ["Opened share", 2]}}
+    assert _leaps(monkeypatch, contracts, {new: 1, old: 2})["matched"]["rows"] == 2              # the newest is read in part
+    assert _empty(_leaps(monkeypatch, contracts, {new: 0, old: 0})["matched"]) == ["opened_share"]     # nothing is matched any more
+    assert _leaps(monkeypatch, {}, {}) == {}
 
 
 def test_the_longest_watch_list_is_counted_on_every_tab(monkeypatch):
@@ -342,10 +343,8 @@ def test_the_longest_watch_list_is_counted_on_every_tab(monkeypatch):
 
 
 def test_every_listed_column_is_one_its_board_counts(run, monkeypatch):
-    from revenuechaser.module_leaps import board
-    monkeypatch.setattr(board, "payload", lambda day=None: {"session": "2026-12-22", "rows": []})
-    monkeypatch.setattr("revenuechaser.rcdata.read.far_contract_sessions", lambda: [{"session_date": date(2026, 12, 22), "matched": 1}])
-    counted = {RADAR: run(8)["counts"]["fill"][RADAR]["rows"]["cols"], "module_leaps": column_fill.count("module_leaps")["rows"]["cols"]}
+    day = date(2026, 12, 22)
+    counted = {RADAR: run(8)["counts"]["fill"][RADAR]["rows"]["cols"], "module_leaps": _leaps(monkeypatch, {day: []}, {day: 1})["rows"]["cols"]}
     assert LISTED and [(b, c) for b, c in LISTED if c not in counted[b]] == [] and min(LISTED.values()) > 0
 
 
@@ -354,30 +353,54 @@ def test_a_board_without_a_page_is_not_counted(monkeypatch, tmp_path):
     assert column_fill.after_job(["module_lifecycle", "module_welcome"]) == {}
 
 
-def test_a_board_is_due_once_after_a_start_and_one_without_a_page_after_each_build(monkeypatch, tmp_path):
-    now, read = [100.0], []
+@pytest.fixture
+def due(monkeypatch, tmp_path):
+    """Three boards that are read on demand: the list of what was read; ``read.on[name]`` runs at a read."""
+    class Read(list):
+        on: dict
 
-    def reader(name, fault=False):
+    read = Read()
+
+    def reader(name):
         def rows(_page):
             read.append(name)
-            if fault:
-                raise ValueError("broken")
+            read.on.get(name, lambda: None)()
             return {"rows": ([{"c": None}] * 10, {"c": ("C", lambda row: row["c"])})}
         return rows
-    monkeypatch.setattr(column_fill, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    read.on = {}
     monkeypatch.setattr(column_fill.config, "MARKET_DIR", tmp_path)
     monkeypatch.setattr(column_fill, "_counted", {})
-    monkeypatch.setattr(column_fill, "READERS", {"broken": ("Broken", None, reader("broken", fault=True)), "file": ("File", "SWING_LATEST", reader("file")),
+    monkeypatch.setattr(column_fill, "READERS", {"first": ("First", None, reader("first")), "file": ("File", "SWING_LATEST", reader("file")),
                                                  "asked": ("Asked", None, reader("asked"))})
-    assert column_fill.after_job([]) == {}                         # the job wrote none of them, so its record says nothing
-    assert read == ["broken", "file", "asked"] and [i["name"] for i in column_fill.named()] == ["Asked", "File"]
-    now[0] += column_fill.EVERY
-    column_fill.after_job([])                                      # an hour later, and no build since
-    assert read == ["broken", "file", "asked"]
+    return read
+
+
+def test_a_board_is_due_once_after_a_start_and_one_without_a_page_after_each_build(due, tmp_path):
+    column_fill.count_due()
+    assert due == ["first", "file", "asked"] and [i["name"] for i in column_fill.named()] == ["Asked", "File", "First"]
+    (tmp_path / "prices.20261225T0300.duckdb").touch()             # a build that still runs
+    column_fill.count_due()
+    assert len(due) == 3
     (tmp_path / "prices.duckdb").touch()
-    now[0] -= 1
-    column_fill.after_job([])                                      # a build, and the hour is not over
-    assert read == ["broken", "file", "asked"]
-    now[0] += 1
-    assert column_fill.after_job(["file"]) == {"file": {"rows": {"rows": 10, "cols": {"c": 0}}}}
-    assert read[3:] == ["file", "broken", "asked"]
+    column_fill.count_due()
+    assert due[3:] == ["first", "asked"]
+    assert column_fill.after_job(["file", "module_welcome"]) == {"file": {"rows": {"rows": 10, "cols": {"c": 0}}}}
+    assert due[5:] == ["file"]
+
+
+def test_a_board_that_cannot_be_read_hides_no_other_and_is_asked_again(due):
+    def broken():
+        raise ValueError("broken")
+    due.on["first"] = broken
+    column_fill.count_due()
+    assert [i["name"] for i in column_fill.named()] == ["Asked", "File"]
+    column_fill.count_due()
+    assert due[3:] == ["first"]
+
+
+def test_a_page_a_job_counted_meanwhile_is_not_judged_by_the_older_one(due, monkeypatch):
+    judged = []
+    monkeypatch.setattr(column_fill, "_judge", lambda counted: judged.append(list(counted)))
+    due.on["file"] = lambda: due.on.pop("file") and column_fill.after_job(["file"])       # the job ends while the old page is read
+    column_fill.count_due()
+    assert judged == [["first"], ["file"], ["asked"]]

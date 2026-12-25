@@ -5,9 +5,9 @@ the rows that have a value, and gives the counts to the job's record (``ops.job_
 values and has almost none now is named from that day until it has values again, or stands on
 ``EMPTY_ON_PURPOSE``. ``GET /api/column-fill`` gives the names; home-server's Grafana Home shows them.
 
-A board without a file of its own (Sector Rotation, LEAPS, Watch lists) is counted from what its screen reads, after the
-first job that ends once a build has changed the market data, at most every hour. Every board's standing page is counted
-once after a restart.
+``watch``, a thread of the running dashboard, looks every hour: a board without a file of its own (Sector Rotation, LEAPS,
+Watch lists) is counted from what its screen reads once a build has changed the market data, and every board's standing page
+once after a restart. No job waits for it.
 
 It sees a missing value, not a wrong one. Nothing here asks a provider or changes a page.
 """
@@ -20,6 +20,7 @@ import math
 import threading
 import time
 from datetime import datetime
+from itertools import chain, repeat
 from pathlib import Path
 
 from revenuechaser.core import config, settings_store
@@ -39,7 +40,7 @@ MISSED = 5         # a column is named when its last filled share would have giv
 #: the entry goes and cannot hide a later loss.
 EMPTY_ON_PURPOSE = {
     ("module_earnings_radar", "edge"): 2825,
-    ("module_leaps", "prem"): 1778,          # IBKR and ThetaData give no premium
+    ("module_leaps", "premium"): 1778,          # IBKR and ThetaData give no premium
 }
 
 STATE = "column_fill"        # the ops store's settings key: per board its columns, as ``app/board_alerts.py`` keeps its own
@@ -162,10 +163,9 @@ def _groups(page: Path) -> dict:
     names = [dict(zip(data["name_keys"], name)) for name in data["names"]]
     words = {key: (_COMPANY[key], lambda name, key=key: None if name.get(key) is None else data["vocab"][name[key]])
              for key in ("sector", "industry")}
+    # Stability is left out: only a Fetch checks it, so after a changed setting the screen says "not checked" for every group.
     return {"rows": (names, {**_keyed(_COMPANY), **words}),
-            "groups": (list(data["groups"].values()), {
-                **_keyed({"mean_corr": "Tightness", "last_residual_pct": "Last move"}),
-                "persist": ("Stability", lambda group: (group["persist"] or {}).get("jaccard"))})}
+            "groups": (list(data["groups"].values()), _keyed({"mean_corr": "Tightness", "last_residual_pct": "Last move"}))}
 
 
 #: v2's fund table (``v2/web/src/rotation/data.ts``) and the macro table under it.
@@ -179,7 +179,10 @@ def _rotation(_page) -> dict:
     board = v2_split.answer()
     if board["as_of"] is None:
         return {}
-    money = v2_split.extras()["funds"]
+    money = v2_split.extras()
+    if not v2_split.extras_whole(money):       # a read that failed looks like an empty one: ask once more before it is judged
+        money = v2_split.extras()
+    money = money["funds"]
     said = {key: (_FUND[key], lambda fund, key=key: money.get(fund["ticker"], {}).get(key, {}).get("text"))
             for key in ("flow_1w", "flow_4w", "holders", "held")}
     changes = {key: (_MACRO[key], lambda row, key=key: row[key]["n"]) for key in ("chg_1w", "chg_4w", "chg_13w")}
@@ -188,17 +191,15 @@ def _rotation(_page) -> dict:
 
 
 def _leaps(_page) -> dict:
-    from revenuechaser.module_leaps import board
     from revenuechaser.rcdata import read
-    newest = board.payload()
-    if newest is None:
-        return {}
-    # The opened share of a session needs the next evening's open interest: it is counted on the one before while the newest waits.
     sessions = read.far_contract_sessions()[:2]
-    day = next((s for s in sessions if s["matched"]), sessions[-1])["session_date"]
-    matched = newest if day.isoformat() == newest["session"] else board.payload(day)
-    return {"rows": (newest["rows"], _keyed({"prem": "Premium", "vol": "Volume", "oi": "Open int."})),
-            "matched": (matched["rows"], _keyed({"share": "Opened share"}))}
+    if not sessions:
+        return {}
+    newest = read.far_contracts(sessions[0]["session_date"])
+    # A session's opened share needs the next evening's open interest, so it is counted on the one of the two that has it.
+    matched = max(sessions, key=lambda s: s["matched"])["session_date"]
+    return {"rows": (newest, _keyed({"premium": "Premium", "volume": "Volume", "open_interest": "Open int."})),
+            "matched": (newest if matched == sessions[0]["session_date"] else read.far_contracts(matched), _keyed({"opened_share": "Opened share"}))}
 
 
 def _lists(_page) -> dict:
@@ -299,43 +300,64 @@ def _states() -> dict[str, dict]:
     return {board: json.loads(text) for board, text in settings_store.fold(ops.setting_changes(STATE)).items()}
 
 
-#: board -> when this process last counted it, and the market data of that moment. A board without a file is due again after
-#: ``EVERY`` seconds when a build has changed that data: the three take about 21 s together (Dell, 25 Dec 2026).
-_counted: dict[str, tuple] = {}
-EVERY = 3600
-_LOCK = threading.Lock()      # two lanes end jobs at the same time, and each reads the state before it writes it
+#: board -> the market data (its files and their times) this process last counted it on.
+_counted: dict[str, list] = {}
+_LOCK = threading.Lock()      # two lanes and ``watch`` read the state before they write it
 
 
 def _built() -> list:
-    return sorted((p.name, p.stat().st_mtime_ns) for p in Path(config.MARKET_DIR).glob("*.duckdb"))
+    """The served market files; one with a build id in its name is still being written."""
+    return sorted((p.name, p.stat().st_mtime_ns) for p in Path(config.MARKET_DIR).glob("*.duckdb") if p.name.count(".") == 1)
+
+
+def _judge(counted: dict[str, dict]) -> None:
+    from revenuechaser.rcdata import ops
+    states, day = _states(), datetime.now(AMS).date().isoformat()
+    after = {board: judged(counts, states.get(board, {}), day) for board, counts in counted.items()}
+    if changed := {b: json.dumps(s, ensure_ascii=False, separators=(",", ":")) for b, s in after.items() if s != states.get(b, {})}:
+        ops.setting_change(STATE, changed, by=BY)
 
 
 def after_job(boards: list[str]) -> dict:
-    """Count the boards a job wrote and those that are due, and judge each. The answer is what the job's record keeps, of the
-    boards it wrote: ``{board: {table: {"rows", "cols": {column: rows with a value}}}}``."""
-    from revenuechaser.rcdata import ops
-    with _LOCK:
-        now, built = time.monotonic(), _built()
-        due = [b for b, (_, page, _) in READERS.items()
-               if b not in _counted or (page is None and now - _counted[b][0] >= EVERY and _counted[b][1] != built)]
-        counted = {}
-        for board in dict.fromkeys([*(b for b in boards if b in READERS), *due]):
-            _counted[board] = (now, built)
-            try:
-                counts = count(board)
-            except Exception:  # noqa: BLE001 - a board that cannot be read must not hide the others
-                logger.exception("column fill of %s", board)
-                continue
-            if counts:
-                counted[board] = counts
-        if not counted:
-            return {}
-        states, day = _states(), datetime.now(AMS).date().isoformat()
-        after = {board: judged(counts, states.get(board, {}), day) for board, counts in counted.items()}
-        if changed := {b: json.dumps(s, ensure_ascii=False, separators=(",", ":")) for b, s in after.items() if s != states.get(b, {})}:
-            ops.setting_change(STATE, changed, by=BY)
+    """Count the boards a job wrote and judge each: ``{board: {table: {"rows", "cols": {column: rows with a value}}}}``."""
+    mine = [board for board in boards if board in READERS]
+    if not mine:
+        return {}
+    built = _built()
+    counted = {board: counts for board in mine if (counts := count(board))}
+    if counted:
+        with _LOCK:
+            _judge(counted)
+            _counted.update(dict.fromkeys(counted, built))
     return {board: {table: {"rows": page["rows"], "cols": {c: n for c, (_, n) in page["cols"].items()}}
-                    for table, page in counted[board].items()} for board in boards if board in counted}
+                    for table, page in counts.items()} for board, counts in counted.items()}
+
+
+def count_due() -> None:
+    """Count the boards not counted since the start, and those without a file after a build."""
+    built = _built()
+    for board, (_, page, _) in READERS.items():
+        last = _counted.get(board)
+        if last is not None and (page or last == built):
+            continue
+        try:
+            counts = count(board)
+            with _LOCK:
+                if _counted.get(board) is last:         # else a job has counted a newer page meanwhile
+                    if counts:
+                        _judge({board: counts})
+                    _counted[board] = built
+        except Exception:  # noqa: BLE001 - a board that cannot be read must not hide the others; the next hour asks again
+            logger.exception("column fill of %s", board)
+
+
+def watch() -> None:
+    for wait in chain([60], repeat(3600)):              # the first pages of a start go first
+        time.sleep(wait)
+        try:
+            count_due()
+        except Exception:  # noqa: BLE001 - the thread must outlive a market folder that cannot be listed
+            logger.exception("column fill")
 
 
 def named() -> list[dict]:
