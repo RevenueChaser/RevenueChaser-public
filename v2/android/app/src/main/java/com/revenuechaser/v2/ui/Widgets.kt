@@ -882,12 +882,13 @@ val MACRO_WIDGETS: List<WidgetDef> = listOf(
 /** Every Welcome panel in DashboardScreen's default order (top-to-bottom, left-to-right), without PRICE_WIDGET. */
 val ALL_WIDGETS: List<WidgetDef> = WIDGETS + STRESS_WIDGET + MACRO_WIDGETS
 
-/** A part's own as_of wins over its board's data_asof, as `asofOf` in widgets.ts. */
+/** A part's own as_of wins over its board's data_asof, and an own null is no date at all, as `asofOf` in widgets.ts. */
 internal fun asofOf(root: JsonObject): String? {
     val data = root["data"] as? JsonObject
-    val own = data?.str("as_of")
+    val own = data?.get("as_of")
     val isPart = (root["part"] as? JsonPrimitive)?.isString == true
-    if (isPart && own != null) return own
+    if (isPart && own is JsonNull) return null
+    if (isPart) data?.str("as_of")?.let { return it }
     return (root["data_asof"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 

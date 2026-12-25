@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Quote
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.TAILNET_OFF
+import com.revenuechaser.v2.repo.TAILNET_SAID
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -76,6 +78,7 @@ fun marketOpen(ms: Long): Boolean {
 /** The one line above the table: what the feed is doing, in words a glance can take. */
 fun feedLine(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, nowMs: Long): Pair<String, String> {
     if (!reached) return "muted" to "Connecting to the live feed"
+    if (feed.state == TAILNET_OFF) return "amber" to TAILNET_SAID
     if (feed.state == "down") {
         val since = feed.since.toDoubleOrNull() ?: 0.0
         // A clock time without its day, as the web says it.
@@ -89,6 +92,10 @@ fun feedLine(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, nowMs: 
     }
     return "pos" to "Live · ${feed.linesUsed.ifEmpty { "0" }} lines"
 }
+
+/** Why the opened ticker has no figures while the feed is not live. */
+fun feedAway(feed: Feed): String =
+    if (feed.state == TAILNET_OFF) "$TAILNET_SAID." else "the live feed is not running." + if (feed.lastError.isEmpty()) "" else " (${feed.lastError})"
 
 /** The quote's age in seconds under a minute, else its Amsterdam time, with the day for an older session. */
 fun quoteTime(tsSeconds: Double, nowMs: Long): String {
@@ -302,7 +309,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
         when {
             bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, if (size == EXPANDED) 420.dp else 240.dp)
             why != null -> RcNotice("IBKR gives no minute bars for $sym: $why")
-            feedOff -> RcNotice("No minute bars for $sym yet: the live feed is not running." + if (feed.lastError.isEmpty()) "" else " (${feed.lastError})")
+            feedOff -> RcNotice("No minute bars for $sym yet: ${feedAway(feed)}")
             else -> { CoQuiet("Waiting for the first bars of $sym"); RcSkeletonRows(listOf(1f), 4) }
         }
         CoQuiet("IBKR · ${bars?.takeIf { it.t.isNotEmpty() }?.let { "as of ${stamp((it.ts * 1000).toLong(), nowMs)}" } ?: "no bars yet"} · live, unsettled")
@@ -405,7 +412,7 @@ private fun FlowPanel(sym: String, table: FlowTable?, feed: Feed, feedOff: Boole
     val days = remember(flow) { flow?.let(::expiries).orEmpty() }
     val exp = picked?.takeIf { it in days } ?: days.firstOrNull()
     SheetTitle("Options flow${flow?.let { " · ${it.contracts.size}" } ?: ""}")
-    if (flow != null && exp != null) flowBanner(flow, feedOff, nowMs)?.let { (said, old) -> RcBanner(said, if (old) c.amber else c.sky, if (old) c.amberSoft else c.card2) }
+    if (flow != null && exp != null) flowBanner(flow, feedOff, nowMs, feed.state == TAILNET_OFF)?.let { (said, old) -> RcBanner(said, if (old) c.amber else c.sky, if (old) c.amberSoft else c.card2) }
     flow?.error?.let { RcNotice("IBKR gives no option figures for $sym now: $it") }
     when {
         flow != null && exp != null -> {
@@ -427,7 +434,7 @@ private fun FlowPanel(sym: String, table: FlowTable?, feed: Feed, feedOff: Boole
         }
         flow?.error != null -> Unit
         flow != null && !flow.open -> RcNotice("Options are closed. The figures start when the US option market opens.")
-        feedOff -> RcNotice("No option figures for $sym yet: the live feed is not running." + if (feed.lastError.isEmpty()) "" else " (${feed.lastError})")
+        feedOff -> RcNotice("No option figures for $sym yet: ${feedAway(feed)}")
         else -> { CoQuiet("Waiting for the first option figures of $sym"); RcSkeletonRows(listOf(1f, 1f, 0.7f, 1f, 1f), 5) }
     }
     CoQuiet("The 10 strikes nearest the price in the 4 nearest expiries, not the whole chain. The day's premium is volume times the average price; \"partial\" is only what traded while this was open. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. Under today, a dash above a number of contracts fills at that contract's next trade. Most watch list prices pause while this is on screen; they return soon after.")

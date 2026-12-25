@@ -47,7 +47,8 @@ export function SymbolTile({ ticker, etf = false, lists = 0, onOpen }: SymbolTil
         style={{ width: TILE_PX, height: TILE_PX, color: `var(${monogramTint(ticker)})` }}
       >
         {showMark ? (
-          <img className="rc-symbol-mark" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
+          // Only the marks near the screen are asked for (#2814). `loading` stands before `src`: some browsers read them in order.
+          <img className="rc-symbol-mark" loading="lazy" decoding="async" src={markUrl} alt="" onError={() => setFailedUrl(markUrl)} />
         ) : (
           <span className="rc-symbol-letters">{monogramLetters(ticker)}</span>
         )}
@@ -254,7 +255,13 @@ export function SortableHeader({
   }
   return (
     <div className="rc-th" data-align={align} data-rc="column-sort">
-      <button type="button" className="rc-th-button" onClick={(event) => onSort(sortKey, event.shiftKey)} aria-label={`Sort by ${label}`}>
+      <button
+        type="button"
+        className="rc-th-button"
+        onClick={(event) => onSort(sortKey, event.shiftKey)}
+        // `aria-sort` says the way, not which of two sorted columns comes first.
+        aria-label={`Sort by ${label}${rank === undefined ? '' : rank === 1 ? ', sorts first' : ', sorts second'}`}
+      >
         <span className="rc-th-label">{label}</span>
         <span className="rc-th-caret" aria-hidden="true">
           {caretFor(current, sortKey)}

@@ -91,6 +91,21 @@ def test_session_close_rejects_a_non_trading_day():
         cal.session_close(date(2026, 11, 26))     # Thanksgiving
 
 
+def test_market_close_is_1300_new_york_on_a_half_day_and_1600_on_any_other():
+    assert cal.market_close(date(2026, 12, 24)) == _utc(2026, 12, 24, 18, 0)
+    assert cal.market_close(date(2026, 11, 27)) == _utc(2026, 11, 27, 18, 0)
+    assert cal.market_close(date(2028, 7, 3)) == _utc(2028, 7, 3, 17, 0)
+    assert cal.market_close(date(2026, 12, 23)) == _utc(2026, 12, 23, 21, 0)
+    assert cal.session_close(date(2026, 12, 24)) == _utc(2026, 12, 24, 21, 0)   # the stores' close does not move
+
+
+def test_market_close_never_guesses():
+    with pytest.raises(ValueError):
+        cal.market_close(date(2027, 12, 24))      # Christmas observed: no session at all
+    with pytest.raises(ValueError, match="half-day table"):
+        cal.market_close(date(2024, 12, 24))      # before the half-day table
+
+
 def test_latest_complete_session_waits_30_minutes_after_the_close():
     # 2026-10-26 closes 20:00Z; the session counts as complete from 20:30Z.
     assert cal.latest_complete_session(_utc(2026, 10, 26, 20, 29, 59)) == date(2026, 10, 23)
