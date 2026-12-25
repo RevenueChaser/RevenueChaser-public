@@ -93,7 +93,8 @@ def test_an_earlier_years_share_is_taken_out():
 
     assert share("2026-08-27") is None              # Micron: 17% was 2025's
     assert share("2025-08-28") == 0.17
-    assert share("2026-01-31") == 0.17              # a year that ends in January may be called 2025
+    assert share("2026-06-30") is None
+    assert share("2026-01-31") == share("2026-03-31") == 0.17       # such a year may be called 2025
     assert _customers(row, message="Company: X")[0]["share"] == 0.17
 
 
@@ -102,6 +103,20 @@ def test_a_share_its_own_quote_gives_as_another_percent_is_taken_out():
     got = _customers({"name": "BP", "share": 0.324, "quote": quote}, {"name": "Shell", "share": 0.42, "quote": quote},
                      message=quote)
     assert [(c["name"], c["share"]) for c in got] == [("BP", 0.324), ("Shell", None)]
+
+
+@pytest.mark.parametrize("share, quote, tagged", [
+    (0.12, "Acme accounted for more than 10% of net sales.", ""),
+    (0.20, "Acme and Bolt together were 35% of net sales.", ""),
+    (0.105, "Acme accounted for 10,5% of revenue.", ""),
+    (0.12, "Acme bought 40% of the units we sold.", "- Acme: 12.0% of revenue in the year ended 2026-06-30\n"),
+    (0.12, "Acme bought twelve percent of our output.", ""),
+])
+def test_a_percent_that_is_not_that_customers_own_leaves_the_share(share, quote, tagged):
+    # Beside each, the same share is taken out when the quote does state another percent as the customer's own.
+    message = f"Company: X\n{tagged}{quote}"
+    assert _checked(quote, share, message)["share"] == share
+    assert _checked("Acme accounted for 40% of net sales.", share)["share"] is None
 
 
 def test_a_stand_in_name_goes_when_one_named_customer_has_its_share():

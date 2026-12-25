@@ -290,7 +290,10 @@ def _named(values) -> list[str]:
 
 _RECEIVABLE = re.compile(r"\breceivables?\b", re.I)
 _SALES = re.compile(r"\b(sales|revenues?)\b", re.I)
-_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|per\s?cent\b)", re.I)
+_PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|per\s?cent\b)", re.I)
+#: A percent that is a floor or of several customers together says nothing against one customer's own share.
+_NOT_ITS_OWN = re.compile(r"\b(more than|over|at least|exceed\w*|in excess|together|combined|collectively|aggregate|total of)\b",
+                          re.I)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
 _PLACEHOLDER = re.compile(r"(customer|client|distributor)s?\s+(no\.?\s*)?"
@@ -305,12 +308,21 @@ def _year_end(message: str) -> date | None:
     return date.fromisoformat(m.group(1)) if m else None
 
 
-def _why_no_share(party: dict, year_end: date | None) -> str:
+def _another_percent(share: float, quote: str, message: str) -> bool:
+    """Whether ``quote`` states percentages and none is ``share``. A share that a tagged line of the message gives stands,
+    whatever sentence the model quoted beside it."""
+    stated = [float(x.replace(",", ".")) for x in _PERCENT.findall(quote)]
+    if not stated or _NOT_ITS_OWN.search(quote) or f": {share:.1%} of revenue in the year" in message:
+        return False
+    return round(min(abs(x - 100 * share) for x in stated), 6) > SAME_PERCENT
+
+
+def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
     """Why a customer's share is not its share of sales in the newest year (#2928), or "" when nothing says so.
 
     Its own quote speaks of receivables and of no sales, or states percentages and none of them is the share; or its
-    year is before the report's (named as ``module_value_chain.engine._prior_year_share`` does: a year that ends in
-    January or February may carry the calendar year before).
+    year is before the report's. A year that ends from January to May may be named after the calendar year before
+    ("fiscal 2025" ending 31 March 2026), so that one stands there.
 
     shortcut: a quote with both words ("10% of revenue and 22% of accounts receivable") is left to the prompt."""
     if party.get("share") is None:
@@ -318,10 +330,9 @@ def _why_no_share(party: dict, year_end: date | None) -> str:
     quote, year = party.get("quote") or "", party.get("share_year")
     if _RECEIVABLE.search(quote) and not _SALES.search(quote):
         return "receivables"
-    stated = [float(x) for x in _PERCENT.findall(quote)]
-    if stated and min(abs(x - 100 * party["share"]) for x in stated) > SAME_PERCENT:
+    if _another_percent(party["share"], quote, message):
         return "another percent"
-    if year and year_end and year < (year_end.year if year_end.month >= 3 else year_end.year - 1):
+    if year and year_end and year < (year_end.year if year_end.month > 5 else year_end.year - 1):
         return "earlier year"
     return ""
 
@@ -349,7 +360,7 @@ def check(prof: dict | None, message: str) -> dict | None:
     for key in ("customers", "suppliers"):
         rows = []
         for p in prof.get(key) or []:
-            if _why_no_share(p, year_end):
+            if _why_no_share(p, message, year_end):
                 p = {**{k: v for k, v in p.items() if k != "share_year"}, "share": None}
             if p.get("quote") and not quoted(p["quote"], message):
                 p, dropped = {**p, "quote": ""}, dropped + 1
