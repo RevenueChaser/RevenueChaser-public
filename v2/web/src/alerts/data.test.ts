@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import sample from './alerts.sample.json';
-import { distance, money, phoneLine, priceFrom, watchLine, type Alert, type Watch } from './data';
+import { atLastRun, distance, money, phoneLine, priceFrom, watchLine, type Alert, type Watch } from './data';
 
 const watch = sample.watch as unknown as Watch;
 const [above, below] = sample.kept.alerts as unknown as Alert[];
@@ -18,6 +18,10 @@ describe('the words of the Alerts screen', () => {
     expect(distance(below, 1300.25)).toBe('5.1%');
     expect(distance(above, 150)).toBe('reached');
     expect(distance(above, undefined)).toBe('—');
+  });
+
+  it('says whom a board alert held for, and when', () => {
+    expect(sample.kept.boards.map(atLastRun)).toEqual(['12 tickers, data of 2029-12-31', 'no, when set']);
   });
 
   it('reads a typed price, and refuses what is none', () => {

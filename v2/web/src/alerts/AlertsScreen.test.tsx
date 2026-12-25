@@ -36,7 +36,7 @@ const presses = () => calls.filter((c) => c.body !== null);
 const fill = (ticker: string, price: string) => {
   fireEvent.change(screen.getByRole('combobox', { name: 'Ticker' }), { target: { value: ticker } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Price' }), { target: { value: price } });
-  fireEvent.click(screen.getByRole('button', { name: 'SET ALERT' }));
+  fireEvent.click(within(screen.getByRole('form', { name: 'New price alert' })).getByRole('button', { name: 'SET ALERT' }));
 };
 
 describe('the Alerts screen', () => {
@@ -93,6 +93,27 @@ describe('the Alerts screen', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Delete AAA at or above 150.00' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Delete AAA at or above 150.00' }));
     await waitFor(() => expect(presses()[1]).toMatchObject({ url: '/api/v1/proxy/api/settings/alerts/delete', body: { id: 'a1' } }));
+  });
+
+  it('sets a board alert with its points, asks when it is already true, and deletes one', async () => {
+    refuse = (url, body) => (url.endsWith('/save') && body?.sure !== true ? { status: 409, body: { ok: false, ask: 'EEE has 7 points or more already' } } : undefined);
+    render(<AlertsScreen />);
+    const part = within(await screen.findByRole('region', { name: 'On a board' }));
+    expect(part.getByText('12 tickers, data of 2029-12-31')).toBeTruthy();
+    fireEvent.change(part.getByRole('combobox', { name: 'Board' }), { target: { value: 'module_asymmetric_growth' } });
+    fireEvent.change(part.getByRole('combobox', { name: 'Board condition' }), { target: { value: 'points' } });
+    fireEvent.change(part.getByRole('combobox', { name: 'Board alert ticker' }), { target: { value: 'eee' } });
+    fireEvent.click(part.getByRole('button', { name: 'SET ALERT' }));
+    expect(screen.getByText('Type the points, a whole number from 1 to 9.')).toBeTruthy();
+    expect(presses()).toHaveLength(0);
+    fireEvent.change(part.getByRole('textbox', { name: 'Points' }), { target: { value: '7' } });
+    fireEvent.click(part.getByRole('button', { name: 'SET ALERT' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set it' }));
+    await waitFor(() => expect(presses()).toHaveLength(2));
+    expect(presses()[1].body).toEqual({ board: 'module_asymmetric_growth', cond: 'points', ticker: 'EEE', level: 7, note: '', sure: true });
+    await waitFor(() => expect((part.getByRole('textbox', { name: 'Points' }) as HTMLInputElement).value).toBe(''));
+    fireEvent.click(part.getByRole('button', { name: 'Delete Fundamentals: any ticker passes all three rules' }));
+    await waitFor(() => expect(presses()[2]).toMatchObject({ url: '/api/v1/proxy/api/settings/alerts/delete', body: { id: 'b1' } }));
   });
 
   it('keeps what a press answered when a read that began before it comes later', async () => {

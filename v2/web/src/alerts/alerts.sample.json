@@ -12,7 +12,21 @@
         "fired": { "key": "a4:1893578100000", "alert": "a4", "ticker": "DDD", "title": "DDD at or above 20.00", "text": "Last price 20.01", "price": 20.01, "note": "sell half", "at": 1893596700 }
       }
     ],
+    "points_max": 9,
+    "boards": [
+      { "id": "b1", "board": "module_fundamentals", "cond": "all", "ticker": "", "level": null, "note": "", "armed_at": 1893578500000, "words": "passes all three rules", "name": "Fundamentals", "true_now": 12, "day": "2029-12-31" },
+      { "id": "b2", "board": "module_asymmetric_growth", "cond": "points", "ticker": "EEE", "level": 7, "note": "on the list since May", "armed_at": 1893578450000, "words": "has 7 points or more", "name": "Asymmetric Growth", "true_now": 0, "day": "" }
+    ],
+    "board_options": [
+      { "board": "module_fundamentals", "name": "Fundamentals", "conditions": [
+        { "cond": "all", "words": "passes all three rules", "level": false }, { "cond": "rule_of_40", "words": "passes the Rule of 40", "level": false }, { "cond": "quality", "words": "passes Quality", "level": false }] },
+      { "board": "module_swing_potential", "name": "Swing Potential", "conditions": [
+        { "cond": "minervini", "words": "passes Minervini", "level": false }, { "cond": "weinstein", "words": "passes Weinstein", "level": false }, { "cond": "qullamaggie", "words": "passes Qullamaggie", "level": false }] },
+      { "board": "module_asymmetric_growth", "name": "Asymmetric Growth", "conditions": [
+        { "cond": "strong", "words": "is Strong or Balanced", "level": false }, { "cond": "points", "words": "has N points or more", "level": true }] }
+    ],
     "fired": [
+      { "key": "b1:1893597800000", "alert": "b1", "board": "module_fundamentals", "tickers": ["FFF", "GGG"], "title": "2 new names in Fundamentals", "text": "Each passes all three rules: FFF, GGG. Data of 2029-12-31", "note": "", "at": 1893597800 },
       { "key": "feed:1893597000:back", "title": "Price alerts are watched again", "text": "Live prices are back", "at": 1893597600 },
       { "key": "feed:1893597000", "title": "Price alerts are not watched", "text": "No live prices for 5 minutes: paused: IBKR is in use in another session", "at": 1893597300 },
       { "key": "a4:1893578100000", "alert": "a4", "ticker": "DDD", "title": "DDD at or above 20.00", "text": "Last price 20.01", "price": 20.01, "note": "sell half", "at": 1893596700 }

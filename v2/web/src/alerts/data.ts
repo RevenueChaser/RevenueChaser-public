@@ -1,11 +1,22 @@
-/** avo's price alerts (#1238 step 17): the dashboard keeps them (`core/alert_store.py`), the live lane checks them
- * (`v2/live/alerts.py`), and the door says how the watch goes (`GET /api/v1/alerts`). */
+/** avo's alerts (#1238 step 17): the dashboard keeps them (`core/alert_store.py`, `app/board_alerts.py`), the live lane
+ * checks the price alerts (`v2/live/alerts.py`), and the door says how that watch goes (`GET /api/v1/alerts`). */
 import { stamp } from '../format/format';
 
 export type Op = 'above' | 'below';
 export type Message = { key: string; title: string; text: string; at: number; alert?: string; ticker?: string; price?: number; note?: string };
 export type Alert = { id: string; ticker: string; op: Op; price: number; note: string; armed_at: number; armed: boolean; fired: Message | null };
-export type Kept = { alerts: Alert[]; fired: Message[]; armed: number; armed_max: number };
+/** `true_now` names met it at the board's last run, or when it was set (`day` is then empty). */
+export type BoardAlert = { id: string; board: string; name: string; ticker: string; words: string; note: string; true_now: number; day: string };
+export type BoardOption = { board: string; name: string; conditions: { cond: string; words: string; level: boolean }[] };
+export type Kept = {
+  alerts: Alert[];
+  fired: Message[];
+  armed: number;
+  armed_max: number;
+  boards: BoardAlert[];
+  board_options: BoardOption[];
+  points_max: number;
+};
 
 /** The door's answer. Times are epoch seconds. */
 export type Watch = {
@@ -35,6 +46,12 @@ export function distance(alert: Alert, last: number | undefined): string {
   if (last === undefined || !(last > 0)) return '—';
   if (alert.op === 'above' ? last >= alert.price : last <= alert.price) return 'reached';
   return `${(Math.abs(alert.price / last - 1) * 100).toFixed(1)}%`;
+}
+
+/** Whom a board alert held for: a count for any ticker, yes or no for one. */
+export function atLastRun(a: BoardAlert): string {
+  const held = a.ticker !== '' ? (a.true_now > 0 ? 'yes' : 'no') : `${a.true_now} ticker${a.true_now === 1 ? '' : 's'}`;
+  return a.day === '' ? `${held}, when set` : `${held}, data of ${a.day}`;
 }
 
 export type Line = { tone: 'pos' | 'amber' | 'neutral'; text: string };

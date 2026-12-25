@@ -80,7 +80,7 @@ And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
 And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
 screen allowlist (`core/view_store.SCREENS`).
-And avo's price alerts (#1238 step 17): `/api/settings/alerts`, armed and fired, from the ops store.
+And avo's price and board alerts (#1238 step 17): `/api/settings/alerts`, armed and fired, from the ops store.
 And the SEC 13F board's: `/api/sec_13f/v2/state` (whether its rows are the live ones), `/api/sec_13f/{ticker}/extras`
 (what an opened row shows beside its own numbers), and what its other tabs list: `/api/sec_13f/filers` ·
 `/api/sec_13f/v2/filers/{cik}` · `/api/sec_13f/reported_by` · `/api/sec_13f/reveals` · `/api/sec_13f/etfs` ·
@@ -140,7 +140,7 @@ or timer that starts later queues or waits for its lock as it does behind v1's b
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And avo's price alerts (#1238 step 17): `/api/settings/alerts/save` · `/api/settings/alerts/arm` ·
-`/api/settings/alerts/delete`. Append-only in the ops store (`core/alert_store.py`); no job, no provider.
+`/api/settings/alerts/delete`. Append-only in the ops store (`core/alert_store.py`, `app/board_alerts.py`); no job, no provider.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
 `/api/watchlists/{list_id}/tick/{ticker}`.
 And the Fundamentals scan settings' Save and Defaults (avo, 11 Dec 2026, decision J1), effective at the next scan:

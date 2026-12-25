@@ -13,6 +13,7 @@ import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
 import com.revenuechaser.v2.alerts.Tone
 import com.revenuechaser.v2.alerts.Watch
+import com.revenuechaser.v2.alerts.atLastRun
 import com.revenuechaser.v2.alerts.distance
 import com.revenuechaser.v2.alerts.fresh
 import com.revenuechaser.v2.alerts.hold
@@ -21,6 +22,7 @@ import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
 import com.revenuechaser.v2.alerts.phoneLine
+import com.revenuechaser.v2.alerts.pointsFrom
 import com.revenuechaser.v2.alerts.pressed
 import com.revenuechaser.v2.alerts.priceFrom
 import com.revenuechaser.v2.alerts.remember
@@ -84,6 +86,13 @@ class AlertsTest {
         assertEquals(Tone.Amber, phoneLine(3, watch.copy(phoneAsked = ALERTS_NOW / 1000.0 - 3600), ALERTS_NOW)?.tone)
         assertEquals(Tone.Amber, phoneLine(3, watch.copy(phoneAsked = null), ALERTS_NOW)?.tone)
         assertNull(phoneLine(3, null, ALERTS_NOW))
+    }
+
+    @Test fun `board alerts are read and worded as on the web`() {
+        assertEquals(listOf("12 tickers, data of 2029-12-31", "no, when set"), ALERTS_KEPT.boards.map(::atLastRun))
+        assertEquals(listOf("Any ticker", "EEE"), ALERTS_KEPT.boards.map { it.who })
+        assertEquals(listOf("points"), ALERTS_KEPT.options.flatMap { it.conditions }.filter { it.level }.map { it.cond })
+        assertEquals(listOf(7, null, null, null), listOf(" 7", "0", "10", "x").map { pointsFrom(it, ALERTS_KEPT.pointsMax) })
     }
 
     @Test fun `a press is done, asked about, or refused in the server's words`() {
