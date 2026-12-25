@@ -13,7 +13,7 @@ hold, so a run stops asking after ``RUN_BUDGET_S`` and the next day's run goes o
 **Whose answer.** The source answers many companies under another symbol than the one asked: another share class of
 ours (``GOOG`` -> ``GOOGL``), or the listing at home (``TSM`` -> ``2330.TW``), one name in nine of the run of 25 Dec
 2026. Such an answer is taken for a ticker of the same CIK, or when the source's own profile of the asked symbol names
-that symbol and the SEC's company name (:data:`NAME_MIN`, :data:`TRANSLATED`); one more request, for those names only.
+that symbol and the SEC's company name (:func:`same_name`); one more request, for those names only.
 
 **A failed name** is one of two things. The source refuses it (a 4xx that is no stop, a body that is no list, an
 answer for another symbol): an issue and a ``.refused`` raw file, asked again after ``REFUSED_DAYS``, and it ends no
@@ -33,12 +33,13 @@ from __future__ import annotations
 import json
 import time
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import duckdb
 
 from ....core import calendar
-from ....core.identity.names import name_score
+from ....core.identity.names import norm_name
 from ... import retried_issues
 from .. import base, finnhub
 from .. import dirty as dirty_set
@@ -48,8 +49,8 @@ NAME = "finnhub/recommendation"
 STAGING = "stg_fh_recommendation"
 DUE_DAYS = 30
 REFUSED_DAYS = 7
-#: The last day the refusals knew the asked symbol alone (:func:`same_listing`): one of that day or before is asked
-#: again at once, ahead of the names never asked.
+#: The last day the refusals knew the asked symbol alone (:func:`same_listing`). A run after it asks those of that day
+#: or before without waiting their week, ahead of the names never asked.
 OLD_RULE_UNTIL = date(2026, 12, 27)
 FAIL_STREAK = 5
 RUN_BUDGET_S = 20 * 60
@@ -57,20 +58,24 @@ RUN_BUDGET_S = 20 * 60
 RETRIED_KINDS = ("fetch_failed",)
 REFUSED = ".refused"
 
-#: From this ``name_score`` on, the source's company name and the SEC's are one company's: 146 of the 153 home listings
-#: refused by 25 Dec 2026 stand at 0.82 or more, and the other seven are :data:`TRANSLATED`.
+#: From this likeness on, two company names are one company's (:func:`same_name`). Of the 153 answers of 25 Dec 2026
+#: that no ticker of ours explained, 142 stood at 0.82 or more and the other 11 at 0.67 or less. Not
+#: ``names.name_score``: it calls a name that contains the other the same (Oracle, Oracle Financial Services Software).
 NAME_MIN = 0.8
-#: ``(asked, answered)`` of the companies the SEC names in English and the source in their own language. Read one by one
-#: on 25 Dec 2026; a new one is added by hand, from the open issue that names both, and never by a lower ``NAME_MIN``.
-TRANSLATED = frozenset({
-    ("ASR", "ASURB.MX"),         # Southeast Airport Group: Grupo Aeroportuario del Sureste
-    ("BMA", "BMA2.BA"),          # Macro Bank: Banco Macro
-    ("ELPC", "CPLE6.SA"),        # Energy Co of Parana: Companhia Paranaense de Energia
-    ("FMX", "FEMSAUBD.MX"),      # Mexican Economic Development: Fomento Economico Mexicano
-    ("LND", "AGRO3.SA"),         # BrasilAgro, Brazilian Agricultural Real Estate: Companhia Brasileira de Propriedades
-    ("PAC", "GAPB.MX"),          # Pacific Airport Group: Grupo Aeroportuario del Pacifico
-    ("SID", "CSNA3.SA"),         # National Steel: Companhia Siderurgica Nacional
-})
+#: The companies' own names where the SEC's list has a translation or another form, by the ticker we ask. Each was read
+#: by hand on 25 Dec 2026; a new one is added the same way, from the open issue that names both, never by a lower bar.
+OWN_NAMES = {
+    "ASR": "Grupo Aeroportuario del Sureste SAB de CV",
+    "CRESY": "Cresud SACIF y A",
+    "DB": "Deutsche Bank AG",
+    "ELPC": "Companhia Paranaense de Energia",
+    "FMX": "Fomento Economico Mexicano SAB de CV",
+    "LND": "BrasilAgro Companhia Brasileira de Propriedades Agricolas",
+    "PAC": "Grupo Aeroportuario del Pacifico SAB de CV",
+    "SID": "Companhia Siderurgica Nacional SA",
+    "TLK": "PT Telkom Indonesia (Persero) Tbk",
+    "UGP": "Ultrapar Participacoes SA",
+}
 
 #: Finnhub's field -> our column, in the served order.
 COUNTS = {"strongBuy": "strong_buy", "buy": "buy", "hold": "hold", "sell": "sell", "strongSell": "strong_sell"}
@@ -88,6 +93,12 @@ def same_listing(asked: str, answered) -> bool:
     in the US under its home listing (``RY`` -> ``RY.TO``, ``SAP`` -> ``SAP.DE``; measured 10 Dec 2026, about one
     name in ten of the first run), which is the same company's ratings; any other symbol is another name's."""
     return answered is None or answered == asked or str(answered).startswith(asked + ".")
+
+
+def same_name(ours, theirs) -> bool:
+    """Whether two company names are one company's: their content words, in any order, read nearly the same."""
+    a, b = (" ".join(sorted(w for w in norm_name(name) if len(w) > 1)) for name in (ours, theirs))
+    return bool(a and b) and SequenceMatcher(None, a, b).ratio() >= NAME_MIN
 
 
 def _count(value) -> int | None:
@@ -150,10 +161,12 @@ def due(as_of: date) -> list[tuple[str, str]]:
 
 
 def owners() -> tuple[dict[str, str], dict[str, str]]:
-    """``({symbol: cik}, {cik: name})`` of the companies asked about, a symbol in Finnhub's spelling."""
-    rows = common.universe()
-    return ({symbol_of(r["ticker"]): common.norm_cik(r["cik"]) for r in rows},
-            {common.norm_cik(r["cik"]): r.get("name") for r in rows})
+    """``({symbol: cik}, {cik: name})`` of every security of the spine, also those never asked about, a symbol in
+    Finnhub's spelling; the CIK is empty for one without."""
+    from ... import read
+    rows = read.universe(common.LIST_TIERS)
+    return ({symbol_of(r["ticker"]): common.norm_cik(r.get("cik")) or "" for r in rows},
+            {common.norm_cik(r.get("cik")) or "": r.get("name") for r in rows})
 
 
 def _unbuilt() -> list[Path]:
@@ -225,12 +238,12 @@ class Recommendation:
         if refusal:
             return f"{said} and its profile: {refusal}", outage
         profile = profile if isinstance(profile, dict) else {}
-        (home,) = answered
-        if profile.get("ticker") != home:
-            return f"{said}, its profile {profile.get('ticker')}", False
-        if (symbol, home) in TRANSLATED or (name_score(names.get(cik), profile.get("name")) or 0) >= NAME_MIN:
+        home, name = profile.get("ticker"), profile.get("name")
+        if {home} != answered:
+            return f"{said}, its profile {home}", False
+        if any(same_name(ours, name) for ours in (names.get(cik), OWN_NAMES.get(symbol))):
             return None, False
-        return f"{said}: {profile.get('name')}, not {names.get(cik)}", False
+        return f"{said}: {name}, not {names.get(cik)}", False
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         todo = due(as_of)
