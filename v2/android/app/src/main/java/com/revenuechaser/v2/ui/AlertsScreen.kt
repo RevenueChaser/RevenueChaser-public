@@ -71,12 +71,15 @@ fun AlertsScreen(
     names: List<FilterRow>,
     /** False while Android would swallow the messages. */
     canShow: Boolean,
+    /** True while Android may stop the held line to save battery. */
+    saving: Boolean,
     nowMs: Long,
     ui: AlertsUiState = remember { AlertsUiState() },
     lists: List<WatchList> = emptyList(),
     onTick: (String, String, Boolean, (Result<Boolean>) -> Unit) -> Unit = { _, _, _, _ -> },
     asks: AlertsAsks = AlertsAsks(),
     onNotifications: () -> Unit = {},
+    onBattery: () -> Unit = {},
 ) {
     val c = LocalRc.current
     var watchFor by remember { mutableStateOf<String?>(null) }
@@ -85,6 +88,7 @@ fun AlertsScreen(
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Spacer(Modifier.height(0.dp)) }
         if (!canShow) item { RcNotice("Notifications are off for this app, so no message can reach you.", "Turn on", onNotifications) }
+        else if (saving) item { RcNotice("Android's battery saving can hold a message back for 15 minutes or more. Allow this app to run in the background.", "Allow", onBattery) }
         view.note?.let { item { RcBanner(it, c.neg, c.negSoft) } }
         view.keptWhy?.let { item { RcBanner("The alerts could not be read ($it). Press Refresh to try again.", c.neg, c.negSoft) } }
         item { NewAlert(ui, names, view.busy, asks) }

@@ -1519,8 +1519,8 @@ class ScreenShotsTest {
         org.junit.Assert.assertEquals(listOf("a"), cancelled)
     }
 
-    private fun alerts(view: AlertsView, canShow: Boolean = true, ui: AlertsUiState = AlertsUiState(), names: List<FilterRow> = emptyList()) =
-        shot { AlertsScreen(view, names, canShow, ALERTS_NOW, ui) }
+    private fun alerts(view: AlertsView, canShow: Boolean = true, saving: Boolean = false, ui: AlertsUiState = AlertsUiState(), names: List<FilterRow> = emptyList()) =
+        shot { AlertsScreen(view, names, canShow, saving, ALERTS_NOW, ui) }
 
     @Test fun alertsArmedAndFired() {
         alerts(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW - 4_000))
@@ -1537,7 +1537,7 @@ class ScreenShotsTest {
 
     @Test fun alertsTyping() {
         val ui = AlertsUiState().apply { ticker = "NV"; price = "150" }
-        alerts(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), ui = ui, names = listOf(FilterRow("NVDA", "NVIDIA Corporation"), FilterRow("NVO", "Novo Nordisk")))
+        alerts(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), saving = true, ui = ui, names = listOf(FilterRow("NVDA", "NVIDIA Corporation"), FilterRow("NVO", "Novo Nordisk")))
         compose.onNodeWithText("NV").performClick()
         capture()
         compose.onNodeWithText("NVDA").performClick()

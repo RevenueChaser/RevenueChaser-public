@@ -5,6 +5,7 @@ import android.content.Context
 import com.revenuechaser.v2.alerts.AlertLine
 import com.revenuechaser.v2.alerts.AlertMessage
 import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.Hold
 import com.revenuechaser.v2.alerts.Kept
 import com.revenuechaser.v2.alerts.Pressed
 import com.revenuechaser.v2.alerts.SHOWN_MAX
@@ -12,6 +13,8 @@ import com.revenuechaser.v2.alerts.Tone
 import com.revenuechaser.v2.alerts.Watch
 import com.revenuechaser.v2.alerts.distance
 import com.revenuechaser.v2.alerts.fresh
+import com.revenuechaser.v2.alerts.hold
+import com.revenuechaser.v2.alerts.holdWords
 import com.revenuechaser.v2.alerts.money
 import com.revenuechaser.v2.alerts.parseKept
 import com.revenuechaser.v2.alerts.parseWatch
@@ -88,6 +91,23 @@ class AlertsTest {
         assertEquals(Pressed.Refused("HTTP 502"), pressed(502, "<html>"))
     }
 
+    @Test fun `the line is held only while New York trades and an alert is armed`() {
+        fun at(s: Double) = (s * 1000).toLong()
+        val (open, close) = watch.open to watch.close
+        assertEquals(Hold.Now, hold(1, open, close, ALERTS_NOW))
+        assertEquals(Hold.Now, hold(1, open, close, at(open - 20)))
+        assertEquals(Hold.From(at(open - 30)), hold(1, open, close, at(open - 3600)))
+        assertEquals(Hold.No, hold(0, open, close, ALERTS_NOW))
+        assertEquals(Hold.No, hold(1, open, close, at(close)))
+    }
+
+    @Test fun `the quiet line says when it does not watch`() {
+        assertEquals("3 alerts; not watched: CCC.", holdWords(watch, null, ALERTS_NOW))
+        assertEquals("3 alerts watched until 22:00.", holdWords(watch.copy(notLive = emptyMap()), null, ALERTS_NOW))
+        assertEquals("Not watched now: dropped.", holdWords(watch.copy(watched = false, why = "dropped"), null, ALERTS_NOW))
+        assertEquals("No answer from homesrv since 16:30. A message may come late.", holdWords(watch, ALERTS_NOW - 10 * 60_000, ALERTS_NOW))
+    }
+
     private fun event(n: Int) = AlertMessage("k$n", "t$n", "", n.toDouble(), null, "")
 
     @Test fun `a message is shown once, and the first look shows none`() {
@@ -156,7 +176,7 @@ class AlertNoticesTest {
     @Before fun start() {
         server.start()
         manager.setNotificationsEnabled(true)
-        AlertNotices.channel(ctx)
+        AlertNotices.channels(ctx)
     }
     @After fun stop() = server.shutdown()
 

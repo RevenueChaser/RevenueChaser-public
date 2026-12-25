@@ -157,6 +157,37 @@ fun priceFrom(text: String): Double? {
     return plain.takeIf { PLAIN.matches(it) }?.toDoubleOrNull()?.takeIf { it > 0 }
 }
 
+// ── the held line ──
+
+/** When this phone holds a line to the door: now, from a time on (epoch ms), or not at all. */
+sealed interface Hold {
+    data object Now : Hold
+    data class From(val ms: Long) : Hold
+    data object No : Hold
+}
+
+/** A little before the open, so that the line stands when trading starts. */
+private const val LEAD_S = 30
+
+/** Only while New York trades and an alert is armed. A session that is over says nothing yet of the next one. */
+fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
+    val now = nowMs / 1000.0
+    return when {
+        armed == 0 || now >= close -> Hold.No
+        now >= open - LEAD_S -> Hold.Now
+        else -> Hold.From(((open - LEAD_S) * 1000).toLong())
+    }
+}
+
+/** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
+fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
+    lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."
+    watch == null -> "Connecting…"
+    !watch.watched && nowMs / 1000.0 >= watch.open -> "Not watched now: ${watch.why.ifEmpty { "live prices are late" }}."
+    watch.notLive.isNotEmpty() -> "${many(watch.armed)}; not watched: ${watch.notLive.keys.sorted().joinToString(", ")}."
+    else -> "${many(watch.armed)} watched until ${at(watch.close, nowMs)}."
+}
+
 // ── what this phone has shown ──
 
 const val SHOWN_MAX = 200

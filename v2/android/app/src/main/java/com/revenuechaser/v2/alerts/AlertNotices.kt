@@ -17,15 +17,19 @@ import java.io.IOException
 /** Shows each message once as a notification. The app asks its own door; nothing goes through an outside push service. */
 object AlertNotices {
     const val CHANNEL = "price-alerts"
+    const val QUIET = "alert-watch"
     /** MainActivity opens this screen when a notification is tapped. */
     const val EXTRA_SCREEN = "screen"
     private const val PREFS = "alerts"
     private const val SHOWN = "shown"
 
-    fun channel(ctx: Context) {
+    fun channels(ctx: Context) {
         val ch = NotificationChannel(CHANNEL, "Price alerts", NotificationManager.IMPORTANCE_HIGH)
         ch.description = "A price you set was reached, or your alerts are not watched"
-        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        val quiet = NotificationChannel(QUIET, "Watching", NotificationManager.IMPORTANCE_LOW)
+        quiet.description = "The quiet line while New York trades and an alert is armed"
+        quiet.setShowBadge(false)
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(ch, quiet))
     }
 
     /** False while Android would swallow a message: notifications off for the app, or for this channel. */
@@ -58,10 +62,16 @@ object AlertNotices {
         if (keys != shown) prefs.edit(commit = true) { putString(SHOWN, keys.joinToString("\n")) }
     }
 
+    /** A tap on either notification opens the Alerts screen. */
+    fun open(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 0,
+        Intent(ctx, MainActivity::class.java).putExtra(EXTRA_SCREEN, ALERTS_SCREEN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     @SuppressLint("MissingPermission") // canShow() asked: areNotificationsEnabled() is false without the permission
     private fun show(ctx: Context, m: AlertMessage) {
-        val open = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_SCREEN, ALERTS_SCREEN)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val text = listOf(m.text, m.note).filter { it.isNotEmpty() }.joinToString("\n")
         NotificationManagerCompat.from(ctx).notify(
             m.key, 1,
@@ -73,7 +83,7 @@ object AlertNotices {
                 .setWhen((m.atS * 1000).toLong()).setShowWhen(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setContentIntent(PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .setContentIntent(open(ctx))
                 .setAutoCancel(true)
                 .build(),
         )

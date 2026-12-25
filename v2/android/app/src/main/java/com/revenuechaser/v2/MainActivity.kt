@@ -44,6 +44,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.revenuechaser.v2.alerts.ALERTS_SCREEN
 import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.AlertWorker
 import com.revenuechaser.v2.repo.phoneDoor
 import com.revenuechaser.v2.repo.FileStore
@@ -1093,6 +1094,7 @@ fun App(vm: RcViewModel) {
     val alertsUi = remember { AlertsUiState() }
     val onAlerts = page == 3 && moreKey == ALERTS_SCREEN
     var canShow by remember { mutableStateOf(AlertNotices.canShow(context)) }
+    var saving by remember { mutableStateOf(!AlertWatch.exempt(context)) }
     // Android shows its question at most twice; after a no only its own settings page can turn them on.
     val notificationPage = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
@@ -1105,7 +1107,9 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 canShow = AlertNotices.canShow(context)
+                saving = !AlertWatch.exempt(context)
                 vm.refreshAlerts().join()
+                vm.alerts.view.value.let { v -> v.watch?.let { AlertWatch.arrange(context, v.kept?.armed?.size ?: it.armed, it) } }
                 now = System.currentTimeMillis()
                 delay(RECHECK_MS)
             }
@@ -1664,6 +1668,7 @@ fun App(vm: RcViewModel) {
                                 view = alertsView,
                                 names = alertNames,
                                 canShow = canShow,
+                                saving = saving,
                                 nowMs = now,
                                 ui = alertsUi,
                                 lists = listsParsed.orEmpty(),
@@ -1674,6 +1679,7 @@ fun App(vm: RcViewModel) {
                                         askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     else notificationPage()
                                 },
+                                onBattery = { AlertWatch.askExempt(context) },
                             )
                             VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
                             ROTATION_BOARD -> RotationScreen(

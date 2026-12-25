@@ -16,17 +16,18 @@ import java.util.concurrent.TimeUnit
 /**
  * The look for messages every 15 minutes, the least Android allows, and once at every app start. It has no network
  * constraint: over the tailnet VPN that one kept the homesrv app's job from ever running (6 Dec 2026). A look that
- * reaches no door changes nothing, and the next one brings what was missed.
+ * reaches no door changes nothing, and the next one brings what was missed. It also starts [AlertWatch] when due.
  */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        if (AlertNotices.canShow(applicationContext)) withContext(Dispatchers.IO) { AlertNotices.look(applicationContext, phoneDoor(applicationContext)) }
+        val ctx = applicationContext
+        if (AlertNotices.canShow(ctx)) withContext(Dispatchers.IO) { AlertNotices.look(ctx, phoneDoor(ctx)) }?.let { AlertWatch.arrange(ctx, it.armed, it) }
         return Result.success()
     }
 
     companion object {
         fun schedule(ctx: Context) {
-            AlertNotices.channel(ctx)
+            AlertNotices.channels(ctx)
             WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
                 "alerts", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<AlertWorker>(15, TimeUnit.MINUTES).build(),
             )
