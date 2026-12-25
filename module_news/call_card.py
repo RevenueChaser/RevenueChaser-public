@@ -95,8 +95,9 @@ def kpi_direction(k: dict) -> str:
     return _KPI_WORD.get(k.get("direction") or "", "") if k.get("compared") is True else ""
 
 
-_UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|up|gain(?:ed|s)?|improv(?:ed|ement|es|ing)"
-       r"|expan(?:ded|sion)")
+_UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|gain(?:ed|s)?|improv(?:ed|ement|es|ing)"
+       r"|(?<!made )(?<!make )(?<!makes )(?<!making )up|expan(?:ded|sion)|climb(?:ed|s|ing)?|surg(?:ed|es|ing)"
+       r"|jump(?:ed|s|ing)?")
 _DOWN = r"decreas(?:ed?|es|ing)|declin(?:ed?|es|ing)|down|fell|dropp?(?:ed)?|contract(?:ed|ion)|reduc(?:ed|tion)"
 _ABOUT = r"(?:approximately|about|around|nearly|almost|roughly|over|more than|slightly|another|(?:US)?\$|RMB|BRL|\s)*"
 #: The move's word right before the figure ("declined 26%", "growth of $0.55"), or a few words and then "by" ("reduced
@@ -106,13 +107,34 @@ _MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
                     rf"\s*{_ABOUT}$", re.I)
 
 
+#: "an increase in same-store sales of 2.5%".
+_MOVE_IN = re.compile(rf"\b(?:an?|the)\s+(?:(?P<up>increase|improvement)|(?P<down>decrease|decline|reduction))\s+in\b"
+                      rf"(?:(?!\bto\b)[^\d,;.$]){{1,50}}?\bof\s*{_ABOUT}$", re.I)
+#: A percentage named as a move after it ("a 68% increase in", "7.1% net sales growth", "12% higher"). A little word or a
+#: margin in between ends the search: "20% margin on lower sales" is a level.
+_MOVE_AFTER = re.compile(
+    r"\s*(?:%|percent)(?:\s+(?:(?P<up>higher)|(?P<down>lower))\b"
+    r"|(?:\s+(?!(?:of|to|and|or|on|in|with|from|as|by|due|for|versus|vs|than|margins?)\b)[a-z][\w-]*){0,3}?"
+    r"\s+(?:(?P<up2>increase|growth)|(?P<down2>decrease|decline|reduction))s?\b)", re.I)
+#: The figure before an "and N%": "a decline of 4% on a reported basis and 5%" names two moves with one word.
+_SECOND = re.compile(rf"\d[\d.,]*\s*(?:%|percent)[^\d.,;$]{{0,40}}\band\s*{_ABOUT}$", re.I)
+_LEVEL_AFTER = re.compile(r"\s*(?:%|percent)\s+(?:of|margins?)\b", re.I)
+
+
 def change_sign(k: dict) -> str:
     """``"+"`` or ``"−"`` when the quote names the KPI's figure as a move, not a level; else ``""``."""
     value, quote = k.get("value"), k.get("quote") or ""
     if value is None or value <= 0:
         return ""
     at = re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
-    m = _MOVED.search(quote[:at.start()]) if at else None
+    if at is None:
+        return ""
+    before, after = quote[:at.start()], quote[at.end():]
+    m = _MOVED.search(before) or _MOVE_IN.search(before)
+    if m is None and (n := _MOVE_AFTER.match(after)):
+        return "+" if n["up"] or n["up2"] else "−"
+    if m is None and (first := _SECOND.search(before)) and not _LEVEL_AFTER.match(after):
+        m = _MOVED.search(before[:first.start()])
     return "" if m is None else "+" if m["up"] else "−"
 
 
