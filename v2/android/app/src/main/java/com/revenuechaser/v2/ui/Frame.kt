@@ -1,8 +1,12 @@
 package com.revenuechaser.v2.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,15 +21,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -40,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,17 +48,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.JobRow
-import kotlinx.coroutines.flow.first
 
 private const val ICON_SEARCH = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M20 20l-4-4"
 
@@ -318,47 +323,86 @@ fun RcCommandSheet(
     }
 }
 
-/** The 28 dp bottom bar (contract §5.2): every board in one row that scrolls sideways, the shown one marked. */
+/** Which main menu of the bottom bar is open, by its label; null for none. */
+class BarMenu { var open by mutableStateOf<String?>(null) }
+
+/** Over everything but the bar while a main menu is open: the first touch closes the menu and goes no further. */
+@Composable
+fun RcBarScrim(menu: BarMenu) {
+    if (menu.open == null) return
+    Box(
+        Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 56.dp)
+            .pointerInput(menu) { awaitEachGesture { awaitFirstDown().consume(); menu.open = null } }
+            .semantics { contentDescription = "Close the menu"; onClick { menu.open = null; true } },
+    )
+}
+
+/** The 56 dp bottom bar (contract §5.2): the main menus alone; a tap on one opens its boards upward, over the page. */
 @Composable
 fun RcBottomBar(
-    boards: List<BoardRef>,
+    groups: List<BarGroup>,
     selected: String,
     onBoard: (String) -> Unit,
     jobs: List<JobRow> = emptyList(),
+    menu: BarMenu = remember { BarMenu() },
 ) {
     val c = LocalRc.current
-    val list = rememberLazyListState()
-    val at = boards.indexOfFirst { it.key == selected }
-    // A board opened from elsewhere is brought into view; one that is whole in view does not move the bar.
-    LaunchedEffect(at) {
-        if (at < 0) return@LaunchedEffect
-        val info = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
-        val whole = info.visibleItemsInfo.any { it.index == at && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
-        if (!whole) list.animateScrollToItem(at, -info.viewportSize.width / 3)
-    }
-    LazyRow(
-        // Above Android's own gesture strip, where a sideways swipe changes the app; and a swipe that begins at the
-        // screen's edge scrolls the bar, it is not Back.
-        Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(28.dp).systemGestureExclusion().selectableGroup(),
-        state = list,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        items(boards, key = { it.key }) { b ->
-            val on = b.key == selected
-            val tint = if (on) c.accent else c.muted
-            Row(
-                Modifier.fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
-                    .selectable(selected = on, role = Role.Tab) { onBoard(b.key) }.padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                    V1Icon(b.icon, tint, 16.dp)
-                    jobs.firstOrNull { b.key in it.produces }?.let { job ->
-                        Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
+    // Entered when a menu opens, so it is asked before the screens' own Back.
+    if (menu.open != null) BackHandler { menu.open = null }
+    // The board can change without the menu, by a notification: no menu stays open over the new one.
+    LaunchedEffect(selected) { menu.open = null }
+    // Above Android's own gesture strip, where a sideways swipe changes the app.
+    BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
+        // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).fillMaxHeight().selectableGroup(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            groups.forEach { g ->
+                val on = g.boards.any { it.key == selected }
+                val tint = if (on) c.accent else c.muted
+                Box {
+                    Column(
+                        Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
+                            .selectable(selected = on, role = Role.DropdownList) { menu.open = g.label.takeIf { it != menu.open } }
+                            // TalkBack says expanded or collapsed by which of the two there is.
+                            .semantics { if (menu.open == g.label) collapse { menu.open = null; true } else expand { menu.open = g.label; true } }.padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    ) {
+                        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                            V1Icon(g.icon, tint, 16.dp)
+                            // A job writes one of the menu's boards; the menu says which.
+                            jobs.firstOrNull { job -> g.boards.any { it.key in job.produces } }?.let { job ->
+                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
+                            }
+                        }
+                        Text(g.label, color = tint, fontSize = 11.sp, maxLines = 1)
+                    }
+                    // Not focusable: a focusable menu takes the next tap for itself, and another main menu needed two.
+                    DropdownMenu(
+                        expanded = menu.open == g.label,
+                        onDismissRequest = { menu.open = null },
+                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+                        containerColor = c.card,
+                    ) {
+                        g.boards.forEach { b ->
+                            val shown = b.key == selected
+                            val ink = if (shown) c.accent else c.fg
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        V1Icon(b.icon, ink, 16.dp)
+                                        Text(b.name, color = ink, fontSize = 13.sp, maxLines = 1)
+                                        jobs.firstOrNull { b.key in it.produces }?.let { Text(jobWord(it), color = c.amber, fontSize = 11.sp, maxLines = 1) }
+                                    }
+                                },
+                                onClick = { menu.open = null; onBoard(b.key) },
+                                modifier = Modifier.background(if (shown) c.accentSoft else Color.Transparent).semantics { this.selected = shown },
+                            )
+                        }
                     }
                 }
-                Text(b.name, color = tint, fontSize = 11.sp, maxLines = 1)
             }
         }
     }
@@ -373,6 +417,6 @@ fun PreviewFrame() {
         RcScreenToolbar("Watch lists", state = null, count = null, refreshLabel = null, onRefresh = null)
         Box(Modifier.weight(1f))
         RcStatusLine("Door · checked just now")
-        RcBottomBar(BAR_BOARDS, selected = "module_watchlists", onBoard = {})
+        RcBottomBar(BAR_GROUPS, selected = "module_watchlists", onBoard = {})
     }
 }

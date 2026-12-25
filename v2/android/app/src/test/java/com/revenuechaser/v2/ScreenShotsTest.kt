@@ -14,14 +14,19 @@ import com.revenuechaser.v2.ui.LivePane
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +54,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.TAILNET_OFF
@@ -185,7 +192,9 @@ import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
-import com.revenuechaser.v2.ui.BAR_BOARDS
+import com.revenuechaser.v2.ui.BAR_GROUPS
+import com.revenuechaser.v2.ui.BarMenu
+import com.revenuechaser.v2.ui.RcBarScrim
 import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
@@ -1780,16 +1789,68 @@ class ScreenShotsTest {
         capture()
     }
 
-    @Test fun boardBarMovesToTheShownBoard() {
+    @Test fun boardBarOpensTheBoardsOfAMainMenu() {
         val shown = androidx.compose.runtime.mutableStateOf("module_welcome")
-        shot { RcBottomBar(BAR_BOARDS, shown.value, { shown.value = it }) }
-        compose.onNodeWithText("Welcome").assertIsSelected()
+        shot { RcBottomBar(BAR_GROUPS, shown.value, { shown.value = it }) }
+        compose.onNodeWithText("Home").assertIsSelected().assertHeightIsEqualTo(56.dp)
+        compose.onNodeWithText("News").assertDoesNotExist()
+        compose.onNodeWithText("Market").performClick()
+        assertEquals("module_welcome", shown.value)   // the main menu itself opens no board
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("VIX").performClick()
+        assertEquals("module_vix", shown.value)
+        compose.onNodeWithText("Market").assertIsSelected()
+        compose.onNodeWithText("News").assertDoesNotExist()
+    }
+
+    /** The taps go to the root, so that the open menu's own window lets the next one through is seen only on a phone. */
+    @Test fun boardBarHasOneMenuOpenAndClosesIt() {
+        val menu = BarMenu()
+        var pressed = 0
+        var back: OnBackPressedDispatcher? = null
+        shot {
+            back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxSize().clickable { pressed++ }) { androidx.compose.material3.Text("the page") }
+                RcBottomBar(BAR_GROUPS, "module_welcome", {}, menu = menu)
+            }
+            RcBarScrim(menu)
+        }
+        compose.onNodeWithText("Market").performTouchInput { click() }
+        compose.onNodeWithText("News").assertIsDisplayed()
+        compose.onNodeWithText("Screeners").performTouchInput { click() }
+        compose.onNodeWithText("News").assertDoesNotExist()
+        compose.onNodeWithText("LEAPS").assertIsDisplayed()
+        compose.onNodeWithText("Screeners").performTouchInput { click() }   // the same one closes
+        compose.onNodeWithText("LEAPS").assertDoesNotExist()
+        compose.onNodeWithText("System").performTouchInput { click() }
+        compose.onNodeWithText("the page").performTouchInput { click() }    // the page is not pressed through an open menu
         compose.onNodeWithText("Settings").assertDoesNotExist()
-        shown.value = "module_settings"
-        compose.onNodeWithText("Settings").assertIsDisplayed().assertIsSelected()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("News"))
-        compose.onNodeWithText("News").performClick()
-        assertEquals("module_news", shown.value)
+        assertEquals(0, pressed)
+        compose.onNodeWithText("Links").performTouchInput { click() }
+        compose.onNodeWithText("the page").performTouchInput { swipeUp() }  // nor is it scrolled
+        compose.onNodeWithText("Relatedness").assertDoesNotExist()
+        assertEquals(0, pressed)
+        compose.onNodeWithText("System").performTouchInput { click() }
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+        compose.runOnUiThread { back!!.onBackPressed() }
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun boardBarMenu() {
+        shot { PreviewFrame() }
+        compose.onNodeWithText("Market").performClick()
+        compose.waitForIdle()
+        captureScreenRoboImage()   // the menu is a window of its own
+    }
+
+    @Config(qualifiers = "w360dp-h806dp-xxhdpi")
+    @Test fun boardBarNarrowAndLarge() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        shot { RcBottomBar(BAR_GROUPS, "module_welcome", {}) }
+        compose.onNodeWithText("System").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("Settings").assertIsDisplayed()
     }
 
     @Test fun jobStrip() {
@@ -1799,7 +1860,7 @@ class ScreenShotsTest {
             Column {
                 JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
                 RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
-                RcBottomBar(BAR_BOARDS, "module_leaps", {}, jobs = listOf(job("a", "running")))
+                RcBottomBar(BAR_GROUPS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
         compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()

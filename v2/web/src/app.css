@@ -38,7 +38,7 @@ body {
 .rc-brand { display: flex; flex: none; justify-content: center; padding: 0 0 var(--sp-2); }
 .rc-brand-icon { display: block; width: 40px; height: 40px; border-radius: 10px; }
 .rc-sidebar-group { flex: none; border-top: 1px solid var(--border); }
-/* 9 px in the 64 px rail, under the 11 px floor of the type scale: "Classification" and "Fundamentals" at 10 px do not
+/* 9 px in the 64 px rail, under the 11 px floor of the type scale: "Fundamentals" at 10 px does not
    fit there (avo 10 Dec 2026: "altına küçük fundamentals"). */
 .rc-sidebar-header {
   display: flex;

@@ -115,6 +115,8 @@ import com.revenuechaser.v2.repo.watchPostJson
 import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.BAR_BOARDS
+import com.revenuechaser.v2.ui.BAR_GROUPS
+import com.revenuechaser.v2.ui.BarMenu
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.Dest
@@ -131,6 +133,7 @@ import com.revenuechaser.v2.ui.parseRegistry
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
+import com.revenuechaser.v2.ui.RcBarScrim
 import com.revenuechaser.v2.ui.RcBottomBar
 import com.revenuechaser.v2.ui.RcCommandSheet
 import com.revenuechaser.v2.ui.RcNotice
@@ -1163,6 +1166,7 @@ fun App(vm: RcViewModel) {
     val boardOn = { p: Int -> when (p) { 0 -> "module_welcome"; 1 -> "module_watchlists"; 2 -> screenersKey; else -> moreKey } }
     // The page the swipe comes to rest on: the ones it passes are not opened.
     val openTab = boardOn(pager.settledPage)
+    val barMenu = remember { BarMenu() }
     LaunchedEffect(Unit) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.watchJobs() } }
     LaunchedEffect(openTab) { vm.jobsLane.opened(openTab) }
     LaunchedEffect(openTab, jobsDone) { vm.readFacts(openTab)?.let { facts = it } }
@@ -2038,8 +2042,9 @@ fun App(vm: RcViewModel) {
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
                 RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 // Where the pager is going, not the pages it passes on the way.
-                RcBottomBar(BAR_BOARDS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs)
+                RcBottomBar(BAR_GROUPS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs, menu = barMenu)
             }
+            RcBarScrim(barMenu)
         }
 
         if (search) {
