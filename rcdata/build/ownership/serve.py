@@ -40,20 +40,19 @@
   read as $79B). A holding whose VALUE lies 300 times or more **below** its price has a wrong VALUE or a wrong count,
   and it is read at its price, as above, but where one of these says that the count is wrong:
 
-  - *The filer's own quarter before*, from its lines of the CUSIP that agreed with the price then (``AGREE_BAND``): a
-    filed count within ``NEAR`` times of it stays, before any of the others (RADX of Stonepine); else VALUE over price
-    is the count when it lies nearer to it than the filed one.
   - *Swapped columns*: the VALUE field times the price is the share field within 1 % (``SWAP_ROOM``), in ``SWAPS`` or
     more lines of the filing. They are swapped back, with the filing's other lines that look so at the price of another
     day (``SWAP_WIDE``). A plain error of units looks swapped at a price near $31.6, the root of 1,000 (Feltz 2016 Q2,
     Janus 2022 Q3), so such a line is not one of the three.
-  - *No error of units, and no room for it*: a VALUE in the wrong unit is 1,000 or a million times off, within
-    ``UNIT_ROOM`` or one unit of the field. Of a filer's other low lines nothing says which field is wrong, so they are
-    priced up from the smallest on while together they stay under ``DOUBT_ROOM`` of its lines that agree with their
-    price; a larger one is a wrong count (Advisor Group's AMZN 2020 Q1 at $69bn, class B shares under BRK-A).
-  - *More than everyone else*: its lines of the CUSIP hold more shares than all the holders whose lines agree with the
-    price, and those are ``MANY_HOLDERS`` or more; or ``AGREE_HOLDERS`` or more at a price of ``DEAR`` or more in a
-    filer the median test can judge (``MIN_NAMES``): a preferred of $1,000 counted by its face amount.
+  - *The filer's own quarters before and after*, from its lines of the CUSIP that agreed with the price then
+    (``AGREE_BAND``): a filed count within ``NEAR`` times of one of them stays (RADX of Stonepine, BC Partners' CHWY),
+    and VALUE over price within ``AGREE_BAND`` times of one is the count. The newest quarter has no quarter after, so
+    it is judged again when the next one comes in.
+  - *A billion dollars that neither quarter confirms* (``DOUBT_USD``): the count is wrong when the VALUE is not off by
+    1,000 or a million, as a wrong unit is (``UNIT_ROOM`` or one unit of the field: Castleview's BRK-A 2021 Q4 at
+    $4.5T), or when the filer would hold more shares than all the ``AGREE_HOLDERS`` or more whose lines agree with the
+    price (Russell's BAC-PL). Below a billion the line is read at its price: of 27 real positions such a guess broke
+    in 18 quarters, 25 were smaller.
 
   The VALUE then stands and the shares are VALUE over price. ``share_row_replaced`` on the issues board. Nothing
   else changes a filed share count, but a line's units (``LINE_MOVES``). A low line that agrees with the price of the
@@ -169,21 +168,22 @@ does not read millions of holdings again.
 
 **Per quarter** (avo, 23 Nov 2026: the whole derive spilled 57 GB and filled the SSD): a ``sec/13f`` run on the live
 copy derives again only the quarters its changed filing days reach (``_quarters``) and keeps every other quarter's rows
-as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices are checked against Q's,
-``_consensus_guard``) and Q+2 (its flows start from Q+1's positions), a quarter whose close on the SEC's data set
-flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of it is touched or it moved.
-Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its own quarter and, by the
-rule for a returning share, the one after it, once filings for it are held: until then a share that became reportable
-reads as a buy (#2664). What those quarters read goes three quarters further back and one further on (the
-shares of the quarter before a derived one are judged by the one before that, #2850). Measured on the live file over
-20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a usual day derives 9 of
-54 quarters and reads 12. shortcut: a price that one changed quarter moves in the next (``_consensus_guard``) can move a
-share count two quarters on, and that quarter's successor keeps its flow until a whole derive. It derives
-everything instead when the live file has no 13F tables of this shape or no family map, the spine Parquet it reads
-changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is read yet, the first
-served quarter moved, or a filer family changed in a quarter it keeps (``FAMILY_TABLE``). Issues are written by a whole
-derive only. shortcut: a kept quarter keeps the spine's names and the prices store's split factors of its last derive
-until this dataset's own run derives everything; upgrade when a spine change must reach the 13F board within the hour.
+as the live file has them. A changed quarter Q reaches Q-1 and Q+1 (their consensus prices and wrong share counts are
+checked against Q's, ``_consensus_guard`` and #2850) and Q+2 (its flows start from Q+1's positions), a quarter whose
+close on the SEC's data set flipped is changed too, and the style window (``STYLE_QUARTERS``) comes whole when any of
+it is touched or it moved. Every 13(f) list that arrived since the live file was built (``sec/13f_list``) changes its
+own quarter and, by the rule for a returning share, the one after it, once filings for it are held: until then a share
+that became reportable reads as a buy (#2664). What those quarters read goes three quarters further back and one
+further on (the shares of the quarter before a derived one are judged by the quarters around it, #2850). Measured on
+the live file over 20 Oct-20 Nov 2026: a filing day reaches 2-40 report periods (amendments and late filers), so a
+usual day derives 9 of 54 quarters and reads 12. shortcut: a price that one changed quarter moves in the next
+(``_consensus_guard``) can move a share count two quarters on, and that quarter's successor keeps its flow until a
+whole derive. It derives everything instead when the live file has no 13F tables of this shape or no family map, the
+spine Parquet it reads changed, this dataset's build code changed, UW has a new snapshot, no SEC data-set listing is
+read yet, the first served quarter moved, or a filer family changed in a quarter it keeps (``FAMILY_TABLE``). Issues
+are written by a whole derive only. shortcut: a kept quarter keeps the spine's names and the prices store's split
+factors of its last derive until this dataset's own run derives everything; upgrade when a spine change must reach the
+13F board within the hour.
 
 **Build issues** (``ISSUE_KINDS``), written once the file is live: ``spine_missing``, ``cusip_owner_differs``,
 ``cusip_unmapped_large`` (the ``UNMAPPED_TOP`` largest CUSIPs no source names, of the newest complete quarter, as
@@ -240,12 +240,10 @@ SWAP_ROOM = 1.01
 SWAP_WIDE = 1.5
 SWAPS = 3
 UNIT_ROOM = 0.05
-DOUBT_ROOM = 0.1                         # of a filer's clean lines: what its doubtful ones may add
-MANY_HOLDERS = 100
-DEAR = 300.0                             # dollars a share
+DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
-NEAR = 10.0                              # a count this near the filer's quarter before is the same position
+NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
 DEADLINE_DAYS = 45
@@ -1269,8 +1267,7 @@ class OwnershipServe:
         (#932: 836 trillion shares put 2017 Q3 at $15,848T, a million times its cover)."""
         _by_period(con, periods, "_far", f"""
             SELECT l.rowid, l.cik, l.period, l.cusip, l.filer_name, l.shares, l.value_usd * coalesce(x.factor, 1.0),
-                   p.px, coalesce(x.factor, 1.0), l.value_scale, coalesce(x.names, 0) >= {MIN_NAMES},
-                   l.cover_value * coalesce(x.factor, 1.0)
+                   p.px, coalesce(x.factor, 1.0), l.value_scale, l.cover_value * coalesce(x.factor, 1.0)
             FROM _long l JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
             LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
             WHERE l.period = ? AND l.shares > 0 AND l.value_usd > 0
@@ -1278,8 +1275,9 @@ class OwnershipServe:
                    OR l.value_usd * coalesce(x.factor, 1.0) * {ROW_BAND!r} < l.shares * p.px)""",
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("shares", "DOUBLE"), ("value", "DOUBLE"), ("px", "DOUBLE"), ("factor", "DOUBLE"),
-                    ("scale", "INTEGER"), ("judged", "BOOLEAN"), ("cover", "DOUBLE")])
+                    ("scale", "INTEGER"), ("cover", "DOUBLE")])
         before = "CAST(date_trunc('quarter', CAST(? AS DATE)) - INTERVAL 1 DAY AS DATE)"
+        after = "last_day(CAST(? AS DATE) + INTERVAL 3 MONTH)"
         _by_period(con, periods, "_rowfix", f"""
             WITH f AS (SELECT * FROM _far WHERE period = ?),
                  mine AS (SELECT cik, cusip, sum(shares) AS shares FROM f GROUP BY ALL),
@@ -1289,17 +1287,16 @@ class OwnershipServe:
                            WHERE l.period = ? AND l.shares > 0 AND l.cusip IN (SELECT cusip FROM f)
                              AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
                                  BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
-                 was AS (SELECT l.cik, l.cusip, sum(l.shares) AS shares
-                         FROM _long l JOIN mine m ON m.cik = l.cik AND m.cusip = l.cusip
-                         JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
-                         LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-                         WHERE l.period = {before} AND l.shares > 0
-                           AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
-                               BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
-                 rest AS (SELECT l.cik, sum(l.value_usd * coalesce(x.factor, 1.0)) AS clean
-                          FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
-                          WHERE l.period = ? AND l.cik IN (SELECT cik FROM f) AND l.rowid NOT IN (SELECT rid FROM f)
-                          GROUP BY ALL),
+                 near AS (SELECT l.cik, l.cusip, l.period, sum(l.shares) AS shares
+                          FROM _long l JOIN mine m ON m.cik = l.cik AND m.cusip = l.cusip
+                          JOIN _px p ON p.cusip = l.cusip AND p.period = l.period
+                          LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
+                          WHERE l.period IN ({before}, {after}) AND l.shares > 0
+                            AND l.value_usd * coalesce(x.factor, 1.0) / l.shares / p.px
+                                BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r} GROUP BY ALL),
+                 seen AS (SELECT f.rid, min(abs(ln(f.shares / n.shares))) AS off_filed,
+                                 min(abs(ln(f.value / f.px / n.shares))) AS off_priced
+                          FROM f JOIN near n ON n.cik = f.cik AND n.cusip = f.cusip GROUP BY ALL),
                  u AS (SELECT f.*, f.value < f.shares * f.px AS low,
                               list_bool_or([abs(f.shares * f.px / z - f.value)
                                             <= {UNIT_ROOM!r} * f.value + f.factor * f.scale
@@ -1309,24 +1306,17 @@ class OwnershipServe:
                                    WHEN low AND {_near("f.value * f.px", "f.shares", SWAP_WIDE)}
                                      THEN f.value END AS held,
                               held IS NOT NULL AND NOT unit AND {_near("held * f.px", "f.shares", SWAP_ROOM)} AS swap,
-                              m.shares > a.shares AND (a.holders >= {MANY_HOLDERS} OR a.holders >= {AGREE_HOLDERS}
-                                                       AND f.judged AND f.px >= {DEAR!r}) AS too_many,
-                              abs(ln(f.shares / was.shares)) AS off_filed,
-                              abs(ln(f.value / f.px / was.shares)) AS off_priced,
+                              m.shares > a.shares AND a.holders >= {AGREE_HOLDERS} AS too_many,
+                              seen.off_filed, seen.off_priced,
                               low AND {_near("f.value / f.shares", "b.px", AGREE_BAND)} AS as_before
                        FROM f JOIN mine m USING (cik, cusip) LEFT JOIN agree a USING (cusip)
-                       LEFT JOIN was ON was.cik = f.cik AND was.cusip = f.cusip
+                       LEFT JOIN seen ON seen.rid = f.rid
                        LEFT JOIN _px b ON b.cusip = f.cusip AND b.period = {before}),
-                 w AS (SELECT u.*, {SWAPS} <= count(*) FILTER (WHERE swap) OVER (PARTITION BY u.cik) AS swapper,
-                              sum(shares * px) FILTER (WHERE low AND NOT unit
-                                                         AND (off_filed <= ln({NEAR!r})) IS NOT TRUE)
-                                  OVER (PARTITION BY u.cik ORDER BY shares * px, rid ROWS UNBOUNDED PRECEDING)
-                                  > {DOUBT_ROOM!r} * coalesce(rest.clean, 0) AS no_room
-                       FROM u LEFT JOIN rest ON rest.cik = u.cik),
-                 k AS (SELECT *, CASE WHEN low AND off_filed <= ln({NEAR!r}) THEN 'value'
-                                      WHEN swapper AND held IS NOT NULL THEN 'swapped'
-                                      WHEN low AND off_priced < off_filed THEN 'shares'
-                                      WHEN low AND (too_many OR NOT unit AND no_room) THEN 'shares'
+                 w AS (SELECT *, {SWAPS} <= count(*) FILTER (WHERE swap) OVER (PARTITION BY cik) AS swapper FROM u),
+                 k AS (SELECT *, CASE WHEN swapper AND held IS NOT NULL THEN 'swapped'
+                                      WHEN low AND off_filed <= ln({NEAR!r}) THEN 'value'
+                                      WHEN low AND off_priced <= ln({AGREE_BAND!r}) THEN 'shares'
+                                      WHEN low AND shares * px >= {DOUBT_USD!r} AND (too_many OR NOT unit) THEN 'shares'
                                       ELSE 'value' END AS how
                        FROM w WHERE as_before IS NOT TRUE)
             SELECT rid, cik, period, cusip, filer_name, value, factor, shares, how,

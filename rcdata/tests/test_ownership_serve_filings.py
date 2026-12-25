@@ -259,11 +259,12 @@ def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cove
 
 def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, http_mock):
     """#2850, live: BAC-PL 2021 Q4 at 1,000 times its shares made $79M read as $79B. Filer 5 holds more MSFT than all
-    the others together at $400 (Russell's BAC-PL); its GME too, but at $25 a fund can (Stonepine's RADX); its BF-B is
+    the others together at $400 (Russell's BAC-PL); its GME too, but for less than the limit; its BF-B is
     1,160 times off, no error of units (Squarepoint's BRK-A 2022 Q3). Filer 6 has three swapped lines and a fourth
     at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000 times off, as units are, and no more
-    than the others hold; its BF-B is 1,450 times off, but small beside its clean lines."""
+    than the others hold; its BF-B is 1,450 times off, but small."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
+    monkeypatch.setattr(serve, "DOUBT_USD", 5e6)
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
@@ -300,9 +301,10 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert "6 holdings whose share count was wrong by 300 times or more" in row["note"]
 
 
-def test_the_quarter_before_says_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
+def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
     """#2850: filer 5 held 100 MSFT and now writes 100,000 at the old value (Mizuho's ON, 2026 Q3); filer 6 holds
-    100,000 in both quarters and writes the second value in thousands (Stonepine's RADX): its shares stay."""
+    100,000 in both quarters and writes the second value in thousands (Stonepine's RADX): its shares stay. Filer 4 wrote
+    100,000 in the first quarter and 100 in the second."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
@@ -316,7 +318,7 @@ def test_the_quarter_before_says_whether_the_count_or_the_value_is_wrong(monkeyp
                 book[0] = _h("ISSUER 594918104", "594918104", *odd[i])
             filers.append(_f(f"000200000{i}-26-{first + i:06d}", 2000000 + i, when, book, period=period))
         e.add_day(when, filers)
-    day(0, "2026-08-10", "06-30-2026", {6: (40_000_000, 100_000)})
+    day(0, "2026-08-10", "06-30-2026", {4: (40_000, 100_000), 6: (40_000_000, 100_000)})
     day(10, "2026-10-27", "09-30-2026", {5: (40_000, 100_000), 6: (40_000, 100_000)})
     e.install(http_mock)
     for when in ("2026-08-10", "2026-10-27"):
@@ -325,8 +327,8 @@ def test_the_quarter_before_says_whether_the_count_or_the_value_is_wrong(monkeyp
     assert _served("SELECT period, shares, value, buy_flow, sell_flow FROM sec13f_ticker_period WHERE ticker = 'MSFT' "
                    "ORDER BY period") == [(Q2, 100_500.0, 40_200_000.0, None, None),
                                           (Q3, 100_500.0, 40_200_000.0, 0.0, 0.0)]
-    assert {k: key.split("|")[0] for k, key in _issues() if k.endswith("_row_replaced")} == {
-        "share_row_replaced": "2000005", "value_row_replaced": "2000006"}
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000004"), ("share_row_replaced", "2000005"), ("value_row_replaced", "2000006")}
 
 
 def test_a_price_set_by_filers_who_wrote_dollars_too_early_is_taken_again(monkeypatch, http_mock):
