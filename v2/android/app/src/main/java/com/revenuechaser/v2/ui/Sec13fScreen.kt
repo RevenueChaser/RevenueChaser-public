@@ -144,6 +144,8 @@ fun Sec13fScreen(
     var watchFor by remember { mutableStateOf<String?>(null) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     var congressRead by remember { mutableStateOf(false) }
+    // A company without a row says so in its own sheet.
+    askedOf(F13_BOARD, run != null) { ui.place = ui.place.copy(tab = "Tickers"); openFor = it; true }
     LaunchedEffect(head) { head?.let { ui.defaults = it.defaults; ui.mark = it.mark } }
     val onList = { ticker: String -> lists.any { ticker in it.tickers } }
     // The Sector filter's tree is that of every row.
@@ -258,7 +260,7 @@ fun Sec13fScreen(
     if (sortOpen && head != null) ModalBottomSheet(onDismissRequest = { sortOpen = false }, containerColor = c.card) {
         SortSheet(head.columns, sort ?: head.order) { ui.sort = it }
     }
-    openFor?.let { ticker ->
+    openFor?.takeIf { !LocalCompany.current.up }?.let { ticker ->
         // Here and not in the press: a sheet that the system brings back after the app was closed asks for its row too.
         LaunchedEffect(ticker, run != null) { if (run != null) onOpen(ticker) }
         ModalBottomSheet(onDismissRequest = { openFor = null; onOpen(null) }, containerColor = c.card) {

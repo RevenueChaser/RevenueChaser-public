@@ -120,13 +120,31 @@ class OipdTest {
         val (density, cumulative, smile) = oipdCharts(first)
         assertEquals(listOf("Risk-neutral distribution", "Cumulative probability", "SVI volatility smile"), listOf(density.title, cumulative.title, smile.title))
         assertEquals(density.labels, cumulative.labels)
-        assertTrue(density.method, density.method.endsWith("Half of it lies between 99.04 and 107.82."))
+        assertTrue(density.method, "Half of it lies between 99.04 and 107.82." in density.method)
         assertEquals(setOf("Market IV"), smile.points)
         assertTrue(smile.joined)
         val market = smile.series.first { it.first == "Market IV" }.second
         assertEquals(first.market.size, market.count { it != null })
         assertEquals("In percent", first.market[0].second * 100, market.first { it != null }!!, 1e-9)
         assertEquals(smile.across!!.at, smile.across!!.at!!.sorted())
+    }
+
+    @Test fun aCurveIsDashedPastTheQuotedStrikesAndTheExpirySaysWhichEndLiesThere() {
+        assertNull(first.pastQuotes)
+        assertEquals("The 5% point lies below the lowest quoted strike used (76): an estimate of the curve, not something the quotes say.", flagged.pastQuotes)
+        for ((panel, whole) in oipdCharts(flagged).take(2).zip(listOf(flagged.pdf, flagged.cdf))) {
+            val (inside, outside) = panel.series.map { it.second }
+            assertEquals("${panel.name} past the quotes", panel.series[1].first)
+            assertEquals(setOf(panel.series[1].first), panel.dashed)
+            assertEquals(flagged.prices.map { it in 76.0..132.0 }, inside.map { it != null })
+            assertEquals("Both parts together are the whole curve", whole, inside.zip(outside) { a, b -> a ?: b })
+            assertEquals("They meet at each end of the quotes", 2, inside.zip(outside).count { (a, b) -> a != null && b != null })
+            assertTrue(panel.method, panel.method.endsWith("Dashed: outside the quoted strikes used, 76 to 132, where the curve is an estimate."))
+        }
+        // An answer kept from an older server has no strikes: one whole line, as before.
+        val old = OipdExpiry(Json.parseToJsonElement("""{"curve":{"S":[90,100,110],"pdf":[0.1,0.3,0.1],"cdf":[0.1,0.5,0.9]}}""").jsonObject)
+        assertEquals(listOf(1, 1), oipdCharts(old).map { it.series.size })
+        assertNull(old.pastQuotes)
     }
 
     @Test fun theExpiryMapKeepsV1sLeadersTintsAndTotals() {
@@ -162,7 +180,7 @@ class OipdTest {
     }
 
     @Test fun aSavedViewIsTheWebsAndKeepsWhatThisAppDoesNotKnow() {
-        val ui = OipdUiState().apply { ticker = "ALDR"; query = "sys"; place = OipdPlace(map = true, measure = "vega"); filters = FilterState(index = "S&P 500") }
+        val ui = OipdUiState().apply { ticker = "ALDR"; query = "sys"; place = OipdPlace("map", "vega"); filters = FilterState(index = "S&P 500") }
         val view = ui.capture()
         assertEquals(setOf("filters", "query", "focal", "tab", "measure"), view.keys)
         assertEquals(listOf("map", "vega", "ALDR", "sys"), listOf("tab", "measure", "focal", "query").map { (view[it] as JsonPrimitive).content })

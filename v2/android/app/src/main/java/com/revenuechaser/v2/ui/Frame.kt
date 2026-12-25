@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.JobRow
 
 private const val ICON_SEARCH = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M20 20l-4-4"
@@ -230,12 +231,24 @@ fun RcStatusLine(text: String) {
     }
 }
 
+private const val FOUND = 30
+/** The names a typed text means: the ticker itself first, then tickers that begin with it, then names that hold it. When
+ * nothing is found, what has a ticker's form is offered all the same, and its page says whether it is known. */
+fun commandTickers(query: String, names: List<TickerName>): List<TickerName> {
+    if (query.isEmpty()) return emptyList()
+    val (begin, rest) = names.filter { it.ticker.contains(query, true) || it.name.contains(query, true) }.partition { it.ticker.startsWith(query, true) }
+    val found = (begin.sortedBy { it.ticker.length } + rest).take(FOUND)
+    val typed = newsTicker(query)
+    return if (typed == null || found.isNotEmpty()) found else listOf(TickerName(typed, ""))
+}
+
 /** Search over boards and tickers: a 28 dp field, board rows, then up to 30 ticker rows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RcCommandSheet(
     boards: List<BoardRef>,
-    tickers: List<String>,
+    /** Every known name; empty until it is read: a typed ticker opens all the same. */
+    names: List<TickerName>,
     onBoard: (String) -> Unit,
     onTicker: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -244,7 +257,7 @@ fun RcCommandSheet(
     var query by remember { mutableStateOf("") }
     val q = query.trim()
     val matchedBoards = boards.filter { q.isEmpty() || it.name.contains(q, true) || it.key.contains(q, true) }
-    val matchedTickers = if (q.isEmpty()) emptyList() else tickers.filter { it.contains(q, true) }.take(30)
+    val matchedTickers = remember(q, names) { commandTickers(q, names) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
             Box(
@@ -279,12 +292,13 @@ fun RcCommandSheet(
                 }
                 matchedTickers.forEach { t ->
                     Row(
-                        Modifier.fillMaxWidth().height(36.dp).clickable { onTicker(t) },
+                        Modifier.fillMaxWidth().height(36.dp).clickable { onTicker(t.ticker) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        RcSymbolTile(t)
-                        Text(t, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        RcSymbolTile(t.ticker)
+                        Text(t.ticker, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(t.name, color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

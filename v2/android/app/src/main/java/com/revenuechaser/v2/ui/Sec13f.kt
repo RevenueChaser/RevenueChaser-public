@@ -275,6 +275,8 @@ class F13Panel(
     val bands: List<F13Band> = emptyList(),
     /** The series drawn as points, without a line. */
     val points: Set<String> = emptySet(),
+    /** The series drawn dashed from end to end. */
+    val dashed: Set<String> = emptySet(),
     /** The series drawn as short level lines under the points: a point on the same value stands on its line and both are seen. */
     val levels: Set<String> = emptySet(),
     /** A line goes on over a place where it has no value. */

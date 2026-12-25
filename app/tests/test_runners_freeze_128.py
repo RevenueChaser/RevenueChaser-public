@@ -108,6 +108,18 @@ def test_a_refresh_never_freezes(order, freezers, runner):
     assert not [c for c in order if c.endswith(".freeze")]
 
 
+@pytest.mark.parametrize("runner, board", [("run_swing", "module_swing_potential"), ("run_fundamentals", "module_fundamentals"),
+                                           ("run_asymmetric_growth", "module_asymmetric_growth")])
+def test_only_a_fetch_checks_the_board_alerts(order, freezers, runner, board, monkeypatch):
+    """#1238 step 17: a Refresh shows the last Fetch again, so it has nothing to say; a Fetch hands its result over."""
+    seen = []
+    monkeypatch.setattr(runners.board_alerts, "after_run", lambda *a: seen.append(a[:2]))
+    getattr(runners, runner)(None, no_fetch=True)
+    assert seen == []
+    getattr(runners, runner)(None)
+    assert seen == [(board, {"run_swing": SWING_PAYLOAD, "run_fundamentals": FUND_PAYLOAD}.get(runner, AG_RESULT))]
+
+
 @pytest.mark.parametrize("runner", ["run_swing", "run_fundamentals", "run_asymmetric_growth"])
 def test_a_refresh_writes_no_ledger_rows_even_with_the_real_freezers(order, runner, monkeypatch):
     """The refresh-purity proof: with the real freeze functions and a post-close clock, no_fetch

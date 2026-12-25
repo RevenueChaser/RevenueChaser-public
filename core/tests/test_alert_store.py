@@ -134,7 +134,10 @@ def client(rawstore_tmp_db):
 
 def test_the_routes_set_list_arm_and_delete_and_record_who(client):
     base = "/api/settings/alerts"
-    assert client.get(base).get_json() == {"ok": True, "alerts": [], "fired": [], "armed": 0, "armed_max": 30}
+    empty = client.get(base).get_json()
+    # The board half of the same answer: its options are read in app/tests/test_board_alerts.py.
+    assert empty.pop("board_options") and empty.pop("points_max") == 8
+    assert empty == {"ok": True, "alerts": [], "fired": [], "armed": 0, "armed_max": 30, "boards": []}
     r = client.post(f"{base}/save", json={"ticker": "NVDA", "op": "above", "price": 150}, headers=LOGIN)
     alert = r.get_json()["alerts"][0]
     assert r.status_code == 200 and r.get_json()["armed"] == 1

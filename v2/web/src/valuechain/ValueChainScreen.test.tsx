@@ -46,7 +46,8 @@ const envelope = (companies: object[] = COMPANIES, asOf: string | null = '2026-1
 const answer = (body: unknown, status = 200) => () =>
   Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) } as Response);
 
-function open(more: Record<string, () => Promise<Response>> = {}) {
+function open(more: Record<string, () => Promise<Response>> = {}, address = '') {
+  if (address !== '') window.history.replaceState(null, '', `/?view=board&board=module_value_chain${address}`);
   const routes: Record<string, () => Promise<Response>> = {
     '/boards/module_value_chain': answer(envelope()),
     '/part/vc-head': answer({ data: HEAD }),
@@ -139,11 +140,10 @@ describe('the board', () => {
   }, 15_000);
 
   it('no data yet is not a failure: it says how the links come; a door that is down says so (SH9b)', async () => {
-    const empty = open({ '/boards/module_value_chain': answer({ detail: 'no envelope yet' }, 404) });
+    const empty = open({ '/boards/module_value_chain': answer({ detail: 'no envelope yet' }, 404) }, '&open=BBB');
     await waitFor(() => expect(notices(empty.container)).toContain('No companies with supplier / customer links yet. Fetch reads them from the stored SEC filings.'));
     expect(empty.container.querySelector('[data-rc="vc-sub"]')?.textContent).toContain('Last sync: no sync yet');
     expect(empty.container.querySelector('[data-rc="freshness"]')?.textContent).toBe('no data');
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'BBB');
     await waitFor(() => expect(notices(empty.container)).toContain('BBB is not on this board.'));
     empty.unmount();
     const down = open({ '/boards/module_value_chain': answer({}, 502) });
@@ -184,10 +184,10 @@ describe('a picked company', () => {
   it('that is not on the board is said, and the open one stays (#2627)', async () => {
     const { container } = open();
     await settled();
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'ETFX');
+    choose(picker(), 'ETFX');
     await waitFor(() => expect(notices(container)).toContain('ETFX is not on this board: it has no supplier or customer link.AAA stays open.'));
     expect(picker().value).toBe('AAA — AAA Corp');
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'CCC');
+    choose(picker(), 'CCC');
     await settled('CCC');
     expect(notices(container)).not.toContain('ETFX');
   });
@@ -198,7 +198,7 @@ describe('a picked company', () => {
     const search = screen.getByRole('searchbox', { name: 'Search ticker or name' });
     fireEvent.change(search, { target: { value: 'AAA' } });
     await waitFor(() => expect(names(container)).toContain('1 names'));
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'BBB');
+    choose(picker(), 'BBB');
     await waitFor(() => expect(notices(container)).toContain('BBB is hidden by your filters.AAA stays open.'));
     fireEvent.change(search, { target: { value: '' } });
     await waitFor(() => expect(notices(container)).not.toContain('BBB'));
@@ -226,8 +226,19 @@ describe('a picked company', () => {
     choose(picker(), 'zzzz');
     await waitFor(() => expect(container.querySelector('[data-rc="vc-pick"] [role="listbox"]')?.textContent).toBe('No matches — try fewer letters'));
     expect(notices(container)).not.toContain('not on this board');
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'zzzz'); // the top box asks the board for any text
-    await waitFor(() => expect(notices(container)).toContain('ZZZZ is not on this board.AAA stays open.'));
+  });
+
+  it('of the address opens, or is said when the filters hide it or it is not here, and the open one stays (#1238)', async () => {
+    const here = open({}, '&open=bbb');
+    await settled('BBB');
+    here.unmount();
+    window.localStorage.setItem(SHARED_KEY, JSON.stringify({ ...defaults(), mc: { b: [], min: 1e10, max: null } }));
+    const hidden = open({}, '&open=BBB');
+    await waitFor(() => expect(notices(hidden.container)).toContain('BBB is hidden by your filters.AAA stays open.'));
+    hidden.unmount();
+    window.localStorage.clear();
+    const away = open({}, '&open=ZZZZ');
+    await waitFor(() => expect(notices(away.container)).toContain('ZZZZ is not on this board.AAA stays open.'));
   });
 
   it('Enter opens no near match while the full ticker list is not there; the arrows still choose (#2677)', async () => {

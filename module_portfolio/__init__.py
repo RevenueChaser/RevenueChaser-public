@@ -6,10 +6,11 @@ never an amount, a ticker held or an account number. The tests use an invented r
 
 - ``flex.py`` turns the report's XML into rows;
 - ``store.py`` is the one reader and writer of the file;
-- ``job.py`` is the run: ask, read, check, store.
+- ``job.py`` is the run: ask, read, check, store;
+- ``v2.py`` is what the screen draws, for the owner's login only.
 
 The IBKR client is handed in by ``app/runners.py``: a board package imports no provider.
 """
 
-#: The board reads nothing from the builder's stores yet; the screen's pull request adds what it joins.
-READS = ()
+#: What the screen joins to a holding: the next report day, whether it is a fund, its name and its sector.
+READS = ("earnings.next", "fundamentals.earnings_event", "identity.etf", "identity.security")

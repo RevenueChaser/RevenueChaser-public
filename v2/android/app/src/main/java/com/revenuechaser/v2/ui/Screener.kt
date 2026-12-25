@@ -253,7 +253,7 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
             ticker = ticker,
             name = first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"),
             face = face.map { k -> lines.first { it.key == k } },
-            gates = gateCols.map { col -> GateChip("${col.label} ${cellText(col, c, kit).ifEmpty { DASH }}", kit.gateState(c, kit.gateColumns.getValue(col.key))) },
+            gates = gateCols.map { col -> GateChip((if (kit.gateNames) "${col.label} " else "") + cellText(col, c, kit).ifEmpty { DASH }, kit.gateState(c, kit.gateColumns.getValue(col.key))) },
             commodity = c.truthy("commodity"),
             lines = lines,
             muted = pool,

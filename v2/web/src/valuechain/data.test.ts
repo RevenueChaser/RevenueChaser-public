@@ -82,6 +82,7 @@ describe('Value Chain data', () => {
   it('sends a board with a screen of its own there, every other one to the screener', () => {
     expect(screenFor('?view=board&board=module_value_chain')).toBe('valuechain');
     expect(screenFor('?view=board&board=module_vix')).toBe('vix');
+    expect(screenFor('?view=board&board=module_portfolio')).toBe('portfolio');
     expect(screenFor('?view=board&board=module_backtest')).toBe('backtest');
     expect(screenFor('?view=board&board=module_comovement')).toBe('comovement');
     expect(screenFor('?view=board&board=module_relatedness')).toBe('relatedness');

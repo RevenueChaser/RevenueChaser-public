@@ -1,11 +1,23 @@
-/** avo's price alerts (#1238 step 17): the dashboard keeps them (`core/alert_store.py`), the live lane checks them
- * (`v2/live/alerts.py`), and the door says how the watch goes (`GET /api/v1/alerts`). */
+/** avo's alerts (#1238 step 17): the dashboard keeps them (`core/alert_store.py`, `app/board_alerts.py`), the live lane
+ * checks the price alerts (`v2/live/alerts.py`), and the door says how that watch goes (`GET /api/v1/alerts`). */
 import { stamp } from '../format/format';
 
 export type Op = 'above' | 'below';
 export type Message = { key: string; title: string; text: string; at: number; alert?: string; ticker?: string; price?: number; note?: string };
 export type Alert = { id: string; ticker: string; op: Op; price: number; note: string; armed_at: number; armed: boolean; fired: Message | null };
-export type Kept = { alerts: Alert[]; fired: Message[]; armed: number; armed_max: number };
+/** `true_now` names met it at the board's last run, of `day`; empty before the first one since alerts exist. */
+export type BoardAlert = { id: string; board: string; name: string; ticker: string; words: string; note: string; true_now: number; day: string };
+export type BoardOption = { board: string; name: string; conditions: { cond: string; words: string; level: boolean }[] };
+export type Kept = {
+  alerts: Alert[];
+  fired: Message[];
+  armed: number;
+  armed_max: number;
+  boards: BoardAlert[];
+  /** Absent from a dashboard older than the board alerts. */
+  board_options?: BoardOption[];
+  points_max: number;
+};
 
 /** The door's answer. Times are epoch seconds. */
 export type Watch = {
@@ -37,6 +49,12 @@ export function distance(alert: Alert, last: number | undefined): string {
   return `${(Math.abs(alert.price / last - 1) * 100).toFixed(1)}%`;
 }
 
+/** Whom a board alert held for: a count for any ticker, true or not true for one. */
+export function atLastRun(a: BoardAlert): string {
+  const held = a.ticker !== '' ? (a.true_now > 0 ? 'true' : 'not true') : `${a.true_now} ticker${a.true_now === 1 ? '' : 's'}`;
+  return a.day === '' ? `${held}, when set` : `${held}, data of ${a.day}`;
+}
+
 export type Line = { tone: 'pos' | 'amber' | 'neutral'; text: string };
 
 /** The live lane reads the alerts every 15 s; a copy older than this says nothing about now (the door's ALERTS_LATE_S). */
@@ -47,7 +65,7 @@ const manyOf = (n: number) => `${n} alert${n === 1 ? '' : 's'}`;
 
 /** Whether the armed alerts are watched now. `watch` is null when the door has no word from the live lane. */
 export function watchLine(armed: readonly Alert[], watch: Watch | null, why: string | null, nowMs: number): Line {
-  if (armed.length === 0) return { tone: 'neutral', text: 'No alert is armed.' };
+  if (armed.length === 0) return { tone: 'neutral', text: 'No price alert is armed.' };
   const many = manyOf(armed.length);
   if (watch === null) return { tone: 'amber', text: `${many} armed, but nothing watches them now: ${why ?? 'no answer from the live prices'}.` };
   const now = nowMs / 1000;

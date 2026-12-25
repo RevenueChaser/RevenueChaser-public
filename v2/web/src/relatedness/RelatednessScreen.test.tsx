@@ -257,11 +257,11 @@ describe('a picked company', () => {
   it('that is not here, or that the filters hide, is said, and the open one stays (RE3)', async () => {
     const { container } = open();
     await drawn(container);
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'ETFX');
+    choose(picker(), 'ETFX');
     await waitFor(() => expect(notices(container)).toContain('ETFX is not on this board: it has no business profile.ALDR stays open.'));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search ticker or name' }), { target: { value: 'alder' } });
     await waitFor(() => expect(names(container)).toContain('1 names'));
-    choose(screen.getByRole('combobox', { name: 'Ticker or board' }), 'BRIO');
+    choose(picker(), 'BRIO');
     await waitFor(() => expect(notices(container)).toContain('BRIO is hidden by your filters.ALDR stays open.'));
   });
 

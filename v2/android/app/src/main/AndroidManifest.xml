@@ -6,6 +6,17 @@
     <!-- The in-app update hands a digest-checked APK to Android's installer; Android asks avo to confirm each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- avo's price alerts (alerts/): Android asks once, from the Alerts screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The held line to the door while New York trades and an alert is armed (alerts/AlertWatch.kt); Android lets it
+         start by itself at the open only when the app is out of battery saving, which avo is asked for. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- An inexact alarm may come an hour after the open. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -27,6 +38,15 @@
         <receiver
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".alerts.AlertWatch"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Holds a request to the owner's own server so that a price alert arrives within seconds" />
+        </service>
 
     </application>
 </manifest>

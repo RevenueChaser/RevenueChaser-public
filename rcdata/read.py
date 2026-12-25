@@ -799,19 +799,23 @@ def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
                  wanted, missing_table_ok=True)
 
 
-def membership(index: str | None = None, on=None, source: str = "funds/index_holdings") -> list[dict]:
+def membership(index: str | None = None, on=None, source: str = "funds/index_holdings",
+               ticker: str | None = None) -> list[dict]:
     """``index_membership`` rows of ``index`` (every index when None) from ``source`` that hold on day ``on``
     (``valid_from <= on < valid_to``), or the current ones (``valid_to`` NULL) when ``on`` is None.
 
     ``source`` is the fund files (the membership) by default; ``"wrds/idxcst_his"`` is Compustat's history, the
     check, which also covers days before the first fund file. A row whose ticker the spine could not name is left
-    out. ``status`` is the fund files' newest check.
+    out. ``status`` is the fund files' newest check. ``ticker`` (upper case): that one's rows only.
     """
     sql = "SELECT * FROM index_membership WHERE source = ? AND ticker IS NOT NULL"
     params: list = [source]
     if index is not None:
         sql += " AND index_slug = ?"
         params.append(str(index))
+    if ticker is not None:
+        sql += " AND ticker = ?"
+        params.append(ticker)
     if on is None:
         sql += " AND valid_to IS NULL"
     else:
@@ -1764,6 +1768,14 @@ def _cik(cik) -> str:
     """A CIK as the layer keys it: digits without leading zeros (``0000789019`` and 789019 are ``789019``)."""
     text = str(cik or "").strip()
     return str(int(text)) if text.isdigit() else text
+
+
+def recommendation(ticker: str) -> dict | None:
+    """The newest month of ``recommendation_trend`` of the company ``ticker`` belongs to: its five analyst rating counts,
+    under whichever of its share classes they were asked. ``period`` is the month they are of, and may be an old one."""
+    wanted = company_tickers(ticker)
+    return next(iter(_rows("recommendation_trend", f"SELECT * FROM recommendation_trend WHERE ticker IN "
+                           f"({', '.join('?' * len(wanted))}) ORDER BY period DESC, ticker LIMIT 1", wanted)), None)
 
 
 def statements(cik, period_type: str = "quarterly", n: int = 8, fields: Iterable[str] | None = None) -> list[dict]:

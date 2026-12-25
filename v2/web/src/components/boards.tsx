@@ -51,14 +51,20 @@ const SPX_GAMMA = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 const ALERTS = 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4';
 // Not a v1 mark: v1 has no VIX tab, and its wave is SPX Gamma's.
 const VIX = 'M3 12h3l3-7 4 14 3-7h5';
-// v2 only as well: a clock that runs backwards.
+// Portfolio is a v2 board too (#1818): a briefcase.
+const PORTFOLIO = 'M3 8h18v12H3zM9 8V5h6v3M3 13h18M12 12v2';
+// Lifecycle too (#65): a fall, a floor and a rise.
+const LIFECYCLE = 'M3 4l6 13h6l6-8M17 9h4v4';
+// Backtest too (#2325): a clock that runs backwards.
 const BACKTEST = 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
- * v1's group. VIX and Backtest have no v1 tab: they stand at the end of v1's Research group. Alerts has none either and is no board but a screen. */
+ * v1's group. VIX, Backtest, Lifecycle, Portfolio and Alerts have no v1 tab: VIX and Backtest stand at the end of v1's
+ * Research group, Lifecycle in Screeners, Portfolio under the watch lists, and Alerts is no board but a screen. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
+  { key: 'module_portfolio', name: 'Portfolio', group: 'Home', href: '?view=board&board=module_portfolio', icon: <V1Icon d={PORTFOLIO} /> },
   { key: 'module_news', name: 'News', group: 'Research', href: '?view=board&board=module_news', icon: <V1Icon d={NEWS} /> },
   { key: 'module_earnings_radar', name: 'Earnings Radar', group: 'Research', href: '?view=board&board=module_earnings_radar', icon: <V1Icon d={EARNINGS_RADAR} /> },
   { key: 'module_spx_gamma', name: 'SPX Gamma', group: 'Research', href: '?view=board&board=module_spx_gamma', icon: <V1Icon d={SPX_GAMMA} /> },
@@ -74,6 +80,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
   { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
+  { key: 'module_lifecycle', name: 'Lifecycle', group: 'Screeners', href: '?view=board&board=module_lifecycle', icon: <V1Icon d={LIFECYCLE} /> },
   { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
   { key: 'module_leaps', name: 'LEAPS', group: 'Ownership', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
   { key: 'alerts', name: 'Alerts', group: 'Ops', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
@@ -82,7 +89,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
 
 /** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to
  * Fundamentals instead of reaching a door path unchecked. */
-export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_lifecycle'];
 
 /** The jobs that load the shared universe, for every board that reads it (v1 `app/dashboard.py` `_UNIVERSE_JOBS`). */
 export const UNIVERSE_JOBS: readonly string[] = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];
@@ -94,7 +101,7 @@ export function boardFrom(search: string): string {
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
  * `view=watchlists`; Alerts for `view=alerts`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Earnings Radar, SPX Gamma, Implied Probability, Financials,
- * Credit Report, Sector Rotation, VIX and Backtest for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * Credit Report, Sector Rotation, Portfolio, VIX and Backtest for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
@@ -114,6 +121,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_financials') return 'module_financials';
   if (view === 'board' && q.get('board') === 'module_sector_rotation') return 'module_sector_rotation';
   if (view === 'board' && q.get('board') === 'module_credit_report') return 'module_credit_report';
+  if (view === 'board' && q.get('board') === 'module_portfolio') return 'module_portfolio';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   if (view === 'board' && q.get('board') === 'module_backtest') return 'module_backtest';
   return view === null || view === 'board' ? boardFrom(search) : '';
@@ -127,9 +135,39 @@ export function shownBoard(search: string): string {
 export function openBoard(key: string): void {
   const board = V2_BOARDS.find((item) => item.key === key);
   if (board === undefined || shownBoard(window.location.search) === key) return;
-  window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
+  goTo(board.href);
+}
+
+/** Opens an address of this app (`?view=...`) without reloading the page; Back returns to the screen as it was. */
+export function goTo(href: string): void {
+  window.history.pushState(null, '', `${window.location.pathname}${href}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
+
+/** The page of one company (#1238 step 10). */
+export const tickerHref = (ticker: string): string => `?view=ticker&ticker=${encodeURIComponent(ticker)}`;
+/** Whether the address is this company's own page. */
+export function onTickerPage(ticker: string): boolean {
+  const q = new URLSearchParams(window.location.search);
+  return q.get('view') === 'ticker' && q.get('ticker') === ticker;
+}
+/** `of: 'row'` is a row of the board that is shown: Back then opens the board on that row again, whatever row the address
+ * asked for before. From the search box the board comes back with no row open. Portfolio's address never names a holding. */
+export function openTicker(ticker: string, of: 'row' | 'box' = 'box'): void {
+  if (onTickerPage(ticker)) return;
+  const q = new URLSearchParams(window.location.search);
+  const board = shownBoard(window.location.search);
+  if (board.startsWith('module_') && board !== 'module_portfolio' && (of === 'row' || q.has('open'))) {
+    if (of === 'row') q.set('open', ticker);
+    else q.delete('open');
+    const rest = q.toString();
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest === '' ? '' : `?${rest}`}`);
+  }
+  goTo(tickerHref(ticker));
+}
+
+/** A company the address asks its board to open on (`&open=NWND`, as the ticker page's links have it). */
+export const askedFrom = (search: string): string | null => new URLSearchParams(search).get('open')?.trim().toUpperCase() || null;
 
 /** The page's "now", for ages and the clock: `?now=` pins it, so a screenshot of one build is one picture. */
 export function nowFromSearch(search: string): number {

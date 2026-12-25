@@ -1328,7 +1328,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, read only by Settings; a one-time deploy step moved it onto each dataset (10 Nov 2026) and nothing writes it since |
 | `switch` | The board's two switches (#527): `fetch` stops every fetch, build and RC timer task but the backups and the IBKR login check; `backup` stops the three backups. No row, or `off_at` NULL, is on |
 | `dataset_automation` | One source's own automation (#527): `off`, `raw`, `parquet` or `full`; no row is `off`. The only mode the hourly pass reads (avo, 10 Nov 2026) |
-| `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`, `value_text` (#1318, 12 Dec 2026: a text setting, a provider or a model name; `value` is then NULL; added to an older SQLite file by `ensure` with `ALTER TABLE ADD COLUMN` and no schema bump, so a rollback still opens the file and reads a text row as the default). A key's newest row is its override (`core/settings_store.py`, `stored()`); `module_fundamentals` and `llm_writers` read it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` and `/api/settings/llm-writers/save`/`reset` routes (a move to a paid writer needs the Tailscale login and `confirm_paid`); nothing is updated or deleted. Also the v2 screens' saved views (`core/view_store.py`, board `v2_views:<screen>`) and avo's price alerts (`core/alert_store.py`: `v2_alerts` the alerts, `v2_alerts_fired` one row per firing) |
+| `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`, `value_text` (#1318, 12 Dec 2026: a text setting, a provider or a model name; `value` is then NULL; added to an older SQLite file by `ensure` with `ALTER TABLE ADD COLUMN` and no schema bump, so a rollback still opens the file and reads a text row as the default). A key's newest row is its override (`core/settings_store.py`, `stored()`); `module_fundamentals` and `llm_writers` read it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` and `/api/settings/llm-writers/save`/`reset` routes (a move to a paid writer needs the Tailscale login and `confirm_paid`); nothing is updated or deleted. Also the v2 screens' saved views (`core/view_store.py`, board `v2_views:<screen>`) and avo's alerts (`core/alert_store.py`: `v2_alerts` the price alerts, `v2_alerts_fired` one row per message; `app/board_alerts.py`: `v2_alerts_board` the board alerts, `v2_alerts_true` the names each held for after the board's last Fetch and what that Fetch was) |
 | `request_log` | The per-request log (#715): one row a read (`kind` `read`), a need ask (`need`) and a provider call (`call`), with the time, the process, what was asked (a table, a need, or the provider and for an HTTP call the method and `host/path`, never the query, a header or a body), the dataset of a build, the answer (an HTTP status, an error's name, `sent`, `failed`) and the milliseconds of an HTTP call. Collected in memory and written with the read log's flush (once a minute and at exit); every write keeps only the newest 100,000 rows (`ops.REQUEST_LOG_KEEP`, about seven days). Not in any backup. `RC_REQUEST_LOG=0` turns it off. Read by `GET /api/settings/requests` |
 
 **How long a run's rows are kept** (avo, 20 Nov 2026: "Bir yil yeterli ama her seyi tuttugundan emin ol, hangi
@@ -2287,7 +2287,8 @@ own row-level problems (`missing_key`, `fetch_failed`) under its name.
 
 **Reading it.** `rcdata.read.statements(cik, period_type, n, fields)`, `rcdata.read.earnings_events(cik, start, end)`,
 `rcdata.read.estimates(tickers)`, `rcdata.read.filing_text(cik, item)`, `rcdata.read.segments(cik, axis, source)`,
-`rcdata.read.customers(cik)`, `rcdata.read.peers(cik)` and `rcdata.read.revisions(cik, since)`; for many companies
+`rcdata.read.customers(cik)`, `rcdata.read.peers(cik)`, `rcdata.read.recommendation(ticker)` (the newest month of its
+company) and `rcdata.read.revisions(cik, since)`; for many companies
 at once `rcdata.read.statements_many(ciks, annual_years, quarters)`, `rcdata.read.fundamental_companies(tickers)`,
 `rcdata.read.filing_items(ciks, form, since)`, `rcdata.read.filing_texts(ciks, item)` (which since #858 reads
 `filing_section`, the one cutter's table, under its old name and row shape; `filing_text` and `filing_documents`
@@ -2454,6 +2455,11 @@ CLI or Settings):
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
+  The year before its first evening (5 Dec 2025 to 4 Dec 2026, open interest and end-of-day rows of the whole market) is
+  stored under `parquet/thetadata/leaps_history/{oi,eod}/date=<D>/` and read by
+  `rcdata/build/options/thetadata_leaps_history.py` as the same rows. It is not served: `option_far_contract` holds none of
+  it, because the LEAPS test (#746) runs before anybody looks at it (#2016). The evenings begin on 10 Dec 2026, so 7 to
+  9 Dec are in neither unless a Fetch with a date range asked `thetadata/far_contracts` for them.
   ThetaData writes a share class without its dash (`BRKB`): the three `thetadata/` chain datasets store the spine's ticker
   (`BRK-B`, `spine_names` there) and keep ThetaData's root in the contract symbol and in `raw/` (#2824).
 - `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening

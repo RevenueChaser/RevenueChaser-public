@@ -337,10 +337,10 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key="portfolio", label="Portfolio: the owner's own positions, from IBKR's daily Flex report",
         tables=("portfolio_reports", "portfolio_positions", "portfolio_cash", "portfolio_values", "portfolio_status"),
-        db="portfolio", source=Source.ibkr, writer=None,
+        db="portfolio", source=Source.ibkr, writer="RC-Fetch-Portfolio",
         writer_note=("module_portfolio/store.py, started by POST /run/portfolio (#1818): one read-only report a day over "
                      "two small requests, no order and no Gateway. The rows are private: this list shows the newest "
-                     "report's day and nothing of its content; no timer yet"),
+                     "report's day and nothing of its content"),
         freshness=("portfolio_reports", "report_date"),
     ),
     DatasetSpec(

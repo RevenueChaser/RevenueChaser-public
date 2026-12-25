@@ -205,7 +205,11 @@ fun RcWatchListSheet(
         overrides = lists.associate { it.id to it.tickers.toSet() }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val way = LocalCompany.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(ticker, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            way.open?.takeIf { !way.up }?.let { open -> RcButton("Ticker page", { onClose(); open(ticker) }) }
+        }
         Spacer(Modifier.height(4.dp))
         lists.forEach { l ->
             val holds = overrides[l.id]?.contains(ticker) == true

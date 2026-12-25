@@ -138,7 +138,8 @@ def run_scan(now=None) -> dict:
     universe, _ = _universe.universe_with_stats()
     as_of = _session(now)
     if not universe:
-        return no_data_payload(_payload([], [], as_of=as_of), "no_universe_stored")
+        return {**no_data_payload(_payload([], [], as_of=as_of), "no_universe_stored"),
+                "no_data_message": "No stored list of companies could be read. The nightly build brings it."}
     if as_of is None:
         return {**no_data_payload(_payload([], [], as_of=None), "no_prices_stored"),
                 "no_data_message": "No stored daily prices yet. The nightly build brings them."}

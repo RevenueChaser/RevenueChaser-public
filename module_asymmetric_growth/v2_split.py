@@ -135,3 +135,25 @@ def split(payload: dict, cards: list[dict] | None = None) -> tuple[dict, dict]:
     columns = [list(column) for column in zip(*(row or blank for row in packed.pop("rows")))]
     rest = {k: v for k, v in payload.items() if k not in packed and k != "rows"}
     return {**rest, **packed, "schema": VIEW_SCHEMA, "columns": columns}, parts
+
+
+def one(view: dict, ticker: str) -> dict | None:
+    """One card out of :func:`split`'s view, in the same packed shape with one row, so the board's own reader unpacks it.
+    Of ``vocab`` and ``signal_shapes`` only what the card points to stays. None when the view has no such card."""
+    keys = view["keys"]
+    tickers = view["columns"][keys.index("ticker")] if "ticker" in keys else []
+    at = next((i for i, name in enumerate(tickers) if name == ticker), None)
+    packed = {"schema": view["schema"], "keys": keys, "signal_copies": view["signal_copies"]}
+    if "hiring" in view:
+        packed["hiring"] = {ticker: view["hiring"][ticker]} if ticker in view["hiring"] else {}
+    if at is None:
+        odd = next((card for card in view["odd"].values() if card.get("ticker") == ticker), None)
+        return odd and {**packed, "vocab": {}, "signal_shapes": [], "columns": [[None] for _ in keys], "odd": {"0": odd}}
+    row = {key: column[at] for key, column in zip(keys, view["columns"])}
+    vocab = {key: [words[row[key]]] for key, words in view["vocab"].items()}
+    shapes = []
+    if "signals" in row:
+        shapes = [view["signal_shapes"][row["signals"][0]]]
+        row["signals"] = [0, *row["signals"][1:]]
+    return {**packed, "vocab": vocab, "signal_shapes": shapes, "odd": {},
+            "columns": [[0] if key in vocab else [row[key]] for key in keys]}
