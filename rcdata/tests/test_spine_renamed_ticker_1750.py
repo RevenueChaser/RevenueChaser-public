@@ -147,8 +147,8 @@ def test_two_lines_of_one_company_move_whatever_the_order_of_the_daily_file(buil
 
 def test_a_reverse_merger_links_by_the_daily_file_when_cik_and_name_both_changed(built, monkeypatch):
     """#2919 (FULC -> SLTE): the SEC file has both tickers under the old name, Compustat has the new one under another
-    CIK and name, OpenFIGI has no answer. Without a listed series of that security in the daily file (NODY, OTCD, HLDR) nothing says it is the same
-    security, and a CIK the SEC file lists (OWND) is another issuer's."""
+    CIK and name, OpenFIGI has no answer. Without a listed series of that security in the daily file (NODY, OTCD, HLDR)
+    nothing says it is the same one, and a CIK the SEC file lists (OWND) is another issuer's."""
     _with(monkeypatch,
           [[4000061, "FULMER BIO INC", "FULM", "Nasdaq"], [4000061, "FULMER BIO INC", "SLAT", "Nasdaq"],
            [4000062, "NODAILY INC", "NODY", "Nasdaq"], [4000063, "COUNTED INC", "OTCD", "Nasdaq"],
