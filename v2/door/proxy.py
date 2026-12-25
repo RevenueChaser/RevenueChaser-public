@@ -157,6 +157,8 @@ ROUTES: tuple[Route, ...] = (
         # the job that reads the PDFs (`/run/credit_report`) has no row.
         "/api/credit-report/v2",
         "/api/credit-report/v2/debts",
+        # Backtest (#2325): what a rule may be and every rule tried, or with ``?run=`` one result. RUN is a press, below.
+        "/api/backtest/v2",
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
@@ -260,6 +262,9 @@ ROUTES: tuple[Route, ...] = (
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
         "/run/spxgamma",
         "/run/earnings",
+        # RUN on the Backtest board (#2325; avo, 25 Dec 2026: "Hepsini kurmaya başla"): one rule on the past. The dashboard
+        # checks it against its catalogue, runs it in a child process and adds one row to the board's own file.
+        "/run/backtest",
         # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
         # store file; the dashboard refuses a second press while one runs.
         "/run/storage-picture",

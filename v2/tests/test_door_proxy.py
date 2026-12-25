@@ -257,6 +257,17 @@ def test_credit_report_is_two_live_reads_and_its_pdf_reading_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_backtest_is_one_live_read_and_one_press():
+    d = proxy.decide("GET", "/api/backtest/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/backtest/v2"
+    assert proxy.decide("POST", "/api/backtest/v2", LOGIN).status == 405
+    d = proxy.decide("POST", "/run/backtest", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == "/run/backtest"
+    assert proxy.decide("POST", "/run/backtest", {}).status == 403 and proxy.decide("GET", "/run/backtest", LOGIN).status == 405
+    for path in ("/run/module_backtest", "/run/backtest/refresh", "/api/backtest", "/api/backtest/v2/x"):
+        assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
 def test_comovement_presses_only_recluster_stored_prices():
     for path in ("/run/module_comovement/refresh", "/run/module_comovement/variant/all/qqq/5/126"):
         d = proxy.decide("POST", path, LOGIN)

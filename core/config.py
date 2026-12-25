@@ -84,6 +84,10 @@ EDGAR_DOCS_DIR.mkdir(parents=True, exist_ok=True)
 MARKET_DIR = _root("RC_MARKET_DIR", BASE_DIR / ".market")
 MARKET_RAW_DIR = _root("RC_MARKET_RAW_DIR", BASE_DIR / ".market_raw")
 
+# The Backtest board's price file and its self-check (#2325): built by hand from the Parquet above
+# (``module_backtest/panel.py``) and only read here, so it can be built again and is not backed up. Not created at import.
+BACKTEST_DIR = _root("RC_BACKTEST_DIR", BASE_DIR / ".backtest")
+
 
 def resolved_roots() -> dict[str, Path]:
     """Each root's override variable and the folder this process resolved it to, read at call time.

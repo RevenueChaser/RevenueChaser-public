@@ -75,7 +75,7 @@ def _db_of(name: str) -> str:
 #: never written whole.
 BOARD_DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential",
              "fundamentals", "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists",
-             "value_chain", "credit_report")
+             "value_chain", "credit_report", "backtest")
 #: The folder of the board files, beside the raw store; ``rcdata/backup.py`` copies ``boards/*.duckdb``.
 BOARDS_DIRNAME = "boards"
 
@@ -1422,6 +1422,16 @@ MANIFEST: dict[str, dict] = {
             "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (sha256, seq)",
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
+    },
+    # Backtest board (#2325): its own file boards/backtest.duckdb, written only by module_backtest/store.py. One row per
+    # run of a rule, added and never changed or deleted: the number of rules tried is part of every result.
+    "backtest_runs": {
+        "key": ["run_id"],
+        "columns": [
+            "run_id TEXT PRIMARY KEY", "rule_key TEXT", "rule JSON", "testable BOOLEAN", "tries_then INTEGER",
+            "panel TEXT", "engine INTEGER", "result JSON", "curve JSON", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "append", "history_mode": "operational", "db": "backtest", "sources": [],
     },
     # SPX Gamma board (SPX Gamma review 9 Nov 2026, D1-D5): its own file boards/spx_gamma.duckdb, written only by
     # module_spx_gamma/store.py. A raw day and its answers land in one transaction; UW serves no history, so they

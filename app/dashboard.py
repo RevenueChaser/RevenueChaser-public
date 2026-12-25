@@ -335,6 +335,9 @@ jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], require
 # Credit report (#63): EVREN reads waiting reports (#2346, job credit_report.reading), then the pass checks the
 # inbox's weekly PDFs and their readings into boards/credit_report.duckdb. Produces nothing: the page reads the board.
 jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False, lane="long")
+# Backtest (#2325): one rule on the past, in a child process with its own memory limit, so on the long lane and cancellable.
+# Produces nothing: the v2 screen reads the board's file.
+jobs.register("backtest", runners.run_backtest, [], requires_uw=False, lane="long", cancellable=True, deadline_s=900)
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -961,6 +964,18 @@ def api_credit_report_v2_debts():
                                lambda answer: answer["whole"]))
 
 
+@app.route("/api/backtest/v2")
+def api_backtest_v2():
+    """What v2's Backtest screen draws (#2325): what a rule may be, whether one can be run and every rule tried, or with
+    ``?run=`` one rule's result. Read from the board's file; starts nothing."""
+    from revenuechaser.module_backtest import v2 as bt_v2
+    key = (request.args.get("run") or "").strip()
+    if not key:
+        return jsonify(bt_v2.answer())
+    answer = bt_v2.one(key)
+    return jsonify(answer) if answer else (jsonify(ok=False, error="no such rule was run"), 404)
+
+
 def _view_watchlists() -> str:
     """The Watch lists board (#786), or its empty page while no list has been made.
 
@@ -1189,6 +1204,30 @@ def run_credit_report():
     if refused:
         return refused
     return _submit("credit_report", {})
+
+
+@app.route("/run/backtest", methods=["POST"])
+def run_backtest():
+    """RUN on the Backtest board (#2325): the rule of the body, checked against the catalogue. A rule already run on this price
+    file by this engine is not run again: its answer names the stored run."""
+    from revenuechaser.core import job_lock
+    from revenuechaser.module_backtest import engine as bt_engine, rules as bt_rules, run as bt_run, store as bt_store
+    try:
+        rule = bt_rules.parse(request.get_json(silent=True))
+    except bt_rules.RuleError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    state = bt_run.state()
+    if not state["ready"]:
+        return jsonify({"ok": False, "error": state["why"]}), 409
+    was = bt_store.one(rule.key)
+    if was and (was["panel"], was["engine"]) == (state["panel"]["panel"], bt_engine.VERSION):
+        return jsonify({"ok": True, "run": rule.key})
+    if any(name == "rcdata_build" for name, _ in job_lock.holders()):
+        return jsonify({"ok": False, "error": "A store build is running. Press RUN again when it has ended."}), 409
+    refused = _busy(("backtest",), "Another rule is queued or running.")
+    if refused:
+        return refused
+    return _submit("backtest", {"rule": rule.as_dict()})
 
 
 @app.route("/run/module_news", methods=["POST"])

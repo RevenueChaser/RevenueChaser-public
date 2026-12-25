@@ -88,6 +88,8 @@ the board has no job, so it has no press either (`/run/module_leaps` is 404 here
 And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks a read report) and
 `/api/credit-report/v2/debts` (its two debt sections). Both are live reads, as v1's page is; the job that has the weekly
 PDFs read (`/run/credit_report`) is 404 here.
+And the Backtest board's: `/api/backtest/v2` (what a rule may be and every rule tried; `?run=<key>` one rule's result). It
+reads the board's file and starts nothing.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
 v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
@@ -135,6 +137,8 @@ forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or
 so `force` and an open range never cross; a query string is 400 too. The dashboard answers 409 to such a press while any job is queued or running,
 while anything else writes the stores, and in the 15 minutes before the prices build; a second press gets the first one's id. That is asked once, at the press: a job
 or timer that starts later queues or waits for its lock as it does behind v1's button.
+And RUN on the Backtest board (#2325): `/run/backtest`, a rule as JSON. The dashboard checks it against its catalogue, runs it in
+a child process with its own memory limit and adds one row to the board's own file; it reads no store and calls no provider.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:

@@ -187,6 +187,7 @@ POPULATION: dict[str, str] = {
     "credit_report_reports": "module_credit_report/tests/test_ingest.py::test_a_pdf_without_its_reading_waits",
     "credit_report_fields": "module_credit_report/tests/test_ingest.py"
                             "::test_a_reading_is_checked_and_stored_and_a_rejected_cell_marks_the_report",
+    "backtest_runs": "module_backtest/tests/test_store.py::test_the_same_rule_again_is_no_new_try",
     "sec13f_board_cells": "module_sec_13f/tests/test_sec13f_board_file_732.py::test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file",
     "sec13f_board_breaks": "module_sec_13f/tests/test_sec13f_board_file_732.py::test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file",
     "sec13f_board_meta": "module_sec_13f/tests/test_sec13f_board_file_732.py::test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file",

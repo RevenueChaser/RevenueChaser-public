@@ -1612,3 +1612,14 @@ def run_credit_report(uw=None) -> None:
         reading_said += f"; stopped: {out['stopped']}"
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
     ledger.add_note(f"{reading_said}. Credit report: {said or 'no report files in the inbox'}")
+
+
+def run_backtest(uw=None, *, rule: dict) -> None:
+    """RUN on the Backtest board (#2325): one rule on the past in a child process, its numbers into ``boards/backtest.duckdb``.
+    The child writes nothing, so a run that fails or is cancelled leaves no row and is no try."""
+    from revenuechaser.app import jobs
+    from revenuechaser.module_backtest import rules, run, store
+    parsed = rules.parse(rule)
+    out = run.start(parsed)
+    store.save(parsed, out, jobs.run_id())
+    ledger.add_note(f"Backtest: {rules.sentence(parsed)} {out['seconds']:.0f} s, at most {out['peak_mb']} MB")
