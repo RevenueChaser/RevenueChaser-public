@@ -74,8 +74,7 @@ def prices_day(tickers) -> str | None:
 def d01_day(tickers) -> str | None:
     """Newest D01 session (``price_bars_daily``) over ``tickers``; ``None`` when none has a bar."""
     from revenuechaser.core import ledger
-    days = [day for day, _ in ledger.d01_last_bars(tickers).values()]
-    return max(days) if days else None
+    return ledger.d01_newest_day(tickers)
 
 
 def _scored_d01_day(scores: str):

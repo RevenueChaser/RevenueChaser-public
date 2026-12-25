@@ -22,7 +22,7 @@ import pandas as pd
 import pytest
 
 from revenuechaser.rcdata.tests import universe_store
-from revenuechaser.core import provenance, rawstore
+from revenuechaser.core import calendar, prices, provenance, rawstore
 from revenuechaser.core.tests import screen_parity as scn
 from revenuechaser.core.tests.d01_seed import seed_d01
 from revenuechaser.module_fundamentals import pipeline as fp
@@ -81,6 +81,21 @@ def test_d01_day_is_the_newest_session_over_the_given_names(rawstore_tmp_db):
     assert provenance.d01_day(["bbb"]) == "2026-10-09"
     assert provenance.d01_day(["AAA", "BBB", "NONE"]) == "2026-10-14"
     assert provenance.d01_day([]) is None and provenance.d01_day(["NONE"]) is None
+
+
+def test_the_chip_reads_the_last_days_only_and_every_bar_when_they_are_empty(rawstore_tmp_db, monkeypatch):
+    """#2913: the newest bar of a scored name was looked for in every bar ever stored, 12 s on each board open."""
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 14, 21, 0, tzinfo=timezone.utc))
+    reads: list[str] = []
+    real = prices._read
+    monkeypatch.setattr(prices, "_read", lambda sql, *a, **k: reads.append(sql) or real(sql, *a, **k))
+    seed_d01("OLD", [date(2026, 8, 3), date(2026, 8, 4)], EVENING)
+    seed_d01("AAA", _days(D), EVENING)
+    _scored("swing_scores", "OLD", "AAA")
+    assert provenance.data_as_of("module_swing_potential") == "2026-10-14"
+    assert len(reads) == 1 and "session_date >= ?" in reads[0]
+    _scored("swing_scores", "OLD")
+    assert provenance.data_as_of("module_swing_potential") == "2026-08-04"
 
 
 # ── a Fetch's own payload ─────────────────────────────────────────────────────
