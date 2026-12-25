@@ -10,7 +10,7 @@ import pytest
 from revenuechaser.app import company, dashboard, runners
 from revenuechaser.app.tests import company_rows as rows
 from revenuechaser.app.tests.company_rows import TICKER
-from revenuechaser.core import rawstore, v2_envelope, v2_parts
+from revenuechaser.core import rawstore, spine_reads, v2_envelope, v2_parts
 from revenuechaser.module_asymmetric_growth import report as ag_report
 from revenuechaser.module_leaps import board as leaps_board
 from revenuechaser.module_relatedness import themes
@@ -189,11 +189,18 @@ def test_the_header_is_the_spines(served):
                                 "industry": "Semiconductors", "index": ["S&P 500", "Nasdaq Composite"], "themes": ["AI chips"]}
 
 
+def test_one_company_is_answered_without_reading_every_listed_name(served, monkeypatch):
+    monkeypatch.setattr(spine_reads, "universe", lambda *a: pytest.fail("every listed name was read"))
+    assert _get()["identity"]["index"] == ["S&P 500", "Nasdaq Composite"]
+
+
 def test_a_fund_the_company_list_lacks_is_known_by_the_fund_table(served, monkeypatch):
     monkeypatch.setattr(read, "etf_names", lambda tickers: [{"ticker": "FNDX", "name": "Invented Index Fund"}] if tickers == ["FNDX"] else [])
+    rows.universe_store.membership("dow", ["FNDX"])
     body = _get("?ticker=FNDX")
     assert (body["known"], body["name"], body["etf"]) == (True, "Invented Index Fund", True)
     assert body["identity"]["sector"] is None and body["identity"]["exchange"] is None
+    assert body["identity"]["index"] == ["Dow Jones"]            # its own membership rows, with no row in the company list
 
 
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):

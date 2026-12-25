@@ -257,7 +257,7 @@ def _identity(ticker: str) -> dict:
     row = next(iter(read.identity([ticker])), None) or {}
     path = universe.spine_gics([ticker]).get(ticker)
     return {"state": "data", "words": None, "exchange": row.get("exchange"), "sector": path and path.sector,
-            "industry": path and path.industry, "index": index_registry.index_for(ticker),
+            "industry": path and path.industry, "index": index_registry.labels_of(row or {"ticker": ticker}),
             "themes": themes.themes_for_ticker(ticker)}
 
 
