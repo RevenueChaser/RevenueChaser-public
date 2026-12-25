@@ -74,6 +74,8 @@ const RotationScreen = lazy(() => import('./rotation/RotationScreen'));
 // The Credit Report and LEAPS boards are live reads; each screen arrives with its view.
 const CreditScreen = lazy(() => import('./credit/CreditScreen'));
 const LeapsScreen = lazy(() => import('./leaps/LeapsScreen'));
+// The Portfolio board is a live read for its owner's login (#1818); its screen arrives with its view.
+const PortfolioScreen = lazy(() => import('./portfolio/PortfolioScreen'));
 // The VIX board (v2, part 2 of 2) arrives with its own view.
 const VixScreen = lazy(() => import('./vix/VixScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
@@ -194,6 +196,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Credit Report board…</p>}>
         <CreditScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'portfolio') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Portfolio board…</p>}>
+        <PortfolioScreen />
       </Suspense>
     );
   }

@@ -436,7 +436,7 @@ both surfaces.
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
   candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
-  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`).
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
@@ -515,7 +515,8 @@ These are the rules a dense board breaks first. They hold on both surfaces.
 - Mocks and screenshots of a screen that shows data are rendered against **real rows** on homesrv, read-only,
   never invented values — except where there is no data behind the screen yet, which the PR states. The approved
   v2 mock is the stated exception: it is a picture and says on its own Portfolio screen that its figures are
-  invented.
+  invented. Portfolio is the other one (#1818): its pictures are always drawn from an invented report, and no session
+  opens or photographs the live screen.
 
 ## 13. What CI checks about this contract
 

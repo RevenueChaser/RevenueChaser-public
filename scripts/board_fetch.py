@@ -10,9 +10,10 @@ The Fetch runs in the dashboard, the one writer: the task posts ``/run/<route>``
 polls ``/api/job/<id>``, as the Value Chain and SPX Gamma night tasks do. It prints one JSON line with the job's notes
 (the freeze outcome, ``core.ledger``) and exits 0 only when the job is done.
 
-Five boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
-``news-earnings`` (weekly, #886), ``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5) and ``relatedness``
-(the weekly Sunday profiling pass, #1255, whose timer keeps its own ``life-rc-relatedness`` name). They run as
+Six boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
+``news-earnings`` (weekly, #886), ``news-reading`` (hourly, #1234), ``news-sentiment`` (hourly, plan v5), ``portfolio`` (hourly,
+#1818) and ``relatedness`` (the weekly Sunday profiling pass, #1255, whose timer keeps its own ``life-rc-relatedness``
+name). They run as
 soon as the store is idle. The idle wait is what #1255 is about: the profiling run used to open the board file in
 a writer process of its own and exit 1 on ``StoreLockedError`` ~29 s later, losing the week's run; here a busy
 store postpones it inside the window, and only a store still busy at the deadline ends the run -- with
@@ -42,7 +43,9 @@ _WAIT_S = 100 * 60                      # under the units' 2 h limit; the job it
 #: 20 min, leaving 10 for the pass, so a busy store ends the run with exit 3 instead of systemd killing it.
 #: News sentiment (hourly, plan v5) has a 15 min unit limit: its wait ends at 10 min, and the pass takes seconds.
 _BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60,
-                 "news-sentiment": 10 * 60}
+                 "news-sentiment": 10 * 60,
+                 # Portfolio (hourly, #1818) has a 30 min unit limit: ten are left for a report IBKR is still making.
+                 "portfolio": 20 * 60}
 
 # board -> the dashboard's job route (app/dashboard.py ``jobs.register``)
 ROUTES = {
@@ -64,6 +67,8 @@ ROUTES = {
     "news-reading": "news_reading",
     # News sentiment (plan v5, 12 Dec 2026): the TF-IDF classifier scores the stored headlines, hourly at :50.
     "news-sentiment": "news_sentiment",
+    # Portfolio (#1818): IBKR's Flex report of the owner's positions, asked hourly at :55 and only while one is due.
+    "portfolio": "portfolio",
     # Relatedness profiling, weekly Sunday 22:15 (#1255). Its own unit pair is life-rc-relatedness, not
     # life-rc-fetch-relatedness: the timer predates this task and keeps its name.
     "relatedness": "module_relatedness",
@@ -72,14 +77,16 @@ ROUTES = {
 #: Extra form fields one board's route takes, beside the ``mode=fetch`` every press here says (#2770). The weekly Relatedness run's spend ceiling is avo's 10 USD
 #: (2 Nov 2026) and counts only when the board's writer is DeepSeek; the module's own default is 25, so the task
 #: has to say it, exactly as the ``--cap 10`` of the registry row it replaces did.
-FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}}
+#: ``scheduled`` is what tells the Portfolio job to ask IBKR nothing when the day's report is already stored (#1818).
+FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}, "portfolio": {"scheduled": "1"}}
 
 #: The boards whose Fetch scores against a session and so waits for its SPY bar. The others run as soon as the
 #: store is idle, whatever day it is: the News calendar holds days still to come (#1836), the News earnings
 #: list carries a calendar of days still to come (#886), the hourly reading reads the hour that has just
-#: finished (#1234), the sentiment pass scores stored headlines (plan v5), and the Relatedness profiling pass
-#: scores profiles against each other, not against a session (#1255).
-NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "news-sentiment", "relatedness"}
+#: finished (#1234), the sentiment pass scores stored headlines (plan v5), the Portfolio report is IBKR's own (#1818),
+#: and the Relatedness profiling pass scores profiles against each other, not against a session (#1255).
+NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "news-sentiment", "portfolio",
+                                     "relatedness"}
 
 
 def _wait_idle(deadline: float) -> list[str]:

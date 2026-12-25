@@ -29,7 +29,7 @@ LOGIN = {"tailscale-user-login": "tester@tailnet.invalid", "x-rc-panel": "v2"}
 
 # ── the route table ─────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_every_route_in_the_table_carries_one_of_the_three_classes():
+def test_every_route_in_the_table_carries_one_of_the_four_classes():
     assert proxy.ROUTES, "the table is empty"
     for route in proxy.ROUTES:
         assert isinstance(route.klass, proxy.RouteClass), route
@@ -249,6 +249,31 @@ def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
                  "/api/news/reading", "/api/news/ticker", "/api/news/ticker/A/B"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+PORTFOLIO = "/api/portfolio/v2"
+
+
+def test_the_portfolio_is_read_with_a_login_only():
+    """#1818: the one private read. The panel header is a press's; the job that asks IBKR stays closed."""
+    who = {"tailscale-user-login": LOGIN["tailscale-user-login"]}
+    for method in ("GET", "HEAD"):
+        d = proxy.decide(method, PORTFOLIO, who)
+        assert d.allowed and d.klass is proxy.RouteClass.PRIVATE and d.upstream_path == PORTFOLIO
+    for headers in ({}, {"x-rc-panel": "v2"}, {"tailscale-user-login": "  "}):
+        d = proxy.decide("GET", PORTFOLIO, headers)
+        assert not d.allowed and d.status == 403 and d.upstream_path == ""
+    assert proxy.decide("POST", PORTFOLIO, LOGIN).status == 405
+    for path in ("/run/portfolio", "/api/portfolio", "/api/portfolio/v2/x"):
+        for method in ("GET", "POST"):
+            assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+@pytest.mark.parametrize("extra", [{"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"}, {"origin": "null"},
+                                   {"origin": "https://someone-elses.example"}])
+def test_another_page_cannot_read_the_portfolio(extra):
+    d = proxy.decide("GET", PORTFOLIO, {**LOGIN, **extra})
+    assert not d.allowed and d.status == 403 and d.klass is proxy.RouteClass.PRIVATE
 
 
 def test_leaps_is_one_live_read_and_its_old_scan_stays_closed():
