@@ -185,15 +185,19 @@ private const val FIRST_TRIES = 10
 
 /** Poll what the ingest stored for one ticker, `bars` or `flow`, until cancelled (`bars.ts` `startStored`). [onNew] hears
  * every new answer and gives its time back, null for one that could not be read; a failed read keeps the last one on screen,
- * and without a VPN the next one waits for it, as in [QuoteHub.poll]. */
-suspend fun pollStored(door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, onNew: suspend (String) -> Double?) {
+ * and without a VPN the next one waits for it, as in [QuoteHub.poll]. [ask] goes with every request, and [onRefused] hears
+ * why the door does not take it (400). */
+suspend fun pollStored(
+    door: Door, kind: String, sym: String, everyMs: Long, metered: () -> Boolean, ask: String = "", onRefused: (String) -> Unit = {}, onNew: suspend (String) -> Double?,
+) {
     var since = "0"
     var tries = 0
     while (currentCoroutineContext().isActive) {
         tries += 1
         try {
-            val (code, text) = withContext(Dispatchers.IO) { door.getText("api/v1/$kind/${enc(sym)}?since=$since") }
+            val (code, text) = withContext(Dispatchers.IO) { door.getText("api/v1/$kind/${enc(sym)}?since=$since$ask") }
             if (code == 200) onNew(text)?.let { since = BigDecimal.valueOf(it).toPlainString() }
+            if (code == 400) onRefused(runCatching { QJSON.parseToJsonElement(text).jsonObject.str("detail") }.getOrNull() ?: "door 400")
         } catch (_: IOException) {
             // The feed line above the table already says that the door is away.
             door.awaitVpn()

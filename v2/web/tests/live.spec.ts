@@ -30,6 +30,36 @@ function bars(n: number, base: number) {
   return { t, o, c, h: c.map((v, i) => Math.max(v, o[i]) + 0.2), l: c.map((v, i) => Math.min(v, o[i]) - 0.2), v: t.map((_, i) => 1_000 + i), ts: NOW };
 }
 
+const REGISTRY = {
+  sizes: [1, 5, 15],
+  limits: { price: 4, own: 2 },
+  indicators: [
+    { id: 'ema', label: 'EMA', rule: 'exponential mean of the closes', pane: 'price', presets: [[20], [50]], params: [{ name: 'length', min: 2, max: 400, step: 1 }] },
+    { id: 'vwap', label: 'VWAP', rule: 'weighted by volume', pane: 'price', presets: [[]], params: [] },
+    { id: 'rsi', label: 'RSI', rule: 'gain against loss', pane: 'own', presets: [[14]], params: [{ name: 'length', min: 2, max: 100, step: 1 }] },
+    { id: 'macd', label: 'MACD', rule: 'fast minus slow', pane: 'own', presets: [[12, 26, 9]], params: ['fast', 'slow', 'signal'].map((name) => ({ name, min: 2, max: 200, step: 1 })) },
+  ],
+};
+
+/** The door's shape with invented lines: what is asked for comes back, the numbers are not calculated. */
+function answered(url: string) {
+  const q = new URL(url).searchParams;
+  const plain = bars(120, url.includes('BBB') ? 20 : 100);
+  if (!q.has('tf') && !q.has('ind')) return plain;
+  const line = (shift: number) => plain.c.map((v, i) => (i < 5 ? null : v + shift));
+  const wave = plain.c.map((_, i) => 50 + 40 * Math.sin(i / 7));
+  return {
+    ...plain, tf: Number(q.get('tf') ?? 1), end: plain.t[119] + 60,
+    ind: (q.get('ind') ?? '').split(',').filter(Boolean).map((key) => {
+      const row = REGISTRY.indicators.find((x) => x.id === key.split(':')[0])!;
+      const series = key.startsWith('macd')
+        ? [{ name: 'MACD', kind: 'line', v: wave }, { name: 'signal', kind: 'dashed', v: wave.map((v) => v / 2) }, { name: 'histogram', kind: 'hist', v: wave.map((v) => v - 50) }]
+        : [{ name: '', kind: 'line', v: row.pane === 'own' ? wave : line(key.length / 10) }];
+      return { key, label: [row.label, key.split(':').slice(1).join(', ')].join(' ').trim(), pane: row.pane, from: 30, series, ...(row.id === 'rsi' ? { range: [0, 100], guides: [30, 70] } : {}) };
+    }),
+  };
+}
+
 const FRAME = {
   seq: 5,
   feed: { state: 'live', since: String(NOW - 600), lines_used: '3', last_error: '', not_live: { CCC: 'over the 90-line cap' } },
@@ -58,8 +88,10 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
   );
   await page.context().route(/\/api\/v1\/quotes\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FRAME) }));
   await page.context().route(/\/api\/v1\/bars\//, (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bars(120, r.request().url().includes('BBB') ? 20 : 100)) }),
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answered(r.request().url())) }),
   );
+  await page.context().route(/\/api\/v1\/bars\/.*macd:30:26/, (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ detail: 'macd:30:26:9: fast must be under slow' }) }));
+  await page.context().route(/\/api\/v1\/indicators$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(REGISTRY) }));
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) =>
     r.fulfill({
       status: 200,
@@ -152,6 +184,50 @@ for (const theme of ['light', 'dark'] as const) {
 
     expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: join(SHOTS, `live-${theme}.png`), fullPage: true });
+    expect(await refusals(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`indicators, ${theme}: a bar size, four kinds, panes that come and go, kept for the next ticker`, async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    const errors = await open(page, theme);
+    const chart = page.locator('.rc-live-chart');
+    const canvas = chart.locator('.rc-chart-canvas');
+    await expect(canvas.locator('canvas').first()).toBeVisible();
+    const plain = (await canvas.boundingBox())!.height;
+
+    const five = page.waitForRequest(/bars\/AAA\?since=0&tf=5$/);
+    await chart.getByRole('button', { name: '5m', exact: true }).click();
+    await five;
+    await expect(chart.locator('[data-rc="candle-last"]')).toContainText('5-minute candle');
+
+    await chart.getByRole('button', { name: 'Indicators' }).click();
+    const add = chart.locator('[data-rc="indicator-menu"]');
+    for (const name of ['EMA', 'VWAP', 'RSI', 'MACD']) await add.getByRole('button', { name, exact: true }).click();
+    await expect(chart.locator('[data-rc="legend"]')).toContainText('EMA 20');
+    await expect(chart.locator('[data-rc="legend"]')).toContainText('MACD 12, 26, 9');
+    expect(page.url()).toContain('tf=5&ind=ema:20,vwap,rsi:14,macd:12:26:9');
+    await expect.poll(async () => (await canvas.boundingBox())!.height).toBe(plain + 144);
+    expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: join(SHOTS, `live-indicators-${theme}.png`), fullPage: true });
+
+    // What only the door can judge: its reason stands over the last chart, and goes with the next good number.
+    await add.getByLabel('fast').fill('30');
+    await add.getByLabel('fast').press('Enter');
+    await expect(chart).toContainText('macd:30:26:9: fast must be under slow');
+    await expect(chart.locator('[data-rc="legend"]')).toContainText('MACD 12, 26, 9');
+    await add.getByLabel('fast').fill('12');
+    await add.getByLabel('fast').press('Enter');
+    await expect(chart).not.toContainText('fast must be under slow');
+
+    await add.getByRole('button', { name: 'Remove RSI 14' }).click();
+    await expect.poll(async () => (await canvas.boundingBox())!.height).toBe(plain + 72);
+
+    const next = page.waitForRequest(/bars\/BBB\?since=0&tf=5&ind=ema:20,vwap,macd:12:26:9$/);
+    await page.locator('tr[data-sym="BBB"]').click();
+    await next;
     expect(await refusals(page)).toEqual([]);
     expect(errors).toEqual([]);
   });

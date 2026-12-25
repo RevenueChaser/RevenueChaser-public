@@ -7,8 +7,11 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import java.math.BigDecimal
+import java.math.MathContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -17,7 +20,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** What the phone shows of one opened ticker: its one-minute bars (`v2/web/src/live/bars.ts`) and its option flow
+/** What the phone shows of one opened ticker: its bars and the indicators the door calculated (`v2/web/src/live/bars.ts`) and its option flow
  * (`flow.ts`). The ingest holds both only while the quotes request names the ticker. Pure, so that the test holds it
  * to the web's own answers (`flow.sample.json`). */
 
@@ -43,10 +46,31 @@ private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive
 /** One bar's length in seconds: the ingest streams minutes. */
 private const val BAR_S = 60
 
-/** The columns are aligned: [t] is a bar's start in seconds, [ts] when the ingest wrote them. */
-class Bars(val t: List<Long>, val o: List<Double>, val h: List<Double>, val l: List<Double>, val c: List<Double>, val v: List<Double>, val ts: Double, val error: String?) {
-    /** The last bar's minute runs, by its writing and, with 5 s of grace for its last trades, by this phone's clock: after the close nothing is written any more. */
-    fun forming(nowMs: Long): Boolean = t.isNotEmpty() && ts < t.last() + BAR_S && nowMs < (t.last() + BAR_S + 5) * 1000
+/** One line of an indicator, aligned with the bars; [kind] is `line`, `dashed` or `hist`. */
+class IndicatorLine(val name: String, val kind: String, val v: List<Double?>)
+
+/** One indicator as the door calculated it. Before index [from] it is not settled: its seed still weighs. */
+class Indicator(val key: String, val label: String, val own: Boolean, val from: Int, val range: Pair<Double, Double>?, val guides: List<Double>, val lines: List<IndicatorLine>)
+
+/** The columns are aligned: [t] is a bar's start in seconds, [ts] when the ingest wrote them. With a choice
+ * ([LiveChoice]) a bar is [tf] minutes long and the last one ends at [end], which the door knows from its calendar. */
+class Bars(
+    val t: List<Long>, val o: List<Double>, val h: List<Double>, val l: List<Double>, val c: List<Double>, val v: List<Double>, val ts: Double, val error: String?,
+    val tf: Int = 1, private val end: Long? = null, val ind: List<Indicator> = emptyList(),
+) {
+    /** The last bar runs, by its writing and, with 5 s of grace for its last trades, by this phone's clock: after the close nothing is written any more. */
+    fun forming(nowMs: Long): Boolean = t.isNotEmpty() && (end ?: (t.last() + BAR_S)).let { ts < it && nowMs < (it + 5) * 1000 }
+}
+
+private fun parseIndicator(o: JsonObject, size: Int): Indicator {
+    fun numbers(key: String) = (o[key] as? JsonArray).orEmpty().map { (it as JsonPrimitive).double }
+    return Indicator(
+        o.text("key")!!, o.text("label")!!, o.text("pane") == "own", o.number("from")!!.toInt(), numbers("range").takeIf { it.size == 2 }?.let { it[0] to it[1] }, numbers("guides"),
+        (o["series"] as JsonArray).map { el ->
+            val s = el.jsonObject
+            IndicatorLine(s.text("name")!!, s.text("kind")!!, (s["v"] as JsonArray).map { (it as JsonPrimitive).doubleOrNull }.also { require(it.size == size) })
+        },
+    )
 }
 
 fun parseBars(body: String): Bars? = runCatching {
@@ -55,7 +79,10 @@ fun parseBars(body: String): Bars? = runCatching {
     val t = column("t").map { it.toLong() }
     val rest = listOf("o", "h", "l", "c", "v").map(::column)
     require(rest.all { it.size == t.size })
-    Bars(t, rest[0], rest[1], rest[2], rest[3], rest[4], o.number("ts") ?: 0.0, o.text("error"))
+    Bars(
+        t, rest[0], rest[1], rest[2], rest[3], rest[4], o.number("ts") ?: 0.0, o.text("error"),
+        o.number("tf")?.toInt() ?: 1, o.number("end")?.toLong(), (o["ind"] as? JsonArray).orEmpty().map { parseIndicator(it.jsonObject, t.size) },
+    )
 }.getOrNull()
 
 /** The bars on screen: [fit] of them, up to the one at [end] seconds, or to the newest. */
@@ -80,9 +107,27 @@ fun barTicks(b: Bars, shown: IntRange): List<String> {
 }
 
 fun barSaid(b: Bars, i: Int, forming: Boolean): String {
-    val which = if (i < b.t.lastIndex) "Minute" else if (forming) "Running minute" else "Last minute"
+    val one = if (b.tf == 1) "minute" else "${b.tf}-minute candle"
+    val which = if (i < b.t.lastIndex) one.replaceFirstChar(Char::uppercase) else if (forming) "Running $one" else "Last $one"
     fun p(v: Double) = priceText(v, "", null)
     return "$which ${barTime(b.t[i])}: open ${p(b.o[i])}, high ${p(b.h[i])}, low ${p(b.l[i])}, close ${p(b.c[i])}, volume ${fixed(b.v[i], 0, grouped = true)}."
+}
+
+/** Three digits that say something, also for a MACD of 0.00042. */
+internal fun threeDigits(v: Double): String = if (v == 0.0) "0" else BigDecimal(v).round(MathContext(3)).stripTrailingZeros().toPlainString()
+
+/** An indicator's numbers at bar [i], each with its line's name where it has more than one. */
+fun indicatorSaid(x: Indicator, i: Int): String {
+    fun figure(v: Double) = if (abs(v) >= 1) fixed(v, 2, grouped = true) else threeDigits(v)
+    val said = x.lines.joinToString(" · ") { "${it.name} ${it.v.getOrNull(i)?.let(::figure) ?: DASH}".trim() }
+    return if (i < x.from) "$said (not settled yet)" else said
+}
+
+/** The scale of an indicator's own pane over the bars [shown]: its fixed range, else its own numbers; a histogram stands on zero. */
+fun paneScale(x: Indicator, shown: IntRange): Pair<Double, Double> {
+    x.range?.let { return it }
+    val seen = x.lines.flatMap { line -> shown.mapNotNull { line.v.getOrNull(it) } } + if (x.lines.any { it.kind == "hist" }) listOf(0.0) else emptyList()
+    return if (seen.isEmpty()) 0.0 to 0.0 else seen.min() to seen.max()
 }
 
 // ── the option flow ──
