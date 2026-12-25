@@ -24,7 +24,7 @@ import gzip
 import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
 from fastapi import Depends, Header, Path, Query, Request, Response
@@ -54,13 +54,17 @@ def _numbers(q: dict) -> dict:
 
 def trading_day(now: float) -> dict:
     """What a screen's clock cannot know: whether New York trades today, and ``closes``, when today's session ends in
-    epoch seconds (13:00 on a half day; None without a session). Both None past the calendar's tables, never a guess."""
+    epoch seconds (13:00 on a half day; None without a session). ``prior`` holds the two sessions before
+    today, the newest first: a day's change is measured from the one before it. All None past the calendar's tables, never a guess."""
     day = datetime.fromtimestamp(now, timezone.utc).astimezone(calendar.NY).date()
     try:
         trades = calendar.is_trading_day(day)
-        return {"trading_day": trades, "closes": int(calendar.market_close(day).timestamp()) if trades else None}
+        last = calendar.previous_trading_day(day - timedelta(days=1))
+        before = calendar.previous_trading_day(last - timedelta(days=1))
+        return {"trading_day": trades, "closes": int(calendar.market_close(day).timestamp()) if trades else None,
+                "prior": [last.isoformat(), before.isoformat()]}
     except ValueError:
-        return {"trading_day": None, "closes": None}
+        return {"trading_day": None, "closes": None, "prior": None}
 
 
 def frame(r, since: int, now: float, *, prefix: str = "rc", beat: bool = False) -> dict | None:
