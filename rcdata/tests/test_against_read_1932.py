@@ -43,8 +43,7 @@ def test_a_number_the_quote_does_not_write_is_dropped():
 
 def test_an_operator_turn_is_not_evidence_and_an_analyst_challenge_is():
     out = _read([{"kind": "other", "point": "w", "source": "T0", "quote": "Welcome to the call."},
-                 {"kind": "pushback", "point": "margins", "source": "T2", "quote": "Margins look stretched.",
-                  "challenge": "Margins look stretched"}])
+                 {"kind": "pushback", "point": "margins", "source": "T2", "quote": "Margins look stretched."}])
     assert [i["kind"] for i in out["against"]] == ["pushback"]
     assert out["dropped"][0]["why"] == "source is operator"
 

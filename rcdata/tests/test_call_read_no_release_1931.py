@@ -22,4 +22,4 @@ def test_a_call_with_its_release_carries_no_such_note():
 
 def test_the_system_prompt_names_the_no_release_rule_and_the_version_moved():
     assert "no release is given" in cr.SYSTEM.lower()
-    assert cr.PROMPT_VERSION == "earnings.call-5"
+    assert cr.PROMPT_VERSION == "earnings.call-4"

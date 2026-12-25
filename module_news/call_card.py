@@ -14,7 +14,7 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
   with (``compared``); otherwise the value stands alone.
 * **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
-* **A figure that is not the quarter's says so** (#2889): "full year", "year to date" or "period unclear".
+* **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
 * **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
   shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
@@ -31,7 +31,7 @@ QUESTION = "earnings.call"
 AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
 #: 23 of the 98 items of these three wrong, at most 24 of the other 382).
-HIDDEN_PARTS = dict.fromkeys(("earnings.call-4", "earnings.call-5"), ("analyst_figures", "capital_actions", "one_offs"))
+HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
 UNDRAWN = ("reported", "reconciliation", "call_format")
 #: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
@@ -48,8 +48,8 @@ _DIRECTION_WORD = {"raise": "Raised", "cut": "Cut", "reaffirm": "Reaffirmed", "w
                    "mixed": "Mixed", "initiate": "First guide", "none": "No guide"}
 _KPI_WORD = {"beat": "beat", "miss": "miss", "above_plan": "above plan", "below_plan": "below plan", "up": "up",
              "down": "down", "flat": "flat"}
-#: The span of a KPI's figure when it is not the quarter's (#2889).
-_PERIOD_WORD = {"full_year": "full year", "year_to_date": "year to date", "unclear": "period unclear"}
+#: The span a KPI's quote names when it is longer than the quarter (#2889).
+_PERIOD_WORD = {"full_year": "full year", "year_to_date": "year to date"}
 _UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", "follow_up": "offered a follow-up",
                     "deflected": "deflected"}
 _CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
@@ -243,8 +243,7 @@ def _kpi_rows(a: dict) -> list[dict]:
         d = kpi_direction(k)
         cls = "good" if d in ("beat", "above plan", "up") else "bad" if d in ("miss", "below plan", "down") else ""
         value = change_sign(k) + _amount(k.get("value"), k.get("unit") or "", k.get("value_high"))
-        # an answer of ``-4`` holds no period: only what its quote says
-        span = _PERIOD_WORD.get(k.get("period") or call_read.quote_period(k.get("quote") or ""), "")
+        span = _PERIOD_WORD.get(call_read.quote_period(k.get("quote") or ""), "")
         out.append(_row([_t(k.get("name"), "b"), _t(value, "val")], _tags((span, "warn"), (d, cls)), _cite(k)))
     return out
 
