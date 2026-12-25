@@ -136,6 +136,23 @@ describe('after a failed poll (#2352 PD-rc-a-2-F3)', () => {
     expect(store.feed).toEqual(LIVE);
   });
 
+  it('asks for everything too when the feed was down before this poll began, for another ticker', async () => {
+    vi.useFakeTimers();
+    const { store, run } = manual();
+    store.push({ seq: 3, feed: { ...LIVE, state: 'down', last_error: 'door unreachable' }, quotes: {} });
+    run();
+    const urls: string[] = [];
+    const fetchFn = vi.fn((url: string) => {
+      urls.push(url);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }) as unknown as typeof fetch;
+    const stop = startPolling(store, () => ({ sym: 'B' }), fetchFn);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    vi.useRealTimers();
+    expect(urls).toEqual(['/api/v1/quotes?since=0&sym=B']);
+  });
+
   it('comes back from its own down frame when an emptied Redis answers with nothing yet', () => {
     const { store, run } = manual();
     store.push({ seq: 500, feed: { ...LIVE, state: 'down' }, quotes: {} });
@@ -206,6 +223,14 @@ describe('marketOpen', () => {
     expect(marketOpen(Date.parse('2026-12-04T14:00:00Z'))).toBe(false); // Fri 09:00
     expect(marketOpen(Date.parse('2026-12-04T21:30:00Z'))).toBe(false); // Fri 16:30
     expect(marketOpen(Date.parse('2026-12-06T16:00:00Z'))).toBe(false); // Sunday
+  });
+
+  it('ends when the door says: 13:00 on a half day', () => {
+    const closes = Date.parse('2026-12-24T18:00:00Z') / 1000;
+    expect(marketOpen(Date.parse('2026-12-24T17:59:59Z'), closes)).toBe(true);
+    expect(marketOpen(Date.parse('2026-12-24T18:00:00Z'), closes)).toBe(false);
+    expect(marketOpen(Date.parse('2026-12-24T14:00:00Z'), closes)).toBe(false); // not open yet
+    expect(marketOpen(Date.parse('2026-12-24T18:00:00Z'), null)).toBe(true); // an older door says nothing
   });
 });
 
