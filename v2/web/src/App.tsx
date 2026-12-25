@@ -80,6 +80,8 @@ const PortfolioScreen = lazy(() => import('./portfolio/PortfolioScreen'));
 const VixScreen = lazy(() => import('./vix/VixScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
 const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
+// The Alerts screen (#1238 step 17) arrives with its view.
+const AlertsScreen = lazy(() => import('./alerts/AlertsScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -126,6 +128,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Watch lists board…</p>}>
         <WatchlistsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'alerts') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the alerts…</p>}>
+        <AlertsScreen />
       </Suspense>
     );
   }
