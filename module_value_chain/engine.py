@@ -850,6 +850,21 @@ def _board_filings(filings: list[dict]) -> list[dict]:
     return out
 
 
+#: "Customer A", "Distributor 2": one label of a list the filing itself numbers.
+_LISTED = re.compile(r"\s*(\w+) ([A-Z]|[0-9]{1,2})\s*", re.I)
+
+
+def _unnamed_count(stated: list[str], profile: list[str]) -> int:
+    """How many unnamed customers a row speaks of: the most that one source names, never the two added up, because the
+    profile words the filing's customers its own way ("Major Customer A" is its "Customer A", #2637). Labels of one list
+    are joined: a filing's "Distributor 1" and "Distributor 2" and the profile's "Distributor 1" and "Distributor 3" are
+    three parties (ADI)."""
+    lists: dict = {i: {aliases._key(n) for n in names} for i, names in enumerate((stated, profile))}
+    for m in filter(None, map(_LISTED.fullmatch, [*stated, *profile])):
+        lists.setdefault((m[1].lower(), m[2].isdigit()), set()).add(m[2].upper())
+    return max(map(len, lists.values()))
+
+
 def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
                    fetch: dict | None) -> dict:
     """The board's payload. Filings and edges of an excluded security type (Identity
@@ -888,16 +903,14 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
                            for e in edges])
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
     # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there
-    # (#2261 F3). Only served, the stored rows stay. The profile words the filing's customers its own way too ("Major
-    # Customer A" is its "Customer A"), so the row says the most one source names, never the two added up (#2637).
+    # (#2261 F3). Only served, the stored rows stay.
     meta = _stored_meta()
-    profile_unnamed: dict[str, set[str]] = {}
-    unnamed = {t: {aliases._key(n) for n in names} for t, names in _json_dict(meta.get("unnamed_customers")).items()}
+    unnamed, profile_unnamed = _json_dict(meta.get("unnamed_customers")), {}
     served = []
     for e in edges:
         if not e.get("dst_ticker") and aliases.unnamed(e.get("dst_name")):
             if e.get("relation") == "customer":
-                profile_unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
+                profile_unnamed.setdefault(e.get("src"), []).append(e["dst_name"])
         else:
             served.append(e)
     edges, private_review = private_marks(served)
@@ -919,7 +932,7 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     pending = len(unfiled) - len(no_cik) - len(missed)
     board_filings = _board_filings(filings)
     for f in board_filings:
-        f["unnamed_customers"] = max(len(names.get(f["ticker"]) or ()) for names in (unnamed, profile_unnamed))
+        f["unnamed_customers"] = _unnamed_count(unnamed.get(f["ticker"]) or [], profile_unnamed.get(f["ticker"]) or [])
     return {
         "as_of": as_of,
         "filings": board_filings,

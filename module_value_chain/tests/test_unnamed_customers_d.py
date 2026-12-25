@@ -51,6 +51,8 @@ def test_two_sources_unnamed_customers_are_not_added_up(rawstore_tmp_db, monkeyp
         "AAA": (["Major Customer A", "Major Customer B"], ["Customer A", "Customer B"], 2),
         "BBB": (["Customer A", "Customer B"], ["One customer"], 2),
         "CCC": (["Customer A", "Customer B"], ["Customer A", "Customer B", "Customer C"], 3),
+        "ADI": (["Distributor 1", "Distributor 2"], ["Distributor 1", "Distributor 3", "one customer"], 3),
+        "LBG": (["Customer A", "Customers"], ["Customer A", "Customer B"], 2),        # "Customers" is no "Customer S"
         "DDD": ([], ["Customer A"], 1),
         "EEE": (["Customer A"], [], 1),
     }
