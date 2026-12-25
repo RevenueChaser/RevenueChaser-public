@@ -117,7 +117,7 @@ def retry_after(r: httpx.Response, now: float) -> float:
 def _number(value, top: float = math.inf) -> tuple[float | None, bool]:
     """``(the number or None, whether a value was there and is not a number up to ``top``)``; a price is never below 0."""
     if value is None or value == "":
-        return None, False
+        return 0.0, False
     try:
         n = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -179,10 +179,10 @@ class KalshiMacroOdds:
         return calendar.today_ny()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        if as_of != self.default_as_of():
+        if as_of > self.default_as_of():
             raise base.SourceError(f"{NAME}: only today can be asked; a kept day is not written over")
         start = time.time()
-        if start < not_before():
+        if start < not_before() - EVERY_S:
             raise base.ProviderStop(f"{NAME}: Kalshi was asked less than an hour ago, or asked us to wait", failed=False)
         _hold(start + EVERY_S)
         series: dict[str, list] = {}
@@ -208,7 +208,7 @@ class KalshiMacroOdds:
                               headers={"User-Agent": USER_AGENT}, accept=(429,), attempts=1, follow_redirects=False)
             if r.status_code == 429:
                 now = time.time()
-                until = max(not_before(), retry_after(r, now), now + EVERY_S)
+                until = max(not_before(), min(retry_after(r, now), now + EVERY_S))
                 _hold(until)
                 if until > now + LONG_WAIT_S:
                     ctx.issue("long_wait", None, "a 429 asked for a wait of more than a day: no read until it is over")
