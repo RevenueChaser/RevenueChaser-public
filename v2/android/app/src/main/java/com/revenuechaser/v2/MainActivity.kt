@@ -788,7 +788,8 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("theme")?.let { ThemePref.set(this, it) }
         enableEdgeToEdge()
         AlertWorker.schedule(applicationContext)
-        if (savedInstanceState == null) vm.asked.value = intent.getStringExtra(AlertNotices.EXTRA_SCREEN)
+        // Opened again from the recent apps, the activity still carries the tap of long ago.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) vm.asked.value = intent.getStringExtra(AlertNotices.EXTRA_SCREEN)
         setContent { App(vm) }
     }
 

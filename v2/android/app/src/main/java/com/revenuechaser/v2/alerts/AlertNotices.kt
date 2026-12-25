@@ -39,14 +39,16 @@ object AlertNotices {
     }
 
     /** One look at the door, blocking; null when it gave no answer. With [seen] the door holds its answer for up to
-     * [wait] seconds, until something new fired. A phone that cannot show a message does not say that it asked. */
-    fun look(ctx: Context, door: Door, seen: String? = null, wait: Int = 0): Watch? {
+     * [wait] seconds, until something new fired. A phone that cannot show a message does not say that it asked.
+     * [answered] runs before a message is shown. */
+    fun look(ctx: Context, door: Door, seen: String? = null, wait: Int = 0, answered: () -> Unit = {}): Watch? {
         val held = if (seen == null) "" else "&seen=$seen&wait=$wait"
         val (code, body) = try {
             door.getText("$WATCH_PATH?phone=${if (canShow(ctx)) 1 else 0}$held")
         } catch (e: IOException) {
             return null
         }
+        answered()
         return if (code == 200) parseWatch(body)?.also { take(ctx, it.events) } else null
     }
 

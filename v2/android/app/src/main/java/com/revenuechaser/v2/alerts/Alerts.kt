@@ -182,7 +182,7 @@ fun hold(armed: Int, open: Double, close: Double, nowMs: Long): Hold {
 /** The quiet line's words. [lostMs] is when the door last answered, once it has been silent for a while. */
 fun holdWords(watch: Watch?, lostMs: Long?, nowMs: Long): String = when {
     lostMs != null -> "No answer from homesrv since ${stamp(lostMs, nowMs)}. A message may come late."
-    watch == null -> "Connecting…"
+    watch == null || watch.armed == 0 -> "Connecting…"
     !watch.watched && nowMs / 1000.0 >= watch.open -> "Not watched now: ${watch.why.ifEmpty { "live prices are late" }}."
     watch.notLive.isNotEmpty() -> "${many(watch.armed)}; not watched: ${watch.notLive.keys.sorted().joinToString(", ")}."
     else -> "${many(watch.armed)} watched until ${at(watch.close, nowMs)}."

@@ -1,10 +1,12 @@
 package com.revenuechaser.v2
 
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import com.revenuechaser.v2.alerts.AlertLine
 import com.revenuechaser.v2.alerts.AlertMessage
 import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.AlertWatch
 import com.revenuechaser.v2.alerts.Hold
 import com.revenuechaser.v2.alerts.Kept
 import com.revenuechaser.v2.alerts.Pressed
@@ -104,6 +106,7 @@ class AlertsTest {
     @Test fun `the quiet line says when it does not watch`() {
         assertEquals("3 alerts; not watched: CCC.", holdWords(watch, null, ALERTS_NOW))
         assertEquals("3 alerts watched until 22:00.", holdWords(watch.copy(notLive = emptyMap()), null, ALERTS_NOW))
+        assertEquals("Connecting…", holdWords(watch.copy(armed = 0), null, ALERTS_NOW))
         assertEquals("Not watched now: dropped.", holdWords(watch.copy(watched = false, why = "dropped"), null, ALERTS_NOW))
         assertEquals("No answer from homesrv since 16:30. A message may come late.", holdWords(watch, ALERTS_NOW - 10 * 60_000, ALERTS_NOW))
     }
@@ -208,6 +211,21 @@ class AlertNoticesTest {
         manager.setNotificationsEnabled(true)
         look("b:1", "a:1")
         assertEquals(1, manager.size())
+    }
+
+    private fun arrange(armed: Int, opensInS: Int): Pair<Int, Boolean> {
+        val now = System.currentTimeMillis() / 1000.0
+        AlertWatch.arrange(ctx, armed, ALERTS_WATCH.copy(open = now + opensInS, close = now + opensInS + 3600))
+        return shadowOf(ctx.getSystemService(AlarmManager::class.java)).scheduledAlarms.size to (shadowOf(RuntimeEnvironment.getApplication()).nextStartedService != null)
+    }
+
+    @Test fun `the line starts in the session, has an alarm before it, and neither without an alert`() {
+        assertEquals("before the open: one alarm", 1 to false, arrange(armed = 1, opensInS = 3600))
+        assertEquals("asked again: still one", 1 to false, arrange(armed = 1, opensInS = 3600))
+        assertEquals("nothing armed: taken back", 0 to false, arrange(armed = 0, opensInS = 3600))
+        assertEquals("in the session: started", 0 to true, arrange(armed = 1, opensInS = -60))
+        manager.setNotificationsEnabled(false)
+        assertEquals("nothing could be shown", 0 to false, arrange(armed = 1, opensInS = -60))
     }
 
     @Test fun `no answer changes nothing`() {
