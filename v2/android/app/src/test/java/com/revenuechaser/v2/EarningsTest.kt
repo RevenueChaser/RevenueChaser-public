@@ -80,7 +80,9 @@ class EarningsTest {
         assertEquals("\$40.0 11/05" to "\$45.0 12/23", a.getValue("sinceEr").line!!.let { it.from to it.now })
         assertEquals(setOf("surprises", "beatMiss", "sinceEr", "gex"), a.filterValues { it.drawn }.keys)
         assertEquals("BINARY RISK", a.getValue("ticker").tips.single())
-        assertEquals("Each once, the cell's own first", listOf("EPS surprise %, last 8 quarters (non-GAAP)", 9), a.getValue("beatMiss").tips.let { listOf(it.first(), it.size) })
+        assertEquals("Each once, the cell's own first", 9, a.getValue("beatMiss").tips.size)
+        assertTrue(a.getValue("beatMiss").tips.first().startsWith("EPS surprise %, last 8 quarters (non-GAAP); a line stands where the EPS numbers change basis"))
+        assertEquals("One line, before the first quarter on the newest basis", listOf(6), a.getValue("beatMiss").chips.mapIndexedNotNull { i, chip -> i.takeIf { chip.cut } })
         assertEquals("N/A" to null, name("ZQCC").cells.getValue("liquidity").let { it.text to it.fill })
     }
 
