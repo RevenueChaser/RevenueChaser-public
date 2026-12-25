@@ -120,7 +120,7 @@ class ScreenerTest {
         assertEquals(listOf("Rank", "Score", "Fundamentals"), r.face.map { it.label })
         assertEquals("87", board.tabs[2].rows[2].text()["l"])
         assertTrue(board.tabs[2].rows[2].lines.none { it.partial })
-        assertEquals("137,750 more far calls than puts opened, over 13 sessions.", leapsLine(board.tabs[2].rows[2].payload))
+        assertEquals("12,500 more far calls than puts opened, over 12 sessions.", leapsLine(board.tabs[2].rows[2].payload))
         assertTrue(leapsLine(r.payload).startsWith("No reading"))
         assertEquals("3 of 3 ranked names ·  · build 01234567", longTermFooter(3, 3, null, board.runId))
     }

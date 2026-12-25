@@ -142,7 +142,7 @@ describe('footer (W19, avo D6 = A)', () => {
   });
 
   it('the Long-term rail says what the LEAPS part rests on', () => {
-    expect(leapsLine({ l_net: 137750, l_sessions: 13 })).toBe('137,750 more far calls than puts opened, over 13 sessions.');
+    expect(leapsLine({ l_net: 12500, l_sessions: 12 })).toBe('12,500 more far calls than puts opened, over 12 sessions.');
     expect(leapsLine({ l_net: -5, l_sessions: 6 })).toBe('5 more far puts than calls opened, over 6 sessions.');
     expect(leapsLine({ l_net: 0, l_sessions: 6 })).toBe('As many far calls as far puts opened, over 6 sessions.');
     expect(leapsLine({})).toContain('No reading');

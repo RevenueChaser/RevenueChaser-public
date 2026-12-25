@@ -573,11 +573,11 @@
    {
     "ticker": "ALFA",
     "name": "Alfa Systems Inc",
-    "score": 79.6,
+    "score": 78.7,
     "parts": "2/3",
     "lt_partial": true,
-    "f": 92.1,
-    "m": 96.6,
+    "f": 90.0,
+    "m": 96.0,
     "price": 1234.5,
     "d1": 0.0123,
     "w1": -0.0341,
@@ -588,12 +588,12 @@
    {
     "ticker": "BRVO",
     "name": "Bravo Medical Corp",
-    "score": 76.4,
+    "score": 75.7,
     "parts": "2/3",
     "lt_partial": true,
-    "f": 85.1,
+    "f": 84.0,
     "f_parts": "3/4",
-    "m": 94.0,
+    "m": 93.0,
     "price": 0.8765,
     "d1": -0.004,
     "w1": 0.021,
@@ -605,16 +605,16 @@
    {
     "ticker": "CHRL",
     "name": "Charlie Logistics Ltd",
-    "score": 65.1,
-    "f": 86.8,
-    "m": 21.5,
+    "score": 60.0,
+    "f": 80.0,
+    "m": 20.0,
     "price": 56.0,
     "market_cap": 845000000.0,
     "sector": "Industrials",
     "rank": 3,
-    "l": 87.0,
-    "l_net": 137750,
-    "l_sessions": 13
+    "l": 80.0,
+    "l_net": 12500,
+    "l_sessions": 12
    }
   ]
  }

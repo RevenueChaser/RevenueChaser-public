@@ -1473,11 +1473,11 @@
    {
     "ticker": "NVDA",
     "name": "NVIDIA Corp",
-    "score": 79.6,
+    "score": 78.7,
     "parts": "2/3",
     "lt_partial": true,
-    "f": 92.1,
-    "m": 96.6,
+    "f": 90.0,
+    "m": 96.0,
     "price": 182.4,
     "d1": 0.0044,
     "w1": -0.0213,
@@ -1488,12 +1488,12 @@
    {
     "ticker": "MSFT",
     "name": "Microsoft Corp",
-    "score": 76.4,
+    "score": 75.7,
     "parts": "2/3",
     "lt_partial": true,
-    "f": 85.1,
+    "f": 84.0,
     "f_parts": "3/4",
-    "m": 94.0,
+    "m": 93.0,
     "price": 512.06,
     "d1": -0.0031,
     "w1": 0.0127,
@@ -1504,18 +1504,18 @@
    {
     "ticker": "AAPL",
     "name": "Apple Inc",
-    "score": 65.1,
-    "f": 86.8,
-    "m": 21.5,
+    "score": 60.0,
+    "f": 80.0,
+    "m": 20.0,
     "price": 271.49,
     "d1": 0.0012,
     "w1": 0.0048,
     "market_cap": 4030000000000.0,
     "sector": "Technology",
     "rank": 3,
-    "l": 87.0,
-    "l_net": 137750,
-    "l_sessions": 13
+    "l": 80.0,
+    "l_net": 12500,
+    "l_sessions": 12
    }
   ]
  }
