@@ -86,16 +86,14 @@ def test_a_held_copy_that_cannot_be_asked_again_does_not_stop_the_newer_lists(se
     assert (sec13f_list.raw_dir() / "2026q2.txt").read_bytes() == LIST
 
 
-def test_a_dead_link_of_an_older_quarter_does_not_stop_the_newer_lists(sets):
+def test_a_dead_link_of_an_older_quarter_does_not_stop_the_newer_lists_and_a_dropped_connection_does(
+        sets, monkeypatch):
     sets.routes.insert(0, (Q2, b"gone", 404, {}))
     ctx, out = _run()
     assert [p.stem for p in sec13f_list.held()] == ["2026q3"] and len(out) == 1
     assert any("2026q2 is missing" in n for n in ctx.notes)
-
-
-def test_a_dropped_connection_at_a_held_copy_stops_the_run(sets, monkeypatch):
-    _held_copy(sets, (LIST, 200))
-    get = sec.get
+    (sec13f_list.raw_dir() / "2026q3.txt").unlink()
+    asked, get = len(sets.calls(Q3)), sec.get
 
     def dropped(ctx, pacer, url, **kw):
         if url.endswith(Q2):
@@ -104,7 +102,7 @@ def test_a_dropped_connection_at_a_held_copy_stops_the_run(sets, monkeypatch):
     monkeypatch.setattr(sec, "get", dropped)
     with pytest.raises(base.SourceError):
         _run()
-    assert not sets.calls(Q3)
+    assert len(sets.calls(Q3)) == asked
 
 
 def test_a_backfill_types_the_held_lists_again_and_a_stray_file_is_no_list(sets, monkeypatch):

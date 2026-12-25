@@ -62,9 +62,7 @@ def test_an_in_house_report_that_stays_away_marks_one_quarter_and_then_counts_as
     back = [_r("2025q3", expenses=9.0), _r("2026q1", expenses=8.0), _r("2026q3", filer="FIRM A", income=1.0)]
     assert [q["partial"] for q in report.lobbying_view(back, TODAY)["quarters"]][-5:] == [
         False, True, False, True, False]                 # a quarter with no report at all is marked too
-
-
-def test_a_quarter_still_arriving_or_not_fetched_is_no_silent_one():
+    # A quarter still arriving or not fetched is no silent one.
     rows = [_r("2026q2", expenses=9.0), _r("2026q3", "FIRM A", income=2.0), _r("2026q4", "FIRM A", income=1.0)]
     v = report.lobbying_view(rows, date(2027, 2, 20), whole={"2026q2", "2026q4"})
     assert [q["partial"] for q in v["quarters"]][-3:] == [False, True, True] and v["newest"]["quarter"] == "2026q2"
