@@ -66,6 +66,8 @@ import com.revenuechaser.v2.ui.F13Got
 import com.revenuechaser.v2.ui.F13Place
 import com.revenuechaser.v2.ui.F13UiState
 import com.revenuechaser.v2.ui.F13_RULES
+import com.revenuechaser.v2.ui.BacktestOpened
+import com.revenuechaser.v2.ui.BacktestScreen
 import com.revenuechaser.v2.ui.CreditPicked
 import com.revenuechaser.v2.ui.CreditScreen
 import com.revenuechaser.v2.ui.CreditUiState
@@ -537,6 +539,27 @@ class ScreenShotsTest {
     @Test fun creditCompanies() {
         shot { Credit(folds = setOf("companies")) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))
+        capture()
+    }
+
+    // Backtest, on the web's invented runs.
+    private fun backtestShot(open: String? = null) = shot {
+        BacktestScreen(Snapshot("{}".toByteArray(), null), backtestAnswer(), open?.let { backtestResult(it) }?.let { BacktestOpened(it.head.key, it) }, coNow)
+    }
+
+    @Test fun backtestTries() {
+        backtestShot()
+        capture()
+    }
+
+    @Test fun backtestHeldUp() {
+        backtestShot("held")
+        capture()
+    }
+
+    @Test fun backtestNotTestable() {
+        backtestShot("few")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Not testable"))
         capture()
     }
 

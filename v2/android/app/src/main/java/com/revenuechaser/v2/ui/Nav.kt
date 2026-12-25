@@ -34,6 +34,8 @@ private const val ICON_SPX_GAMMA = "M3 12c3-6 6-6 9 0s6 6 9 0"
 private const val ICON_EARNINGS = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12l6-6"
 /** Not a v1 mark: v1 has no VIX tab, and its wave is SPX Gamma's. */
 private const val ICON_VIX = "M3 12h3l3-7 4 14 3-7h5"
+/** Not a v1 mark either: a clock that runs backwards, as on the web. */
+private const val ICON_BACKTEST = "M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2"
 private const val ICON_LEAPS = "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"
 private const val ICON_RELATEDNESS =
     "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 8l4 8M17 8l-4 8M8 6h8"
@@ -108,6 +110,7 @@ val DESTS: List<Dest> = listOf(
             BoardRef(CREDIT_BOARD, "Credit Report", ICON_CREDIT, native = true),
             BoardRef(SPX_BOARD, "SPX Gamma", ICON_SPX_GAMMA, native = true),
             BoardRef(VIX_BOARD, "VIX", ICON_VIX, native = true),
+            BoardRef(BACKTEST_BOARD, "Backtest", ICON_BACKTEST, native = true),
             BoardRef("live", "Live", ICON_LIVE, native = true),
             BoardRef("module_settings", "Settings", ICON_SETTINGS, native = true),
         ),
