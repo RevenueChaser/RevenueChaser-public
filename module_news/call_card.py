@@ -110,8 +110,8 @@ _MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
 #: "an increase in same-store sales of 2.5%".
 _MOVE_IN = re.compile(rf"\b(?:an?|the)\s+(?:(?P<up>increase|improvement)|(?P<down>decrease|decline|reduction))\s+in\b"
                       rf"(?:(?!\bto\b)[^\d,;.$]){{1,50}}?\bof\s*{_ABOUT}$", re.I)
-#: A percentage named as a move after it ("a 68% increase in", "7.1% net sales growth", "12% higher"). A little word or a
-#: margin in between ends the search: "20% margin on lower sales" is a level.
+#: A percentage named as a move after it ("a 68% increase in", "7.1% net sales growth", "12% higher"). A little word
+#: or a margin in between ends the search: "20% margin on lower sales" is a level.
 _MOVE_AFTER = re.compile(
     r"\s*(?:%|percent)(?:\s+(?:(?P<up>higher)|(?P<down>lower))\b"
     r"|(?:\s+(?!(?:of|to|and|or|on|in|with|from|as|by|due|for|versus|vs|than|margins?)\b)[a-z][\w-]*){0,3}?"
