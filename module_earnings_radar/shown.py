@@ -7,7 +7,8 @@ order of the cards.
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+import statistics
+from datetime import date, datetime, time, timedelta, timezone
 
 from revenuechaser.core import calendar
 from revenuechaser.core.reaction_anchor import session_closes
@@ -51,13 +52,76 @@ def move_2d(bars, report_date: str) -> float | None:
     return after / before - 1 if after and before else None
 
 
+def reaction_session(report_date: str, accepted) -> str | None:
+    """The first session that could trade the report of ``report_date``, from the times (UTC, oldest first) at which EDGAR
+    accepted the company's 8-Ks with results; None when they do not decide it (#2825).
+
+    The 8-K is the first one accepted from 16:00 New York of the session before the report day to the end of the session after
+    it. Accepted before 09:30 it was traded that day, from 16:00 on or on a closed day the next session; in between nothing
+    says when the release came out. Right for 949 of 955 decided reports of the frozen option tape (24 Dec 2026)."""
+    day = date.fromisoformat(report_date)
+    after = calendar.next_trading_day(day)
+    start = datetime.combine(calendar.previous_trading_day(day - timedelta(days=1)), calendar.SESSION_CLOSE, calendar.NY)
+    end = datetime.combine(after + timedelta(days=1), time(0), calendar.NY)
+    filed = next((t for t in (a.replace(tzinfo=timezone.utc).astimezone(calendar.NY) for a in accepted) if start <= t < end), None)
+    if filed is None:
+        return None
+    if calendar.is_trading_day(filed.date()) and filed.time() < calendar.SESSION_CLOSE:
+        if filed.time() >= time(9, 30):
+            return None
+        session = filed.date()
+    else:
+        session = calendar.next_trading_day(filed.date())
+    first = day if calendar.is_trading_day(day) else after
+    return session.isoformat() if session in (first, after) else None
+
+
+def move_1d(bars, session: str | None) -> float | None:
+    """The close of ``session`` over the close of the session before it, as a ratio; None without either."""
+    if session is None:
+        return None
+    closes = session_closes(bars)[1]
+    before = closes.get(calendar.previous_trading_day(date.fromisoformat(session) - timedelta(days=1)).isoformat())
+    return closes[session] / before - 1 if closes.get(session) and before else None
+
+
+#: Edge reads the last four reports before the card's own and needs an exact 1-day move of three of them.
+EDGE_REPORTS, EDGE_NEEDS = 4, 3
+#: Why a company that files no 8-K with its results has no Edge; the cell says it in short.
+NO_RELEASE_TIME = ("Report time not known: this company files no 8-K with its results (most often a foreign company), so nothing "
+                   "stored says whether a past report came before the open or after the close.")
+
+
+def edge(past: list[dict], bars, accepted, em_pct: float, report_date: str, today: date) -> tuple[float | None, float | None, str]:
+    """``(median 1-day move in %, that median over the expected move, note)`` of a card whose report is still to come or is
+    today's (#2825; avo, 25 Dec 2026: only for companies that file an 8-K). ``past`` is ``past_reports``, ``accepted`` the
+    times of the company's 8-Ks with results, None when it filed none. The note names the moves, or says why there is no Edge.
+    Shown only: R4's own field for past moves stays empty."""
+    if not report_date or report_date < today.isoformat():
+        return None, None, "Edge is shown for a coming report only: the newest option evening of this one is after it."
+    own = (date.fromisoformat(report_date) - timedelta(days=OWN_REPORT_DAYS)).isoformat()
+    last = [h["report_date"] for h in past if h["report_date"] < own][:EDGE_REPORTS]
+    if len(last) < EDGE_NEEDS:
+        return None, None, f"Edge needs three past reports, and {len(last)} are stored."
+    if accepted is None:
+        return None, None, NO_RELEASE_TIME
+    moves = [(d, m) for d in last if (m := move_1d(bars, reaction_session(d, accepted))) is not None]
+    if len(moves) < EDGE_NEEDS:
+        return None, None, (f"Edge needs the exact 1-day move of three of the last {len(last)} reports, and the filing time of the "
+                            f"8-K gives {len(moves)}.")
+    if not em_pct or em_pct <= 0:
+        return None, None, "No expected move is stored for this report."
+    median = statistics.median(abs(m) * 100 for _, m in moves)
+    return median, median / em_pct, "1-day moves: " + ", ".join(f"{d} {m * 100:+.1f}%" for d, m in moves) + "."
+
+
 def past_reports(rows, bars, today: date) -> list[dict]:
     """The company's ``earnings_reported`` rows reported by ``today``, newest first, in the field names the card's quarter
     history reads.
 
-    The store has no time of day for a past report, and the company's present one was wrong for 7.3 % of 1,491 past reports
+    ``earnings_reported`` has no time of day for a past report, and the company's present one was wrong for 7.3 % of 1,491 past reports
     (24 Dec 2026, against the frozen option tape). So the move is the two-day one, under its own name: the 1-day readers
-    (Edge) do not see it. ``expected_move_perc`` is absent: no option price from before a past report is stored."""
+    do not see it, and Edge works out its own moves (:func:`edge`). ``expected_move_perc`` is absent: no option price from before a past report is stored."""
     out = []
     for r in rows or ():
         day = str(r.get("report_date") or "")[:10]

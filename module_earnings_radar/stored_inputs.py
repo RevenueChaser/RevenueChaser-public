@@ -421,6 +421,31 @@ def confirmed_reports(report_days: dict) -> dict[str, list[str]]:
     return {t: days for t, days in near.items() if days}
 
 
+def release_times(reported: dict) -> dict[str, list[datetime]]:
+    """``{ticker: UTC times}``, oldest first: when EDGAR accepted each 8-K with results (item 2.02) of the companies of
+    ``reported`` (``store_reads.reported_quarters``), back to the reports Edge reads (#2825). A company that filed none in that
+    time is absent; one whose 8-Ks carry no stored time has an empty list. Shown only; a failed read gives every name an empty
+    list, so no card calls a company foreign because of it."""
+    from .shown import EDGE_REPORTS, OWN_REPORT_DAYS
+    today, cik_of, days = calendar.today_ny(), {}, []
+    for ticker, rows in (reported or {}).items():
+        past = sorted((d for r in rows if (d := _as_date(r.get("report_date"))) is not None and d <= today), reverse=True)
+        if past:
+            cik_of[ticker] = str(rows[0]["cik"])
+            days.append(past[:EDGE_REPORTS + 1][-1])             # one more: the card's own report can be stored already
+    if not days:
+        return {}
+    filed: dict[str, list[datetime]] = {}
+    try:
+        for r in market_read.filing_items(set(cik_of.values()), "8-K", min(days) - timedelta(days=OWN_REPORT_DAYS)):
+            if r.get("item") == "2.02":
+                filed.setdefault(str(r["cik"]), []).append(r.get("accepted_at"))
+    except Exception as exc:  # noqa: BLE001 - shown only; the cards stand without it
+        _note_once("filing_item 8-K times", exc)
+        return {t: [] for t in cik_of}
+    return {t: sorted(a for a in filed[cik] if a is not None) for t, cik in cik_of.items() if cik in filed}
+
+
 def past_closes(tickers) -> dict[str, list[dict]]:
     """``{ticker: [{"date", "close"}, ...]}``, oldest first: the stored daily closes the past reports' moves and the shown
     price are read from (#2819). The nominal basis of :func:`ohlc_bars`, over a longer window; no rule reads these."""
