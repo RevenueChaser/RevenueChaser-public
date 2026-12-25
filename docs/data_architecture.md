@@ -197,7 +197,7 @@ Refusing writes on a mismatch is off (#26 PL7-b). `SCHEMA_REFUSE_WRITES` in `cor
 
 | Path | Contents | Clearable? |
 |---|---|---|
-| `.store/boards/<board>.duckdb` | **The whole durable store (#860).** A board's own tables, written only by that board's package, incrementally (DECISIONS S9, S16); a MANIFEST table with `"db": "<board>"` lives only there. The board files today (`rawstore.BOARD_DBS`): `news`, `welcome`, `relatedness`, `comovement`, `asymmetric_growth`, `swing_potential`, `fundamentals`, `sector_rotation`, `forecast`, `spx_gamma`, `sec_13f`, `watchlists`, `value_chain`, `credit_report`. Each is made by the schema apply with its own `store_schema` stamp, and the writer's presence marker sits beside it. One file here is not a board result: `boards/watchlists.duckdb` (#786) holds avo's own watch lists, typed by hand and not regenerable from any source. It sits here for the one writer, the peer lock, the schema stamp and the `boards` backup step, and for nothing else: it is never rebuilt and never written whole | No — durable, and `watchlists.duckdb` is the one that cannot be regenerated |
+| `.store/boards/<board>.duckdb` | **The whole durable store (#860).** A board's own tables, written only by that board's package, incrementally (DECISIONS S9, S16); a MANIFEST table with `"db": "<board>"` lives only there. The board files today (`rawstore.BOARD_DBS`): `news`, `welcome`, `relatedness`, `comovement`, `asymmetric_growth`, `swing_potential`, `fundamentals`, `sector_rotation`, `forecast`, `spx_gamma`, `sec_13f`, `watchlists`, `value_chain`, `credit_report`, `portfolio`. Each is made by the schema apply with its own `store_schema` stamp, and the writer's presence marker sits beside it. One file here is not a board result: `boards/watchlists.duckdb` (#786) holds avo's own watch lists, typed by hand and not regenerable from any source. It sits here for the one writer, the peer lock, the schema stamp and the `boards` backup step, and for nothing else: it is never rebuilt and never written whole | No — durable, and `watchlists.duckdb` is the one that cannot be regenerated |
 | `edgar_docs/{cik}/{accession}.html.gz` | Raw 10-K/20-F HTML (the durable raw-document record; keyed by CIK + accession). Dir via `RC_EDGAR_DOCS_DIR` | No — durable; backed up as a tree |
 | `.cache/sec_13f/*_form13f.zip` | Downloaded SEC 13F source archives, left by the retired dashboard ingest (G9); the builder keeps its own under `raw/sec/13f_sets/` | Yes — nothing reads them |
 | `.cache/` | All regenerable outputs: `*_latest.json`, `*_latest.html` (flat and nested), PNGs, timestamped archives | Yes — delete anytime; re-run regenerates |
@@ -272,6 +272,11 @@ them it reads from rcdata's serving layer instead (see The market store).
 | `welcome_breadth` | Welcome board: **market breadth, one row per session** (#1820), over the board universe's operating companies (`core.universe`), from the prices store's daily bars (split basis): the names with a bar, advancers and decliners against the previous bar, names above their 50-session average and within 5 % of their 252-session high, each with the count that could qualify. Writer `module_welcome/build.py`, the newest 20 sessions upserted on each Fetch; read by the Dashboard's breadth widget part (`module_welcome/widgets.py`). Key `session_date`. `session_date DATE`, `universe INTEGER`, `names INTEGER`, `advancers INTEGER`, `decliners INTEGER`, `above_50d INTEGER`, `above_50d_of INTEGER`, `near_high INTEGER`, `near_high_of INTEGER`, `run_id`, `run_at DOUBLE` | welcome | none |
 | `credit_report_reports` | Credit report board (#63): one row per weekly report PDF in the inbox, keyed on the sha256 of its bytes; `status` is `waiting` (no reading yet), `ok`, `issues` (a cell was rejected), `other_layout` (not the numbered layout Slice 1 reads; listed, never shown as values) or `unreadable`, with the report date the reading states (the report's key; the issue number is only the label as printed, in `run`). Written only by `module_credit_report/ingest.py` | credit_report | none |
 | `credit_report_fields` | Credit report board (#63): one row per cell of a report's reading (`<sha256>.extract.json`, written by the job credit_report.reading on EVREN (`module_credit_report/reader.py`)), checked against the PDF's own page text; a rejected cell keeps its `reason` and no `value`. A changed reading replaces its report's cells in one transaction | credit_report | none |
+| `portfolio_reports` | Portfolio board (#1818): one row per day and account of IBKR's Flex report, with the account value, the number of positions and whether the positions add up to the report's own totals (`off_kinds` names the kinds that do not). `account` is "…" and the last three characters. Written only by `module_portfolio/store.py`. Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_positions` | Portfolio board: one row per position of a report, the report's own values and no recomputed one; `ticker` is set only for a dollar listing on a US exchange. The same day again replaces the day. Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_cash` | Portfolio board: the ending cash per currency of a report. Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_values` | Portfolio board: the account value of each day in base currency, from the report's own value section (up to 365 days in one report, written again each time). Private: no other board, page, metric or log reads it | portfolio | none |
+| `portfolio_status` | Portfolio board: one row, how the last run ended (`ok`, or a kind and its fixed sentence) | portfolio | none |
 | `spx_raw_days` | SPX Gamma board (review 9 Nov 2026, D1): its own file `.store/boards/spx_gamma.duckdb`, written only by `module_spx_gamma/store.py`. One row per stored UW day, inserted with its `spx_raw_files` rows in one transaction; a complete day is replaced only by a forced Fetch. UW serves no history, so a row cannot be fetched again. Key `session_date`. `session_date DATE`, `requested_date`, `api_snapshot_time`, `origin` (fetch / history_pull), `spot DOUBLE`, `zero_dte_expiry`, `file_count INTEGER`, `manifest BLOB` (zlib JSON, the day's whole manifest), `stored_at DOUBLE` | spx_gamma | none |
 | `spx_raw_files` | SPX Gamma board: every UW answer of a stored day, byte-exact (zlib text) with its sha256. Key `(session_date, file)`. `session_date DATE`, `file`, `sha256`, `bytes INTEGER`, `body BLOB`, `stored_at DOUBLE` | spx_gamma | none |
 | `spx_brier` | SPX Gamma board: the scenario-probability records (Fetch only); a scored row is never changed (SPX-4); average and n are a query, not stored. Key `asof_date`. `asof_date DATE`, `scenario_probs JSON`, `outcome`, `brier DOUBLE`, `rule`, `target`, `bands JSON`, `resolved_on`, `resolved_close DOUBLE`, `updated_at DOUBLE` | spx_gamma | none |
@@ -808,6 +813,11 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `welcome_breadth` | `session_date DATE`, `universe INTEGER`, `names INTEGER`, `advancers INTEGER`, `decliners INTEGER`, `above_50d INTEGER`, `above_50d_of INTEGER`, `near_high INTEGER`, `near_high_of INTEGER`, `run_id`, `run_at DOUBLE`. Key `session_date` | — |
 | `credit_report_reports` | `sha256`, `file_name`, `run`, `report_date DATE`, `pages INTEGER`, `status`, `cells INTEGER`, `rejected INTEGER`, `reason`, `extract_sha256`, `run_id`, `run_at DOUBLE`. Key `sha256` | — |
 | `credit_report_fields` | `sha256`, `seq INTEGER`, `section`, `item`, `col`, `printed`, `text`, `value DOUBLE`, `unit`, `asof_date DATE`, `page INTEGER`, `status`, `reason`, `run_id`, `run_at DOUBLE`. Key `(sha256, seq)` | — |
+| `portfolio_reports` | `report_date DATE`, `account`, `period_from DATE`, `period_to DATE`, `generated_at`, `base_currency`, `positions INTEGER`, `net_value DOUBLE`, `adds_up BOOLEAN`, `off_kinds`, `run_id`, `run_at DOUBLE`. Key `(report_date, account)` | — |
+| `portfolio_positions` | `report_date DATE`, `account`, `conid`, `kind`, `sub_kind`, `symbol`, `name`, `ticker`, `currency`, `fx DOUBLE`, `exchange`, `isin`, `underlying`, `underlying_conid`, `multiplier DOUBLE`, `strike DOUBLE`, `expiry DATE`, `put_call`, `quantity DOUBLE`, `price DOUBLE`, `value DOUBLE`, `value_base DOUBLE`, `cost_price DOUBLE`, `cost DOUBLE`, `pnl DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(report_date, account, conid)` | — |
+| `portfolio_cash` | `report_date DATE`, `account`, `currency`, `amount DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(report_date, account, currency)` | — |
+| `portfolio_values` | `value_date DATE`, `account`, `cash DOUBLE`, `stock DOUBLE`, `options DOUBLE`, `bonds DOUBLE`, `funds DOUBLE`, `total DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(value_date, account)` | — |
+| `portfolio_status` | `id`, `kind`, `said`, `run_id`, `run_at DOUBLE`. Key `id` | — |
 | `spx_raw_days` | `session_date DATE`, `requested_date`, `api_snapshot_time`, `origin`, `spot DOUBLE`, `zero_dte_expiry`, `file_count INTEGER`, `manifest BLOB`, `stored_at DOUBLE`. Key `session_date` | — |
 | `spx_raw_files` | `session_date DATE`, `file`, `sha256`, `bytes INTEGER`, `body BLOB`, `stored_at DOUBLE`. Key `(session_date, file)` | — |
 | `spx_brier` | `asof_date DATE`, `scenario_probs JSON`, `outcome`, `brier DOUBLE`, `rule`, `target`, `bands JSON`, `resolved_on`, `resolved_close DOUBLE`, `updated_at DOUBLE`. Key `asof_date` | — |
@@ -1016,7 +1026,7 @@ it; the ownership store, `ownership` (serving schema version `13`), under "The o
 fundamentals layer, `fundamentals` (serving schema version `11`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `8`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `9`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `10`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1066,7 +1076,16 @@ No value from it goes into this repository (Finnhub's terms). Market 9 adds `mar
 `category` and `news_id`, read through `market.market_news`) and the watch-list names' stories (daily, key `ticker`
 and `news_id`, read through `market.company_news` by the list a click on a name opens, never by a lane or the hourly
 reading). Each row is a headline, `publisher`, `published_at`, `url` and the source's `summary`; the article is
-never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. `session_date` comes from
+never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. Market 10 adds
+`prediction_market` (#1819): Kalshi's open contracts on Fed decisions (`KXFEDDECISION`) and on CPI and core CPI over 12
+months (`KXCPIYOY`, `KXCPICOREYOY`) by snapshot day, key snapshot day, `market_ticker` and `source`; bid, ask and last
+price in dollars from 0 to 1, `volume`, `volume_24h`, `open_interest`, the strike, the label and `closes_at`. Built by
+`kalshi/macro_odds` (`rcdata/build/kalshi_macro_odds.py`, keyless, three calls a run, never two runs within an hour, a
+429 ends the run; started by hand) at the market kind's fetch hours and read through `market.prediction_odds` by the
+Implied Probability board only. **Kalshi's permission is personal, non-commercial and for this machine:** no value of
+it goes into this repository, a log, an issue, a prompt or a release, so the `market` kind is not rebuilt on GitHub
+(`rc-github-rebuild` refuses it), and its need is `board_only`: `GET /needs/market.prediction_odds` answers 403 and
+Settings shows the columns without rows. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
@@ -1102,7 +1121,8 @@ does is refused (#292 N-4; before it, a build that found one session matched the
 one-session window and swapped 20 sessions away). A table whose row count the source or avo chooses rather than
 accumulates is named in `serving.SHRINKS_BY_CHOICE` (`my_universe`; `economic_event` since 14 Nov 2026, because UW's
 calendar is a forward window and a snapshot day's partition is replaced whole by that day's newest fetch;
-`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9): it may
+`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9;
+`prediction_market` since market 10): it may
 shrink by any amount and still may not empty, except the tables of `serving.EMPTIES_BY_CHOICE` (`market_news`,
 `company_news`: a 7-day window of one feed, which a feed stopped for 7 days empties; #2600, avo 21 Dec 2026), whose
 alert on the newest story's age fires first. A build also refuses
@@ -1916,7 +1936,9 @@ prices store has none.
 (`security_symbol`, the current symbol the name): `rcdata.read.ticker_bars(tickers, start, end, basis)` (a frame),
 `last_sessions`, `first_sessions`, `newest_session`, `changed_at` (the newest `fetched_at` of the names' bars and actions),
 `bar_sessions` and `bar_facts` (first and last session, the sessions, and the flat-close candidates, where an ex-date
-counts as a move). **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
+counts as a move). `peak_facts(tickers, session)` is the Lifecycle board's read (#65): one aggregate over every stored bar up
+to `session` with the highest close, the lowest close after it, the averages and the year's high, on the `split` basis; a one-day
+print far from both neighbours and the shares before a hole of more than 90 days do not count. **Co-movement** and the Relatedness peer market cluster `total_return` closes over two years back
 from the store's newest session (`module_comovement/ohlc.py`; method 3). **Sector Rotation** and **Money Flow** read
 `split` closes and volumes, and the 11 macro series from `market_series` by `(series_id, source)` (FRED's yields and
 oil, Cboe's VVIX, Yahoo's MOVE and wheat; `core/rotation_reference.py`; Yahoo's AUD/JPY, copper and gold are the Welcome risk score's, #1820), so a Fetch asks no provider for them; the

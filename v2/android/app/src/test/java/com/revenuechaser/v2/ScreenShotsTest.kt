@@ -121,6 +121,8 @@ import com.revenuechaser.v2.ui.FundMatrix
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.PortfolioScreen
+import com.revenuechaser.v2.ui.parsePortfolio
 import com.revenuechaser.v2.ui.VixRun
 import com.revenuechaser.v2.ui.VixScreen
 import com.revenuechaser.v2.ui.VixUiState
@@ -539,6 +541,13 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The AI debt card itself, its chart included, scrolled to the link at its foot. */
+    @Test fun creditAiDebtChart() {
+        shot { Credit() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("TickerInside ↗ (CC BY 4.0)"))
+        capture()
+    }
+
     @Test fun creditCompanies() {
         shot { Credit(folds = setOf("companies")) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))
@@ -774,6 +783,20 @@ class ScreenShotsTest {
         oipdShot { expiry = "2027-05-21" }
         scrollTo("density clipped 118.24%: statistics unreliable")
         scrollTo("What am I looking at?")
+        capture()
+    }
+
+    /** The sentence under the figures (#2773). */
+    @Test fun oipdPastTheQuotes() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("The 5% point lies below the lowest quoted strike used (76)")
+        capture()
+    }
+
+    /** The curves are dashed outside the strikes (#2773). */
+    @Test fun oipdDashedCurves() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("It reaches one half at 83.76. Dashed: outside the quoted strikes used, 76 to 132")
         capture()
     }
 
@@ -1026,6 +1049,7 @@ class ScreenShotsTest {
 
     @Test fun earningsScan() {
         earnShot()
+        compose.onAllNodesWithText("trade by 12/23")[0].assertExists()
         capture()
     }
 
@@ -1139,6 +1163,38 @@ class ScreenShotsTest {
         vixShot { tab = VIX_TERM }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
+    }
+
+    // Portfolio (#1818), on the web's invented report.
+    private val pfNow = Instant.parse("2026-12-24T09:20:00Z").toEpochMilli()
+
+    private fun portfolioShot(body: ByteArray = PORTFOLIO_SAMPLE) = shot { PortfolioScreen(Snapshot(null, pfNow, checked = true), parsePortfolio(body), pfNow, lists = listOf(WatchList("c", "Core", listOf("NVDA")))) }
+
+    @Test fun portfolioTop() {
+        portfolioShot()
+        capture()
+    }
+
+    @Test fun portfolioPositions() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("BRK-B"))
+        capture()
+    }
+
+    @Test fun portfolioEnd() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("IBKR Flex report", substring = true))
+        capture()
+    }
+
+    @Test fun portfolioWithoutAKey() {
+        portfolioShot("""{"ok":true,"state":"no_key","message":"Waiting for the IBKR key.","warnings":[],"accounts":[]}""".toByteArray())
+        compose.onNodeWithText("Waiting for the IBKR key.").assertExists()
+    }
+
+    @Test fun portfolioOfAnotherLogin() {
+        shot { PortfolioScreen(Snapshot(null, null, Problem.Refused, "HTTP 403", checked = true, said = "This board opens with its owner's login only."), null, pfNow) }
+        compose.onNodeWithText("This board opens with its owner's login only.").assertExists()
     }
 
     // SEC 13F (its plan, section 5), on the web's invented run.

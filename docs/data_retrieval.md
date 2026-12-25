@@ -160,6 +160,15 @@ Both are in `_STORE_REFRESHABLE`, and the client mirrors that set as
 `STORE_BACKED` in `templates/dashboard.html` — **keep the two in sync**, or the
 button silently degrades to a plain iframe reload.
 
+### The ticker page's route
+
+`GET /api/company/v2?ticker=` (`app/company.py`, #1238 step 10) gives v2's ticker page one company's stored facts: its
+spine row, its returns and closes from the prices store, and its entry on nine boards, each cut from the envelope and
+parts the board's last run wrote, or read live as that board's own v2 route does (Earnings Radar's written page, LEAPS: only the figures its card sums). It
+is a pure read: no job, no provider call, no file. A card's `state` is `data`, `absent` (the board has data, not of this
+company), `no_file` (the board has written nothing yet) or `unread` (it could not be read now; `words` says why). The last
+eight answers are kept while no store or board file changes; `?refresh=1` reads again.
+
 ### Routes that are not what their name suggests
 
 - **`/run/module_sec_13f` performs no network at all.** It renders from
@@ -341,6 +350,13 @@ that request is the only way a paid writer is ever asked, and it is avo's own wo
 current prompt with the LLM job `news.sentiment` (`module_news/sentiment_llm.py`; writer on Settings, EVREN by
 default), and writes `news_sentiment`. Queued hourly at :50 by `RC-News-Sentiment-Hourly`.
 
+**`POST /run/portfolio`** (#1818) asks IBKR's Flex Web Service for the owner's report and writes
+`boards/portfolio.duckdb`. Queued hourly at :55 by `RC-Fetch-Portfolio` with `scheduled=1`, which asks nothing unless the
+last session's report is missing between 07:00 and 15:00 Amsterdam. Without a key it is 400.
+
+**`GET /api/portfolio/v2`** (#1818) is what the Portfolio screen draws, for the login `RC_OWNER_LOGIN` names and nobody
+else (403; unset is nobody). It is never tagged and always `no-store`, and a failure is one fixed sentence.
+
 ### The watch-list routes (PR 4)
 
 The two watch lists (D2) are lists of `boards/watchlists.duckdb` marked for the jobs (`wl_list.feeds` `option` /
@@ -520,6 +536,7 @@ whole app at a local server:
 | `RC_FORM13F_INDEX_URL` | SEC Form 13F data-set page (zip links are resolved from it) |
 | `RC_FORM345_INDEX_URL` | SEC Insider Transactions data-set page (`sec/form4`'s first fill; same) |
 | `RC_NPORT_INDEX_URL` | SEC Form N-PORT data-set page (`sec/nport`; same) |
+| `RC_IBKR_FLEX_BASE` | IBKR's Flex Web Service, the Portfolio board's daily report (`core/providers/ibkr_flex.py`; read at call time) |
 | `RC_FRED_BASE` | FRED series (also the market store's FRED source) |
 | `RC_CBOE_BASE` | Cboe daily-price index files (`module_earnings_radar/inputs/vol_index.py`, `rcdata/build/sources/cboe.py`) |
 | `RC_CFTC_BASE` | CFTC Traders in Financial Futures (also the market store's CFTC source, `rcdata/build/sources/cftc.py`) |

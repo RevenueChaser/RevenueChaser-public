@@ -19,6 +19,9 @@
 .rc-er-gates { padding: var(--sp-2) var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); overflow-wrap: anywhere; }
 .rc-er-gates b { color: var(--bright); font-weight: 600; }
 .rc-er-gates span { white-space: pre-wrap; }
+/* Fetch… stands beside the search: the pair takes its own line when the four filters leave it no room (a name open at
+   1187 px), instead of sliding under the last filter. */
+.rc-er .rc-filter-search { gap: var(--sp-2); min-width: min-content; }
 .rc-er-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .rc-er-pick .rc-chip { min-height: 28px; cursor: pointer; }
 

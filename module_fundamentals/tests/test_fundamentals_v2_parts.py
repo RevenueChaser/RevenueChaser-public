@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 
 from revenuechaser.app import runners
-from revenuechaser.core import reporting_common, v2_envelope
+from revenuechaser.core import funnel, reporting_common, v2_envelope
 from revenuechaser.module_fundamentals import config, pipeline, report
 
 GEO = [{"country": "United States", "share": 0.7}, {"country": "China", "share": 0.3}]
@@ -58,6 +58,20 @@ def test_the_head_carries_what_v1_writes_its_provenance_line_from(monkeypatch):
     assert report.v2_head_part(PAYLOAD)["fund-head"]["universe_spine"] == {**spine, "market_caps": True}
     monkeypatch.setattr(report._universe, "spine_provenance", lambda: None)
     assert "universe_spine" not in report.v2_head_part(PAYLOAD)["fund-head"]      # the old store
+
+
+def test_the_head_carries_the_scan_line_from_the_stored_day_and_funnel(monkeypatch):
+    """NorthStar N3 (#1834): every figure is the stored funnel's own; a run without a funnel has no line."""
+    monkeypatch.setattr(report, "_theme_catalog", lambda: {})
+    step = funnel.step
+    payload = {**PAYLOAD, "data_as_of": "2025-12-04", "funnel_steps": [
+        step("universe", "Universe", 5120, "start"),
+        step("sector_excluded", "Financial Services / Real Estate", 4000, "drop", by_design=True),
+        step("edgar_fetch_failed", "EDGAR read failed", 20, "drop", by_design=False),
+        step("shown", "Shown", 1100, "result")]}
+    assert report.v2_head_part(payload)["fund-head"]["scan_line"] == (
+        "Data: close of 4 Dec 2025 · 1,100 shown of 5,120 scanned · 20 left out for a data gap")
+    assert report.v2_head_part({**payload, "funnel_steps": None})["fund-head"]["scan_line"] == ""
 
 
 def test_fundamentals_is_a_default_view_board():

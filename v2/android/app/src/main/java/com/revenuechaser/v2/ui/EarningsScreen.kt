@@ -243,6 +243,7 @@ private fun NameHead(n: ErName, onList: Boolean, onWatch: () -> Unit) = Row(vert
         Text(n.cells["price"]?.text ?: DASH, color = c.fg, fontSize = 13.sp, style = Tabular)
         n.cells["price"]?.sub?.ifEmpty { null }?.let { CoQuiet(it) }          // the day of an old close
         CoQuiet(n.cells["datetime"]?.text ?: n.session)
+        n.cells["tradeBy"]?.let { CoQuiet("trade by ${it.text}") }            // the last day to trade before the report (#2383)
     }
 }
 

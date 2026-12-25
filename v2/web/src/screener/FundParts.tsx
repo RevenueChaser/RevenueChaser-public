@@ -452,7 +452,8 @@ function LiveFunnelRows({ live }: { live: LiveFunnel }) {
   );
 }
 
-/** One closed fold at the bottom: sub-line, provenance, summary, country line, funnel, help, sources, disclaimer. */
+/** One closed fold at the bottom: sub-line, provenance, summary, country line, scan line, funnel, help, sources,
+ * disclaimer. */
 export function AboutFold({ head }: { head: Obj | null }) {
   const prov = provenance(head);
   const geo = countrySummary(head);
@@ -463,6 +464,7 @@ export function AboutFold({ head }: { head: Obj | null }) {
       {prov && <p>{prov}</p>}
       <p>{summaryProse(head)}</p>
       {geo && <p>{geo}</p>}
+      {head?.scan_line ? <p data-rc="scan-line">{String(head.scan_line)}</p> : null}
       <FunnelList steps={head?.funnel_steps} />
       <p>{helpText(head)}</p>
       <p>{FILING_NOTES_TEXT}</p>

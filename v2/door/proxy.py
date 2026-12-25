@@ -1,4 +1,4 @@
-"""The door's proxy: the route table, the three classes, and the one function that authorises a request.
+"""The door's proxy: the route table, the four classes, and the one function that authorises a request.
 
 Run plan row 7 (#1317, epic #1238). The dashboard on port 8000 keeps the DuckDB writer and the job queue; v2 adds
 no second writer, so every press a v2 screen makes is the dashboard's own route, reached through here.
@@ -14,11 +14,14 @@ HTTP object in its signature:
   check needs a named function to mutate;
 * ``app.py`` holds no rule of its own, so a rule cannot be changed by moving a decorator.
 
-**Three classes, and what each one means.**
+**Four classes, and what each one means.**
 
 ``READ``
     Forwarded with no login. A Read route may not change anything, which
     ``v2/tests/test_door_proxy.py`` holds to by reading the patterns themselves.
+``PRIVATE``
+    A read of the owner's own data (#1818): forwarded only with a ``Tailscale-User-Login``, and only when the browser
+    does not say the request came from another page. **Which** login may read it is the dashboard's rule, not the door's.
 ``WRITE``
     Forwarded only with a ``Tailscale-User-Login`` and the caller's ``X-RC-Panel``, and only when the browser does
     not say the request came from another page. Logged, always, allowed or refused.
@@ -57,6 +60,7 @@ class RouteClass(str, Enum):
     """What the door does with a route. ``str`` so it serialises into the write log as its own word."""
 
     READ = "read"
+    PRIVATE = "private"
     WRITE = "write"
     GUARDED = "guarded"
 
@@ -74,7 +78,7 @@ class Route:
 
     @property
     def methods(self) -> frozenset[str]:
-        if self.klass is RouteClass.READ:
+        if self.klass in (RouteClass.READ, RouteClass.PRIVATE):
             return frozenset({"GET", "HEAD"})
         if self.klass is RouteClass.WRITE:
             return frozenset({"POST"})
@@ -83,6 +87,10 @@ class Route:
 
 def _read(*patterns: str) -> tuple[Route, ...]:
     return tuple(Route(p, RouteClass.READ) for p in patterns)
+
+
+def _private(*patterns: str) -> tuple[Route, ...]:
+    return tuple(Route(p, RouteClass.PRIVATE) for p in patterns)
 
 
 def _write(*patterns: str) -> tuple[Route, ...]:
@@ -187,9 +195,14 @@ ROUTES: tuple[Route, ...] = (
         "/api/spxgamma/v2/days",
         # Earnings Radar (step 14): the page v1's last Fetch wrote, as data. Its Fetch is a press, below.
         "/api/earnings/v2",
+        # The ticker page (step 10): one company's stored facts from every board. A live read; it has no job.
+        "/api/company/v2",
         # Welcome (step 15): the header and the cards of v1's page. The board's Fetch belongs to its timer and has no row.
         "/api/welcome/v2",
     ),
+    # ── Private: the owner's own data, read with a login ────────────────────────────────────────────────────────
+    # Portfolio (#1818): avo's positions as IBKR's last report has them. The job that asks IBKR has no row.
+    *_private("/api/portfolio/v2"),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
     # both shapes are named rather than one wildcard: a wildcard would forward a depth the table never read.
@@ -394,8 +407,8 @@ def decide(method: str, path: str, headers) -> Decision:
     """Whether this request crosses to the dashboard, and under which class.
 
     The order matters and is the order a reader would ask the questions in: is this route one we proxy at all; is
-    it one we never press; is the method one it answers; and then, for a write only, is the caller who they must
-    be. Nothing here reads a body or a query string: a rule that depended on either would be a rule the dashboard
+    it one we never press; is the method one it answers; and then, for a private read or a write, is the caller who
+    they must be. Nothing here reads a body or a query string: a rule that depended on either would be a rule the dashboard
     should be making. The one exception, a route whose body is fixed, is :func:`body_allowed`.
     """
     got = _lower(headers)
@@ -411,19 +424,23 @@ def decide(method: str, path: str, headers) -> Decision:
     if route.klass is RouteClass.READ:
         return Decision(True, 200, RouteClass.READ, "read", _upstream_path(route, path))
 
-    # A write, and from here on the caller has to prove who they are. The same three questions the dashboard's own
-    # `_local_only` asks, asked here too, because the dashboard will see the door's request and not the caller's.
+    # A private read or a write, and from here on the caller has to prove who they are. The same three questions the
+    # dashboard's own `_local_only` asks, asked here too, because the dashboard will see the door's request and not the
+    # caller's.
+    klass = route.klass
     if (got.get("sec-fetch-site") or "").lower() in _ANOTHER_SITE:
-        return Decision(False, 403, RouteClass.WRITE, "cross-site: the browser says this came from another page")
+        return Decision(False, 403, klass, "cross-site: the browser says this came from another page")
     origin = (got.get("origin") or "").strip()
     if origin == "null":
-        return Decision(False, 403, RouteClass.WRITE, "cross-site: a null Origin")
+        return Decision(False, 403, klass, "cross-site: a null Origin")
     if origin and not _allowed_origin(origin):
-        return Decision(False, 403, RouteClass.WRITE, "cross-site: the Origin is not one of the door's hosts")
+        return Decision(False, 403, klass, "cross-site: the Origin is not one of the door's hosts")
     if not (got.get(LOGIN_HEADER.lower()) or "").strip():
-        return Decision(False, 403, RouteClass.WRITE, f"login required: no {LOGIN_HEADER}")
+        return Decision(False, 403, klass, f"login required: no {LOGIN_HEADER}")
+    if klass is RouteClass.PRIVATE:
+        return Decision(True, 200, klass, "private", _upstream_path(route, path))
     if not (got.get(PANEL_HEADER.lower()) or "").strip():
-        return Decision(False, 403, RouteClass.WRITE, f"panel header required: no {PANEL_HEADER}")
+        return Decision(False, 403, klass, f"panel header required: no {PANEL_HEADER}")
     return Decision(True, 200, RouteClass.WRITE, "write", _upstream_path(route, path))
 
 

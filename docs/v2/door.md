@@ -23,14 +23,15 @@ by the app itself, in front of every route it has: step 7 opened one prefix for 
 | `GET /api/v1/quotes?since=&list=&board=&sym=&flow=` | the live quotes that moved after `since`, with the feed's state (#1764); `204` when nothing moved, `503` without a live lane. `list`, `board` and `sym` mark what the screen needs live; `sym`, a ticker opened on its own, comes first and also gets a chart; `flow`, one ticker's option flow, takes up to 80 of the 90 lines while it is open |
 | `GET /api/v1/alerts?seen=&wait=&phone=` | avo's price alerts as the live lane sees them (#1238 step 17): `events` (the newest 50 messages) with their `version`, `armed` and `tickers`, the New York session (`open`, `close`), `at` (when the lane last read the alerts), `watched` or `why` not, `quotes` and `not_live` of the armed tickers, `phone_asked`. With `seen` (the `version` the caller holds) and `wait` (at most 25 s) the answer is held until a new message; `phone=1` notes in Redis when the phone asked (`rc:alerts:phone`). `404` before the live lane's first read, `503` without a live lane |
 | `GET /api/v1/quotes/stream` | the same frames as server-sent events: `id` is the frame's `seq`, `Last-Event-ID` resumes, a frame at least every 10 s, closed after 300 s for the browser to reconnect; at most 8 at once, the ninth gets `503` |
-| `GET /api/v1/bars/{sym}?since=` | the 1-minute bars of a ticker opened with `sym=` (#1684): column arrays `t` (epoch seconds), `o`, `h`, `l`, `c`, `v`, plus `ts` and, when IBKR refused the chart, `error`; `204` when unchanged after `since`, `404` when there are none |
+| `GET /api/v1/bars/{sym}?since=&tf=&ind=` | the 1-minute bars of a ticker opened with `sym=` (#1684): column arrays `t` (epoch seconds), `o`, `h`, `l`, `c`, `v`, plus `ts` and, when IBKR refused the chart, `error`; `204` when unchanged after `since`, `404` when there are none. With `tf` (minutes a candle: 1, 5, 15) or `ind` (such as `ema:20,vwap,rsi:14`) the door folds the bars and calculates: `tf`, `end` (when the last candle ends) and `ind` come with them; `400` for a bad `ind`, `422` for another `tf`. The rules: [`indicators.md`](indicators.md) |
+| `GET /api/v1/indicators` | the bar sizes and indicators `/bars` can be asked for, with their limits and presets; it needs no live lane |
 | `GET /api/v1/flow/{sym}?since=` | the option flow of the ticker opened with `flow=` (#1684, `v2/live/flow.py`): `ts`, `spot`, `since`, `open` and one row per contract with the day's volume and premium (`vol`, `prem`; `seen` is the premium since the panel was opened) and the last five minutes' (`vol5`, `prem5`, `above5`, `below5` the midpoint); `error` says why there is none; `204` and `404` as for the bars |
 | `GET /api/v1/metrics` | the Prometheus scrape page (#1592), text format 0.0.4, no client library: `rc_door_build_info`, `rc_door_health_ok` and `rc_door_probe_ok{check,required}` (the probes below, run on each scrape; one not configured is absent, not 0), `rc_door_envelope_present{board}`, `rc_door_envelope_bytes{board,form}` (form `gzip` or `text`, present envelopes only), `rc_door_envelope_budget{board}` (0 ok, 1 warn, 2 fail; #1758), and `rc_door_requests_total{route,method,status}` with the `rc_door_request_duration_seconds` histogram by route (p50/p95 via `histogram_quantile`). A label carries the route's template, never the path asked for, so made-up paths add no series. Scraped by home-server's Prometheus job `rc-door` |
 
 A board is named by the key `app/dashboard.TABS` and `core/v2_envelope.BOARDS` already use (`module_relatedness`),
 so the door, the schemas and the Android app share one name for each board.
 
-## The proxy, and its three classes
+## The proxy, and its four classes
 
 Step 7 (#1317). A v2 screen presses a dashboard route through `/api/v1/proxy` followed by that route's own path:
 `POST /api/v1/proxy/api/build/request/spine/security` is the Fetch press. The rules are
@@ -41,6 +42,7 @@ mutation check needs a named function to mutate.
 | Class | What the door does |
 |---|---|
 | **Read** | forwarded with no login. A Read route may not change anything, which the tests hold to by reading the patterns themselves |
+| **Private** | a read of the owner's own data (#1818): forwarded only with a non-empty `Tailscale-User-Login`, and only when the browser does not say the request came from another page. Which login may read it is the dashboard's rule (`RC_OWNER_LOGIN`), not the door's |
 | **Write** | forwarded only with a non-empty `Tailscale-User-Login` **and** the caller's own `X-RC-Panel`, and only when the browser does not say the request came from another page. Logged, allowed or refused |
 | **Guarded** | refused `403` outright, by either method, whatever headers it carries, and never forwarded |
 
@@ -107,8 +109,15 @@ And SPX Gamma's: `/api/spxgamma/v2` (`?day=`, the newest without it: v1's page o
 again in memory) and `/api/spxgamma/v2/days` (its calendar). Its history pull (`/run/spxgamma_history`) is 404 here.
 And Earnings Radar's: `/api/earnings/v2` (the page v1's last Fetch wrote, as data; `?refresh=1` reads it again). Its Fetch
 is a press, below.
+And the ticker page's: `/api/company/v2` (`?ticker=`: one company's stored facts, cut from each board's written file and the
+stores; `?refresh=1` reads them again). It has no job.
 And Welcome's: `/api/welcome/v2` (the header and the cards of v1's page as data, read from the stores). Its Fetch
 (`/run/module_welcome`) belongs to its timer and is 404 here.
+
+Class **Private**, the owner's own data:
+
+`/api/portfolio/v2` (Portfolio, #1818: the positions of the newest IBKR report; `?account=` is a place in its list). The job
+that asks IBKR (`/run/portfolio`) belongs to its timer and is 404 here.
 
 Class **Write**, the presses Settings makes:
 

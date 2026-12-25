@@ -32,6 +32,10 @@ class OipdExpiry(o: JsonObject) {
     val n = o.num("n")?.toInt() ?: 0
     val mean = o.num("mean")
     val atmIv = o.num("atm_iv")
+    /** The lowest and the highest strike of the fit; null in an answer kept from an older server. */
+    val quoted = o.reals("quoted").takeIf { q -> q.size == 2 && q.all { it.isFinite() } }?.let { it[0]..it[1] }
+    /** The server's sentence where the 5 % or 95 % point lies outside them. */
+    val pastQuotes = o.str("past_quotes")
     /** The fitted density dips below zero: its statistics are not to be relied on. */
     val flagged = o.truthy("density_flag")
     val note = o.str("density_note") ?: ""
@@ -197,9 +201,19 @@ fun oipdFanChart(fan: OipdFan, spot: Double?): F13Panel? {
 
 /** v1 `distChart` draws the first two on two y-axes in one box, here they stand under each other; then v1's `smileChart`. */
 fun oipdCharts(e: OipdExpiry): List<F13Panel> {
-    fun byPrice(title: String, name: String, values: List<Double>, digits: Int, method: String) =
-        if (e.prices.isEmpty()) null
-        else F13Panel(title, name, false, e.prices.map { fixed(it, 2) }, known(values), null, digits, method, across = F13Across(at = e.prices, ticks = ends(e.prices) { fixed(it, 0) }, unit = "Price ", names = true))
+    // The parts of a curve past the quoted strikes are a dashed series of their own: no quote holds them (#2773).
+    val past = e.prices.map { e.quoted != null && it !in e.quoted }
+    fun byPrice(title: String, name: String, values: List<Double>, digits: Int, method: String): F13Panel? {
+        if (e.prices.isEmpty()) return null
+        val outside = "$name past the quotes"
+        // It starts on the last quoted point, so the line has no hole.
+        val more = if (true !in past) emptyList() else listOf(outside to known(values).mapIndexed { i, v -> v.takeIf { (i - 1..i + 1).any { past.getOrElse(it) { false } } } })
+        val note = e.quoted?.takeIf { more.isNotEmpty() }?.let { " Dashed: outside the quoted strikes used, ${jsString(JsonPrimitive(it.start))} to ${jsString(JsonPrimitive(it.endInclusive))}, where the curve is an estimate." } ?: ""
+        return F13Panel(
+            title, name, false, e.prices.map { fixed(it, 2) }, known(values).mapIndexed { i, v -> v.takeIf { !past[i] } }, null, digits, method + note, more,
+            across = F13Across(at = e.prices, ticks = ends(e.prices) { fixed(it, 0) }, unit = "Price ", names = true), dashed = more.map { it.first }.toSet(),
+        )
+    }
     val ks = (e.market + e.fit).map { it.first }.filter { it.isFinite() }.distinct().sorted()
     fun iv(of: List<Pair<Double, Double>>) = of.toMap().let { by -> ks.map { k -> by[k]?.takeIf { it.isFinite() }?.times(100) } }
     return listOfNotNull(

@@ -405,7 +405,8 @@ one component with one fallback, never two layouts.
 - **The mark is served by us, never hot-linked and never taken from another product's icon set.** TradingView's
   and Unusual Whales' sets are their assets: no file, sprite or URL of theirs is copied into this repository or
   fetched by a screen. A mark enters the cache only through the job below, and the door serves it from our own
-  store (`/api/v1/marks`), so a screen makes no outbound request.
+  store (`/api/v1/marks`), so a screen makes no outbound request. **Portfolio draws monograms only** (#1818): a mark is
+  asked for by its ticker, and the door's log and the browser's cache may not name a holding.
 - **The source is Finnhub's company profile** (`finnhub/logo`, #1858; avo, 23 Dec 2026: *"Yine de Finnhub"*, after its
   terms were read: `docs/v2/logo-licence.md`). It replaces the two services measured on 21 Nov 2026; FMP is not used
   anywhere. An ETF wears its issuer's logo, from Logo.dev.
@@ -436,7 +437,7 @@ both surfaces.
   private, renderer, layout, data}` — and from nothing else. No surface fetches its own series. Exception: the live
   candle chart is drawn from `GET /api/v1/bars/{sym}`, the live lane, and carries the live mark and its as-of. Second
   exception: one 13F filer's holdings over time are read from the dashboard's store when the filer is picked
-  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`).
+  (`/api/sec_13f/v2/filers/{cik}`), because no envelope can hold every filer. Third exception: the charts of one name's option chain are fitted when the name is opened (`/api/oipd/v2`), as v1 does; no job fits every name. Fourth exception: Sector Rotation reads its map, heatmap, holdings and trail when they are opened (`/api/rotation/v2`), from the snapshots the nightly run stores. Fifth exception: the models of one company are computed when it is opened (`/api/financials/v2`), as v1's Fetch does; no job computes every name. Sixth exception: a stored day of SPX Gamma is read when it is opened (`/api/spxgamma/v2`), from the snapshot v1's page is drawn from; its maps are the board's own drawings (`v2/web/src/spxgamma/Charts.tsx`). Seventh exception: Earnings Radar's drawer charts are read from the page v1's last run wrote (`/api/earnings/v2`). Eighth exception: Portfolio is read from its board file when it is opened (`/api/portfolio/v2`), for its owner's login only, so that no envelope file holds his positions.
 - **One y-axis per chart. No dual axes.** A price line behind value bars makes two unrelated scales look
   comparable; use **two stacked panels on one x-axis** instead. One price over decades takes an axis whose steps double, and its method line says so.
 - **The legend names every series**, in words, with its own number where the series has one. A chart whose legend
@@ -457,7 +458,7 @@ both surfaces.
 - A line chart with a fixed axis offers a **`Fixed | Fit`** choice (avo, Energy canvas, 21 Nov 2026).
 - **Candles.** Up is `--pos`, down is `--neg`: the colour is the direction, not a series. Volume stands in its own
   pane under the price, and the minute still running is `--muted`.
-- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; a stacked one (`stacked: true`) puts each series on the one before it, the first at the base, and writes the `tops` it is given over the bars; reference markers (`markers`) are vertical rules with their label. Android: `RcChartBlock` draws the same input in its bar mode (planned with the chart block, §9). **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, `mark: 'levels'` short level lines under them (a consensus beside what was reported), and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
+- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; a stacked one (`stacked: true`) puts each series on the one before it, the first at the base, and writes the `tops` it is given over the bars; reference markers (`markers`) are vertical rules with their label. Android: the chart block (§9; `F13Chart` in the app) draws the same input as bars, stacked or mirrored, too. **Ranges and points.** `bands` fills up to two ranges around the first series in that series' colour, the widest faintest, each named in the legend with its two ends; a series with `mark: 'points'` is measured values, drawn without a line, `mark: 'levels'` short level lines under them (a consensus beside what was reported), and `joined` lets the line fitted to them pass over the x values they bring; `legend: 'names'` leaves out a last value that says nothing (the far end of a distribution).
 
 ## 11. Tables, cells and order
 
@@ -515,7 +516,8 @@ These are the rules a dense board breaks first. They hold on both surfaces.
 - Mocks and screenshots of a screen that shows data are rendered against **real rows** on homesrv, read-only,
   never invented values — except where there is no data behind the screen yet, which the PR states. The approved
   v2 mock is the stated exception: it is a picture and says on its own Portfolio screen that its figures are
-  invented.
+  invented. Portfolio is the other one (#1818): its pictures are always drawn from an invented report, and no session
+  opens or photographs the live screen.
 
 ## 13. What CI checks about this contract
 

@@ -61,6 +61,13 @@ class CreditTest {
         assertEquals("No report has been read yet.", none.age)
     }
 
+    @Test fun aSkippedReportSaysWhyAndWhenItIsTriedAgain() {
+        assertEquals(4, report.skipped.size)
+        assertEquals("3 reports not shown. A reading pass is started by hand and reads up to 4 reports.", report.skipped[0])
+        assertTrue(report.skipped.drop(1).all { "next try" in it })
+        assertEquals("Every report is read: no line", emptyList<String>(), creditReport("none").skipped)
+    }
+
     @Test fun theBarsStandOnEachOtherAndTheEndsSayTheirTotal() {
         val chart = debts.ai.chart!!
         assertEquals(listOf("30q1 · $2.00B", "31q2 · $8.40B"), chart.across!!.ticks)

@@ -9,6 +9,7 @@ describe('opening a board from the rail', () => {
     expect(shownBoard('?view=dashboard')).toBe('dashboard');
     expect(shownBoard('?view=board&board=module_value_chain&sort=x:desc')).toBe('module_value_chain');
     expect(shownBoard('?view=board&board=module_vix')).toBe('module_vix');
+    expect(shownBoard('?view=board&board=module_portfolio')).toBe('module_portfolio');
     expect(shownBoard('?view=board&board=module_comovement&level=1')).toBe('module_comovement');
     expect(shownBoard('?view=board&board=module_relatedness&focal=AAA')).toBe('module_relatedness');
     expect(shownBoard('?view=board&board=module_sec_13f&empty=1')).toBe('module_sec_13f');

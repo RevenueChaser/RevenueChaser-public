@@ -285,6 +285,7 @@ private fun LazyListScope.probability(d: OipdAnswer, e: OipdExpiry, ui: OipdUiSt
             }
             Text(oipdTitle(e), color = LocalRc.current.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
             oipdFigures(e, d.spot).chunked(2).forEach { line -> F13Columns(2, line) { f -> F13Figure(f.label, f.value, f.tone, f.line to "zero") } }
+            e.pastQuotes?.let { CoQuiet(it) }
         }
     }
     item {
