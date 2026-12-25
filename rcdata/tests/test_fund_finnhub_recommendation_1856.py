@@ -7,7 +7,7 @@ here is invented (Finnhub terms N1: no Finnhub data in this repository).
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -223,3 +223,65 @@ def test_a_home_listing_symbol_is_the_same_company_and_any_other_symbol_is_not(f
     fh.add(PATH, _answers({"TM": [_month("TM.T", "2027-03-01")], "MSFT": [_month("MSFTX", "2027-03-01")]}))
     fx.run(NAME, "2027-03-10")
     assert [r[0] for r in fx.q(SERVED)] == ["TM"] and _kinds() == {"fetch_failed"}
+
+
+def _with_foreign_names() -> None:
+    more = [{"ticker": t, "cik": c, "name": n, "exchange": "NYSE", "tier": tier} for t, c, n, tier in (
+        ("GOOG", "1652044", "Alphabet Inc.", "A"), ("GOOGL", "1652044", "Alphabet Inc.", "A"),
+        ("FMX", "1061736", "MEXICAN ECONOMIC DEVELOPMENT INC", "A"), ("PUK", "1116578", "PRUDENTIAL PLC", "A"),
+        ("PRU", "1137774", "PRUDENTIAL FINANCIAL INC", "C"))]
+    fx.spine([*fx.COMPANIES, *more])
+
+
+def test_an_answer_under_another_symbol_is_taken_only_when_it_is_the_companys_own(fh):
+    """GOOG is answered as GOOGL and TM as 7203.T: the company's own class, and the home listing its own profile names.
+    Another security's ticker (PRU, which we never ask about), a name that only contains ours and a profile that names a
+    third symbol stay refused."""
+    _with_foreign_names()
+    under = {"MSFT": "MSFT", "GOOG": "GOOGL", "TM": "7203.T", "FMX": "FEMSAUBD.MX", "PUK": "PRU",
+             "ORCL": "9999.XX", "HEI": "8888.YY"}
+    fh.add(PATH, _answers({asked: [_month(answered, "2027-03-01")] for asked, answered in under.items()}))
+    fh.add("stock/profile2", _answers({
+        "TM": {"ticker": "7203.T", "name": "TOYOTA MOTOR CORPORATION"},
+        "FMX": {"ticker": "FEMSAUBD.MX", "name": "Fomento Economico Mexicano SAB de CV"},
+        "ORCL": {"ticker": "9999.XX", "name": "Oracle Financial Services Software Ltd"},
+        "HEI": {"ticker": "7777.ZZ", "name": "HEICO CORP"}}))
+    check = fx.run(NAME, "2027-03-10")
+    assert "7 companies asked: 4 answered, 3 refused" in check["note"], check
+    assert {c for c, in fx.q("SELECT DISTINCT cik FROM recommendation_trend")} == {
+        "789019", "1652044", "1094517", "1061736"}, "MSFT, Alphabet, Toyota, FEMSA"
+    assert sorted(r.url.params["symbol"] for r in fh.calls("stock/profile2")) == ["FMX", "HEI", "ORCL", "TM"], \
+        "the second request only where our own tickers do not settle it"
+    why = {i["key"]: i["detail"] for i in ops.open_issues(NAME, limit=50)[1]}
+    assert set(why) == {"1116578", "1341439", "46619"}
+    assert "Oracle Financial Services Software Ltd, not ORACLE CORP" in why["1341439"], "both names"
+
+
+@pytest.mark.parametrize("ours, theirs, same", [
+    ("BANK OF CHILE", "Banco de Chile", True), ("Macro Bank Inc.", "Banco Macro SA", True),
+    ("ENI SPA", "Eni S.p.A", True), ("PRUDENTIAL PLC", "PRUDENTIAL FINANCIAL INC", False),
+    ("Sanofi", "Sanofi India Ltd", False), ("NATIONAL STEEL CO", rec.OWN_NAMES["SID"], False),
+    ("ORACLE CORP", None, False), (None, "Oracle", False), ("", "", False)])
+def test_two_names_are_one_companys_only_when_all_their_words_are_alike(ours, theirs, same):
+    assert rec.same_name(ours, theirs) is same
+
+
+def test_a_profile_that_does_not_answer_refuses_no_name(fh):
+    fh.add(PATH, _answers({"TM": [_month("7203.T", "2027-03-01")], "MSFT": [_month("MSFT", "2027-03-01")]}))
+    fh.add("stock/profile2", b"upstream down", status=503)
+    fx.run(NAME, "2027-03-10")
+    assert not list(base.raw_root().rglob("1094517*")), "neither an answer nor a week's refusal"
+    fh.routes.clear()
+    fh.requests.clear()
+    fh.add(PATH, _answers({"TM": [_month("7203.T", "2027-03-01")]}))
+    fh.add("stock/profile2", _answers({"TM": {"ticker": "7203.T", "name": "TOYOTA MOTOR CORPORATION"}}))
+    fx.run(NAME, "2027-03-11")
+    assert _asked(fh) == ["TM"] and [r[0] for r in fx.q(SERVED)] == ["MSFT", "TM"] and _kinds() == set()
+
+
+def test_a_refusal_of_the_old_rule_is_asked_again_first(fh, monkeypatch):
+    last = rec.OLD_RULE_UNTIL
+    monkeypatch.setattr(rec, "newest", lambda: {"789019": (last, True), "1341439": (last + timedelta(days=1), True)})
+    assert [t for _, t in rec.due(last + timedelta(days=2))] == ["MSFT", "TM", "HEI"], \
+        "MSFT before the two never asked; ORCL, refused by the new rule, waits its week"
+    assert "MSFT" not in [t for _, t in rec.due(last)], "not twice on the old rule's last day"
