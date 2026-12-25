@@ -259,10 +259,10 @@ def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cove
 
 def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, http_mock):
     """#2850, live: BAC-PL 2021 Q4 at 1,000 times its shares made $79M read as $79B. Filer 5 holds more MSFT than all
-    the others together at $400 (Russell's BAC-PL); its GME too, but for less than the limit; its BF-B is
-    1,160 times off, no error of units (Squarepoint's BRK-A 2022 Q3), and its small second line goes with the large one. Filer 6 has three swapped lines and a fourth
-    at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000 times off, as units are, and no more
-    than the others hold; its BF-B is 1,450 times off, but small."""
+    the others together at $400 (Russell's BAC-PL); its GME too, but for less than the limit; its BF-B is 1,160 times
+    off, no error of units (Squarepoint's BRK-A 2022 Q3), and its small second line goes with the large one. Filer 6
+    has three swapped lines and a fourth at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000
+    times off, as units are, and no more than the others hold; its BF-B is 1,450 times off, but small."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
     monkeypatch.setattr(serve, "DOUBT_USD", 5e6)
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
