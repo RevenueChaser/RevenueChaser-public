@@ -157,6 +157,40 @@ def test_a_report_whose_filing_is_out_shows_the_filing_day_on_either_days_page(m
         assert (raw["AAA"]["calendar_date"], raw["AAA"]["filed_form"], raw["BBB"]["calendar_date"]) == ("2026-12-18", "10-K", "")
 
 
+def _awaited(monkeypatch, day, period, filed, results=()):
+    """The one company, with the period its calendar row awaits, its filings and the days of its 8-Ks with results."""
+    _filings(monkeypatch, filed)
+    rows = [{**_av("AAA", day, "pre-market"), "fiscal_period_end": period},
+            *({**_av(None, d, None, source="sec/filings"), "confirmed": True} for d in results)]
+    monkeypatch.setattr(stored_inputs.market_read, "earnings_events", lambda start=None, end=None, **_: [
+        r for r in rows if r["report_date"] >= start and (end is None or r["report_date"] <= end)])
+
+
+def test_the_awaited_period_s_filing_moves_the_day_at_any_distance(monkeypatch):
+    """#2890: Alpha Vantage named the period, and its 10-Q was filed weeks before the calendar's day."""
+    quarter, filed, run_day = date(2026, 9, 30), date(2026, 11, 5), date(2026, 12, 16)
+    _awaited(monkeypatch, LATER, quarter, ("10-Q", filed, quarter))
+    assert _where([LATER], run_day) == {"AAA": filed} and _where([filed], run_day) == {"AAA": filed}
+    coming = date(2026, 12, 28)       # more than ten days after the run: the filing is out all the same
+    _awaited(monkeypatch, coming, quarter, ("10-Q", filed, quarter))
+    assert _where([coming], run_day) == {"AAA": filed}
+    for why, day, period in [("the filing is of the quarter before", LATER, date(2026, 6, 30)),
+                             ("the day can be the next quarter's report under an old label", date(2027, 1, 12), quarter)]:
+        _awaited(monkeypatch, day, quarter, ("10-Q", filed, period))
+        assert _where([day], run_day) == {"AAA": day}, why
+
+
+def test_an_8k_with_results_long_before_the_filing_is_said(monkeypatch):
+    """#2890: it can be an early estimate, so the filing's day stands and the 8-K's day goes with it."""
+    quarter, filed = date(2026, 10, 31), date(2026, 12, 8)
+    monkeypatch.setattr(stored_inputs.calendar, "today_ny", lambda: date(2026, 12, 16))
+    for results, said in [((date(2026, 11, 24),), "2026-11-24"), ((date(2026, 11, 10), date(2026, 11, 24)), "2026-11-24"),
+                          ((date(2026, 11, 30),), ""), ((date(2026, 10, 20),), ""), ((), "")]:
+        _awaited(monkeypatch, LATER, quarter, ("10-Q", filed, quarter), results)
+        _, raw = runners._fetch_calendar_days([LATER])
+        assert (raw["AAA"]["earnings_date"], raw["AAA"]["results_date"]) == (filed, said), results
+
+
 def test_only_the_awaited_report_moves_the_day(monkeypatch):
     run_day = date(2026, 12, 16)
     _filings(monkeypatch, ("10-Q", date(2026, 12, 8), date(2026, 9, 30)))
