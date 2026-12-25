@@ -9,7 +9,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.core import universe as core_universe
 from revenuechaser.module_chart_setups import pipeline
-from revenuechaser.rcdata.tests import prices_store
+from revenuechaser.rcdata.tests import fund_store, prices_store
 
 LAST = date(2026, 12, 23)
 DAYS = [d for d in (LAST - timedelta(days=k) for k in range(60, -1, -1)) if calendar.is_trading_day(d)]
@@ -45,6 +45,13 @@ def test_the_days_pivot_is_listed_and_nothing_else(market, monkeypatch):
     assert (row["price"], row["name"], row["sector"], row["market_cap"], row["index"]) == (120.0, "GOOD Inc", "Technology", 5e8, [])
     assert got["newest"] == "2026-12-23" and not got["no_data"]
     assert got["setups"]["squeeze"] == [] and got["setups"]["ema200_touch"] == []
+
+
+def test_a_company_in_a_merger_stays_in_the_list_with_the_day_of_its_filing(market):
+    prices_store.put_bars(_bars("SPY", QUIET) + _bars("GOOD") + _bars("CALM"))
+    fund_store.put_companies([("GOOD", "11"), ("CALM", "12")])
+    fund_store.put_filings([{"cik": "11", "accession": "a", "form": "DEFM14A", "filing_date": date(2026, 11, 16)}])
+    assert {r["ticker"]: r["merger_filed"] for r in _scan()["setups"]["episodic_pivot"]} == {"GOOD": "2026-11-16", "CALM": None}
 
 
 def test_a_session_that_is_not_complete_yet_is_not_the_boards_day(market):

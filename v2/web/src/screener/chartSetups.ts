@@ -10,13 +10,23 @@ import type { DataKit, Payload } from './kit';
 import { DISCLAIMER, fmtInt, obj, whenText, type ScanTile } from './scan';
 import { fmtPct, num, pts, screenerText, SECTOR_COLUMN, strings, usd } from './select';
 
+/** The day of the company's newest merger filing within a year, or null (`core/merger_filings.py`). */
+function mergerDay(c: Payload, nowMs: number): string | null {
+  const ms = Date.parse(String(c.merger_filed ?? ''));
+  return Number.isFinite(ms) ? dayText(ms, nowMs) : null;
+}
+
 export const CHART_SETUPS_DATA: DataKit = {
   moves: ['r1', 'r5'],
   detail: {},
   marks: [],
-  railKeys: ['gap', 'volx', 'traded', 'in_range', 'r60_before', 'sqz', 'stack', 'over21', 'le200', 'over200', 'atr14', 'high252', 'sector', 'industry', 'themes', 'index'],
+  railKeys: ['merger_filed', 'gap', 'volx', 'traded', 'in_range', 'r60_before', 'sqz', 'stack', 'over21', 'le200', 'over200', 'atr14', 'high252', 'sector', 'industry', 'themes', 'index'],
   pools: {},
-  rowCells: () => ({}),
+  // Beside the name, so nobody reads a flat price under an offer as a squeeze.
+  rowCells: (c, cells, _from, nowMs) => {
+    const day = mergerDay(c, nowMs);
+    return { name: day === null ? cells.name : `Merger filing ${day} · ${String(c.name)}` };
+  },
   factOf: (c) => ({
     ticker: typeof c.ticker === 'string' ? c.ticker : '',
     name: typeof c.name === 'string' ? c.name : '',
@@ -66,8 +76,10 @@ export function setupHead(from: string | undefined, head: Payload | null, nowMs:
 export const RAIL_SECTIONS = ['Day', 'Averages', 'Range', 'Sector', 'Themes and indexes'] as const;
 
 /** The day against the bars before it. Every company shows every setup's figures, whichever list it stands in. */
-export function dayLines(c: Payload): string[] {
+export function dayLines(c: Payload, nowMs: number): string[] {
+  const merger = mergerDay(c, nowMs);
   return [
+    ...(merger === null ? [] : [`Filed merger papers with the SEC on ${merger}: the price may follow the offer and not the chart`]),
     `Opened ${signed(c.gap)} from the last close · closed at ${whole(c.in_range)} of the day's range`,
     `${times(c.volx)} the average dollar volume of the 20 days before · ${num(c.traded) === null ? '—' : usd(num(c.traded)!)} a day over 10 days`,
     `${signed(c.r60_before)} over the 60 days before`,
@@ -113,6 +125,7 @@ export function aboutLines(head: Payload | null): string[] {
   return [
     ...setups.map((s) => `${String(s.title)}: ${String(s.about)}`),
     'The averages and returns count dividends, as the Backtest board does. A shared example was chosen after the fact, so it proves nothing.',
+    'A company that filed a merger proxy or an answer to a tender offer in the last year says so under its ticker, as buyer or as target. The first weeks after a deal is signed have no such filing yet.',
     'The lists are by ticker, because no figure is known to say which company is the better one. Refresh reads the stored daily prices again; no provider is asked.',
   ];
 }

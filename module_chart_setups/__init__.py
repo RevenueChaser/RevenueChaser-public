@@ -6,4 +6,4 @@ company does better than the rest; the Backtest board is where that is tried.
 """
 from __future__ import annotations
 
-READS = ("earnings.next", "identity.security", "identity.universe", "prices.bars")
+READS = ("earnings.next", "fundamentals.companies", "fundamentals.filings", "identity.security", "identity.universe", "prices.bars")

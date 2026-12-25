@@ -17,7 +17,7 @@ const HEAD = sample.head as unknown as Payload;
 const view = (data: unknown = sample.envelope.data) => selectScreener({ ...sample.envelope, data } as unknown as Envelope, NOW, CHART_SETUPS_DATA)!;
 
 it('the rail has its sections in one order for every row, an empty one kept', () => {
-  const { container } = render(<ChartSetupsRail row={sample.envelope.data.episodic_pivot[0] as unknown as Payload} />);
+  const { container } = render(<ChartSetupsRail row={sample.envelope.data.episodic_pivot[0] as unknown as Payload} nowMs={NOW} />);
   const sections = [...container.querySelectorAll('[data-rc="rail-section"]')];
   expect(sections.map((s) => s.getAttribute('aria-label'))).toEqual(['Day', 'Averages', 'Range', 'Sector', 'Themes and indexes']);
   expect(sections[4].textContent).toContain('—');
@@ -73,12 +73,13 @@ describe('the screen', () => {
   }
 
   it('each tab has its own rule over its own list', async () => {
-    const { rows, box, tab } = await open();
+    const { container, rows, box, tab } = await open();
     await waitFor(() => expect(box()).toContain('opens at least 10% above the last close'));
     expect([rows(), box()?.includes('Not measured')]).toEqual([3, true]);
     await tab('Squeeze');
     expect(box()).toContain('first day of a squeeze');
     expect([rows(), box()?.includes('Not measured')]).toEqual([2, true]);
+    expect(container.textContent).toContain('Merger filing 16 Nov · Tailspin Toys');
     await tab('EMA 200 touch');
     expect(box()).toContain('200-day exponential average');
     expect([rows(), box()?.includes('Not measured')]).toEqual([2, true]);

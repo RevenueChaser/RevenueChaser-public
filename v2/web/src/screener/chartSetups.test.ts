@@ -12,7 +12,7 @@ import { selectScreener } from './select';
 const NOW = Date.parse('2026-12-25T09:00:00Z');
 const HEAD = sample.head as unknown as Payload;
 const [ADVW, CNTS] = sample.envelope.data.episodic_pivot as unknown as Payload[];
-const [FABK] = sample.envelope.data.squeeze as unknown as Payload[];
+const [FABK, TLSP] = sample.envelope.data.squeeze as unknown as Payload[];
 const view = selectScreener(sample.envelope as unknown as Envelope, NOW, CHART_SETUPS_DATA)!;
 const body = (id: string) => view.panels.find((p) => p.id === id)!.body as TableBody;
 const texts = (list: string, id: string) => {
@@ -32,6 +32,13 @@ describe('the tabs', () => {
     expect(texts('episodic_pivot', 'ADVW').market_cap).toBe('—');
     expect(texts('squeeze', 'FABK')).toEqual({ ticker: 'FABK', over21: '+0.9%', over200: '+18.7%', atr14: '2.1%', high252: '-1.3%', market_cap: '$48.70B' });
     expect(texts('ema200_touch', 'LTWR')).toEqual({ ticker: 'LTWR', le200: '-0.4%', over200: '+0.5%', atr14: '2.8%', high252: '-21.4%', market_cap: '$27.30B' });
+  });
+
+  it('a company with merger papers says so under its ticker and in the rail, and stays in the list', () => {
+    const [plain, sold] = body('squeeze').rows;
+    expect([plain.cells.name, sold.cells.name]).toEqual(['Fabrikam Software', 'Merger filing 16 Nov · Tailspin Toys']);
+    expect([dayLines(TLSP, NOW)[0], dayLines(FABK, NOW).length]).toEqual([
+      'Filed merger papers with the SEC on 16 Nov: the price may follow the offer and not the chart', 3]);
   });
 
   it("the day's rise and the week's stand under the price", () => {
@@ -55,7 +62,7 @@ describe('the box over the list', () => {
 
 describe('the detail rail', () => {
   it("shows every setup's figures for a company of either list", () => {
-    expect([dayLines(CNTS), averageLines(CNTS), rangeLines(FABK)]).toEqual([
+    expect([dayLines(CNTS, NOW), averageLines(CNTS), rangeLines(FABK)]).toEqual([
       ["Opened +41.7% from the last close · closed at 91% of the day's range", '23.4× the average dollar volume of the 20 days before · $410.0M a day over 10 days', '+14.6% over the 60 days before'],
       ['8, 21, 50 and 200-day averages: not in order', '+48.0% from the 21-day · +55.0% from the 200-day, the day\'s low +6.0%'],
       ['Squeeze: day 1', 'Average true range of 14 days: 2.1% of the price', '-1.3% from the 52-week high'],

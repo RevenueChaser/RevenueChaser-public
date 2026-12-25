@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from revenuechaser.core import calendar, job_control, screen_common
+from revenuechaser.core import calendar, job_control, merger_filings, screen_common
 from revenuechaser.core import universe as _universe
 from revenuechaser.core.config import to_float
 from revenuechaser.core.gics_map import canonical_sector
@@ -75,8 +75,11 @@ def run_scan(now=None) -> dict:
             hits = today[setups.meets(key, today)].drop(columns="session_date")
             rows.extend({k: None if pd.isna(v) else v for k, v in r.items()} | _company(names[r["ticker"]])
                         for r in hits.to_dict("records"))
+    mergers = merger_filings.newest({r["ticker"] for rows in found.values() for r in rows}, as_of) if not reason else {}
     for rows in found.values():
         annotate_cards(rows)
+        for r in rows:
+            r["merger_filed"] = mergers[r["ticker"]].isoformat() if r["ticker"] in mergers else None
     stale = [] if reason else [t for t in names if t not in seen]
     return {"data_as_of": as_of.isoformat() if as_of else None, "newest": calendar.latest_complete_session(now).isoformat(),
             "no_data": bool(reason), "no_data_message": reason, "checked": 0 if reason else len(names), "stale": stale,

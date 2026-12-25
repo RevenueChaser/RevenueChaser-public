@@ -60,11 +60,11 @@ export function SetupBox({ from, head, nowMs }: { from?: string; head: Payload |
 
 const lines = (texts: readonly string[]) => <>{texts.map((text) => <p key={text}>{text}</p>)}</>;
 
-export function ChartSetupsRail({ row }: { row: Payload | null }) {
+export function ChartSetupsRail({ row, nowMs }: { row: Payload | null; nowMs: number }) {
   const c: Payload = row ?? {};
   const names = [...strings(c.themes).slice(0, 3), ...strings(c.index)];
   const body: Record<(typeof RAIL_SECTIONS)[number], ReactNode> = {
-    Day: row && lines(dayLines(c)),
+    Day: row && lines(dayLines(c, nowMs)),
     Averages: row && lines(averageLines(c)),
     Range: row && lines(rangeLines(c)),
     Sector: c.sector ? <p>{[c.sector, c.industry].filter(Boolean).map(String).join(' · ')}</p> : null,
@@ -105,6 +105,6 @@ export const CHART_SETUPS_SCREEN: ScreenKit = {
   scan: (head, nowMs) => <ScanStrip tiles={scanTiles(head, nowMs)} lines={problems(head, nowMs)} ready={head !== null} />,
   tabHead: (from, head, nowMs) => <SetupBox from={from} head={head} nowMs={nowMs} />,
   about: (head) => <ChartSetupsAbout head={head} />,
-  rail: (row) => <ChartSetupsRail row={row} />,
+  rail: (row, _detail, nowMs) => <ChartSetupsRail row={row} nowMs={nowMs} />,
   footer: chartSetupsFooter,
 };
