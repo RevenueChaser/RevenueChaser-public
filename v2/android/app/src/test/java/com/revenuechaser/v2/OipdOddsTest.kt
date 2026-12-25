@@ -62,10 +62,11 @@ class OipdOddsTest {
         val s = state()
         answer(200, SAMPLE)
         s.open()
-        for (body in listOf("""{"ok":false,"error":"This view opens with its owner's login only."}""", """{"detail":"This view opens with its owner's login only."}""")) {
-            answer(403, body)
+        // the board's own refusal, then the door's, which says it in "detail"
+        for ((key, why) in listOf("error" to "This view opens with its owner's login only", "detail" to "login required: no Tailscale-User-Login")) {
+            answer(403, """{"$key":"$why."}""")
             s.open()
-            assertEquals("This view opens with its owner's login only" to true, s.read.value!!.let { it.failed to it.refused })
+            assertEquals(why to true, s.read.value!!.let { it.failed to it.refused })
             assertNull(s.read.value!!.answer)
         }
     }
