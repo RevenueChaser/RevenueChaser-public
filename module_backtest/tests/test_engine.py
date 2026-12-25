@@ -86,7 +86,7 @@ def test_a_company_is_kept_for_another_round_and_pays_only_the_way_back_to_one_s
 
 
 def test_a_company_kept_pays_what_a_trade_costs_now(tmp_path):
-    p = _panel(tmp_path, _grow([0.02, 0.0]), cap=np.where(np.arange(len(DAYS))[:, None] < 13, 1e9, 1e7))
+    p = _panel(tmp_path, _grow([0.02, 0.0]), cap=np.where(np.arange(len(DAYS))[:, None] < 13, [1e9, 1e9], 1e7))
     book, = engine.run(p, [_buy((10, 0), (15, 0))], 5, (), lambda cap, early: np.where(cap < 1e8, 0.03, 0.01))
     worth = 1.02 ** 5
     assert (book.trades, book.rounds, book.small) == (1, 1, 0)          # small by its value when it was bought
