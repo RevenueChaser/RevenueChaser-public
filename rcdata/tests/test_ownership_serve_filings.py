@@ -259,8 +259,8 @@ def test_a_holding_whose_share_count_is_wrong_is_not_read_above_its_filings_cove
 
 def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, http_mock):
     """#2850, live: BAC-PL 2021 Q4 at 1,000 times its shares made $79M read as $79B. Filer 5 holds more MSFT than all
-    the others together at $400 (Russell's BAC-PL); its GME too, but at $25 a fund can (Stonepine's RADX); its BF-B has
-    the dollars as shares, no error of units (Soundwatch's NOC 2025 Q2). Filer 6 has three swapped lines and a fourth
+    the others together at $400 (Russell's BAC-PL); its GME too, but at $25 a fund can (Stonepine's RADX); its BF-B is
+    1,160 times off, no error of units (Squarepoint's BRK-A 2022 Q3). Filer 6 has three swapped lines and a fourth
     at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000 times off, as units are, and no more
     than the others hold."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
@@ -276,7 +276,7 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
         return _f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", lines)
 
     e.add_day("2026-10-27", [filing(i, 100, {}) for i in range(1, 5)] + [
-        filing(5, 100, {msft: (40_000, 100_000), gme: (2_500, 100_000), bfb: (5_800, 5_800)}),
+        filing(5, 100, {msft: (40_000, 100_000), gme: (2_500, 100_000), bfb: (5_800, 116_000)}),
         filing(6, 100, {msft: (100, 40_000), aapl: (100, 23_000), brk: (100, 45_000),
                          gme: (900, 27_000)}),
         filing(7, 100, {msft: (140, 350)})])
