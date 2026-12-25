@@ -29,7 +29,7 @@ def _put(ticker, closes, *, days=DAYS, **extra):
 
 
 def _one(ticker, session, **kw):
-    return read.peak_facts([ticker], session, **kw)[ticker]
+    return read.peak_facts([ticker], session, **kw)[ticker.upper()]
 
 
 def test_nothing_stored_or_asked_is_no_rows():
@@ -51,9 +51,9 @@ def test_no_bar_after_the_session_is_read():
     """The answer for a past session stays what that day gave: a later peak, low or bar changes nothing."""
     _put("AAA", [100, 60, 20, 30])
     before = _one("AAA", DAYS[3])
-    _put("AAA", [500, 1], days=DAYS[4:6])
+    _put("AAA", [500, 490, 1], days=DAYS[4:7])
     assert _one("AAA", DAYS[3]) == before
-    assert _one("AAA", DAYS[5])["peak"] == 500
+    assert _one("AAA", DAYS[6])["peak"] == 500
 
 
 def test_a_peak_on_the_newest_bar_has_no_trough():
