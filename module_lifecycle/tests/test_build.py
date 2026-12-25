@@ -11,7 +11,7 @@ import pytest
 from revenuechaser.app import dashboard, jobs, runners
 from revenuechaser.core import earnings_dates, universe, v2_envelope, v2_parts
 from revenuechaser.core.tests.panel_client import panel_test_client
-from revenuechaser.module_lifecycle import build, engine, pipeline, v2_layout
+from revenuechaser.module_lifecycle import build, engine, freeze, pipeline, v2_layout
 from revenuechaser.module_lifecycle.tests.test_pipeline import _scan, market  # noqa: F401 - fixture
 from revenuechaser.v2 import validate
 
@@ -74,15 +74,13 @@ def test_the_head_says_what_is_not_proven_and_claims_no_return(scanned):
     assert not [w for w in ("hit rate", "on average", "returned", "outperform", "win rate") if w in words]
 
 
-def test_a_refresh_freezes_nothing(board, market, monkeypatch):  # noqa: F811
-    from revenuechaser.core import ledger, rawstore
-    called = []
-    for name in ("write_picks", "freeze_board"):
-        monkeypatch.setattr(ledger, name, lambda *a, **k: called.append(name))
-    payload = _scan()
+def test_a_press_hands_the_scan_to_the_freeze_after_the_board_is_written(board, market, monkeypatch):  # noqa: F811
+    payload, seen = _scan(), []
     monkeypatch.setattr(pipeline, "run_scan", lambda: payload)
+    monkeypatch.setattr(freeze, "freeze_payload", lambda p, **kw: seen.append((p, kw["run_id"], runners.LIFECYCLE_LATEST.exists())))
     runners.run_lifecycle()
-    assert called == [] and rawstore.count("forecast_ledger") == 0
+    ((got, run_id, written),) = seen
+    assert got is payload and run_id and written
 
 
 def test_a_scan_without_data_writes_its_reason_and_ends_the_job_with_it(board, monkeypatch):
