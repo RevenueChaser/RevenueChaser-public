@@ -3082,6 +3082,14 @@ def api_idle():
     return jsonify({"idle": ok, "reasons": reasons})
 
 
+@app.route("/api/column-fill")
+def api_column_fill():
+    """The boards' shown columns that stand empty (``app/column_fill.py``, #2910), for home-server's Grafana Home. Read from the
+    ops store only: no page is counted here."""
+    from . import column_fill
+    return jsonify(ok=True, empty=column_fill.named())
+
+
 @app.route("/api/logs")
 def api_logs():
     """The Logs tab's poll: the tail of one of the dashboard's own log files, named by a source key."""
