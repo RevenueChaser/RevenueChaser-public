@@ -340,12 +340,16 @@ def _counts_of(result) -> dict | None:
     return None
 
 
+#: ``column_fill.after_job``, set by ``app/dashboard.py``: that module imports the boards. Were it imported here, every board
+#: change would reach the root conftest and each push would run the full suite (``scripts/select_tests.py``).
+count_columns: Callable[[list[str]], dict] = lambda _boards: {}
+
+
 def _with_fill(module: str, counts: dict | None) -> dict | None:
     """``counts`` with how many rows of each shown column have a value on the boards this job wrote, as ``fill``
     (``app/column_fill.py``, #2910). A fault there is logged and never fails the job."""
     try:
-        from revenuechaser.app import column_fill
-        fill = column_fill.after_job(_PRODUCES.get(module) or [])
+        fill = count_columns(_PRODUCES.get(module) or [])
     except Exception:  # noqa: BLE001 - the board is written; a count must not turn its job red
         logger.exception("column fill after %s", module)
         return counts

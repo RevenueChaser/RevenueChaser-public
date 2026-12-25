@@ -1,6 +1,6 @@
 """Which shown column of a board stands empty (#2910).
 
-After a job wrote its board, ``jobs.execute`` calls ``after_job``: it reads the files the job left, counts per shown column
+After a job wrote its board, ``jobs.execute`` calls ``after_job`` (``jobs.count_columns``): it reads the files the job left, counts per shown column
 the rows that have a value, and gives the counts to the job's record (``ops.job_runs2.counts["fill"]``). A column that had
 values and has almost none now is named from that day until it has values again, or stands on
 ``EMPTY_ON_PURPOSE``. ``GET /api/column-fill`` gives the names; home-server's Grafana Home shows them.

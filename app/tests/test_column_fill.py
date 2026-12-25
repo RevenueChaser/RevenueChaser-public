@@ -40,6 +40,7 @@ def _clock(monkeypatch):
 def run(monkeypatch, tmp_path, _clock):
     """``run(day, names, **changes)``: a job writes the Radar's page of ``names`` companies; returns its row of the run log."""
     monkeypatch.setattr(runners, "EARNINGS_LATEST", tmp_path / "earnings_radar_latest.html")
+    monkeypatch.setattr(column_fill, "EMPTY_ON_PURPOSE", {})          # the cards' Edge is filled; on the live board it is listed
     monkeypatch.setattr(jobs, "_RUNNERS", {})
     monkeypatch.setattr(jobs, "_PRODUCES", {})
     monkeypatch.setattr(jobs, "_LANE", {})
@@ -68,14 +69,14 @@ def said() -> list[tuple]:
     return [(i["name"], i["label"], i["kind"], i["since"]) for i in answer["empty"]]
 
 
-GONE = [("Earnings Radar", label, "went", "2026-12-09") for label in ("GEX profile", "Price", "Return since print", "Since ER")]
+GONE = [("Earnings Radar", label, "went", "2026-12-09") for label in ("Edge", "GEX profile", "Price", "Return since print", "Since ER")]
 
 
 def test_the_columns_a_lost_source_empties_are_named_with_their_day(run):
     before = run(8)
     assert said() == []
     after = run(9, **LOST)
-    assert said() == GONE                     # Edge is empty too and stands on the list, #2825
+    assert said() == GONE
     assert before["counts"]["cards"] == 12 and before["counts"]["fill"][RADAR]["rows"]["cols"]["price"] == 12
     assert after["counts"]["fill"][RADAR]["rows"]["rows"] == 12 and after["counts"]["fill"][RADAR]["rows"]["cols"]["price"] == 0
 
