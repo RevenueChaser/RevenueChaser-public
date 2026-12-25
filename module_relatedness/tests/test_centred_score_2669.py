@@ -73,6 +73,13 @@ def test_a_company_without_a_vector_stays_at_zero_and_out_of_the_mean():
     assert similarity.vector_mean({}) is None
 
 
+def test_a_broken_vector_counts_as_none():
+    vectors = _vectors()
+    blend = similarity.Blend(_profiles([*vectors, "BAD"]), {}, {**vectors, "BAD": np.full(3, np.nan, "float32")})
+    without = similarity.Blend(_profiles([*vectors, "BAD"]), {}, vectors)
+    assert np.array_equal(blend.row("CHIP1"), without.row("CHIP1")) and not blend.row("BAD").any()
+
+
 def test_a_board_of_one_company_has_no_direction_left():
     v = {"CHIP1": _vectors()["CHIP1"]}
     assert not similarity.Blend(_profiles(["CHIP1", "NONE"]), {}, v).block([0, 1]).any()

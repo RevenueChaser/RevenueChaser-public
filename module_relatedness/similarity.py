@@ -190,11 +190,12 @@ def _binary(sets: list[set[str]]):
 
 
 def vector_mean(vectors: dict):
-    """The mean of the company vectors, a company without one left out; ``None`` when nobody has one."""
+    """The mean of the company vectors, a company without one left out; ``None`` when nobody has one. A broken vector
+    (a NaN in it) is left out too: in the mean it would empty the whole board."""
     import numpy as np
 
     rows = [np.asarray(vectors[t], dtype="float32") for t in sorted(vectors)]
-    rows = [v for v in rows if v.any()]
+    rows = [v for v in rows if v.any() and np.isfinite(v).all()]
     return np.mean(rows, axis=0) if rows else None
 
 
