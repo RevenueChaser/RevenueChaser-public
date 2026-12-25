@@ -20,7 +20,7 @@ from revenuechaser.module_chart_setups import setups, v2_layout
 from revenuechaser.rcdata import read
 
 HISTORY = timedelta(days=1450)       # about 1,000 sessions: the oldest close weighs under 0.01 % in a 200-day average
-CHUNK = 100                          # names per price read; a stopped job ends between two
+CHUNK = 50                           # names per price read: 50 add 470 MB at the peak, 100 add 571 and 500 add 1,254 (server, 25 Dec 2026)
 OUTAGE_SHARE = 0.05                  # more names than this without the session's bar: a prices fault, not halts
 
 
