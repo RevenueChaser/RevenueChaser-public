@@ -2558,6 +2558,9 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #2910: how many have a value, for ``app/column_fill.py``
+                 "count(premium) AS with_premium, count(volume) AS with_volume, count(open_interest) AS with_open_interest, "
+                 "count(opened_share) AS with_opened_share, "
                  # #746 step 6: only the evening sources' sessions count toward the 20 (UW's are another source);
                  # ThetaData's since the move (avo 10 Dec 2026), under the same name
                  "count(*) FILTER (WHERE oi_status = 'matched' AND source IN ('ibkr', 'thetadata')) AS ibkr_matched "

@@ -4038,6 +4038,7 @@ def main(port: int = 8000, open_browser: bool = True):
         raise SystemExit(2) from exc
     if open_browser:
         webbrowser.open(f"http://localhost:{port}")
+    threading.Thread(target=column_fill.watch, daemon=True, name="column-fill").start()
     app.run(host="127.0.0.1", port=port, debug=False)
 
 
