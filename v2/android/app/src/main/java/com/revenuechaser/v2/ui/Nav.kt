@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.revenuechaser.v2.alerts.ALERTS_SCREEN
 
 /** One board the frame can show: its wire key, label, v1 nav icon path (24x24) and whether v2 draws it itself. */
 data class BoardRef(val key: String, val name: String, val icon: String, val native: Boolean)
@@ -20,6 +21,8 @@ data class BoardRef(val key: String, val name: String, val icon: String, val nat
 /** v1's nav icon paths (app/dashboard.py `NAV_ICONS`), plus the live sparkline the v1 nav has no entry for. */
 private const val ICON_WELCOME = "M3 11l9-8 9 8M5 10v10h14V10"
 private const val ICON_WATCHLISTS = "M6 4h12v16l-6-4-6 4zM9 9h6"
+/** v2's own, the web's briefcase: v1 has no Portfolio tab. */
+private const val ICON_PORTFOLIO = "M3 8h18v12H3zM9 8V5h6v3M3 13h18M12 12v2"
 private const val ICON_FUNDAMENTALS = "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"
 private const val ICON_ROTATION = "M20 12a8 8 0 0 1-14 5M4 12a8 8 0 0 1 14-5M18 3v4h-4M6 21v-4h4"
 private const val ICON_SWING = "M3 14l4-6 4 8 4-10 4 6 2-2"
@@ -40,6 +43,8 @@ private const val ICON_RELATEDNESS =
 private const val ICON_VALUE_CHAIN = "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0"
 private const val ICON_SETTINGS = "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
 private const val ICON_LIVE = "M3 12h4l3-8 4 16 3-8h4"
+/** A bell; v1 has no Alerts tab. The web's path. */
+private const val ICON_ALERTS = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"
 private const val ICON_MORE = "M5 12h.01M12 12h.01M19 12h.01"
 
 /** Stroke-only v1 icon on a 24x24 viewport; path nodes are remembered per path string. */
@@ -96,6 +101,7 @@ val DESTS: List<Dest> = listOf(
         icon = ICON_MORE,
         boards = listOf(
             BoardRef("module_value_chain", "Value Chain", ICON_VALUE_CHAIN, native = true),
+            BoardRef(PF_BOARD, "Portfolio", ICON_PORTFOLIO, native = true),
             BoardRef(ROTATION_BOARD, "Sector Rotation", ICON_ROTATION, native = true),
             BoardRef(CO_BOARD, "Co-movement", ICON_COMOVEMENT, native = true),
             BoardRef(REL_BOARD, "Relatedness", ICON_RELATEDNESS, native = true),
@@ -109,6 +115,7 @@ val DESTS: List<Dest> = listOf(
             BoardRef(SPX_BOARD, "SPX Gamma", ICON_SPX_GAMMA, native = true),
             BoardRef(VIX_BOARD, "VIX", ICON_VIX, native = true),
             BoardRef("live", "Live", ICON_LIVE, native = true),
+            BoardRef(ALERTS_SCREEN, "Alerts", ICON_ALERTS, native = true),
             BoardRef("module_settings", "Settings", ICON_SETTINGS, native = true),
         ),
     ),

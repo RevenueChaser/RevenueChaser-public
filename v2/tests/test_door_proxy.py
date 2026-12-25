@@ -1,4 +1,4 @@
-"""v2 step 7 (#1317): the door's proxy — its route table, the three classes and the one function that authorises.
+"""v2 step 7 (#1317): the door's proxy — its route table, the four classes and the one function that authorises.
 
 Everything a request is allowed or refused by lives in :func:`v2.door.proxy.decide`, which takes a method, a path
 and the request's headers and returns a decision. That is deliberate: route authorisation is the kind of logic the
@@ -29,11 +29,12 @@ LOGIN = {"tailscale-user-login": "tester@tailnet.invalid", "x-rc-panel": "v2"}
 
 # ── the route table ─────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_every_route_in_the_table_carries_one_of_the_three_classes():
+def test_every_route_in_the_table_carries_one_of_the_four_classes():
     assert proxy.ROUTES, "the table is empty"
     for route in proxy.ROUTES:
         assert isinstance(route.klass, proxy.RouteClass), route
     assert {r.klass for r in proxy.ROUTES} == set(proxy.RouteClass), "a class has no route"
+    assert {klass.value for klass in proxy.RouteClass} == {"read", "private", "write", "guarded"}
 
 
 def test_the_table_names_no_route_twice():
@@ -194,6 +195,13 @@ def test_financials_is_read_live_and_its_job_stays_closed():
         assert proxy.decide("POST", path, LOGIN).status == 404, path
 
 
+def test_the_ticker_page_is_one_live_read():
+    d = proxy.decide("GET", "/api/company/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/company/v2"
+    assert proxy.decide("POST", "/api/company/v2", LOGIN).status == 405
+    assert proxy.decide("GET", "/api/company/v2/NORD", {}).status == 404
+
+
 def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
     for path in ("/api/rotation/v2", "/api/rotation/v2/extras", "/api/rotation/v2/heatmap", "/api/rotation/v2/holdings", "/api/rotation/v2/trail"):
         d = proxy.decide("GET", path, {})
@@ -249,6 +257,31 @@ def test_news_reads_and_asks_ibkr_for_one_stock_and_starts_no_pass():
                  "/api/news/reading", "/api/news/ticker", "/api/news/ticker/A/B"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+PORTFOLIO = "/api/portfolio/v2"
+
+
+def test_the_portfolio_is_read_with_a_login_only():
+    """#1818: the one private read. The panel header is a press's; the job that asks IBKR stays closed."""
+    who = {"tailscale-user-login": LOGIN["tailscale-user-login"]}
+    for method in ("GET", "HEAD"):
+        d = proxy.decide(method, PORTFOLIO, who)
+        assert d.allowed and d.klass is proxy.RouteClass.PRIVATE and d.upstream_path == PORTFOLIO
+    for headers in ({}, {"x-rc-panel": "v2"}, {"tailscale-user-login": "  "}):
+        d = proxy.decide("GET", PORTFOLIO, headers)
+        assert not d.allowed and d.status == 403 and d.upstream_path == ""
+    assert proxy.decide("POST", PORTFOLIO, LOGIN).status == 405
+    for path in ("/run/portfolio", "/api/portfolio", "/api/portfolio/v2/x"):
+        for method in ("GET", "POST"):
+            assert proxy.decide(method, path, LOGIN).status == 404, path
+
+
+@pytest.mark.parametrize("extra", [{"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "same-site"}, {"origin": "null"},
+                                   {"origin": "https://someone-elses.example"}])
+def test_another_page_cannot_read_the_portfolio(extra):
+    d = proxy.decide("GET", PORTFOLIO, {**LOGIN, **extra})
+    assert not d.allowed and d.status == 403 and d.klass is proxy.RouteClass.PRIVATE
 
 
 def test_leaps_is_one_live_read_and_its_old_scan_stays_closed():

@@ -121,12 +121,24 @@ def test_it_sends_the_cap_its_registry_row_used_to_pass_on_the_command_line(seam
     assert seams["form"] == {"mode": "fetch", "usd_cap": "10"}
 
 
-@pytest.mark.parametrize("board", ["swing", "relatedness"])
+@pytest.mark.parametrize("board", ["swing", "relatedness", "portfolio"])
 def test_each_board_posts_exactly_the_form_fields_its_route_takes(seams, board):
-    """The cap belongs to the one row that had it; every other route takes its arguments from the board."""
+    """The cap belongs to the one row that had it, and only Portfolio's task says that nobody pressed (#1818); every
+    other route takes its arguments from the board."""
     assert cli.main([board]) == 0
     assert seams["form"] == {"mode": "fetch", **cli.FORM.get(board, {})}
-    assert set(cli.FORM) == {"relatedness"}, "a second board with a field needs its own words here"
+    assert cli.FORM["portfolio"] == {"scheduled": "1"}
+    assert set(cli.FORM) == {"relatedness", "portfolio"}, "another board with a field needs its own words here"
+
+
+def test_a_portfolio_without_its_key_is_not_a_failed_run(seams, monkeypatch, capsys):
+    """#1818: the hourly task must not fail 24 times a day until the owner's key is set; another refusal still does."""
+    refused = {"code": 400}
+    monkeypatch.setattr(cli.httpx, "post", lambda *_a, **_k: _Resp(refused["code"], {"ok": False, "error": "no key"}))
+    assert cli.main(["portfolio"]) == cli.EXIT_NOT_READY and _line(capsys)["error"] == "no key"
+    assert cli.main(["swing"]) == 1
+    refused["code"] = 409
+    assert cli.main(["portfolio"]) == 1
 
 
 def test_it_waits_for_no_session_bar(seams, monkeypatch):
@@ -156,7 +168,8 @@ def test_board_fetches_chain_on_the_prices_build_not_a_clock():
     the Sector Rotation Fetch). The wait covers the build's whole limit, so a slow build still goes first."""
     by = {e.name: e for e in automations.REGISTRY}
     prices = by["RC-Build-Prices"]
-    fetches = [e for e in automations.REGISTRY if e.unit.startswith("life-rc-fetch-") and e.name.startswith("RC-Fetch-")]
+    fetches = [e for e in automations.REGISTRY if e.unit.startswith("life-rc-fetch-")
+               and e.name.startswith("RC-Fetch-") and not e.hourly]     # Portfolio's report has no bar to wait for
     assert len(fetches) == 6
     for e in fetches:
         want = "RC-Fetch-SectorRotation" if e.name == "RC-Fetch-EarningsRadar" else "RC-Build-Prices"

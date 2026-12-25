@@ -121,6 +121,8 @@ import com.revenuechaser.v2.ui.FundMatrix
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.PortfolioScreen
+import com.revenuechaser.v2.ui.parsePortfolio
 import com.revenuechaser.v2.ui.VixRun
 import com.revenuechaser.v2.ui.VixScreen
 import com.revenuechaser.v2.ui.VixUiState
@@ -155,7 +157,11 @@ import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsUiState
+import com.revenuechaser.v2.ui.AlertsView
 import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -779,6 +785,20 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The sentence under the figures (#2773). */
+    @Test fun oipdPastTheQuotes() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("The 5% point lies below the lowest quoted strike used (76)")
+        capture()
+    }
+
+    /** The curves are dashed outside the strikes (#2773). */
+    @Test fun oipdDashedCurves() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("It reaches one half at 83.76. Dashed: outside the quoted strikes used, 76 to 132")
+        capture()
+    }
+
     @Test fun oipdMap() {
         oipdShot { place = OipdPlace(map = true) }
         scrollTo("All strikes")
@@ -1142,6 +1162,38 @@ class ScreenShotsTest {
         vixShot { tab = VIX_TERM }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
+    }
+
+    // Portfolio (#1818), on the web's invented report.
+    private val pfNow = Instant.parse("2026-12-24T09:20:00Z").toEpochMilli()
+
+    private fun portfolioShot(body: ByteArray = PORTFOLIO_SAMPLE) = shot { PortfolioScreen(Snapshot(null, pfNow, checked = true), parsePortfolio(body), pfNow, lists = listOf(WatchList("c", "Core", listOf("NVDA")))) }
+
+    @Test fun portfolioTop() {
+        portfolioShot()
+        capture()
+    }
+
+    @Test fun portfolioPositions() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("BRK-B"))
+        capture()
+    }
+
+    @Test fun portfolioEnd() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("IBKR Flex report", substring = true))
+        capture()
+    }
+
+    @Test fun portfolioWithoutAKey() {
+        portfolioShot("""{"ok":true,"state":"no_key","message":"Waiting for the IBKR key.","warnings":[],"accounts":[]}""".toByteArray())
+        compose.onNodeWithText("Waiting for the IBKR key.").assertExists()
+    }
+
+    @Test fun portfolioOfAnotherLogin() {
+        shot { PortfolioScreen(Snapshot(null, null, Problem.Refused, "HTTP 403", checked = true, said = "This board opens with its owner's login only."), null, pfNow) }
+        compose.onNodeWithText("This board opens with its owner's login only.").assertExists()
     }
 
     // SEC 13F (its plan, section 5), on the web's invented run.
@@ -1521,5 +1573,30 @@ class ScreenShotsTest {
         org.junit.Assert.assertEquals(emptyList<String>(), cancelled)
         compose.onNodeWithText("Cancel the job").performClick()
         org.junit.Assert.assertEquals(listOf("a"), cancelled)
+    }
+
+    private fun alerts(view: AlertsView, canShow: Boolean = true, saving: Boolean = false, ui: AlertsUiState = AlertsUiState(), names: List<FilterRow> = emptyList()) =
+        shot { AlertsScreen(view, names, canShow, saving, ALERTS_NOW, ui) }
+
+    @Test fun alertsArmedAndFired() {
+        alerts(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW - 4_000))
+        compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
+        compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
+        capture()
+    }
+
+    @Test fun alertsNotWatchedAndNotificationsOff() {
+        alerts(AlertsView(ALERTS_KEPT.copy(fired = emptyList()), watchWhy = "no live lane", readAtMs = ALERTS_NOW, note = "Not done: NOPE is not a ticker we hold prices for."), canShow = false)
+        compose.onNodeWithText("Turn on").assertExists()
+        capture()
+    }
+
+    @Test fun alertsTyping() {
+        val ui = AlertsUiState().apply { ticker = "NV"; price = "150" }
+        alerts(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), saving = true, ui = ui, names = listOf(FilterRow("NVDA", "NVIDIA Corporation"), FilterRow("NVO", "Novo Nordisk")))
+        compose.onNodeWithText("NV").performClick()
+        capture()
+        compose.onNodeWithText("NVDA").performClick()
+        org.junit.Assert.assertEquals("NVDA", ui.ticker)
     }
 }

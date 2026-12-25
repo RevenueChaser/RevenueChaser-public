@@ -90,12 +90,22 @@ it('the fan and each expiry: tabs, eight figures, three charts, quantiles and Gr
     expect(within(one).getByLabelText(label)).toBeTruthy();
   expect(one.querySelectorAll('.rc-op-figures > div')).toHaveLength(8);
   expect(one.textContent).not.toContain('statistics unreliable');
+  expect(part('oipd-past-quotes')).toBeNull();
   press('05-21 150d');
   expect(one.textContent).toContain('density clipped 118.24%: statistics unreliable');
   expect(one.querySelector('.rc-op-figures')?.hasAttribute('data-muted')).toBe(true);
   await waitFor(() => expect(window.location.search).toContain('expiry=2027-05-21'));
   press('12-31 9d');
   await waitFor(() => expect(window.location.search).not.toContain('expiry='));
+});
+
+it('an expiry whose 5% or 95% point lies outside its quoted strikes says which end (#2773)', async () => {
+  open('&ticker=ALDR&expiry=2027-05-21');
+  await settled('ALDR');
+  expect(part('oipd-past-quotes')?.textContent).toMatch(/^The 5% point lies below the lowest quoted strike used \(76\)/);
+  expect(document.querySelector('[aria-label="Density by price at expiry"]')?.textContent).toContain('PDF past the quotes');
+  press('07-15 205d');
+  expect(part('oipd-past-quotes')?.textContent).toMatch(/^The 5% and 95% points lie outside the quoted strikes used \(70 to 145\)/);
 });
 
 it('reads the odds of a typed price at once, from the share price on (IP6)', async () => {

@@ -238,6 +238,10 @@ def _compress_and_tag(resp):
     return resp
 
 
+#: Answers with the owner's own positions (#1818): never tagged, never kept by a browser.
+_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2"})
+
+
 @app.after_request
 def _no_cache(resp):
     """The running app window must always pick up the latest board + template, so nothing is cached unchecked.
@@ -245,6 +249,9 @@ def _no_cache(resp):
     Pages and JSON with an ETag go out ``no-cache``: the browser asks every time and an unchanged one answers
     ``304`` with no body, so the data is still always fresh. Other answers stay ``no-store``.
     """
+    if request.endpoint in _PRIVATE_ENDPOINTS:
+        resp.headers["Cache-Control"] = "no-store"          # the owner's own figures: no browser keeps them
+        return resp
     resp = _compress_and_tag(resp)
     if request.endpoint == "static":
         return resp  # vendor JS / icons: the browser keeps them and revalidates by ETag
@@ -905,24 +912,57 @@ def api_spxgamma_v2():
 _EARNINGS_MEMO: dict[tuple, dict] = {}
 
 
-@app.route("/api/earnings/v2")
-def api_earnings_v2():
-    """What v2's Earnings Radar draws: the page v1's last Fetch wrote, read back as data, and re-used while that file is
-    the same. ``?refresh=1`` reads it again. Starts nothing and writes nothing."""
+def _earnings_answer(refresh: bool) -> dict:
+    """The page v1's last Fetch wrote, as data, re-used while that file is the same."""
     from revenuechaser.module_earnings_radar import v2_split
-    if _from_another_site():
-        return jsonify(ok=False, error="not requested from this dashboard"), 403
     path = runners.EARNINGS_LATEST
     try:
         kept = path.stat()
         key = (str(path), kept.st_mtime_ns, kept.st_size)
     except OSError:
-        return jsonify(v2_split.answer(path))
-    answer = None if request.args.get("refresh") == "1" else _EARNINGS_MEMO.get(key)
+        return v2_split.answer(path)
+    answer = None if refresh else _EARNINGS_MEMO.get(key)
     if answer is None:
         answer = v2_split.answer(path)
         _EARNINGS_MEMO.clear()
         _EARNINGS_MEMO[key] = answer
+    return answer
+
+
+@app.route("/api/earnings/v2")
+def api_earnings_v2():
+    """What v2's Earnings Radar draws: the page v1's last Fetch wrote, read back as data, and re-used while that file is
+    the same. ``?refresh=1`` reads it again. Starts nothing and writes nothing."""
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    return jsonify(_earnings_answer(request.args.get("refresh") == "1"))
+
+
+#: The last used answers of ``/api/company/v2``, newest last, as ``_OIPD_MEMO``.
+_COMPANY_MEMO: OrderedDict[tuple, dict] = OrderedDict()
+_COMPANY_MEMO_SIZE = 8
+
+
+@app.route("/api/company/v2")
+def api_company_v2():
+    """What v2's ticker page draws of ``?ticker=``: every board's stored facts of that one company, cut from the files the
+    boards' last runs wrote and from the stores (``app/company.py``). Re-used while no file changed, unless
+    ``?refresh=1`` asks for it again. Starts nothing, calls no provider and writes no file."""
+    from . import company
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    refresh = request.args.get("refresh") == "1"
+    key = (ticker, _data_version(), company.files(ticker))
+    answer, keep = _COMPANY_MEMO.pop(key, None), True
+    if answer is None or refresh:
+        answer, keep = company.answer(ticker, lambda: _earnings_answer(refresh))
+    if keep:                                     # a part that could not be read is a moment's fault: ask again next time
+        _COMPANY_MEMO[key] = answer
+        while len(_COMPANY_MEMO) > _COMPANY_MEMO_SIZE:
+            _COMPANY_MEMO.popitem(last=False)
     return jsonify(answer)
 
 
@@ -943,6 +983,35 @@ def _view_credit_report() -> str:
     from revenuechaser.module_credit_report import board as cr_board, ingest as cr_ingest
     week = (request.args.get("week") or "").strip() or None
     return _memo_render("module_credit_report", (week, cr_ingest.inbox_stamp()), lambda: cr_board.render_html(cr_board.payload(week)))
+
+
+def _is_owner() -> bool:
+    """True when the Tailscale login that asks is the one ``RC_OWNER_LOGIN`` names. With the variable unset it is nobody."""
+    owner = (os.getenv("RC_OWNER_LOGIN") or "").strip().lower()
+    return bool(owner) and (request.headers.get("Tailscale-User-Login") or "").strip().lower() == owner
+
+
+@app.route("/api/portfolio/v2")
+def api_portfolio_v2():
+    """What the Portfolio screen draws (#1818): the owner's positions of the newest report, for his own login only.
+    ``?account=`` is the place of an account in the answer's list, never its name. A failure is a fixed sentence here
+    and the error's kind in the log, because a database error quotes the row it could not read. Starts nothing."""
+    if _from_another_site() or not _is_owner():
+        return jsonify(ok=False, error="This board opens with its owner's login only."), 403
+    from revenuechaser.core.providers import ibkr_flex
+    from revenuechaser.module_portfolio import v2 as portfolio_v2
+    files = {"Fundamentals": runners.FUNDAMENTALS_LATEST, "Swing Potential": runners.SWING_LATEST,
+             "Asymmetric Growth": runners.ASYMMETRIC_GROWTH_LATEST}
+    account = request.args.get("account", 0, type=int)
+    key_set, key_ends = ibkr_flex.configured(), os.getenv("RC_IBKR_FLEX_EXPIRES")
+    try:
+        # A newer screener file, another hour (a report can fall due) or another key state is another answer.
+        asked = (account, key_set, key_ends, time.strftime("%H"), portfolio_v2.stamps(files))
+        return jsonify(_memo_render("module_portfolio_v2", asked, lambda: portfolio_v2.answer(
+            files, key_set=key_set, key_ends=key_ends, account=account)))
+    except Exception as exc:  # noqa: BLE001 - the boundary no private value crosses
+        logger.error("the Portfolio answer failed (%s)", type(exc).__name__)
+    return jsonify(ok=False, error="The stored report could not be read. Press REFRESH to try again."), 500
 
 
 @app.route("/api/credit-report/v2")
