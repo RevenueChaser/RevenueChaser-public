@@ -109,7 +109,7 @@ def test_a_holding_runs_over_the_turn_of_the_year(tmp_path):
     assert book.gain[0].sum() == pytest.approx(1.01 ** 20 - 1, rel=1e-4)
 
 
-@pytest.mark.parametrize("delret,why,main,harsh", [(-0.5, "GDR", 0.5, 0.5), (None, None, 1.0, 0.7), (None, "MER", 1.0, 1.0), (0.2, "MER", 1.2, 1.2)])
+@pytest.mark.parametrize("delret,why,main,harsh", [(-0.5, "GDR", 0.5, 0.5), (None, None, 1.0, 0.7), (None, "MER", 1.0, 1.0), (None, panel.GOES_ON, 1.0, 1.0), (0.2, "MER", 1.2, 1.2)])
 def test_a_company_whose_closes_stop(tmp_path, delret, why, main, harsh):
     idx = _grow([0.0, 0.0])
     idx[13:, 0] = np.nan

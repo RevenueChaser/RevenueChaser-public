@@ -16,6 +16,8 @@ MONTHS = (LAST_YEAR - FIRST_RULE_YEAR + 1) * 12
 HELP = [
     f"The list is every US common share on NYSE, NYSE American or Nasdaq on that day, {FIRST_RULE_YEAR} to {LAST_YEAR}, companies that "
     "left later included. No floor on price, size or volume; ADRs are out.",
+    "Prices are Compustat's. Many companies dropped before 2004 are not in our Compustat file; they come from CRSP, which also says who "
+    "stood on an exchange each day. For those our check only shows that they are matched, not that a second source agrees.",
     "A company that meets the rule at a close is bought at the next day's close with one equal stake and sold after the days you picked. "
     "If it still meets the rule then, it is kept for another round.",
     "It is measured against the whole list bought on the same days and held as long. Costs depend on the company's size and the years.",
@@ -113,6 +115,6 @@ def one(key: str) -> dict | None:
     ]
     out["chart"] = {"months": curve["month"], "rule": curve["rule"], "list": curve["list"],
                     "names": [f"This rule after costs, {first:.1f} times", f"The whole list, {last:.1f} times"],
-                    "method": "What 1 grows to, month ends; each step up the axis is a doubling. Months with fewer than 10 companies "
+                    "method": "What 1 grows to, month ends; the same height is the same growth in per cent. Months with fewer than 10 companies "
                               "held are left out, for the rule and the list alike."}
     return out
