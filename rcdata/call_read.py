@@ -168,12 +168,15 @@ _EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estima
 #: Words that name a span longer than the quarter, and words that name the quarter (:func:`quote_period`). A year named
 #: for a date or for another year ("fiscal year-end", "last fiscal year") names no span.
 _YEAR_SPAN = re.compile(r"(?<!last )(?<!prior )(?<!previous )(?<!next )(?<!end of )(?<!end of the )"
-                        r"\b(?:(?:full|fiscal|entire|whole)[- ]year\b(?![- ]end)|for the year\b|(?:twelve|12) months ended\b)")
+                        r"(?<!ending )(?<!exiting )(?<!entering )(?<!into )(?<!start of )(?<!beginning of )"
+                        r"\b(?:(?:full|fiscal|entire|whole)[- ]year\b(?![- ]end)|fiscal 20\d\d\b|for the year\b|(?:twelve|12) months ended\b)")
 _YTD_SPAN = re.compile(r"(?<!last )(?<!prior )\b(?:year[- ]to[- ]date|ytd|first half|first (?:six|nine|6|9) months|"
                        r"(?:six|nine|6|9) months ended)\b")
 _QUARTER_SPAN = re.compile(r"\bquarter|\bq[1-4]\b|\b(?:three|3) months\b|\bsequential")
-#: What follows names the other side of a comparison; and a plan, whose year is not the figure's.
-_OTHER_SIDE = re.compile(r"\b(?:compar(?:ed|ison)|versus|vs|than|over|from)\b")
+#: What follows names the other side of a comparison, but not in "year over year", "over $100 million" or "cash flow
+#: from operations"; and a plan, whose year is not the figure's.
+_OTHER_SIDE = re.compile(r"\b(?:compar(?:ed|ison)|versus|vs|than|(?<!year[- ])over(?! \$)|"
+                         r"from(?! (?:operat|invest|financ|continuing))|(?!^)in line with|exceed\w*(?! \$)|ahead of)\b")
 _PLAN = re.compile(r"guid|outlook|forecast|expect|\bplan|target")
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
@@ -567,14 +570,16 @@ def a_range(quote: str) -> bool:
 
 def quote_period(quote: str) -> str:
     """The span a KPI's quote itself names, ``full_year`` or ``year_to_date``; "" when its words do not settle it: they
-    name none, both, a quarter too, or a plan."""
+    name none, a quarter too, or a plan."""
     q = _fold(quote)
-    # "Year to date we opened 13 hubs, bringing the network to 46": what follows "bringing" is a level of its own
-    said = _OTHER_SIDE.split(q, maxsplit=1)[0].rsplit("bringing", 1)[-1]
-    year, ytd = bool(_YEAR_SPAN.search(said)), bool(_YTD_SPAN.search(said))
-    if year == ytd or _QUARTER_SPAN.search(q) or _PLAN.search(q):
+    said = _OTHER_SIDE.split(q, maxsplit=1)[0]
+    if "bringing" in q:         # "Year to date we opened 13 hubs, bringing the network to 46": two figures, two spans
         return ""
-    return "full_year" if year else "year_to_date"
+    if _QUARTER_SPAN.search(q) or _PLAN.search(said):
+        return ""
+    if _YTD_SPAN.search(said):                       # first: "the first six months of the fiscal year"
+        return "year_to_date"
+    return "full_year" if _YEAR_SPAN.search(said) else ""
 
 
 def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]]) -> None:
