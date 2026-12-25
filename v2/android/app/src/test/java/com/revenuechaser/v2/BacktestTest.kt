@@ -6,6 +6,7 @@ import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.ui.BacktestState
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.Dest
+import com.revenuechaser.v2.ui.arr
 import com.revenuechaser.v2.ui.backtestPath
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parseBacktest
@@ -13,7 +14,9 @@ import com.revenuechaser.v2.ui.parseBacktestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -27,6 +30,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.math.log2
 
 /** The web's invented runs. */
 private val SAMPLE: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/backtest/backtest.sample.json").readText()).jsonObject }
@@ -55,6 +59,8 @@ class BacktestTest {
         assertTrue(chart.doubling)
         assertEquals(228, chart.labels.size)
         assertEquals(listOf("This rule after costs", "The whole list"), chart.series.map { it.first })
+        val last = SAMPLE.obj("held")!!.obj("chart")!!.arr("rule").last().jsonPrimitive.double
+        assertEquals(log2(last), chart.values.last()!!, 1e-9)
         // The said number is the one the web writes behind the name.
         val names = SAMPLE.obj("held")!!.obj("chart")!!["names"].toString()
         chart.series.forEach { (name, values) ->

@@ -42,7 +42,7 @@ import kotlinx.serialization.json.JsonObject
  */
 
 /** The rule the reader opened: its [result] once it is read, or why it [failed]. */
-class BacktestOpened(val key: String, val result: BacktestResult? = null, val failed: String? = null)
+class BacktestOpened(val key: String, val result: BacktestResult? = null, val failed: String? = null, val reading: Boolean = false)
 
 class BacktestState(private val door: Door, private val repo: Repository) {
     val board = Lane(::parseBacktest)
@@ -59,7 +59,7 @@ class BacktestState(private val door: Door, private val repo: Repository) {
             opened.value = null
             return
         }
-        val asked = BacktestOpened(key, opened.value?.takeIf { it.key == key }?.result)
+        val asked = BacktestOpened(key, opened.value?.takeIf { it.key == key }?.result, reading = true)
         opened.value = asked
         val got = withContext(Dispatchers.IO) {
             runCatching {
@@ -126,7 +126,7 @@ private fun Try(row: BacktestTry, opened: BacktestOpened?, onOpen: (String?) -> 
     if (opened != null) {
         HorizontalDivider(color = c.border)
         CoQuiet(row.why, c.fg)
-        opened.failed?.let { RcNotice("The result could not be read ($it). Press the rule again.") }
+        opened.failed?.let { RcNotice("The result could not be read ($it). Press Refresh to try again.") }
         val r = opened.result
         if (r == null) { if (opened.failed == null) RcSkeletonRows(listOf(1.6f, 1f), 3) } else Result(r)
     }

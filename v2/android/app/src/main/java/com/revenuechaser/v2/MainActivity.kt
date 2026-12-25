@@ -952,7 +952,8 @@ fun App(vm: RcViewModel) {
     val backSnap by vm.backtest.board.snapshot.collectAsState()
     val backAnswer by vm.backtest.board.parsed.collectAsState()
     val backOpened by vm.backtest.opened.collectAsState()
-    val backBusy by vm.backtest.board.refreshing.collectAsState()
+    val backRead by vm.backtest.board.refreshing.collectAsState()
+    val backBusy = backRead || backOpened?.reading == true
     val backUi = remember { BacktestUiState() }
     val onBack = page == 3 && moreKey == BACKTEST_BOARD
     val creditSeen = remember { booleanArrayOf(false) }
@@ -1223,7 +1224,12 @@ fun App(vm: RcViewModel) {
     LaunchedEffect(page, moreKey) {
         if (page != 3 || moreKey != BACKTEST_BOARD) return@LaunchedEffect
         vm.refreshBacktest().join()
-        now = System.currentTimeMillis()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
     }
 
     // Implied Probability fits a name when it is opened, and again only on Refresh; the clock is for the age in the footer.
