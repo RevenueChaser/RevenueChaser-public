@@ -18,7 +18,7 @@
     {
      "id": "episodic_pivot",
      "title": "Episodic Pivot",
-     "description": "Listed when the stock opens at least 10% above the last close, trades at least 3 times its average dollar volume of the 20 days before, closes at least 10% up, and trades at least $100M a day (price times the average volume of 10 days).",
+     "description": "Listed when the stock opens at least 10% above the last close, trades at least 3 times its average dollar volume of the 20 days before, closes at least 10% up, closes no lower than it opened, and trades at least $100M a day (price times the average volume of 10 days).",
      "honestScope": "ADRs are in this list and not in the past test; nothing here is measured yet.",
      "body": {
       "kind": "table",
@@ -132,7 +132,7 @@
     {
      "id": "ema200_touch",
      "title": "EMA 200 touch",
-     "description": "Listed when the stock falls to within 1% of its 200-day exponential average or under it, after a close above it, and trades at least $100M a day (price times the average volume of 10 days).",
+     "description": "Listed when the stock falls to within 1% of its 200-day exponential average or at most 10% under it, after a close above it, and trades at least $100M a day (price times the average volume of 10 days).",
      "honestScope": "ADRs are in this list and not in the past test; nothing here is measured yet.",
      "body": {
       "kind": "table",
@@ -453,15 +453,15 @@
   "setups": {
    "episodic_pivot": {
     "title": "Episodic Pivot",
-    "counted": "about 1 company a day, and none on one day in four",
+    "counted": "about 1 company a day, and none on one day in three",
     "example": {
      "ticker": "MRNA",
      "day": "2026-08-19",
      "from": "the shared post",
      "link": "https://twitter.com/cevikfinance/status/2090447784079937979"
     },
-    "about": "The post asks for a big gap on news, at 3 to 5 times the usual volume. Our own choices: 10% for the gap, dollars over 20 days for the volume, and a close that keeps the 10%. The news itself is not checked, and neither is how long the stock had been forgotten: 60 days before shows it.",
-    "rule": "Listed when the stock opens at least 10% above the last close, trades at least 3 times its average dollar volume of the 20 days before, closes at least 10% up, and trades at least $100M a day (price times the average volume of 10 days)."
+    "about": "The post asks for a big gap on news, at 3 to 5 times the usual volume. Our own choices: 10% for the gap, dollars over 20 days for the volume, and a close that is 10% up and not under the open: a gap that fades is left out. The news itself is not checked, and neither is how long the stock had been forgotten: 60 days before shows it.",
+    "rule": "Listed when the stock opens at least 10% above the last close, trades at least 3 times its average dollar volume of the 20 days before, closes at least 10% up, closes no lower than it opened, and trades at least $100M a day (price times the average volume of 10 days)."
    },
    "squeeze": {
     "title": "Squeeze",
@@ -484,8 +484,8 @@
      "from": "one of 15 names in the shared post",
      "link": "https://twitter.com/cevikfinance/status/2110463397636481172"
     },
-    "about": "The post names stocks that fell to their 200-day exponential average. Our own choices: 1% as the distance, and a close above the average the day before. Of its 15 names, 13 meet the rule on that day: HOOD stayed 1.35% above the average and KLIC traded under $100M a day. A company can stand here several days in a row.",
-    "rule": "Listed when the stock falls to within 1% of its 200-day exponential average or under it, after a close above it, and trades at least $100M a day (price times the average volume of 10 days)."
+    "about": "The post names stocks that fell to their 200-day exponential average. Our own choices: 1% as the distance, a low at most 10% under it (the lowest of the 15 names was 7.3% under), and a close above the average the day before. Of the 15 names, 13 meet the rule on that day: HOOD stayed 1.35% above the average and KLIC traded under $100M a day. A company can stand here several days in a row.",
+    "rule": "Listed when the stock falls to within 1% of its 200-day exponential average or at most 10% under it, after a close above it, and trades at least $100M a day (price times the average volume of 10 days)."
    }
   },
   "filters": {

@@ -16,8 +16,9 @@ WORDS = {
     "gap": "opens at least {percent}% above the last close",
     "volume": "trades at least {times} times its average dollar volume of the 20 days before",
     "day": "closes at least {percent}% {side}",
+    "held": "closes no lower than it opened",
     "squeeze": "is on the first day of a squeeze (two deviations of 20 closes are under 1.5 average true ranges)",
-    "touch": f"falls to within {setups.TOUCH:.0%} of its 200-day exponential average or under it, after a close above it",
+    "touch": f"falls to within {setups.TOUCH:.0%} of its 200-day exponential average or at most {setups.DEEPEST:.0%} under it, after a close above it",
     "traded": "trades at least ${millions}M a day (price times the average volume of 10 days)",
     "stack": "has its 8, 21, 50 and 200-day exponential averages in that order, the shortest on top",
 }
@@ -26,12 +27,13 @@ WORDS = {
 #: day (plan section 5); ``counted`` is that count, of 25 Dec 2026 over 252 sessions.
 SHOWN = {
     "episodic_pivot": {
-        "title": "Episodic Pivot", "counted": "about 1 company a day, and none on one day in four",
+        "title": "Episodic Pivot", "counted": "about 1 company a day, and none on one day in three",
         "example": {"ticker": "MRNA", "day": "2026-08-19", "from": "the shared post",
                     "link": "https://twitter.com/cevikfinance/status/2090447784079937979"},
         "about": "The post asks for a big gap on news, at 3 to 5 times the usual volume. Our own choices: 10% for the gap, dollars "
-                 "over 20 days for the volume, and a close that keeps the 10%. The news itself is not checked, and neither is how long "
-                 "the stock had been forgotten: 60 days before shows it.",
+                 "over 20 days for the volume, and a close that is 10% up and not under the open: a gap that "
+                 "fades is left out. The news itself is not checked, and neither is how long the stock had been forgotten: 60 days "
+                 "before shows it.",
     },
     "squeeze": {
         "title": "Squeeze", "counted": "about 8 companies a day",
@@ -43,9 +45,10 @@ SHOWN = {
         "title": "EMA 200 touch", "counted": "about 59 companies a day",
         "example": {"ticker": "ARM", "day": "2026-10-14", "from": "one of 15 names in the shared post",
                     "link": "https://twitter.com/cevikfinance/status/2110463397636481172"},
-        "about": "The post names stocks that fell to their 200-day exponential average. Our own choices: 1% as the distance, and a close "
-                 "above the average the day before. Of its 15 names, 13 meet the rule on that day: HOOD stayed 1.35% above the average "
-                 "and KLIC traded under $100M a day. A company can stand here several days in a row.",
+        "about": "The post names stocks that fell to their 200-day exponential average. Our own choices: 1% as the distance, a low at "
+                 "most 10% under it (the lowest of the 15 names was 7.3% under), and a close above the average the day before. Of the "
+                 "15 names, 13 meet the rule on that day: HOOD stayed 1.35% above the average and KLIC traded under $100M a day. A "
+                 "company can stand here several days in a row.",
     },
 }
 

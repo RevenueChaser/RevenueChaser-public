@@ -34,11 +34,13 @@ def test_a_pivot_day_worked_out_by_hand():
     assert day["atr14"] == pytest.approx((13 * 2 + 25) / 14 / 120)      # 13 days of 2, then 125 - 100
     assert day["traded"] == pytest.approx(120 * (9 * 1e6 + 3e6) / 10)
     assert _hits("episodic_pivot", bars) == [30]
+    assert _hits("episodic_pivot", _bars(_flat(30) + [(120, 125, 110, 120, 3000)])) == [30], "a close at the open holds the gap"
 
 
 @pytest.mark.parametrize("day", [
     (109, 125, 108, 120, 3000),       # opens 9 % up
     (111, 125, 108, 109, 4000),       # gives the gap back: 9 % up at the close
+    (121, 125, 110, 120, 3000),       # 20 % up, and under its open
     (111, 125, 110, 120, 2400),       # 2.88 times the usual dollars
     (None, 125, 110, 120, 3000),      # no open
 ])
@@ -119,8 +121,16 @@ def test_a_fall_to_the_200_day_average_worked_out_by_hand():
     assert day["e200p"] == pytest.approx(110 / (100 + 20 / 201) - 1)
     assert 501 in _hits("ema200_touch", _touch(101))
     assert 501 in _hits("ema200_touch", _touch(95)), "a low under the average counts"
+    assert 501 in _hits("ema200_touch", _touch(90.2)), "9.9 % under"
+    assert 501 not in _hits("ema200_touch", _touch(90)), "10.1 % under: it fell through"
     assert 501 not in _hits("ema200_touch", _touch(102)), "1.8 % above"
     assert 501 not in _hits("ema200_touch", _touch(100, day_before=99)), "it came from below"
+
+
+def test_a_day_without_a_close_and_the_day_after_it_meet_no_touch():
+    bars = _touch(101)
+    assert 501 not in _hits("ema200_touch", bars.assign(close=bars["close"].mask(bars.index == 501)))
+    assert 501 not in _hits("ema200_touch", bars.assign(close=bars["close"].mask(bars.index == 500)))
 
 
 @pytest.mark.parametrize("setup, bars", [

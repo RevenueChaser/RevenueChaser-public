@@ -16,7 +16,8 @@ FLOOR = {"kind": "traded", "millions": 100}
 
 #: Fixed before their count was run. A change is a new dated note and a new try on the past, never a tuning.
 SETUPS: dict[str, tuple[dict, ...]] = {
-    "episodic_pivot": ({"kind": "gap", "percent": 10}, {"kind": "volume", "times": 3}, {"kind": "day", "side": "up", "percent": 10}, FLOOR),
+    "episodic_pivot": ({"kind": "gap", "percent": 10}, {"kind": "volume", "times": 3}, {"kind": "day", "side": "up", "percent": 10},
+                       {"kind": "held"}, FLOOR),
     "squeeze": ({"kind": "squeeze"}, {"kind": "stack"}, FLOOR),
     "ema200_touch": ({"kind": "touch"}, FLOOR),
 }
@@ -25,13 +26,15 @@ HOLD = 20                            # trading days a try on the past holds
 EMAS = (8, 21, 50, 200)
 SETTLED_ROW = 460                    # from here on the first close weighs under 1 % in the 200-day average
 TOUCH = 0.01                         # the low is at most this far above the 200-day average
+DEEPEST = 0.10                       # and at most this far under it: a fall through the average is no touch
 
 # shortcut: conditions the Backtest catalogue does not have yet; the change that adds them to rules.py deletes them here
 _OWN = {
     "gap": lambda row, percent: row["gap"] >= percent / 100,
+    "held": lambda row: row["r1"] >= row["gap"],         # the close is not under the open: both are over the last close
     "squeeze": lambda row: row["sqz"] == 1,
     "stack": lambda row: row["stack"] == 1,
-    "touch": lambda row: (row["le200"] <= TOUCH) & (row["e200p"] > 0),
+    "touch": lambda row: (row["le200"] <= TOUCH) & (row["le200"] >= -DEEPEST) & (row["e200p"] > 0),
     "traded": lambda row, millions: row["traded"] >= millions * 1e6,
 }
 

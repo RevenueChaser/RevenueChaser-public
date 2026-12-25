@@ -124,7 +124,7 @@ export function aboutLines(head: Payload | null): string[] {
   const setups = Object.values(obj(head?.setups)).map(obj);
   return [
     ...setups.map((s) => `${String(s.title)}: ${String(s.about)}`),
-    'The averages and returns count dividends, as the Backtest board does. A shared example was chosen after the fact, so it proves nothing.',
+    'The averages and returns count dividends, as the Backtest board does, so a company that pays one stands a little higher over its average than on a chart. A shared example was chosen after the fact, so it proves nothing.',
     'A company that filed a merger proxy or an answer to a tender offer in the last year says so under its ticker, as buyer or as target. The first weeks after a deal is signed have no such filing yet.',
     'The lists are by ticker, because no figure is known to say which company is the better one. Refresh reads the stored daily prices again; no provider is asked.',
   ];
