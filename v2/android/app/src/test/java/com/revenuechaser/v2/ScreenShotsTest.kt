@@ -121,6 +121,8 @@ import com.revenuechaser.v2.ui.FundMatrix
 import com.revenuechaser.v2.repo.SLIDER_START
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.VIX_TERM
+import com.revenuechaser.v2.ui.PortfolioScreen
+import com.revenuechaser.v2.ui.parsePortfolio
 import com.revenuechaser.v2.ui.VixRun
 import com.revenuechaser.v2.ui.VixScreen
 import com.revenuechaser.v2.ui.VixUiState
@@ -1135,6 +1137,38 @@ class ScreenShotsTest {
         vixShot { tab = VIX_TERM }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ThetaData VIX and VIXW chain", substring = true))
         capture()
+    }
+
+    // Portfolio (#1818), on the web's invented report.
+    private val pfNow = Instant.parse("2026-12-24T09:20:00Z").toEpochMilli()
+
+    private fun portfolioShot(body: ByteArray = PORTFOLIO_SAMPLE) = shot { PortfolioScreen(Snapshot(null, pfNow, checked = true), parsePortfolio(body), pfNow, lists = listOf(WatchList("c", "Core", listOf("NVDA")))) }
+
+    @Test fun portfolioTop() {
+        portfolioShot()
+        capture()
+    }
+
+    @Test fun portfolioPositions() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("BRK-B"))
+        capture()
+    }
+
+    @Test fun portfolioEnd() {
+        portfolioShot()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("IBKR Flex report", substring = true))
+        capture()
+    }
+
+    @Test fun portfolioWithoutAKey() {
+        portfolioShot("""{"ok":true,"state":"no_key","message":"Waiting for the IBKR key.","warnings":[],"accounts":[]}""".toByteArray())
+        compose.onNodeWithText("Waiting for the IBKR key.").assertExists()
+    }
+
+    @Test fun portfolioOfAnotherLogin() {
+        shot { PortfolioScreen(Snapshot(null, null, Problem.Refused, "HTTP 403", checked = true, said = "This board opens with its owner's login only."), null, pfNow) }
+        compose.onNodeWithText("This board opens with its owner's login only.").assertExists()
     }
 
     // SEC 13F (its plan, section 5), on the web's invented run.
