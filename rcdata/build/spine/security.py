@@ -731,8 +731,10 @@ class SpineSecurity:
         # AVZO and VESI were Tier A rows with no gvkey beside the old tickers that held it.
         # #2747: the daily price file has the last word. It had OMSW and TSGB while three weekly name files still said
         # OMH and TGL (23 Dec 2026). Its last priced day may be older than a rename, so it brings back a former ticker
-        # beside the present one in the SEC file only when it priced it after that ticker's period ended (#2788). Only a ticker on a listed exchange: an OTC one (AMZED,
-        # AHTR) would take the link, and with it the universe place, of the ticker the SEC file still lists.
+        # beside the present one in the SEC file only when it still prices it more than
+        # ``TIC_RECENT_DAYS`` after that ticker's period ended (#2788): within them it may be the old name, not yet moved.
+        # Only a ticker on a listed exchange: an OTC one (AMZED, AHTR) would take the link, and with it the universe
+        # place, of the ticker the SEC file still lists.
         still_open = f"(effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}')"
         names = "FROM stg_wrds_idhist WHERE upper(item) = 'TIC' AND itemvalue IS NOT NULL AND"
         former: dict[tuple[str, str, str], date] = {}              # (gvkey, iid, old ticker) -> its last day
@@ -757,7 +759,9 @@ class SpineSecurity:
             cik, s = cik_of_gvkey.get(gk), line_of.get((gk, ii))
             listed = sec_tickers_of_cik.get(cik, ())
             old = compustat_ticker(s.get("tic")) if s else None
-            if s and new in listed and (old == new or old not in listed or day > former.get((gk, ii, new), date.min)):
+            ended = former.get((gk, ii, new))
+            back = ended is None or day > ended + timedelta(days=etf.TIC_RECENT_DAYS)
+            if s and new in listed and (old == new or old not in listed or back):
                 # The company's other lines the name file has on this ticker: ``link`` would take any of them.
                 stale = [o for g in gvkeys_of_cik[cik] for o in securities.get(g, [])
                          if o is not s and compustat_ticker(o.get("tic")) == new]

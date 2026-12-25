@@ -647,7 +647,7 @@ def _hold_vanished_row(live: list[dict] | None, known_etf: dict[str, dict], kept
     fund one source alone carries is missing from the table when that source comes back short. ``my_universe`` is in
     ``serving.SHRINKS_BY_CHOICE``, so the swap guard accepts the shrink and the fund gets a ``left`` row in the
     append-only ``my_universe_changes`` that no later build can take back. An input outage is not a change of the
-    rules, so the fund is held on its live row -- its own numbers, its ``entered_on`` and the ``run_id`` of the build
+    rules, so the fund is held on its live row -- its own numbers but the AUM below, its ``entered_on`` and the ``run_id`` of the build
     that measured them -- and no ``left`` row is written.
 
     ``known_etf`` is the **whole** ``etf`` table, not the rule's filtered rows: a fund whose row is there and is

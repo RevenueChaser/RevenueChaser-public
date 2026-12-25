@@ -404,8 +404,9 @@ def etf_series(tickers: list[str], as_of: date | None = None) -> dict[str, tuple
 
 def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[str, str, int | None, date]]:
     """``{ticker: (gvkey, iid, exchg, day)}``: :func:`etf_series` for a share that may just have been renamed, with
-    its newest priced day and that day's exchange code. Two live series on one ticker: the newest priced day is the holder, since
-    Compustat can write a ticker back over the days before a rename; the dollar volume decides only on the same day."""
+    its newest priced day and that day's exchange code. Two live series on one ticker: the newest priced day is
+    the holder, since Compustat can write a ticker back over the days before a rename; the dollar volume decides only
+    on the same day."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     files = secd_files(as_of)
     if not wanted or not files:
