@@ -336,8 +336,7 @@ jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], require
 # inbox's weekly PDFs and their readings into boards/credit_report.duckdb. Produces nothing: the page reads the board.
 jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False, lane="long")
 # Backtest (#2325): one rule on the past, in a child process with its own memory limit, so on the long lane and cancellable.
-# Produces nothing: the v2 screen reads the board's file.
-jobs.register("backtest", runners.run_backtest, [], requires_uw=False, lane="long", cancellable=True, deadline_s=900)
+jobs.register("backtest", runners.run_backtest, ["module_backtest"], requires_uw=False, lane="long", cancellable=True, deadline_s=900)
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -1208,20 +1207,20 @@ def run_credit_report():
 
 @app.route("/run/backtest", methods=["POST"])
 def run_backtest():
-    """RUN on the Backtest board (#2325): the rule of the body, checked against the catalogue. A rule already run on this price
-    file by this engine is not run again: its answer names the stored run."""
+    """RUN on the Backtest board (#2325): ``rule``, as JSON in the form, checked against the catalogue. A rule already run on
+    this price file by this engine is refused: its result stands on the board and would be the same."""
     from revenuechaser.core import job_lock
     from revenuechaser.module_backtest import engine as bt_engine, rules as bt_rules, run as bt_run, store as bt_store
     try:
-        rule = bt_rules.parse(request.get_json(silent=True))
-    except bt_rules.RuleError as exc:
+        rule = bt_rules.parse(json.loads(request.form.get("rule") or "null"))
+    except ValueError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     state = bt_run.state()
     if not state["ready"]:
         return jsonify({"ok": False, "error": state["why"]}), 409
     was = bt_store.one(rule.key)
     if was and (was["panel"], was["engine"]) == (state["panel"]["panel"], bt_engine.VERSION):
-        return jsonify({"ok": True, "run": rule.key})
+        return jsonify({"ok": False, "error": "This rule was run already. Its result is in the list."}), 409
     if any(name == "rcdata_build" for name, _ in job_lock.holders()):
         return jsonify({"ok": False, "error": "A store build is running. Press RUN again when it has ended."}), 409
     refused = _busy(("backtest",), "Another rule is queued or running.")

@@ -49,9 +49,11 @@ const EARNINGS_RADAR = 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4
 const SPX_GAMMA = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 // Not a v1 mark: v1 has no VIX tab, and its wave is SPX Gamma's.
 const VIX = 'M3 12h3l3-7 4 14 3-7h5';
+// v2 only as well: a clock that runs backwards.
+const BACKTEST = 'M4 12a8 8 0 1 0 3-6.2M4 4v5h5M12 8v4l3 2';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
- * v1's group. VIX has no v1 tab: it stands in v1's Research group. */
+ * v1's group. VIX and Backtest have no v1 tab: they stand at the end of v1's Research group. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
@@ -62,6 +64,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_financials', name: 'Financials', group: 'Research', href: '?view=board&board=module_financials', icon: <V1Icon d={FINANCIALS} /> },
   { key: 'module_credit_report', name: 'Credit Report', group: 'Research', href: '?view=board&board=module_credit_report', icon: <V1Icon d={CREDIT_REPORT} /> },
   { key: 'module_vix', name: 'VIX', group: 'Research', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
+  { key: 'module_backtest', name: 'Backtest', group: 'Research', href: '?view=board&board=module_backtest', icon: <V1Icon d={BACKTEST} /> },
   { key: 'module_comovement', name: 'Co-movement', group: 'Classification', href: '?view=board&board=module_comovement', icon: <V1Icon d={COMOVEMENT} /> },
   { key: 'module_value_chain', name: 'Value Chain', group: 'Classification', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
   { key: 'module_relatedness', name: 'Relatedness', group: 'Classification', href: '?view=board&board=module_relatedness', icon: <V1Icon d={RELATEDNESS} /> },
@@ -88,7 +91,7 @@ export function boardFrom(search: string): string {
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
  * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Earnings Radar, SPX Gamma, Implied Probability, Financials,
- * Credit Report, Sector Rotation and VIX for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * Credit Report, Sector Rotation, VIX and Backtest for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
@@ -108,6 +111,7 @@ export function shownBoard(search: string): string {
   if (view === 'board' && q.get('board') === 'module_sector_rotation') return 'module_sector_rotation';
   if (view === 'board' && q.get('board') === 'module_credit_report') return 'module_credit_report';
   if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
+  if (view === 'board' && q.get('board') === 'module_backtest') return 'module_backtest';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }
 

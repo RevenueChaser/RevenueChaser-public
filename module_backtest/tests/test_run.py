@@ -102,15 +102,20 @@ def client(rawstore_tmp_db, tmp_path, monkeypatch):
     return out
 
 
+def _press(client, rule=None):
+    return client.post("/run/backtest", data={"rule": json.dumps(rule or RULE.as_dict())})
+
+
 def test_run_takes_only_a_rule_of_the_catalogue_and_only_when_ready(client, monkeypatch):
-    bad = client.post("/run/backtest", json={"buy": [{"kind": "average", "side": "above", "days": 201}], "hold": 5})
+    bad = _press(client, {"buy": [{"kind": "average", "side": "above", "days": 201}], "hold": 5})
     assert bad.status_code == 400 and "days must be one of" in bad.get_json()["error"]
-    assert client.post("/run/backtest", data="x").status_code == 400
-    early = client.post("/run/backtest", json=RULE.as_dict())
+    assert client.post("/run/backtest").status_code == 400
+    assert client.post("/run/backtest", data={"rule": "{"}).status_code == 400
+    early = _press(client)
     assert early.status_code == 409 and "not built" in early.get_json()["error"]
     assert client.sent == []
     _ready(client.folder, monkeypatch)
-    assert client.post("/run/backtest", json=RULE.as_dict()).status_code == 202
+    assert _press(client).status_code == 202
     assert client.sent == [("backtest", {"rule": RULE.as_dict()})]
 
 
@@ -118,10 +123,10 @@ def test_a_rule_already_run_on_this_price_file_is_not_run_again(client, monkeypa
     from revenuechaser.module_backtest.tests.test_store import _out
     _ready(client.folder, monkeypatch)
     store.save(RULE, _out(engine=engine.VERSION), "a")
-    again = client.post("/run/backtest", json=RULE.as_dict())
-    assert (again.status_code, again.get_json()) == (200, {"ok": True, "run": RULE.key})
+    again = _press(client)
+    assert again.status_code == 409 and "was run already" in again.get_json()["error"] and client.sent == []
     store.save(RULE, _out(engine=engine.VERSION, panel="p0"), "b")
-    assert client.post("/run/backtest", json=RULE.as_dict()).status_code == 202
+    assert _press(client).status_code == 202
 
 
 def test_nothing_starts_while_the_stores_are_built(client, monkeypatch):
@@ -129,7 +134,7 @@ def test_nothing_starts_while_the_stores_are_built(client, monkeypatch):
     _ready(client.folder, monkeypatch)
     with job_lock.acquire("rcdata_build", wait=0) as got:
         assert got
-        held = client.post("/run/backtest", json=RULE.as_dict())
+        held = _press(client)
     assert held.status_code == 409 and "store build" in held.get_json()["error"] and client.sent == []
 
 

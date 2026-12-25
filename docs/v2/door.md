@@ -137,7 +137,7 @@ forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or
 so `force` and an open range never cross; a query string is 400 too. The dashboard answers 409 to such a press while any job is queued or running,
 while anything else writes the stores, and in the 15 minutes before the prices build; a second press gets the first one's id. That is asked once, at the press: a job
 or timer that starts later queues or waits for its lock as it does behind v1's button.
-And RUN on the Backtest board (#2325): `/run/backtest`, a rule as JSON. The dashboard checks it against its catalogue, runs it in
+And RUN on the Backtest board (#2325): `/run/backtest`, a rule as JSON in the form. The dashboard checks it against its catalogue, runs it in
 a child process with its own memory limit and adds one row to the board's own file; it reads no store and calls no provider.
 And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
 `/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.

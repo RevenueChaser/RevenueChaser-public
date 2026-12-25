@@ -1,10 +1,13 @@
 """``module_backtest/store.py`` and ``v2.py``: tries are counted for good, and a word is worked out from today's count."""
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
 from revenuechaser.module_backtest import rules, run, store, v2, verdict
+from revenuechaser.module_backtest.tests import v2_rows
 from revenuechaser.module_backtest.tests.test_verdict import _months
 
 
@@ -75,3 +78,13 @@ def test_the_screen_carries_the_catalogue_and_what_the_next_try_costs(rawstore_t
 @pytest.mark.parametrize("x,text", [(0.0123, "+1.23 %"), (-0.0123, "−1.23 %"), (0.000001, "0.00 %"), (-0.000001, "0.00 %"), (0.1, "+10.00 %")])
 def test_a_percentage(x, text):
     assert v2._pct(np.float64(x)) == text
+
+
+def _plain(value):
+    """``value`` as JSON gives it, its numbers to nine places: the last digits of a sine or a root are the machine's."""
+    return json.loads(json.dumps(value, ensure_ascii=False), parse_float=lambda text: round(float(text), 9))
+
+
+def test_the_web_sample_is_what_the_route_answers():
+    """Written by ``python -m revenuechaser.module_backtest.tests.v2_rows``."""
+    assert _plain(json.loads(v2_rows.SAMPLE.read_text(encoding="utf-8"))) == _plain(v2_rows.sample())
