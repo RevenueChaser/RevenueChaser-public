@@ -1472,7 +1472,8 @@ session short. Otherwise a dataset never built, or whose last check failed or wa
 is due. With cadence `daily` (the default, and what an unknown cadence reads as) it is due once its own
 `default_as_of()` reaches the last check's `next_check_due`: the SPX slice after the next session is complete, the
 market series (as-of today) on the first pass of each trading day. `weekly` and `monthly` are due 7 and 30 days after
-the last check. A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
+the last check. `wrds/prices` is due again the next day, trading day or not, while the newest session's bar is not in
+(Compustat publishes it the morning after). A check with no `next_check_due` (past the calendar's table) is due once the as-of is newer. A
 loop run (`run` without `--once`) does this once, at start. A due-step error (a due check that raised, `ops.sqlite`
 locked or Redis not answering while queueing) is printed, the queue is still drained, and the pass exits 1. A second `--once` started while
 one runs exits 3 on the `rcdata_build` lock before its due step; `--fetch-only` holds no such lock, so two of
