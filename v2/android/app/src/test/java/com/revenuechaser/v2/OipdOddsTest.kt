@@ -58,6 +58,19 @@ class OipdOddsTest {
         assertEquals("/$OIPD_ODDS_PATH", server.takeRequest().path)
     }
 
+    @Test fun anotherLoginIsRefusedAndKeepsNoNumbers() = runTest {
+        val s = state()
+        answer(200, SAMPLE)
+        s.open()
+        // the board's own refusal, then the door's, which says it in "detail"
+        for ((key, why) in listOf("error" to "This view opens with its owner's login only", "detail" to "login required: no Tailscale-User-Login")) {
+            answer(403, """{"$key":"$why."}""")
+            s.open()
+            assertEquals(why to true, s.read.value!!.let { it.failed to it.refused })
+            assertNull(s.read.value!!.answer)
+        }
+    }
+
     @Test fun theViewIsKeptInASavedView() {
         val view = OipdUiState().apply { place = OipdPlace("odds") }.capture()
         assertEquals("odds", (view["tab"] as JsonPrimitive).content)

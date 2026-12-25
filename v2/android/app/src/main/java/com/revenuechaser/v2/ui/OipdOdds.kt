@@ -38,7 +38,7 @@ class OipdOddsAnswer(o: JsonObject) {
 }
 fun parseOipdOdds(body: String): OipdOddsAnswer {
     val o = json.parseToJsonElement(body) as JsonObject
-    check(o.truthy("ok") && "columns" in o) { leapsReason(o) ?: o.str("detail") ?: "the answer is not readable" }
+    check(o.truthy("ok") && "columns" in o) { leapsReason(o) ?: o.str("detail")?.removeSuffix(".") ?: "the answer is not readable" }
     return OipdOddsAnswer(o)
 }
 
@@ -48,8 +48,8 @@ fun oipdOddsRows(d: OipdOddsAnswer, block: OipdOddsBlock) = block.rows.map { row
     RcPair(row.getOrNull(0) ?: "", row.getOrNull(1) ?: DASH, strong = true, note = "${named(2, 4)}\n${named(5, 6)}")
 }
 
-/** What the view shows: a failed read says why and keeps the numbers read before. */
-data class OipdOddsRead(val answer: OipdOddsAnswer? = null, val reading: Boolean = true, val failed: String? = null)
+/** What the view shows: a failed read says why and keeps the numbers read before; a login that is [refused] keeps none. */
+data class OipdOddsRead(val answer: OipdOddsAnswer? = null, val reading: Boolean = true, val failed: String? = null, val refused: Boolean = false)
 
 class OipdOddsState(private val door: Door) {
     val read = MutableStateFlow<OipdOddsRead?>(null)
@@ -61,21 +61,21 @@ class OipdOddsState(private val door: Door) {
         val got = try {
             val (code, body) = withContext(Dispatchers.IO) { door.getText(OIPD_ODDS_PATH) }
             withContext(Dispatchers.Default) {
-                runCatching { parseOipdOdds(body) }.fold({ OipdOddsRead(it, reading = false) }, { OipdOddsRead(null, false, it.message.takeIf { _ -> it is IllegalStateException } ?: "HTTP $code") })
+                runCatching { parseOipdOdds(body) }.fold({ OipdOddsRead(it, reading = false) }, { OipdOddsRead(null, false, it.message.takeIf { _ -> it is IllegalStateException } ?: "HTTP $code", refused = code == 403) })
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             OipdOddsRead(null, reading = false, failed = e.javaClass.simpleName)
         }
-        if (mine == turn) read.value = if (got.answer == null) got.copy(answer = read.value?.answer) else got
+        if (mine == turn) read.value = if (got.answer == null && !got.refused) got.copy(answer = read.value?.answer) else got
     }
 }
 
 internal fun LazyListScope.oipdOdds(read: OipdOddsRead?) {
     val d = read?.answer
     if (read?.failed != null && !read.reading) item {
-        RcNotice(if (d == null) "The odds did not load (${read.failed}). Press Refresh to try again." else "The odds below were read before; they could not be read now (${read.failed}).")
+        RcNotice(if (read.refused) "${read.failed}." else if (d == null) "The odds did not load (${read.failed}). Press Refresh to try again." else "The odds below were read before; they could not be read now (${read.failed}).")
     }
     if (d == null) {
         if (read == null || read.reading) item {
