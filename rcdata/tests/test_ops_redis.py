@@ -96,7 +96,7 @@ def _script() -> dict:
     ops.start_run("t4", "sec/reads", "queue")
     ops.put_rows("job_runs2", [{**next(r for r in ops.rows("job_runs2") if r["run_id"] == "t4"), "pid": os.getppid()}])
     out["fail_orphans"] = ops.fail_orphans()
-    out["left_running"] = [r["status"] for r in ops.rows("job_runs2") if r["run_id"] == "t4"]
+    assert [r["status"] for r in ops.rows("job_runs2") if r["run_id"] == "t4"] == ["running"]
     out["interrupted"] = [(r["run_id"], r["status"], r["error"], r["finished_at"] is None)
                           for r in ops.rows("job_runs2") if r["run_id"] == "t3"]
     today = ops._today()
