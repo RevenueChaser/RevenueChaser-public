@@ -24,6 +24,8 @@ A dataset is due (``is_due``) when nothing holds it and its last run is old enou
 - ``daily`` (the default, and what an unknown cadence reads as): due once the dataset's own ``default_as_of()`` has
   reached the last check's ``next_check_due`` (the next session after the as-of it ran for), so the SPX slice and the
   market series (as-of: the latest complete session, #643 F4) run on the first pass after each session completes.
+  ``wrds/prices`` names the next day itself while the newest session is not in (``WrdsPrices._next_ask``), because its
+  source publishes the morning after: Friday's bars on Saturday, 24 December's on Christmas Day.
   A check with no ``next_check_due`` (past the calendar's table) is due once the as-of is newer than the one it ran
   for, so a calendar run out does not make a dataset due every hour;
 - its kind's automation (``ops.kind_automation``, set on the Settings page), or the dataset's own when it has one
