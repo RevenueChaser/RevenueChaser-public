@@ -2,13 +2,18 @@ package com.revenuechaser.v2
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.Manifest
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -37,7 +42,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
-import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.alerts.ALERTS_SCREEN
+import com.revenuechaser.v2.alerts.AlertNotices
+import com.revenuechaser.v2.alerts.AlertWorker
+import com.revenuechaser.v2.repo.phoneDoor
 import com.revenuechaser.v2.repo.FileStore
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.Payload
@@ -74,6 +82,10 @@ import com.revenuechaser.v2.repo.JOB_PRESSES
 import com.revenuechaser.v2.repo.JobRow
 import com.revenuechaser.v2.repo.cancelJobPath
 import com.revenuechaser.v2.repo.errorText
+import com.revenuechaser.v2.ui.AlertsAsks
+import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsState
+import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.BoardFacts
 import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
@@ -230,7 +242,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -299,9 +310,7 @@ private val UNREACHED = IllegalStateException("could not reach the dashboard")
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
-    private val door = Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
-        cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-    })
+    private val door = phoneDoor(app)
     private val repo = Repository(FileStore(app.filesDir.resolve("door")), door)
     /** The in-app update: version.json of the download page, read on start and when the app comes back. */
     val updates = UpdateController(
@@ -335,6 +344,14 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     private var welcomeJob: Job? = null
     val vix = Lane(::parseVix)
     val settings = SettingsLanes()
+    val alerts = AlertsState(door)
+    /** The screen a notification was tapped for, until the frame has opened it. */
+    val asked = MutableStateFlow<String?>(null)
+    val alertAsks = AlertsAsks(
+        press = { path, body, done -> viewModelScope.launch { if (alerts.press(path, body)) done() } },
+        yes = { ask, done -> viewModelScope.launch { if (alerts.yes(ask)) done() } },
+        no = alerts::no, say = alerts::say, names = { viewModelScope.launch { alerts.readNames() } },
+    )
 
     private suspend fun readValueChain() {
         val s = valueChain
@@ -379,6 +396,8 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     /** The company on the Relatedness page, or the same one once more. */
     fun openRelated(ticker: String?) = viewModelScope.launch { related.open(ticker) }
     fun rereadRelated() = viewModelScope.launch { related.again() }
+
+    fun refreshAlerts() = viewModelScope.launch { alerts.read() }
 
     fun refreshVix() = viewModelScope.launch { vix.run(repo, VIX_BOARD, "api/v1/boards/$VIX_BOARD") }
 
@@ -767,7 +786,14 @@ class MainActivity : ComponentActivity() {
         // `adb shell am start -e theme light` sets the stored theme (the screenshot runs use it).
         intent.getStringExtra("theme")?.let { ThemePref.set(this, it) }
         enableEdgeToEdge()
+        AlertWorker.schedule(applicationContext)
+        if (savedInstanceState == null) vm.asked.value = intent.getStringExtra(AlertNotices.EXTRA_SCREEN)
         setContent { App(vm) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(AlertNotices.EXTRA_SCREEN)?.let { vm.asked.value = it }
     }
 }
 
@@ -1054,6 +1080,35 @@ fun App(vm: RcViewModel) {
         if (i >= 0) {
             (DESTS[i] as? Dest.Group)?.let { groupBoard = groupBoard + (it.label to key) }
             scope.launch { pager.animateScrollToPage(i) }
+        }
+    }
+
+    val asked by vm.asked.collectAsState()
+    LaunchedEffect(asked) {
+        asked?.let { openBoard(it); vm.asked.value = null }
+    }
+
+    val alertsView by vm.alerts.view.collectAsState()
+    val alertNames by vm.alerts.names.collectAsState()
+    val alertsUi = remember { AlertsUiState() }
+    val onAlerts = page == 3 && moreKey == ALERTS_SCREEN
+    var canShow by remember { mutableStateOf(AlertNotices.canShow(context)) }
+    // Android shows its question at most twice; after a no only its own settings page can turn them on.
+    val notificationPage = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes ->
+        canShow = AlertNotices.canShow(context)
+        if (canShow) AlertWorker.now(context) else if (!yes) notificationPage()
+    }
+    LaunchedEffect(page, moreKey) {
+        if (!onAlerts) return@LaunchedEffect
+        vm.refreshLists()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                canShow = AlertNotices.canShow(context)
+                vm.refreshAlerts().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
         }
     }
 
@@ -1384,6 +1439,7 @@ fun App(vm: RcViewModel) {
         val dot = when {
             page == 0 && (todaySnap?.problem != null || welcomePanels.any { it.second.snapshot?.problem != null }) -> c.amber
             page == 0 -> if (welcomeChecked != null) c.pos else c.muted
+            onAlerts -> if (alertsView.keptWhy != null || alertsView.watchWhy != null) c.amber else if (alertsView.kept != null) c.pos else c.muted
             currentSnap?.problem != null -> c.amber
             currentSnap?.checked == true -> c.pos
             else -> c.muted
@@ -1408,6 +1464,7 @@ fun App(vm: RcViewModel) {
                 onEarn -> earnSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onSpx -> spxSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 onRot -> rotSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                onAlerts -> alertsView.readAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == VIX_BOARD -> vixSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
                 else -> "—"
@@ -1433,6 +1490,7 @@ fun App(vm: RcViewModel) {
                 CO_BOARD -> if (coRefresh == RefreshState.Running) "Refreshing…" else coRun?.asof?.let { "as of ${asofText(it, now)}" }
                 REL_BOARD -> if (relRefresh == RefreshState.Running) "Refreshing…" else relRun?.asof?.let { "as of ${asofText(it, now)}" }
                 F13_BOARD -> if (f13Refresh == RefreshState.Running) "Refreshing…" else f13Run?.asof?.let { "as of ${asofText(it, now)}" }
+                ALERTS_SCREEN -> if (alertsView.reading) "Refreshing…" else "armed"
                 VIX_BOARD -> vixRun?.let { run -> run.session?.let { "session of $it" } ?: "no session" }
                 NEWS_BOARD -> if (newsReading) "Refreshing…" else newsAnswer?.title
                 SPX_BOARD -> if (spxBusy) "Refreshing…" else (if (spxPicked != null) spxPicked?.page else spxAnswer?.page)?.let { "as of ${it.day}" }
@@ -1449,12 +1507,12 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onCredit) creditAnswer?.weeks?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) spxDays?.count { it.stored } else if (onEarn) earnUi.count else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onCredit) creditAnswer?.weeks?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) spxDays?.count { it.stored } else if (onEarn) earnUi.count else if (onAlerts) alertsView.kept?.armed?.size else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
-        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onCredit && creditBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (page == 0 && todayBusy)
-        val canRefresh = page == 0 || (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onCredit || onOipd || onFin || onNews || onRot || onSpx || onEarn
+        val moreRunning = vcRunning || (onCo && coRefresh == RefreshState.Running) || (onRel && relRefresh == RefreshState.Running) || (onF13 && f13Refresh == RefreshState.Running) || (onLeaps && leapsBusy) || (onCredit && creditBusy) || (onOipd && oipdRead?.reading == true) || (onFin && finRead?.reading == true) || (onNews && newsReading) || (onRot && rotBusy) || (onSpx && spxBusy) || (onEarn && earnBusy) || (onAlerts && alertsView.reading) || (page == 0 && todayBusy)
+        val canRefresh = page == 0 || (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain") || onCo || onRel || onF13 || onLeaps || onCredit || onOipd || onFin || onNews || onRot || onSpx || onEarn || onAlerts
         val refreshLabel = if (canRefresh) {
             if (page == 2) {
                 if (refresh == RefreshState.Running) "Running" else "Refresh"
@@ -1462,7 +1520,7 @@ fun App(vm: RcViewModel) {
         } else null
         val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !moreRunning && !(onCo && coPick.job != null) && !(onF13 && f13Now?.live?.drawing == true)) ({
             if (page == 0) { vm.pressWelcomeRefresh(); Unit } else if (page == 2) vm.pressRefresh(screenersKey) else if (onCo) vm.pressComovementRefresh()
-            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else vm.pressValueChainRefresh()
+            else if (onRel) vm.pressRelatedRefresh() else if (onF13) vm.pressSec13fRefresh() else if (onLeaps) vm.pressLeapsRefresh() else if (onCredit) vm.pressCreditRefresh() else if (onOipd) vm.openOipd(oipdUi.ticker, again = true) else if (onFin) vm.openFinancials(finUi.ticker, again = true) else if (onNews) vm.pressNewsRefresh() else if (onRot) vm.pressRotationRefresh() else if (onSpx) vm.pressSpxRefresh() else if (onEarn) vm.pressEarningsRefresh() else if (onAlerts) { vm.refreshAlerts(); Unit } else vm.pressValueChainRefresh()
         }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
@@ -1601,6 +1659,21 @@ fun App(vm: RcViewModel) {
                                 onAgain = { vm.rereadSec13f() },
                                 viewsNote = f13Views?.down?.let { "Saved views are not reachable: $it" },
                                 asks = f13Asks,
+                            )
+                            ALERTS_SCREEN -> AlertsScreen(
+                                view = alertsView,
+                                names = alertNames,
+                                canShow = canShow,
+                                nowMs = now,
+                                ui = alertsUi,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                asks = vm.alertAsks,
+                                onNotifications = {
+                                    if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                                        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    else notificationPage()
+                                },
                             )
                             VIX_BOARD -> VixScreen(vixSnap, vixRun, now, vixUi)
                             ROTATION_BOARD -> RotationScreen(

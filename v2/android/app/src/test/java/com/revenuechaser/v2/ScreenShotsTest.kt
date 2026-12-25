@@ -155,7 +155,11 @@ import com.revenuechaser.v2.ui.JobSaid
 import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
+import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsUiState
+import com.revenuechaser.v2.ui.AlertsView
 import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1513,5 +1517,30 @@ class ScreenShotsTest {
         org.junit.Assert.assertEquals(emptyList<String>(), cancelled)
         compose.onNodeWithText("Cancel the job").performClick()
         org.junit.Assert.assertEquals(listOf("a"), cancelled)
+    }
+
+    private fun alerts(view: AlertsView, canShow: Boolean = true, ui: AlertsUiState = AlertsUiState(), names: List<FilterRow> = emptyList()) =
+        shot { AlertsScreen(view, names, canShow, ALERTS_NOW, ui) }
+
+    @Test fun alertsArmedAndFired() {
+        alerts(AlertsView(ALERTS_KEPT, watch = ALERTS_WATCH, readAtMs = ALERTS_NOW - 4_000))
+        compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
+        compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
+        capture()
+    }
+
+    @Test fun alertsNotWatchedAndNotificationsOff() {
+        alerts(AlertsView(ALERTS_KEPT.copy(fired = emptyList()), watchWhy = "no live lane", readAtMs = ALERTS_NOW, note = "Not done: NOPE is not a ticker we hold prices for."), canShow = false)
+        compose.onNodeWithText("Turn on").assertExists()
+        capture()
+    }
+
+    @Test fun alertsTyping() {
+        val ui = AlertsUiState().apply { ticker = "NV"; price = "150" }
+        alerts(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), ui = ui, names = listOf(FilterRow("NVDA", "NVIDIA Corporation"), FilterRow("NVO", "Novo Nordisk")))
+        compose.onNodeWithText("NV").performClick()
+        capture()
+        compose.onNodeWithText("NVDA").performClick()
+        org.junit.Assert.assertEquals("NVDA", ui.ticker)
     }
 }

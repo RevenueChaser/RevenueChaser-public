@@ -6,6 +6,9 @@
     <!-- The in-app update hands a digest-checked APK to Android's installer; Android asks avo to confirm each time. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- avo's price alerts (alerts/): Android asks once, from the Alerts screen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.revenuechaser.v2.alerts.ALERTS_SCREEN
 
 /** One board the frame can show: its wire key, label, v1 nav icon path (24x24) and whether v2 draws it itself. */
 data class BoardRef(val key: String, val name: String, val icon: String, val native: Boolean)
@@ -40,6 +41,8 @@ private const val ICON_RELATEDNESS =
 private const val ICON_VALUE_CHAIN = "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0"
 private const val ICON_SETTINGS = "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
 private const val ICON_LIVE = "M3 12h4l3-8 4 16 3-8h4"
+/** A bell; v1 has no Alerts tab. The web's path. */
+private const val ICON_ALERTS = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"
 private const val ICON_MORE = "M5 12h.01M12 12h.01M19 12h.01"
 
 /** Stroke-only v1 icon on a 24x24 viewport; path nodes are remembered per path string. */
@@ -109,6 +112,7 @@ val DESTS: List<Dest> = listOf(
             BoardRef(SPX_BOARD, "SPX Gamma", ICON_SPX_GAMMA, native = true),
             BoardRef(VIX_BOARD, "VIX", ICON_VIX, native = true),
             BoardRef("live", "Live", ICON_LIVE, native = true),
+            BoardRef(ALERTS_SCREEN, "Alerts", ICON_ALERTS, native = true),
             BoardRef("module_settings", "Settings", ICON_SETTINGS, native = true),
         ),
     ),
