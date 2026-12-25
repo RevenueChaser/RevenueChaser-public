@@ -56,6 +56,11 @@ for (const theme of ['light', 'dark'] as const) {
     await open(page, theme);
     expect(await cut(page)).toEqual([]);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
+    // The plan's first screen: the press, the word and what it rests on stand in the first 800 px.
+    for (const at of ['.rc-bt-word', '[data-rc="backtest-next"]', '[data-rc="backtest-summary"]']) {
+      const box = await page.locator(at).boundingBox();
+      expect((box?.y ?? 9999) + (box?.height ?? 0)).toBeLessThanOrEqual(800);
+    }
     await page.screenshot({ path: join(SHOTS, `backtest-top-${theme}.png`) });
     await page.locator('[data-rc="backtest-tries"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(SHOTS, `backtest-tries-${theme}.png`) });

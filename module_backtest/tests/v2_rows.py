@@ -45,7 +45,7 @@ def rows() -> list[dict]:
         result = verdict.measure(months(gap, cost, seed), trades, min(trades, 3120))
         curve = result.pop("curve", None)
         result |= {"rounds": trades // 4, "skipped": trades // 200, "left_out": 812, "ended": trades // 60,
-                   "ended_unknown": trades // 900}
+                   "ended_unknown": trades // 900, "sentence": rules.sentence(rule)}
         out.append({"rule_key": rule.key, "rule": rule.as_dict(), "testable": result["testable"], "tries_then": then,
                     "panel": panel, "engine": engine.VERSION, "result": result, "curve": curve, "run_at": NOW + 86400 * days})
     return out
@@ -54,7 +54,7 @@ def rows() -> list[dict]:
 def sample() -> dict:
     """What the route answers for these rows: the board, a rule that held up and one with too few trades."""
     runs = rows()
-    state = {"ready": True, "why": None, "panel": {"panel": PANEL},
+    state = {"ready": True, "why": None, "checked": True, "panel": {"panel": PANEL},
              "check": {"rules": 1000, "over": .062, "mean": -.00004, "se": .00003, "ok": True}}
     with ExitStack() as swap:
         for where, name, fake in ((run, "state", lambda *_: state), (store, "newest", lambda *_: runs),

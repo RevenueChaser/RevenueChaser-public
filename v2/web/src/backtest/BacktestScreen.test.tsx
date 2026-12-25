@@ -90,6 +90,32 @@ it('RUN sends the picked rule once, and a refusal is said on the screen', async 
   expect(button('RUN').disabled).toBe(false);
 });
 
+it('RUN to its end: the job is followed, the list is read again and the new result opens', async () => {
+  const rule = { buy: [{ kind: 'average', side: 'above', days: 200 }], hold: 20 };
+  const row = { ...board.tries[0], key: 'abcdefabcdef', rule, sentence: 'The new rule.', current: true };
+  let ran = false;
+  const calls = open('', [[/v2\?run=abcdefabcdef$/, { ...held, ...row }], [/run\/backtest$/, { ok: true, job_id: 'j1' }, 202], [/api\/job\/j1$/, { ok: true, job: { status: 'done' } }]]);
+  const door = fetch;
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    if (url.includes('/api/job/')) ran = true;
+    return ran && /backtest\/v2$/.test(url) ? json({ ...board, tries: [row, ...board.tries] }) : door(url, init);
+  });
+  await ready();
+  fireEvent.click(button('RUN'));
+  await waitFor(() => expect(at('backtest-result')?.textContent).toContain('The new rule.'), { timeout: 4500 });
+  expect(rows(screen.getByRole('table', { name: 'Rules run' }))).toHaveLength(board.tries.length + 1);
+  expect(button('Open its result')).toBeTruthy();
+  expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+}, 10_000);
+
+it('a try whose rule can no longer be picked still opens, and the pickers stay', async () => {
+  open('', [[/backtest\/v2$/, { ...board, tries: board.tries.map((t) => ({ ...t, rule: null })) }], [/v2\?run=/, { ...held, rule: null }]]);
+  const table = await ready();
+  fireEvent.click(within(table).getByRole('button', { name: held.sentence }));
+  await waitFor(() => expect(at('backtest-result')?.textContent).toContain(held.word));
+  expect(screen.getAllByLabelText(/^Condition \d$/)).toHaveLength(1);
+});
+
 it('conditions are added up to the most, removed, and the same one twice cannot be run', async () => {
   open();
   await ready();

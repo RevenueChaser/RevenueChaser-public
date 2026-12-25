@@ -46,6 +46,13 @@ def test_no_rule_runs_before_the_price_file_the_costs_and_the_self_check(tmp_pat
     assert run.state(tmp_path)["ready"] and run.state(tmp_path)["why"] is None
 
 
+def test_the_check_of_another_price_file_is_not_shown(client, monkeypatch):
+    _ready(client.folder, monkeypatch)
+    assert "passed" in client.get("/api/backtest/v2").get_json()["check"]
+    _ready(client.folder, monkeypatch, panel="p0")
+    assert client.get("/api/backtest/v2").get_json()["check"] is None
+
+
 def test_costs_go_by_size_and_years_and_no_size_pays_most(monkeypatch):
     monkeypatch.setattr(costs, "TABLE", TABLE)
     caps = np.array([np.nan, 1e6, 50e6, 299e6, 300e6, 2e9, 9e11])
@@ -69,6 +76,18 @@ def test_the_rule_goes_in_and_the_numbers_come_back(tmp_path):
 
 
 def test_a_child_that_fails_says_why(tmp_path):
+    with pytest.raises(run.RunError, match="The run failed: ValueError: no such year"):
+        run.start(RULE, tmp_path, _child("raise ValueError('no such year')"))
+
+
+def test_a_child_gone_before_it_read_its_rule_still_says_why(tmp_path, monkeypatch):
+    real = subprocess.Popen
+
+    def late(*a, **k):
+        child = real(*a, **k)
+        child.wait()
+        return child
+    monkeypatch.setattr(run.subprocess, "Popen", late)
     with pytest.raises(run.RunError, match="The run failed: ValueError: no such year"):
         run.start(RULE, tmp_path, _child("raise ValueError('no such year')"))
 
@@ -136,6 +155,14 @@ def test_nothing_starts_while_the_stores_are_built(client, monkeypatch):
         assert got
         held = _press(client)
     assert held.status_code == 409 and "store build" in held.get_json()["error"] and client.sent == []
+
+
+def test_one_rule_at_a_time(client, monkeypatch):
+    from revenuechaser.app import dashboard
+    _ready(client.folder, monkeypatch)
+    monkeypatch.setattr(dashboard, "_busy", lambda names, said: (dashboard.jsonify(ok=False, error=said), 409) if names == ("backtest",) else None)
+    held = _press(client)
+    assert held.status_code == 409 and "queued or running" in held.get_json()["error"] and client.sent == []
 
 
 def test_the_job_stores_what_the_child_said(rawstore_tmp_db, monkeypatch):

@@ -7,7 +7,7 @@ import time
 
 from revenuechaser.core import rawstore
 
-from .rules import Rule
+from .rules import Rule, sentence
 
 DB, TABLE = "backtest", "backtest_runs"
 
@@ -20,7 +20,7 @@ def tries() -> int:
 
 
 def save(rule: Rule, out: dict, run_id: str) -> None:
-    out = dict(out)
+    out = {**out, "sentence": sentence(rule)}               # as it was read on the day: the catalogue's words may change
     curve = out.pop("curve", None)
     seen = rawstore.query(f"SELECT 1 FROM {TABLE} WHERE testable AND rule_key = ? LIMIT 1", [rule.key], db=DB)
     then = tries() + (1 if out["testable"] and not seen else 0)

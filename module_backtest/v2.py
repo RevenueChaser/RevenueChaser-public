@@ -10,7 +10,7 @@ from . import engine, rules, run, selfcheck, store, verdict
 from .panel import FIRST_RULE_YEAR, HALF_YEAR, LAST_YEAR
 
 TITLE = "Backtest"
-SUB = "Write a rule and see whether companies that met it did better than the others on the same day's list, after trading costs."
+SUB = "Write a rule and see whether companies that met it did better than the whole list on the same days, after trading costs."
 TONES = {verdict.HELD: "pos", verdict.WORSE: "neg"}
 MONTHS = (LAST_YEAR - FIRST_RULE_YEAR + 1) * 12
 HELP = [
@@ -45,8 +45,11 @@ def _judged(row: dict, tries: int, current: tuple | None = None) -> dict:
     m = row["result"]
     now = verdict.word(m, max(tries, 1))
     was = verdict.word(m, max(row["tries_then"], 1))["word"]
-    rule = rules.parse(row["rule"])
-    out = {"key": row["rule_key"], "rule": row["rule"], "sentence": rules.sentence(rule), "word": now["word"], "why": now["why"],
+    try:
+        rule = rules.parse(row["rule"]).as_dict()
+    except rules.RuleError:                              # a rule of an older catalogue: its result stands, its pickers are gone
+        rule = None
+    out = {"key": row["rule_key"], "rule": rule, "sentence": m["sentence"], "word": now["word"], "why": now["why"],
            "was": f"was “{was}” at {_tries(row['tries_then'])}" if was != now["word"] else None,
            "tone": TONES.get(now["word"], "neutral"), "ran": _day(row["run_at"]), "at": row["run_at"], "gap": None, "t": None, "gap_n": None, "t_n": None,
            "current": (row["panel"], row["engine"]) == current}
@@ -58,14 +61,14 @@ def _judged(row: dict, tries: int, current: tuple | None = None) -> dict:
 def answer() -> dict:
     """The screen as it opens: what a rule may be, whether one can be run, and every rule tried."""
     state, tries = run.state(), store.tries()
-    check = state["check"]
+    check = state["check"] if state["checked"] else None                              # never the check of another price file
     current = (state["panel"]["panel"], engine.VERSION) if state["ready"] else None      # a run of these is not run again
     return {
         "ok": True, "title": TITLE, "sub": SUB, "help": HELP, "foot": FOOT, "ready": state["ready"], "why": state["why"],
         "kinds": [{"kind": kind, "name": rules.NAMES[kind], "words": rules.WORDS[kind], "fields": [{"name": f, "choices": list(c)} for f, c in fields.items()]}
                   for kind, fields in rules.CATALOGUE.items()],
         "holds": list(rules.HOLDS), "most": rules.MOST_CONDITIONS,
-        "next": f"This will be try {tries + 1}. The bar will be t {verdict.bar(tries + 1, MONTHS):.1f}.",
+        "next": f"This will be try {tries + 1}. The bar will be at least t {verdict.bar(tries + 1, MONTHS):.1f}.",
         "check": None if check is None else
         f"Self-check: {check['rules']:,} blind rules, {100 * check['over']:.1f} % look special (at most {100 * selfcheck.MOST_OVER:.0f} %), "
         f"their mean gap is {_pct(check['mean'], 3)} a month: {'passed' if check['ok'] else 'FAILED'}.",

@@ -33,7 +33,7 @@ export default function BacktestScreen() {
   const nowMs = useMemo(() => nowFromSearch(address), [address]);
   const [turn, setTurn] = useState(0);
   const again = () => setTurn((n) => n + 1);
-  useJobEnds(BOARD, again);
+  useJobEnds(BOARD, again, true); // its own runs too: a run may end after this page lost sight of it
   const [d, setD] = useState<Answer | null>(null);
   const [down, setDown] = useState<string | null>(null);
   const [reading, setReading] = useState(true);
@@ -77,9 +77,9 @@ export default function BacktestScreen() {
     };
   }, [open, turn]);
 
-  const show = (key: string, of?: Rule) => {
+  const show = (key: string, of: Rule | null = null) => {
     setOpen(key);
-    if (of !== undefined) setRule(of);
+    if (of !== null) setRule(of);
   };
   const press = async (chosen: Rule) => {
     setNote(null);
@@ -89,8 +89,8 @@ export default function BacktestScreen() {
       const body = await readLive<Answer>('backtest/v2').catch(() => null);
       const mine = body === null ? undefined : tried(chosen, body.tries);
       if (mine !== undefined) show(mine.key);
-      again();
     } else setNote(ended.said);
+    again();
     setRunning(null);
   };
 
@@ -217,7 +217,7 @@ function RulePanel({ d, rule, onChange, running, onRun, onOpen }: {
           <button type="button" className="rc-button" data-variant="primary" disabled={!d.ready || twice || running !== null} onClick={onRun}>{running === null ? 'RUN' : 'Running…'}</button>
         )}
         <p className="rc-bt-quiet" data-rc="backtest-next" role="status">
-          {twice ? 'The same condition stands twice.' : !d.ready ? `No rule can be run yet: ${d.why}` : known !== undefined ? 'This rule was tried before: it is no new try.' : d.next}
+          {twice ? 'The same condition stands twice.' : !d.ready ? `No rule can be run yet: ${d.why}` : (known?.gap_n ?? null) !== null ? 'This rule was tried before: it is no new try.' : d.next}
         </p>
       </div>
     </section>
@@ -256,7 +256,7 @@ function ResultPanel({ r }: { r: Result }) {
   );
 }
 
-function Tries({ d, open, sort, onSort, onOpen }: { d: Answer; open: string | null; sort: Sort; onSort: (sort: Sort) => void; onOpen: (key: string, rule: Rule) => void }) {
+function Tries({ d, open, sort, onSort, onOpen }: { d: Answer; open: string | null; sort: Sort; onSort: (sort: Sort) => void; onOpen: (key: string, rule: Rule | null) => void }) {
   const press = (key: string) => onSort({ key: key as Sort['key'], direction: sort.key === key && sort.direction === 'desc' ? 'asc' : 'desc' });
   return (
     <section className="rc-bt-panel" data-rc="backtest-tries">

@@ -9,7 +9,8 @@ export type Condition = { kind: string } & Record<string, Choice>;
 export type Rule = { buy: Condition[]; hold: number };
 export type Row = {
   key: string;
-  rule: Rule;
+  /** Null when the catalogue no longer holds the rule: its result stands, it cannot be picked. */
+  rule: Rule | null;
   sentence: string;
   word: string;
   why: string;
@@ -64,7 +65,7 @@ const sameText = (rule: Rule) =>
   `${rule.hold}|${rule.buy.map((c) => JSON.stringify(Object.entries(c).sort(([a], [b]) => (a < b ? -1 : 1)))).sort().join('|')}`;
 
 /** The run of this very rule, in whatever order its conditions stand. */
-export const tried = (rule: Rule, rows: readonly Row[]): Row | undefined => rows.find((row) => sameText(row.rule) === sameText(rule));
+export const tried = (rule: Rule, rows: readonly Row[]): Row | undefined => rows.find((row) => row.rule !== null && sameText(row.rule) === sameText(rule));
 
 /** A condition that stands twice says nothing new, and the board refuses it. */
 export const doubled = (rule: Rule) => new Set(rule.buy.map((c) => sameText({ buy: [c], hold: 0 }))).size < rule.buy.length;

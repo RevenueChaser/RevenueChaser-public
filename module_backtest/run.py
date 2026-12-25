@@ -18,7 +18,7 @@ from revenuechaser.core import config, job_control
 from . import costs, engine, panel, rules, selfcheck, verdict
 
 LIMIT = 3 * 1024 ** 3
-MEMORY = "The run needed more memory than its limit of 3 GB."
+MEMORY = "The run needed more memory than its limit."
 
 
 class RunError(RuntimeError):
@@ -28,20 +28,21 @@ class RunError(RuntimeError):
 def state(folder: Path | None = None) -> dict:
     """Whether a rule can be run, ``why`` not, and what the price file and its self-check say of themselves."""
     folder = Path(folder or config.BACKTEST_DIR)
-    out = {"ready": False, "why": None, "panel": None, "check": None}
+    out = {"ready": False, "why": None, "panel": None, "check": None, "checked": False}
     try:
         out["panel"] = json.loads((folder / "panel.json").read_text(encoding="utf-8"))
         out["check"] = json.loads((folder / selfcheck.FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     facts, check = out["panel"], out["check"]
+    out["checked"] = None not in (facts, check) and (check["panel"], check["engine"]) == (facts["panel"], engine.VERSION)
     if facts is None:
         out["why"] = "The price file is not built yet."
     elif facts["version"] != panel.VERSION:
         out["why"] = "The price file is of an older version and has to be built again."
     elif costs.TABLE is None:
         out["why"] = "The cost table is not set yet."
-    elif check is None or (check["panel"], check["engine"]) != (facts["panel"], engine.VERSION):
+    elif not out["checked"]:
         out["why"] = "The self-check has not been run on this price file."
     elif not check["ok"]:
         out["why"] = "The self-check failed, so no rule is run until the calculation is repaired."
@@ -69,8 +70,11 @@ def start(rule: rules.Rule, folder: Path | None = None, command: list[str] | Non
         child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=said, stderr=wrong, text=True,
                                  cwd=config.BASE_DIR.parent)
         try:
-            child.stdin.write(json.dumps(rule.as_dict()))
-            child.stdin.close()
+            try:
+                child.stdin.write(json.dumps(rule.as_dict()))
+                child.stdin.close()
+            except BrokenPipeError:                      # it ended before it read its rule: its own words say why
+                pass
             while True:
                 try:
                     code = child.wait(timeout=0.5)

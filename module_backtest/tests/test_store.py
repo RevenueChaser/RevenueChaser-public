@@ -41,6 +41,15 @@ def test_a_rule_with_too_little_to_judge_is_no_try_and_shows_no_return(rawstore_
     assert ["Purchases", "12", "1,200 more times kept for another round"] in shown["counts"]
 
 
+def test_a_rule_the_catalogue_no_longer_holds_keeps_its_result(rawstore_tmp_db, monkeypatch):
+    store.save(_rule(200), _out(), "a")
+    said = rules.sentence(_rule(200))
+    monkeypatch.setitem(rules.CATALOGUE, "average", {"side": ("above", "below"), "days": (20, 50)})
+    row, = v2.answer()["tries"]
+    assert (row["rule"], row["sentence"], row["word"]) == (None, said, verdict.HELD)
+    assert v2.one(row["key"])["sentence"] == said
+
+
 def test_an_old_word_is_judged_again_when_more_rules_were_tried(rawstore_tmp_db, monkeypatch):
     noise = 0.0385                                       # t near 3.2: over the bar of one try, under that of fifty
     out = {**verdict.measure(_months(gap=0.009, noise=noise), 5000, 900), **{k: v for k, v in _out().items() if k in

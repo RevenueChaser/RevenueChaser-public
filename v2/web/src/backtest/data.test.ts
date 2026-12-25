@@ -24,12 +24,13 @@ it('the words of every kind carry each of its pickers once (BT01)', () => {
 });
 
 it('the same rule is found in any order of its conditions, another hold is another rule (BT03)', () => {
-  const two = board.tries.find((t) => t.rule.buy.length > 1)!;
-  const turned: Rule = { ...two.rule, buy: [...two.rule.buy].reverse() };
-  expect(tried(turned, board.tries)?.key).toBe(two.key);
+  const two = board.tries[0].rule!;
+  const turned: Rule = { ...two, buy: [...two.buy].reverse() };
+  expect(two.buy.length).toBeGreaterThan(1);
+  expect(tried(turned, board.tries)?.key).toBe(board.tries[0].key);
   expect(tried({ ...turned, hold: 999 }, board.tries)).toBeUndefined();
-  expect(doubled(two.rule)).toBe(false);
-  expect(doubled({ hold: 20, buy: [two.rule.buy[0], { ...two.rule.buy[0] }] })).toBe(true);
+  expect(doubled(two)).toBe(false);
+  expect(doubled({ hold: 20, buy: [two.buy[0], { ...two.buy[0] }] })).toBe(true);
 });
 
 it('a try without a number stands last whichever way the column points (contract §11)', () => {
