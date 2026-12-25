@@ -43,6 +43,7 @@ class World:
         self.root, self.closes, self.more = root, {}, {}
         self.types, self.sic, self.periods, self.splits, self.delist = {}, {}, {}, [], []
         self.gvkey, self.run = {}, lambda name, day: "r1"
+        self.old_cusips = {}                  # name -> the CUSIP CRSP knows it by, dated in ``sec_idhist`` only
 
     def add(self, name, closes, gvkey=None, iid="01", periods=(("11", date(1998, 1, 1), None),), tpci="0", sic="3570", **more):
         self.closes[name], self.more[name] = closes, more
@@ -67,14 +68,15 @@ class World:
                "permno TEXT, delistingdt DATE, delret DOUBLE, delactiontype TEXT, delreasontype TEXT",
                [[f"p{n}", d, r, a, None, *PULLED, "s"] for n, d, r, a in self.delist])
         _write(prices / "dsf" / f"year={panel.LAST_YEAR}" / "part-0.parquet", "permno TEXT, hdrcusip TEXT, cusip TEXT",
-               [[f"p{n}", f"{n:0<8}", None, *PULLED, "s"] for n in self.closes])
+               [[f"p{n}", self.old_cusips.get(n, f"{n:0<8}"), None, *PULLED, "s"] for n in self.closes])
         folder = spine / "sec_idhist" / "snapshot=2026-12-01"
         _write(folder / "security.parquet", "gvkey TEXT, iid TEXT, tic TEXT, tpci TEXT",
                [[*self.gvkey[n], n, self.types[n], *PULLED, "s"] for n in self.closes])
         _write(folder / "company.parquet", "gvkey TEXT, sic TEXT",
                [[g, self.sic[n], *PULLED, "s"] for g, n in {self.gvkey[n][0]: n for n in self.closes}.items()])
         _write(folder / "sec_idhist.parquet", "gvkey TEXT, iid TEXT, item TEXT, itemvalue TEXT, efffrom DATE, effthru DATE",
-               [[*self.gvkey[n], "EXCHG", x, a, b, *PULLED, "s"] for n in self.closes for x, a, b in self.periods[n]])
+               [[*self.gvkey[n], "EXCHG", x, a, b, *PULLED, "s"] for n in self.closes for x, a, b in self.periods[n]]
+               + [[*self.gvkey[n], "CUSIP", f"{c}9", date(1998, 1, 1), date(1999, 1, 1), *PULLED, "s"] for n, c in self.old_cusips.items()])
         return prices, spine
 
     def stage(self, min_names=1):
@@ -260,6 +262,17 @@ def test_a_missing_year_stops_the_build(world):
     (prices / "secd" / "year=2005" / "part-0.parquet").unlink()
     with pytest.raises(panel.PanelError, match="2005"):
         panel.sources(prices, spine)
+
+
+def test_a_dropped_company_that_changed_its_cusip_later_is_still_the_same_company(world):
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    world.add("DROPPED", dict.fromkeys(SPAN[:150], 10.0))
+    world.old_cusips["DROPPED"] = "OLDCUSIP"
+    world.delist.append(("DROPPED", SPAN[149], -0.3, "GDR"))
+    con, _ = world.stage()
+    assert con.execute("SELECT delret, delactiontype, linked FROM endings").fetchall() == [(-0.3, "GDR", True)]
+    bars = panel.gate(con)
+    assert bars["found"]["1998-2006", "GDR"] == (1, 100.0) and bars["unknown"]["1998-2006"] == (1, 0.0)
 
 
 def test_the_gate_and_every_count_run(world):

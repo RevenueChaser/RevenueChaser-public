@@ -38,7 +38,7 @@ from pathlib import Path
 
 import duckdb
 
-VERSION = 1
+VERSION = 2                               # 2: CRSP linked by every CUSIP a security carried
 FIRST_YEAR, FIRST_RULE_YEAR, HALF_YEAR, LAST_YEAR = 1996, 1998, 2007, 2016
 EXCHANGES = (11, 12, 14)                  # NYSE, NYSE American, Nasdaq
 BLANK_CHECK = ("6770", "9995")            # today's industry code: the day's own is not held
@@ -107,9 +107,14 @@ def _latest(files, key: str) -> str:
 
 
 def _stage_names(con, src) -> None:
-    # every security of any type, for the CRSP link; its newest CUSIP and its last close
+    # every security of any type, for the CRSP link: its last close, and each CUSIP it carried. ``secd`` writes today's
+    # CUSIP on every past day; a company dropped to OTC often changes it there, after CRSP's last row, so the newest one
+    # alone loses dropped companies more often than merged ones.
     con.execute(f"""CREATE TABLE lives AS SELECT gvkey, iid, left(arg_max(cusip, datadate), 8) AS c8, max(datadate) AS last
                     FROM {_scan(src['secd'])} WHERE prccd > 0 GROUP BY ALL""")
+    con.execute(f"""CREATE TABLE cusips AS SELECT gvkey, iid, c8 FROM lives WHERE c8 IS NOT NULL
+        UNION SELECT gvkey, iid, left(upper(trim(itemvalue)), 8) FROM ({_latest(src['sec_idhist'], 'gvkey, iid, item, efffrom')})
+              WHERE upper(item) = 'CUSIP' AND length(trim(itemvalue)) >= 8""")
     con.execute(f"CREATE TABLE sec AS {_latest(src['security'], 'gvkey, iid')}")
     con.execute(f"CREATE TABLE co AS {_latest(src['company'], 'gvkey')}")
     con.execute(f"""CREATE TABLE ids AS
@@ -243,8 +248,8 @@ def _stage_rows(con) -> None:
 def _stage_endings(con, src) -> None:
     """``endings``: companies whose closes stop for good more than 10 sessions before the end of the file, with CRSP's
     return and reason where a delisting row stands on the last close or soon after (a day before it is allowed for the two
-    sources' own dates). The link is the 8-character CUSIP, Compustat's newest against any the PERMNO carried; the nearest
-    row in time decides, not the newest."""
+    sources' own dates). The link is the 8-character CUSIP, any the security carried against any the PERMNO carried; the
+    nearest row in time decides, not the newest."""
     have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {_scan(src['delist'])}").fetchall()}
     code = lambda c: c if c in have else f"CAST(NULL AS TEXT) AS {c}"  # noqa: E731
     con.execute(f"""CREATE TABLE delist AS SELECT permno, delistingdt, delret, {code('delactiontype')}, {code('delreasontype')}
@@ -255,7 +260,7 @@ def _stage_endings(con, src) -> None:
         WITH stop AS (SELECT sid, max(pos) AS pos, arg_max(on_exchange, pos) AS on_exchange FROM panel GROUP BY sid),
              ended AS (SELECT stop.*, ids.gvkey, ids.iid, s.d FROM stop JOIN ids USING (sid) JOIN sessions s USING (pos)
                        WHERE pos < (SELECT max(pos) FROM sessions) - 10),
-             link AS (SELECT e.sid, e.d, x.* EXCLUDE (permno) FROM ended e JOIN lives USING (gvkey, iid)
+             link AS (SELECT e.sid, e.d, x.* EXCLUDE (permno) FROM ended e JOIN cusips USING (gvkey, iid)
                       JOIN permno_cusip p USING (c8) JOIN delist x USING (permno)
                       WHERE date_diff('day', e.d, x.delistingdt) BETWEEN -1 AND {NEAR_DAYS}
                       QUALIFY row_number() OVER (PARTITION BY e.sid ORDER BY abs(date_diff('day', e.d, x.delistingdt)), x.permno) = 1)
@@ -337,7 +342,7 @@ def gate(con) -> dict:
     found = {(h, a): (n, pct) for h, a, n, pct in con.execute(f"""
         WITH x AS (SELECT DISTINCT permno, delistingdt, delactiontype AS a FROM delist
                    WHERE delactiontype IN ('GDR', 'MER') AND year(delistingdt) >= {FIRST_RULE_YEAR}),
-             hit AS (SELECT DISTINCT x.permno, x.delistingdt FROM x JOIN permno_cusip USING (permno) JOIN lives USING (c8)
+             hit AS (SELECT DISTINCT x.permno, x.delistingdt FROM x JOIN permno_cusip USING (permno) JOIN cusips USING (c8) JOIN lives USING (gvkey, iid)
                      WHERE lives.last >= x.delistingdt - {NEAR_DAYS})
         SELECT {_HALF.format('year(delistingdt)')}, a, count(*), 100 * avg((hit.permno IS NOT NULL)::INTEGER)
         FROM x LEFT JOIN hit USING (permno, delistingdt) GROUP BY ALL""").fetchall()}
