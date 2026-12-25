@@ -24,6 +24,15 @@ def test_the_component_ships_as_one_namespaced_module():
     assert rc.FILTERS_CSS.startswith("<style>") and ".rcf-bar" in rc.FILTERS_CSS
 
 
+def test_the_search_box_outside_the_bar_takes_the_theme_too():
+    """Most boards draw the combobox beside the bar: without the names it kept the dark fallback on the light theme (#2773)."""
+    names = rc.FILTERS_CSS.split("--rcf-panel:")[0].rsplit("}", 1)[-1].rsplit("*/", 1)[-1]
+    assert ":where(.rcf-combo)" in names            # :where, so that Settings' own names still win
+    assert "background:" not in rc.FILTERS_CSS.split(names)[1].split("}")[0]     # the names only, not the bar's box
+    for part in (".rcf-combo input{", ".rcf-list{"):
+        assert "background:var(--rcf-" in rc.FILTERS_CSS.split(part)[1].split("}")[0]
+
+
 def test_facet_order_is_index_cap_sector_theme_earnings():
     assert 'var FACETS = ["index", "mc", "gics", "theme", "earnings"]' in rc.FILTERS_JS
 

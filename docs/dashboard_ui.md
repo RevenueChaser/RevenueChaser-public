@@ -375,6 +375,9 @@ nested grouping). Count is `{n} names`.
   expiries the fit is tried on (`engine.pick_expiries`; `module_oipd/expiry_map.py`, one `MEASURES` entry per measure). It does not need a fit, so it
   also shows under the error box. Leaders, totals and coverage use every strike; the table draws the top 20 and
   each expiry's leader. A quote from outside the session counts as missing, as in the fit.
+- **Past the quotes** (#2773): each expiry carries the lowest and highest strike of its fit (`quoted`) and, where its 5 % or
+  95 % point lies outside them, a sentence that names the end (`past_quotes`, `engine._past_quotes`). v2 shows the sentence
+  under the figures and draws the curve outside the strikes dashed; v1's page is frozen and shows neither.
 
 ---
 

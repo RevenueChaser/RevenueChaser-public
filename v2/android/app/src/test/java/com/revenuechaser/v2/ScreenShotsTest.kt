@@ -779,6 +779,20 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The sentence under the figures (#2773). */
+    @Test fun oipdPastTheQuotes() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("The 5% point lies below the lowest quoted strike used (76)")
+        capture()
+    }
+
+    /** The curves are dashed outside the strikes (#2773). */
+    @Test fun oipdDashedCurves() {
+        oipdShot { expiry = "2027-05-21" }
+        scrollTo("It reaches one half at 83.76. Dashed: outside the quoted strikes used, 76 to 132")
+        capture()
+    }
+
     @Test fun oipdMap() {
         oipdShot { place = OipdPlace(map = true) }
         scrollTo("All strikes")
