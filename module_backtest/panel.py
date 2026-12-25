@@ -10,15 +10,17 @@ years from 2017 on closed, so no later year file is opened. ``comp.sec_idhist`` 
 **The list of a day** (avo, 23 Dec 2026: the list of that day, companies that left later included, no floor): common
 shares (Compustat type 0, no unit or when-issued line, no blank-check company) on NYSE, NYSE American or Nasdaq in a
 dated period that holds the day, in dollars, with a close; of two share classes the one that trades more. A day before
-a security's first period is off the list: which exchange it reached later is not known on that day.
+a security's first period, or in a gap between two, is off the list: which exchange came later is not known on that day.
 
 **Returns.** A year file keeps the split basis of the day it was asked, so a ratio across two files is made from the
 raw closes and the real split (``_RETURNS``). A step of :data:`STEP` times or more that the share count mirrors is a
-split Compustat did not mark and is taken out; an unmirrored rise of that size counts as no move in ``idx`` and stays in
-``idx_raw``; an unmirrored fall stays in both, because companies do lose two thirds in a day.
+split Compustat did not mark and is taken out. Where two unmirrored steps undo each other within :data:`STEP_ROWS` rows
+the closes between them are taken for a wrong print. A lone unmirrored rise of that size counts as no move; a lone fall
+stays, because companies do lose two thirds in a day. ``idx_raw`` keeps every unmirrored step.
 
 **A company that leaves** goes on with its own OTC closes, which ``comp.secd`` keeps. Only where closes stop for good is
-there an ending: CRSP's delisting return when a delisting row stands within :data:`NEAR_DAYS` days, else none is known.
+there an ending: CRSP's delisting return when a delisting row stands on the last close or up to :data:`NEAR_DAYS` days
+after it, else none is known. A row from before the last close is no ending: the later closes already hold that fall.
 
     python -m revenuechaser.module_backtest.panel build  --prices DIR --spine DIR --out DIR --tmp DIR
     python -m revenuechaser.module_backtest.panel counts --out DIR --tmp DIR
@@ -41,7 +43,7 @@ FIRST_YEAR, FIRST_RULE_YEAR, HALF_YEAR, LAST_YEAR = 1996, 1998, 2007, 2016
 EXCHANGES = (11, 12, 14)                  # NYSE, NYSE American, Nasdaq
 BLANK_CHECK = ("6770", "9995")            # today's industry code: the day's own is not held
 MIN_NAMES = 1000                          # a session is a day with this many common shares priced
-STEP, MIRROR, MIRROR_ROWS = 3.0, 0.10, 20
+STEP, MIRROR, STEP_ROWS = 3.0, 0.10, 20
 NEAR_DAYS = 15                            # 10 sessions
 CHUNKS = 8
 AVERAGES, RETURNS = (20, 50, 100, 200), (5, 20, 60, 120, 250)
@@ -105,18 +107,20 @@ def _latest(files, key: str) -> str:
 
 
 def _stage_names(con, src) -> None:
+    # every security of any type, for the CRSP link; its newest CUSIP and its last close
+    con.execute(f"""CREATE TABLE lives AS SELECT gvkey, iid, left(arg_max(cusip, datadate), 8) AS c8, max(datadate) AS last
+                    FROM {_scan(src['secd'])} WHERE prccd > 0 GROUP BY ALL""")
     con.execute(f"CREATE TABLE sec AS {_latest(src['security'], 'gvkey, iid')}")
     con.execute(f"CREATE TABLE co AS {_latest(src['company'], 'gvkey')}")
     con.execute(f"""CREATE TABLE ids AS
-        SELECT (row_number() OVER (ORDER BY gvkey, iid) - 1)::INTEGER AS sid, gvkey, iid FROM sec LEFT JOIN co USING (gvkey)
-        WHERE trim(sec.tpci) = '0' AND NOT regexp_matches(iid, '[CW]$')
+        SELECT (row_number() OVER (ORDER BY gvkey, iid) - 1)::INTEGER AS sid, gvkey, iid FROM sec JOIN lives USING (gvkey, iid)
+        LEFT JOIN co USING (gvkey) WHERE lives.last >= DATE '{FIRST_RULE_YEAR}-01-01' AND trim(sec.tpci) = '0' AND NOT regexp_matches(iid, '[CW]$')
           AND coalesce(co.sic, '') NOT IN ({', '.join(repr(s) for s in BLANK_CHECK)})""")
     con.execute(f"""CREATE TABLE ex AS
         SELECT sid, efffrom, coalesce(effthru, DATE '9999-12-31') AS effthru,
                try_cast(try_cast(itemvalue AS DOUBLE) AS INTEGER) AS exchg
         FROM ({_latest(src['sec_idhist'], 'gvkey, iid, item, efffrom')}) JOIN ids USING (gvkey, iid)
-        WHERE upper(item) = 'EXCHG'""")
-    con.execute("CREATE TABLE last_period AS SELECT sid, max(efffrom) AS last_from FROM ex GROUP BY sid")
+        WHERE upper(item) = 'EXCHG' AND efffrom IS NOT NULL""")
 
 
 #: Each priced row with its return. ``k``: at a turn between two pulls, the step in ``ajexdi`` left after the real
@@ -137,7 +141,7 @@ _RETURNS = f"""
                  WHERE abs(ln(k)) > eps AND x.dd > CASE lo WHEN 0 THEN pad WHEN 1 THEN pad - 5 ELSE pfd END
                    AND x.dd <= CASE hi WHEN 0 THEN ad ELSE fd END
                  GROUP BY t.sid, t.d, src, lo, hi) WHERE abs(lk + lg) <= 2 * eps)
-    SELECT t.sid, t.d, close, high, low, volume, shares, usd, pd,
+    SELECT t.sid, t.d, close, high, low, volume, shares, pd,
            pd IS NOT NULL AND k IS NOT NULL AND abs(ln(k)) > eps AND g.d IS NULL AS bad,
            CASE WHEN pd IS NULL THEN 0.0
                 WHEN pr <> run_id THEN CASE WHEN abs(ln(k)) > eps AND g.d IS NULL THEN 0.0
@@ -155,36 +159,47 @@ def _stage_prices(con, src) -> None:
         con.execute(f"""INSERT INTO dv SELECT sid, datadate, sum({_DIV}) FROM {_scan(src['divid'])} JOIN ids USING (gvkey, iid)
                         GROUP BY ALL""")
     con.execute("""CREATE TABLE px (sid INTEGER, d DATE, close DOUBLE, high DOUBLE, low DOUBLE, volume DOUBLE,
-                                    shares DOUBLE, usd BOOLEAN, pd DATE, bad BOOLEAN, ret DOUBLE)""")
+                                    shares DOUBLE, pd DATE, bad BOOLEAN, ret DOUBLE)""")
     for part in range(CHUNKS):
         con.execute(f"""CREATE OR REPLACE TEMP TABLE r AS
             SELECT sid, datadate AS d, prccd AS close, prchd AS high, prcld AS low, cshtrd AS volume, cshoc AS shares,
-                   coalesce(upper(curcdd), 'USD') = 'USD' AS usd, ajexdi, trfd,
+                   ajexdi, trfd,
                    CASE WHEN {_DIV} > 0 THEN {_DIV} ELSE coalesce(amount, 0) END AS dv, run_id, source_as_of AS ad,
                    to_timestamp(fetched_at)::DATE AS fd, lag(datadate) OVER w AS pd, lag(prccd) OVER w AS pp,
                    lag(ajexdi) OVER w AS pa, lag(trfd) OVER w AS pt, lag(run_id) OVER w AS pr,
                    lag(source_as_of) OVER w AS pad, lag(to_timestamp(fetched_at)::DATE) OVER w AS pfd
             FROM {_scan(src['secd'])} JOIN ids USING (gvkey, iid) LEFT JOIN dv USING (sid, datadate)
-            WHERE sid % {CHUNKS} = {part} AND prccd > 0 AND ajexdi > 0
+            WHERE sid % {CHUNKS} = {part} AND prccd > 0 AND ajexdi > 0 AND coalesce(upper(curcdd), 'USD') = 'USD'
             WINDOW w AS (PARTITION BY sid ORDER BY datadate)""")
         con.execute(f"INSERT INTO px {_RETURNS}")
     con.execute("DROP TABLE r")
 
 
 def _stage_steps(con) -> None:
-    """``steps``: the days a close moves by :data:`STEP` times or more, and the share ratio that mirrors it, if one does
-    within :data:`MIRROR_ROWS` rows on either side. The only place where a later row is read: whether a jump was a split
-    was known to every holder on the day, and Compustat's share count follows a few days behind."""
+    """``steps``: the days a close moves by :data:`STEP` times or more, with ``move``, what the main index takes for them,
+    and ``raw``, what the other one does; ``kind`` says why. The only place where a later row is read, at most
+    :data:`STEP_ROWS` of them: a holder knew on the day whether a jump was a split or a wrong print, Compustat's share
+    count and its next close say it a few days behind."""
+    big = f"(ret >= {STEP} - 1 OR ret <= 1 / {STEP} - 1)"
     con.execute(f"""CREATE TABLE steps AS
         WITH n AS (SELECT sid, d, ret, shares, row_number() OVER (PARTITION BY sid ORDER BY d) AS i FROM px
-                   WHERE sid IN (SELECT sid FROM px WHERE ret >= {STEP} - 1 OR ret <= 1 / {STEP} - 1)),
-             s AS (SELECT * FROM n WHERE ret >= {STEP} - 1 OR ret <= 1 / {STEP} - 1),
+                   WHERE sid IN (SELECT sid FROM px WHERE {big})),
+             s AS (SELECT * FROM n WHERE {big}),
              pair AS (SELECT s.sid, s.d, s.ret, a.shares / b.shares AS ratio FROM s
-                      JOIN n a ON a.sid = s.sid AND a.i BETWEEN s.i AND s.i + {MIRROR_ROWS} AND a.shares > 0
-                      JOIN n b ON b.sid = s.sid AND b.i BETWEEN s.i - {MIRROR_ROWS} AND s.i - 1 AND b.shares > 0)
-        SELECT s.sid, s.d, s.ret, p.ratio FROM s LEFT JOIN (
-            SELECT sid, d, arg_min(ratio, abs((1 + ret) * ratio - 1)) AS ratio FROM pair
-            WHERE abs((1 + ret) * ratio - 1) <= {MIRROR} GROUP BY ALL) p USING (sid, d)""")
+                      JOIN n a ON a.sid = s.sid AND a.i BETWEEN s.i AND s.i + {STEP_ROWS} AND a.shares > 0
+                      JOIN n b ON b.sid = s.sid AND b.i BETWEEN s.i - {STEP_ROWS} AND s.i - 1 AND b.shares > 0),
+             mirrored AS (SELECT sid, d, arg_min(ratio, abs((1 + ret) * ratio - 1)) AS ratio FROM pair
+                       WHERE abs((1 + ret) * ratio - 1) <= {MIRROR} GROUP BY ALL),
+             odd AS (SELECT s.*, lead(s.i) OVER w - s.i AS rows_to, (1 + s.ret) * (1 + lead(s.ret) OVER w) - 1 AS after_two
+                     FROM s LEFT JOIN mirrored m USING (sid, d) WHERE m.ratio IS NULL WINDOW w AS (PARTITION BY s.sid ORDER BY s.i)),
+             opens AS (SELECT *, coalesce(rows_to <= {STEP_ROWS} AND abs(after_two) <= {MIRROR}, false) AS undone FROM odd),
+             prints AS (SELECT *, lag(undone) OVER w AS undoes, lag(after_two) OVER w AS rest FROM opens
+                        WINDOW w AS (PARTITION BY sid ORDER BY i))
+        SELECT sid, d, ret, CASE WHEN ratio IS NOT NULL THEN (1 + s.ret) * ratio - 1 WHEN p.undoes THEN p.rest WHEN p.undone THEN 0.0
+                                 WHEN s.ret > 0 THEN 0.0 ELSE s.ret END AS move,
+               CASE WHEN ratio IS NOT NULL THEN (1 + s.ret) * ratio - 1 ELSE s.ret END AS raw,
+               CASE WHEN ratio IS NOT NULL THEN 'split' WHEN p.undoes OR p.undone THEN 'wrong print' WHEN s.ret > 0 THEN 'rise' ELSE 'fall' END AS kind
+        FROM s LEFT JOIN mirrored USING (sid, d) LEFT JOIN (SELECT sid, d, undone, undoes, rest FROM prints) p USING (sid, d)""")
 
 
 def _stage_calendar(con, min_names: int) -> None:
@@ -197,14 +212,13 @@ def _stage_rows(con) -> None:
     rows, today's included, and a company with too few has NULL."""
     avg = ", ".join(f"CASE WHEN n >= {k} THEN idx / avg(idx) OVER ({_OWN} ROWS {k - 1} PRECEDING) - 1 END AS over{k}" for k in AVERAGES)
     back = ", ".join(f"idx / lag(idx, {k}) OVER ({_OWN}) - 1 AS r{k}" for k in RETURNS)
-    con.execute("""CREATE TABLE panel (pos INTEGER, sid INTEGER, listed BOOLEAN, traded BOOLEAN, close DOUBLE, cap DOUBLE,
+    con.execute("""CREATE TABLE panel (pos INTEGER, sid INTEGER, listed BOOLEAN, on_exchange BOOLEAN, traded BOOLEAN, close DOUBLE, cap DOUBLE,
         adv20 DOUBLE, idx DOUBLE, idx_raw DOUBLE, bad INTEGER, r1 DOUBLE, """ + ", ".join(f"over{k} DOUBLE" for k in AVERAGES)
                 + ", " + ", ".join(f"r{k} DOUBLE" for k in RETURNS) + ", high252 DOUBLE, volx DOUBLE)")
+    on = f"coalesce(e.exchg IN ({', '.join(map(str, EXCHANGES))}) AND f.d <= e.effthru, false)"
     for part in range(CHUNKS):
         con.execute(f"""INSERT INTO panel
-            WITH clean AS (SELECT px.*, CASE WHEN s.d IS NULL THEN px.ret WHEN ratio IS NOT NULL THEN (1 + px.ret) * ratio - 1
-                                             WHEN px.ret > 0 THEN 0.0 ELSE px.ret END AS move,
-                                  CASE WHEN ratio IS NOT NULL THEN (1 + px.ret) * ratio - 1 ELSE px.ret END AS move_raw
+            WITH clean AS (SELECT px.*, coalesce(s.move, px.ret) AS move, coalesce(s.raw, px.ret) AS move_raw
                            FROM px LEFT JOIN steps s USING (sid, d) WHERE sid % {CHUNKS} = {part}),
                  i AS (SELECT *, exp(sum(ln(1 + move)) OVER o) AS idx, exp(sum(ln(1 + move_raw)) OVER o) AS idx_raw,
                               sum(bad::INTEGER) OVER o AS bads, row_number() OVER o AS n, close * coalesce(volume, 0) AS usd_volume
@@ -215,11 +229,10 @@ def _stage_rows(con) -> None:
                               CASE WHEN n > 20 THEN usd_volume / nullif(avg(usd_volume) OVER ({_OWN} ROWS BETWEEN 20 PRECEDING AND 1 PRECEDING), 0) END AS volx
                        FROM i)
             SELECT c.pos, f.sid,
-                   coalesce(usd AND e.exchg IN ({', '.join(map(str, EXCHANGES))}) AND (f.d <= e.effthru OR f.d < l.last_from), false),
+                   {on}, {on},
                    coalesce(volume > 0, false), close, close * shares, adv20, idx, idx_raw, bads, move,
                    {', '.join(f'over{k}' for k in AVERAGES)}, {', '.join(f'r{k}' for k in RETURNS)}, high252, volx
-            FROM f JOIN sessions c ON c.d = f.d ASOF LEFT JOIN ex e ON e.sid = f.sid AND f.d >= e.efffrom
-            LEFT JOIN last_period l ON l.sid = f.sid""")
+            FROM f JOIN sessions c ON c.d = f.d ASOF LEFT JOIN ex e ON e.sid = f.sid AND f.d >= e.efffrom""")
     # of two share classes on the list the one that trades more, known on the day
     con.execute("""UPDATE panel SET listed = false FROM (
             SELECT pos, sid FROM panel JOIN ids USING (sid) WHERE listed
@@ -229,25 +242,24 @@ def _stage_rows(con) -> None:
 
 def _stage_endings(con, src) -> None:
     """``endings``: companies whose closes stop for good more than 10 sessions before the end of the file, with CRSP's
-    return and reason where a delisting row stands near the last close. The link is the 8-character CUSIP, today's or any
-    the PERMNO carried; the nearest row in time decides, not the newest."""
+    return and reason where a delisting row stands on the last close or soon after (a day before it is allowed for the two
+    sources' own dates). The link is the 8-character CUSIP, Compustat's newest against any the PERMNO carried; the nearest
+    row in time decides, not the newest."""
     have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {_scan(src['delist'])}").fetchall()}
     code = lambda c: c if c in have else f"CAST(NULL AS TEXT) AS {c}"  # noqa: E731
     con.execute(f"""CREATE TABLE delist AS SELECT permno, delistingdt, delret, {code('delactiontype')}, {code('delreasontype')}
                     FROM {_scan(src['delist'])} WHERE delistingdt <= DATE '{LAST_YEAR}-12-30'""")
     con.execute(f"""CREATE TABLE permno_cusip AS SELECT DISTINCT permno, unnest([left(hdrcusip, 8), left(cusip, 8)]) AS c8
                     FROM (SELECT DISTINCT permno, hdrcusip, cusip FROM {_scan(src['dsf'])})""")
-    con.execute(f"""CREATE TABLE lives AS SELECT gvkey, iid, left(any_value(cusip), 8) AS c8, max(datadate) AS last
-                    FROM {_scan(src['secd'])} WHERE prccd > 0 GROUP BY ALL""")
     con.execute(f"""CREATE TABLE endings AS
-        WITH stop AS (SELECT sid, max(pos) AS pos, arg_max(listed, pos) AS listed FROM panel GROUP BY sid),
+        WITH stop AS (SELECT sid, max(pos) AS pos, arg_max(on_exchange, pos) AS on_exchange FROM panel GROUP BY sid),
              ended AS (SELECT stop.*, ids.gvkey, ids.iid, s.d FROM stop JOIN ids USING (sid) JOIN sessions s USING (pos)
                        WHERE pos < (SELECT max(pos) FROM sessions) - 10),
              link AS (SELECT e.sid, e.d, x.* EXCLUDE (permno) FROM ended e JOIN lives USING (gvkey, iid)
                       JOIN permno_cusip p USING (c8) JOIN delist x USING (permno)
-                      WHERE abs(date_diff('day', e.d, x.delistingdt)) <= {NEAR_DAYS}
+                      WHERE date_diff('day', e.d, x.delistingdt) BETWEEN -1 AND {NEAR_DAYS}
                       QUALIFY row_number() OVER (PARTITION BY e.sid ORDER BY abs(date_diff('day', e.d, x.delistingdt)), x.permno) = 1)
-        SELECT e.sid, e.pos, e.listed, k.delret, k.delactiontype, k.delreasontype, k.sid IS NOT NULL AS linked
+        SELECT e.sid, e.pos, e.on_exchange, k.delret, k.delactiontype, k.delreasontype, k.sid IS NOT NULL AS linked
         FROM ended e LEFT JOIN link k USING (sid)""")
 
 
@@ -277,7 +289,7 @@ def write(con, src, out: Path) -> dict:
     """The panel's files under ``out`` and its ``panel.json``, which is written last: a folder without it is no panel."""
     out.mkdir(parents=True, exist_ok=True)
     (out / "panel.json").unlink(missing_ok=True)
-    floats = "* REPLACE (" + ", ".join(f"{c}::FLOAT AS {c}" for c in ("close", "adv20", "r1", "high252", "volx",
+    floats = "* EXCLUDE (on_exchange) REPLACE (" + ", ".join(f"{c}::FLOAT AS {c}" for c in ("close", "adv20", "r1", "high252", "volx",
                                        *(f"over{k}" for k in AVERAGES), *(f"r{k}" for k in RETURNS))) + ")"
     for year in range(FIRST_RULE_YEAR, LAST_YEAR + 1):
         con.execute(f"""COPY (SELECT {floats} FROM panel WHERE pos IN (SELECT pos FROM sessions WHERE year(d) = {year})
@@ -320,8 +332,8 @@ _SPREAD = f"""
 
 def gate(con) -> dict:
     """The two bars of the plan. ``found``: of CRSP's delistings with their action, the share whose company has a Compustat
-    close near that day, dropped (``GDR``) against merged (``MER``). ``unknown``: of the companies whose closes stop while on
-    the list, the share with neither a CRSP return nor a reason."""
+    close near that day or later, dropped (``GDR``) against merged (``MER``). ``unknown``: of the companies that left the
+    exchanges, the share with neither a later close elsewhere nor a CRSP return or reason."""
     found = {(h, a): (n, pct) for h, a, n, pct in con.execute(f"""
         WITH x AS (SELECT DISTINCT permno, delistingdt, delactiontype AS a FROM delist
                    WHERE delactiontype IN ('GDR', 'MER') AND year(delistingdt) >= {FIRST_RULE_YEAR}),
@@ -330,8 +342,10 @@ def gate(con) -> dict:
         SELECT {_HALF.format('year(delistingdt)')}, a, count(*), 100 * avg((hit.permno IS NOT NULL)::INTEGER)
         FROM x LEFT JOIN hit USING (permno, delistingdt) GROUP BY ALL""").fetchall()}
     unknown = {h: (n, pct) for h, n, pct in con.execute(f"""
-        SELECT {_HALF.format('year(d)')}, count(*), 100 * avg((delret IS NULL AND delactiontype IS NULL)::INTEGER)
-        FROM endings JOIN sessions USING (pos) WHERE listed AND year(d) >= {FIRST_RULE_YEAR} GROUP BY ALL""").fetchall()}
+        SELECT {_HALF.format('year(d)')}, count(*),
+               100 * avg((e.sid IS NOT NULL AND e.on_exchange AND delret IS NULL AND delactiontype IS NULL)::INTEGER)
+        FROM (SELECT sid, max(pos) AS pos FROM panel WHERE on_exchange GROUP BY sid) l JOIN sessions s ON s.pos = l.pos
+        LEFT JOIN endings e ON e.sid = l.sid WHERE l.pos < (SELECT max(pos) FROM sessions) - 10 GROUP BY ALL""").fetchall()}
     halves = (f"{FIRST_RULE_YEAR}-{HALF_YEAR - 1}", f"{HALF_YEAR}-{LAST_YEAR}")
     ok_found = all((h, a) in found for h in halves for a in ("GDR", "MER")) and all(
         found[h, "GDR"][1] >= found[h, "MER"][1] - 5 for h in halves)
@@ -348,17 +362,19 @@ COUNTS = (
         FROM panel JOIN sessions USING (pos) GROUP BY 1 ORDER BY 1"""),
     ("common shares priced that day but without a dated exchange period (off the list), companies a session", f"""
         SELECT year(s.d) AS y, round(count(*) FILTER (WHERE f.first IS NULL) / count(DISTINCT p.pos)) AS never_dated,
-               round(count(*) FILTER (WHERE s.d < f.first) / count(DISTINCT p.pos)) AS before_first
-        FROM panel p JOIN sessions s USING (pos) LEFT JOIN (SELECT sid, min(efffrom) AS first FROM ex GROUP BY 1) f USING (sid)
+               round(count(*) FILTER (WHERE s.d < f.first) / count(DISTINCT p.pos)) AS before_first,
+               round(count(*) FILTER (WHERE s.d > e.effthru AND s.d < f.last) / count(DISTINCT p.pos), 1) AS in_a_gap
+        FROM panel p JOIN sessions s USING (pos) LEFT JOIN (SELECT sid, min(efffrom) AS first, max(efffrom) AS last FROM ex GROUP BY 1) f USING (sid)
+        ASOF LEFT JOIN ex e ON e.sid = p.sid AND s.d >= e.efffrom
         WHERE year(s.d) >= {FIRST_RULE_YEAR} GROUP BY 1 ORDER BY 1"""),
     ("first exchange period of a security, by year", "SELECT year(first) AS y, count(*) AS n FROM (SELECT sid, min(efffrom) AS first FROM ex GROUP BY 1) GROUP BY 1 ORDER BY 1 LIMIT 8"),
-    ("closes that stop: on the list or later on OTC, CRSP row near, return held", f"""
-        SELECT {_HALF.format('year(d)')} AS half, listed, count(*) AS n, count(*) FILTER (WHERE linked) AS crsp_row,
+    ("closes that stop: on the exchange or later on OTC, CRSP row near, return held", f"""
+        SELECT {_HALF.format('year(d)')} AS half, on_exchange, count(*) AS n, count(*) FILTER (WHERE linked) AS crsp_row,
                count(delret) AS with_return, count(*) FILTER (WHERE delactiontype = 'MER') AS merged, count(*) FILTER (WHERE delactiontype = 'GDR') AS dropped
         FROM endings JOIN sessions USING (pos) WHERE year(d) >= {FIRST_RULE_YEAR} GROUP BY ALL ORDER BY 1, 2"""),
-    ("steps of 3 times or more on the list: mirrored by the share count or not", f"""
-        SELECT {_HALF.format('year(t.d)')} AS half, t.ret > 0 AS up, count(*) AS n, count(ratio) AS mirrored
-        FROM steps t JOIN sessions s USING (d) JOIN panel p ON p.pos = s.pos AND p.sid = t.sid WHERE p.listed GROUP BY ALL ORDER BY 1, 2"""),
+    ("steps of 3 times or more on the list, by what they are taken for", f"""
+        SELECT {_HALF.format('year(t.d)')} AS half, t.kind, t.ret > 0 AS up, count(*) AS n
+        FROM steps t JOIN sessions s USING (d) JOIN panel p ON p.pos = s.pos AND p.sid = t.sid WHERE p.listed GROUP BY ALL ORDER BY 1, 2, 3"""),
     ("turns between two year files that no split explains", "SELECT year(d) AS y, count(*) AS turns, count(*) FILTER (WHERE bad) AS unexplained FROM px WHERE year(pd) < year(d) GROUP BY 1 ORDER BY 1"),
     ("rows on the list with a high and a low, %", f"""
         SELECT {_HALF.format('year(s.d)')} AS half, round(100.0 * avg((x.high > 0 AND x.low > 0)::INTEGER), 2) AS both_pct,
@@ -382,7 +398,7 @@ def counts(con, show=print) -> dict:
     for (half, action), (n, pct) in sorted(bars["found"].items()):
         show(f"   {half} {action}: {n} delistings, {pct:.1f} % with a Compustat close near the day")
     for half, (n, pct) in sorted(bars["unknown"].items()):
-        show(f"   {half}: {n} companies stop while on the list, {pct:.1f} % with no known ending")
+        show(f"   {half}: {n} companies left the exchanges, {pct:.1f} % with no known ending")
     show(f"   dropped against merged (at most 5 points under): {'OK' if bars['found_ok'] else 'MISS'}")
     show(f"   endings unknown (at most 5 %): {'OK' if bars['unknown_ok'] else 'MISS'}")
     return bars

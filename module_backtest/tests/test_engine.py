@@ -72,14 +72,17 @@ def test_stakes_drift_and_are_not_rebalanced(tmp_path):
     assert day == pytest.approx((grown[1:] + 1) / (grown[:-1] + 1) - 1, rel=1e-5)
 
 
-def test_a_company_is_not_bought_twice_and_is_kept_without_cost(tmp_path):
-    p = _panel(tmp_path, _grow([0.0, 0.0]))
+def test_a_company_is_kept_for_another_round_and_pays_only_the_way_back_to_one_stake(tmp_path):
+    p = _panel(tmp_path, _grow([0.02, 0.0]))
     always = lambda evening, pool, at: np.array([0]) if 10 <= at <= 20 else np.array([], dtype=np.int64)  # noqa: E731
     book, = engine.run(p, [always], 5, (), lambda cap, early: np.full(len(cap), 0.01))
     # bought on 10, kept on 15 and on 20, sold on 25
     assert (book.trades, book.rounds) == (1, 2)
     assert np.flatnonzero(book.held).tolist() == list(range(11, 26))
-    assert np.flatnonzero(book.cost[0]).tolist() == [11, 25]
+    worth = 1.02 ** 5
+    assert np.flatnonzero(book.cost[0]).tolist() == [11, 15, 20, 25]
+    assert book.cost[0, [11, 15, 20, 25]] == pytest.approx([0.01, 0.01 * (worth - 1), 0.01 * (worth - 1), 0.01 * worth], rel=1e-4)
+    assert book.base[0, [11, 16, 21]] == pytest.approx([1, 1, 1])
 
 
 def test_a_signal_is_bought_a_day_later_and_a_day_without_trade_is_no_purchase(tmp_path):
@@ -95,6 +98,7 @@ def test_a_signal_is_bought_a_day_later_and_a_day_without_trade_is_no_purchase(t
     assert np.flatnonzero(book.held).tolist() == [32, 33, 34, 35, 36]
     assert book.held.max() == 1
     assert np.abs(book.gain).max() == 0
+    assert (book.trades, book.skipped) == (1, 1)
 
 
 def test_a_holding_runs_over_the_turn_of_the_year(tmp_path):
@@ -110,7 +114,8 @@ def test_a_company_whose_closes_stop(tmp_path, delret, why, main, harsh):
     idx = _grow([0.0, 0.0])
     idx[13:, 0] = np.nan
     p = _panel(tmp_path, idx, endings=[(0, 12, delret, why)])
-    book, = engine.run(p, [_buy((10, 0))], 5, (), FREE)
+    book, = engine.run(p, [_buy((10, 0))], 5, (), lambda cap, early: np.full(len(cap), 0.01))
+    assert np.flatnonzero(book.cost[0]).tolist() == [11]                            # nothing is left to sell
     assert book.gain[engine.MAIN, 13] == pytest.approx(main - 1, abs=1e-6)
     assert book.gain[engine.LOSS, 13] == pytest.approx(harsh - 1, abs=1e-6)
     assert book.gain[engine.MAIN].sum() == pytest.approx(main - 1, abs=1e-6)       # cash from then on
@@ -164,7 +169,7 @@ def test_the_closed_years_are_refused(tmp_path):
         _panel(tmp_path, _grow([0.0], len(days)), days=days)
 
 
-def test_months_count_only_with_enough_companies_every_session(tmp_path):
+def test_months_count_only_with_a_holding_every_session_and_ten_on_average(tmp_path):
     p = _panel(tmp_path, _grow([0.01] * 10 + [0.0] * 10))
     first = next(i for i, d in enumerate(DAYS) if (d.year, d.month) == (1999, 2))
     always = lambda evening, pool, at: pool[pool < (10 if at >= first - 1 else 9)]  # noqa: E731

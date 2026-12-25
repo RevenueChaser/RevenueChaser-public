@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import duckdb
+import numpy as np
 import pytest
 
-from revenuechaser.module_backtest import panel
+from revenuechaser.module_backtest import engine, panel, rules
 
 SECD = ("gvkey TEXT, iid TEXT, datadate DATE, tic TEXT, cusip TEXT, curcdd TEXT, prccd DOUBLE, prchd DOUBLE, prcld DOUBLE, "
         "cshtrd DOUBLE, cshoc DOUBLE, ajexdi DOUBLE, trfd DOUBLE, div DOUBLE, divd DOUBLE, divsp DOUBLE")
@@ -55,7 +56,7 @@ class World:
             gvkey, iid = self.gvkey[name]
             for day, close in closes.items():
                 more = {k: v(day) for k, v in self.more[name].items()}
-                years[day.year].append([gvkey, iid, day, name, f"{name:0<8}X", "USD", close, close * 1.01, close * 0.99,
+                years[day.year].append([gvkey, iid, day, name, f"{name:0<8}X", more.get("currency", "USD"), close, close * 1.01, close * 0.99,
                                         more.get("volume", 1000.0), more.get("shares", 1e6), more.get("ajexdi", 1.0), None,
                                         more.get("dividend"), None, None, *PULLED, self.run(name, day)])
         for year, rows in years.items():
@@ -109,7 +110,7 @@ def test_the_list_holds_a_company_only_inside_a_dated_period(world):
     assert min(listed["LATE"]) == date(1998, 7, 1)
     assert min(listed["FIRST"]) == date(1998, 3, 2)          # which exchange came later is not known before it
     assert max(listed["GONE"]) == date(1998, 5, 29)
-    assert listed["GAP"] == set(SPAN)                        # a gap keeps the exchange last reported
+    assert listed["GAP"] == {d for d in SPAN if not date(1998, 2, 27) < d < date(1998, 4, 1)}   # nor that it came back
     assert listed["NEVER"] == set()
 
 
@@ -168,6 +169,25 @@ def test_false_price_steps(world):
     assert _column(con, "ERROR", "r1")[at] == 0.0
     assert _column(con, "ERROR", "idx_raw")[at] == pytest.approx(5.0)
     assert _column(con, "CRASH", "r1")[at] == pytest.approx(2 / 9 - 1)
+    assert dict(con.execute("SELECT sec.tic, kind FROM steps JOIN ids USING (sid) JOIN sec USING (gvkey, iid)").fetchall()) == {
+        "RSPLIT": "split", "ERROR": "rise", "CRASH": "fall"}
+
+
+@pytest.mark.parametrize("wrong", [1.0, 100.0])
+@pytest.mark.parametrize("rows", [1, 3])
+def test_a_wrong_print_leaves_no_trace_in_the_main_index(world, wrong, rows):
+    world.add("PRINT", {d: wrong if 100 <= i < 100 + rows else 10.0 if i < 100 else 10.2 for i, d in enumerate(SPAN)})
+    con, _ = world.stage()
+    idx, raw = _column(con, "PRINT", "idx"), _column(con, "PRINT", "idx_raw")
+    assert idx[SPAN[100]] == pytest.approx(1.0) and raw[SPAN[100]] == pytest.approx(wrong / 10)
+    assert idx[SPAN[-1]] == pytest.approx(1.02) == raw[SPAN[-1]]
+
+
+def test_rows_in_another_currency_are_out_of_the_chain(world):
+    world.add("MOVES", {d: 14.0 if i % 50 == 7 else 10.0 for i, d in enumerate(SPAN)},
+              currency=lambda d: "CAD" if SPAN.index(d) % 50 == 7 else "USD")
+    con, _ = world.stage()
+    assert set(_column(con, "MOVES", "r1").values()) == {0.0}
 
 
 def test_a_leaver_is_followed_on_its_own_closes_and_ends_by_the_delisting_row_near_the_last_one(world):
@@ -177,15 +197,18 @@ def test_a_leaver_is_followed_on_its_own_closes_and_ends_by_the_delisting_row_ne
     world.add("MERGED", until(end))
     world.add("LOST", until(end))
     world.add("OTC", until(SPAN[200]), periods=(("11", date(1998, 1, 1), end),))
+    world.add("FEWDAYS", until(SPAN[156]), periods=(("11", date(1998, 1, 1), end),))
     world.add("LASTDAYS", until(SPAN[-5]))
     # the nearest row counts, not the newest, and none from the closed years
     world.delist += [("MERGED", end + timedelta(days=1), 0.02, "MER"), ("MERGED", date(2015, 3, 2), -0.9, "GDR"),
-                     ("LOST", date(2019, 3, 1), -1.0, "GDR"), ("OTC", end, -0.4, "GDR")]
+                     ("LOST", date(2019, 3, 1), -1.0, "GDR"), ("OTC", end, -0.4, "GDR"),
+                     ("FEWDAYS", end, -0.4, "GDR")]
     con, _ = world.stage()
-    got = {n: r for n, *r in con.execute("""SELECT sec.tic, s.d, e.listed, e.delret, e.linked FROM endings e JOIN sessions s USING (pos)
+    got = {n: r for n, *r in con.execute("""SELECT sec.tic, s.d, e.on_exchange, e.delret, e.linked FROM endings e JOIN sessions s USING (pos)
         JOIN ids USING (sid) JOIN sec USING (gvkey, iid)""").fetchall()}
     assert got == {"MERGED": [end, True, 0.02, True], "LOST": [end, True, None, False],
-                   "OTC": [SPAN[200], False, None, False]}       # its OTC closes already hold the fall
+                   # its closes elsewhere already hold the fall, also when they are only a few
+                   "OTC": [SPAN[200], False, None, False], "FEWDAYS": [SPAN[156], False, None, False]}
     assert con.execute("SELECT max(delistingdt) FROM delist").fetchone()[0].year <= panel.LAST_YEAR
 
 
@@ -257,3 +280,56 @@ def test_the_gate_and_every_count_run(world):
     con.execute("INSERT INTO delist SELECT 'pX' || i, DATE '2001-05-01', NULL, 'GDR', NULL FROM range(9) t(i)")
     bars = panel.gate(con)
     assert not bars["found_ok"] and not bars["unknown_ok"]
+
+
+def test_a_dividend_only_the_dividend_file_holds(world):
+    at = SPAN[60]
+    world.add("PAYS", {d: 50.0 if d < at else 49.0 for d in SPAN})
+    prices, spine = world.write()
+    _write(prices / "sec_divid" / "year=1998" / "part-0.parquet", "gvkey TEXT, iid TEXT, datadate DATE, div DOUBLE, divd DOUBLE, divsp DOUBLE",
+           [["PAYS", "01", at, None, 1.0, None, *PULLED, "s"]])
+    con = duckdb.connect()
+    panel.stage(con, panel.sources(prices, spine), 1)
+    assert _column(con, "PAYS", "r1")[at] == pytest.approx(0.0)
+
+
+def test_a_later_answer_of_an_identity_table_wins(world):
+    world.add("AAA", dict.fromkeys(SPAN, 10.0))
+    prices, spine = world.write()
+    folder = spine / "sec_idhist" / "delta=2026-12-10"
+    later = [date(2026, 12, 10), PULLED[1] + 1e6, "s2"]
+    _write(folder / "sec_idhist.parquet", "gvkey TEXT, iid TEXT, item TEXT, itemvalue TEXT, efffrom DATE, effthru DATE",
+           [["AAA", "01", "EXCHG", "11", date(1998, 1, 1), date(1998, 6, 30), *later], ["AAA", "01", "EXCHG", "19", date(1998, 7, 1), None, *later]])
+    con = duckdb.connect()
+    panel.stage(con, panel.sources(prices, spine), 1)
+    assert max(d for d, on in _column(con, "AAA", "listed").items() if on) == date(1998, 6, 30)
+
+
+def test_the_old_four_column_delisting_file_is_read_and_misses_the_gate(world):
+    world.add("GONE", dict.fromkeys(SPAN[:100], 10.0))
+    world.add("STAYS", dict.fromkeys(SPAN, 10.0))
+    prices, spine = world.write()
+    _write(prices / "stkdelists" / "snapshot=2026-12-01" / "part-0.parquet", "permno TEXT, delistingdt DATE, deldtprc DOUBLE, delret DOUBLE",
+           [["pGONE", SPAN[99], 10.0, -0.25, *PULLED, "s"]])
+    con = duckdb.connect()
+    panel.stage(con, panel.sources(prices, spine), 1)
+    assert con.execute("SELECT delret, delactiontype FROM endings").fetchall() == [(-0.25, None)]
+    assert not panel.gate(con)["found_ok"]
+
+
+def test_the_engine_reads_what_the_build_wrote(world, tmp_path):
+    """The whole way once: history from 1997, rules from 1998, over the turn of a year."""
+    days = _days(date(1997, 1, 1), date(1999, 6, 30))
+    world.add("UP", {d: 10.0 * 1.001 ** i for i, d in enumerate(days)})
+    for k in range(3):
+        world.add(f"FLAT{k}", dict.fromkeys(days, 20.0))
+    con, src = world.stage()
+    panel.write(con, src, tmp_path / "out")
+    rule = rules.parse({"buy": [{"kind": "average", "side": "above", "days": 200}], "hold": 20})
+    book, = engine.run(engine.Panel(tmp_path / "out"), [engine.rule_picker(rule)], 20, rules.columns(rule),
+                       lambda cap, early: np.zeros(len(cap)))
+    first = days.index(date(1998, 1, 1))
+    assert np.flatnonzero(book.held).tolist() == list(range(first + 2, len(days)))
+    assert set(book.held[first + 2:]) == {1} and book.trades == 1
+    assert (book.gain[0] / np.maximum(book.base[0], 1e-9))[first + 2:] == pytest.approx(0.001, rel=1e-2)
+    assert (book.list_gain[0] / np.maximum(book.list_base[0], 1e-9))[first + 2] == pytest.approx(0.00025, rel=1e-2)

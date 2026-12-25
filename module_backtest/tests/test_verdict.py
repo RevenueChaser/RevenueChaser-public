@@ -94,3 +94,12 @@ def test_too_little_to_judge_shows_no_return(short):
 def test_the_largest_fall():
     assert verdict._worst_fall(np.array([1.1, 0.55, 0.9])) == pytest.approx(-0.5)
     assert verdict._worst_fall(np.array([0.8, 0.9])) == pytest.approx(-0.2)
+
+
+def test_a_month_without_a_number_is_an_error_and_never_a_word():
+    m = _months(gap=0.01)
+    m["net"][0, 5] = np.nan
+    with pytest.raises(ValueError, match="broken"):
+        verdict.measure(m, 5000, 900)
+    with pytest.raises(ValueError, match="broken"):
+        verdict.measure(_months(gap=0.0, noise=0.0), 5000, 900)

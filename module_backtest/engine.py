@@ -2,8 +2,8 @@
 
 A signal at the close of day d is bought at the close of d+1 and held a fixed number of sessions. The purchases of one
 day are a cohort with equal stakes; its comparison is a cohort of every company on the list that day, held as long. A
-company whose conditions still hold the day before its sale is kept for another round at no cost. A cohort is never
-rebalanced. Prices run on through days without a trade, and a company whose closes stop stays as cash.
+company whose conditions still hold the day before its sale is kept for another round: it is brought back to one stake
+and only that difference is a trade. Inside a round nothing is rebalanced. Prices run on through days without a trade, and a company whose closes stop stays as cash.
 
 Three versions run side by side on the same purchases: ``main``; ``raw``, with the unmirrored price steps left in; and
 ``harsh``, with :data:`HARSH` for each company whose ending nobody knows.
@@ -89,9 +89,12 @@ class Book:
     cost: np.ndarray = field(init=False)
     held: np.ndarray = field(init=False)
     free_at: np.ndarray = field(init=False)
-    owed: np.ndarray = field(init=False)
+    worth: np.ndarray = field(init=False)
+    rate: np.ndarray = field(init=False)
+    counts_skipped: bool = True
     trades: int = 0
     rounds: int = 0
+    skipped: int = 0               # chosen the evening before, no trade on the day
     left_out: int = 0              # company-days of the list whose window crosses a turn no split explains
     ended: int = 0
     ended_unknown: int = 0
@@ -101,18 +104,22 @@ class Book:
             setattr(self, name, np.zeros((3, self.days)))
         self.held = np.zeros(self.days, dtype=np.int64)
         self.free_at = np.full(self.size, -1, dtype=np.int64)
-        self.owed = np.zeros((3, self.size))              # what the sale of the running round will cost
+        self.worth = np.zeros((3, self.size))             # what the running round is worth on the day it ends
+        self.rate = np.zeros(self.size)                   # the cost of selling it; 0 for one that ended as cash
         self.seen = np.zeros(self.size, dtype=bool)
 
     def _settle(self, at: int, kept: np.ndarray | None = None) -> None:
-        """The sales of day ``at``: their cost, but not for a company kept for another round."""
-        due = self.free_at == at
-        if kept is not None:
-            due[kept] = False
-        self.cost[:, at] += self.owed[:, due].sum(axis=1)
+        """The trades of the rounds that end on day ``at``: the whole sale, or for a company kept the way back to one stake."""
+        due = np.flatnonzero(self.free_at == at)
+        if len(due):
+            trade = self.worth[:, due]
+            if kept is not None:
+                stays = np.isin(due, kept)
+                trade[:, stays] = np.abs(trade[:, stays] - 1)
+            self.cost[:, at] += (trade * self.rate[due]).sum(axis=1)
 
 
-def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cost) -> None:
+def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cost, stop) -> None:
     """``sids`` bought at the close of session ``at``. ``values`` are the three price tables, their first row being
     session ``first``; ``curve`` is the list's cohort of the day, for one unit."""
     end = min(at + hold, book.days - 1)
@@ -129,8 +136,9 @@ def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cos
         book.list_gain[v, at + 1:end + 1] += np.diff(line)
         book.list_base[v, at + 1:end + 1] += line[:-1]
         book.cost[v, at + 1] += cost[~kept].sum()
-        book.owed[v, sids] = cost * path[-1]
+        book.worth[v, sids] = path[-1]
     book.held[at + 1:end + 1] += len(sids)
+    book.rate[sids] = np.where(stop[sids] < end, 0.0, cost)
     book.free_at[sids] = end
     book.seen[sids] = True
     book.trades += int((~kept).sum())
@@ -140,7 +148,7 @@ def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cos
 def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -> list[Book]:
     """Every picker's book for one holding time, in one pass over the years. The list's cohorts are worked out once a day
     and serve all of them."""
-    books = [Book(p, len(panel.days), panel.size) for p in pickers]
+    books = [Book(p, len(panel.days), panel.size, counts_skipped=not getattr(p, "blind", False)) for p in pickers]
     ends, unknown = _ending_factors(panel)
     stop = np.full(panel.size, np.iinfo(np.int64).max)
     stop[panel.endings["sid"]] = panel.endings["pos"]
@@ -163,7 +171,8 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
             at = first + t
             if evening is not None and at < last:
                 end = min(at + hold, last) - first
-                can = evening["listed"] & rows["traded"][t] & np.isfinite(table["idx"][t])
+                trades = rows["traded"][t] & np.isfinite(table["idx"][t])
+                can, cannot = evening["listed"] & trades, np.flatnonzero(evening["listed"] & ~trades)
                 broken = can & (table["bad"][end] > table["bad"][t])
                 can &= ~broken
                 pool = np.flatnonzero(can)
@@ -174,11 +183,13 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
                     sids = sids[~busy]
                     if len(sids) and curve is None:
                         curve = [(v[t:end + 1, pool] / v[t, pool]).mean(axis=1, dtype=np.float64) for v in values]
-                    _cohort(book, sids, at, hold, values, first, curve, costs(evening["cap"][sids], year < _panel.HALF_YEAR))
+                    _cohort(book, sids, at, hold, values, first, curve, costs(evening["cap"][sids], year < _panel.HALF_YEAR), stop)
                     over = (stop[sids] >= at) & (stop[sids] < first + end)
                     book.ended += int(over.sum())
                     book.ended_unknown += int((over & (unknown[sids] != 1)).sum())
                     book.left_out += int(broken.sum())
+                    if book.counts_skipped and len(cannot):
+                        book.skipped += int((book.free_at[book.pick(evening, cannot, at)] <= at).sum())
             evening = {c: rows[c][t].copy() for c in wanted}
     for book in books:
         book._settle(last)
@@ -211,6 +222,7 @@ def random_picker(per_day: int, seed: int) -> Picker:
 
     def pick(evening, pool, at):
         return np.sort(rng.choice(pool, min(per_day, len(pool)), replace=False))
+    pick.blind = True              # a draw, not a condition: asking it twice would change it
     return pick
 
 

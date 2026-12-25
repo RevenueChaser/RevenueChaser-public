@@ -49,9 +49,13 @@ def measure(months: dict, trades: int, companies: int) -> dict:
     out = {"months": n, "trades": trades, "companies": companies}
     if n < MONTHS or trades < TRADES or companies < COMPANIES:
         return {**out, "testable": False}
+    if not all(np.isfinite(months[k]).all() for k in ("net", "gross", "list")):
+        raise ValueError("a month without a number: the run is broken, not judged")
     gap, before = months["net"] - months["list"], months["gross"] - months["list"]
     (net, *checks), (se, *_) = newey_west(gap)
     (gross, *_), (gross_se, *_) = newey_west(before)
+    if not (se > 0 and gross_se > 0):
+        raise ValueError("the gap has no error: the run is broken, not judged")
     first = np.array([int(m[:4]) < HALF_YEAR for m in months["month"]])
     halves = [float(gap[0][at].mean()) if at.any() else None for at in (first, ~first)]
     mine, theirs = np.cumprod(1 + months["net"][0]), np.cumprod(1 + months["list"][0])
