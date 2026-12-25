@@ -174,10 +174,10 @@ _YTD_SPAN = re.compile(r"(?<!last )(?<!prior )\b(?:year[- ]to[- ]date|ytd|first 
                        r"(?:six|nine|6|9) months ended)\b")
 _QUARTER_SPAN = re.compile(r"\bquarter|\bq[1-4]\b|\b(?:three|3) months\b|\bsequential")
 #: What follows names the other side of a comparison, but not in "year over year", "over $100 million" or "cash flow
-#: from operations"; and a plan, whose year is not the figure's.
+#: from operations"; and a plan or an annualized rate, whose year is not the figure's.
 _OTHER_SIDE = re.compile(r"\b(?:compar(?:ed|ison)|versus|vs|than|(?<!year[- ])over(?! \$)|"
                          r"from(?! (?:operat|invest|financ|continuing))|(?!^)in line with|exceed\w*(?! \$)|ahead of)\b")
-_PLAN = re.compile(r"guid|outlook|forecast|expect|\bplan|target")
+_PLAN = re.compile(r"guid|outlook|forecast|expect|\bplan|target|annuali[sz]ed")
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
 

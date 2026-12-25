@@ -24,6 +24,7 @@ def test_a_quote_names_a_span_only_when_its_words_settle_it():
             ("generated over $100 million of free cash flow year-to-date", "year_to_date"),
             ("for the full year, we would expect 99%", ""), ("margin rose 160 basis points from fiscal 2025", ""),
             ("we ended fiscal 2026 with 2 plants in the fourth quarter", ""), ("entering fiscal 2027 with 9 orders", ""),
+            ("the restructuring in fiscal 2025 has generated over $20 million in annualized savings", ""),
             ("5 stores at fiscal year-end", ""), ("in line with our full-year guidance", ""), ("churn was 3%", "")):
         assert cr.quote_period(quote) == span, quote
 
