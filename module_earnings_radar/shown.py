@@ -87,9 +87,9 @@ def move_1d(bars, session: str | None) -> float | None:
 
 #: Edge reads the last four reports before the card's own and needs an exact 1-day move of three of them.
 EDGE_REPORTS, EDGE_NEEDS = 4, 3
-#: Why a company that files no 8-K with its results has no Edge; the cell says it in short.
-NO_RELEASE_TIME = ("Report time not known: this company files no 8-K with its results (most often a foreign company), so nothing "
-                   "stored says whether a past report came before the open or after the close.")
+#: Why a company without an 8-K with results has no Edge; the cell says it in short.
+NO_RELEASE_TIME = ("Report time not known: no 8-K with results is stored for this company (most often a foreign company, which files "
+                   "none), so nothing says whether a past report came before the open or after the close.")
 
 
 def edge(past: list[dict], bars, accepted, em_pct: float, report_date: str, today: date) -> tuple[float | None, float | None, str]:
@@ -97,18 +97,23 @@ def edge(past: list[dict], bars, accepted, em_pct: float, report_date: str, toda
     today's (#2825; avo, 25 Dec 2026: only for companies that file an 8-K). ``past`` is ``past_reports``, ``accepted`` the
     times of the company's 8-Ks with results, None when it filed none. The note names the moves, or says why there is no Edge.
     Shown only: R4's own field for past moves stays empty."""
-    if not report_date or report_date < today.isoformat():
-        return None, None, "Edge is shown for a coming report only: the newest option evening of this one is after it."
+    if not report_date:
+        return None, None, "Edge needs the day of the coming report."
     own = (date.fromisoformat(report_date) - timedelta(days=OWN_REPORT_DAYS)).isoformat()
+    if report_date < today.isoformat() or any(own <= h["report_date"] < today.isoformat() for h in past):
+        return None, None, "Edge is shown for a coming report only. This one is out, and the newest option evening is after it."
     last = [h["report_date"] for h in past if h["report_date"] < own][:EDGE_REPORTS]
     if len(last) < EDGE_NEEDS:
-        return None, None, f"Edge needs three past reports, and {len(last)} are stored."
+        return None, None, f"Edge needs three past reports. Stored: {len(last)}."
     if accepted is None:
         return None, None, NO_RELEASE_TIME
-    moves = [(d, m) for d in last if (m := move_1d(bars, reaction_session(d, accepted))) is not None]
+    decided = [(d, s) for d in last if (s := reaction_session(d, accepted))]
+    if len(decided) < EDGE_NEEDS:
+        return None, None, (f"Edge needs the trading day of three of the last {len(last)} reports. The filing times of the 8-Ks "
+                            f"decide {len(decided)}.")
+    moves = [(d, m) for d, s in decided if (m := move_1d(bars, s)) is not None]
     if len(moves) < EDGE_NEEDS:
-        return None, None, (f"Edge needs the exact 1-day move of three of the last {len(last)} reports, and the filing time of the "
-                            f"8-K gives {len(moves)}.")
+        return None, None, f"Edge needs three past 1-day moves. The stored closes give {len(moves)}."
     if not em_pct or em_pct <= 0:
         return None, None, "No expected move is stored for this report."
     median = statistics.median(abs(m) * 100 for _, m in moves)

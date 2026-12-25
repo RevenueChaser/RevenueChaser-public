@@ -63,14 +63,14 @@ def test_three_decided_reports_are_enough_and_two_are_not():
     card = _card([*EVENINGS[:3], in_session])
     assert (card.edge_median_realized, card.edge_ratio) == (6.0, 1.2)
     card = _card([*EVENINGS[1:3], in_session])
-    assert card.edge_ratio == 0.0 and card.edge_note.endswith("three of the last 4 reports, and the filing time of the 8-K gives 2.")
+    assert card.edge_ratio == 0.0 and card.edge_note.endswith("three of the last 4 reports. The filing times of the 8-Ks decide 2.")
 
 
 def test_a_company_without_such_an_8k_says_that_its_report_time_is_not_known():
     cell = _edge_cell(_card(None))
     assert ">N/A<" in cell and ">report time not known<" in cell and "most often a foreign company" in cell
     unstored = _card([])                                   # it files 8-Ks, and their times are not stored yet
-    assert "gives 0." in unstored.edge_note and "report time not known" not in _edge_cell(unstored)
+    assert "decide 0." in unstored.edge_note and "report time not known" not in _edge_cell(unstored)
 
 
 def test_v2_shows_the_same_words(tmp_path):
@@ -87,7 +87,18 @@ def test_a_passed_report_a_missing_expected_move_and_a_short_history_say_so():
     p.cal_meta["ZQAA"].pop("expected_move_perc")
     p._releases = {"ZQAA": EVENINGS}
     assert p._score("ZQAA").edge_note == "No expected move is stored for this report."
-    assert _card(EVENINGS, rows=ROWS[:2]).edge_note == "Edge needs three past reports, and 2 are stored."
+    assert _card(EVENINGS, rows=ROWS[:2]).edge_note == "Edge needs three past reports. Stored: 2."
+    gap = [b for b in _bars() if not "2026-03-01" < b["date"] < "2026-07-01"]          # two of the four without closes
+    p = _pipeline(bars=gap)
+    p._releases = {"ZQAA": EVENINGS}
+    assert p._score("ZQAA").edge_note == "Edge needs three past 1-day moves. The stored closes give 2."
+
+
+def test_a_report_that_is_out_before_the_calendars_day_has_no_edge():
+    """The calendar still waits for 28 December and the result of the 22nd is stored: the option evening is after it."""
+    out = {**ROWS[0], "report_date": date(2026, 12, 22), "period_end": date(2026, 11, 30)}
+    card = _card(EVENINGS, rows=[*ROWS, out])
+    assert card.edge_ratio == 0.0 and "This one is out" in card.edge_note
 
 
 def test_the_cards_own_report_is_never_one_of_the_four():
@@ -123,4 +134,6 @@ def test_the_times_are_the_companys_8ks_with_results(monkeypatch):
     assert asked == {"ciks": {"1", "2", "3"}, "form": "8-K", "since": date(2025, 12, 8)} and min(REPORTS) == "2025-12-18"
     monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a: 1 / 0)
     assert stored_inputs.release_times(reported) == {"ZQAA": [], "ZQBB": [], "ZQCC": []}, "a failed read calls no company foreign"
+    monkeypatch.setattr(stored_inputs.market_read, "filing_items", lambda *a: [])
+    assert stored_inputs.release_times(reported) == {"ZQAA": [], "ZQBB": [], "ZQCC": []}, "nor does an empty table"
     assert stored_inputs.release_times({}) == {}
