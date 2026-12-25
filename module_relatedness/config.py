@@ -81,9 +81,11 @@ EMBED_CACHE = OUTPUT_DIR / "fastembed"
 W_DO, W_CHAIN, W_STRUCT = 0.6, 0.25, 0.15
 W_CHAIN_TYPES, W_CHAIN_NAMES = 0.6, 0.4
 # What the saved scores mean. Bump it when the blend changes for unchanged profiles, so an incremental Refresh never
-# mixes two rules. "parties-2" (#2396): parties are resolved to tickers; "parties-1" also gave a direct edge (A names B)
+# mixes two rules. "centred-1" (#2669; avo, 25 Dec 2026: "Yeni puana geç"): the company vectors are compared after
+# their mean is taken out. On 300 companies marked blind, 49 % of the 25 names were right against 39 % (Claude), 45 %
+# against 37 % (Muse Glimmer 1.5 30B). "parties-2" (#2396): parties are resolved to tickers; "parties-1" also gave a direct edge (A names B)
 # the shared-party bonus, which put customers and suppliers before the rivals.
-SCORE_RULE = "parties-2"
+SCORE_RULE = "centred-1"
 TOP_PEERS = 25
 # How many of those peers the board shows before the "Show all" button (#1568; avo, 26 Nov 2026 16:47
 # Amsterdam, card option B). Display only: the payload still carries TOP_PEERS rows.

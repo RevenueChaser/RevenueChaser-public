@@ -84,9 +84,7 @@ def test_a_company_that_names_the_other_earns_no_party_bonus():
     pjs = {"AMKR": _pj("", customers=[{"name": "Nvidia Corporation"}, {"name": "TSMC"}], business_model="a", stage="b"),
            "NVDA": _pj("", customers=[{"name": "NVIDIA"}], business_model="c", stage="d"),    # its own name in its list
            "ZZZ": _pj("", customers=[{"name": "Taiwan Semiconductor"}], business_model="e", stage="f")}
-    v = {t: np.asarray(x, "float32") for t, x in
-         {"AMKR": [1, 0, 0], "NVDA": [0, 1, 0], "ZZZ": [0, 0, 1]}.items()}
-    blend = similarity.Blend(profiles, pjs, v)
+    blend = similarity.Blend(profiles, pjs, {})              # no vectors: what is left is the parties and the structure
     channel = config.W_STRUCT / 4                            # every profile's channel is "direct"
     bonus = config.W_CHAIN * config.W_CHAIN_NAMES
     assert blend.row("AMKR")[blend.index["NVDA"]] == pytest.approx(channel, abs=1e-5)
@@ -102,11 +100,11 @@ def test_the_score_is_the_weighted_sum_of_the_three_signals():
     sectors = {"A": "Technology", "B": "Technology", "C": "Healthcare"}
     peers, scores = similarity.blended_peer_lists(profiles, pjs, v, sectors, top=5)
     ab = config.W_DO * 1 + config.W_CHAIN * (config.W_CHAIN_TYPES * 1 + config.W_CHAIN_NAMES * 1) + config.W_STRUCT
-    ac = config.W_STRUCT * 1 / 4                             # only the channel agrees
+    ac = config.W_STRUCT * 1 / 4 - config.W_DO               # only the channel agrees; the centred texts are opposites
     got = {p["peer"]: p["score_raw"] for p in peers["A"]}
-    assert got["B"] == pytest.approx(ab, abs=1e-5)
-    assert got["C"] == pytest.approx(ac, abs=1e-5)
-    assert [p["peer"] for p in peers["A"]] == ["B", "C"]
+    assert got == {"B": pytest.approx(ab, abs=1e-5)}         # a score below zero is no peer
+    blend = similarity.Blend(profiles, pjs, v, sectors)
+    assert blend.row("A")[blend.index["C"]] == pytest.approx(ac, abs=1e-5)
     assert len(scores) == 3                                  # the upper triangle of 3 tickers
 
 
