@@ -159,6 +159,8 @@ ISSUE_KINDS = {
                          "company carries an older CIK the SEC file no longer lists, while the SEC CIK has no "
                          "Compustat company and the names share a word, or the daily price file has it on a US "
                          "exchange (#1601, #2919, link_source tic_cikmoved)"),
+    "fell_over_the_counter": ("a listed SEC ticker whose Compustat security trades over the counter under a new ticker "
+                              "the SEC file does not list: linked, Tier C (#2944, link_source tic_former)"),
     "compustat_renamed": ("an SEC ticker whose Compustat security now trades under another ticker the SEC file "
                           "lists under the same CIK: the link went to the new ticker, this row has none (#1750)"),
     "tier_a_compustat_inactive": ("a name the SEC file lists that would be Tier A, whose linked Compustat security "
@@ -837,16 +839,19 @@ class SpineSecurity:
                 if sec_row and not names_share_word(r["name"], conm.get(sec_row["gvkey"])):
                     found.append(("linked_by_ticker_name_differs", r["ticker"],
                                   f"SEC name {r['name']!r}, Compustat conm {conm.get(sec_row['gvkey'])!r}"))
-            if sec_row is None and tier_rule.listed(r["exchange"]) and r["ticker"] not in daily:
+            if sec_row is None and armed and daily and r["ticker"] not in daily and tier_rule.listed(r["exchange"]):
                 # #2944: CSTE and LVWR fell over the counter as CSTEQ and LVWRQ (23 Dec 2026), which the SEC file does
                 # not list, so neither the ticker nor the one-active-US-line rule finds them any more. Only an active
                 # line that is over the counter now, and no line priced under the old ticker: the row becomes Tier C.
                 fell = [s for g in gvkeys_of_cik.get(r["cik"], ()) for s in securities.get(g, ())
                         if (g, s["iid"], r["ticker"]) in former and s.get("secstat") == "A"
                         and s.get("exchg") in tier_rule.COMPUSTAT_OTC
-                        and compustat_ticker(s.get("tic")) not in sec_tickers_of_cik[r["cik"]]]
+                        and (now := compustat_ticker(s.get("tic"))) and now not in sec_tickers_of_cik[r["cik"]]]
                 if len(fell) == 1:
                     sec_row, how = fell[0], "tic_former"
+                    found.append(("fell_over_the_counter", r["ticker"],
+                                  f"Compustat gvkey {sec_row['gvkey']} iid {sec_row['iid']} trades over the counter as "
+                                  f"{sec_row['tic']} now, which the SEC file does not list: linked, Tier C"))
             cusip = (sec_row or {}).get("cusip")
             cusip = str(cusip).strip().upper() if cusip else None
             f = figi.get(cusip) if cusip else None

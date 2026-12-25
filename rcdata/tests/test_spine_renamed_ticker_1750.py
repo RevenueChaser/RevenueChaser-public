@@ -114,26 +114,34 @@ def test_a_stock_the_daily_file_has_over_the_counter_is_tier_c_under_its_own_tic
 
 def test_a_stock_that_fell_over_the_counter_under_a_new_ticker_keeps_its_link_as_tier_c(built, monkeypatch):
     """#2944 (CSTE is CSTEQ, LVWR is LVWRQ): the SEC file still lists only the old ticker. Not linked: a line that is
-    inactive (BTA), one still on an exchange beside another (two lines), and an old ticker whose new one the SEC file
-    lists too (DRMA)."""
+    inactive (BTA), one still on an exchange beside another (TWOL), two over the counter (TWOC), an old ticker whose new
+    one the SEC file lists too (DRMA), and one the daily price file has another security under (PRCD)."""
     _with(monkeypatch,
           [[4000061, "BANKRUPT CORP", "BNKR", "NYSE"], [4000062, "INACTIVE CORP", "INAC", "NYSE"],
            [4000063, "TWOLIST CORP", "TWOL", "NYSE"],
-           [4000064, "BOTH CORP", "BOTO", "Nasdaq"], [4000064, "BOTH CORP", "BOTN", "OTC"]],
+           [4000064, "BOTH CORP", "BOTO", "Nasdaq"], [4000064, "BOTH CORP", "BOTN", "OTC"],
+           [4000065, "TWOCOUNTER CORP", "TWOC", "NYSE"], [4000066, "PRICED CORP", "PRCD", "NYSE"]],
           [_co("050061", "BANKRUPT", "0004000061"), _co("050062", "INACTIVE", "0004000062"),
-           _co("050063", "TWOLIST", "0004000063"), _co("050064", "BOTH", "0004000064")],
+           _co("050063", "TWOLIST", "0004000063"), _co("050064", "BOTH", "0004000064"),
+           _co("050065", "TWOCOUNTER", "0004000065"), _co("050066", "PRICED", "0004000066")],
           [_security("050061", "BNKRQ", "75500X221", exchg=19),
            {**_security("050062", "INACQ", "75500X222", exchg=19), "secstat": "I"},
            _security("050063", "TWOM", "75500X223"), {**_security("050063", "TWOB", "75500X224"), "iid": "02"},
-           _security("050064", "BOTN", "75500X225", exchg=19)])
+           _security("050064", "BOTN", "75500X225", exchg=19),
+           _security("050065", "TWCA", "75500X226", exchg=19),
+           {**_security("050065", "TWCB", "75500X227", exchg=19), "iid": "02"},
+           _security("050066", "PRCDQ", "75500X228", exchg=19)])
     monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
         r for g, old, new in (("050061", "BNKR", "BNKRQ"), ("050062", "INAC", "INACQ"), ("050063", "TWOL", "TWOM"),
-                              ("050064", "BOTO", "BOTN"))
-        for r in (_tic(g, old, "2020-01-01", "2026-11-19"), _tic(g, new, "2026-11-20", None))])
+                              ("050064", "BOTO", "BOTN"), ("050065", "TWOC", "TWCA"), ("050066", "PRCD", "PRCDQ"))
+        for r in (_tic(g, old, "2020-01-01", "2026-11-19"), _tic(g, new, "2026-11-20", None))]
+        + [{**_tic("050065", "TWOC", "2019-01-01", "2019-12-31"), "iid": "02"}])
+    put_secd(series("050099", "01", "PRCD", 3, 1e6, last=date(2026, 11, 20), exchg=14))
     _wrds_snapshot(ARMED_DAY)
     fell = _sec("BNKR")
     assert (fell["gvkey"], fell["link_source"], fell["tier"]) == ("050061", "tic_former", "C")
-    assert [_sec(t)["gvkey"] for t in ("INAC", "TWOL", "BOTO")] == [None] * 3
+    assert ("fell_over_the_counter", "BNKR") in _issues()
+    assert [_sec(t)["gvkey"] for t in ("INAC", "TWOL", "BOTO", "TWOC", "PRCD")] == [None] * 5
     assert _sec("BOTN")["gvkey"] == "050064"
 
 
