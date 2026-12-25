@@ -79,6 +79,7 @@ def test_a_future_has_no_share_of_the_account():
     got = _answer()
     assert _by_id(got)["107"]["share"] is None and _by_id(got)["107"]["pnl"] == pytest.approx(500)
     assert sum(s["share"] for s in got["sectors"]) == pytest.approx(1)
+    assert got["pnl_share"] == pytest.approx(got["pnl"] / sum(abs(p["cost_base"]) for p in got["positions"] if p["id"] != "107"))
 
 
 def test_what_was_bought_since_the_report_before_it():

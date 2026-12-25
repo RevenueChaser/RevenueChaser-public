@@ -106,9 +106,10 @@ def _share(part: float | None, total: float | None) -> float | None:
 
 
 def _profit(positions: list[dict]) -> dict:
-    """Unrealised profit of the whole account in its own currency, over what the counted positions cost."""
+    """Unrealised profit of the whole account in its own currency, over what the counted positions cost. A future's cost in
+    the report is the whole contract, so it is not counted there."""
     counted = [p for p in positions if p["pnl_base"] is not None]
-    cost = sum(abs(p["cost_base"] or 0.0) for p in counted)
+    cost = sum(abs(p["cost_base"] or 0.0) for p in counted if p["kind"] not in NOTIONAL)
     pnl = sum(p["pnl_base"] for p in counted) if counted else None
     return {"pnl": pnl, "pnl_share": _share(pnl, cost)}
 
