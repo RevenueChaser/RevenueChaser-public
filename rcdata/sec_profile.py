@@ -29,13 +29,14 @@ from __future__ import annotations
 import json
 import math
 import re
+from datetime import date
 
 # v3e (#2273 item 21, avo's card B of 21 Dec 2026 01:18 Amsterdam): a customer's share carries the fiscal year it is
 # for, so Value Chain stops serving a prior year's share as the current one (MU: 17% was FY2025's, read off the 2026
 # filing).
 # v3f (#2928, avo 25 Dec 2026): a share is of the company's total sales, never of accounts receivable (Veeva, Vulcan and
-# W&T gave a receivable's), and only of the newest fiscal year, else null; a customer is listed once. Every older answer
-# reads stale and is asked again on a request with reread.
+# W&T gave a receivable's), and only of the newest fiscal year, else null; a customer is listed once;
+# regions are no segments. Every older answer reads stale and is asked again on a request with reread.
 PROMPT_VERSION = "v3f"
 MAX_KEYWORDS = 15
 MAX_LIST = 30
@@ -71,6 +72,7 @@ SYSTEM = (
     f" \"stage\": one of {list(STAGES)},\n"
     f" \"keywords\": [tag] (at most {MAX_KEYWORDS})}}\n"
     "Rules: a segment's share is its fraction of revenue (0 to 1) when the text or a table states it, else null; "
+    "never list regions as segments, unless regions are the only segments the text states; "
     "source is \"table\" only when the share comes from a segment table or note. A customer's or supplier's name is "
     "a named company, never a category; its type says what it is (\"distributor\", \"oem\", \"government\"); its "
     "share is the stated fraction of the company's total sales (revenue), else null: a percentage of accounts "
@@ -102,7 +104,7 @@ def _context_lines(context: dict | None) -> list[str]:
         if c.get(key):
             out.append(f"{label}: {c[key]}")
     if c.get("fiscal_year_end"):
-        out.append(f"Newest fiscal year: the one that ended {c['fiscal_year_end']}")
+        out.append(f"{_YEAR_END}{c['fiscal_year_end']}")
     if c.get("segment_note"):
         out.append(f"Segment note (same filing):\n{c['segment_note']}")
     if c.get("segment_block"):
@@ -113,7 +115,8 @@ def _context_lines(context: dict | None) -> list[str]:
     if c.get("concentration_block"):
         out.append(f"Concentration note as the filing writes it (same filing):\n{c['concentration_block']}")
     if c.get("xbrl_customers"):
-        out.append("Major customers (the filing's XBRL):\n" + "\n".join(f"- {x}" for x in c["xbrl_customers"]))
+        out.append("Major customers, tagged (a region or a type of customer in this list is not a customer):\n"
+                   + "\n".join(f"- {x}" for x in c["xbrl_customers"]))
     return out
 
 
@@ -287,14 +290,49 @@ def _named(values) -> list[str]:
 
 _RECEIVABLE = re.compile(r"\breceivables?\b", re.I)
 _SALES = re.compile(r"\b(sales|revenues?)\b", re.I)
+_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|per\s?cent\b)", re.I)
+_YEAR_END = "Newest fiscal year: the one that ended "
+#: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
+_PLACEHOLDER = re.compile(r"(customer|client|distributor)s?\s+(no\.?\s*)?"
+                          r"([a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten)", re.I)
+#: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
+SAME_PERCENT = 0.6
 
 
-def _of_receivables(party: dict) -> bool:
-    """Whether a customer's share is a receivable's: its own quote speaks of receivables and of no sales (#2928).
+def _year_end(message: str) -> date | None:
+    """The fiscal year end the message names (:func:`_context_lines`), or None."""
+    m = re.search(re.escape(_YEAR_END) + r"(\d{4}-\d\d-\d\d)", message or "")
+    return date.fromisoformat(m.group(1)) if m else None
 
-    shortcut: a quote that states both ("10% of revenue and 22% of accounts receivable") is left to the prompt."""
-    quote = party.get("quote") or ""
-    return party.get("share") is not None and bool(_RECEIVABLE.search(quote)) and not _SALES.search(quote)
+
+def _why_no_share(party: dict, year_end: date | None) -> str:
+    """Why a customer's share is not its share of sales in the newest year (#2928), or "" when nothing says so.
+
+    Its own quote speaks of receivables and of no sales, or states percentages and none of them is the share; or its
+    year is before the report's (named as ``module_value_chain.engine._prior_year_share`` does: a year that ends in
+    January or February may carry the calendar year before).
+
+    shortcut: a quote with both words ("10% of revenue and 22% of accounts receivable") is left to the prompt."""
+    if party.get("share") is None:
+        return ""
+    quote, year = party.get("quote") or "", party.get("share_year")
+    if _RECEIVABLE.search(quote) and not _SALES.search(quote):
+        return "receivables"
+    stated = [float(x) for x in _PERCENT.findall(quote)]
+    if stated and min(abs(x - 100 * party["share"]) for x in stated) > SAME_PERCENT:
+        return "another percent"
+    if year and year_end and year < (year_end.year if year_end.month >= 3 else year_end.year - 1):
+        return "earlier year"
+    return ""
+
+
+def _no_stand_ins(customers: list[dict]) -> list[dict]:
+    """``customers`` without a "Customer A" that is one of the named ones: exactly one named customer has its share."""
+    def stands_in(c: dict) -> bool:
+        return bool(_PLACEHOLDER.fullmatch(c.get("name") or ""))
+
+    named = [c.get("share") for c in customers if not stands_in(c)]
+    return [c for c in customers if not (stands_in(c) and c.get("share") is not None and named.count(c["share"]) == 1)]
 
 
 def check(prof: dict | None, message: str) -> dict | None:
@@ -302,20 +340,22 @@ def check(prof: dict | None, message: str) -> dict | None:
     #2266 LA1-F2): the name, type and share stay, ``quotes_dropped`` counts what was emptied. The message holds the
     context lines too, so a quote taken from them is kept; a quote cut at :data:`MAX_QUOTE` is its own prefix.
 
-    A customer's share of accounts receivable is taken out with its year (:func:`_of_receivables`, #2928)."""
+    A customer's share that is not one of the newest year's sales is taken out with its year (:func:`_why_no_share`),
+    and a stand-in name beside the real one is dropped (:func:`_no_stand_ins`, #2928)."""
     if prof is None:
         return None
     from .call_read import quoted
-    out, dropped = dict(prof), 0
+    out, dropped, year_end = dict(prof), 0, _year_end(message)
     for key in ("customers", "suppliers"):
         rows = []
         for p in prof.get(key) or []:
-            if _of_receivables(p):
+            if _why_no_share(p, year_end):
                 p = {**{k: v for k, v in p.items() if k != "share_year"}, "share": None}
             if p.get("quote") and not quoted(p["quote"], message):
                 p, dropped = {**p, "quote": ""}, dropped + 1
             rows.append(p)
         out[key] = rows
+    out["customers"] = _no_stand_ins(out["customers"])
     if dropped:
         out["quotes_dropped"] = dropped
     return out
@@ -527,7 +567,7 @@ def merge_chunks(chunks: list[tuple[dict | None, int]]) -> tuple[dict | None, di
         out["segments"], labels["segments"] = list(table[1]["segments"]), f"table:chunk:{table[0]}"
     else:
         out["segments"], labels["segments"] = _union_segments(profs), "union"
-    out["customers"] = _union_parties(profs, "customers", with_share=True)
+    out["customers"] = _no_stand_ins(_union_parties(profs, "customers", with_share=True))
     out["suppliers"] = _union_parties(profs, "suppliers", with_share=False)
     named: dict[str, str] = {}
     for _i, p, _n in profs:

@@ -58,7 +58,10 @@ def test_customers_of_an_earlier_year_than_the_report_are_not_sent(context):
     old = [_row("Customer A", 0.17, period_end=date(2025, 6, 30))]
     assert "Customer A" not in context(old)
     assert "Customer A: 17.0%" in context(old, report_date=None)           # the report's year is not known
-    # Compustat dates a 52-week filer's year at the month's end.
+    # Compustat dates a 52-week filer's year at the month's end; both sources' customers of that year are sent.
+    both = context([_row("BIG CO", 0.17), {**_row("Customer B", 0.11, period_end=date(2026, 6, 26)),
+                                           "source": "sec/filings"}])
+    assert "Customer B: 11.0%" in both and "BIG CO: 17.0%" in both
     assert "Customer A: 17.0%" in context([_row("Customer A", 0.17)], report_date=date(2026, 7, 2))
 
 
@@ -77,6 +80,47 @@ def test_a_share_quoted_from_receivables_is_taken_out_and_the_customer_stays():
     assert _checked("Acme is our largest customer.", 0.12)["share"] == 0.12
 
 
+def _customers(*rows, message: str) -> list[dict]:
+    prof = sec_profile.parse(json.dumps({"summary": "S.", "customers": list(rows)}))
+    return sec_profile.check(prof, message)["customers"]
+
+
+def test_an_earlier_years_share_is_taken_out():
+    row = {"name": "Acme", "share": 0.17, "share_year": 2025}
+
+    def share(year_end: str):
+        return _customers(row, message=f"Company: X\nNewest fiscal year: the one that ended {year_end}\n")[0]["share"]
+
+    assert share("2026-08-27") is None              # Micron: 17% was 2025's
+    assert share("2025-08-28") == 0.17
+    assert share("2026-01-31") == 0.17              # a year that ends in January may be called 2025
+    assert _customers(row, message="Company: X")[0]["share"] == 0.17
+
+
+def test_a_share_its_own_quote_gives_as_another_percent_is_taken_out():
+    quote = "BP and Shell accounted for 33% and 17%, respectively, of our revenue."
+    got = _customers({"name": "BP", "share": 0.324, "quote": quote}, {"name": "Shell", "share": 0.42, "quote": quote},
+                     message=quote)
+    assert [(c["name"], c["share"]) for c in got] == [("BP", 0.324), ("Shell", None)]
+
+
+def test_a_stand_in_name_goes_when_one_named_customer_has_its_share():
+    def names(*rows) -> list[str]:
+        return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message="Company: X")]
+
+    assert names(("U.S. Government", 0.73), ("Customer One", 0.73)) == ["U.S. Government"]
+    assert names(("Acme", 0.11), ("Bolt", 0.11), ("Customer B", 0.11)) == ["Acme", "Bolt", "Customer B"]
+    assert names(("Acme", None), ("Customer B", None), ("Customer C", 0.2)) == ["Acme", "Customer B", "Customer C"]
+
+
+def test_a_stand_in_and_the_name_from_two_chunks_become_one():
+    def prof(name):
+        return sec_profile.parse(json.dumps({"summary": "S.", "customers": [{"name": name, "share": 0.22}]}))
+
+    merged, _ = sec_profile.merge_chunks([(prof("Customer B"), 10), (prof("Lenbrook"), 10)])
+    assert [c["name"] for c in merged["customers"]] == ["Lenbrook"]
+
+
 def test_a_receivables_quote_the_message_does_not_hold_loses_both_share_and_quote():
     got = _checked("Acme is 88% of our receivables.", message="Company: X\nAcme is a customer.")
     assert (got["share"], got["quote"]) == (None, "")
@@ -86,3 +130,4 @@ def test_the_prompt_states_the_two_rules_under_a_new_version():
     from revenuechaser.module_relatedness import config
     assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3f"
     assert "accounts receivable" in sec_profile.SYSTEM and "never an earlier year's" in sec_profile.SYSTEM
+    assert "never list regions as segments" in sec_profile.SYSTEM

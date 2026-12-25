@@ -218,20 +218,24 @@ def _day(value) -> date | None:
 
 
 def _customer_lines(rows: list[dict], year_end) -> list[str]:
-    """The newest period's customers as lines: a share only when it is one of revenue, any other customer by name.
+    """The newest year's customers as lines: a share only when it is one of revenue, any other customer by name.
 
     A share of accounts receivable, or of a base the filer did not state, is left out: sent, it came back as a share of
-    sales (#2928). So is every line when the newest period is not the report's own fiscal year (``year_end``, None when
-    not known); Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`."""
-    newest = rows[0].get("period_end") if rows else None
-    end, year_end = _day(newest), _day(year_end)
-    if end and year_end and abs((end - year_end).days) > SAME_YEAR_DAYS:
+    sales (#2928). So is every line when the newest year is not the report's own (``year_end``, None when not known).
+    Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`; the filing's own share
+    wins over its."""
+    def days(a, b) -> int:
+        return abs((a - b).days)
+
+    newest = _day(rows[0].get("period_end")) if rows else None
+    year_end = _day(year_end)
+    if newest is None or (year_end and days(newest, year_end) > SAME_YEAR_DAYS):
         return []
-    rows = [r for r in rows if r.get("period_end") == newest]
+    rows = [r for r in rows if r.get("period_end") and days(newest, _day(r["period_end"])) <= SAME_YEAR_DAYS]
+    rows.sort(key=lambda r: r.get("source") != "sec/filings")
     share = {r.get("customer"): r["share"] for r in reversed(rows)
              if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)}
-    when = f" in the year ended {end}" if end else ""
-    return [f"{name}: {share[name]:.1%} of revenue{when}" if name in share else str(name)
+    return [f"{name}: {share[name]:.1%} of revenue in the year ended {newest}" if name in share else str(name)
             for name in dict.fromkeys(r.get("customer") for r in rows)][:MAX_XBRL_CUSTOMERS]
 
 

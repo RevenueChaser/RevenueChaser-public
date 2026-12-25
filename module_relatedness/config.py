@@ -44,7 +44,7 @@ def default_writer() -> str:
 # v3e (#2273 item 21, avo 21 Dec 2026): a customer's share carries its fiscal year (``share_year``), so Value Chain
 # can tell a prior year's share from the current one. Every v3d answer reads stale (badged, kept) until re-read.
 # v3f (#2928, avo 25 Dec 2026): a customer's share is of total sales, never of accounts receivable, and of the newest
-# fiscal year only. Every older answer reads stale (badged, kept) until re-read.
+# fiscal year only; regions are no segments. Every older answer reads stale (badged, kept) until re-read.
 PROMPT_VERSION = "v3f"
 
 # The board's own spend ceiling. Since #894 step 3b it caps nothing of this board's own -- it calls no writer
