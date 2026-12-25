@@ -58,6 +58,18 @@ class OipdOddsTest {
         assertEquals("/$OIPD_ODDS_PATH", server.takeRequest().path)
     }
 
+    @Test fun anotherLoginIsRefusedAndKeepsNoNumbers() = runTest {
+        val s = state()
+        answer(200, SAMPLE)
+        s.open()
+        for (body in listOf("""{"ok":false,"error":"This view opens with its owner's login only."}""", """{"detail":"This view opens with its owner's login only."}""")) {
+            answer(403, body)
+            s.open()
+            assertEquals("This view opens with its owner's login only" to true, s.read.value!!.let { it.failed to it.refused })
+            assertNull(s.read.value!!.answer)
+        }
+    }
+
     @Test fun theViewIsKeptInASavedView() {
         val view = OipdUiState().apply { place = OipdPlace("odds") }.capture()
         assertEquals("odds", (view["tab"] as JsonPrimitive).content)

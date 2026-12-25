@@ -406,6 +406,15 @@ it('Fed & CPI with nothing stored, with no open contract, and with a store that 
   expect(part('oipd-odds')?.querySelector('table')).toBeNull();
 });
 
+it('Fed & CPI for another login: the refusal alone, and the odds read before go (#1819)', async () => {
+  open('&tab=odds');
+  await shownOdds();
+  routes = [[/\/api\/oipd\/odds$/, { ok: false, error: "This view opens with its owner's login only." }, 403], ...ROUTES];
+  press('REFRESH');
+  await waitFor(() => expect(notices()).toBe("This view opens with its owner's login only."));
+  expect(part('oipd-odds')).toBeNull();
+});
+
 it('a view that this name does not have is off and says why; the odds stay open to it (#1819)', async () => {
   open('&ticker=DUNE');
   await waitFor(() => expect(notices()).toContain(sample.nochain.error));

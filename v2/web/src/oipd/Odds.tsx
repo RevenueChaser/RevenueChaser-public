@@ -29,12 +29,12 @@ function OddsBlock({ block, columns }: { block: Block; columns: string[] }) {
   );
 }
 
-export function OddsView({ odds, failed, loading }: OddsRead) {
+export function OddsView({ odds, failed, refused, loading }: OddsRead) {
   return (
     <>
       {failed !== null && !loading && (
         <Notice tone="neg">
-          {odds === null ? `The odds did not load (${failed}). Press REFRESH to try again.` : `The odds below were read before; they could not be read now (${failed}).`}
+          {refused ? `${failed}.` : odds === null ? `The odds did not load (${failed}). Press REFRESH to try again.` : `The odds below were read before; they could not be read now (${failed}).`}
         </Notice>
       )}
       {odds === null && loading && <SkeletonRows widths={['24%', '26%', '24%', '26%']} rows={10} running="Reading the stored odds…" />}
