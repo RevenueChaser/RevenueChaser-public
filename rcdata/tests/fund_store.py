@@ -150,15 +150,15 @@ def _norm(cik) -> str:
 
 
 def put_filings(rows: list[dict], *, listed_on=None) -> None:
-    """``sec/filings`` rows (``cik``, ``accession``, ``form``, ``filing_date``, ``items`` as ``'2.01,9.01'``) as
-    ``filing_item`` rows, one per item; each company of those CIKs gets ``listed_on`` (default today) as the day its
+    """``sec/filings`` rows (``cik``, ``accession``, ``form``, ``filing_date``, ``items`` as ``'2.01,9.01'``, and
+    ``accepted_at`` when a test gives one) as ``filing_item`` rows, one per item; each company of those CIKs gets ``listed_on`` (default today) as the day its
     filing list was read (``submissions_as_of``)."""
     items = []
     for r in rows:
         codes = [c.strip() for c in str(r.get("items") or "").split(",") if c.strip()] or [None]
         items += [{"cik": _norm(r["cik"]), "accession": r["accession"], "form": r.get("form"),
                    "filing_date": _iso(r.get("filing_date")), "kind": "item", "item": code,
-                   "source": "sec/filings"} for code in codes]
+                   "source": "sec/filings", "accepted_at": r.get("accepted_at")} for code in codes]
     listed = {i["cik"] for i in items}
     con = _connect()
     try:
