@@ -93,6 +93,20 @@ def test_a_company_kept_pays_what_a_trade_costs_now(tmp_path):
     assert book.cost[0, [11, 15, 20]] == pytest.approx([0.01, 0.03 * (worth - 1), 0.03 * worth], rel=1e-4)
 
 
+def test_a_sale_pays_by_the_size_the_company_has_that_day(tmp_path):
+    cap = np.full((len(DAYS), 2), 1e9)
+    cap[13:, 0] = 1e7                                                   # it shrinks while it is held
+    cap[13:, 1] = np.nan                                                # its size is not known again: the last one stands
+    p = _panel(tmp_path, _grow([0.0, 0.0]), cap=cap)
+    by_size = lambda cap, early: np.where(cap >= 1e8, 0.01, 0.03)  # noqa: E731
+    fell, unknown = engine.run(p, [_buy((10, 0)), _buy((10, 1))], 5, (), by_size)
+    assert fell.cost[0, [11, 15]] == pytest.approx([0.01, 0.03])
+    assert unknown.cost[0, [11, 15]] == pytest.approx([0.01, 0.01])
+    end = len(DAYS) - 1                                                 # a round still open on the last day is sold there
+    late, = engine.run(p, [_buy((end - 2, 0))], 5, (), by_size)
+    assert late.cost[0, [end - 1, end]] == pytest.approx([0.03, 0.03])
+
+
 def test_purchases_of_the_smallest_companies_are_counted(tmp_path):
     p = _panel(tmp_path, _grow([0.0, 0.0, 0.0]), cap=np.tile([49e6, 50e6, np.nan], (len(DAYS), 1)))
     book, = engine.run(p, [_buy((10, 0), (10, 1), (10, 2), (15, 0))], 5, (), FREE)

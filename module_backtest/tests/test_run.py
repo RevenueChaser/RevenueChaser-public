@@ -49,6 +49,8 @@ def test_no_rule_runs_before_the_price_file_the_costs_and_the_self_check(tmp_pat
 def test_the_check_of_another_price_file_is_not_shown(client, monkeypatch):
     _ready(client.folder, monkeypatch)
     assert "passed" in client.get("/api/backtest/v2").get_json()["check"]
+    _ready(client.folder, monkeypatch, draw=2)
+    assert client.get("/api/backtest/v2").get_json()["check"].endswith("passed on the second draw.")
     _ready(client.folder, monkeypatch, panel="p0")
     assert client.get("/api/backtest/v2").get_json()["check"] is None
 

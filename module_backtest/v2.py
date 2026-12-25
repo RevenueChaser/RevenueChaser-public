@@ -23,7 +23,7 @@ HELP = [
     "If it still meets the rule then, it is kept for another round.",
     "It is measured against the whole list bought on the same days and held as long. A trade costs "
     f"{100 * TABLE[1][-1]:.1f} % of the stake in the largest companies, {100 * TABLE[1][0]:.1f} % in the smallest and "
-    f"{100 * TABLE[0][0]:.1f} % in the smallest before {HALF_YEAR}.",
+    f"{100 * TABLE[0][0]:.1f} % in the smallest before {HALF_YEAR}, by its size on the day of the trade.",
     "Every rule that shows a result counts as a try, for good: the more rules are tried, the better the best one looks by luck, so the "
     "bar rises. Tries in your head or on another site are not counted.",
     f"Years after {LAST_YEAR} are not in the file. They stay closed for the tests that need years nobody has looked at.",
@@ -73,10 +73,11 @@ def answer() -> dict:
         "kinds": [{"kind": kind, "name": rules.NAMES[kind], "words": rules.WORDS[kind], "fields": [{"name": f, "choices": list(c)} for f, c in fields.items()]}
                   for kind, fields in rules.CATALOGUE.items()],
         "holds": list(rules.HOLDS), "most": rules.MOST_CONDITIONS,
-        "next": f"This will be try {tries + 1}. The bar will be at least t {verdict.bar(tries + 1, MONTHS):.1f}.",
+        "next": f"A new rule that shows a result will be try {tries + 1}; its bar will be at least t {verdict.bar(tries + 1, MONTHS):.1f}.",
         "check": None if check is None else
         f"Self-check: {check['rules']:,} blind rules, {100 * check['over']:.1f} % look special (at most {100 * selfcheck.MOST_OVER:.0f} %), "
-        f"their mean gap is {_pct(check['mean'], 3)} a month: {'passed' if check['ok'] else 'FAILED'}.",
+        f"their mean gap is {_pct(check['mean'], 3)} a month: {'passed' if check['ok'] else 'FAILED'}"
+        f"{' on the second draw' if check.get('draw') == 2 else ''}.",
         "tries": [_judged(row, tries, current) for row in store.newest()],
     }
 

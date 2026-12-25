@@ -14,6 +14,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 import duckdb
@@ -25,7 +26,7 @@ from .costs import EDGES
 
 HARSH = -0.30                      # Shumway (1997), the mean return on a delisting for cause
 MAIN, RAW, LOSS = 0, 1, 2
-VERSION = 2
+VERSION = 3                        # 3: a sale pays what a trade in the company costs on that day
 
 #: (the evening before's columns, companies of its list that can be bought today, today's session) -> companies to buy
 Picker = Callable[[dict, np.ndarray, int], np.ndarray]
@@ -107,20 +108,18 @@ class Book:
         self.held = np.zeros(self.days, dtype=np.int64)
         self.free_at = np.full(self.size, -1, dtype=np.int64)
         self.worth = np.zeros((3, self.size))             # what the running round is worth on the day it ends
-        self.rate = np.zeros(self.size)                   # the cost of selling it; 0 for one that ended as cash
+        self.cash = np.zeros(self.size, dtype=bool)       # its closes stop before the round ends: nothing is left to sell
         self.seen = np.zeros(self.size, dtype=bool)
 
-    def _settle(self, at: int, kept: np.ndarray | None = None, cost: np.ndarray | None = None) -> None:
+    def _settle(self, at: int, cost: Callable[[np.ndarray], np.ndarray], kept: np.ndarray) -> None:
         """The trades of the rounds that end on day ``at``: the whole sale, or for a company kept the way back to one stake,
-        at ``cost``, what a trade in each of ``kept`` costs now."""
+        each at ``cost``, what a trade in the company costs that day."""
         due = np.flatnonzero(self.free_at == at)
         if len(due):
             trade = self.worth[:, due]
-            if kept is not None:
-                self.rate[kept] = cost
-                stays = np.isin(due, kept)
-                trade[:, stays] = np.abs(trade[:, stays] - 1)
-            self.cost[:, at] += (trade * self.rate[due]).sum(axis=1)
+            stays = np.isin(due, kept)
+            trade[:, stays] = np.abs(trade[:, stays] - 1)
+            self.cost[:, at] += (trade * np.where(self.cash[due], 0.0, cost(due))).sum(axis=1)
 
 
 def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cost, stop) -> None:
@@ -128,7 +127,7 @@ def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cos
     session ``first``; ``curve`` is the list's cohort of the day, for one unit."""
     end = min(at + hold, book.days - 1)
     kept = book.free_at[sids] == at
-    book._settle(at, sids[kept], cost[kept])
+    book._settle(at, cost, sids[kept])
     if not len(sids):
         return
     for v, table in enumerate(values):
@@ -139,10 +138,10 @@ def _cohort(book: Book, sids, at: int, hold: int, values, first: int, curve, cos
         line = curve[v] * len(sids)
         book.list_gain[v, at + 1:end + 1] += np.diff(line)
         book.list_base[v, at + 1:end + 1] += line[:-1]
-        book.cost[v, at + 1] += cost[~kept].sum()
+        book.cost[v, at + 1] += cost(sids[~kept]).sum()
         book.worth[v, sids] = path[-1]
     book.held[at + 1:end + 1] += len(sids)
-    book.rate[sids] = np.where(stop[sids] < end, 0.0, cost)
+    book.cash[sids] = stop[sids] < end
     book.free_at[sids] = end
     book.seen[sids] = True
     book.trades += int((~kept).sum())
@@ -161,6 +160,7 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
     carry = {c: np.full(panel.size, np.nan, dtype=np.float32) for c in prices}
     ahead = panel.year(years[0], prices)
     evening: dict | None = None            # the last session's columns: the signals of the first purchase of a year
+    size = np.full(panel.size, np.nan, dtype=np.float32)      # each company's value, the last one known the evening before
     for i, year in enumerate(years):
         first, n = panel.span[year]
         now, ahead = ahead, panel.year(years[i + 1], prices) if i + 1 < len(years) else None
@@ -180,6 +180,8 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
                 broken = can & (table["bad"][end] > table["bad"][t])
                 can &= ~broken
                 pool = np.flatnonzero(can)
+                size = np.where(np.isfinite(evening["cap"]), evening["cap"], size)
+                cost = partial(_cost, costs, size, year < _panel.HALF_YEAR)
                 curve = None
                 for book in books:
                     sids = book.pick(evening, pool, at)
@@ -187,8 +189,8 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
                     sids = sids[~busy]
                     if len(sids) and curve is None:
                         curve = [(v[t:end + 1, pool] / v[t, pool]).mean(axis=1, dtype=np.float64) for v in values]
-                    book.small += int((~(evening["cap"][sids] >= EDGES[0]) & (book.free_at[sids] != at)).sum())
-                    _cohort(book, sids, at, hold, values, first, curve, costs(evening["cap"][sids], year < _panel.HALF_YEAR), stop)
+                    book.small += int((~(size[sids] >= EDGES[0]) & (book.free_at[sids] != at)).sum())
+                    _cohort(book, sids, at, hold, values, first, curve, cost, stop)
                     over = (stop[sids] >= at) & (stop[sids] < first + end)
                     book.ended += int(over.sum())
                     book.ended_unknown += int((over & (unknown[sids] != 1)).sum())
@@ -196,9 +198,14 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
                     if book.counts_skipped and len(cannot):
                         book.skipped += int((book.free_at[book.pick(evening, cannot, at)] <= at).sum())
             evening = {c: rows[c][t].copy() for c in wanted}
+    size = np.where(np.isfinite(evening["cap"]), evening["cap"], size)
     for book in books:
-        book._settle(last)
+        book._settle(last, partial(_cost, costs, size, years[-1] < _panel.HALF_YEAR), np.array([], dtype=np.int64))
     return books
+
+
+def _cost(costs: Costs, size: np.ndarray, early: bool, sids: np.ndarray) -> np.ndarray:
+    return costs(size[sids], early)
 
 
 def _ending_factors(panel: Panel) -> tuple[np.ndarray, np.ndarray]:
