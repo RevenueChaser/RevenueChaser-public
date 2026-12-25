@@ -1,14 +1,15 @@
-/** `candle-chart`: 1-minute candles over their volume, two stacked panes on one time axis (contract §9, §10).
+/** `candle-chart`: candles over their volume, and the indicators the door calculated, in stacked panes on one time axis
+ * (contract §9, §10).
  *
  * TradingView Lightweight Charts (Apache-2.0) draws it, and is fetched only when a chart is on screen, so the first
  * bundle does not carry it. Its logo is an inline style element that the door's CSP refuses, so it is off and the
  * notice the licence asks for is the last line here.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
+import type { AutoscaleInfo, IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 
 import { amsterdamTime, num, price } from '../format/format';
-import { lastIsForming, type Bars } from '../live/bars';
+import { lastIsForming, type Bars, type Indicator } from '../live/bars';
 import { Legend } from './panel';
 import { Notice } from './primitives';
 
@@ -16,10 +17,72 @@ const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day
 const BAR_PX = 4; // a candle's body and wick are apart from here on; the minutes before it are a drag away
 const when = (t: number) => `${DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`;
 
-type Drawn = { chart: IChartApi; candles: ISeriesApi<'Candlestick'>; volume: ISeriesApi<'Histogram'> };
+/** An indicator's own pane adds this to the chart, so the candles keep their height. */
+const OWN_PX = 72;
+const color = (at: number) => `--c${at + 1}`; // the order chosen (§10)
+/** Three digits that say something, also for a MACD of 0.00042. */
+const short = (v: number) => String(Number(v.toPrecision(3)));
+
+type Drawn = {
+  chart: IChartApi;
+  candles: ISeriesApi<'Candlestick'>;
+  volume: ISeriesApi<'Histogram'>;
+  lines: { shape: string; series: ISeriesApi<'Line' | 'Histogram'>[][] };
+  addLine: (kind: string, pane: number) => ISeriesApi<'Line' | 'Histogram'>;
+  tf: number;
+};
+
+/** The indicators' series, made again when another set, or another theme, is on; else only their points are new. */
+function paintLines(drawn: Drawn, bars: Bars, height: number, token: (name: string) => string, running: boolean) {
+  const { chart, lines, addLine } = drawn;
+  const ind = bars.ind ?? [];
+  const [pos, neg, muted, border] = ['--pos', '--neg', '--muted', '--border'].map(token);
+  const shape = JSON.stringify([muted, height, ind.map((i) => i.key)]);
+  if (shape !== lines.shape) {
+    lines.series.flat().forEach((s) => chart.removeSeries(s)); // a pane left empty goes with its last series
+    let own = 1;
+    lines.series = ind.map((i, at) => {
+      if (i.pane === 'own') own += 1;
+      const made = i.series.map((s) => {
+        const series = addLine(s.kind, i.pane === 'own' ? own : 0);
+        series.applyOptions({
+          color: token(color(at)),
+          ...(i.pane === 'own' ? { priceFormat: { type: 'custom', formatter: short, minMove: 1e-6 } } : {}),
+          ...(i.range ? { autoscaleInfoProvider: (): AutoscaleInfo => ({ priceRange: { minValue: i.range![0], maxValue: i.range![1] } }) } : {}),
+        });
+        return series;
+      });
+      i.guides?.forEach((price) => made[0].createPriceLine({ price, color: border, lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: '' }));
+      return made;
+    });
+    chart.panes().forEach((p, i) => p.setStretchFactor([height * 0.75, height * 0.25][i] ?? OWN_PX));
+    lines.shape = shape;
+  }
+  const last = bars.t.length - 1;
+  ind.forEach((i, at) => i.series.forEach((s, k) => {
+    lines.series[at][k].setData(bars.t.map((t, x) => {
+      const value = s.v[x];
+      if (value === null) return { time: t as UTCTimestamp };
+      const grey = x < i.from || (running && x === last);
+      return {
+        time: t as UTCTimestamp, value,
+        ...(grey ? { color: muted } : s.kind === 'hist' ? { color: value >= 0 ? pos : neg } : {}),
+      };
+    }));
+  }));
+}
+
+const figure = (v: number) => (Math.abs(v) >= 1 ? num(v, 2) : short(v));
+
+/** An indicator's last numbers, each with its line's name where it has more than one. */
+function lastValue({ series, from }: Indicator, i: number): string {
+  const said = series.map((s) => `${s.name ? `${s.name} ` : ''}${s.v[i] === null || s.v[i] === undefined ? '—' : figure(s.v[i])}`).join(' · ');
+  return i < from ? `${said} (not settled yet)` : said;
+}
 
 /** Colours from the tokens in force, then the bars; the forming bar is muted, never a finished candle (§10). */
-function paint({ chart, candles, volume }: Drawn, host: Element, bars: Bars, running: boolean) {
+function paint(drawn: Drawn, host: Element, bars: Bars, height: number, running: boolean) {
+  const { chart, candles, volume } = drawn;
   const style = getComputedStyle(host);
   const token = (name: string) => style.getPropertyValue(name).trim();
   const [pos, neg, muted, grid, border] = ['--pos', '--neg', '--muted', '--grid', '--border'].map(token);
@@ -55,17 +118,31 @@ function paint({ chart, candles, volume }: Drawn, host: Element, bars: Bars, run
       color: i === forming ? muted : bars.c[i] >= bars.o[i] ? pos : neg,
     })),
   );
+  paintLines(drawn, bars, height, token, running);
+  const tf = bars.tf ?? 1;
+  if (tf !== drawn.tf) chart.timeScale().resetTimeScale(); // another bar size starts at its newest candle
+  drawn.tf = tf;
 }
 
-export type CandleChartProps = { bars: Bars; label: string; nowMs: number; height?: number };
+export type CandleChartProps = {
+  bars: Bars;
+  label: string;
+  nowMs: number;
+  /** The candles and their volume; an indicator with a pane of its own comes on top of it. */
+  height?: number;
+  /** An indicator's name and rule in a sentence, by its id. */
+  rules?: Readonly<Record<string, string>>;
+};
 
-export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartProps) {
+export function CandleChart({ bars, label, nowMs, height = 320, rules = {} }: CandleChartProps) {
   const forming = lastIsForming(bars, nowMs);
   const [failed, setFailed] = useState(false);
   const host = useRef<HTMLDivElement | null>(null);
   const drawn = useRef<Drawn | null>(null);
-  const latest = useRef({ bars, forming });
-  latest.current = { bars, forming };
+  const latest = useRef({ bars, height, forming });
+  latest.current = { bars, height, forming };
+  const ind = bars.ind ?? [];
+  const tf = bars.tf ?? 1;
 
   useEffect(() => {
     const element = host.current;
@@ -73,11 +150,11 @@ export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartPro
     if (element === null || typeof ResizeObserver === 'undefined') return;
     let gone = false;
     const repaint = () => {
-      if (drawn.current !== null) paint(drawn.current, element, latest.current.bars, latest.current.forming);
+      if (drawn.current !== null) paint(drawn.current, element, latest.current.bars, latest.current.height, latest.current.forming);
     };
     const theme = new MutationObserver(repaint);
     const scheme = window.matchMedia('(prefers-color-scheme: light)');
-    void import('lightweight-charts').then(({ createChart, CandlestickSeries, HistogramSeries }) => {
+    void import('lightweight-charts').then(({ createChart, CandlestickSeries, HistogramSeries, LineSeries }) => {
       if (gone) return;
       const chart = createChart(element, {
         autoSize: true,
@@ -95,9 +172,11 @@ export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartPro
       });
       const candles = chart.addSeries(CandlestickSeries, { priceLineVisible: false });
       const volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceLineVisible: false }, 1);
-      chart.panes()[0].setStretchFactor(3);
-      chart.panes()[1].setStretchFactor(1);
-      drawn.current = { chart, candles, volume };
+      const quiet = { priceLineVisible: false, lastValueVisible: false };
+      const addLine = (kind: string, pane: number) => kind === 'hist'
+        ? chart.addSeries(HistogramSeries, quiet, pane)
+        : chart.addSeries(LineSeries, { ...quiet, lineWidth: 1, lineStyle: kind === 'dashed' ? 2 : 0, crosshairMarkerVisible: false }, pane);
+      drawn.current = { chart, candles, volume, lines: { shape: '', series: [] }, addLine, tf: latest.current.bars.tf ?? 1 };
       repaint();
       theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       scheme.addEventListener('change', repaint);
@@ -114,34 +193,38 @@ export function CandleChart({ bars, label, nowMs, height = 320 }: CandleChartPro
   }, []);
 
   useEffect(() => {
-    if (drawn.current !== null && host.current !== null) paint(drawn.current, host.current, bars, forming);
-  }, [bars, forming]);
+    if (drawn.current !== null && host.current !== null) paint(drawn.current, host.current, bars, height, forming);
+  }, [bars, height, forming]);
 
   const i = bars.t.length - 1;
+  const own = ind.filter((x) => x.pane === 'own').length;
+  const candle = tf === 1 ? 'minute' : `${tf}-minute candle`;
   return (
     <div className="rc-chart" data-rc="candle-chart" aria-label={label}>
       {failed ? (
         <Notice tone="amber">The chart could not be loaded. Load the page again to try once more.</Notice>
       ) : (
         <>
-          <div className="rc-chart-canvas" ref={host} style={{ height }} />
+          <div className="rc-chart-canvas" ref={host} style={{ height: height + own * OWN_PX }} />
           <Legend
             entries={[
-              { name: 'Up minute', token: '--pos' },
-              { name: 'Down minute', token: '--neg' },
-              ...(forming ? [{ name: 'Minute still running', token: '--muted' }] : []),
+              { name: `Up ${tf === 1 ? 'minute' : 'candle'}`, token: '--pos' },
+              { name: `Down ${tf === 1 ? 'minute' : 'candle'}`, token: '--neg' },
+              ...(forming ? [{ name: `${tf === 1 ? 'Minute' : 'Candle'} still running`, token: '--muted' }] : []),
+              ...ind.map((x, at) => ({ name: x.label, token: color(at), value: lastValue(x, i) })),
             ]}
           />
         </>
       )}
       {i >= 0 && (
         <p className="rc-candle-last" data-rc="candle-last">
-          {`${forming ? 'Running' : 'Last'} minute ${when(bars.t[i])}: open ${price(bars.o[i])}, high ${price(bars.h[i])}, low ${price(bars.l[i])}, close ${price(bars.c[i])}, volume ${num(bars.v[i])}.`}
+          {`${forming ? 'Running' : 'Last'} ${candle} ${when(bars.t[i])}: open ${price(bars.o[i])}, high ${price(bars.h[i])}, low ${price(bars.l[i])}, close ${price(bars.c[i])}, volume ${num(bars.v[i])}.`}
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">
-        One-minute trades in regular hours, two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ
+        {tf === 1 ? 'One-minute trades' : `${tf}-minute candles, made here from one-minute trades,`} in regular hours, two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ
         from IBKR&apos;s settled figure until the chart is opened again.
+        {ind.length > 0 && ` ${[...new Set(ind.map((x) => rules[x.key.split(':')[0]]))].join(' ')} Grey: not settled yet, or the candle still running.`}
       </p>
       <p className="rc-chart-method" data-rc="chart-notice">
         Charting by <a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a> · Copyright (c) 2025

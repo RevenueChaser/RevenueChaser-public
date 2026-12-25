@@ -1,5 +1,5 @@
 /** The live screen (#1765), at `?view=live&list=<id>&sym=<ticker>`: one watch list, its prices as the ingest sees
- * them, and the 1-minute chart of the ticker opened from it (#1684).
+ * them, and the chart of the ticker opened from it, with its bar size and indicators (`tf=`, `ind=`; #1684).
  *
  * Plan section 4 rules 6-9: a feed-down banner from `rc:feed`; a quiet symbol shows its quote's age, never "stale"
  * (A8); outside US market hours "closed" with the last quote and its time; every live price carries a live mark
@@ -7,11 +7,13 @@
  */
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 
-import { CandleChart, Notice, Panel, SkeletonRows, SymbolTile } from '../components';
+import { CandleChart, Notice, Panel, SegmentedControl, SkeletonRows, SymbolTile } from '../components';
 import { amsterdamTime, num, price, sameSession, stamp } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { startBars, type Bars } from './bars';
 import { FlowPanel } from './FlowPanel';
+import { IndicatorMenu } from './IndicatorMenu';
+import { clean, keepChoice, loadRegistry, query, startChoice, type Choice, type Registry } from './indicators';
 import { QuoteStore, startStream, useFeed, useQuote, type Feed } from './quotes';
 import './live.css';
 
@@ -99,19 +101,28 @@ function Row({ store, sym, why, nowMs, open, chosen, onLists, onChoose, onOpenLi
   );
 }
 
-type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void; flow: boolean; onFlow: () => void };
+type ChartProps = { store: QuoteStore; sym: string; feed: Feed; nowMs: number; open: boolean; size: keyof typeof CHART_PX; onSize: (size: keyof typeof CHART_PX) => void; flow: boolean; onFlow: () => void;
+  choice: Choice; onChoice: (choice: Choice) => void; registry: Registry | null; menu: boolean; onMenu: () => void };
 
 /** The opened ticker's panel. Keyed by its ticker, so one name's bars never stand under another's title. */
-function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow }: ChartProps) {
+function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow, choice, onChoice, registry, menu, onMenu }: ChartProps) {
   const [bars, setBars] = useState<Bars | null>(null);
   const q = useQuote(store, sym);
-  useEffect(() => startBars(sym, setBars), [sym]);
+  const [refused, setRefused] = useState<string | null>(null);
+  const ask = query(choice);
+  useEffect(() => {
+    setRefused(null);
+    // The last chart stays until the new choice is answered.
+    return startBars(sym, setBars, fetch, ask, setRefused);
+  }, [sym, ask]);
+  const rules = useMemo(() => Object.fromEntries(registry?.indicators.map((r) => [r.id, `${r.label}: ${r.rule}.`]) ?? []), [registry]);
   const why = feed.not_live[sym] ?? bars?.error;
+  const tf = bars?.tf ?? 1;
   return (
     <Panel
       title={sym}
-      scope="1 min"
-      description="The opened ticker's trades, minute by minute, as IBKR streams them."
+      scope={`${tf} min`}
+      description={`The opened ticker's trades, ${tf === 1 ? 'minute by minute' : `${tf} minutes a candle`}, as IBKR streams them.`}
       honestScope="Regular hours of the last two trading days; up to four tickers are charted at once."
       segmented={{ label: 'Chart size', options: ['Compact', 'Expanded'], selected: size, onSelect: (s) => onSize(s as keyof typeof CHART_PX) }}
       footer={{ source: 'IBKR', asof: bars === null ? null : new Date(bars.ts * 1000).toISOString(), nowMs, build: 'live, unsettled' }}
@@ -121,8 +132,18 @@ function ChartPane({ store, sym, feed, nowMs, open, size, onSize, flow, onFlow }
         <QuoteMark ts={q?.ts} why={feed.not_live[sym]} nowMs={nowMs} open={open} whole />
         <button type="button" className="rc-button" aria-pressed={flow} onClick={onFlow}>Options flow</button>
       </p>
+      {registry !== null && (
+        <div className="rc-live-tools">
+          <SegmentedControl label="Bar size" options={registry.sizes.map((m) => `${m}m`)} selected={`${choice.tf}m`} onSelect={(m) => onChoice({ ...choice, tf: parseInt(m, 10) })} />
+          <button type="button" className="rc-button" aria-expanded={menu} onClick={onMenu}>
+            Indicators{choice.ind.length > 0 && ` ${choice.ind.length}`}
+          </button>
+        </div>
+      )}
+      {registry !== null && menu && <IndicatorMenu registry={registry} on={choice.ind} onChange={(ind) => onChoice({ ...choice, ind })} />}
+      {refused !== null && <Notice tone="amber" detail={refused}>The door does not take this choice, so the chart does not follow it.</Notice>}
       {bars !== null && bars.t.length > 0 ? (
-        <CandleChart bars={bars} label={`${sym}, one-minute candles and volume`} nowMs={nowMs} height={CHART_PX[size]} />
+        <CandleChart bars={bars} label={`${sym}, ${tf}-minute candles and volume`} nowMs={nowMs} height={CHART_PX[size]} rules={rules} />
       ) : why !== undefined ? (
         <Notice tone="amber" detail={why}>IBKR gives no minute bars for {sym}.</Notice>
       ) : feed.state !== 'live' ? (
@@ -163,6 +184,22 @@ export default function LiveScreen() {
   const [flow, setFlow] = useState(() => asked !== null && start.get('flow')?.toUpperCase() === asked);
   const hidden = useSyncExternalStore(onVisibility, isHidden);
   const [size, setSize] = useState<keyof typeof CHART_PX>('Compact');
+  const [choice, setChoice] = useState(() => startChoice(start)); // one for every ticker
+  const [registry, setRegistry] = useState<Registry | null>(null);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    loadRegistry().then((got) => {
+      if (gone) return;
+      setRegistry(got);
+      setChoice((c) => clean(c, got));
+    }, () => undefined); // the plain chart needs no registry
+    return () => { gone = true; };
+  }, []);
+  function chooseChart(next: Choice) {
+    setChoice(next);
+    keepChoice(next);
+  }
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const { feed, reached } = useFeed(store);
@@ -285,7 +322,8 @@ export default function LiveScreen() {
         </div>
         {sym !== null && (
           <div className="rc-live-chart" data-flow={flow}>
-            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={live} size={size} onSize={setSize} flow={flow} onFlow={toggleFlow} />
+            <ChartPane key={sym} store={store} sym={sym} feed={feed} nowMs={nowMs} open={live} size={size} onSize={setSize} flow={flow} onFlow={toggleFlow}
+              choice={choice} onChoice={chooseChart} registry={registry} menu={menu} onMenu={() => setMenu(!menu)} />
             {flow && <FlowPanel key={`flow-${sym}`} sym={sym} feed={feed} reached={reached} paused={released || (hidden && !open)} nowMs={nowMs} />}
           </div>
         )}
