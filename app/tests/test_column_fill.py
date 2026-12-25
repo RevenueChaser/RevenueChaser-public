@@ -297,23 +297,22 @@ def test_every_column_of_sector_rotations_table_is_counted(monkeypatch):
     assert _empty(column_fill.count("module_sector_rotation")["rows"]) == ["flow_1w", "flow_4w"]
 
 
-def _leaps(monkeypatch, contracts: dict, matched: dict) -> dict:
+def _leaps(monkeypatch, *sessions: tuple) -> dict:
+    """The count of LEAPS over ``sessions``, newest first: ``(contracts, matched, with an opened share)``."""
     from revenuechaser.rcdata import read
-    monkeypatch.setattr(read, "far_contract_sessions", lambda: [{"session_date": d, "matched": n} for d, n in matched.items()])
-    monkeypatch.setattr(read, "far_contracts", lambda day: contracts[day])
+    monkeypatch.setattr(read, "far_contract_sessions", lambda: [
+        {"contracts": n, "matched": matched, "with_premium": 0, "with_volume": n, "with_open_interest": n, "with_opened_share": share}
+        for n, matched, share in sessions])
     return column_fill.count("module_leaps")
 
 
 def test_leaps_opened_share_is_counted_on_the_session_whose_open_interest_is_read(monkeypatch):
-    new, old = date(2026, 12, 22), date(2026, 12, 21)
-    waiting = {"premium": None, "volume": 5, "open_interest": 8, "opened_share": None}
-    contracts = {new: [waiting] * 3, old: [{**waiting, "opened_share": 0.4}] * 2}
-    counts = _leaps(monkeypatch, contracts, {new: 0, old: 2})
+    counts = _leaps(monkeypatch, (3, 0, 0), (2, 2, 2))
     assert counts["rows"] == {"rows": 3, "cols": {"premium": ["Premium", 0], "volume": ["Volume", 3], "open_interest": ["Open int.", 3]}}
     assert counts["matched"] == {"rows": 2, "cols": {"opened_share": ["Opened share", 2]}}
-    assert _leaps(monkeypatch, contracts, {new: 1, old: 2})["matched"]["rows"] == 2              # the newest is read in part
-    assert _empty(_leaps(monkeypatch, contracts, {new: 0, old: 0})["matched"]) == ["opened_share"]     # nothing is matched any more
-    assert _leaps(monkeypatch, {}, {}) == {}
+    assert _leaps(monkeypatch, (3, 1, 1), (2, 2, 2))["matched"]["rows"] == 2                     # the newest is read in part
+    assert _empty(_leaps(monkeypatch, (3, 0, 0), (2, 0, 0))["matched"]) == ["opened_share"]      # nothing is matched any more
+    assert _leaps(monkeypatch) == {}
 
 
 def test_the_longest_watch_list_is_counted_on_every_tab(monkeypatch):
@@ -343,8 +342,7 @@ def test_the_longest_watch_list_is_counted_on_every_tab(monkeypatch):
 
 
 def test_every_listed_column_is_one_its_board_counts(run, monkeypatch):
-    day = date(2026, 12, 22)
-    counted = {RADAR: run(8)["counts"]["fill"][RADAR]["rows"]["cols"], "module_leaps": _leaps(monkeypatch, {day: []}, {day: 1})["rows"]["cols"]}
+    counted = {RADAR: run(8)["counts"]["fill"][RADAR]["rows"]["cols"], "module_leaps": _leaps(monkeypatch, (1, 1, 1))["rows"]["cols"]}
     assert LISTED and [(b, c) for b, c in LISTED if c not in counted[b]] == [] and min(LISTED.values()) > 0
 
 
@@ -355,19 +353,19 @@ def test_a_board_without_a_page_is_not_counted(monkeypatch, tmp_path):
 
 @pytest.fixture
 def due(monkeypatch, tmp_path):
-    """Three boards that are read on demand: the list of what was read; ``read.on[name]`` runs at a read."""
+    """Three boards: the list of what was read. ``due.value`` is their column's value, ``due.on[name]`` runs at a read."""
     class Read(list):
-        on: dict
+        value = 1
 
     read = Read()
+    read.on = {}
 
     def reader(name):
         def rows(_page):
             read.append(name)
             read.on.get(name, lambda: None)()
-            return {"rows": ([{"c": None}] * 10, {"c": ("C", lambda row: row["c"])})}
+            return {"rows": ([{"c": read.value}] * 10, {"c": ("C", lambda row: row["c"])})}
         return rows
-    read.on = {}
     monkeypatch.setattr(column_fill.config, "MARKET_DIR", tmp_path)
     monkeypatch.setattr(column_fill, "_counted", {})
     monkeypatch.setattr(column_fill, "READERS", {"first": ("First", None, reader("first")), "file": ("File", "SWING_LATEST", reader("file")),
@@ -377,25 +375,29 @@ def due(monkeypatch, tmp_path):
 
 def test_a_board_is_due_once_after_a_start_and_one_without_a_page_after_each_build(due, tmp_path):
     column_fill.count_due()
-    assert due == ["first", "file", "asked"] and [i["name"] for i in column_fill.named()] == ["Asked", "File", "First"]
+    assert due == ["first", "file", "asked"]
     (tmp_path / "prices.20261225T0300.duckdb").touch()             # a build that still runs
     column_fill.count_due()
     assert len(due) == 3
     (tmp_path / "prices.duckdb").touch()
     column_fill.count_due()
     assert due[3:] == ["first", "asked"]
-    assert column_fill.after_job(["file", "module_welcome"]) == {"file": {"rows": {"rows": 10, "cols": {"c": 0}}}}
-    assert due[5:] == ["file"]
+    assert column_fill.after_job(["file", "first", "module_welcome"]) == {"file": {"rows": {"rows": 10, "cols": {"c": 10}}}}
+    assert due[5:] == ["file"]                                     # no job waits for a board without a page
+    column_fill.count_due()
+    assert due[6:] == ["first"]
 
 
-def test_a_board_that_cannot_be_read_hides_no_other_and_is_asked_again(due):
+def test_a_board_that_cannot_be_read_hides_no_other_and_a_name_goes_at_the_next_look(due):
     def broken():
         raise ValueError("broken")
-    due.on["first"] = broken
+    due.on["first"], due.value = broken, None
     column_fill.count_due()
     assert [i["name"] for i in column_fill.named()] == ["Asked", "File"]
+    due.on.clear()
+    due.value = 1
     column_fill.count_due()
-    assert due[3:] == ["first"]
+    assert column_fill.named() == [] and due[3:] == ["first", "file", "asked"]
 
 
 def test_a_page_a_job_counted_meanwhile_is_not_judged_by_the_older_one(due, monkeypatch):

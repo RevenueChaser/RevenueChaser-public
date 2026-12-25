@@ -191,15 +191,18 @@ def _rotation(_page) -> dict:
 
 
 def _leaps(_page) -> dict:
+    """Counted by the store: a session holds about 50,000 contracts, too many to read into the dashboard."""
     from revenuechaser.rcdata import read
     sessions = read.far_contract_sessions()[:2]
     if not sessions:
         return {}
-    newest = read.far_contracts(sessions[0]["session_date"])
+
+    def counted(session: dict, labels: dict) -> tuple:         # one stand-in row per contract, the first ``with_<column>`` have a value
+        return range(session["contracts"]), {
+            key: (label, lambda at, n=session[f"with_{key}"]: True if at < n else None) for key, label in labels.items()}
     # A session's opened share needs the next evening's open interest, so it is counted on the one of the two that has it.
-    matched = max(sessions, key=lambda s: s["matched"])["session_date"]
-    return {"rows": (newest, _keyed({"premium": "Premium", "volume": "Volume", "open_interest": "Open int."})),
-            "matched": (newest if matched == sessions[0]["session_date"] else read.far_contracts(matched), _keyed({"opened_share": "Opened share"}))}
+    return {"rows": counted(sessions[0], {"premium": "Premium", "volume": "Volume", "open_interest": "Open int."}),
+            "matched": counted(max(sessions, key=lambda s: s["matched"]), {"opened_share": "Opened share"})}
 
 
 def _lists(_page) -> dict:
@@ -319,8 +322,11 @@ def _judge(counted: dict[str, dict]) -> None:
 
 
 def after_job(boards: list[str]) -> dict:
-    """Count the boards a job wrote and judge each: ``{board: {table: {"rows", "cols": {column: rows with a value}}}}``."""
-    mine = [board for board in boards if board in READERS]
+    """Count the boards a job wrote and judge each: ``{board: {table: {"rows", "cols": {column: rows with a value}}}}``. One
+    without a file takes seconds to read, so it is left to ``watch``, which finds it not counted."""
+    mine = [board for board in boards if board in READERS and READERS[board][1]]
+    for board in set(boards) - set(mine):
+        _counted.pop(board, None)
     if not mine:
         return {}
     built = _built()
@@ -334,11 +340,12 @@ def after_job(boards: list[str]) -> dict:
 
 
 def count_due() -> None:
-    """Count the boards not counted since the start, and those without a file after a build."""
-    built = _built()
+    """Count the boards not counted since the start, those without a file after a build, and those with a named column: the
+    name goes within the hour when the column is back or a read had failed."""
+    built, standing = _built(), {column["board"] for column in named()}
     for board, (_, page, _) in READERS.items():
         last = _counted.get(board)
-        if last is not None and (page or last == built):
+        if last is not None and (page or last == built) and board not in standing:
             continue
         try:
             counts = count(board)
