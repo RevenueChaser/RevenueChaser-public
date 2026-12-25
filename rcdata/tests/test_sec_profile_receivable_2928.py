@@ -107,7 +107,10 @@ def test_a_share_its_own_quote_gives_as_another_percent_is_taken_out():
 
 @pytest.mark.parametrize("share, quote, tagged", [
     (0.12, "Acme accounted for more than 10% of net sales.", ""),
+    (0.12, "Customers of 10% or more of net sales are in the table below.", ""),
+    (0.12, "Acme is a customer with sales greater than 10% of the total.", ""),
     (0.20, "Acme and Bolt together were 35% of net sales.", ""),
+    (0.31, "Four customers accounted for approximately 97.5% of net sales.", ""),
     (0.105, "Acme accounted for 10,5% of revenue.", ""),
     (0.12, "Acme bought 40% of the units we sold.", "- Acme: 12.0% of revenue in the year ended 2026-06-30\n"),
     (0.12, "Acme bought twelve percent of our output.", ""),
@@ -118,6 +121,8 @@ def test_a_percent_that_is_not_that_customers_own_leaves_the_share(share, quote,
     assert _checked(quote, share, message)["share"] == share
     assert _checked("Acme accounted for 40% of net sales.", share)["share"] is None
     assert _checked("Acme accounted for 40% of net sales; no other customer exceeded 10%.", share)["share"] is None
+    assert _checked("Two customers, Acme and Bolt, were 40% and 25% of net sales.", share)["share"] is None
+    assert _checked("Two customers each accounted for 40% of net sales.", share)["share"] is None
 
 
 def test_another_customers_tagged_share_does_not_save_a_wrong_one():

@@ -292,8 +292,13 @@ _RECEIVABLE = re.compile(r"\breceivables?\b", re.I)
 _SALES = re.compile(r"\b(sales|revenues?)\b", re.I)
 _PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:%|per\s?cent\b)", re.I)
 #: A percent that is a floor, or one of several customers together, says nothing against one customer's own share.
-_FLOOR = re.compile(r"\b(more than|over|at least|exceed\w*|in excess of|greater than)\s+(?=\d)" + _PERCENT.pattern, re.I)
+_FLOOR = re.compile(r"\b(more than|over|above|at least|no less than|exceed\w*|in excess of|greater than)\s+(?=\d)"
+                    + _PERCENT.pattern + "|" + _PERCENT.pattern + r"\s+or\s+(more|greater|higher|above)\b", re.I)
 _TOGETHER = re.compile(r"\b(together|combined|collectively|aggregate|total of)\b", re.I)
+#: "Four customers accounted for 97.5%": one percent for all of them, unless the quote says "each".
+_GROUP = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d)\s+(\w+\s+){0,3}"
+                    r"(customers|clients|distributors)\b", re.I)
+_EACH = re.compile(r"\beach\b", re.I)
 _TAGGED = re.compile(r"^- (.+): (\d+\.\d)% of revenue in the year ended ", re.M)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
@@ -315,6 +320,8 @@ def _another_percent(party: dict, message: str) -> bool:
     share, quote = party["share"], party.get("quote") or ""
     stated = [float(x.replace(",", ".")) for x in _PERCENT.findall(_FLOOR.sub(" ", quote))]
     if not stated or _TOGETHER.search(quote):
+        return False
+    if len(stated) == 1 and _GROUP.search(quote) and not _EACH.search(quote):
         return False
     me = resolve_key(party.get("name"))
     if any(resolve_key(name) == me and pct == f"{100 * share:.1f}" for name, pct in _TAGGED.findall(message)):
