@@ -20,11 +20,13 @@
     "module_swing_potential",
     "module_welcome",
     "module_earnings_radar",
-    "module_lifecycle"
+    "module_lifecycle",
+    "module_sec_13f",
+    "shell"
   ],
   "boards": {
     "shell": {
-      "compared_at": "",
+      "compared_at": "cb8167430d8525e20668a2ecb18f57ecef73e043",
       "ids": {
         "SH1": {"item": "Theme Dark / Light / Auto button in the bar", "state": "changed", "note": "The picker stands on Settings, Appearance; the bar has none: v2/web/src/settings/SettingsScreen.tsx:83.", "proof": "v2/web/tests/settings.spec.ts::picking Light on Appearance turns the page and the Grafana frame light"},
         "SH2": {"item": "Sidebar groups (Home, Research, Classification, Screeners, Ownership, Ops), collapse remembered, 64 px rail", "state": "changed", "note": "The rail is 84 px from 1440 px, not a sidebar, and its groups are there at 64 px too (avo 23 Dec 2026, \"35% kadar olsun, yazilari sigdir\"). VIX has no v1 tab; it stands in Research.", "proof": "v2/web/src/components/rail.test.tsx::opens and closes a group by its name, and the next visit finds it closed"},
@@ -653,7 +655,7 @@
       }
     },
     "module_sec_13f": {
-      "compared_at": "a2406aa1a29e9af11fe829bd58ebdf0892bc7678",
+      "compared_at": "cb8167430d8525e20668a2ecb18f57ecef73e043",
       "shell": {
         "SH6a": "v2/web/src/sec13f/Sec13fScreen.test.tsx::REFRESH asks for the store-only run, there is no Fetch press, and a locked store is said while the rows stay (OF12, SH9a)",
         "SH9a": "v2/web/src/sec13f/Sec13fScreen.test.tsx::REFRESH asks for the store-only run, there is no Fetch press, and a locked store is said while the rows stay (OF12, SH9a)",
@@ -712,7 +714,7 @@
         "OF14": {"item": "ETFs tab: the N-PORT note; Investors: the tags box", "state": "same", "note": "v1's note and box, whole.", "proof": "v2/web/src/sec13f/Sec13fTabs.test.tsx::forty holdings and the rest on a press, what was sold out, and the N-PORT note (OF14) + v2/web/src/sec13f/Sec13fTabs.test.tsx::opens on v1's default filer with tiles, chart, style, tags and the ten largest holdings"},
         "OF15": {"item": "Footer: source and build time, all three tabs", "state": "same", "note": "v2's footer line, under every tab.", "proof": "v2/web/src/sec13f/Sec13fTabs.test.tsx::every tab ends in the source and the build (OF15)"},
         "OF16": {"item": "Congress tab: counts, search, table, 50 a step, paper reports, the legal note, #congress", "state": "same", "note": "v1's counts, search, columns, fifty a step, paper reports and legal note. A press on Traded or Filed sorts.", "proof": "v2/web/src/sec13f/Sec13fTabs.test.tsx::fifty a step, a search in the browser, the paper reports and the legal note + v2/web/src/sec13f/Sec13fTabs.test.tsx::a store that cannot be read says so and can be asked again + v2/web/src/sec13f/tabs.test.ts::searches ticker, company and member, and the caption counts what is shown and what is not"},
-        "OF17": {"item": "Lobbying spend in the opened row (#1864 part 2)", "state": "same", "note": "v1's newest amount, eight quarters, star, filers and source words. The quarters stand one a line, newest first, because the panel is narrower than v1's row.", "proof": "v2/web/src/sec13f/Sec13fScreen.test.tsx::has the company's lobbying: eight quarters, the star of one not complete, and who filed (OF17) + v2/web/src/sec13f/Sec13fScreen.test.tsx::says when the lobbying is what outside firms report, and how many of the filers it shows (OF17) + v2/android/app/src/test/java/com/revenuechaser/v2/Sec13fTest.kt::lobbyingIsV1sEightQuartersItsStarAndItsFilers"},
+        "OF17": {"item": "Lobbying spend in the opened row (#1864 part 2)", "state": "changed", "note": "v1's newest amount, eight quarters, star, filers and source words. Where v1 draws upright bars, oldest first, the quarters stand one a line with a level bar, newest first and written 2026 Q3, because the panel is narrower than v1's row: v2/web/src/sec13f/Extras.tsx:243.", "proof": "v2/web/src/sec13f/Sec13fScreen.test.tsx::has the company's lobbying: eight quarters, the star of one not complete, and who filed (OF17) + v2/web/src/sec13f/Sec13fScreen.test.tsx::says when the lobbying is what outside firms report, and how many of the filers it shows (OF17) + v2/android/app/src/test/java/com/revenuechaser/v2/Sec13fTest.kt::lobbyingIsV1sEightQuartersItsStarAndItsFilers"},
         "OF18": {"item": "The page draws itself again after a build or on a new day", "state": "changed", "note": "The page says that a newer build is in the store and leaves the press to the reader; a draw that runs is said, and its rows are read when it ends: v2/design/CONTRACT.md:515.", "proof": "v2/web/src/sec13f/Sec13fScreen.test.tsx::a newer build in the store and a draw that is running are said; the board is not drawn again by itself (OF13) + v2/web/src/sec13f/data.test.ts::a newer build in the store is said, the same one and an unknown one are not + v2/web/src/sec13f/Sec13fScreen.test.tsx::asks again while a draw runs, also after an answer that failed, and reads the new rows when it ends (OF18)"}
       }
     },
