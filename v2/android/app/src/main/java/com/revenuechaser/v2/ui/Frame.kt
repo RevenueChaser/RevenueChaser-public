@@ -326,7 +326,7 @@ fun RcBottomBar(
     var open by remember { mutableStateOf<String?>(null) }
     // Above Android's own gesture strip, where a sideways swipe changes the app.
     BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
-        // The six fit side by side; with a large system font the row is wider than the screen and scrolls.
+        // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
         Row(
             Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).fillMaxHeight().selectableGroup(),
             horizontalArrangement = Arrangement.SpaceBetween,
