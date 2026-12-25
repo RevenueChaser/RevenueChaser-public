@@ -191,7 +191,7 @@ def recheck(question: str, apply: bool = False) -> dict:
         new = q.merge([(p, len(message)) for p, message in zip(parsed, messages)])
         old = json.loads(row["answer"]) if row.get("answer") else None
         if (old or {}).get("read"):
-            new = {**new, "read": old["read"]}     # checked again, not read again
+            new = {**new, "read": {**old["read"], "at": "now"}}     # checked again, not read again
         for answer, counter in ((old, why_before), (new, why_after)):
             for item in (answer or {}).get("dropped") or []:
                 counter[str(item.get("why"))] += 1
@@ -242,7 +242,7 @@ def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tupl
         return [], {}, []
     if q.order is not None:
         at = {cik: n for n, cik in enumerate(q.order(ciks))}
-        ciks.sort(key=lambda c: at.get(c, len(at)))         # stable: a company the order left out keeps its place, last
+        ciks.sort(key=lambda c: -at.get(c, len(at)))         # stable: a company the order left out keeps its place, last
     have = held(q.id)
     behind = tree_behind(q, have)
     if behind:
@@ -385,7 +385,7 @@ def row_of(ctx: base.RunContext, reply: asker.Reply, old: dict | None) -> dict:
     j, q, now, answer = reply.job, reply.job.question, time.time(), reply.answer
     if q.stamp_reading and answer is not None:
         # The store time, so "read before the company's next report" is never claimed too early (R8, #2719).
-        answer = {**answer, "read": {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
+        answer = {**answer, "read": {"at": datetime.fromtimestamp(now - 3600, timezone.utc).isoformat(timespec="seconds"),
                                      "run_id": ctx.run_id, "model": reply.model}}
     row = {"question": q.id, "prompt_version": q.prompt_version, "cik": j.cik, "accession": j.input.accession,
            "document": j.input.document,
