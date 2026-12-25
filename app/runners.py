@@ -14,6 +14,7 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.core import calendar, job_lock, ledger, v2_widget_parts
+from . import board_alerts
 from .jobs import GAPS, JobMessage, run_id
 
 logger = logging.getLogger(__name__)
@@ -961,6 +962,7 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
                 extras={**v2_widget_parts.asymmetric_growth({"cards": cards}), **v2_split.head_part(result), **detail},
                 envelope_data=view, layout=ag_layout())
     if not no_fetch:
+        board_alerts.after_run("module_asymmetric_growth", result, cards, _run_asof(result))
         # Only a Fetch rewrites the durable per-ticker table; a Refresh renders and leaves it alone (#145 D5).
         ticker_store.write_from_cards(result["cards"], result.get("asof"))
         from revenuechaser.core.reporting_common import write_artifact
@@ -1006,6 +1008,7 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
                  extras={**_price_parts(), **v2_split.head_part(payload), **rules}, envelope_data=view,
                  layout=swing_layout(v2_split.RECLAIMS in payload))
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
+        board_alerts.after_run("module_swing_potential", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
     _end_empty_fetch(payload, no_fetch)
@@ -1044,6 +1047,7 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
                  extras={**v2_head_part(payload), **v2_matrix_part(payload), **detail}, envelope_data=view,
                  layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
+        board_alerts.after_run("module_fundamentals", payload, (data or {}).get("rows"), _run_asof(payload))
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
         fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source

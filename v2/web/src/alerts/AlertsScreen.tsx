@@ -1,4 +1,4 @@
-/** The Alerts screen (#1238 step 17): set a price, see what is armed and what fired. Not a board: it has no run and no
+/** The Alerts screen (#1238 step 17): set a price or a board condition, see what is armed and what fired. Not a board: it has no run and no
  * data day. The messages reach avo through the phone app; this screen says whether that path works. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -8,13 +8,15 @@ import { SuggestBox } from '../components/suggest';
 import { matchTickers, useTickerNames } from '../components/tickers';
 import { amsterdamTime, stamp } from '../format/format';
 import { useWatchLists, WatchSheet } from '../screener/watch';
+import { BoardAlerts } from './BoardAlerts';
 import { distance, kept, money, NeedsYes, OPS, phoneLine, priceFrom, readWatch, watchLine, type Alert, type Kept, type Message, type Op, type Watch } from './data';
 import './alerts.css';
 
 const KEY = 'alerts';
 const READ_EVERY_MS = 15_000;
 const NONE_HERE = 'The Alerts screen has nothing to add, save or lay out';
-type Press = { press: 'save' | 'arm'; body: object };
+/** `done` empties the row the press came from. */
+type Press = { press: 'save' | 'arm'; body: object; done?: () => void };
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function AlertsScreen() {
@@ -52,8 +54,8 @@ export default function AlertsScreen() {
     return () => (window.clearInterval(timer), document.removeEventListener('visibilitychange', back));
   }, [read]);
 
-  /** One press; true when it was done. An alert that is already true asks first, and the yes sends the same press again. */
-  async function send(press: 'save' | 'arm' | 'delete', body: object): Promise<boolean> {
+  /** One press. An alert that is already true asks first, and the yes sends the same press again. */
+  async function send(press: 'save' | 'arm' | 'delete', body: object, done?: () => void) {
     setBusy(true);
     setNote(null);
     presses.current += 1;
@@ -61,20 +63,19 @@ export default function AlertsScreen() {
       const d = await kept(press, body);
       presses.current += 1;
       setData(d);
-      return true;
+      done?.();
     } catch (e) {
-      if (e instanceof NeedsYes && press !== 'delete') setAsk({ press, body, question: e.message });
+      if (e instanceof NeedsYes && press !== 'delete') setAsk({ press, body, done, question: e.message });
       else setNote(`Not done: ${wordsOf(e)}`);
-      return false;
     } finally {
       setBusy(false);
     }
   }
   const clear = () => (setTicker(''), setPrice(''), setRemark(''));
-  async function save() {
+  function save() {
     const level = priceFrom(price);
     if (ticker.trim() === '' || level === null) return setNote(ticker.trim() === '' ? 'Type a ticker first.' : 'Type a price, such as 150 or 12.50, with a point for the decimals.');
-    if (await send('save', { ticker: ticker.trim(), op, price: level, note: remark })) clear();
+    void send('save', { ticker: ticker.trim(), op, price: level, note: remark }, clear);
   }
 
   const armed = data?.alerts.filter((a) => a.armed) ?? [];
@@ -168,7 +169,7 @@ export default function AlertsScreen() {
           aria-label="New price alert"
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            save();
           }}
         >
           <SuggestBox value={ticker} onChange={(t) => setTicker(t.toUpperCase())} suggestions={suggestions} onPick={(s) => setTicker(s.id)} onFirstUse={askNames} label="Ticker" placeholder="Ticker" unpicked />
@@ -196,13 +197,24 @@ export default function AlertsScreen() {
                 </table>
               )}
             </section>
+            {data.board_options !== undefined && <BoardAlerts
+              data={data}
+              options={data.board_options}
+              busy={busy}
+              names={names}
+              askNames={askNames}
+              onSave={(body, clearRow) => void send('save', body, clearRow)}
+              onDelete={(id) => void send('delete', { id })}
+              onRefused={setNote}
+              nameOf={name}
+            />}
             <section aria-label="Messages">
               <h2>Messages</h2>
               {data.fired.length === 0 ? (
                 <p>Nothing has fired yet.</p>
               ) : (
                 <table className="rc-al-table rc-al-fired">
-                  <thead><tr><th>Time</th><th>What</th><th>Price</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
+                  <thead><tr><th>Time</th><th>What</th><th>Details</th><th data-end><span className="rc-visually-hidden">Actions</span></th></tr></thead>
                   <tbody>{data.fired.map(firedRow)}</tbody>
                 </table>
               )}
@@ -222,7 +234,7 @@ export default function AlertsScreen() {
                   data-variant="primary"
                   onClick={() => {
                     setAsk(null);
-                    void send(ask.press, { ...ask.body, sure: true }).then((done) => done && ask.press === 'save' && clear());
+                    void send(ask.press, { ...ask.body, sure: true }, ask.done);
                   }}
                 >
                   {ask.press === 'arm' ? 'Arm it' : 'Set it'}

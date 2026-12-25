@@ -1978,14 +1978,16 @@ def api_settings_views_delete(screen: str):
 
 @app.route("/api/settings/alerts")
 def api_settings_alerts():
-    """avo's price alerts, armed and fired (RC-public #1238 step 17). Read-only."""
+    """avo's price and board alerts, and what fired (RC-public #1238 step 17). Read-only."""
+    from revenuechaser.app import board_alerts
     from revenuechaser.core import alert_store
-    return jsonify({"ok": True, **alert_store.payload()})
+    return jsonify({"ok": True, **alert_store.payload(), **board_alerts.payload()})
 
 
 def _alert_write(write):
     """``write(body, alert_store)`` on the JSON body: 400 with every broken rule, 404 for an unknown alert, and 409 with the
     question when the alert would fire at once; the same press with ``"sure": true`` then saves it."""
+    from revenuechaser.app import board_alerts
     from revenuechaser.core import alert_store
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -1998,12 +2000,17 @@ def _alert_write(write):
         return jsonify({"ok": False, "ask": str(exc)}), 409
     if not done:
         return jsonify({"ok": False, "error": "no alert by that id"}), 404
-    return jsonify({"ok": True, **alert_store.payload()})
+    return jsonify({"ok": True, **alert_store.payload(), **board_alerts.payload()})
 
 
 @app.route("/api/settings/alerts/save", methods=["POST"])
 def api_settings_alerts_save():
-    """Save ``{"ticker", "op": "above"|"below", "price", "note"}`` as a new armed alert."""
+    """Save ``{"ticker", "op": "above"|"below", "price", "note"}`` as a new armed price alert, or ``{"board", "cond",
+    "ticker" (may be empty: any name), "level", "note"}`` as a board alert."""
+    from revenuechaser.app import board_alerts
+    if isinstance(body := request.get_json(silent=True), dict) and "board" in body:
+        return _alert_write(lambda b, _: board_alerts.save(b.get("board"), b.get("cond"), b.get("ticker", ""), b.get("level"), b.get("note", ""),
+                                                           by=_setting_by(), sure=b.get("sure") is True))
     return _alert_write(lambda b, store: store.save(b.get("ticker"), b.get("op"), b.get("price"), b.get("note", ""),
                                                     by=_setting_by(), sure=b.get("sure") is True))
 
@@ -2017,7 +2024,8 @@ def api_settings_alerts_arm():
 @app.route("/api/settings/alerts/delete", methods=["POST"])
 def api_settings_alerts_delete():
     """Stop the alert ``{"id"}``: a NULL row, the history kept."""
-    return _alert_write(lambda b, store: store.delete(b.get("id"), by=_setting_by()))
+    from revenuechaser.app import board_alerts
+    return _alert_write(lambda b, store: store.delete(b.get("id"), by=_setting_by()) or board_alerts.delete(b.get("id"), by=_setting_by()))
 
 
 @app.route("/api/settings/lookup/<ticker>")

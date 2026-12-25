@@ -13,7 +13,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * avo's price alerts on the phone (#1238 step 17): what the dashboard keeps ([Kept]), what the door says of the watch
+ * avo's alerts on the phone (#1238 step 17): what the dashboard keeps ([Kept]), what the door says of the watch
  * ([Watch]) and the words for both. Pure; `AlertsTest` holds it to the web's own answers (`v2/web/src/alerts/data.ts`).
  */
 
@@ -27,7 +27,19 @@ data class AlertMessage(val key: String, val title: String, val text: String, va
 
 data class PriceAlert(val id: String, val ticker: String, val above: Boolean, val price: Double, val note: String, val armed: Boolean, val firedKey: String?)
 
-data class Kept(val alerts: List<PriceAlert>, val fired: List<AlertMessage>, val armedMax: Int) {
+/** An alert on a board's own result. [trueNow] names met it at the board's last run, or when it was set ([day] is then empty). */
+data class BoardAlert(val id: String, val name: String, val ticker: String, val words: String, val note: String, val trueNow: Int, val day: String) {
+    val who: String get() = ticker.ifEmpty { "Any ticker" }
+}
+
+/** What can be asked of one board; [Condition.level] asks for a number of points too. */
+data class BoardOption(val board: String, val name: String, val conditions: List<Condition>)
+data class Condition(val cond: String, val words: String, val level: Boolean)
+
+data class Kept(
+    val alerts: List<PriceAlert>, val fired: List<AlertMessage>, val armedMax: Int,
+    val boards: List<BoardAlert> = emptyList(), val options: List<BoardOption> = emptyList(), val pointsMax: Int = 0,
+) {
     val armed: List<PriceAlert> get() = alerts.filter { it.armed }
 }
 
@@ -56,10 +68,25 @@ private fun alert(o: JsonObject): PriceAlert? {
     )
 }
 
+private fun boardAlert(o: JsonObject): BoardAlert? {
+    return BoardAlert(
+        o.text("id") ?: return null, o.text("name") ?: return null, o.text("ticker").orEmpty(), o.text("words") ?: return null, o.text("note").orEmpty(),
+        o.number("true_now")?.toInt() ?: 0, o.text("day").orEmpty(),
+    )
+}
+
+private fun option(o: JsonObject): BoardOption? {
+    val conditions = o.rows("conditions").mapNotNull { c -> Condition(c.text("cond") ?: return@mapNotNull null, c.text("words") ?: return@mapNotNull null, c.flag("level")) }
+    return BoardOption(o.text("board") ?: return null, o.text("name") ?: return null, conditions.ifEmpty { return null })
+}
+
 private fun root(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
 
 fun parseKept(body: String): Kept? = root(body)?.takeIf { it.flag("ok") }?.let { o ->
-    Kept(o.rows("alerts").mapNotNull(::alert), o.rows("fired").mapNotNull(::message), o.number("armed_max")?.toInt() ?: 0)
+    Kept(
+        o.rows("alerts").mapNotNull(::alert), o.rows("fired").mapNotNull(::message), o.number("armed_max")?.toInt() ?: 0,
+        o.rows("boards").mapNotNull(::boardAlert), o.rows("board_options").mapNotNull(::option), o.number("points_max")?.toInt() ?: 0,
+    )
 }
 
 fun parseWatch(body: String): Watch? {
@@ -111,6 +138,15 @@ fun distance(alert: PriceAlert, last: Double?): String? = when {
     else -> String.format(Locale.US, "%.1f%% to go", abs(alert.price / last - 1) * 100)
 }
 
+/** Whom a board alert held for: a count for any ticker, true or not true for one. */
+fun atLastRun(a: BoardAlert): String {
+    val held = if (a.ticker.isNotEmpty()) (if (a.trueNow > 0) "true" else "not true") else "${a.trueNow} ticker${if (a.trueNow == 1) "" else "s"}"
+    return if (a.day.isEmpty()) "$held, when set" else "$held, data of ${a.day}"
+}
+
+/** The typed points, or null when they are no whole number from 1 to [max]. */
+fun pointsFrom(text: String, max: Int): Int? = text.trim().toIntOrNull()?.takeIf { it in 1..max }
+
 enum class Tone { Neutral, Pos, Amber }
 data class AlertLine(val tone: Tone, val text: String)
 
@@ -121,7 +157,7 @@ private fun at(s: Double, nowMs: Long) = stamp((s * 1000).toLong(), nowMs)
 
 /** Whether the armed alerts are watched now. [watch] is null when the door has no word from the live lane. */
 fun watchLine(armed: List<PriceAlert>, watch: Watch?, why: String?, nowMs: Long): AlertLine {
-    if (armed.isEmpty()) return AlertLine(Tone.Neutral, "No alert is armed.")
+    if (armed.isEmpty()) return AlertLine(Tone.Neutral, "No price alert is armed.")
     val all = many(armed.size)
     if (watch == null) return AlertLine(Tone.Amber, "$all armed, but nothing watches them now: ${why ?: "no answer from the live prices"}.")
     val now = nowMs / 1000.0

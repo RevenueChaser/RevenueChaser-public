@@ -175,6 +175,7 @@ import com.revenuechaser.v2.ui.JobStrip
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcBottomBar
 import com.revenuechaser.v2.ui.AlertsScreen
+import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
 import com.revenuechaser.v2.ui.DESTS
@@ -1751,6 +1752,15 @@ class ScreenShotsTest {
         compose.onNodeWithText("2 of 3 alerts watched live until 22:00, 1 not.").assertExists()
         compose.onNodeWithContentDescription("Delete AAA at or above 150.00").assertExists()
         capture()
+    }
+
+    @Test fun alertsOnABoard() {
+        val ui = AlertsUiState().apply { board = "module_asymmetric_growth"; cond = "points"; points = "7"; boardTicker = "EEE" }
+        val sent = mutableListOf<String>()
+        shot { AlertsScreen(AlertsView(ALERTS_KEPT.copy(alerts = emptyList(), fired = emptyList()), watch = ALERTS_WATCH), emptyList(), true, false, ALERTS_NOW, ui, asks = AlertsAsks(press = { path, body, _ -> sent += "$path $body" })) }
+        capture()
+        compose.onNodeWithText("Set board alert").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(listOf("""save {"board":"module_asymmetric_growth","cond":"points","ticker":"EEE","level":7,"note":""}"""), sent)
     }
 
     @Test fun alertsNotWatchedAndNotificationsOff() {
