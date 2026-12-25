@@ -954,7 +954,8 @@ no SQL of its own, no kept connection; a missing day is a "not stored" marker, n
 Since #330 it reads through the needs layer, `needs.ask(need, as_of=day)` over `market.spx_expiry_strike`,
 `market.spx_greek_expiry_strike`, `market.vix`, `market.cot`, `market.cot_release`, `market.spx_close`, since #1433 `market.economic_calendar` for the week's volatility calendar and, since A5/M35, `options.spx_chain` (its `READS`;
 the 0-1 DTE slice and the greek grid come from the evening ThetaData chain `thetadata/spx_chain` (table `spx_chain_expiry_strike`) when it holds the day, else from the two UW datasets, kept as the history of the days before it;
-the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). VIX and COT are judged against the day rendered, not
+the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). v2's single-stock view (#62) reads `options.daily`, `options.strikes`
+and `options.chain`: the levels, the exposure per strike and the contracts the evening chain stores for each option watch-list name. VIX and COT are judged against the day rendered, not
 the newest session, with the catalog's lag limits; the closes and the 0-1 DTE slice keep their own rules, and a day
 the calendar's holiday table does not cover keeps its rows with the lag left undecided: the 0-1 DTE dollar OI gamma per strike (`call_gamma_oi + put_gamma_oi` over the
 expiries 0 and 1 DTE of `spx_gamma_expiry_strike`; a day whose session has not closed reads the previous session's
