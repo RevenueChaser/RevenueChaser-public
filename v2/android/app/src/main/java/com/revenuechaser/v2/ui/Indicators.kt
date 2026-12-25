@@ -145,6 +145,7 @@ internal fun Swatch(color: Color) = Box(Modifier.size(10.dp, 3.dp).background(co
 @Composable
 fun IndicatorMenu(registry: IndicatorRegistry, on: List<String>, onChange: (List<String>) -> Unit) {
     val c = LocalRc.current
+    val focus = LocalFocusManager.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(c.card2).padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         on.forEachIndexed { at, key ->
             val row = registry.row(key) ?: return@forEachIndexed
@@ -165,7 +166,8 @@ fun IndicatorMenu(registry: IndicatorRegistry, on: List<String>, onChange: (List
                             }
                         }
                     }
-                    RcButton("×", { onChange(on - key) }, Modifier.semantics { contentDescription = "Remove ${row.label} ${values.joinToString(", ", transform = ::plain)}".trim() })
+                    // The box is left first: one still being typed in would put its number, and the row with it, back on.
+                    RcButton("×", { focus.clearFocus(); onChange(on - key) }, Modifier.semantics { contentDescription = "Remove ${row.label} ${values.joinToString(", ", transform = ::plain)}".trim() })
                 }
             }
         }
