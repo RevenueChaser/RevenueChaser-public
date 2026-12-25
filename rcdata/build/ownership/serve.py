@@ -41,13 +41,15 @@
   and it is read at its price, as above, but where one of these says that the count is wrong:
 
   - *Swapped columns*: the VALUE field times the price is the share field within 1 % (``SWAP_ROOM``), in ``SWAPS`` or
-    more lines of the filing. They are swapped back, with the filing's other lines that look so at the price of another
-    day (``SWAP_WIDE``). A plain error of units looks swapped at a price near $31.6, the root of 1,000 (Feltz 2016 Q2,
+    more of the filer's lines. They are swapped back, with its other lines that look so at the price of another day
+    (``SWAP_WIDE``). A plain error of units looks swapped at a price near $31.6, the root of 1,000 (Feltz 2016 Q2,
     Janus 2022 Q3), so such a line is not one of the three.
   - *The filer's own quarters before and after*, from its lines of the CUSIP that agreed with the price then
     (``AGREE_BAND``): a filed count within ``NEAR`` times of one of them stays (RADX of Stonepine, BC Partners' CHWY),
     and VALUE over price within ``AGREE_BAND`` times of one is the count; the line's own, or that of all the filer's
     lines of the CUSIP. The newest quarter has no quarter after, so it is judged again when the next one comes in.
+    shortcut: a wrong line beside a right one stays when the two together are within ``NEAR`` times; upgrade when one
+    is seen on a board.
   - *A billion dollars that neither quarter confirms* (``DOUBT_USD``): the count is wrong when the VALUE is not off by
     1,000 or a million, as a wrong unit is (``UNIT_ROOM`` or one unit of the field: Castleview's BRK-A 2021 Q4 at
     $4.5T), or when the filer would hold more shares than all the ``AGREE_HOLDERS`` or more whose lines agree with the
@@ -1284,7 +1286,7 @@ class OwnershipServe:
                                      OVER (PARTITION BY cik, cusip) AS low_shares
                        FROM _far WHERE period = ?),
                  mine AS (SELECT l.cik, l.cusip, sum(l.shares) AS shares,
-                                 sum(l.value_usd * coalesce(x.factor, 1.0)) AS value
+                                 sum(greatest(l.value_usd, 0) * coalesce(x.factor, 1.0)) AS value
                           FROM _long l LEFT JOIN _fac x ON x.cik = l.cik AND x.period = l.period
                           WHERE l.period = ? AND l.shares > 0 AND (l.cik, l.cusip) IN (SELECT (cik, cusip) FROM f)
                           GROUP BY ALL),

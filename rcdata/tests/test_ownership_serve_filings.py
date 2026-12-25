@@ -262,7 +262,9 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     the others together at $400 (Russell's BAC-PL); its GME too, but for less than the limit; its BF-B is 1,160 times
     off, no error of units (Squarepoint's BRK-A 2022 Q3), and its small second line goes with the large one. Filer 6
     has three swapped lines and a fourth at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000
-    times off, as units are, and no more than the others hold; its BF-B is 1,450 times off, but small."""
+    times off, as units are, and no more than the others hold; its BF-B is 1,450 times off, but small. Of the note's
+    two lines of $10M, held by too few to compare, filer 5's is 1,250 times off and its VALUE stands; filer 7's is
+    1,000 times off and is read at its price."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
     monkeypatch.setattr(serve, "DOUBT_USD", 5e6)
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
@@ -270,11 +272,14 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     ox.make_spine()
     e = ox.Edgar()
     msft, aapl, brk, bfa, bfb, gme = "594918104", "037833100", "084670702", "115637100", "115637209", "36467W109"
+    note = "888888888"
     more = {"G29183103": 300.0, "422806109": 200.0, "422806208": 160.0, "999999999": 90.0}    # keep the medians clean
 
     def filing(i, n, odd):
         lines = [_h(f"ISSUER {c}", c, *odd.get(c, (px * n, n))) for c, px in {**PRICES, **more}.items()]
         lines += [_h("ISSUER 115637209", bfb, 4, 80)] * (i == 5)
+        few = {1: (5_000, 100), 2: (5_000, 100), 3: (5_000, 100), 5: (8_000, 200_000), 7: (10_000, 200_000)}
+        lines += [_h("A NOTE", note, *few[i])] if i in few else []
         return _f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", lines)
 
     e.add_day("2026-10-27", [filing(i, 100, {}) for i in range(1, 5)] + [
@@ -288,18 +293,19 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
     got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map")}
     assert got[msft] == 40_000 * 6 + 350 * 400 and got[aapl] == 23_000 * 7 and got[brk] == 45_000 * 7
+    assert got[note] == 5_000 * 3 + 8_000 + 200_000 * 50
     assert got[gme] == 2_500 * 5 + 27_000 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 7 + 4
     assert _served("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(950.0,)]
     issues = _issues()
     named = {(kind, f"{key[6]} {key.split('|')[2]}") for kind, key in issues
              if kind in ("share_row_replaced", "value_row_replaced")}
     assert {k for kind, k in named if kind == "share_row_replaced"} == {
-        f"5 {msft}", f"5 {bfb}", f"6 {msft}", f"6 {aapl}", f"6 {brk}", f"6 {gme}"}
+        f"5 {msft}", f"5 {bfb}", f"5 {note}", f"6 {msft}", f"6 {aapl}", f"6 {brk}", f"6 {gme}"}
     assert issues[("share_row_replaced", f"2000005|2026-09-30|{msft}")] == (
         f"MANAGER 2000005, 2026-09-30, {msft}: 100,000 shares read as 100 ($40,000)")
     assert {k for kind, k in named if kind == "value_row_replaced"} == {
-        f"5 {gme}", f"7 {msft}", f"7 {bfb}"}
-    assert "7 holdings whose share count was wrong by 300 times or more" in row["note"]
+        f"5 {gme}", f"7 {msft}", f"7 {bfb}", f"7 {note}"}
+    assert "8 holdings whose share count was wrong by 300 times or more" in row["note"]
 
 
 def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
@@ -320,6 +326,8 @@ def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monk
                 book[0] = _h("ISSUER 594918104", "594918104", *odd[i])
             if i in (1, 2, 3, 5):
                 book.append(_h("A NOTE", "999999999", 2_500 * (1 if first or i == 5 else 1_000), 100))
+            if i == 5 and not first:
+                book.append(_h("A NOTE", "999999999", -5_000, 1))          # a negative VALUE has no logarithm
             filers.append(_f(f"000200000{i}-26-{first + i:06d}", 2000000 + i, when, book, period=period))
         e.add_day(when, filers)
     day(0, "2026-08-10", "06-30-2026", {4: (40_000, 100_000), 6: (40_000_000, 100_000)})
