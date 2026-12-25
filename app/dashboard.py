@@ -238,8 +238,8 @@ def _compress_and_tag(resp):
     return resp
 
 
-#: Answers with the owner's own positions (#1818): never tagged, never kept by a browser.
-_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2"})
+#: Answers for the owner alone, his positions (#1818) and the market odds (#1819): never tagged, never kept by a browser.
+_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2", "api_oipd_odds"})
 
 
 @app.after_request
@@ -296,6 +296,9 @@ jobs.register("swing", runners.run_swing, ["module_swing_potential"],
               requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_fundamentals", runners.run_fundamentals,
               ["module_fundamentals"], requires_uw=False, lane="long", cancellable=True)
+# Lifecycle (#65): store only, so its one job is the v2 screen's REFRESH; it stops between two price reads.
+jobs.register("module_lifecycle", runners.run_lifecycle, ["module_lifecycle"],
+              requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -345,6 +348,8 @@ jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False,
 # Portfolio (#1818): the owner's positions from IBKR's Flex report into boards/portfolio.duckdb. On the long lane because
 # IBKR can take minutes to make a report. Produces nothing: the screen reads the board file.
 jobs.register("portfolio", runners.run_portfolio, [], requires_uw=False, lane="long")
+# Backtest (#2325): one rule on the past, in a child process with its own memory limit, so on the long lane and cancellable.
+jobs.register("backtest", runners.run_backtest, ["module_backtest"], requires_uw=False, lane="long", cancellable=True, deadline_s=900)
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -404,6 +409,7 @@ def _module_file(mod: str) -> Path:
         "module_welcome": runners.WELCOME_LATEST,
         "module_settings": runners.SETTINGS_LATEST,
         "module_vix": runners.VIX_LATEST,
+        "module_lifecycle": runners.LIFECYCLE_LATEST,
     }.get(mod)
 
 
@@ -837,6 +843,17 @@ def api_oipd_v2():
     return jsonify(answer)
 
 
+@app.route("/api/oipd/odds")
+def api_oipd_odds():
+    """What the "Fed & CPI" view of v2's Implied Probability screen draws (#1819): the stored odds, by meeting and
+    release, for the owner's login only: Kalshi's permission is for his own research and offers its data to nobody. A route
+    of its own: it is about no ticker, so no fit waits for it. Starts nothing, calls no provider."""
+    from revenuechaser.module_oipd import odds
+    if _from_another_site() or not _is_owner():
+        return jsonify(ok=False, error="This view opens with its owner's login only."), 403
+    return jsonify(odds.answer())
+
+
 #: The last used answers of ``/api/financials/v2``, newest last, as ``_OIPD_MEMO``.
 _FINANCIALS_MEMO: OrderedDict[tuple, dict] = OrderedDict()
 _FINANCIALS_MEMO_SIZE = 8
@@ -1035,6 +1052,18 @@ def api_credit_report_v2_debts():
                                lambda answer: answer["whole"]))
 
 
+@app.route("/api/backtest/v2")
+def api_backtest_v2():
+    """What v2's Backtest screen draws (#2325): what a rule may be, whether one can be run and every rule tried, or with
+    ``?run=`` one rule's result. Read from the board's file; starts nothing."""
+    from revenuechaser.module_backtest import v2 as bt_v2
+    key = (request.args.get("run") or "").strip()
+    if not key:
+        return jsonify(bt_v2.answer())
+    answer = bt_v2.one(key)
+    return jsonify(answer) if answer else (jsonify(ok=False, error="no such rule was run"), 404)
+
+
 def _view_watchlists() -> str:
     """The Watch lists board (#786), or its empty page while no list has been made.
 
@@ -1207,28 +1236,28 @@ def _minutes_now() -> int:
     return now.tm_hour * 60 + now.tm_min
 
 
-def _v2_fetch(modules: tuple[str, ...], submit):
-    """``submit()`` for a board's Fetch. One pressed in v2 (``X-RC-Panel: v2``: the web and the phone) is a 409 while
-    any job is queued or running, while anything else writes the stores (``jobs.idle``, the deploy gate's question), or
-    just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
+def _v2_fetch(modules: tuple[str, ...], submit, press: str = "Fetch"):
+    """``submit()`` for a board's Fetch; ``press`` is the button's word. One pressed in v2 (``X-RC-Panel: v2``: the web
+    and the phone) is a 409 while any job is queued or running, while anything else writes the stores (``jobs.idle``, the
+    deploy gate's question), or just before the prices build. ``modules`` are the board's own jobs: a press while one is active gets its id. v1's
     button and the timers queue behind a running job, as before."""
     if (request.headers.get(_PANEL_HEADER) or "").strip() != "v2":
         return submit()
     from revenuechaser.core.automations import STORE_BUILD_TIMES
 
     with _V2_FETCH_LOCK:
-        refused = _busy(modules, "This board's Fetch is already queued or running.")
+        refused = _busy(modules, f"This board's {press} is already queued or running.")
         if refused:
             return refused
         idle, reasons = jobs.idle()
         if not idle:
             logger.info("v2 Fetch refused: %s", "; ".join(reasons))
-            return jsonify({"ok": False, "error": "Another job or a store build is running. Press Fetch again when it "
+            return jsonify({"ok": False, "error": f"Another job or a store build is running. Press {press} again when it "
                                                   "has ended."}), 409
         at = STORE_BUILD_TIMES["prices"]
         hours, minutes = at.split(":")
         if 0 <= int(hours) * 60 + int(minutes) - _minutes_now() <= _BEFORE_PRICES_MIN:
-            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press Fetch again when it has "
+            return jsonify({"ok": False, "error": f"The prices build starts at {at}. Press {press} again when it has "
                                                   "ended."}), 409
         return submit()
 
@@ -1275,6 +1304,34 @@ def run_portfolio():
     if not ibkr_flex.configured():
         return jsonify({"ok": False, "error": ibkr_flex.NOT_SET[1]}), 400
     return _submit("portfolio", {"scheduled": request.form.get("scheduled") == "1", "asked_at": time.time()})
+
+
+_BACKTEST_LOCK = threading.Lock()
+
+
+@app.route("/run/backtest", methods=["POST"])
+def run_backtest():
+    """RUN on the Backtest board (#2325): ``rule``, as JSON in the form, checked against the catalogue. A rule already run on
+    this price file by this engine is refused: its result stands on the board and would be the same."""
+    from revenuechaser.core import job_lock
+    from revenuechaser.module_backtest import engine as bt_engine, rules as bt_rules, run as bt_run, store as bt_store
+    try:
+        rule = bt_rules.parse(json.loads(request.form.get("rule") or "null"))
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    state = bt_run.state()
+    if not state["ready"]:
+        return jsonify({"ok": False, "error": state["why"]}), 409
+    with _BACKTEST_LOCK:                                 # two presses at once: the second sees the first one's job
+        was = bt_store.one(rule.key)
+        if was and (was["panel"], was["engine"]) == (state["panel"]["panel"], bt_engine.VERSION):
+            return jsonify({"ok": False, "error": "This rule was run already. Its result is in the list."}), 409
+        if any(name == "rcdata_build" for name, _ in job_lock.holders()):
+            return jsonify({"ok": False, "error": "A store build is running. Press RUN again when it has ended."}), 409
+        refused = _busy(("backtest",), "Another rule is queued or running.")
+        if refused:
+            return refused
+        return _submit("backtest", {"rule": rule.as_dict()})
 
 
 @app.route("/run/module_news", methods=["POST"])
@@ -1668,6 +1725,14 @@ def run_module_asymmetric_growth():
 @app.route("/run/swing", methods=["POST"])
 def run_swing():
     return _universe_press("swing")
+
+
+@app.route("/run/module_lifecycle", methods=["POST"])
+def run_module_lifecycle():
+    """One scan reads every stored price, so a press in v2 stands back for a store build, as SPX Gamma's Fetch does."""
+    modules = ("module_lifecycle",)
+    return (_busy(modules, "A Lifecycle scan is already queued or running.")
+            or _v2_fetch(modules, lambda: _submit("module_lifecycle", {}), press="Refresh"))
 
 
 @app.route("/run/module_fundamentals", methods=["POST"])

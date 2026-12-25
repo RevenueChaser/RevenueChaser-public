@@ -220,6 +220,21 @@ def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_cl
     assert indicators.WINDOWS["1Y"] == company.RANGE_SESSIONS
 
 
+def test_the_analyst_counts_are_the_newest_month_with_its_name_and_no_trend(served, monkeypatch):
+    assert _get()["analysts"] == {
+        "state": "data", "words": None, "month": "2026-12-01", "as_of": "2026-12-09", "source": "Finnhub, analyst rating counts",
+        "counts": {"strong_buy": 11, "buy": 23, "hold": 6, "sell": 1, "strong_sell": 0}}
+    assert _get("?ticker=LONE")["analysts"] == {"state": "absent", "words": "No analyst rating counts stored."}
+    assert _get("?ticker=ZZZZ")["analysts"] is None
+
+    def broken(ticker):
+        raise RuntimeError("gone")
+    monkeypatch.setattr(read, "recommendation", broken)
+    body = _get("?refresh=1&ticker=" + TICKER)
+    assert body["analysts"]["state"] == "unread" and "gone" in body["analysts"]["words"]
+    assert {c["state"] for c in body["cards"]} == {"data"}
+
+
 def test_a_known_company_on_no_board_is_absent_from_each_in_the_boards_words(served):
     body = _get("?ticker=LONE")
     assert body["known"] is True and body["price"]["state"] == "absent" and "LONE" in body["price"]["words"]
@@ -335,3 +350,8 @@ def test_a_bad_ticker_and_another_site_get_nothing(served):
 
 def test_the_answer_of_one_company_is_small(served):
     assert len(gzip.compress(json.dumps(_get()).encode())) < 30_000
+
+
+def test_the_web_pages_sample_is_what_the_route_answers(tmp_path, monkeypatch):
+    """``v2/web`` draws and tests its page on this file; when the answer changes shape, write it again from here."""
+    assert rows.sample_text(rows.web_sample(tmp_path, monkeypatch)) == rows.SAMPLE.read_text(encoding="utf-8")

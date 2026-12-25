@@ -180,7 +180,7 @@ class OipdTest {
     }
 
     @Test fun aSavedViewIsTheWebsAndKeepsWhatThisAppDoesNotKnow() {
-        val ui = OipdUiState().apply { ticker = "ALDR"; query = "sys"; place = OipdPlace(map = true, measure = "vega"); filters = FilterState(index = "S&P 500") }
+        val ui = OipdUiState().apply { ticker = "ALDR"; query = "sys"; place = OipdPlace("map", "vega"); filters = FilterState(index = "S&P 500") }
         val view = ui.capture()
         assertEquals(setOf("filters", "query", "focal", "tab", "measure"), view.keys)
         assertEquals(listOf("map", "vega", "ALDR", "sys"), listOf("tab", "measure", "focal", "query").map { (view[it] as JsonPrimitive).content })

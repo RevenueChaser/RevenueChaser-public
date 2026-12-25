@@ -1,0 +1,56 @@
+/* The ticker page: tokens only, never a hex. */
+
+.rc-tk { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); --touch: 28px; }
+:where(.rc-tk) :where(p, ul) { margin: 0; padding: 0; }
+.rc-tk [data-tone='pos'] { color: var(--pos); }
+.rc-tk [data-tone='neg'] { color: var(--neg); }
+.rc-tk span[data-tone='amber'] { color: var(--amber); }
+.rc-tk span[data-tone='sky'] { color: var(--sky); }
+.rc-tk a { color: var(--accent); text-decoration: none; }
+.rc-tk a:hover { text-decoration: underline; }
+.rc-tk-quiet, .rc-tk-scope { color: var(--muted); font-size: var(--fs-xs); }
+
+.rc-tk-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rc-tk-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-2); }
+.rc-tk-head h1 { margin: 0 var(--sp-2) 0 0; color: var(--bright); font-size: var(--fs-lg); font-weight: 600; }
+.rc-tk-head h1 span { color: var(--fg); font-weight: 400; }
+.rc-tk-head .rc-chip { min-height: 22px; padding: 0 var(--sp-2); }
+.rc-tk-head > div > .rc-tk-open { margin-left: auto; }
+.rc-tk-quote { column-gap: var(--sp-4) !important; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-tk-quote b { color: var(--bright); font-size: var(--fs-xl); font-weight: 600; }
+.rc-tk-range { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+.rc-tk-range .rc-range-track { width: 180px; }
+
+.rc-tk-returns { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--sp-2); }
+.rc-tk-returns .rc-tile { padding: var(--sp-2) var(--sp-3); }
+.rc-tk-returns .rc-tile-value { font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+
+/* The chart and the valuation 60/40; without a price the valuation has the row alone. */
+.rc-tk-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-3); }
+.rc-tk-top > :only-child { grid-column: 1 / -1; }
+.rc-tk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+
+.rc-tk-card { display: flex; min-width: 0; }
+.rc-tk-card > .rc-panel { flex: 1; }
+.rc-tk-card .rc-panel-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.rc-tk-card .rc-pairs > div { gap: var(--sp-3); }
+.rc-tk-card .rc-pairs dt { min-width: 0; }
+.rc-tk-card .rc-pairs dd { min-width: 0; overflow-wrap: anywhere; }
+.rc-tk-card[data-board='module_relatedness'] .rc-pairs dd { flex: none; }
+.rc-tk-card .rc-segmented, .rc-tk-card .rc-button { align-self: flex-start; }
+.rc-tk-open { display: inline-flex; align-items: center; min-height: 28px; font-size: var(--fs-sm); }
+.rc-tk-card .rc-tk-open { align-self: flex-start; margin-top: auto; }
+.rc-tk-heads { display: flex; flex-direction: column; gap: var(--sp-2); list-style: none; font-size: var(--fs-sm); }
+.rc-tk-heads small { display: block; color: var(--muted); font-size: var(--fs-xs); }
+.rc-tk-warnings { color: var(--amber); font-size: var(--fs-xs); }
+.rc-tk-warnings summary { min-height: 28px; display: flex; align-items: center; cursor: pointer; }
+.rc-tk-warnings ul { padding-left: var(--sp-4); color: var(--fg); }
+
+.rc-tk-foot { display: flex; flex-direction: column; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.rc-tk-foot b { font-weight: 400; }
+.rc-tk-foot span:not(:last-child)::after { content: ' · '; }
+
+@media (max-width: 900px) {
+  .rc-tk-returns { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .rc-tk-top, .rc-tk-cards { grid-template-columns: minmax(0, 1fr); }
+}

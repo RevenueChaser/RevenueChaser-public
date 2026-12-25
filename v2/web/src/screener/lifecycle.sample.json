@@ -1,0 +1,854 @@
+{
+ "_note": "Invented companies in the shape module_lifecycle/build.py writes (envelope, lifecycle-head); no market data.",
+ "envelope": {
+  "schema_version": 1,
+  "board": "module_lifecycle",
+  "run_id": "testrun00000",
+  "data_asof": "2026-12-23",
+  "built_at": "2026-12-24T03:10:00Z",
+  "private": false,
+  "renderer": "generic",
+  "layout": {
+   "layout_version": 1,
+   "title": "Lifecycle",
+   "scope": "US-listed companies at least 60% below their peak, no new low for a year",
+   "source": "identity spine (names) · daily bars and market caps (prices store) · SEC annual reports",
+   "head": "lifecycle-head",
+   "panels": [
+    {
+     "id": "rows",
+     "title": "All",
+     "description": "Every listed company, the furthest turned first.",
+     "honestScope": "Companies still listed only; a screen, not a tested signal.",
+     "body": {
+      "kind": "table",
+      "columns": [
+       {
+        "key": "ticker",
+        "label": "Ticker",
+        "kind": "text",
+        "detailKey": "name"
+       },
+       {
+        "key": "price",
+        "label": "Price",
+        "kind": "price",
+        "symbol": "$",
+        "precision": 2
+       },
+       {
+        "key": "column",
+        "label": "State",
+        "kind": "text"
+       },
+       {
+        "key": "stage",
+        "label": "Business",
+        "kind": "text"
+       },
+       {
+        "key": "fall_now",
+        "label": "From peak",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "fall_trough",
+        "label": "At the low",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "base_months",
+        "label": "Months since low",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "x_trough",
+        "label": "From low",
+        "kind": "number",
+        "precision": 2
+       },
+       {
+        "key": "market_cap",
+        "label": "Mkt cap",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "net_income",
+        "label": "Net income",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "share_change",
+        "label": "Shares 1Y",
+        "kind": "percent",
+        "precision": 1
+       }
+      ],
+      "rows": [],
+      "rowsFrom": "rows",
+      "sort": null
+     }
+    },
+    {
+     "id": "aligned",
+     "title": "Aligned",
+     "description": "The chart has broken out and the last fiscal year was in profit.",
+     "honestScope": "Companies still listed only; a screen, not a tested signal.",
+     "body": {
+      "kind": "table",
+      "columns": [
+       {
+        "key": "ticker",
+        "label": "Ticker",
+        "kind": "text",
+        "detailKey": "name"
+       },
+       {
+        "key": "price",
+        "label": "Price",
+        "kind": "price",
+        "symbol": "$",
+        "precision": 2
+       },
+       {
+        "key": "column",
+        "label": "State",
+        "kind": "text"
+       },
+       {
+        "key": "stage",
+        "label": "Business",
+        "kind": "text"
+       },
+       {
+        "key": "fall_now",
+        "label": "From peak",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "fall_trough",
+        "label": "At the low",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "base_months",
+        "label": "Months since low",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "x_trough",
+        "label": "From low",
+        "kind": "number",
+        "precision": 2
+       },
+       {
+        "key": "market_cap",
+        "label": "Mkt cap",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "net_income",
+        "label": "Net income",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "share_change",
+        "label": "Shares 1Y",
+        "kind": "percent",
+        "precision": 1
+       }
+      ],
+      "rows": [],
+      "rowsFrom": "aligned",
+      "sort": null
+     }
+    },
+    {
+     "id": "turning",
+     "title": "Turning",
+     "description": "The price is off its low and the chart is turning; a breakout or a profit is still missing.",
+     "honestScope": "Companies still listed only; a screen, not a tested signal.",
+     "body": {
+      "kind": "table",
+      "columns": [
+       {
+        "key": "ticker",
+        "label": "Ticker",
+        "kind": "text",
+        "detailKey": "name"
+       },
+       {
+        "key": "price",
+        "label": "Price",
+        "kind": "price",
+        "symbol": "$",
+        "precision": 2
+       },
+       {
+        "key": "column",
+        "label": "State",
+        "kind": "text"
+       },
+       {
+        "key": "stage",
+        "label": "Business",
+        "kind": "text"
+       },
+       {
+        "key": "fall_now",
+        "label": "From peak",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "fall_trough",
+        "label": "At the low",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "base_months",
+        "label": "Months since low",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "x_trough",
+        "label": "From low",
+        "kind": "number",
+        "precision": 2
+       },
+       {
+        "key": "market_cap",
+        "label": "Mkt cap",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "net_income",
+        "label": "Net income",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "share_change",
+        "label": "Shares 1Y",
+        "kind": "percent",
+        "precision": 1
+       }
+      ],
+      "rows": [],
+      "rowsFrom": "turning",
+      "sort": null
+     }
+    },
+    {
+     "id": "desert",
+     "title": "Desert",
+     "description": "Far below the peak with no new low for a year, and no turn in the chart yet.",
+     "honestScope": "Companies still listed only; a screen, not a tested signal.",
+     "body": {
+      "kind": "table",
+      "columns": [
+       {
+        "key": "ticker",
+        "label": "Ticker",
+        "kind": "text",
+        "detailKey": "name"
+       },
+       {
+        "key": "price",
+        "label": "Price",
+        "kind": "price",
+        "symbol": "$",
+        "precision": 2
+       },
+       {
+        "key": "column",
+        "label": "State",
+        "kind": "text"
+       },
+       {
+        "key": "stage",
+        "label": "Business",
+        "kind": "text"
+       },
+       {
+        "key": "fall_now",
+        "label": "From peak",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "fall_trough",
+        "label": "At the low",
+        "kind": "percent",
+        "precision": 1
+       },
+       {
+        "key": "base_months",
+        "label": "Months since low",
+        "kind": "number",
+        "precision": 0
+       },
+       {
+        "key": "x_trough",
+        "label": "From low",
+        "kind": "number",
+        "precision": 2
+       },
+       {
+        "key": "market_cap",
+        "label": "Mkt cap",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "net_income",
+        "label": "Net income",
+        "kind": "currency",
+        "symbol": "$"
+       },
+       {
+        "key": "share_change",
+        "label": "Shares 1Y",
+        "kind": "percent",
+        "precision": 1
+       }
+      ],
+      "rows": [],
+      "rowsFrom": "desert",
+      "sort": null
+     }
+    }
+   ]
+  },
+  "data": {
+   "rows": [
+    {
+     "ticker": "NWND",
+     "name": "Northwind Semiconductor Manufacturing Holdings Ltd",
+     "sector": "Technology",
+     "industry": "Semiconductors",
+     "gics": [
+      "Technology",
+      "Semiconductors"
+     ],
+     "themes": [
+      "AI infrastructure"
+     ],
+     "theme_ids": [
+      "ai"
+     ],
+     "index": [
+      "S&P 500"
+     ],
+     "market_cap": 12400000000.0,
+     "price": 41.2,
+     "change_1d": 0.012,
+     "change_1w": -0.034,
+     "column": "aligned",
+     "chart": "breakout",
+     "stage": "confirmed",
+     "net_income": 412300000.0,
+     "fy_end": "2025-12-31",
+     "filed": "2026-02-20",
+     "share_change": -0.043,
+     "share_note": null,
+     "ttm_net_income": 453530000.0,
+     "ttm_end": "2026-09-30",
+     "buybacks": 350000000.0,
+     "fall_now": -0.867311,
+     "fall_trough": -0.960193,
+     "fall_with_dividends": -0.857311,
+     "x_trough": 3.3333,
+     "base_months": 28,
+     "peak": 310.5,
+     "peak_day": "2021-11-19",
+     "trough": 12.36,
+     "trough_day": "2024-08-07",
+     "from_high": -0.08,
+     "sma150": 37.08,
+     "sma200": 35.02,
+     "sma200_before": 32.96,
+     "first_day": "2015-03-02",
+     "relisted": null,
+     "spin_off": null,
+     "odd_prints": 0,
+     "dollar_volume": 10000000.0,
+     "earnings_date": 1801740000.0
+    },
+    {
+     "ticker": "FABK",
+     "name": "Fabrikam Industrial Tools",
+     "sector": "Industrials",
+     "industry": "Tools & Accessories",
+     "gics": [
+      "Industrials",
+      "Tools & Accessories"
+     ],
+     "themes": [],
+     "theme_ids": [],
+     "index": [],
+     "market_cap": 2200000000.0,
+     "price": 18.75,
+     "change_1d": 0.012,
+     "change_1w": -0.034,
+     "column": "aligned",
+     "chart": "breakout",
+     "stage": "young",
+     "net_income": 88100000.0,
+     "fy_end": "2025-12-31",
+     "filed": "2026-02-20",
+     "share_change": 0.012,
+     "share_note": null,
+     "ttm_net_income": 96910000.0,
+     "ttm_end": "2026-09-30",
+     "buybacks": null,
+     "fall_now": -0.711094,
+     "fall_trough": -0.890601,
+     "fall_with_dividends": -0.701094,
+     "x_trough": 2.6408,
+     "base_months": 20,
+     "peak": 64.9,
+     "peak_day": "2018-01-26",
+     "trough": 7.1,
+     "trough_day": "2025-04-08",
+     "from_high": -0.08,
+     "sma150": 16.875,
+     "sma200": 15.9375,
+     "sma200_before": 15.0,
+     "first_day": "2015-03-02",
+     "relisted": null,
+     "spin_off": "2022-06-01",
+     "odd_prints": 0,
+     "dollar_volume": 10000000.0,
+     "earnings_date": null
+    },
+    {
+     "ticker": "CNTS",
+     "name": "Contoso Software",
+     "sector": "Technology",
+     "industry": "Software - Application",
+     "gics": [
+      "Technology",
+      "Software - Application"
+     ],
+     "themes": [],
+     "theme_ids": [],
+     "index": [],
+     "market_cap": 5610000000.0,
+     "price": 27.4,
+     "change_1d": 0.012,
+     "change_1w": -0.034,
+     "column": "turning",
+     "chart": "breakout",
+     "stage": "not_ignited",
+     "net_income": -212700000.0,
+     "fy_end": "2025-12-31",
+     "filed": "2026-02-20",
+     "share_change": 0.061,
+     "share_note": null,
+     "ttm_net_income": -233970000.0,
+     "ttm_end": "2026-09-30",
+     "buybacks": null,
+     "fall_now": -0.807042,
+     "fall_trough": -0.887183,
+     "fall_with_dividends": -0.797042,
+     "x_trough": 1.7104,
+     "base_months": 16,
+     "peak": 142.0,
+     "peak_day": "2021-02-12",
+     "trough": 16.02,
+     "trough_day": "2025-08-04",
+     "from_high": -0.08,
+     "sma150": 24.66,
+     "sma200": 23.29,
+     "sma200_before": 21.92,
+     "first_day": "2015-03-02",
+     "relisted": null,
+     "spin_off": null,
+     "odd_prints": 1,
+     "dollar_volume": 10000000.0,
+     "earnings_date": null
+    },
+    {
+     "ticker": "ADVW",
+     "name": "Adventure Works Cycles",
+     "sector": "Consumer Cyclical",
+     "industry": "Leisure",
+     "gics": [
+      "Consumer Cyclical",
+      "Leisure"
+     ],
+     "themes": [],
+     "theme_ids": [],
+     "index": [],
+     "market_cap": 684200000.0,
+     "price": 6.33,
+     "change_1d": 0.012,
+     "change_1w": -0.034,
+     "column": "turning",
+     "chart": "turning",
+     "stage": "no_data",
+     "net_income": null,
+     "fy_end": null,
+     "filed": null,
+     "share_change": null,
+     "share_note": "no_year_before",
+     "ttm_net_income": null,
+     "ttm_end": null,
+     "buybacks": null,
+     "fall_now": -0.870287,
+     "fall_trough": -0.917623,
+     "fall_with_dividends": -0.860287,
+     "x_trough": 1.5746,
+     "base_months": 14,
+     "peak": 48.8,
+     "peak_day": "2021-06-08",
+     "trough": 4.02,
+     "trough_day": "2025-10-15",
+     "from_high": -0.08,
+     "sma150": 5.697,
+     "sma200": 5.3805,
+     "sma200_before": 5.064,
+     "first_day": "2015-03-02",
+     "relisted": null,
+     "spin_off": null,
+     "odd_prints": 0,
+     "dollar_volume": 10000000.0,
+     "earnings_date": null
+    },
+    {
+     "ticker": "TLSP",
+     "name": "Tailspin Toys",
+     "sector": "Consumer Cyclical",
+     "industry": "Leisure",
+     "gics": [
+      "Consumer Cyclical",
+      "Leisure"
+     ],
+     "themes": [],
+     "theme_ids": [],
+     "index": [],
+     "market_cap": 231900000.0,
+     "price": 2.11,
+     "change_1d": 0.012,
+     "change_1w": -0.034,
+     "column": "desert",
+     "chart": "desert",
+     "stage": "not_ignited",
+     "net_income": -41500000.0,
+     "fy_end": "2025-12-31",
+     "filed": "2026-02-20",
+     "share_change": 0.214,
+     "share_note": null,
+     "ttm_net_income": -45650000.0,
+     "ttm_end": "2026-09-30",
+     "buybacks": null,
+     "fall_now": -0.931935,
+     "fall_trough": -0.937419,
+     "fall_with_dividends": -0.921935,
+     "x_trough": 1.0876,
+     "base_months": 12,
+     "peak": 31.0,
+     "peak_day": "2015-07-20",
+     "trough": 1.94,
+     "trough_day": "2025-12-02",
+     "from_high": -0.08,
+     "sma150": 1.899,
+     "sma200": 1.7935,
+     "sma200_before": 1.688,
+     "first_day": "2015-03-02",
+     "relisted": "2019-03-11",
+     "spin_off": null,
+     "odd_prints": 0,
+     "dollar_volume": 10000000.0,
+     "earnings_date": null
+    }
+   ]
+  }
+ },
+ "head": {
+  "generated_at": "2026-12-24T03:10:00+00:00",
+  "data_as_of": "2026-12-23",
+  "selection_version": 1,
+  "no_data": false,
+  "checked": 3100,
+  "prices_outage": false,
+  "counts": {
+   "aligned": 2,
+   "turning": 2,
+   "desert": 1
+  },
+  "stages": {
+   "confirmed": 1,
+   "young": 1,
+   "not_ignited": 2,
+   "no_data": 1
+  },
+  "funnel_steps": [
+   {
+    "key": "universe",
+    "label": "Universe, all stored names",
+    "count": 5423,
+    "kind": "start",
+    "fix": null
+   },
+   {
+    "key": "cap_range",
+    "label": "Market cap outside $150M to $50B",
+    "count": 5400,
+    "kind": "drop",
+    "by_design": true,
+    "fix": null,
+    "tickers": [
+     "AAPL",
+     "MSFT"
+    ]
+   },
+   {
+    "key": "stale_bars",
+    "label": "No price on the board's session (a halt or a gap)",
+    "count": 18,
+    "kind": "drop",
+    "by_design": false,
+    "fix": null,
+    "tickers": [
+     "HALT"
+    ]
+   },
+   {
+    "key": "listed",
+    "label": "Listed on the board",
+    "count": 5,
+    "kind": "result",
+    "fix": null
+   }
+  ],
+  "notice": "A screen, not a tested buy signal.",
+  "unproven": [
+   "Not measured yet: whether Aligned names later do better than Desert names, with companies that left the exchange counted.",
+   "The list holds only companies still listed. Those that fell this far and went bankrupt are missing, so it makes such falls look safer than they are.",
+   "The turn-to-profit measurement (#1840) has no result yet. It asks one thing only: whether a company's turn to profit says anything about its stock. It does not test this list.",
+   "A spin-off is flagged only where the store has it. An older one can be missing, and then the fall looks deeper than it was.",
+   "A depositary receipt (ADR) is not listed: its market cap cannot be computed yet."
+  ],
+  "groups": {
+   "aligned": "The chart has broken out and the last fiscal year was in profit.",
+   "turning": "The price is off its low and the chart is turning; a breakout or a profit is still missing.",
+   "desert": "Far below the peak with no new low for a year, and no turn in the chart yet."
+  },
+  "universe_total": 5423,
+  "scan_line": "Data: close of 23 Dec · 5 shown of 5,423 scanned · 18 left out for a data gap",
+  "filters": {
+   "board": "lifecycle",
+   "earnings_mode": "filter",
+   "floor_mc": 150000000,
+   "themes": {
+    "ai": {
+     "label": "AI infrastructure",
+     "level": "coarse",
+     "parent": null
+    }
+   },
+   "indexes": [
+    "S&P 500"
+   ],
+   "index_labels": {
+    "S&P 500": "S&P 500"
+   }
+  }
+ },
+ "expected": {
+  "cells": {
+   "NWND": {
+    "column": "Aligned",
+    "stage": "Confirmed",
+    "fall_now": "-86.7%",
+    "fall_trough": "-96.0%",
+    "base_months": "28",
+    "x_trough": "3.33×",
+    "market_cap": "$12.40B",
+    "net_income": "$412.3M",
+    "share_change": "-4.3%"
+   },
+   "FABK": {
+    "column": "Aligned",
+    "stage": "Young",
+    "fall_now": "-71.1%",
+    "fall_trough": "-89.1%",
+    "base_months": "20",
+    "x_trough": "2.64×",
+    "market_cap": "$2.20B",
+    "net_income": "$88.1M",
+    "share_change": "+1.2%"
+   },
+   "CNTS": {
+    "column": "Turning",
+    "stage": "Loss",
+    "fall_now": "-80.7%",
+    "fall_trough": "-88.7%",
+    "base_months": "16",
+    "x_trough": "1.71×",
+    "market_cap": "$5.61B",
+    "net_income": "-$212.7M",
+    "share_change": "+6.1%"
+   },
+   "ADVW": {
+    "column": "Turning",
+    "stage": "No data",
+    "fall_now": "-87.0%",
+    "fall_trough": "-91.8%",
+    "base_months": "14",
+    "x_trough": "1.57×",
+    "market_cap": "$684.2M",
+    "net_income": "—",
+    "share_change": "—"
+   },
+   "TLSP": {
+    "column": "Desert",
+    "stage": "Loss",
+    "fall_now": "-93.2%",
+    "fall_trough": "-93.7%",
+    "base_months": "12",
+    "x_trough": "1.09×",
+    "market_cap": "$231.9M",
+    "net_income": "-$41.5M",
+    "share_change": "+21.4%"
+   }
+  },
+  "why": {
+   "NWND": [
+    "Chart: breakout. The price is within 15% of its 52-week high and the 200-day average is rising.",
+    "Business: confirmed. The last fiscal year was in profit and the share count fell by more than 2%."
+   ],
+   "FABK": [
+    "Chart: breakout. The price is within 15% of its 52-week high and the 200-day average is rising.",
+    "Business: young. The last fiscal year was in profit; the share count did not fall by more than 2%, or its change is unknown."
+   ],
+   "CNTS": [
+    "Chart: breakout. The price is within 15% of its 52-week high and the 200-day average is rising.",
+    "Business: the last fiscal year ended with a loss.",
+    "Aligned also needs a year in profit."
+   ],
+   "ADVW": [
+    "Chart: turning. The price is at least 20% above its low and over its 150-day average, or the 200-day average has stopped falling.",
+    "Business: no recent annual report with a net income in the store."
+   ],
+   "TLSP": [
+    "Chart: no turn yet.",
+    "Business: the last fiscal year ended with a loss."
+   ]
+  },
+  "peak": {
+   "NWND": [
+    "Peak $310.50 on 19 Nov 2021 · now -86.7%, with dividends -85.7%",
+    "Low $12.36 on 7 Aug 2024 · -96.0% from the peak",
+    "28 months without a new low · now 3.33× the low"
+   ],
+   "FABK": [
+    "Peak $64.90 on 26 Jan 2018 · now -71.1%, with dividends -70.1%",
+    "Low $7.10 on 8 Apr 2025 · -89.1% from the peak",
+    "20 months without a new low · now 2.64× the low"
+   ],
+   "CNTS": [
+    "Peak $142.00 on 12 Feb 2021 · now -80.7%, with dividends -79.7%",
+    "Low $16.02 on 4 Aug 2025 · -88.7% from the peak",
+    "16 months without a new low · now 1.71× the low"
+   ],
+   "ADVW": [
+    "Peak $48.80 on 8 Jun 2021 · now -87.0%, with dividends -86.0%",
+    "Low $4.02 on 15 Oct 2025 · -91.8% from the peak",
+    "14 months without a new low · now 1.57× the low"
+   ],
+   "TLSP": [
+    "Peak $31.00 on 20 Jul 2015 · now -93.2%, with dividends -92.2%",
+    "Low $1.94 on 2 Dec 2025 · -93.7% from the peak",
+    "12 months without a new low · now 1.09× the low"
+   ]
+  },
+  "chart": {
+   "NWND": [
+    "-8.0% from the 52-week high",
+    "150-day average $37.08",
+    "200-day average $35.02 · 21 days before $32.96"
+   ],
+   "FABK": [
+    "-8.0% from the 52-week high",
+    "150-day average $16.88",
+    "200-day average $15.94 · 21 days before $15.00"
+   ],
+   "CNTS": [
+    "-8.0% from the 52-week high",
+    "150-day average $24.66",
+    "200-day average $23.29 · 21 days before $21.92"
+   ],
+   "ADVW": [
+    "-8.0% from the 52-week high",
+    "150-day average $5.70",
+    "200-day average $5.38 · 21 days before $5.06"
+   ],
+   "TLSP": [
+    "-8.0% from the 52-week high",
+    "150-day average $1.90",
+    "200-day average $1.79 · 21 days before $1.69"
+   ]
+  },
+  "business": {
+   "NWND": [
+    "Net income $412.3M · year to 31 Dec 2025, filed 20 Feb",
+    "Last four quarters $453.5M · to 30 Sep",
+    "Shares over the year -4.3% · buybacks $350.0M"
+   ],
+   "FABK": [
+    "Net income $88.1M · year to 31 Dec 2025, filed 20 Feb",
+    "Last four quarters $96.9M · to 30 Sep",
+    "Shares over the year +1.2% · buybacks —"
+   ],
+   "CNTS": [
+    "Net income -$212.7M · year to 31 Dec 2025, filed 20 Feb",
+    "Last four quarters -$234.0M · to 30 Sep",
+    "Shares over the year +6.1% · buybacks —"
+   ],
+   "ADVW": [],
+   "TLSP": [
+    "Net income -$41.5M · year to 31 Dec 2025, filed 20 Feb",
+    "Last four quarters -$45.6M · to 30 Sep",
+    "Shares over the year +21.4% · buybacks —"
+   ]
+  },
+  "flags": {
+   "NWND": [],
+   "FABK": [
+    "Spin-off 1 Jun 2022: Part of the company was handed to its owners after the peak. The peak is not lowered for it, so the fall looks deeper than it was."
+   ],
+   "CNTS": [
+    "1 odd price: One-day prices far from the days around them. They are not used for the peak, the low or the averages."
+   ],
+   "ADVW": [],
+   "TLSP": [
+    "Listed again 11 Mar 2019: There was no price for over 90 days before this day. The history counts from here."
+   ]
+  },
+  "tiles": [
+   "Scanned 5,423 | every stored US-listed name",
+   "Aligned 2 | The chart has broken out and the last fiscal year was in profit.",
+   "Turning 2 | The price is off its low and the chart is turning; a breakout or a profit is still missing.",
+   "Desert 1 | Far below the peak with no new low for a year, and no turn in the chart yet."
+  ],
+  "warning": "A screen, not a tested buy signal. Not measured yet: whether Aligned names later do better than Desert names, with companies that left the exchange counted.",
+  "sub": "Aligned: the chart has broken out and the last year was in profit. Turning: the chart has begun to turn, or broke out without a profit. Desert: the chart has not turned.",
+  "help": "Companies whose price is at least 60% below their highest close, also with dividends counted, and that made no new low for 12 months. Market cap from $150M to $50B; no financial companies or real estate. The peak and the low are closes corrected for splits. Refresh scans the stored prices and annual reports again; no provider is asked."
+ }
+}

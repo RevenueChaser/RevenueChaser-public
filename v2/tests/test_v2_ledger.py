@@ -18,8 +18,8 @@ A board in ``complete`` has no pending id, names in ``compared_at`` the v1 commi
 shared piece it uses (``shell``: banner, help, watch menu, filters) the proof on that board, because a piece that works
 on one board says nothing about the next one. The first board that shows a shared piece marks its id in ``shell``, with
 that board's case: the mark says v2 has the piece, not that every board shows it, also where the item reads "on every
-board" (SH11). A board without it stays out of ``complete`` until its own proof is there. VIX and Portfolio have no v1 page, so
-they name no commit. ``shell`` enters ``complete`` like a board, and has to be there once every board is. Ids starting with
+board" (SH11). A board without it stays out of ``complete`` until its own proof is there. VIX, Portfolio and Lifecycle have
+no v1 page, so they name no commit. ``shell`` enters ``complete`` like a board, and has to be there once every board is. Ids starting with
 K are what only v2 has and a port must not drop.
 
 The test sees whether a mark has its form. Whether the case named really shows the item is for the review of the port.
@@ -36,8 +36,8 @@ import pytest
 from revenuechaser.app import dashboard
 
 REPO = Path(__file__).resolve().parents[2]
-#: The boards that have no v1 page.
-V2_ONLY = {"module_vix", "module_portfolio"}
+#: Boards that only v2 has: no v1 page, so no v1 commit to name.
+V2_ONLY = {"module_vix", "module_portfolio", "module_lifecycle"}
 STATES = {"pending", "same", "changed", "left_out", "dead_in_v1"}
 DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
@@ -229,7 +229,8 @@ IDS = {
     "module_leaps": "LE1-7",
     "module_settings": "SE1-16 VD11 KSE1-3",
     "module_vix": "VD10 KVX1",
-    "module_portfolio": "KPF1-8",
+    "module_portfolio": "KPF1-9",
+    "module_lifecycle": "KLC1-3",
 }
 USES = {
     "module_welcome": "SH6l SH9ab SH11 VD1",
@@ -252,6 +253,7 @@ USES = {
     "module_settings": "SH9ab SH10-11 SH16 VD1",
     "module_vix": "VD1",
     "module_portfolio": "SH9ab VD1",
+    "module_lifecycle": "SH9abd SH10-15",
 }
 # The items that name a tooltip, so a case has to show it.
 TOOLTIPS = "AG12 CO8 ER6abcdefghijklmnopqrstuvwx ER13 FI13 FI15 FU5 FU8 OF2h SH8d SR4e SR5 SR15 SR22-23 WL4-5"

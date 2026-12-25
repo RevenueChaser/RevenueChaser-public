@@ -89,6 +89,7 @@ Both roots are **relocatable by environment variable**, read once in
 | `RC_EDGAR_DOCS_DIR` | `EDGAR_DOCS_DIR` (raw 10-K/20-F HTML tree) | `<repo>/edgar_docs` |
 | `RC_MARKET_DIR` | `MARKET_DIR`: rcdata's serving DuckDB files and `ops.sqlite` — what the boards read (see The market store) | `<repo>/.market` |
 | `RC_MARKET_RAW_DIR` | `MARKET_RAW_DIR`: the builder's raw downloads and Parquet, which are fetched again rather than backed up. The default is for imports, reads and the tests: a **fetch** refuses while this variable is unset (#1557) | `<repo>/.market_raw` |
+| `RC_BACKTEST_DIR` | `BACKTEST_DIR`: the Backtest board's price file 1998 to 2016 and its self-check (#2325), built by hand from the Parquet above (`module_backtest/panel.py`) and only read by the app; built again rather than backed up | `<repo>/.backtest` |
 
 They are read **at import**, and that is deliberate rather than incidental. Some
 twenty module-level constants derive from these roots — `app/runners.py`'s
@@ -197,7 +198,7 @@ Refusing writes on a mismatch is off (#26 PL7-b). `SCHEMA_REFUSE_WRITES` in `cor
 
 | Path | Contents | Clearable? |
 |---|---|---|
-| `.store/boards/<board>.duckdb` | **The whole durable store (#860).** A board's own tables, written only by that board's package, incrementally (DECISIONS S9, S16); a MANIFEST table with `"db": "<board>"` lives only there. The board files today (`rawstore.BOARD_DBS`): `news`, `welcome`, `relatedness`, `comovement`, `asymmetric_growth`, `swing_potential`, `fundamentals`, `sector_rotation`, `forecast`, `spx_gamma`, `sec_13f`, `watchlists`, `value_chain`, `credit_report`, `portfolio`. Each is made by the schema apply with its own `store_schema` stamp, and the writer's presence marker sits beside it. One file here is not a board result: `boards/watchlists.duckdb` (#786) holds avo's own watch lists, typed by hand and not regenerable from any source. It sits here for the one writer, the peer lock, the schema stamp and the `boards` backup step, and for nothing else: it is never rebuilt and never written whole | No — durable, and `watchlists.duckdb` is the one that cannot be regenerated |
+| `.store/boards/<board>.duckdb` | **The whole durable store (#860).** A board's own tables, written only by that board's package, incrementally (DECISIONS S9, S16); a MANIFEST table with `"db": "<board>"` lives only there. The board files today (`rawstore.BOARD_DBS`): `news`, `welcome`, `relatedness`, `comovement`, `asymmetric_growth`, `swing_potential`, `fundamentals`, `sector_rotation`, `forecast`, `spx_gamma`, `sec_13f`, `watchlists`, `value_chain`, `credit_report`, `portfolio`, `backtest`. Each is made by the schema apply with its own `store_schema` stamp, and the writer's presence marker sits beside it. One file here is not a board result: `boards/watchlists.duckdb` (#786) holds avo's own watch lists, typed by hand and not regenerable from any source. It sits here for the one writer, the peer lock, the schema stamp and the `boards` backup step, and for nothing else: it is never rebuilt and never written whole | No — durable, and `watchlists.duckdb` is the one that cannot be regenerated |
 | `edgar_docs/{cik}/{accession}.html.gz` | Raw 10-K/20-F HTML (the durable raw-document record; keyed by CIK + accession). Dir via `RC_EDGAR_DOCS_DIR` | No — durable; backed up as a tree |
 | `.cache/sec_13f/*_form13f.zip` | Downloaded SEC 13F source archives, left by the retired dashboard ingest (G9); the builder keeps its own under `raw/sec/13f_sets/` | Yes — nothing reads them |
 | `.cache/` | All regenerable outputs: `*_latest.json`, `*_latest.html` (flat and nested), PNGs, timestamped archives | Yes — delete anytime; re-run regenerates |
@@ -277,6 +278,7 @@ them it reads from rcdata's serving layer instead (see The market store).
 | `portfolio_cash` | Portfolio board: the ending cash per currency of a report. Private: no other board, page, metric or log reads it | portfolio | none |
 | `portfolio_values` | Portfolio board: the account value of each day in base currency, from the report's own value section (up to 365 days in one report, written again each time). Private: no other board, page, metric or log reads it | portfolio | none |
 | `portfolio_status` | Portfolio board: one row, how the last run ended (`ok`, or a kind and its fixed sentence) | portfolio | none |
+| `backtest_runs` | Backtest board (#2325): one row per run of a rule, added on a press of RUN and never changed or deleted, because the number of distinct rules that showed a result (`testable`) sets the bar of every result. `tries_then` is that number right after the run. Written only by `module_backtest/store.py`; the prices it is computed from are under `RC_BACKTEST_DIR` | backtest | none |
 | `spx_raw_days` | SPX Gamma board (review 9 Nov 2026, D1): its own file `.store/boards/spx_gamma.duckdb`, written only by `module_spx_gamma/store.py`. One row per stored UW day, inserted with its `spx_raw_files` rows in one transaction; a complete day is replaced only by a forced Fetch. UW serves no history, so a row cannot be fetched again. Key `session_date`. `session_date DATE`, `requested_date`, `api_snapshot_time`, `origin` (fetch / history_pull), `spot DOUBLE`, `zero_dte_expiry`, `file_count INTEGER`, `manifest BLOB` (zlib JSON, the day's whole manifest), `stored_at DOUBLE` | spx_gamma | none |
 | `spx_raw_files` | SPX Gamma board: every UW answer of a stored day, byte-exact (zlib text) with its sha256. Key `(session_date, file)`. `session_date DATE`, `file`, `sha256`, `bytes INTEGER`, `body BLOB`, `stored_at DOUBLE` | spx_gamma | none |
 | `spx_brier` | SPX Gamma board: the scenario-probability records (Fetch only); a scored row is never changed (SPX-4); average and n are a query, not stored. Key `asof_date`. `asof_date DATE`, `scenario_probs JSON`, `outcome`, `brier DOUBLE`, `rule`, `target`, `bands JSON`, `resolved_on`, `resolved_close DOUBLE`, `updated_at DOUBLE` | spx_gamma | none |
@@ -818,6 +820,7 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `portfolio_cash` | `report_date DATE`, `account`, `currency`, `amount DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(report_date, account, currency)` | — |
 | `portfolio_values` | `value_date DATE`, `account`, `cash DOUBLE`, `stock DOUBLE`, `options DOUBLE`, `bonds DOUBLE`, `funds DOUBLE`, `total DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(value_date, account)` | — |
 | `portfolio_status` | `id`, `kind`, `said`, `run_id`, `run_at DOUBLE`. Key `id` | — |
+| `backtest_runs` | `run_id`, `rule_key`, `rule JSON`, `testable BOOLEAN`, `tries_then INTEGER`, `panel`, `engine INTEGER`, `result JSON`, `curve JSON`, `run_at DOUBLE`. Key `run_id` | — |
 | `spx_raw_days` | `session_date DATE`, `requested_date`, `api_snapshot_time`, `origin`, `spot DOUBLE`, `zero_dte_expiry`, `file_count INTEGER`, `manifest BLOB`, `stored_at DOUBLE`. Key `session_date` | — |
 | `spx_raw_files` | `session_date DATE`, `file`, `sha256`, `bytes INTEGER`, `body BLOB`, `stored_at DOUBLE`. Key `(session_date, file)` | — |
 | `spx_brier` | `asof_date DATE`, `scenario_probs JSON`, `outcome`, `brier DOUBLE`, `rule`, `target`, `bands JSON`, `resolved_on`, `resolved_close DOUBLE`, `updated_at DOUBLE`. Key `asof_date` | — |
@@ -2284,7 +2287,8 @@ own row-level problems (`missing_key`, `fetch_failed`) under its name.
 
 **Reading it.** `rcdata.read.statements(cik, period_type, n, fields)`, `rcdata.read.earnings_events(cik, start, end)`,
 `rcdata.read.estimates(tickers)`, `rcdata.read.filing_text(cik, item)`, `rcdata.read.segments(cik, axis, source)`,
-`rcdata.read.customers(cik)`, `rcdata.read.peers(cik)` and `rcdata.read.revisions(cik, since)`; for many companies
+`rcdata.read.customers(cik)`, `rcdata.read.peers(cik)`, `rcdata.read.recommendation(ticker)` (the newest month of its
+company) and `rcdata.read.revisions(cik, since)`; for many companies
 at once `rcdata.read.statements_many(ciks, annual_years, quarters)`, `rcdata.read.fundamental_companies(tickers)`,
 `rcdata.read.filing_items(ciks, form, since)`, `rcdata.read.filing_texts(ciks, item)` (which since #858 reads
 `filing_section`, the one cutter's table, under its old name and row shape; `filing_text` and `filing_documents`

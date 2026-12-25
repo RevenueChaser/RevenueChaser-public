@@ -285,6 +285,8 @@ class F13Panel(
     val words: Map<String, List<String>> = emptyMap(),
     /** Bars of parts: each series stands on the one before it, the first at the base. */
     val stacked: Boolean = false,
+    /** The values are powers of two: each step up the axis is a doubling, and its ends are said as what they stand for. */
+    val doubling: Boolean = false,
 ) {
     val series = listOf(name to values) + more
     /** What is drawn of each series: its values, or in a stack the height it ends at; a gap there counts as nothing. */

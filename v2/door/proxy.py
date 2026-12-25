@@ -20,7 +20,7 @@ HTTP object in its signature:
     Forwarded with no login. A Read route may not change anything, which
     ``v2/tests/test_door_proxy.py`` holds to by reading the patterns themselves.
 ``PRIVATE``
-    A read of the owner's own data (#1818): forwarded only with a ``Tailscale-User-Login``, and only when the browser
+    A read of the owner's own data (#1818, #1819): forwarded only with a ``Tailscale-User-Login``, and only when the browser
     does not say the request came from another page. **Which** login may read it is the dashboard's rule, not the door's.
 ``WRITE``
     Forwarded only with a ``Tailscale-User-Login`` and the caller's ``X-RC-Panel``, and only when the browser does
@@ -167,6 +167,8 @@ ROUTES: tuple[Route, ...] = (
         # the job that reads the PDFs (`/run/credit_report`) has no row.
         "/api/credit-report/v2",
         "/api/credit-report/v2/debts",
+        # Backtest (#2325): what a rule may be and every rule tried, or with ``?run=`` one result. RUN is a press, below.
+        "/api/backtest/v2",
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
@@ -202,7 +204,8 @@ ROUTES: tuple[Route, ...] = (
     ),
     # ── Private: the owner's own data, read with a login ────────────────────────────────────────────────────────
     # Portfolio (#1818): avo's positions as IBKR's last report has them. The job that asks IBKR has no row.
-    *_private("/api/portfolio/v2"),
+    # Implied Probability's "Fed & CPI" view (#1819): the stored market odds, whose permission is for avo's own research.
+    *_private("/api/portfolio/v2", "/api/oipd/odds"),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
     # both shapes are named rather than one wildcard: a wildcard would forward a depth the table never read.
@@ -275,11 +278,16 @@ ROUTES: tuple[Route, ...] = (
         # SEC 13F's REFRESH (same plan, step 7): v1's own job route. The job reads the store and asks no provider, so the
         # board has no Fetch to keep apart (`app/runners.build_sec13f`).
         "/run/module_sec_13f",
+        # Lifecycle's REFRESH (#65): the board's one job. It reads the store, asks no provider and freezes nothing.
+        "/run/module_lifecycle",
         # The Fetch of SPX Gamma for one day and of Earnings Radar for the picked days, v1's own job routes (parity with
         # v1, 24 Dec 2026). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets.
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.
         "/run/spxgamma",
         "/run/earnings",
+        # RUN on the Backtest board (#2325; avo, 25 Dec 2026: "Hepsini kurmaya başla"): one rule on the past. The dashboard
+        # checks it against its catalogue, runs it in a child process and adds one row to the board's own file.
+        "/run/backtest",
         # "Recount folders" on Settings, v1's own press: a job that counts the files of the HDD folders. No provider, no
         # store file; the dashboard refuses a second press while one runs.
         "/run/storage-picture",

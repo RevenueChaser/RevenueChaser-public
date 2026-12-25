@@ -35,6 +35,12 @@ WORDS = {
     "day": "the close is {side} {percent} % or more on the day",
 }
 
+#: A condition's name where one is picked.
+NAMES = {
+    "average": "Price and an average", "averages": "50-day and 200-day average", "return": "Return", "rank": "Return against the list",
+    "high": "Distance from the high", "volume": "Volume", "day": "Move of the day",
+}
+
 
 class RuleError(ValueError):
     """The rule is not one the board offers."""

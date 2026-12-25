@@ -13,7 +13,7 @@ import { providerHealth } from '../board/health';
 import {
   AppBar, Chip, CommandBox, DataTable, DetailRail, FilterBar, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine, SymbolTile,
 } from '../components';
-import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
+import { askedFrom, nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
 import { useNarrow } from '../components/table';
 import { SuggestBox } from '../components/suggest';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
@@ -84,6 +84,8 @@ export default function ComovementScreen() {
   const [open, setOpen] = useState<string | null>(null);
   const [findText, setFindText] = useState('');
   const [found, setFound] = useState<string | null>(null);
+  const [asked, setAsked] = useState(() => askedFrom(address));
+  const [away, setAway] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [watchOpen, setWatchOpen] = useState(false);
@@ -274,12 +276,21 @@ export default function ComovementScreen() {
   }, [board, cut, pass, findText, found]);
 
   function pick(ticker: string) {
+    setAway(null);
     setFindText(ticker);
     setFound(ticker);
     setWatchOpen(false);
     const g = board?.groups.find((x) => x.cut === cut && x.members.some((m) => m.row.ticker === ticker));
     setOpen(g === undefined ? null : residual && g.noShared ? LOOSE : g.id);
   }
+
+  // The company of the address, once the groups are there.
+  useEffect(() => {
+    if (asked === null || board === null) return;
+    setAsked(null);
+    if (board.names.some((r) => r.ticker === asked)) pick(asked);
+    else setAway(asked);
+  }, [asked, board]);
 
   function toIndustry(row: Name) {
     // v1 `setGics(row, 2)`: the industry's place in the sector tree, or the finest one the name has.
@@ -490,6 +501,7 @@ export default function ComovementScreen() {
             {info === 'oos' && <p className="rc-filter-about" role="note">{head.oos_info}</p>}
             {head.oos_note !== null && <p className="rc-co-line">{head.oos_note}</p>}
             {warning !== null && <Notice tone="amber">{warning}</Notice>}
+            {away !== null && <Notice>{`${away} is in no group of this run.`}</Notice>}
             {foundRow !== undefined && foundGroup !== undefined && (
               <div className="rc-co-found" role="status" data-rc="co-found">
                 <SymbolTile ticker={foundRow.ticker} lists={watch.count(foundRow.ticker)} onOpen={() => setWatchOpen(!watchOpen)} />

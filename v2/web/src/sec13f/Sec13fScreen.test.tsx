@@ -276,18 +276,28 @@ describe('an opened row', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('without its extras keeps its own numbers and says so; a ticker that is not here is said', async () => {
+  it('without its extras keeps its own numbers and says so', async () => {
     const { container } = open({ [EXTRAS]: answer({}, 502) });
     await drawn(container);
     press('CASK');
     const side = await rail(container);
     await waitFor(() => expect(side.textContent).toContain('Owners, short pressure, swaps and options did not load. Open the row again.'));
     expect(side.textContent).toContain('Net flow+7.80%');
-    const box = screen.getByRole('combobox', { name: 'Ticker or board' });
-    fireEvent.focus(box);
-    fireEvent.change(box, { target: { value: 'ETFX' } });
-    await screen.findByRole('option', { name: /ETFX/ });
-    fireEvent.keyDown(box, { key: 'Enter' });
+  });
+
+  it('of the address opens, also when a filter hides its row; a ticker that is not here is said (#1238)', async () => {
+    const at = (ticker: string) => window.history.replaceState(null, '', `/?view=board&board=module_sec_13f&now=${sample.now}&open=${ticker}`);
+    keep({ mc: { b: [], min: 9e15, max: null } });
+    at('CASK');
+    const one = open();
+    const side = await rail(one.container);
+    expect(tickers(one.container)).toEqual([]);
+    await waitFor(() => expect(side.textContent).toContain('Net flow+7.80%'));
+    act(() => void fireEvent.click(screen.getByRole('button', { name: 'Ticker page' })));
+    expect(window.location.search).toBe('?view=ticker&ticker=CASK');
+    one.unmount();
+    at('ETFX');
+    const { container } = open();
     await waitFor(() => expect(notices(container)).toContain('ETFX is not on this board: no 13F filer reported it.'));
   });
 

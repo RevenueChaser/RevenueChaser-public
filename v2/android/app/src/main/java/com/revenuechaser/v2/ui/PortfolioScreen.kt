@@ -1,6 +1,7 @@
 package com.revenuechaser.v2.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,7 +129,9 @@ private fun PositionLines(row: PfRow, under: Boolean, onList: Boolean, onWatch: 
             RcSymbolTile(it, row.p.etf, onList, onWatch)
             Spacer(Modifier.width(8.dp))
         }
-        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+        val page = LocalCompany.current.open.takeIf { !under }
+        val name = Modifier.weight(1f).padding(end = 8.dp)
+        Column(row.p.ticker?.takeIf { page != null && row.title == it }?.let { t -> name.clickable(onClickLabel = "Open the ticker page") { page?.invoke(t) } } ?: name) {
             Text(row.title, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             CoQuiet(row.about)
         }

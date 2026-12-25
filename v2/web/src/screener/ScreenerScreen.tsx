@@ -34,7 +34,7 @@ import { runRefresh } from './refresh';
 import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
 import { useNarrow } from '../components/table';
 import { useBoardFilters } from './filterState';
-import { UNIVERSE_JOBS, V2_BOARDS, boardFrom, openBoard } from '../components/boards';
+import { UNIVERSE_JOBS, V2_BOARDS, askedFrom, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
@@ -98,9 +98,9 @@ export function tabLabel(title: string, rows: number): string {
 }
 
 /** v1 filters only its main list, the first table panel (Quality-growth); another tab shows every row
- * and draws no filter bar, so a bar is never on screen with its filters ignored. */
-export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined): boolean {
-  return open !== undefined && open === tables[0];
+ * and draws no filter bar, so a bar is never on screen with its filters ignored. `every`: the kit's `filterEveryTab`. */
+export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined, every = false): boolean {
+  return open !== undefined && (every || open === tables[0]);
 }
 
 /** A sort carries over to another tab only when that tab has the column (`price.d1` by its head key). */
@@ -143,6 +143,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const [tab, setTab] = useState(0);
   const [sort, setSort] = useState(() => sortFromSearch(search));
   const [selected, setSelected] = useState<string | null>(null);
+  // The company of the address: its list and its row open once the board is there; `away` is one no list holds.
+  const [asked, setAsked] = useState(() => askedFrom(search));
+  const [away, setAway] = useState<string | null>(null);
   const nowMs = useMemo(() => Date.now(), []);
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -248,7 +251,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
   const body = open?.body as TableBody | undefined;
   // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
-  const filtered = filtersApply(tables, open);
+  const filtered = filtersApply(tables, open, kit.filterEveryTab);
   const retune = filtered ? tuning?.rows : undefined;
   const rows = useMemo(() => (body === undefined ? [] : retune === undefined ? body.rows : retune(body.rows)), [body, retune]);
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
@@ -287,6 +290,18 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     return facetCounts(editing, rows.filter((item) => keeps(item, base)).flatMap((item) => facts[item.id] ?? []), head.meta, now);
     // `head.meta` is rebuilt every render; its data is `headData`.
   }, [editing, rows, keeps, filters, facts, headData, now]);
+  useEffect(() => {
+    if (asked === null || view === null) return;
+    setAsked(null);
+    const lists = view.panels.filter((panel) => panel.body.kind === 'table');
+    const holds = (list: readonly { id: string }[] | undefined) => list?.some((item) => item.id === asked) === true;
+    const main = lists.findIndex((panel) => holds((panel.body as TableBody).rows));
+    const at = main >= 0 ? main : lists.findIndex((panel) => holds(view.pools[panel.id]));
+    if (at < 0) return setAway(asked);
+    setTab(at);
+    setSelected(asked);
+    if (main < 0) setShowPool(true);
+  }, [asked, view]);
   const pool = (open && view?.pools[open.id]) || [];
   const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
@@ -401,6 +416,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         const next = labels.indexOf(option);
         setTab(next);
         setSelected(null);
+        setAway(null);
         // A sort on a column the next tab lacks would sort nothing and stay in the URL: it is dropped.
         if (sort !== null && sortFor(sort, (tables[next]?.body as TableBody | undefined)?.columns ?? []) === null) applySort(null);
       }}
@@ -479,7 +495,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       }
       detail={
         row === undefined || body === undefined ? undefined : (
-          <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
+          <DetailRail title={String(row.cells.name ?? row.id)} ticker={row.symbol} onClose={() => setSelected(null)}>
             <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} listCount={watch.count} onOpenWatchLists={toggleWatch} />
             {(tuning?.rail ?? kit.rail)(rail, (detailKey !== null && details[detailKey]?.[row.id]) || null, nowMs, headData)}
           </DetailRail>
@@ -495,6 +511,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
         {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={kit.loading} />}
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
+        {away !== null && <Notice>{`${away} is not on this board.`}</Notice>}
         {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
         {loaded.status === 'no data' && loaded.why !== null && <Notice>{loaded.why}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
@@ -581,7 +598,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               groups={withPool ? POOL_GROUPS : undefined}
               sort={sortShows ? sort : null}
               onSortChange={applySort}
-              onRowClick={setSelected}
+              onRowClick={(id) => {
+                setSelected(id);
+                setAway(null);
+              }}
               listCount={watch.count}
               onOpenWatchLists={toggleWatch}
               caption={open.title}

@@ -204,6 +204,7 @@ OIPD_LATEST = OUTPUT_DIR / "oipd_latest.html"
 OIPD_JSON = OUTPUT_DIR / "oipd" / "oipd_latest.json"
 SETTINGS_LATEST = OUTPUT_DIR / "settings_latest.html"
 VIX_LATEST = OUTPUT_DIR / "vix_latest.html"
+LIFECYCLE_LATEST = OUTPUT_DIR / "lifecycle_latest.html"
 
 def _load_watchlist() -> set:
     """avo's picks (``rcdata.read.picked``: his own watch lists and the stock list): Earnings' and Welcome's watched
@@ -1014,6 +1015,17 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
     return SWING_LATEST
 
 
+def run_lifecycle(uw=None) -> Path:
+    """The Lifecycle board (#65): one scan of the stored prices and statements. ``uw`` is unused: no provider is asked."""
+    from revenuechaser.module_lifecycle import build
+
+    path, payload = build.run()
+    _end_empty_fetch(payload, no_fetch=False)
+    if payload["prices_outage"]:
+        raise JobMessage("Many names have no price on this session, so the list is short. Run it again after the next prices build.")
+    return path
+
+
 def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Path:
     """Run the Fundamental Analysis scan (Rule of 40 / Quality / Momentum).
 
@@ -1628,3 +1640,14 @@ def run_credit_report(uw=None) -> None:
         reading_said += f"; stopped: {out['stopped']}"
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
     ledger.add_note(f"{reading_said}. Credit report: {said or 'no report files in the inbox'}")
+
+
+def run_backtest(uw=None, *, rule: dict) -> None:
+    """RUN on the Backtest board (#2325): one rule on the past in a child process, its numbers into ``boards/backtest.duckdb``.
+    The child writes nothing, so a run that fails or is cancelled leaves no row and is no try."""
+    from revenuechaser.app import jobs
+    from revenuechaser.module_backtest import rules, run, store
+    parsed = rules.parse(rule)
+    out = run.start(parsed)
+    store.save(parsed, out, jobs.run_id())
+    ledger.add_note(f"Backtest: {rules.sentence(parsed)} {out['seconds']:.0f} s, at most {out['peak_mb']} MB")
