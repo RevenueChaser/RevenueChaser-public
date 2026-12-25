@@ -49,7 +49,6 @@ private const val ICON_SETTINGS = "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 1
 private const val ICON_LIVE = "M3 12h4l3-8 4 16 3-8h4"
 /** A bell; v1 has no Alerts tab. The web's path. */
 private const val ICON_ALERTS = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4"
-private const val ICON_MORE = "M5 12h.01M12 12h.01M19 12h.01"
 
 /** Stroke-only v1 icon on a 24x24 viewport; path nodes are remembered per path string. */
 @Composable
@@ -74,17 +73,15 @@ fun V1Icon(path: String, tint: Color, size: Dp = 16.dp) {
     Icon(vector, contentDescription = null, tint = tint, modifier = Modifier.size(size))
 }
 
-/** A bottom bar destination: one board, or a group that opens a menu of boards. */
+/** A page of the pager: one board, or a group that shows the board last opened of it. */
 sealed interface Dest {
     val label: String
-    val icon: String
 
     data class Single(val board: BoardRef) : Dest {
         override val label: String get() = board.name
-        override val icon: String get() = board.icon
     }
 
-    data class Group(override val label: String, override val icon: String, val boards: List<BoardRef>) : Dest
+    data class Group(override val label: String, val boards: List<BoardRef>) : Dest
 }
 
 /** The frame's destinations (avo decision D2: grows as native screens land; Research is not shown yet). */
@@ -93,7 +90,6 @@ val DESTS: List<Dest> = listOf(
     Dest.Single(BoardRef("module_watchlists", "Watch lists", ICON_WATCHLISTS, native = true)),
     Dest.Group(
         label = "Screeners",
-        icon = ICON_FUNDAMENTALS,
         boards = listOf(
             BoardRef("module_fundamentals", "Fundamentals", ICON_FUNDAMENTALS, native = true),
             BoardRef("module_swing_potential", "Swing Potential", ICON_SWING, native = true),
@@ -103,7 +99,6 @@ val DESTS: List<Dest> = listOf(
     ),
     Dest.Group(
         label = "More",
-        icon = ICON_MORE,
         boards = listOf(
             BoardRef("module_value_chain", "Value Chain", ICON_VALUE_CHAIN, native = true),
             BoardRef(PF_BOARD, "Portfolio", ICON_PORTFOLIO, native = true),
@@ -126,6 +121,21 @@ val DESTS: List<Dest> = listOf(
         ),
     ),
 )
+
+/** The web menu's order (`v2/web/src/components/boards.tsx`); Live has no place there and stands after Portfolio. */
+private val BAR_ORDER = listOf(
+    "module_welcome", "module_watchlists", PF_BOARD, "live",
+    NEWS_BOARD, EARN_BOARD, SPX_BOARD, OIPD_BOARD, FIN_BOARD, CREDIT_BOARD, VIX_BOARD, BACKTEST_BOARD,
+    CO_BOARD, "module_value_chain", REL_BOARD,
+    ROTATION_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", "module_lifecycle",
+    F13_BOARD, LEAPS_BOARD,
+    ALERTS_SCREEN, "module_settings",
+)
+
+/** Every board, as the bottom bar and the search list them; one that [BAR_ORDER] lacks stands last. */
+val BAR_BOARDS: List<BoardRef> = DESTS
+    .flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
+    .sortedBy { b -> BAR_ORDER.indexOf(b.key).let { if (it < 0) BAR_ORDER.size else it } }
 
 /** The destination that holds the board [key], -1 for none. */
 fun destOf(key: String): Int = DESTS.indexOfFirst { d ->

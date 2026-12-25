@@ -230,11 +230,12 @@ def test_sector_rotation_is_read_live_and_its_fetch_stays_closed():
 
 def test_spx_gamma_is_read_live_and_its_history_pull_stays_closed():
     assert proxy.classify("/run/spxgamma").klass is proxy.RouteClass.WRITE
-    for path in ("/api/spxgamma/v2", "/api/spxgamma/v2/days"):
+    for path in ("/api/spxgamma/v2", "/api/spxgamma/v2/days", "/api/spxgamma/v2/stock"):
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
         assert proxy.decide("POST", path, LOGIN).status == 405
-    for path in ("/run/spxgamma_history", "/run/module_spx_gamma/refresh", "/api/spxgamma/history", "/api/spxgamma/latest"):
+    for path in ("/run/spxgamma_history", "/run/module_spx_gamma/refresh", "/api/spxgamma/history", "/api/spxgamma/latest",
+                 "/api/spxgamma/v2/stock/x"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path
 

@@ -14,7 +14,9 @@ import com.revenuechaser.v2.ui.LivePane
 import com.revenuechaser.v2.ui.Bars
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.parseTabValues
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.performTouchInput
@@ -183,7 +185,7 @@ import com.revenuechaser.v2.ui.AlertsScreen
 import com.revenuechaser.v2.ui.AlertsAsks
 import com.revenuechaser.v2.ui.AlertsUiState
 import com.revenuechaser.v2.ui.AlertsView
-import com.revenuechaser.v2.ui.DESTS
+import com.revenuechaser.v2.ui.BAR_BOARDS
 import com.revenuechaser.v2.ui.FilterRow
 import org.junit.Rule
 import org.junit.Test
@@ -1778,6 +1780,18 @@ class ScreenShotsTest {
         capture()
     }
 
+    @Test fun boardBarMovesToTheShownBoard() {
+        val shown = androidx.compose.runtime.mutableStateOf("module_welcome")
+        shot { RcBottomBar(BAR_BOARDS, shown.value, { shown.value = it }) }
+        compose.onNodeWithText("Welcome").assertIsSelected()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        shown.value = "module_settings"
+        compose.onNodeWithText("Settings").assertIsDisplayed().assertIsSelected()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("News"))
+        compose.onNodeWithText("News").performClick()
+        assertEquals("module_news", shown.value)
+    }
+
     @Test fun jobStrip() {
         val cancelled = mutableListOf<String>()
         val t = Instant.parse("2026-12-24T09:02:05Z").toEpochMilli()
@@ -1785,7 +1799,7 @@ class ScreenShotsTest {
             Column {
                 JobStrip(listOf(job("q", "queued"), job("a", "running", phase = "scoring")), JobSaid(false, "module_news: run failed: the store is locked"), JobSaid(true, "Last timed run: 24 Dec, 12:33 · did not run: no bars for today"), { t }, { cancelled += it.id }, {})
                 RcStatusLine("Door · checked 4 s ago · Data: 2026-12-23 · Last run: 24 Dec, 03:12")
-                RcBottomBar(DESTS, 0, mapOf("Screeners" to "module_fundamentals", "More" to "module_leaps"), {}, { _, _ -> }, jobs = listOf(job("a", "running")))
+                RcBottomBar(BAR_BOARDS, "module_leaps", {}, jobs = listOf(job("a", "running")))
             }
         }
         compose.onNodeWithText("Running module_leaps · scoring · 2m 5s · +1 more").assertExists()

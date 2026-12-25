@@ -840,12 +840,15 @@ CRSP_SPLITS = f"{_CRSP_SPLIT_ROWS} AND {LINKED_BY_ID}"
 # Compustat's ``gvkey:iid`` of a PERMNO whose own link is a security the spine names otherwise (``figi:``, ``cik:``,
 # ``sym:``: the ETFs), when the PERMNO's CUSIP matches it and the spine holds no such ``gvkey:iid``. Its Compustat bars,
 # actions and revisions are served as that security's, so one fund is one security (review S2 of #353; ``serving``
-# makes it the temp table ``_gvkey_alias`` after ``_permno_link``). One security per ``gvkey:iid``.
+# makes it the temp table ``_gvkey_alias`` after ``_permno_link``). One security per ``gvkey:iid``. Only a security the
+# store keeps takes a series: SLTE, CSTE and LVWR lost their spine ``gvkey`` and left ``my_universe`` on 25 Dec 2026, so
+# their bars went to a ``figi:`` id no build stores, and the stored ``gvkey:iid`` got no new bar and lost its 2026.
 GVKEY_ALIAS = """
     WITH c AS (SELECT DISTINCT permno, left(cusip, 8) AS c8 FROM stg_wrds_dsf WHERE cusip IS NOT NULL),
     comp AS (SELECT DISTINCT gvkey || ':' || iid AS gid, left(cusip, 8) AS c8 FROM stg_wrds_secd WHERE cusip IS NOT NULL)
     SELECT m.gid, l.security_id FROM _permno_link l JOIN c USING (permno) JOIN comp m USING (c8)
     WHERE (l.security_id LIKE 'figi:%' OR l.security_id LIKE 'cik:%' OR l.security_id LIKE 'sym:%')
+      AND l.security_id IN (SELECT security_id FROM _universe)
       AND m.gid NOT IN (SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL)
       AND m.gid NOT IN (SELECT security_id FROM _permno_link)        -- another PERMNO's own rule-4 security
     QUALIFY row_number() OVER (PARTITION BY m.gid ORDER BY l.security_id) = 1"""

@@ -9,15 +9,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -27,10 +35,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +48,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -47,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.TickerName
 import com.revenuechaser.v2.repo.JobRow
+import kotlinx.coroutines.flow.first
 
 private const val ICON_SEARCH = "M11 18a7 7 0 1 0 0-14a7 7 0 1 0 0 14M20 20l-4-4"
 
@@ -306,61 +318,47 @@ fun RcCommandSheet(
     }
 }
 
-/** The 56 dp contract bottom bar: equal slots, group labels open their board menu on tap only. */
+/** The 28 dp bottom bar (contract §5.2): every board in one row that scrolls sideways, the shown one marked. */
 @Composable
 fun RcBottomBar(
-    dests: List<Dest>,
-    selected: Int,
-    current: Map<String, String>,
-    onSelect: (Int) -> Unit,
-    onBoard: (Int, String) -> Unit,
+    boards: List<BoardRef>,
+    selected: String,
+    onBoard: (String) -> Unit,
     jobs: List<JobRow> = emptyList(),
 ) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth().height(56.dp).background(c.sidebar)) {
-        dests.forEachIndexed { i, dest ->
-            val tint = if (i == selected) c.accent else c.muted
-            var open by remember { mutableStateOf(false) }
-            Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    Modifier.fillMaxSize().clickable {
-                        onSelect(i)
-                        if (dest is Dest.Group) open = true
-                    },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                        V1Icon(dest.icon, tint, 16.dp)
-                        // A job writes this board, or one of the group's: its word stands in the menu and in the strip.
-                        val boards = if (dest is Dest.Group) dest.boards else listOf((dest as Dest.Single).board)
-                        jobs.firstOrNull { job -> boards.any { it.key in job.produces } }?.let { job ->
-                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
-                        }
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (dest is Dest.Group) "${dest.label} ▴" else dest.label,
-                        color = tint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (dest is Dest.Group) {
-                    DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = c.card) {
-                        dest.boards.forEach { b ->
-                            val on = current[dest.label] == b.key
-                            DropdownMenuItem(
-                                text = {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        V1Icon(b.icon, if (on) c.accent else c.fg, 16.dp)
-                                        Text(b.name, color = if (on) c.accent else c.fg, fontSize = 13.sp)
-                                        jobs.firstOrNull { b.key in it.produces }?.let { Text(jobWord(it), color = c.amber, fontSize = 11.sp) }
-                                    }
-                                },
-                                onClick = { open = false; onBoard(i, b.key) },
-                            )
-                        }
+    val list = rememberLazyListState()
+    val at = boards.indexOfFirst { it.key == selected }
+    // A board opened from elsewhere is brought into view; one that is whole in view does not move the bar.
+    LaunchedEffect(at) {
+        if (at < 0) return@LaunchedEffect
+        val info = snapshotFlow { list.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val whole = info.visibleItemsInfo.any { it.index == at && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset }
+        if (!whole) list.animateScrollToItem(at, -info.viewportSize.width / 3)
+    }
+    LazyRow(
+        // Above Android's own gesture strip, where a sideways swipe changes the app; and a swipe that begins at the
+        // screen's edge scrolls the bar, it is not Back.
+        Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(28.dp).systemGestureExclusion().selectableGroup(),
+        state = list,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(boards, key = { it.key }) { b ->
+            val on = b.key == selected
+            val tint = if (on) c.accent else c.muted
+            Row(
+                Modifier.fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
+                    .selectable(selected = on, role = Role.Tab) { onBoard(b.key) }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                    V1Icon(b.icon, tint, 16.dp)
+                    jobs.firstOrNull { b.key in it.produces }?.let { job ->
+                        Box(Modifier.align(Alignment.TopEnd).size(6.dp).clip(CircleShape).background(c.amber).semantics { contentDescription = jobWord(job) })
                     }
                 }
+                Text(b.name, color = tint, fontSize = 11.sp, maxLines = 1)
             }
         }
     }
@@ -375,10 +373,6 @@ fun PreviewFrame() {
         RcScreenToolbar("Watch lists", state = null, count = null, refreshLabel = null, onRefresh = null)
         Box(Modifier.weight(1f))
         RcStatusLine("Door · checked just now")
-        RcBottomBar(
-            DESTS, selected = 1,
-            current = mapOf("Screeners" to "module_fundamentals", "More" to "module_value_chain"),
-            onSelect = {}, onBoard = { _, _ -> },
-        )
+        RcBottomBar(BAR_BOARDS, selected = "module_watchlists", onBoard = {})
     }
 }

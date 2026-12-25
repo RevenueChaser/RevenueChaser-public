@@ -206,7 +206,7 @@ val LIFECYCLE_KIT = ScreenKit(
     sections = { row, _, _, nowMs -> LifecycleSections(row, nowMs) },
 )
 
-/** The boards the phone's screener draws, by board key; the bottom bar's group has the same ones native (`Nav.kt`). */
+/** The boards the phone's screener draws, by board key; the Screeners group has the same ones native (`Nav.kt`). */
 val SCREEN_KITS: Map<String, ScreenKit> = mapOf(
     "module_fundamentals" to FUND_KIT, "module_swing_potential" to SWING_KIT, "module_asymmetric_growth" to AG_KIT,
     "module_lifecycle" to LIFECYCLE_KIT,
