@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.foundation.background
@@ -1796,7 +1797,8 @@ class ScreenShotsTest {
         compose.onNodeWithText("News").assertDoesNotExist()
     }
 
-    @Test fun boardBarGoesFromMenuToMenuInOneTap() {
+    /** The taps go to the root, so that the open menu's own window lets the next one through is seen only on a phone. */
+    @Test fun boardBarHasOneMenuOpenAndClosesIt() {
         val menu = BarMenu()
         var pressed = 0
         var back: OnBackPressedDispatcher? = null
@@ -1818,6 +1820,10 @@ class ScreenShotsTest {
         compose.onNodeWithText("System").performTouchInput { click() }
         compose.onNodeWithText("the page").performTouchInput { click() }    // the page is not pressed through an open menu
         compose.onNodeWithText("Settings").assertDoesNotExist()
+        assertEquals(0, pressed)
+        compose.onNodeWithText("Links").performTouchInput { click() }
+        compose.onNodeWithText("the page").performTouchInput { swipeUp() }  // nor is it scrolled
+        compose.onNodeWithText("Relatedness").assertDoesNotExist()
         assertEquals(0, pressed)
         compose.onNodeWithText("System").performTouchInput { click() }
         compose.onNodeWithText("Settings").assertIsDisplayed()

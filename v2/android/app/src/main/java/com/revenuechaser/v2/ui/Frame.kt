@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +48,12 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -319,13 +326,14 @@ fun RcCommandSheet(
 /** Which main menu of the bottom bar is open, by its label; null for none. */
 class BarMenu { var open by mutableStateOf<String?>(null) }
 
-/** Over everything but the bar while a main menu is open: a tap closes the menu and goes no further. */
+/** Over everything but the bar while a main menu is open: the first touch closes the menu and goes no further. */
 @Composable
 fun RcBarScrim(menu: BarMenu) {
     if (menu.open == null) return
     Box(
         Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 56.dp)
-            .clickable(interactionSource = null, indication = null, onClickLabel = "Close the menu") { menu.open = null },
+            .pointerInput(menu) { awaitEachGesture { awaitFirstDown().consume(); menu.open = null } }
+            .semantics { contentDescription = "Close the menu"; onClick { menu.open = null; true } },
     )
 }
 
@@ -341,6 +349,8 @@ fun RcBottomBar(
     val c = LocalRc.current
     // Entered when a menu opens, so it is asked before the screens' own Back.
     if (menu.open != null) BackHandler { menu.open = null }
+    // The board can change without the menu, by a notification: no menu stays open over the new one.
+    LaunchedEffect(selected) { menu.open = null }
     // Above Android's own gesture strip, where a sideways swipe changes the app.
     BoxWithConstraints(Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(56.dp)) {
         // The six fit side by side at 411 dp; on a narrower screen or with a large system font the row scrolls.
@@ -354,7 +364,9 @@ fun RcBottomBar(
                 Box {
                     Column(
                         Modifier.fillMaxHeight().widthIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).background(if (on) c.accentSoft else Color.Transparent)
-                            .selectable(selected = on, role = Role.DropdownList) { menu.open = g.label.takeIf { it != menu.open } }.padding(horizontal = 4.dp),
+                            .selectable(selected = on, role = Role.DropdownList) { menu.open = g.label.takeIf { it != menu.open } }
+                            // TalkBack says expanded or collapsed by which of the two there is.
+                            .semantics { if (menu.open == g.label) collapse { menu.open = null; true } else expand { menu.open = g.label; true } }.padding(horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                     ) {
