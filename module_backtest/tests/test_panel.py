@@ -120,7 +120,8 @@ def world(tmp_path):
     return World(tmp_path)
 
 
-def test_a_company_crsp_does_not_know_is_on_the_list_only_inside_a_dated_period(world):
+def test_the_list_holds_a_company_only_inside_a_dated_period(world):
+    """Of a company CRSP does not know; for the others CRSP's own days decide (next test)."""
     flat = dict.fromkeys(SPAN, 10.0)
     world.no_crsp |= {"LATE", "FIRST", "GONE", "GAP", "NEVER"}
     world.add("LATE", flat, periods=(("19", date(1998, 1, 1), date(1998, 6, 30)), ("14", date(1998, 7, 1), None)))
