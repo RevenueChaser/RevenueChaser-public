@@ -335,16 +335,19 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
         />
       );
       const { container, rerender } = render(table('old'));
-      const last = [...bodyRows(container)].length - 1;
-      expect(bodyRows(container)[last].textContent).toContain(`Name ${last}`);
+      const scrollTo = (row: number) =>
+        act(async () => {
+          spy.mockReturnValue({ top: -row * ROW_PX.normal } as DOMRect);
+          fireEvent.scroll(window);
+          await new Promise((done) => requestAnimationFrame(done));
+        });
+      await scrollTo(100); // past the 60 rows of the first drawing
+      const shown = [...bodyRows(container)].map((row) => row.textContent ?? '');
+      expect(shown[0]).toContain('Name 92'); // 8 rows are kept above the screen
       drawn.length = 0;
-      spy.mockReturnValue({ top: -20 * ROW_PX.normal } as DOMRect);
-      await act(async () => {
-        fireEvent.scroll(window);
-        await new Promise((done) => requestAnimationFrame(done));
-      });
-      expect(bodyRows(container)[0].textContent).toContain('Name 12'); // 20 rows down, 8 kept above the screen
-      expect(drawn).toEqual(Array.from({ length: 20 }, (_, i) => `r${last + 1 + i}`));
+      await scrollTo(101);
+      expect(drawn).toEqual([`r${92 + shown.length}`]);
+      expect(bodyRows(container)[0].textContent).toContain('Name 93');
       rerender(table('new'));
       expect([...container.querySelectorAll('.rc-tr b')].map((b) => b.textContent)).toEqual(Array(bodyRows(container).length).fill('new'));
     } finally {
