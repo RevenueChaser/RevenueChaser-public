@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from itertools import islice
 from pathlib import Path
 
 from revenuechaser.app import runners
@@ -48,7 +49,9 @@ def run() -> tuple[Path, dict]:
     payload = pipeline.run_scan()
     if payload["no_data"] and _holds_a_day():
         return runners.CHART_SETUPS_LATEST, {**payload, "no_data_message": f"{payload['no_data_message']} The last list stays."}
+    found = payload["setups"]
+    rows = iter(view_rows([r for key in found for r in found[key]]))        # one call: each reads the whole spine
     path = reporting_common.write_board(
-        runners.CHART_SETUPS_LATEST, placeholder_html(), {key: view_rows(payload["setups"][key]) for key in v2_layout.SHOWN},
+        runners.CHART_SETUPS_LATEST, placeholder_html(), {key: list(islice(rows, len(found[key]))) for key in found},
         board="module_chart_setups", layout=v2_layout.layout(), asof=payload["data_as_of"], extras=head_part(payload))
     return path, payload

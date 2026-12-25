@@ -16,7 +16,7 @@ from revenuechaser.core.config import to_float
 from revenuechaser.core.gics_map import canonical_sector
 from revenuechaser.core.index_registry import annotate_cards
 from revenuechaser.core.taxonomy import assign_themes
-from revenuechaser.module_chart_setups import setups
+from revenuechaser.module_chart_setups import setups, v2_layout
 from revenuechaser.rcdata import read
 
 HISTORY = timedelta(days=1450)       # about 1,000 sessions: the oldest close weighs under 0.01 % in a 200-day average
@@ -61,12 +61,12 @@ def _nothing_to_read(names: dict, as_of: date | None) -> str:
 
 
 def run_scan(now=None) -> dict:
-    """The board's payload: ``setups`` holds a setup's rows by ticker, ``data_as_of`` the day they are of and ``newest``
+    """The board's payload: ``setups`` holds each shown setup's rows by ticker, ``data_as_of`` the day they are of and ``newest``
     the newest complete session. ``stale`` names the companies without a bar on the day; one of them is never listed
     with an older day's values."""
     as_of, names = session(now), stocks()
     reason = _nothing_to_read(names, as_of)
-    found: dict[str, list[dict]] = {key: [] for key in setups.SETUPS}
+    found: dict[str, list[dict]] = {key: [] for key in v2_layout.SHOWN}
     seen: set[str] = set()
     for frame in days(list(names), as_of) if not reason else ():
         today = frame[frame["session_date"] == pd.Timestamp(as_of)]

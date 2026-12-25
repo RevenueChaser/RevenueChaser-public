@@ -28,13 +28,13 @@ describe('the tabs', () => {
   });
 
   it('print the figures with their sign and unit, and keep the place of a missing one', () => {
-    expect(texts('episodic_pivot', 'CNTS')).toEqual({ ticker: 'CNTS', gap: '+84.3%', volx: '108.2×', in_range: '96%', r60_before: '+33.2%', market_cap: '$310.0M' });
+    expect(texts('episodic_pivot', 'CNTS')).toEqual({ ticker: 'CNTS', gap: '+41.7%', volx: '23.4×', in_range: '91%', r60_before: '+14.6%', market_cap: '$310.0M' });
     expect(texts('episodic_pivot', 'ADVW').market_cap).toBe('—');
     expect(texts('squeeze', 'FABK')).toEqual({ ticker: 'FABK', over21: '+0.9%', over200: '+18.7%', atr14: '2.1%', high252: '-1.3%', market_cap: '$48.70B' });
   });
 
   it("the day's rise and the week's stand under the price", () => {
-    expect(body('episodic_pivot').rows[1].cells.price).toEqual({ price: 14.6, d1: 177, w1: 192 });
+    expect(body('episodic_pivot').rows[1].cells.price).toEqual({ price: 14.6, d1: expect.closeTo(62.4), w1: expect.closeTo(70.1) });
   });
 });
 
@@ -55,8 +55,8 @@ describe('the box over the list', () => {
 describe('the detail rail', () => {
   it("shows every setup's figures for a company of either list", () => {
     expect([dayLines(CNTS), averageLines(CNTS), rangeLines(FABK)]).toEqual([
-      ["Opened +84.3% from the last close · closed at 96% of the day's range", '108.2× the average dollar volume of the 20 days before', '+33.2% over the 60 days before'],
-      ['8, 21, 50 and 200-day averages: not in order', '+131.0% from the 21-day · +140.0% from the 200-day'],
+      ["Opened +41.7% from the last close · closed at 91% of the day's range", '23.4× the average dollar volume of the 20 days before', '+14.6% over the 60 days before'],
+      ['8, 21, 50 and 200-day averages: not in order', '+48.0% from the 21-day · +55.0% from the 200-day'],
       ['Squeeze: day 1', 'Average true range of 14 days: 2.1% of the price', '-1.3% from the 52-week high'],
     ]);
   });

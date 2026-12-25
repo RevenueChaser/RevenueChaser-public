@@ -44,7 +44,7 @@ def test_the_days_pivot_is_listed_and_nothing_else(market, monkeypatch):
     assert row["le200"] is None, "a figure without its history is empty, not a number"
     assert (row["price"], row["name"], row["sector"], row["market_cap"], row["index"]) == (120.0, "GOOD Inc", "Technology", 5e8, [])
     assert got["newest"] == "2026-12-23" and not got["no_data"]
-    assert got["setups"]["squeeze"] == [] and got["setups"]["ema200_touch"] == []
+    assert got["setups"]["squeeze"] == [] and "ema200_touch" not in got["setups"], "it failed the count: no list"
 
 
 def test_a_session_that_is_not_complete_yet_is_not_the_boards_day(market):
