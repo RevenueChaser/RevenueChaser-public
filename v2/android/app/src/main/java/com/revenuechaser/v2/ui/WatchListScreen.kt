@@ -62,6 +62,8 @@ import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.Section
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.TAILNET_OFF
+import com.revenuechaser.v2.repo.TAILNET_SAID
 import com.revenuechaser.v2.repo.V1Col
 import com.revenuechaser.v2.repo.WatchBoard
 import com.revenuechaser.v2.repo.cellText
@@ -121,6 +123,7 @@ private fun amsterdamTime(ms: Long): String =
 
 private fun feedText(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, nowMs: Long, notLive: String?): Pair<String, Int> {
     if (!reached) return "Connecting to the live feed" to 0
+    if (feed.state == TAILNET_OFF) return TAILNET_SAID to -1
     if (feed.state == "down") {
         val since = feed.since.toDoubleOrNull()?.toLong() ?: 0L
         val text = if (since > 0) "Feed down since ${amsterdamTime(since * 1000)}"
@@ -334,7 +337,7 @@ fun WatchListScreen(
                         .mapNotNull { r -> feed.notLive[r.str("t") ?: ""] }.firstOrNull()
                     val lastQuoteMs = rows.mapNotNull { r -> QuoteHub.currentQuote(r.str("t") ?: "")?.ts }
                         .maxOrNull()?.let { (it * 1000).toLong() }
-                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
+                    val (lineText, lineTone) = feedText(feed, reached, marketOpen(nowMs, feed.closes) && feed.tradingDay, lastQuoteMs, nowMs, notLive)
                     val own = p.lists.filter { !it.job && !it.isFed() }
                     val jobs = p.lists.filter { it.job || it.fed.isNotEmpty() }
                     val intoId = into?.takeIf { id -> p.sections.any { it.id == id } } ?: p.sections.firstOrNull()?.id

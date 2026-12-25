@@ -1,0 +1,54 @@
+"""``boards/portfolio.duckdb``: the one place that reads and writes the owner's positions (#1818).
+
+An account is "…" and its last three characters. The report's XML is never written anywhere.
+"""
+from __future__ import annotations
+
+import time
+from datetime import date
+
+from revenuechaser.core import rawstore
+
+DB = "portfolio"
+REPORTS, POSITIONS = "portfolio_reports", "portfolio_positions"
+CASH, VALUES, STATUS = "portfolio_cash", "portfolio_values", "portfolio_status"
+
+
+def save(accounts: list[dict]) -> None:
+    """Every account of one report in one transaction. A day already stored is replaced: IBKR corrects a report. All
+    days of the value section are written again for the same reason, and days it no longer names stay."""
+    run_id, now = rawstore.writer_run_id(), time.time()
+
+    def stamped(rows: list[dict]) -> list[dict]:
+        return [{**r, "run_id": run_id, "run_at": now} for r in rows]
+
+    def write(tx) -> None:
+        for one in accounts:
+            key = [one["report"]["report_date"], one["report"]["account"]]
+            for table in (POSITIONS, CASH):
+                tx.ensure_table(table)
+                tx.execute(f"DELETE FROM {table} WHERE report_date = ? AND account = ?", key)
+            tx.write_rows(POSITIONS, stamped(one["positions"]))
+            tx.write_rows(CASH, stamped(one["cash"]))
+            tx.write_rows(VALUES, stamped(one["values"]))
+            tx.write_rows(REPORTS, stamped([one["report"]]))
+
+    rawstore.atomic(write, db=DB)
+
+
+def newest_day() -> date | None:
+    """The day of the newest stored report."""
+    rows = rawstore.query(f"SELECT max(report_date) AS d FROM {REPORTS}", db=DB)
+    return rows[0]["d"] if rows else None
+
+
+def note(kind: str, said: str) -> None:
+    """How the last run ended: ``ok``, or the kind and the fixed sentence of its failure. The screen shows it."""
+    rawstore.write_rows(STATUS, [{"id": "last", "kind": kind, "said": said, "run_id": rawstore.writer_run_id(),
+                                  "run_at": time.time()}])
+
+
+def last_run() -> dict | None:
+    """The row :func:`note` left, or None before the first run."""
+    rows = rawstore.query(f"SELECT kind, said, run_at FROM {STATUS} WHERE id = 'last'", db=DB)
+    return rows[0] if rows else None

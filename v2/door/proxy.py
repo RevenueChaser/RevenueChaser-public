@@ -139,6 +139,8 @@ ROUTES: tuple[Route, ...] = (
         # avo, 13 Dec 2026 ("4B", RC-public #2187): a v2 screen's saved views. The dashboard keeps the screen
         # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
         "/api/settings/views/{screen}",
+        # avo's price alerts (#1238 step 17): armed and fired, from the ops store.
+        "/api/settings/alerts",
         # SEC 13F (board move plan of 22 Dec 2026, step 7): whether the board's rows are the live ones, what an opened
         # row shows beside its own numbers, and the lists of its Investors, ETFs and Congress tabs. All read the store;
         # v1's chart routes of the board stay out of the table.
@@ -242,6 +244,11 @@ ROUTES: tuple[Route, ...] = (
         # no scan, job or model; the dashboard validates it and appends it to the ops store (history kept).
         "/api/settings/views/{screen}/save",
         "/api/settings/views/{screen}/delete",
+        # avo's price alerts (#1238 step 17): set, arm again, delete. An alert starts no job and buys nothing; the
+        # dashboard validates it and appends it to the ops store (history kept).
+        "/api/settings/alerts/save",
+        "/api/settings/alerts/arm",
+        "/api/settings/alerts/delete",
         # avo, 13 Dec 2026 ("5A"): Value Chain's REFRESH. The dashboard route can only submit the model-only
         # re-render (`no_fetch`); `/run/module_value_chain`, which Fetches, stays Guarded below.
         "/run/module_value_chain/refresh",

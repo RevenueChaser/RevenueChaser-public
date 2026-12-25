@@ -300,7 +300,7 @@ def sessions(now: float) -> list[list[float]]:
         d = mcal.next_trading_day(d)
     while len(out) < SESSION_DAYS:
         opened = datetime.combine(d, dtime(9, 30), NY).timestamp()
-        out.append([opened, mcal.session_close(d).timestamp()])
+        out.append([opened, mcal.market_close(d).timestamp()])
         d = mcal.next_trading_day(d)
     return out
 

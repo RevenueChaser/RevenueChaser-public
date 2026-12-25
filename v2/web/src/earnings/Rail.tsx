@@ -5,17 +5,18 @@ import type { ReactNode } from 'react';
 import type { ChartBody } from '../board/envelope';
 import { ChartBlock, Legend, SegmentedControl, SymbolTile } from '../components';
 import { CellView } from './Cells';
-import { reach, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
+import { reach, reportOf, ticks, type Card, type Column, type Name, type Page, type Quarter, type Window } from './data';
 
 type Props = { d: Page; name: Name; window: Window; onWindow: (w: Window) => void; lists: (t: string) => number; onLists: (t: string) => void };
 
 export function NameRail({ d, name, window, onWindow, lists, onLists }: Props) {
   const { card, cells } = name;
+  const report = reportOf(name);
   return (
     <div className="rc-er-rail" data-rc="earnings-rail">
       <header>
         <SymbolTile ticker={name.ticker} lists={lists(name.ticker)} onOpen={() => onLists(name.ticker)} />
-        <p>{`${name.name} · ${[cells.price?.t ?? '—', cells.price?.sub].filter(Boolean).join(' ')} · ${name.session}`}</p>
+        <p>{`${name.name} · ${[cells.price?.t ?? '—', cells.price?.sub].filter(Boolean).join(' ')} · ${report.day} · ${report.by}`}</p>
       </header>
       <Part title="Decision — which rule produced this action">
         <ul className="rc-er-tiles">

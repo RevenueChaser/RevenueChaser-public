@@ -77,9 +77,22 @@ _MARKET_HOLIDAYS = {
     2028: "01-17 02-21 04-14 05-29 06-19 07-04 09-04 11-23 12-25",
 }
 
+# The half days, close at 13:00 (13:15 for the options that trade until 16:15 on a full day), from the same NYSE page.
+# 2025 on only: nothing asks for an earlier one, and ``market_close`` raises there rather than guess.
+_EARLY_CLOSES = {
+    2025: "07-03 11-28 12-24",
+    2026: "11-27 12-24",
+    2027: "11-26",
+    2028: "07-03 11-24",
+}
+
 MARKET_HOLIDAYS: dict[int, frozenset[date]] = {
     y: frozenset(date(y, int(md[:2]), int(md[3:])) for md in mds.split())
     for y, mds in _MARKET_HOLIDAYS.items()
+}
+EARLY_CLOSES: dict[int, frozenset[date]] = {
+    y: frozenset(date(y, int(md[:2]), int(md[3:])) for md in mds.split())
+    for y, mds in _EARLY_CLOSES.items()
 }
 
 
@@ -206,6 +219,7 @@ NY = ZoneInfo("America/New_York")
 AMS = ZoneInfo("Europe/Amsterdam")
 SESSION_OPEN = time(9, 30)
 SESSION_CLOSE = time(16, 0)
+EARLY_CLOSE = time(13, 0)
 # Daily bars are only trusted once the data vendors have settled the session. 30 minutes
 # after the close covers the last prints and the official closing auction.
 COMPLETE_MARGIN = timedelta(minutes=30)
@@ -242,12 +256,25 @@ def session_close(d: date) -> datetime:
     Early-close days (13:00 ET: the day after Thanksgiving, Christmas Eve, and in some years
     the day before Independence Day) are deliberately treated as full days. That is conservative: the
     session counts as complete later than it needs to, never earlier, so a freeze can be
-    delayed by a few hours on three days a year but can never mix in unfinished bars. It
-    also needs no second table that could drift from the holiday one.
+    delayed by a few hours on three days a year but can never mix in unfinished bars.
+    A screen that says whether the market is open asks ``market_close`` instead.
     """
     if not is_trading_day(d):
         raise ValueError(f"{d} is not an NYSE trading day")
     return datetime.combine(d, SESSION_CLOSE, tzinfo=NY)
+
+
+def market_close(d: date) -> datetime:
+    """When the exchange really closes on trading day ``d``: 13:00 New York on a half day, else 16:00.
+
+    For what a reader sees as open, closed or live. Stores and the ledger keep ``session_close``. Raises
+    ``ValueError`` for a day without a session and for a year outside the half-day table (2025-2028).
+    """
+    if not is_trading_day(d):
+        raise ValueError(f"{d} is not an NYSE trading day")
+    if d.year not in EARLY_CLOSES:
+        raise ValueError(f"the NYSE half-day table does not cover {d.year}; it runs {min(EARLY_CLOSES)}-{max(EARLY_CLOSES)}")
+    return datetime.combine(d, EARLY_CLOSE if d in EARLY_CLOSES[d.year] else SESSION_CLOSE, tzinfo=NY)
 
 
 def latest_complete_session(now: datetime | None = None) -> date:
