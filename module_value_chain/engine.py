@@ -731,9 +731,14 @@ def build_edges(info: dict | None = None) -> list[dict]:
             covered.add(t)
             if t not in profiles:
                 no_profile.add(t)
-            anon = [str(c["customer"]) for c in customers.get(t) or [] if aliases.unnamed(c.get("customer"))]
+            # The filing and Compustat word the same customer their own way ("Customer A", "One customer"): the source
+            # that names the most is the count, the two are never added up (#2637).
+            anon: dict[bool, dict[str, str]] = {}
+            for c in customers.get(t) or []:
+                if aliases.unnamed(c.get("customer")):
+                    anon.setdefault(c.get("source") == _COMPUSTAT, {})[aliases._key(c["customer"])] = str(c["customer"])
             if anon:
-                unnamed[t] = anon
+                unnamed[t] = list(max(anon.values(), key=len).values())
             found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
             edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
                                                                           accessions.get(t), refused,
@@ -883,14 +888,16 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
                            for e in edges])
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
     # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there
-    # (#2261 F3). Only served, the stored rows stay.
+    # (#2261 F3). Only served, the stored rows stay. The profile words the filing's customers its own way too ("Major
+    # Customer A" is its "Customer A"), so the row says the most one source names, never the two added up (#2637).
     meta = _stored_meta()
+    profile_unnamed: dict[str, set[str]] = {}
     unnamed = {t: {aliases._key(n) for n in names} for t, names in _json_dict(meta.get("unnamed_customers")).items()}
     served = []
     for e in edges:
         if not e.get("dst_ticker") and aliases.unnamed(e.get("dst_name")):
             if e.get("relation") == "customer":
-                unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
+                profile_unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
         else:
             served.append(e)
     edges, private_review = private_marks(served)
@@ -912,7 +919,7 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     pending = len(unfiled) - len(no_cik) - len(missed)
     board_filings = _board_filings(filings)
     for f in board_filings:
-        f["unnamed_customers"] = len(unnamed.get(f["ticker"]) or ())
+        f["unnamed_customers"] = max(len(names.get(f["ticker"]) or ()) for names in (unnamed, profile_unnamed))
     return {
         "as_of": as_of,
         "filings": board_filings,
