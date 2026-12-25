@@ -155,6 +155,7 @@ def test_a_sync_never_adds_compustats_unnamed_customers_to_the_filings(layer, mo
     compustat = ("One customer", "wrds/segments")
     filing = [("Customer A", "sec/filings"), ("Customer B", "sec/filings")]
     assert counted(compustat, *filing) == ["Customer A", "Customer B"]
+    assert counted(compustat, filing[0]) == ["Customer A"]          # a tie: the filing's own label
     assert counted(compustat) == ["One customer"]
 
 

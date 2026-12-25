@@ -732,13 +732,13 @@ def build_edges(info: dict | None = None) -> list[dict]:
             if t not in profiles:
                 no_profile.add(t)
             # The filing and Compustat word the same customer their own way ("Customer A", "One customer"): the source
-            # that names the most is the count, the two are never added up (#2637).
+            # that names the most is the count, the filing on a tie; the two are never added up (#2637).
             anon: dict[bool, dict[str, str]] = {}
             for c in customers.get(t) or []:
                 if aliases.unnamed(c.get("customer")):
                     anon.setdefault(c.get("source") == _COMPUSTAT, {})[aliases._key(c["customer"])] = str(c["customer"])
             if anon:
-                unnamed[t] = list(max(anon.values(), key=len).values())
+                unnamed[t] = list(max(anon.items(), key=lambda a: (len(a[1]), not a[0]))[1].values())
             found = filing_edges(t, text, filed, customers.get(t), names, f.get("form") or "")
             edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
                                                                           accessions.get(t), refused,
