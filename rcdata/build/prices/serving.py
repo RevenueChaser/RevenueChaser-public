@@ -685,7 +685,10 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
     A security the live file serves that this build's sources return no bar for at all (a name gone from Compustat's
     and Alpaca's files: bankrupt, renamed to an ``...Q`` ticker; VBNK, KPTI, KNRXF, PLCE on 19 Nov 2026) keeps the
     bars the live file holds: they are copied over before the counts, so the store is never narrowed by a source
-    that stopped.
+    that stopped. So is a day the live file serves that a newer exchange history calls not listed (``_unlisted_day``):
+    the name snapshots come weeks apart, so a stock that fell over the counter is served some days more, and the next
+    snapshot took those bars back (25 Dec 2026: 312 bars of 26 securities, and every build refused). They stay (S18);
+    a day the live file does not hold is not added.
 
     The rows are compared **per security id as well as over the file** (#1096). The file total alone let a served
     name lose bars whenever the rest of the file grew by more: the 19 Nov 2026 whole build (request #800) grew
@@ -718,6 +721,12 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
         ctx.notes.append(f"{len(gone)} securities no source returns a bar for kept with their {carried:,} stored "
                          f"bars: {', '.join(gone[:20])}{' ...' if len(gone) > 20 else ''}")
         now = served()
+    if _has(con, "_unlisted_day"):
+        kept, names = stage.carry_live_days(con, "_unlisted_day", wrds_history.COMPUSTAT)
+        if kept:
+            ctx.notes.append(f"{kept:,} stored bars of {len(names)} securities kept on days the exchange history now "
+                             f"calls not listed: {', '.join(names[:20])}{' ...' if len(names) > 20 else ''}")
+            now = served()
     lost = sorted(set(live) - set(now) - moved)
     # Worst first, so the 20 the message names are the 20 deepest shortfalls.
     short = sorted(((sid, was, now[sid]) for sid, was in live.items()
@@ -925,6 +934,7 @@ class PricesServing:
         if chunked is None:
             con.execute(BUILD_HIST_SQL.format(crsp=wrds_history.CRSP_BARS, comp=wrds_history.COMP_BARS,
                                               listed=wrds_history.SECD_LISTED, yahoo=YAHOO_BARS))
+            con.execute(f"CREATE OR REPLACE TEMP TABLE _unlisted_day AS {wrds_history.UNLISTED_DAYS}")
             # Alpaca's bar wins its session; of the history bars, Compustat's (priority 1) before CRSP's.
             bars_sql = f"SELECT * FROM ({_index_levels(con)}) UNION ALL {HIST_BARS}"
             counts["price_bar_daily"] = _create(con, "price_bar_daily", bars_sql, live, rows)
@@ -2093,10 +2103,13 @@ class Chunked:
         _create(con, "price_bar_daily", _index_levels(con))
         con.execute(f"CREATE OR REPLACE TEMP TABLE _crsp_split_near AS SELECT w.* FROM ({wrds_history.CRSP_SPLITS}) w "
                     "WHERE false")
+        con.execute("CREATE OR REPLACE TEMP TABLE _unlisted_day (security_id TEXT, session_date DATE, "
+                    "close DOUBLE)")
         moved, basis = [0, 0, 0, 0], {}
 
         def step(lo: str, hi: str) -> None:
             _append(con, "price_bar_daily", HIST_BARS)
+            con.execute(f"INSERT INTO _unlisted_day {wrds_history.UNLISTED_DAYS}")
             m, b = _hist_counts(con)
             moved[:] = [x + y for x, y in zip(moved, m)]
             for k, v in b.items():

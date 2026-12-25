@@ -164,6 +164,54 @@ def test_a_carried_security_swaps_through_with_its_bars(live, monkeypatch):
     assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [GONE])) == carried
 
 
+@pytest.mark.parametrize("back", [False, True])            # over the counter since, or listed again (HTOEU)
+def test_days_a_newer_exchange_history_calls_over_the_counter_keep_their_stored_bars(live, monkeypatch, back):
+    """25 Dec 2026: the first name snapshot in a month said 26 stocks had left the exchange weeks before. The build left
+    out their served days since then and refused itself, every day. The stored bars stay; a new day is added only when
+    it is listed."""
+    from revenuechaser.rcdata.build.spine import wrds as spine_wrds
+    bars = "SELECT * FROM price_bar_daily WHERE security_id = ? ORDER BY session_date"
+    before = _q(bars, [AAPL])
+    days = [r["session_date"] for r in before]
+    assert len(days) > prices_serving.PER_ID_SHRINK_BARS + 2
+    period = {"gvkey": "001690", "iid": "01", "item": "EXCHG", "source_as_of": date(2026, 10, 27), "fetched_at": 1.0,
+              "run_id": "s", "effthru": None}
+    stage.write_rows([{**period, "itemvalue": "14", "efffrom": date(1998, 1, 2), "effthru": days[0]},
+                      {**period, "itemvalue": "19", "efffrom": days[1], "effthru": days[-2] if back else None}]
+                     + ([{**period, "itemvalue": "14", "efffrom": days[-1]}] if back else []),
+                     spine_wrds.IDHIST + spine_wrds.PROVENANCE,
+                     spine_wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "sec_idhist.parquet")
+    row = _serve()
+    assert "built whole" in _note(row) and "now calls not listed" in _note(row), _note(row)
+    kept = _q(bars, [AAPL])
+    assert [(r["session_date"], r["close"]) for r in kept] == [(r["session_date"], r["close"]) for r in before]
+    new = date(2026, 10, 28)
+    _clock(new)
+    _write_secd(2026, _secd_rows(2026) + [_aapl_day(new, 203.0)])
+    row = _serve()
+    assert [r["session_date"] for r in _q(bars, [AAPL])] == days + ([new] if back else [])
+    _same_as_whole(monkeypatch, row)
+
+
+def test_an_unlisted_day_keeps_only_the_bar_its_own_series_gave(live):
+    """A lost bar whose close is not the unlisted day's (a predecessor's line, another series) is still a loss."""
+    ctx = base.RunContext(run_id="t", dataset=prices_serving.NAME)
+    for off, refused in ((0.0, False), (1.0, True)):
+        con = _shrunk_build(f"security_id = '{AAPL}' AND session_date >= '2016-01-01'")
+        con.execute("CREATE TEMP TABLE _unlisted_day (security_id TEXT, session_date DATE, close DOUBLE)")
+        con.executemany("INSERT INTO _unlisted_day VALUES (?, ?, ?)",
+                        [(AAPL, r["session_date"], r["close"] + off) for r in
+                         _q("SELECT session_date, close FROM price_bar_daily WHERE security_id = ?", [AAPL])])
+        try:
+            if refused:
+                with pytest.raises(ValueError, match="bars inside 1 securities"):
+                    prices_serving._refuse_shrink(ctx, con)
+            else:
+                prices_serving._refuse_shrink(ctx, con)
+        finally:
+            con.close()
+
+
 def test_the_build_lets_the_same_or_more_through(live):
     con = _shrunk_build("false")
     try:

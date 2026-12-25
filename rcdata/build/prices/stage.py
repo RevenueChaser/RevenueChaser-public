@@ -113,6 +113,23 @@ def carry_live(con: duckdb.DuckDBPyConnection, ids: list[str], table: str = "pri
         con.execute("DETACH live_carry")
 
 
+def carry_live_days(con: duckdb.DuckDBPyConnection, days: str, source: str) -> tuple[int, list[str]]:
+    """Copy the live file's ``source`` bars of the ``(security_id, session_date, close)`` rows of ``days`` that the
+    build holds no bar for; the number copied and their security ids."""
+    from ... import serving
+    con.execute(f"ATTACH {base.sql_path(serving.live_path(KIND))} AS live_carry (READ_ONLY)")
+    try:
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _carried AS
+            SELECT l.* FROM live_carry.price_bar_daily l SEMI JOIN {days} d USING (security_id, session_date, close)
+            WHERE l.source = ? AND NOT EXISTS (SELECT 1 FROM price_bar_daily b WHERE b.security_id = l.security_id
+                                               AND b.session_date = l.session_date)""", [source])
+        con.execute("INSERT INTO price_bar_daily BY NAME SELECT * FROM _carried")
+        ids = con.execute("SELECT DISTINCT security_id FROM _carried ORDER BY 1").fetchall()
+        return count(con, "_carried"), [i for (i,) in ids]
+    finally:
+        con.execute("DETACH live_carry")
+
+
 def carry_reports(con: duckdb.DuckDBPyConnection, table: str = "wrds_price_diff") -> int:
     """Copy the live file's older reports into the build's ``table`` (by column name): every live row whose
     ``(comparison, as_of)`` the build does not hold, so a whole build keeps the ``as_of`` series instead of
