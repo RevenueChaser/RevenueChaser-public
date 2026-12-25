@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,8 +37,15 @@ import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.runJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -55,17 +63,60 @@ class BoardFetch(private val door: Door, private val route: String, private val 
 
     /** Runs the Fetch of [days] to its end; false when it did not start or failed. A second press while one goes does nothing. */
     suspend fun run(days: List<String>, pollMs: Long = 2_000L): Boolean {
-        if (state.value.running != null) return false
         val what = days.singleOrNull() ?: "${days.size} days"
-        state.value = FetchNow("Fetch of $what: queued…")
-        val end = withContext(Dispatchers.IO) {
-            runJob(door, route, mapOf(field to days.joinToString(",")), "Fetch", pollMs) { state.value = FetchNow("Fetch of $what: $it…") }
-        }
+        return follow(route, mapOf(field to days.joinToString(",")), "Fetch", "Fetch of $what", pollMs)
+    }
+
+    /** Earnings Radar: the page the last Fetch replaced stands again. */
+    suspend fun putBack(page: String, pollMs: Long = 2_000L) = follow("$route/put-back", mapOf("page" to page), "Put back", "The page before this one", pollMs)
+
+    private suspend fun follow(route: String, form: Map<String, String>, word: String, what: String, pollMs: Long): Boolean {
+        if (state.value.running != null) return false
+        state.value = FetchNow("$what: queued…")
+        val end = withContext(Dispatchers.IO) { runJob(door, route, form, word, pollMs) { state.value = FetchNow("$what: $it…") } }
         state.value = FetchNow(null, end.said, end.ok)
         return end.ok
     }
 
     fun say(text: String) { state.value = FetchNow(null, text) }
+}
+
+/** One page in the Fetch window's words: how many companies it holds ([names] is null on a page of an older version). */
+data class EarnPage(val names: Int?, val lastSync: String, val id: String? = null) {
+    val said get() = listOf(names?.let(::companies) ?: "a page of an older version", if (lastSync.isEmpty()) "" else "last sync $lastSync").filter { it.isNotEmpty() }.joinToString(", ")
+}
+
+/** What `/api/earnings/v2/before-fetch` answers for the picked days: the page that stands, the companies the days would bring at
+ * most, and the page before this one. [down] says why there is no answer. The web's `beforeSaid` in `earnings/FetchDays.tsx`. */
+data class EarnBefore(val board: EarnPage? = null, val picked: Int = 0, val uncovered: Int = 0, val kept: EarnPage? = null, val down: String? = null) {
+    val stands get() = if (board?.names == 0) "The board shows no company now." else "On the board now: ${board?.said}."
+    /** Fewer companies would stand after the Fetch. */
+    val loses get() = picked > 0 && (board?.names ?: Int.MAX_VALUE) > picked
+    fun comes(what: String): String {
+        val reach = if (uncovered > 0) " The stored calendar does not reach $uncovered of these days." else ""
+        return when {
+            picked == 0 -> "The stored calendar has no report for $what. A Fetch leaves the board as it is.$reach"
+            else -> "A Fetch for $what ${if (board?.names == 0) "brings" else "replaces them with"} at most ${companies(picked)}.$reach"
+        }
+    }
+}
+
+private fun companies(n: Int) = if (n == 1) "1 company" else "$n companies"
+
+fun earnBeforePath(days: List<String>) = "api/v1/proxy/api/earnings/v2/before-fetch?dates=${days.joinToString(",")}"
+
+fun parseEarnBefore(code: Int, body: String): EarnBefore {
+    val o = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
+    fun page(key: String) = (o?.get(key) as? JsonObject)?.let { p ->
+        EarnPage((p["names"] as? JsonPrimitive)?.intOrNull, (p["last_sync"] as? JsonPrimitive)?.contentOrNull.orEmpty(), (p["id"] as? JsonPrimitive)?.contentOrNull)
+    }
+    val picked = o?.get("picked") as? JsonObject
+    val board = page("board")
+    if (code !in 200..299 || board == null || picked == null) {
+        return EarnBefore(down = listOf("error", "detail").firstNotNullOfOrNull { (o?.get(it) as? JsonPrimitive)?.contentOrNull } ?: "HTTP $code")
+    }
+    fun count(key: String) = (picked[key] as? JsonPrimitive)?.intOrNull ?: 0
+    return EarnBefore(board, count("names"), count("days_not_covered"), page("kept"))
 }
 
 /** The line over a board while its Fetch goes, and what its end had to say. */
@@ -112,18 +163,43 @@ fun toggled(picked: Set<LocalDate>, days: List<LocalDate>): Set<LocalDate> = if 
 
 /** v1's "Load Earnings Today" and "Load Earnings by Day". */
 @Composable
-internal fun EarningsFetchSheet(today: LocalDate, picked0: Set<LocalDate> = emptySet(), onFetch: (List<String>) -> Unit) = Column(
+internal fun EarningsFetchSheet(
+    today: LocalDate, picked0: Set<LocalDate> = emptySet(), read: suspend (List<String>) -> EarnBefore? = { null }, before0: EarnBefore? = null,
+    onPutBack: (String) -> Unit = {}, onFetch: (List<String>) -> Unit,
+) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
 ) {
     val c = LocalRc.current
     var picked by remember { mutableStateOf(picked0) }
     val months = remember(today) { earnMonths(today) }
+    var before by remember { mutableStateOf(before0) }
+    val asked = picked.sorted().ifEmpty { listOf(today) }.map { it.toString() }
+    LaunchedEffect(asked) {
+        if (before0 != null) return@LaunchedEffect
+        before = null
+        delay(250)                          // a moment after the last press on a day
+        before = read(asked)
+    }
     Text("Fetch earnings", color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         RcButton("Fetch today", { onFetch(listOf(today.toString())) })
         RcButton("Fetch selected (${picked.size})", { onFetch(picked.sorted().map { it.toString() }) }, enabled = picked.isNotEmpty())
     }
-    CoQuiet("Scores the companies that report on these days, from the stored data; no provider is asked. The result replaces this board, on the web too.")
+    CoQuiet("Scores the companies that report on these days, from the stored data; no provider is asked. The result replaces this board, on the web too; the page that stands is kept.")
+    val b = before
+    when {
+        b == null -> CoQuiet("Counting the companies…")
+        b.down != null -> CoQuiet("The companies could not be counted (${b.down}). A Fetch still works.")
+        else -> {
+            CoQuiet(b.stands)
+            val comes = b.comes(if (picked.isEmpty()) "today" else asked.singleOrNull() ?: "the ${asked.size} picked days")
+            if (b.loses) RcBanner(comes, c.amber, c.amberSoft) else CoQuiet(comes)
+            b.kept?.let { kept ->
+                CoQuiet("The page before this one: ${kept.said}.")
+                RcButton("Put it back", { onPutBack(kept.id.orEmpty()) })
+            }
+        }
+    }
     LazyColumn(state = rememberLazyListState(months.indexOfFirst { it.first == YearMonth.from(today) }.coerceAtLeast(0)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items(months, key = { it.first.toString() }) { (month, weeks) ->
             val all = weeks.flatten().filterNotNull()

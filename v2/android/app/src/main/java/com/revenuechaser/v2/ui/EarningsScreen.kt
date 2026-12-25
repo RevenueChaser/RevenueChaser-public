@@ -113,6 +113,8 @@ fun EarningsScreen(
     viewsNote: String? = null,
     fetch: FetchNow = FetchNow(),
     onFetch: (List<String>) -> Unit = {},
+    beforeFetch: suspend (List<String>) -> EarnBefore? = { null },
+    onPutBack: (String) -> Unit = {},
 ) {
     val c = LocalRc.current
     val now = remember(nowMs / 60_000) { Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -198,7 +200,7 @@ fun EarningsScreen(
     }
 
     if (fetching) ModalBottomSheet(onDismissRequest = { fetching = false }, containerColor = c.card) {
-        EarningsFetchSheet(now) { fetching = false; onFetch(it) }
+        EarningsFetchSheet(now, read = beforeFetch, onPutBack = { fetching = false; onPutBack(it) }) { fetching = false; onFetch(it) }
     }
     if (p == null) return
     if (filtering) {

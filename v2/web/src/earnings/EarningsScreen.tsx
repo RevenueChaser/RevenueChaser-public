@@ -143,16 +143,17 @@ export default function EarningsScreen() {
     return () => document.removeEventListener('keydown', onKey);
   }, [onScreen, open, go]);
 
-  const fetchDays = async (days: string[]) => {
-    const what = days.length === 1 ? days[0] : `${days.length} days`;
+  const run = async (route: string, body: Record<string, string>, word: string, what: string) => {
     setPicking(false);
     setNote(null);
-    setFetching(`Fetch of ${what}: queued…`);
-    const ended = await runJob('earnings', new URLSearchParams({ dates: days.join(',') }).toString(), 'Fetch', (status) => setFetching(`Fetch of ${what}: ${status}…`));
+    setFetching(`${what}: queued…`);
+    const ended = await runJob(route, new URLSearchParams(body).toString(), word, (status) => setFetching(`${what}: ${status}…`));
     if (ended.said !== null) setNote({ ok: ended.ok, said: ended.said });
     if (ended.ok) setTurn((n) => n + 1);
     setFetching(null);
   };
+  const fetchDays = (days: string[]) => run('earnings', { dates: days.join(',') }, 'Fetch', `Fetch of ${days.length === 1 ? days[0] : `${days.length} days`}`);
+  const putBack = (page: string) => run('earnings/put-back', { page }, 'Put back', 'The page before this one');
   const fetchButton = (
     <button type="button" className="rc-button" aria-haspopup="dialog" disabled={fetching !== null} onClick={() => setPicking(true)}>
       {fetching === null ? 'Fetch…' : 'Fetching…'}
@@ -236,7 +237,7 @@ export default function EarningsScreen() {
           </Notice>
         )}
         {answer !== null && items.length === 0 && <div className="rc-fetch">{fetchButton}</div>}
-        {picking && <FetchDays now={now} onFetch={(days) => void fetchDays(days)} onClose={() => setPicking(false)} />}
+        {picking && <FetchDays now={now} onFetch={(days) => void fetchDays(days)} onPutBack={(page) => void putBack(page)} onClose={() => setPicking(false)} />}
         {d?.gates !== undefined && d.gates.length > 0 && <Gates lines={d.gates} />}
         {items.length > 0 && d !== null && (
           <>

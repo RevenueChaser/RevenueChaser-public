@@ -145,6 +145,8 @@ import com.revenuechaser.v2.ui.VixUiState
 import com.revenuechaser.v2.ui.parseVix
 import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
+import com.revenuechaser.v2.ui.EarnBefore
+import com.revenuechaser.v2.ui.EarnPage
 import com.revenuechaser.v2.ui.EarningsNameSheet
 import com.revenuechaser.v2.ui.EarningsScreen
 import com.revenuechaser.v2.ui.EarningsFetchSheet
@@ -1206,7 +1208,8 @@ class ScreenShotsTest {
     private fun earnSheet(ticker: String, window: Int = 8) = earningsAnswer("page").page!!.let { p -> shot { EarningsNameSheet(p, p.names.first { it.ticker == ticker }, window, {}) } }
 
     @Test fun earningsFetchDays() {
-        shot { EarningsFetchSheet(LocalDate.parse("2026-12-24"), setOf(LocalDate.parse("2026-12-28"), LocalDate.parse("2026-12-29"))) {} }
+        shot { EarningsFetchSheet(LocalDate.parse("2026-12-24"), setOf(LocalDate.parse("2026-12-28"), LocalDate.parse("2026-12-29")),
+            before0 = EarnBefore(EarnPage(83, "Thursday, December 24, 2026 06:35 ET"), picked = 41, kept = EarnPage(1, "Wednesday, December 23, 2026 06:35 ET", "x"))) {} }
         capture()
     }
 

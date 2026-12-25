@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { defaults } from '../screener/filters';
-import { CHIPS, columnsOf, filtering, foldedOf, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placeFrom, pressed, reach, step, SETS, type Item, type Page, type Place } from './data';
+import { CHIPS, columnsOf, filtering, foldedOf, groupsOf, HOME, idsOf, itemsOf, keeps, ordered, placed, placeFrom, pressed, reach, step, SETS, type Item, type Level, type Page, type Place } from './data';
 import file from './earnings.sample.json';
 
 const page = file.page as unknown as Page;
@@ -87,4 +87,19 @@ it('the move chart reaches 15% past its largest move or implied move, and never 
   const q = (implied: number | null, actual: number | null) => ({ implied, actual }) as Parameters<typeof reach>[0][number];
   expect(reach([q(6, -12), q(null, 3)])).toBeCloseTo(13.8);
   expect(reach([q(null, null)])).toBeCloseTo(1.15);
+});
+
+it("a GEX level's words never run into the next one's, whatever the strike; one with room stands over its tick (#2852)", () => {
+  const at = (...of: Array<[string, number, string?]>) => placed(of.map(([strike, tick, name = 'spot']) => ({ strike, tick, name }) as Level));
+  const clear = (...of: Array<[string, number, string?]>) => {
+    const got = at(...of).map((x, i) => ({ x, half: (6.5 * of[i][0].length) / 2 / 2.14 })).sort((a, b) => a.x - b.x);
+    expect(got[0].x).toBeGreaterThanOrEqual(-0.001);
+    expect(got[got.length - 1].x).toBeLessThanOrEqual(100);
+    got.slice(1).forEach((g, i) => expect(g.x - g.half).toBeGreaterThan(got[i].x + got[i].half));
+  };
+  expect(at(['38.00', 0], ['41.00', 50], ['45.00', 100])).toEqual([0, 50, 100]);
+  clear(['270.00', 0, 'put wall'], ['277.50', 60, 'flip 0γ'], ['281.00', 70, 'magnet'], ['282.50', 75], ['290.00', 100, 'call wall']);
+  clear(['282.50', 97], ['277.50', 96, 'flip 0γ'], ['290.00', 100, 'call wall'], ['270.00', 0, 'put wall']);
+  clear(['1,170.00', 0], ['1,277.50', 60], ['1,281.00', 70], ['1,282.50', 75], ['1,290.00', 100]);
+  expect(at()).toEqual([]);
 });
