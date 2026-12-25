@@ -305,9 +305,9 @@ know its datasets until its due step has run, so it takes them in the drain rath
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts (Earnings Radar, Fundamentals, Swing Potential,
   Asymmetric Growth, Lifecycle, SEC 13F, Relatedness, Value Chain and Co-movement after each job that writes them; Sector
-  Rotation, LEAPS and Watch lists after the first job of every hour). `kind` is `went` (it had values before), `start` (empty the first
-  time it was counted) or `listed` (on the list of columns empty on purpose, and filled again). home-server's Grafana
-  Home reads it. The counts behind it are in each job's record, `job_runs2.counts["fill"]`.
+  Rotation, LEAPS and Watch lists after a job once a build has changed the market data, at most every hour). `kind` is
+  `went` (it had values before), `start` (empty the first time it was counted) or `listed` (on the list of columns empty
+  on purpose, and filled again). home-server's Grafana Home reads it. The counts behind it are in each job's record, `job_runs2.counts["fill"]`.
 
 ### The needs routes (#290, renamed in #329)
 

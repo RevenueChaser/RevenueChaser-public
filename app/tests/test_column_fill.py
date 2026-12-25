@@ -40,7 +40,7 @@ def _clock(monkeypatch):
         def now(cls, tz=None):
             return clock[0].astimezone(tz)
     monkeypatch.setattr(column_fill, "datetime", Clock)
-    monkeypatch.setattr(column_fill, "_counted", dict.fromkeys(column_fill.READERS, time.monotonic()))      # no board is due
+    monkeypatch.setattr(column_fill, "_counted", dict.fromkeys(column_fill.READERS, (time.monotonic(), None)))      # no board is due
     return clock
 
 
@@ -354,7 +354,7 @@ def test_a_board_without_a_page_is_not_counted(monkeypatch, tmp_path):
     assert column_fill.after_job(["module_lifecycle", "module_welcome"]) == {}
 
 
-def test_a_board_is_due_once_after_a_start_and_one_without_a_page_every_hour(monkeypatch):
+def test_a_board_is_due_once_after_a_start_and_one_without_a_page_after_each_build(monkeypatch, tmp_path):
     now, read = [100.0], []
 
     def reader(name, fault=False):
@@ -365,13 +365,18 @@ def test_a_board_is_due_once_after_a_start_and_one_without_a_page_every_hour(mon
             return {"rows": ([{"c": None}] * 10, {"c": ("C", lambda row: row["c"])})}
         return rows
     monkeypatch.setattr(column_fill, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(column_fill.config, "MARKET_DIR", tmp_path)
     monkeypatch.setattr(column_fill, "_counted", {})
     monkeypatch.setattr(column_fill, "READERS", {"broken": ("Broken", None, reader("broken", fault=True)), "file": ("File", "SWING_LATEST", reader("file")),
                                                  "asked": ("Asked", None, reader("asked"))})
     assert column_fill.after_job([]) == {}                         # the job wrote none of them, so its record says nothing
     assert read == ["broken", "file", "asked"] and [i["name"] for i in column_fill.named()] == ["Asked", "File"]
-    now[0] += column_fill.EVERY - 1
-    column_fill.after_job([])
+    now[0] += column_fill.EVERY
+    column_fill.after_job([])                                      # an hour later, and no build since
+    assert read == ["broken", "file", "asked"]
+    (tmp_path / "prices.duckdb").touch()
+    now[0] -= 1
+    column_fill.after_job([])                                      # a build, and the hour is not over
     assert read == ["broken", "file", "asked"]
     now[0] += 1
     assert column_fill.after_job(["file"]) == {"file": {"rows": {"rows": 10, "cols": {"c": 0}}}}

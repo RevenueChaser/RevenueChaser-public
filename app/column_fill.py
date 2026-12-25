@@ -5,8 +5,9 @@ the rows that have a value, and gives the counts to the job's record (``ops.job_
 values and has almost none now is named from that day until it has values again, or stands on
 ``EMPTY_ON_PURPOSE``. ``GET /api/column-fill`` gives the names; home-server's Grafana Home shows them.
 
-A board without a file of its own (Sector Rotation, LEAPS, Watch lists) is counted after the first job of every hour, from
-what its screen reads, and every board's standing page once after a restart.
+A board without a file of its own (Sector Rotation, LEAPS, Watch lists) is counted from what its screen reads, after the
+first job that ends once a build has changed the market data, at most every hour. Every board's standing page is counted
+once after a restart.
 
 It sees a missing value, not a wrong one. Nothing here asks a provider or changes a page.
 """
@@ -21,7 +22,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from revenuechaser.core import settings_store
+from revenuechaser.core import config, settings_store
 from revenuechaser.core.calendar import AMS
 from revenuechaser.core.gics_map import UNCLASSIFIED
 
@@ -298,10 +299,15 @@ def _states() -> dict[str, dict]:
     return {board: json.loads(text) for board, text in settings_store.fold(ops.setting_changes(STATE)).items()}
 
 
-#: board -> when this process last counted it. A board without a file is due again after ``EVERY`` seconds.
-_counted: dict[str, float] = {}
+#: board -> when this process last counted it, and the market data of that moment. A board without a file is due again after
+#: ``EVERY`` seconds when a build has changed that data: the three take about 21 s together (Dell, 25 Dec 2026).
+_counted: dict[str, tuple] = {}
 EVERY = 3600
 _LOCK = threading.Lock()      # two lanes end jobs at the same time, and each reads the state before it writes it
+
+
+def _built() -> list:
+    return sorted((p.name, p.stat().st_mtime_ns) for p in Path(config.MARKET_DIR).glob("*.duckdb"))
 
 
 def after_job(boards: list[str]) -> dict:
@@ -309,11 +315,12 @@ def after_job(boards: list[str]) -> dict:
     boards it wrote: ``{board: {table: {"rows", "cols": {column: rows with a value}}}}``."""
     from revenuechaser.rcdata import ops
     with _LOCK:
-        now = time.monotonic()
-        due = [b for b, (_, page, _) in READERS.items() if b not in _counted or (page is None and now - _counted[b] >= EVERY)]
+        now, built = time.monotonic(), _built()
+        due = [b for b, (_, page, _) in READERS.items()
+               if b not in _counted or (page is None and now - _counted[b][0] >= EVERY and _counted[b][1] != built)]
         counted = {}
         for board in dict.fromkeys([*(b for b in boards if b in READERS), *due]):
-            _counted[board] = now
+            _counted[board] = (now, built)
             try:
                 counts = count(board)
             except Exception:  # noqa: BLE001 - a board that cannot be read must not hide the others
