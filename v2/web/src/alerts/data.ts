@@ -5,7 +5,7 @@ import { stamp } from '../format/format';
 export type Op = 'above' | 'below';
 export type Message = { key: string; title: string; text: string; at: number; alert?: string; ticker?: string; price?: number; note?: string };
 export type Alert = { id: string; ticker: string; op: Op; price: number; note: string; armed_at: number; armed: boolean; fired: Message | null };
-/** `true_now` names met it at the board's last run, or when it was set (`day` is then empty). */
+/** `true_now` names met it at the board's last run, of `day`; empty before the first one since alerts exist. */
 export type BoardAlert = { id: string; board: string; name: string; ticker: string; words: string; note: string; true_now: number; day: string };
 export type BoardOption = { board: string; name: string; conditions: { cond: string; words: string; level: boolean }[] };
 export type Kept = {
@@ -14,7 +14,8 @@ export type Kept = {
   armed: number;
   armed_max: number;
   boards: BoardAlert[];
-  board_options: BoardOption[];
+  /** Absent from a dashboard older than the board alerts. */
+  board_options?: BoardOption[];
   points_max: number;
 };
 

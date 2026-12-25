@@ -116,6 +116,14 @@ describe('the Alerts screen', () => {
     await waitFor(() => expect(presses()[2]).toMatchObject({ url: '/api/v1/proxy/api/settings/alerts/delete', body: { id: 'b1' } }));
   });
 
+  it('leaves the board part out while the dashboard does not know it yet', async () => {
+    const { boards: _boards, board_options: _options, ...older } = sample.kept;
+    refuse = (url) => (url.includes('/settings/alerts') ? { status: 200, body: older } : undefined);
+    render(<AlertsScreen />);
+    expect(await screen.findByRole('region', { name: 'Armed' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'On a board' })).toBeNull();
+  });
+
   it('keeps what a press answered when a read that began before it comes later', async () => {
     let late: ((r: Response) => void) | null = null;
     render(<AlertsScreen />);

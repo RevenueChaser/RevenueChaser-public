@@ -4,10 +4,11 @@ import { useState, type ReactNode } from 'react';
 
 import { SuggestBox } from '../components/suggest';
 import { matchTickers } from '../components/tickers';
-import { atLastRun, type BoardAlert, type Kept } from './data';
+import { atLastRun, type BoardAlert, type BoardOption, type Kept } from './data';
 
 type Props = {
   data: Kept;
+  options: readonly BoardOption[];
   busy: boolean;
   names: Parameters<typeof matchTickers>[0];
   askNames: () => void;
@@ -19,9 +20,9 @@ type Props = {
   nameOf: (ticker: string) => ReactNode;
 };
 
-export function BoardAlerts({ data, busy, names, askNames, onSave, onDelete, onRefused, nameOf }: Props) {
-  const [board, setBoard] = useState(data.board_options[0].board);
-  const conditions = data.board_options.find((b) => b.board === board)!.conditions;
+export function BoardAlerts({ data, options, busy, names, askNames, onSave, onDelete, onRefused, nameOf }: Props) {
+  const [board, setBoard] = useState(options[0].board);
+  const conditions = options.find((b) => b.board === board)!.conditions;
   const [cond, setCond] = useState(conditions[0].cond);
   const [level, setLevel] = useState('');
   const [ticker, setTicker] = useState('');
@@ -31,7 +32,7 @@ export function BoardAlerts({ data, busy, names, askNames, onSave, onDelete, onR
 
   function pickBoard(next: string) {
     setBoard(next);
-    setCond(data.board_options.find((b) => b.board === next)!.conditions[0].cond);
+    setCond(options.find((b) => b.board === next)!.conditions[0].cond);
   }
   function save() {
     const points = /^[1-9]\d*$/.test(level.trim()) ? Number(level) : null;
@@ -65,7 +66,7 @@ export function BoardAlerts({ data, busy, names, askNames, onSave, onDelete, onR
         }}
       >
         <select className="rc-input" aria-label="Board" value={board} onChange={(e) => pickBoard(e.target.value)}>
-          {data.board_options.map((b) => <option key={b.board} value={b.board}>{b.name}</option>)}
+          {options.map((b) => <option key={b.board} value={b.board}>{b.name}</option>)}
         </select>
         <SuggestBox value={ticker} onChange={(t) => setTicker(t.toUpperCase())} suggestions={suggestions} onPick={(s) => setTicker(s.id)} onFirstUse={askNames} label="Board alert ticker" placeholder="Any ticker" unpicked />
         <select className="rc-input" aria-label="Board condition" value={cond} onChange={(e) => setCond(e.target.value)}>

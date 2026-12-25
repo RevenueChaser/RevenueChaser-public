@@ -134,7 +134,7 @@ def payload() -> dict:
     """The board half of what the Alerts screen draws: the alerts, and what can be asked."""
     states = _states()
     return {"boards": [{**a, "words": phrase(a), "name": BOARDS[a["board"]][0], "true_now": len(states.get(a["id"], {}).get("names", [])),
-                        "day": states.get(a["id"], {}).get("day", "")} for a in alerts()],
+                        "day": states.get(f"run:{a['board']}", {}).get("day", "")} for a in alerts()],
             "board_options": [{"board": b, "name": name, "conditions": [{"cond": c, "words": w.format(level="N"), "level": "{level}" in w}
                                                                         for c, w in conds.items()]}
                               for b, (name, conds) in BOARDS.items()],
@@ -177,7 +177,7 @@ def save(board, cond, ticker="", level=None, note="", *, by: str, sure: bool = F
         raise AlreadyThere(f"{ticker} {phrase(alert)} already, so a message comes only once it has stopped and starts again")
     alert_id = secrets.token_hex(4)
     # The names first: an alert without them would take the next run as its start.
-    _keep({alert_id: {"names": names, "day": ""}}, by=by)
+    _keep({alert_id: {"names": names}}, by=by)
     ops.setting_change(BOARD, {alert_id: json.dumps(alert, separators=(",", ":"), ensure_ascii=False)}, by=by)
     return {**alert, "id": alert_id}
 
@@ -229,7 +229,7 @@ def _check(board: str, payload: dict, rows: list[dict], day: str, now: float) ->
         if alert["board"] != board:
             continue
         names, before = _names(alert, rows), states.get(alert["id"])
-        keep[alert["id"]] = {"names": names, "day": day}
+        keep[alert["id"]] = {"names": names}
         if how == "new" or before is None:
             continue
         said = {t for f in fired if f.get("alert") == alert["id"] and f["at"] > now - AGAIN_DAYS * 86400 for t in f.get("tickers") or ()}

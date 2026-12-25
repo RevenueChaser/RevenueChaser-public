@@ -197,8 +197,9 @@ export default function AlertsScreen() {
                 </table>
               )}
             </section>
-            <BoardAlerts
+            {data.board_options !== undefined && <BoardAlerts
               data={data}
+              options={data.board_options}
               busy={busy}
               names={names}
               askNames={askNames}
@@ -206,7 +207,7 @@ export default function AlertsScreen() {
               onDelete={(id) => void send('delete', { id })}
               onRefused={setNote}
               nameOf={name}
-            />
+            />}
             <section aria-label="Messages">
               <h2>Messages</h2>
               {data.fired.length === 0 ? (

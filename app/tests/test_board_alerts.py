@@ -124,6 +124,16 @@ def test_names_that_come_with_other_rules_are_not_news(monkeypatch):
     assert [t for t, _ in said()] == ["BBB passes all three rules"]
 
 
+def test_the_names_are_written_only_when_they_change():
+    """The store keeps every row, and a board runs every day."""
+    from revenuechaser.rcdata import ops
+    alert = board_alerts.save(FUND, "all", by="avo")
+    for day in ("2026-12-28", "2026-12-29"):
+        run(fund("OLD"), day=day)
+    assert [r["key"] for r in ops.setting_changes(board_alerts.TRUE)] == [alert["id"], f"run:{FUND}", f"run:{FUND}"]
+    assert board_alerts.payload()["boards"][0]["day"] == "2026-12-29"
+
+
 def test_a_deleted_alert_says_nothing_more():
     alert = board_alerts.save(FUND, "all", by="avo")
     assert board_alerts.delete(alert["id"], by="avo") and not board_alerts.delete(alert["id"], by="avo")
