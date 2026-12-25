@@ -143,19 +143,51 @@ def test_what_counts_as_a_value(value, shown):
     assert column_fill.filled(value) is shown
 
 
-def test_the_rule():
-    def page(rows, **cols):
-        return {"rows": {"rows": rows, "cols": {k: [k.upper(), n] for k, n in cols.items()}}}
-    state = column_fill.judged(page(100, a=100, b=30, c=60), {}, "d1")
-    state = column_fill.judged(page(100, a=100, b=30, c=60), state, "d2")
-    state = column_fill.judged(page(100, a=10, b=9, c=9, d=2), state, "d3")
-    assert {k: v.get("since") for k, v in state.items()} == {"rows.a": None, "rows.b": None, "rows.c": "d3", "rows.d": "d3"}
-    assert state["rows.d"] == {"label": "D", "now": "e", "was": "e", "since": "d3", "kind": "start"}
-    between = column_fill.judged(page(100, c=20), column_fill.judged(page(100, c=20), state, "d4"), "d5")
-    assert column_fill.judged(page(100, c=0), between, "d6")["rows.c"]["since"] == "d3"        # pages between decide nothing
-    assert "since" not in column_fill.judged(page(100, c=50), between, "d6")["rows.c"]
-    assert "rows.c" not in column_fill.judged(page(100, a=100), state, "d4")          # the page has it no more
-    assert column_fill.judged(page(100, sh_x=0), {}, "d1") == {"rows.sh_x": {"label": "SH_X", "now": "e", "was": "e"}}     # its filings arrive
+def _page(rows, **cols):
+    return {"rows": {"rows": rows, "cols": {k: [k.upper(), n] for k, n in cols.items()}}}
+
+
+def _since(*pages):
+    """The columns named after ``pages``, counted on days 1, 2, 3 ..."""
+    state = {}
+    for day, page in enumerate(pages, 1):
+        state = column_fill.judged(page, state, day)
+    return {k.removeprefix("rows."): (v["since"], v["kind"]) for k, v in state.items() if v["now"] == "e" and "since" in v}
+
+
+def test_a_column_goes_when_almost_no_row_has_it_any_more():
+    full = _page(100, a=100, b=5, c=20, d=1)
+    assert _since(full, _page(100, a=2, b=1, c=1, d=0)) == {"c": (2, "went"), "d": (1, "start")}     # a: 2 of 100 still, b: never filled
+    assert _since(full, _page(100, a=100)) == {}                                                      # the page has the others no more
+
+
+def test_a_page_between_empty_and_filled_decides_nothing():
+    pages = [_page(100, c=n) for n in (20, 1, 5, 5)]
+    assert _since(*pages) == {}
+    assert _since(*pages, _page(100, c=0)) == {"c": (2, "went")}
+    assert _since(*pages, _page(100, c=10), _page(100, c=0)) == {"c": (6, "went")}
+
+
+def test_a_short_table_must_miss_enough_values():
+    assert _since(_page(80, c=16, d=80), _page(20, c=0, d=0)) == {"d": (2, "went")}          # c: four of 20 may be none by chance
+    assert _since(_page(80, c=16), _page(20, c=0), _page(30, c=0)) == {"c": (3, "went")}
+
+
+def test_a_new_quarters_column_is_not_named_while_its_filings_arrive():
+    assert _since(_page(100, sh_x=0, ch_x=0)) == {}
+    assert _since(_page(100, sh_x=0), _page(100, sh_x=50), _page(100, sh_x=0)) == {"sh_x": (3, "went")}
+
+
+def test_the_rule_on_the_radars_pages_of_december():
+    """The rows with a value on the pages of 11 Dec, 23 Dec (three) and 24 Dec 2026, as counted on copies of them (#2910)."""
+    rows = (51, 82, 82, 82, 80)
+    cols = {"price": (0, 0, 0, 0, 80), "gex": (0, 1, 1, 1, 16), "stkVol": (50, 0, 0, 75, 79), "tradeBy": (3, 18, 18, 18, 15),
+            "mcap": (0, 0, 0, 0, 0)}
+    pages = [_page(n, **{c: v[i] for c, v in cols.items()}) for i, n in enumerate(rows)]
+    lost = {"price": (1, "start"), "gex": (1, "start"), "mcap": (1, "start")}
+    assert [_since(*pages[:i]) for i in range(1, 6)] == [lost, {**lost, "stkVol": (2, "went")}, {**lost, "stkVol": (2, "went")}, lost,
+                                                       {"mcap": (1, "start")}]
+    assert _since(*pages, _page(80, gex=1, price=0, tradeBy=0)) == {"gex": (6, "went"), "price": (6, "went"), "tradeBy": (6, "went")}
 
 
 # ── the other boards, on the samples their v2 screens are tested with ──

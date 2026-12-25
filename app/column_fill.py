@@ -21,9 +21,12 @@ from revenuechaser.core.calendar import AMS
 
 logger = logging.getLogger(__name__)
 
-EMPTY = 0.10       # under this share of the rows a column is empty
-FILLED = 0.50      # from this share on it is filled
+# Set on the Earnings Radar's stored pages of 11 to 24 Dec 2026 and the other boards' pages of 25 Dec (#2910): a lost column
+# held 0 or 1 value in 82 rows, a sound one 6 % at the least, and GEX 20 % on its best day, so one half would never see it go.
+EMPTY = 0.02       # under this share of the rows a column is empty
+FILLED = 0.10      # from this share on it is filled
 MIN_ROWS = 10      # a shorter table is counted and not judged
+MISSED = 5         # a column is named when its last filled share would have given this many values here
 
 #: (board, column) that is empty on purpose -> the issue that says why. A listed column that fills again is named, so that
 #: the entry goes and cannot hide a later loss.
@@ -155,28 +158,29 @@ def band(n: int, rows: int) -> str:
 def judged(counts: dict, before: dict, day: str) -> dict:
     """The board's columns after a page of ``day``: ``{"table.column": {label, now, was, since?, kind?}}``.
 
-    ``now`` is the band of this page, ``was`` the last one that was filled or empty: a page between the two decides nothing.
-    ``since`` is the day the column went empty and stands until it is filled again: ``kind`` is ``went`` when it was filled
-    before, ``start`` when it was empty the first time it was counted. A table under ``MIN_ROWS`` changes nothing, and a
-    column the page no longer has is forgotten.
+    ``now`` is the band of this page, ``was`` the share of the last page that had the column filled (a tenth is as fine as
+    it gets, so the state seldom changes), 0 before there was one. ``since`` is the day the column was found empty and
+    stands until it is filled again: ``kind`` is ``went`` when it was filled before, ``start`` when it was empty the first
+    time it was counted. A table under ``MIN_ROWS`` changes nothing, and a column the page no longer has is forgotten.
     """
     after = {}
     for table, page in counts.items():
+        rows = page["rows"]
         for column, (label, n) in page["cols"].items():
             key = f"{table}.{column}"
             old = before.get(key)
-            if page["rows"] < MIN_ROWS:
+            if rows < MIN_ROWS:
                 if old:
                     after[key] = old
                 continue
-            now, was = band(n, page["rows"]), old["was"] if old else ""
+            now, was = band(n, rows), old["was"] if old else 0
             named = {k: old[k] for k in ("since", "kind") if old and k in old and now != "f"}
             if now == "e" and not named:
-                if was == "f":
+                if was * rows >= MISSED:
                     named = {"since": day, "kind": "went"}
                 elif not old and not column.startswith(ARRIVING):
                     named = {"since": day, "kind": "start"}
-            after[key] = {"label": label, "now": now, "was": was if now == "m" else now, **named}
+            after[key] = {"label": label, "now": now, "was": round(n / rows, 1) if now == "f" else was, **named}
     return after
 
 
