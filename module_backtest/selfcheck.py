@@ -18,9 +18,12 @@ from . import engine, rules, verdict
 
 #: 1,000 and not 200: a sound engine is at 6 to 7 %, and with 200 draws luck alone would put it over the 8 one time in six.
 A_HOLD = 250
-PER_DAY = 20
+#: Few purchases a day and some. Not hundreds: with a long hold nearly every company would then be in a running round,
+#: and the draw would fall on the new ones, which is no longer blind.
+PER_DAY = (5, 20)
 OVER, MOST_OVER = 1.96, 0.08
 WITHIN = 2.0                      # standard errors of the mean gap
+WITHIN_EACH = 3.0                 # the same for each number a day alone: more looks, so a wider limit
 FILE = "selfcheck.json"
 
 
@@ -32,18 +35,27 @@ def judge(gaps: np.ndarray, ts: np.ndarray) -> dict:
             "ok": bool(over <= MOST_OVER and abs(mean) <= WITHIN * se)}
 
 
+def each_ok(gaps: np.ndarray) -> bool:
+    """No tilt that shows only at one number of purchases a day; ``gaps`` has a row for each of them."""
+    se = gaps.std(axis=1, ddof=1) / np.sqrt(gaps.shape[1])
+    return bool((np.abs(gaps.mean(axis=1)) <= WITHIN_EACH * se).all())
+
+
 def check(panel: engine.Panel, show=print) -> dict:
     gaps, ts = [], []
     free = lambda cap, early: np.zeros(len(cap))  # noqa: E731
     for hold in rules.HOLDS:
         began = time.time()
-        books = engine.run(panel, [engine.random_picker(PER_DAY, 1000 * hold + i) for i in range(A_HOLD)], hold, (), free)
+        books = engine.run(panel, [engine.random_picker(PER_DAY[i % len(PER_DAY)], 1000 * hold + i) for i in range(A_HOLD)], hold, (), free)
         months = [engine.monthly(b, panel.days) for b in books]
         mean, se = verdict.newey_west(np.array([m["gross"][engine.MAIN] - m["list"][engine.MAIN] for m in months]))
         gaps.append(mean)
         ts.append(mean / se)
         show(f"hold {hold}: {json.dumps(judge(gaps[-1], ts[-1]))}, {time.time() - began:.0f} s")
-    return {"panel": panel.facts["panel"], "engine": engine.VERSION, **judge(np.concatenate(gaps), np.concatenate(ts))}
+    out = judge(np.concatenate(gaps), np.concatenate(ts))
+    each = np.stack([np.concatenate([g[k::len(PER_DAY)] for g in gaps]) for k in range(len(PER_DAY))])
+    out["ok"] = out["ok"] and each_ok(each)
+    return {"panel": panel.facts["panel"], "engine": engine.VERSION, **out, "means": dict(zip(map(str, PER_DAY), each.mean(axis=1).tolist()))}
 
 
 def main(argv: list[str] | None = None) -> int:
