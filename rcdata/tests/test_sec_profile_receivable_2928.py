@@ -71,17 +71,15 @@ def test_a_share_quoted_from_receivables_is_taken_out_and_the_customer_stays():
     got = _checked("Acme accounted for 88% of accounts receivable at June 30, 2026.")
     assert (got["name"], got["type"], got["share"]) == ("Acme", "oem", None)
     assert "share_year" not in got and got["quote"].startswith("Acme accounted")
+    # A share of sales is kept, also beside a receivable's figure.
+    assert _checked("Acme accounted for 12% of net sales.", 0.12)["share"] == 0.12
+    assert _checked("Acme was 12% of revenue and 22% of accounts receivable.", 0.12)["share"] == 0.12
+    assert _checked("Acme is our largest customer.", 0.12)["share"] == 0.12
 
 
 def test_a_receivables_quote_the_message_does_not_hold_loses_both_share_and_quote():
     got = _checked("Acme is 88% of our receivables.", message="Company: X\nAcme is a customer.")
     assert (got["share"], got["quote"]) == (None, "")
-
-
-def test_a_share_of_sales_is_kept():
-    assert _checked("Acme accounted for 12% of net sales.", 0.12)["share"] == 0.12
-    assert _checked("Acme was 12% of revenue and 22% of accounts receivable.", 0.12)["share"] == 0.12
-    assert _checked("Acme is our largest customer.", 0.12)["share"] == 0.12
 
 
 def test_the_prompt_states_the_two_rules_under_a_new_version():
