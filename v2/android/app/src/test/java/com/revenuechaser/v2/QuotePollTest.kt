@@ -27,6 +27,7 @@ class QuotePollTest {
     private val asked = CopyOnWriteArrayList<String>()
     /** What the door does with a request: throws, or the body it answers. */
     @Volatile private var answer: () -> String = { throw IOException("no route") }
+    @Volatile private var code = 200
     private var vpn = true
     /** How often the phone was asked for its VPN. */
     private var looks = 0
@@ -36,7 +37,7 @@ class QuotePollTest {
         vpnUp = { looks++; vpn },
         http = OkHttpClient.Builder().addInterceptor { chain ->
             asked += chain.request().url.toString()
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(answer().toResponseBody()).build()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("OK").body(answer().toResponseBody()).build()
         }.build(),
     )
 
@@ -82,5 +83,18 @@ class QuotePollTest {
         until { heard.isNotEmpty() }
         assertEquals("bars", heard.first())
         poll.cancel()
+    }
+
+    @Test fun `a chart is asked for with its choice, and says why the door does not take it`() = runTest {
+        val heard = CopyOnWriteArrayList<String>()
+        val refused = CopyOnWriteArrayList<String>()
+        code = 400
+        answer = { """{"detail":"ema:1: length is 2 to 400"}""" }
+        val poll = launch { pollStored(door, "bars", "ALDR", 5_000L, { false }, "&tf=5&ind=ema:1", { refused += it }) { heard += it; 1.0 } }
+        until { refused.isNotEmpty() }
+        poll.cancel()
+        assertEquals("https://door.test/api/v1/bars/ALDR?since=0&tf=5&ind=ema:1", asked.first())
+        assertEquals("ema:1: length is 2 to 400", refused.first())
+        assertTrue(heard.isEmpty())
     }
 }

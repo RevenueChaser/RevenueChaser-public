@@ -5,6 +5,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.Json
 import com.revenuechaser.v2.ui.take
 import com.revenuechaser.v2.ui.parseLiveFlow
+import com.revenuechaser.v2.ui.parseBars
+import com.revenuechaser.v2.ui.parseRegistry
+import com.revenuechaser.v2.ui.LiveChoice
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.LiveUiState
 import com.revenuechaser.v2.ui.LivePane
@@ -1346,6 +1349,38 @@ class ScreenShotsTest {
         chart.performTouchInput { click(center) }
         compose.onNodeWithText("To the newest minute").assertExists()
         compose.onNodeWithText("Minute 9 Dec", substring = true).assertExists()
+        capture()
+    }
+
+    /** The door's answer for five indicators on 5-minute candles, two of them in panes of their own, and the menu open. */
+    @Test fun liveIndicators() {
+        val answer = Json.parseToJsonElement(java.io.File("../../web/src/live/bars.sample.json").readText()).jsonObject["answer"].toString()
+        livePane(false) {
+            bars = parseBars(answer)
+            registry = parseRegistry(LIVE_REGISTRY)
+            choice = LiveChoice(5, bars!!.ind.map { it.key })
+        }
+        compose.onNodeWithText("RSI 14").assertExists()
+        compose.onNodeWithText("MACD 0.301 · signal 0.406 · histogram -0.106 (not settled yet)").assertExists()
+        capture()
+        compose.onNodeWithText("Indicators 5").performClick()
+        // Both places under the candles are taken; over them one is free.
+        compose.onNodeWithText("+ RSI").assertIsNotEnabled()
+        compose.onNodeWithText("+ EMA").performClick()
+        compose.onNodeWithText("Indicators 6").assertExists()
+        compose.onNodeWithText("+ EMA").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Remove RSI 14").performClick()
+        compose.onNodeWithText("Indicators 5").assertExists()
+        compose.onNodeWithText("15m").performClick()
+        compose.onNodeWithContentDescription("ALDR, 5-minute candles", substring = true).assertExists()   // until the door answers
+    }
+
+    @Test fun liveIndicatorMenu() {
+        livePane(false) {
+            registry = parseRegistry(LIVE_REGISTRY)
+            choice = LiveChoice(1, listOf("ema:20", "bb:20:2", "macd:12:26:9"))
+        }
+        compose.onNodeWithText("Indicators 3").performClick()
         capture()
     }
 
