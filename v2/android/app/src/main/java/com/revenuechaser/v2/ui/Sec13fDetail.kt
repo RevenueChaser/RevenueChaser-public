@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.pow
 
 /** One row of the SEC 13F board opened (`Detail.tsx`): v1's figures, charts, quarters, filer breaks and live extras. */
 @Composable
@@ -207,7 +208,7 @@ internal fun F13Chart(p: F13Panel, height: Dp = 110.dp) {
         Column(Modifier.width(44.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
             // Below a tenth the short form would say 0.0 three times.
             val small = maxOf(abs(high), abs(low)) < 0.1
-            listOf(high, (high + low) / 2, low).forEach { Text((if (small) fixed(it, p.decimals) else compact(if (p.across?.mirrored == true) abs(it) else it)) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
+            listOf(high, (high + low) / 2, low).forEach { Text((if (p.doubling) fixed(2.0.pow(it), 1) else if (small) fixed(it, p.decimals) else compact(if (p.across?.mirrored == true) abs(it) else it)) + if (p.unit == F13Unit.Percent) "%" else "", color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 1) }
         }
     }
     // The pressed place stands between the ends of the axis, so that the chart does not move under the finger.
