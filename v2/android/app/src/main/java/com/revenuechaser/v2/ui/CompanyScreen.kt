@@ -46,7 +46,7 @@ import com.revenuechaser.v2.ui.settings.RcChip
 
 /** The menu's order of the cards; News and Watch lists are read beside the page's own answer. */
 private val ORDER = listOf(
-    NEWS_BOARD, EARN_BOARD, CO_BOARD, "module_value_chain", REL_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", F13_BOARD, LEAPS_BOARD,
+    NEWS_BOARD, "module_fundamentals", "module_swing_potential", "module_asymmetric_growth", LEAPS_BOARD, EARN_BOARD, F13_BOARD, "module_value_chain", REL_BOARD, CO_BOARD,
 )
 private const val HEADLINES = 3
 

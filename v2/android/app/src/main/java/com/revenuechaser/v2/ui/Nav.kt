@@ -128,14 +128,15 @@ val DESTS: List<Dest> = listOf(
 /** One main menu of the bottom bar: a tap on it opens its boards. */
 data class BarGroup(val label: String, val icon: String, val boards: List<BoardRef>)
 
-/** The web menu's groups and order (`v2/web/src/components/boards.tsx`); Live has no place there and stands after Portfolio. */
+/** The web menu's groups and order (`v2/web/src/components/boards.tsx`; avo's own, 25 Dec 2026); Live has no place there and
+ * stands after Portfolio. */
 private val BAR_ORDER = listOf(
-    Triple("Home", ICON_WELCOME, listOf("module_welcome", "module_watchlists", PF_BOARD, "live")),
-    Triple("Research", ICON_NEWS, listOf(NEWS_BOARD, EARN_BOARD, SPX_BOARD, OIPD_BOARD, FIN_BOARD, CREDIT_BOARD, VIX_BOARD, BACKTEST_BOARD)),
-    Triple("Classification", ICON_RELATEDNESS, listOf(CO_BOARD, "module_value_chain", REL_BOARD)),
-    Triple("Screeners", ICON_SCREENERS, listOf(ROTATION_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", "module_lifecycle")),
-    Triple("Ownership", ICON_SEC_13F, listOf(F13_BOARD, LEAPS_BOARD)),
-    Triple("Ops", ICON_SETTINGS, listOf(ALERTS_SCREEN, "module_settings")),
+    Triple("Home", ICON_WELCOME, listOf("module_welcome", "module_watchlists", PF_BOARD, "live", ALERTS_SCREEN)),
+    Triple("Market", ICON_NEWS, listOf(NEWS_BOARD, SPX_BOARD, VIX_BOARD, ROTATION_BOARD, CREDIT_BOARD)),
+    Triple("Screeners", ICON_SCREENERS, listOf("module_fundamentals", "module_swing_potential", "module_asymmetric_growth", "module_lifecycle", LEAPS_BOARD)),
+    Triple("Company", ICON_FINANCIALS, listOf(FIN_BOARD, EARN_BOARD, OIPD_BOARD, F13_BOARD)),
+    Triple("Links", ICON_RELATEDNESS, listOf("module_value_chain", REL_BOARD, CO_BOARD)),
+    Triple("System", ICON_SETTINGS, listOf(BACKTEST_BOARD, "module_settings")),
 )
 
 private val ALL_BOARDS: List<BoardRef> = DESTS.flatMap { (it as? Dest.Group)?.boards ?: listOf((it as Dest.Single).board) }
