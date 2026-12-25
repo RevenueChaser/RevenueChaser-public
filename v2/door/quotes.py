@@ -13,23 +13,28 @@ the marks of what a screen needs live and the time the phone last asked for aler
 
 ``GET /api/v1/quotes/stream`` sends the same frames as server-sent events, so a move reaches the screen without a poll.
 ``GET /api/v1/alerts`` is avo's price alerts as the live lane sees them (#1238 step 17), the phone's way to a message.
-``GET /api/v1/bars/<sym>`` is the 1-minute chart of a ticker a screen opened with ``sym=`` (#1684).
+``GET /api/v1/bars/<sym>`` is the 1-minute chart of a ticker a screen opened with ``sym=`` (#1684). With ``tf=`` or
+``ind=`` the door folds the bars and calculates the indicators (``core/chart_indicators.py``); ``GET /api/v1/indicators``
+says which there are.
 """
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
+import threading
 import time
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from fastapi import Depends, Header, Path, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from revenuechaser.core import calendar
+from revenuechaser.core import calendar, chart_indicators
 
 from ..live.wants import KEY as WANT_KEY, mark as mark_want
-from ..live.ingest import feed_status
+from ..live.ingest import MAX_BARS, feed_status
 
 FEED_FIELDS = ("since", "lines_used", "last_error")
 STREAM_EVERY_S = 0.5         # how often a stream looks for moved quotes
@@ -40,6 +45,7 @@ ALERTS_WAIT_MAX_S = 25       # how long the alerts route holds an answer until s
 ALERTS_LATE_S = 60           # the live lane reads the alerts every 15 s; older than this it is not watching
 MAX_STREAMS = 8              # one reader with a few tabs; each open stream asks Redis twice a second
 PREFIX = "rc"                # the ingest's key prefix; tests point it at their own
+KEPT_CHARTS = 16             # calculated charts held for a second reader: 4 open tickers, a few choices each
 
 
 def _numbers(q: dict) -> dict:
@@ -149,6 +155,31 @@ async def events(gone, r, since: int, needs: list[tuple[str, str]], *, slot: obj
         _STREAMS.pop(slot, None)
 
 
+class Chart(NamedTuple):
+    raw: str                 # the stored document it was calculated from
+    ts: float
+    body: bytes
+
+
+_CHARTS: dict[tuple, Chart] = {}         # (prefix, ticker, bar size, indicators) -> its last answer
+_CHARTS_LOCK = threading.Lock()          # the routes run in a thread pool
+
+
+def chart(raw: str, slot: tuple, minutes: int, chosen: list) -> Chart:
+    """The stored bars folded, with the indicators; calculated once for every reader of the same bars and choice."""
+    with _CHARTS_LOCK:
+        held = _CHARTS.get(slot)
+        if held is None or held.raw != raw:
+            doc = json.loads(raw)
+            got = chart_indicators.answer(doc, minutes, chosen, full=len(doc["t"]) >= MAX_BARS)
+            held = Chart(raw, doc["ts"], json.dumps(got, separators=(",", ":"), allow_nan=False).encode())
+            _CHARTS.pop(slot, None)
+            _CHARTS[slot] = held
+            while len(_CHARTS) > KEPT_CHARTS:
+                _CHARTS.pop(next(iter(_CHARTS)))
+        return held
+
+
 def register(app, api: str) -> None:
     """The live lane's reads. Each answers 503 when there is no live lane, and nothing is ever cached."""
     from . import config
@@ -225,6 +256,11 @@ def register(app, api: str) -> None:
             return Response(raw, media_type="application/json", headers=headers)
         return lane(read)
 
+    @app.get(f"{api}/indicators")
+    def get_indicators() -> Response:
+        """The bar sizes and indicators ``/bars`` can be asked for. It needs no live lane."""
+        return JSONResponse(chart_indicators.registry(), headers=headers)
+
     @app.get(f"{api}/alerts")
     async def get_alerts(request: Request, seen: str | None = Query(None, pattern=r"^\d{1,9}$"),
                          wait: int = Query(0, ge=0, le=ALERTS_WAIT_MAX_S), phone: bool = False) -> Response:
@@ -249,9 +285,32 @@ def register(app, api: str) -> None:
             await asyncio.sleep(1)
 
     @app.get(f"{api}/bars/{{sym}}")
-    def get_bars(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:
-        """The 1-minute bars of a ticker opened with ``sym=``."""
-        return stored("bars", sym, since)
+    def get_bars(request: Request, sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0),
+                 tf: str | None = Query(None, pattern=f"^({'|'.join(map(str, chart_indicators.SIZES))})$"),
+                 ind: str | None = Query(None, max_length=200)) -> Response:
+        """The bars of a ticker opened with ``sym=``: as stored, or folded to ``tf`` minutes with the indicators of
+        ``ind``. A bad ``ind`` is 400 before anything is read."""
+        if tf is None and ind is None:
+            return stored("bars", sym, since)
+        try:
+            chosen = chart_indicators.parse(ind or "")
+        except ValueError as e:
+            return refuse(400, str(e))
+        minutes = int(tf or 1)
+
+        def read(r):
+            raw = r.get(f"{PREFIX}:bars:{sym.upper()}")
+            if raw is None:
+                return refuse(404, f"no bars for {sym.upper()}")
+            got = chart(raw, (PREFIX, sym.upper(), minutes, tuple(c.key for c in chosen)), minutes, chosen)
+            if got.ts <= since:
+                return Response(status_code=204, headers=headers)
+            said = {**headers, "Vary": "Accept-Encoding"}
+            if "gzip" not in request.headers.get("accept-encoding", ""):
+                return Response(got.body, media_type="application/json", headers=said)
+            return Response(gzip.compress(got.body, 1), media_type="application/json",
+                            headers={**said, "Content-Encoding": "gzip"})
+        return lane(read)
 
     @app.get(f"{api}/flow/{{sym}}")
     def get_flow(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:

@@ -14,7 +14,8 @@ on:
       kind:
         description: serving kind to rebuild
         type: choice
-        options: [prices, ownership, market, fundamentals, spine, options, sec_forms, sec_reads]
+        # never `market`: it holds Kalshi odds, whose permission keeps the data on the server (#1819)
+        options: [prices, ownership, fundamentals, spine, options, sec_forms, sec_reads]
       tag:
         description: release tag holding the input bundle (bin/rc-github-rebuild send prints it)
         required: true

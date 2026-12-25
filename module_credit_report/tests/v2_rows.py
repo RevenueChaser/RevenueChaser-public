@@ -42,6 +42,9 @@ def report(back: int = 0) -> dict:
     """The answer of ``board.report`` for the report ``back`` weeks before the newest: fourteen read, twelve in the table."""
     read = [_report(i, ingest.ISSUES, rejected=2) if i == 0 else _report(i) for i in range(14)]
     others = [_report(14, ingest.WAITING), _report(15, ingest.OTHER_LAYOUT), _report(16, ingest.UNREADABLE, reason="no date on its page")]
+    skipped = [{"report": others[0], "does": "read", "failures": 1, "error": "the reading has no cells"},
+               {"report": others[1], "does": "nothing", "failures": 0, "error": None},
+               {"report": others[2], "does": "check", "failures": 0, "error": None}]
     table = read[:12][::-1]
     cells = [
         _cell("credit_spreads", "High yield spread", "level", "333", 333.0, "bp"),
@@ -54,12 +57,12 @@ def report(back: int = 0) -> dict:
     ]
     if back:
         cells = [_cell("credit_spreads", "High yield spread", "level", "330", 330.0, "bp", asof_date=NEWEST - timedelta(days=8))]
-    return {"reports": read + others, "latest": read[0], "shown": read[back], "weeks": read, "trend_weeks": table,
+    return {"reports": read + others, "skipped": skipped, "latest": read[0], "shown": read[back], "weeks": read, "trend_weeks": table,
             "trend": [{"name": n, "unit": u, "cells": [_level(i, w) for w in range(12)]} for i, (n, u, _a) in enumerate(board.TREND)],
             "cells": cells}
 
 
-EMPTY = {"reports": [], "latest": None, "shown": None, "weeks": [], "trend_weeks": [], "trend": [], "cells": []}
+EMPTY = {"reports": [], "skipped": [], "latest": None, "shown": None, "weeks": [], "trend_weeks": [], "trend": [], "cells": []}
 
 
 def ai(**more) -> dict:

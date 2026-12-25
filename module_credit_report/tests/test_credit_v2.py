@@ -9,7 +9,7 @@ from html import unescape
 import pytest
 
 from revenuechaser.app import dashboard
-from revenuechaser.module_credit_report import ai_debt, board, extract, own_debt, v2
+from revenuechaser.module_credit_report import ai_debt, board, extract, ingest, own_debt, v2
 from revenuechaser.module_credit_report.tests import v2_rows as rows
 
 
@@ -64,6 +64,37 @@ def test_the_age_line_warns_after_a_missed_week():
     assert v2.report_answer(rows.report(), rows.TODAY)["late"] is False
     late = v2.report_answer(rows.report(), date(2031, 9, 20))
     assert late["late"] is True and late["age"].endswith("22 days ago — a weekly report is overdue")
+
+
+def test_a_skipped_report_has_its_reason_and_its_next_try_and_a_read_one_has_neither():
+    """#1834 N5."""
+    answer = v2.report_answer(rows.report(), rows.TODAY)
+    files = {line.split(":")[0]: line for line in answer["files"]}
+    assert len(answer["skipped"]["lines"]) == 3 and answer["skipped"]["head"].startswith("3 reports not shown.")
+    for line in answer["skipped"]["lines"]:
+        assert line.startswith(files[line.split(":")[0]])
+    assert [line.split(" · ")[-1] for line in answer["skipped"]["lines"]] == [
+        "next try: the next reading pass", "no next try while its reading stays the same",
+        "next try: the next reading pass checks its stored reading"]
+    assert v2.report_answer({**rows.report(), "skipped": []}, rows.TODAY)["skipped"] == {"head": "", "lines": []}
+
+
+@pytest.mark.parametrize("path", ["/view/module_credit_report", "/api/credit-report/v2"])
+def test_a_failed_try_is_said_although_no_data_file_changed(path, rawstore_tmp_db, monkeypatch):
+    """A failed try writes only the reader's own file in the inbox, so the kept answer looks at the inbox too."""
+    asked = []
+    monkeypatch.setattr(board, "report", lambda week=None: asked.append(week) or rows.report())
+    monkeypatch.setattr(ai_debt, "payload", rows.ai)
+    monkeypatch.setattr(own_debt, "payload", rows.own)
+
+    def read() -> int:
+        assert dashboard.app.test_client().get(path).status_code == 200
+        return len(asked)
+
+    assert (read(), read()) == (1, 1)
+    ingest.inbox().mkdir(parents=True)
+    (ingest.inbox() / "sha14.reader.json").write_text("{}", encoding="utf-8")
+    assert read() == 2
 
 
 def test_no_report_and_a_section_the_reading_leaves_out_say_so():

@@ -287,6 +287,9 @@ export default function WatchlistsScreen() {
     return tone === null ? undefined : <span className="rc-td-tone" data-tone={tone}>{text}</span>;
   };
 
+  // A long list's column is sized by its widest cell: for the 3M column that is the line, not the figure it sorts by.
+  const drawnText = (column: ColumnSpec, row: Row) => (column.key === 'p3M' && Array.isArray(values[String(row.cells.sym)]?.line) ? '\u2500'.repeat(12) : undefined);
+
   const footer = { source: 'Watch lists · prices and statements stores', asof: data?.session ?? null, nowMs, build: 'live read' };
   const count = data?.counts.symbols ?? 0;
   const tabLabels = data?.tabs ?? [];
@@ -600,6 +603,8 @@ export default function WatchlistsScreen() {
                   fill
                   formatCell={formatCell}
                   renderCell={renderCell}
+                  evenRows={!onMap}
+                  drawnText={drawnText}
                   listCount={watch.count}
                   onOpenWatchLists={(t) => setWatchFor((now) => (now === t ? null : t))}
                   onMove={jobList ? undefined : moveRow}
