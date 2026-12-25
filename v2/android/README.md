@@ -20,6 +20,9 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
   stays red until the PNGs from the artifact are committed to `app/src/test/screenshots/`.
 - Live quotes: one poller per process (`repo/Quotes.kt` `QuoteHub`), every second, every 3 s on mobile data, stopped
   while the app is not on screen. After a poll that failed without a VPN it asks again only once the phone has one.
+- Alerts (`alerts/`, `ui/AlertsScreen.kt`, #1238 step 17): the only part that works with the app closed. `AlertWorker`
+  looks for messages every 15 minutes; `AlertWatch`, a foreground service with a quiet permanent line, holds one request
+  open while New York trades and a price alert is armed. Both ask the door over Tailscale; there is no push service.
 - Updates: the in-app banner (`update/`) reads the download page of the Dell's hourly APK build.
 
 Build: `./gradlew assembleDebug` with `sdk.dir` in `local.properties`. Tests run in CI only.
