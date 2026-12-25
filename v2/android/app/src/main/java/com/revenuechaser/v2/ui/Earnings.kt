@@ -173,7 +173,7 @@ fun earnShown(p: ErPage, f: FilterState, sort: Sort?, now: LocalDate): List<ErSh
 fun earnColumns(p: ErPage) = p.columns.filter { it.sort.isNotEmpty() || it.id == "ticker" }.map { ScreenColumn(it.id, it.label, "number", null, "", null) }
 
 /** What every card has in its head, so a view does not say it again. */
-val EARN_HEAD = setOf("ticker", "name", "price", "bias", "action", "datetime")
+val EARN_HEAD = setOf("ticker", "name", "price", "bias", "action", "datetime", "tradeBy")
 /** The columns of a view under the head of a card, in v1's order. */
 fun earnBody(p: ErPage, tab: String): List<ErColumn> = p.views[tab].orEmpty().filter { it !in EARN_HEAD }.mapNotNull { id -> p.columns.firstOrNull { it.id == id } }
 

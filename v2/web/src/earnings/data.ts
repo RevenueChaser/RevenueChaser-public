@@ -112,6 +112,12 @@ export function idsOf(d: Page, { tab, page }: Place): string[] {
   const ids = tab === 'full' ? ['ticker', 'price', ...all.filter((c) => (set.groups as readonly string[]).includes(c.group)).map((c) => c.id)] : inView;
   return [...new Set(ids)].filter((id) => id !== 'name' && all.some((c) => c.id === id));
 }
+/** The report's day and session, the last day to trade before it (v1's Trade By), and v1's words on both: why the day is not
+ * the calendar's (#2830), and how the last day is counted. */
+export const reportOf = ({ cells: { datetime, tradeBy } }: Name) => {
+  const by = `trade by ${tradeBy.t}`;
+  return { day: datetime.t, by, tip: [datetime.tip, `${by}.`, tradeBy.tip].filter(Boolean).join(' ') };
+};
 export function columnsOf(d: Page, place: Place, hidden: readonly string[], beside: boolean): ColumnSpec[] {
   const shown = beside ? BESIDE : idsOf(d, place).filter((id) => id === 'ticker' || !hidden.includes(id));
   return shown.flatMap((id) => {
