@@ -200,9 +200,9 @@ class ScreenShotsTest {
         Locale.setDefault(Locale.US)
     }
 
-    private fun shot(screen: @Composable () -> Unit) {
+    private fun shot(theme: String = "light", screen: @Composable () -> Unit) {
         compose.setContent {
-            RcTheme("light") { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
+            RcTheme(theme) { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
         }
     }
 
@@ -1339,10 +1339,10 @@ class ScreenShotsTest {
         capture()
     }
 
-    private fun livePane(flow: Boolean, set: LiveUiState.() -> Unit = {}) {
+    private fun livePane(flow: Boolean, theme: String = "light", set: LiveUiState.() -> Unit = {}) {
         liveFrame()
         val ui = LiveUiState().apply { open("ALDR"); showFlow(flow); bars = liveBars(); set() }
-        shot { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
+        shot(theme) { Box(Modifier.background(LocalRc.current.card)) { LivePane("ALDR", ui, QuoteHub.feed.value, true, true, liveNow) } }
     }
 
     @Test fun liveChart() {
@@ -1360,14 +1360,24 @@ class ScreenShotsTest {
         capture()
     }
 
-    /** The door's answer for five indicators on 5-minute candles, two of them in panes of their own, and the menu open. */
-    @Test fun liveIndicators() {
+    /** The door's answer for five indicators on 5-minute candles, two of them in panes of their own. */
+    private fun liveIndicatorPane(theme: String) {
         val answer = Json.parseToJsonElement(java.io.File("../../web/src/live/bars.sample.json").readText()).jsonObject["answer"].toString()
-        livePane(false) {
+        livePane(false, theme) {
             bars = parseBars(answer)
             registry = parseRegistry(LIVE_REGISTRY)
             choice = LiveChoice(5, bars!!.ind.map { it.key })
         }
+    }
+
+    /** The line colours on the dark card: the one picture of the app in dark. */
+    @Test fun liveIndicatorsDark() {
+        liveIndicatorPane("dark")
+        capture()
+    }
+
+    @Test fun liveIndicators() {
+        liveIndicatorPane("light")
         compose.onNodeWithText("RSI 14").assertExists()
         compose.onNodeWithText("MACD 0.301 · signal 0.406 · histogram -0.106 (not settled yet)").assertExists()
         capture()
