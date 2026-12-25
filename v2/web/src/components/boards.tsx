@@ -47,11 +47,13 @@ const CREDIT_REPORT = 'M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4';
 const SECTOR_ROTATION = 'M20 12a8 8 0 0 1-14 5M4 12a8 8 0 0 1 14-5M18 3v4h-4M6 21v-4h4';
 const EARNINGS_RADAR = 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12l6-6';
 const SPX_GAMMA = 'M3 12c3-6 6-6 9 0s6 6 9 0';
+// A bell; v1 has no Alerts tab.
+const ALERTS = 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4';
 // Not a v1 mark: v1 has no VIX tab, and its wave is SPX Gamma's.
 const VIX = 'M3 12h3l3-7 4 14 3-7h5';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
- * v1's group. VIX has no v1 tab: it stands in v1's Research group. */
+ * v1's group. VIX has no v1 tab: it stands in v1's Research group. Alerts has none either and is no board but a screen. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
@@ -71,6 +73,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
   { key: 'module_leaps', name: 'LEAPS', group: 'Ownership', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
+  { key: 'alerts', name: 'Alerts', group: 'Ops', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
   { key: 'module_settings', name: 'Settings', group: 'Ops', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
@@ -87,7 +90,7 @@ export function boardFrom(search: string): string {
 }
 
 /** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
- * `view=watchlists`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Earnings Radar, SPX Gamma, Implied Probability, Financials,
+ * `view=watchlists`; Alerts for `view=alerts`; Value Chain, Co-movement, Relatedness, SEC 13F, LEAPS, News, Earnings Radar, SPX Gamma, Implied Probability, Financials,
  * Credit Report, Sector Rotation and VIX for `view=board` naming them; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
@@ -95,6 +98,7 @@ export function shownBoard(search: string): string {
   const view = q.get('view');
   if (view === 'dashboard') return 'dashboard';
   if (view === 'watchlists') return 'module_watchlists';
+  if (view === 'alerts') return 'alerts';
   if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
   if (view === 'board' && q.get('board') === 'module_comovement') return 'module_comovement';
   if (view === 'board' && q.get('board') === 'module_relatedness') return 'module_relatedness';

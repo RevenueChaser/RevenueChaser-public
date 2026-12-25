@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Quote
 import com.revenuechaser.v2.repo.QuoteHub
+import com.revenuechaser.v2.repo.TAILNET_OFF
+import com.revenuechaser.v2.repo.TAILNET_SAID
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -65,8 +67,10 @@ import kotlin.math.roundToInt
 
 private val NY = ZoneId.of("America/New_York")
 
-/** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays ([Feed.tradingDay]). */
-fun marketOpen(ms: Long): Boolean {
+/** US equity hours, 09:30-16:00 New York, Monday to Friday. The door names the holidays ([Feed.tradingDay]) and when
+ * today ends ([Feed.closes]): 13:00 on a half day. */
+fun marketOpen(ms: Long, closes: Long? = null): Boolean {
+    if (closes != null && ms >= closes * 1000) return false
     val t = Instant.ofEpochMilli(ms).atZone(NY)
     if (t.dayOfWeek == DayOfWeek.SATURDAY || t.dayOfWeek == DayOfWeek.SUNDAY) return false
     val minutes = t.hour * 60 + t.minute
@@ -76,6 +80,7 @@ fun marketOpen(ms: Long): Boolean {
 /** The one line above the table: what the feed is doing, in words a glance can take. */
 fun feedLine(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, nowMs: Long): Pair<String, String> {
     if (!reached) return "muted" to "Connecting to the live feed"
+    if (feed.state == TAILNET_OFF) return "amber" to TAILNET_SAID
     if (feed.state == "down") {
         val since = feed.since.toDoubleOrNull() ?: 0.0
         // A clock time without its day, as the web says it.
@@ -89,6 +94,10 @@ fun feedLine(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, nowMs: 
     }
     return "pos" to "Live · ${feed.linesUsed.ifEmpty { "0" }} lines"
 }
+
+/** Why the opened ticker has no figures while the feed is not live. */
+fun feedAway(feed: Feed): String =
+    if (feed.state == TAILNET_OFF) "$TAILNET_SAID." else "the live feed is not running." + if (feed.lastError.isEmpty()) "" else " (${feed.lastError})"
 
 /** The quote's age in seconds under a minute, else its Amsterdam time, with the day for an older session. */
 fun quoteTime(tsSeconds: Double, nowMs: Long): String {
@@ -113,8 +122,8 @@ private val TICKER = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 /** The ticker of a typed line, or null where it is none. */
 fun typedTicker(text: String): String? = text.trim().takeIf { TICKER.matches(it) }?.uppercase()
 
-/** Why a ticker has no live quote, in the few words a cell holds. */
-fun notLiveText(why: String): String = "not live" + if (why.contains("cap")) " (line cap)" else if (why.contains("options flow")) " (options flow)" else ""
+/** Why a ticker has no live quote, in the few words a cell holds. What is not the ingest's own reason is IBKR's refusal. */
+fun notLiveText(why: String): String = "not live (" + (if (why.contains("cap")) "line cap" else if (why.contains("options flow")) "options flow" else "IBKR refused") + ")"
 
 /** The opened ticker and what the ingest sent for it. A new ticker starts empty, so one name's bars never stand under another's title. */
 class LiveUiState {
@@ -161,7 +170,7 @@ fun LiveScreen(
     val current = own.firstOrNull { it.id == listId } ?: own.firstOrNull()
     val tickers = current?.tickers.orEmpty()
     val lastMs = tickers.mapNotNull { QuoteHub.currentQuote(it)?.ts }.maxOrNull()?.let { Math.floor(it * 1000.0).toLong() }
-    val open = marketOpen(nowMs) && feed.tradingDay
+    val open = marketOpen(nowMs, feed.closes) && feed.tradingDay
     val live = open && feed.state == "live"   // a price is marked live only while the feed is
     val (tone, text) = feedLine(feed, reached, open, lastMs, nowMs)
     var watchFor by remember { mutableStateOf<String?>(null) }
@@ -236,14 +245,15 @@ private fun HeadCell(label: String) {
     Text(label, color = LocalRc.current.muted, fontSize = 11.sp, maxLines = 1)
 }
 
-/** The quote's own mark: live with its age, the time of the last one, or why the ticker has none. */
+/** The quote's own mark: live with its age, the time of the last one, or why the ticker has none: in short in a row, in
+ * full ([whole]) at the opened ticker. */
 @Composable
-private fun QuoteMark(q: Quote?, why: String?, nowMs: Long, live: Boolean) {
+private fun QuoteMark(q: Quote?, why: String?, nowMs: Long, live: Boolean, whole: Boolean = false) {
     val c = LocalRc.current
     val now = live && q != null && sameSession((q.ts * 1000).toLong(), nowMs)
     Text(
-        if (why != null) notLiveText(why) else if (q == null) DASH else (if (now) "live · " else "") + quoteTime(q.ts, nowMs),
-        color = if (now && why == null) c.pos else c.muted, fontSize = 11.5.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (why != null) (if (whole) "not live: $why" else notLiveText(why)) else if (q == null) DASH else (if (now) "live · " else "") + quoteTime(q.ts, nowMs),
+        color = if (now && why == null) c.pos else c.muted, fontSize = 11.5.sp, style = Tabular, maxLines = if (whole) 3 else 1, overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -294,15 +304,15 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(sym, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(q?.last?.let { priceText(it, "$", null) } ?: DASH, color = c.fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, style = Tabular)
-            Box(Modifier.weight(1f)) { QuoteMark(q, feed.notLive[sym], nowMs, live) }
+            Box(Modifier.weight(1f)) { QuoteMark(q, feed.notLive[sym], nowMs, live, whole = true) }
             RcToggle("Options flow", ui.flowOn) { ui.showFlow(!ui.flowOn) }
         }
         CoQuiet("Trades minute by minute, as IBKR streams them. Up to four tickers are charted at once.")
         RcSegmented(listOf(COMPACT to COMPACT, EXPANDED to EXPANDED), size, Modifier) { size = it }
         when {
-            bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, if (size == EXPANDED) 420.dp else 240.dp)
+            bars != null && bars.t.isNotEmpty() -> CandleChart(sym, bars, bars.forming(nowMs), if (size == EXPANDED) 420.dp else 240.dp)
             why != null -> RcNotice("IBKR gives no minute bars for $sym: $why")
-            feedOff -> RcNotice("No minute bars for $sym yet: the live feed is not running." + if (feed.lastError.isEmpty()) "" else " (${feed.lastError})")
+            feedOff -> RcNotice("No minute bars for $sym yet: ${feedAway(feed)}")
             else -> { CoQuiet("Waiting for the first bars of $sym"); RcSkeletonRows(listOf(1f), 4) }
         }
         CoQuiet("IBKR · ${bars?.takeIf { it.t.isNotEmpty() }?.let { "as of ${stamp((it.ts * 1000).toLong(), nowMs)}" } ?: "no bars yet"} · live, unsettled")
@@ -315,7 +325,7 @@ private val BAR = 4.dp
 
 /** One-minute candles over their volume, on one time axis. Drag for the earlier minutes, press for one minute's figures. */
 @Composable
-private fun CandleChart(sym: String, b: Bars, height: Dp) {
+private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp) {
     val c = LocalRc.current
     // The minute at the right edge; null follows the newest.
     var end by remember(sym) { mutableStateOf<Long?>(null) }
@@ -339,7 +349,7 @@ private fun CandleChart(sym: String, b: Bars, height: Dp) {
                 Canvas(
                     Modifier.weight(1f).fillMaxHeight().clipToBounds().semantics {
                         contentDescription = "$sym, one-minute candles and volume, ${barTime(b.t[shown.first])} to ${barTime(b.t[shown.last])}"
-                        at?.let { stateDescription = barSaid(b, it) }
+                        at?.let { stateDescription = barSaid(b, it, forming) }
                         customActions = listOf(
                             CustomAccessibilityAction("Next minute") { step(1) }, CustomAccessibilityAction("Previous minute") { step(-1) },
                             CustomAccessibilityAction("Earlier minutes") { move(shown, -fit / 2); true }, CustomAccessibilityAction("Later minutes") { move(shown, fit / 2); true },
@@ -370,7 +380,7 @@ private fun CandleChart(sym: String, b: Bars, height: Dp) {
                     for (i in 0..2) drawLine(c.border, Offset(0f, prices * i / 2), Offset(size.width, prices * i / 2), 1f)
                     shown.forEachIndexed { n, i ->
                         val x = n * bar
-                        val tone = if (i == b.t.lastIndex && b.forming) c.muted else if (b.c[i] >= b.o[i]) c.pos else c.neg
+                        val tone = if (i == b.t.lastIndex && forming) c.muted else if (b.c[i] >= b.o[i]) c.pos else c.neg
                         drawRect(tone, Offset(x + bar * 0.4f, y(b.h[i])), Size(bar * 0.2f, maxOf(y(b.l[i]) - y(b.h[i]), 1f)))
                         val top = y(maxOf(b.o[i], b.c[i]))
                         drawRect(tone, Offset(x + bar * 0.1f, top), Size(bar * 0.8f, maxOf(y(minOf(b.o[i], b.c[i])) - top, 1f)))
@@ -392,8 +402,8 @@ private fun CandleChart(sym: String, b: Bars, height: Dp) {
         }
     }
     if (end != null) RcButton("To the newest minute", { end = null })
-    Text(barSaid(b, at ?: b.t.lastIndex), color = c.fg, fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
-    CoQuiet("Green closed at or over its open, red under it${if (b.forming) ", grey is still running" else ""}. Regular hours of two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
+    Text(barSaid(b, at ?: b.t.lastIndex, forming), color = c.fg, fontSize = 12.sp, lineHeight = 16.sp, style = Tabular)
+    CoQuiet("Green closed at or over its open, red under it${if (forming) ", grey is still running" else ""}. Regular hours of two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ from IBKR's settled figure until the chart is opened again.")
 }
 
 /** The option flow of the opened ticker: one expiry at a time, calls left and puts right. */
@@ -405,7 +415,7 @@ private fun FlowPanel(sym: String, table: FlowTable?, feed: Feed, feedOff: Boole
     val days = remember(flow) { flow?.let(::expiries).orEmpty() }
     val exp = picked?.takeIf { it in days } ?: days.firstOrNull()
     SheetTitle("Options flow${flow?.let { " · ${it.contracts.size}" } ?: ""}")
-    if (flow != null && exp != null) flowBanner(flow, feedOff, nowMs)?.let { (said, old) -> RcBanner(said, if (old) c.amber else c.sky, if (old) c.amberSoft else c.card2) }
+    if (flow != null && exp != null) flowBanner(flow, feedOff, nowMs, feed.state == TAILNET_OFF)?.let { (said, old) -> RcBanner(said, if (old) c.amber else c.sky, if (old) c.amberSoft else c.card2) }
     flow?.error?.let { RcNotice("IBKR gives no option figures for $sym now: $it") }
     when {
         flow != null && exp != null -> {
@@ -427,7 +437,7 @@ private fun FlowPanel(sym: String, table: FlowTable?, feed: Feed, feedOff: Boole
         }
         flow?.error != null -> Unit
         flow != null && !flow.open -> RcNotice("Options are closed. The figures start when the US option market opens.")
-        feedOff -> RcNotice("No option figures for $sym yet: the live feed is not running." + if (feed.lastError.isEmpty()) "" else " (${feed.lastError})")
+        feedOff -> RcNotice("No option figures for $sym yet: ${feedAway(feed)}")
         else -> { CoQuiet("Waiting for the first option figures of $sym"); RcSkeletonRows(listOf(1f, 1f, 0.7f, 1f, 1f), 5) }
     }
     CoQuiet("The 10 strikes nearest the price in the 4 nearest expiries, not the whole chain. The day's premium is volume times the average price; \"partial\" is only what traded while this was open. No single prints, sweeps or blocks. Ask or bid is an estimate: above or below the midpoint. Under today, a dash above a number of contracts fills at that contract's next trade. Most watch list prices pause while this is on screen; they return soon after.")

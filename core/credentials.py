@@ -105,6 +105,15 @@ PROVIDERS: dict[str, Provider] = {
         signup_url="https://finnhub.io/dashboard",
         required_for="the builder's Finnhub datasets (optional; free plan)",
     ),
+    # #1818: read-only by what the service is. Its key and query number are in a file of their own on the server
+    # (home-server docs/keys.md) that only the dashboard's unit loads.
+    "ibkr_flex": Provider(
+        slug="ibkr_flex",
+        label="IBKR Flex Web Service",
+        env_var="RC_IBKR_FLEX_TOKEN",
+        signup_url="https://www.interactivebrokers.com/sso/Login",
+        required_for="the Portfolio board's daily report (optional; read-only)",
+    ),
     "logodev": Provider(
         slug="logodev",
         label="Logo.dev",

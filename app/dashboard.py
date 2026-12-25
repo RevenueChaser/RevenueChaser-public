@@ -335,6 +335,9 @@ jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], require
 # Credit report (#63): EVREN reads waiting reports (#2346, job credit_report.reading), then the pass checks the
 # inbox's weekly PDFs and their readings into boards/credit_report.duckdb. Produces nothing: the page reads the board.
 jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False, lane="long")
+# Portfolio (#1818): the owner's positions from IBKR's Flex report into boards/portfolio.duckdb. On the long lane because
+# IBKR can take minutes to make a report. Produces nothing: the screen reads the board file.
+jobs.register("portfolio", runners.run_portfolio, [], requires_uw=False, lane="long")
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -970,18 +973,20 @@ def _view_credit_report() -> str:
 
     ``?week=yyyy-mm-dd`` picks a read report; an unknown one shows the newest.
     """
-    from revenuechaser.module_credit_report import board as cr_board
+    from revenuechaser.module_credit_report import board as cr_board, ingest as cr_ingest
     week = (request.args.get("week") or "").strip() or None
-    return _memo_render("module_credit_report", week, lambda: cr_board.render_html(cr_board.payload(week)))
+    return _memo_render("module_credit_report", (week, cr_ingest.inbox_stamp()), lambda: cr_board.render_html(cr_board.payload(week)))
 
 
 @app.route("/api/credit-report/v2")
 def api_credit_report_v2():
     """What v2's Credit Report screen draws of one weekly report (#1238): v1's page as words for ``?week=yyyy-mm-dd`` (an
-    unknown one is the newest), read from the board's store and re-used while no data file changed. Starts nothing."""
-    from revenuechaser.module_credit_report import board as cr_board, v2 as cr_v2
+    unknown one is the newest), read from the board's store and re-used while no data file and no file of its inbox
+    changed. Starts nothing."""
+    from revenuechaser.module_credit_report import board as cr_board, ingest as cr_ingest, v2 as cr_v2
     week = (request.args.get("week") or "").strip() or None
-    return jsonify(_memo_render("module_credit_report_v2", week, lambda: cr_v2.report_answer(cr_board.report(week))))
+    return jsonify(_memo_render("module_credit_report_v2", (week, cr_ingest.inbox_stamp()),
+                                lambda: cr_v2.report_answer(cr_board.report(week))))
 
 
 @app.route("/api/credit-report/v2/debts")
@@ -1222,6 +1227,18 @@ def run_credit_report():
     if refused:
         return refused
     return _submit("credit_report", {})
+
+
+@app.route("/run/portfolio", methods=["POST"])
+def run_portfolio():
+    """The Portfolio board's report (#1818), one pass at a time. ``scheduled=1``: only when a report is due."""
+    refused = _busy(("portfolio",), "A Portfolio report is already queued or running.")
+    if refused:
+        return refused
+    from revenuechaser.core.providers import ibkr_flex
+    if not ibkr_flex.configured():
+        return jsonify({"ok": False, "error": ibkr_flex.NOT_SET[1]}), 400
+    return _submit("portfolio", {"scheduled": request.form.get("scheduled") == "1", "asked_at": time.time()})
 
 
 @app.route("/run/module_news", methods=["POST"])
@@ -1856,6 +1873,50 @@ def api_settings_views_delete(screen: str):
     if cid is None:
         return jsonify({"ok": False, "error": "no saved view by that name"}), 404
     return jsonify({"ok": True, "change_id": cid, "views": view_store.views(screen)})
+
+
+@app.route("/api/settings/alerts")
+def api_settings_alerts():
+    """avo's price alerts, armed and fired (RC-public #1238 step 17). Read-only."""
+    from revenuechaser.core import alert_store
+    return jsonify({"ok": True, **alert_store.payload()})
+
+
+def _alert_write(write):
+    """``write(body, alert_store)`` on the JSON body: 400 with every broken rule, 404 for an unknown alert, and 409 with the
+    question when the alert would fire at once; the same press with ``"sure": true`` then saves it."""
+    from revenuechaser.core import alert_store
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "errors": ["body must be a JSON object"]}), 400
+    try:
+        done = write(body, alert_store)
+    except alert_store.AlertError as exc:
+        return jsonify({"ok": False, "errors": exc.messages}), 400
+    except alert_store.AlreadyThere as exc:
+        return jsonify({"ok": False, "ask": str(exc)}), 409
+    if not done:
+        return jsonify({"ok": False, "error": "no alert by that id"}), 404
+    return jsonify({"ok": True, **alert_store.payload()})
+
+
+@app.route("/api/settings/alerts/save", methods=["POST"])
+def api_settings_alerts_save():
+    """Save ``{"ticker", "op": "above"|"below", "price", "note"}`` as a new armed alert."""
+    return _alert_write(lambda b, store: store.save(b.get("ticker"), b.get("op"), b.get("price"), b.get("note", ""),
+                                                    by=_setting_by(), sure=b.get("sure") is True))
+
+
+@app.route("/api/settings/alerts/arm", methods=["POST"])
+def api_settings_alerts_arm():
+    """Arm the fired alert ``{"id"}`` again."""
+    return _alert_write(lambda b, store: store.arm(b.get("id"), by=_setting_by(), sure=b.get("sure") is True))
+
+
+@app.route("/api/settings/alerts/delete", methods=["POST"])
+def api_settings_alerts_delete():
+    """Stop the alert ``{"id"}``: a NULL row, the history kept."""
+    return _alert_write(lambda b, store: store.delete(b.get("id"), by=_setting_by()))
 
 
 @app.route("/api/settings/lookup/<ticker>")

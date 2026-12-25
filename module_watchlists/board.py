@@ -100,12 +100,27 @@ def _equity_numbers(tickers: list[str]) -> dict[str, dict]:
                 "vol": bars[-1][1],
                 "avol": (sum(window) / len(window)) if window else None,
                 "session": bars[-1][2].date().isoformat(),
+                "prev_session": bars[-2][2].date().isoformat() if len(bars) > 1 else None,
+                "security_id": str(rows["security_id"].iloc[-1]) if "security_id" in rows else None,
             }
     for ticker, row in read.latest_market(tickers).items():
         out.setdefault(ticker, {}).setdefault("last", _f(row.get("price")))
         cap = _f(row.get("issuer_market_cap"))       # the company's cap; one class of a dual-class name is not it
         out[ticker]["cap"] = cap if cap is not None else _f(row.get("market_cap"))
     return out
+
+
+def _add_splits(equities: dict[str, dict]) -> None:
+    """``split`` on each name whose shares split after its newest bar: that ex-date. From then on its stored close is
+    on another share count than a live quote, so the live screen shows no change against it (#2390)."""
+    named = {v["security_id"]: v for v in equities.values() if v.get("security_id")}
+    if not named:
+        return
+    oldest = min(v["session"] for v in named.values())
+    for a in read.actions(named, start=date.fromisoformat(oldest)):      # by security, then ex-date
+        found, day = named[str(a["security_id"])], financials._day(a.get("ex_date"))
+        if a.get("action") in financials.SHARE_ACTIONS and day is not None and day.isoformat() > found["session"]:
+            found.setdefault("split", day.isoformat())
 
 
 def _series_numbers(series_ids: list[str]) -> dict[str, dict]:
@@ -134,12 +149,13 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     parsed = _parse(item["symbol"], job)
     row = {"sym": parsed.raw, "t": parsed.ticker, "ex": parsed.exchange, "cov": parsed.coverage,
            "nm": None, "last": None, "chg": None, "chgp": None, "vol": None, "avol": None, "cap": None,
-           "unit": None, "note": item.get("note") or None}
+           "unit": None, "note": item.get("note") or None, "day": None, "prev_day": None, "split": None}
     if parsed.coverage == "us_equity":
         found = equities.get(parsed.ticker) or {}
         row["nm"] = names.get(parsed.ticker)
         row["last"], row["vol"] = found.get("last"), found.get("vol")
         row["avol"], row["cap"] = found.get("avol"), found.get("cap")
+        row["day"], row["prev_day"], row["split"] = found.get("session"), found.get("prev_session"), found.get("split")
         prev = found.get("prev")
     elif parsed.coverage == "market_series":
         found = series.get(parsed.series_id or "") or {}
@@ -327,6 +343,7 @@ def payload(list_id: str | None = None) -> dict | None:
     items = [i for section in whole["sections"] for i in section["items"]]
     parsed = [_parse(i["symbol"], bare) for i in items]
     equities = _equity_numbers(sorted({p.ticker for p in parsed if p.coverage == "us_equity"}))
+    _add_splits(equities)
     series = _series_numbers(sorted({p.series_id for p in parsed if p.series_id}))
     wanted = sorted({p.ticker for p in parsed if p.coverage == "us_equity"})
     names = {r["ticker"]: r.get("name") for r in read.identity(wanted)}
