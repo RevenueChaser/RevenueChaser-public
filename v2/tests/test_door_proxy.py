@@ -34,6 +34,7 @@ def test_every_route_in_the_table_carries_one_of_the_four_classes():
     for route in proxy.ROUTES:
         assert isinstance(route.klass, proxy.RouteClass), route
     assert {r.klass for r in proxy.ROUTES} == set(proxy.RouteClass), "a class has no route"
+    assert {klass.value for klass in proxy.RouteClass} == {"read", "private", "write", "guarded"}
 
 
 def test_the_table_names_no_route_twice():
