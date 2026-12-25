@@ -1515,7 +1515,8 @@
     "rank": 3,
     "l": 80.0,
     "l_net": 12500,
-    "l_sessions": 12
+    "l_sessions": 12,
+    "merger_filed": "2026-11-16"
    }
   ]
  }

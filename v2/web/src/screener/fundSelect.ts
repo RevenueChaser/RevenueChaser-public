@@ -10,7 +10,7 @@ import type { ColumnSpec, PriceCell, Row, Tone, Value } from '../board/envelope'
 import { isMissing } from '../format/format';
 import type { FilterRow, RuleChips, RuleState } from './filters';
 import type { DataKit, Payload } from './kit';
-import { AUDIT_TITLE, auditLines, EVENT_TITLE, eventLine } from './fund';
+import { AUDIT_TITLE, auditLines, EVENT_TITLE, eventLine, mergerDay } from './fund';
 import { num, pts, screenerText, strings, value } from './select';
 
 type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Array<{ label?: unknown; threshold?: unknown; passed?: boolean | null }> };
@@ -216,11 +216,13 @@ export function factOf(c: Payload): FilterRow {
 
 // The payload keys the detail rail reads; the rest of a row stays in the worker (R6).
 const RAIL_KEYS = ['ticker', 'period', 'quality_basis', 'quality_period_end', 'anchor_period_end', 'gates', 'statements',
-  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic', 'latest_quarter_end', 'fy_reason', 'rank', 'l_net', 'l_sessions'];
+  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic', 'latest_quarter_end', 'fy_reason', 'rank', 'l_net', 'l_sessions', 'merger_filed'];
 
 /** The cells of one row that are not a plain payload value: what replaces a cell keeps its place, the rest follow. */
 function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, nowMs: number): Row['cells'] {
   const cells: Row['cells'] = {};
+  const merger = mergerDay(c, nowMs);
+  if (merger !== null) cells.name = `Merger filing ${merger} · ${String(c.name)}`;
   if (typeof drawn.period === 'string') cells.period = periodShort(drawn.period);
   if ('fy0' in drawn && !isMissing(c.fy0 as Value)) cells.fy0 = `FY${String(c.fy0)}`;
   if (from === 'turnaround' && 'status' in drawn && drawn.status === null) cells.status = 'Selected';

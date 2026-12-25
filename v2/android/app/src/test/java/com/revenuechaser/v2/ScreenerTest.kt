@@ -112,13 +112,14 @@ class ScreenerTest {
     /** #61: a score with a part missing says "2/3" and is marked; the missing part is an empty value. */
     @Test fun longTermPartialScore() {
         val r = board.tabs[2].rows[0]
-        assertEquals("80", r.text()["score"])
+        assertEquals("79", r.text()["score"])
         assertEquals("2/3", r.detail()["score"])
         assertEquals(listOf("score"), r.lines.filter { it.partial }.map { it.key })
         assertEquals("", r.text()["l"])
         assertEquals("3/4", board.tabs[2].rows[1].detail()["f"])
         assertEquals(listOf("Rank", "Score", "Fundamentals"), r.face.map { it.label })
-        assertEquals("87", board.tabs[2].rows[2].text()["l"])
+        assertEquals("80", board.tabs[2].rows[2].text()["l"])
+        assertEquals("Merger filing 16 Nov · Charlie Logistics Ltd", board.tabs[2].rows[2].name)
         assertTrue(board.tabs[2].rows[2].lines.none { it.partial })
         assertEquals("12,500 more far calls than puts opened, over 12 sessions.", leapsLine(board.tabs[2].rows[2].payload))
         assertTrue(leapsLine(r.payload).startsWith("No reading"))

@@ -18,6 +18,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
@@ -233,6 +234,13 @@ private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Bool
     else -> null
 }
 
+/** The day of the company's newest merger filing within a year, or null, the web's `mergerDay` (#61, #68). */
+fun mergerDay(c: JsonObject, nowMs: Long): String? {
+    val d = c.str("merger_filed")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    val year = if (d.year == Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).year) "" else " yyyy"
+    return d.format(DateTimeFormatter.ofPattern("d MMM$year", Locale.US))
+}
+
 /** Payload rows → row cards; `from` is the `data` list (`rows`, `turnaround`, `turnaround_pool`). */
 fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: Long, kit: ScreenKit = FUND_KIT): List<ScreenRow> {
     val pool = from == "turnaround_pool"
@@ -251,7 +259,7 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
         ScreenRow(
             id = ticker ?: "row-$index",
             ticker = ticker,
-            name = first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"),
+            name = (first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"))?.let { n -> mergerDay(c, nowMs)?.let { "Merger filing $it · $n" } ?: n },
             face = face.map { k -> lines.first { it.key == k } },
             gates = gateCols.map { col -> GateChip((if (kit.gateNames) "${col.label} " else "") + cellText(col, c, kit).ifEmpty { DASH }, kit.gateState(c, kit.gateColumns.getValue(col.key))) },
             commodity = c.truthy("commodity"),

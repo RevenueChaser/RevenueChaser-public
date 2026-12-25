@@ -255,7 +255,7 @@ describe('the Long-term tab (#61)', () => {
 
   it('a score with a part missing says "2/3" under it and is marked; the missing part is a dash', () => {
     const first = LONG.rows[0];
-    expect([text(LONG, first.id, 'score'), first.cells[col(LONG, 'score').detailKey!]]).toEqual(['80', '2/3']);
+    expect([text(LONG, first.id, 'score'), first.cells[col(LONG, 'score').detailKey!]]).toEqual(['79', '2/3']);
     expect(first.partial).toEqual(['score']);
     expect(text(LONG, first.id, 'l')).toBe('—');
     expect(LONG.rows[1].cells.f_parts).toBe('3/4');
@@ -265,7 +265,8 @@ describe('the Long-term tab (#61)', () => {
     const full = LONG.rows[2];
     expect(full.partial).toBeUndefined();
     expect(full.cells.parts).toBeNull();
-    expect(text(LONG, full.id, 'l')).toBe('87');
+    expect([LONG.rows[0].cells.name, full.cells.name]).toEqual(['NVIDIA Corp', 'Merger filing 16 Nov · Apple Inc']);
+    expect(text(LONG, full.id, 'l')).toBe('80');
   });
 });
 

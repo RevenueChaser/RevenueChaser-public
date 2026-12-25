@@ -5,6 +5,7 @@
  * without its row lists), one payload row, or its `fund-countries` entry. Nothing is recomputed.
  */
 import { providerHealth } from '../board/health';
+import { dayText } from '../format/format';
 import { DISCLAIMER, fmtInt, int, obj, regime, whenText, type ScanTile } from './scan';
 import { usd } from './select';
 
@@ -44,6 +45,12 @@ export function leapsLine(c: Obj): string {
   const n = Math.abs(net).toLocaleString('en-US');
   return `${net === 0 ? 'As many far calls as far puts' : `${n} more far ${net > 0 ? 'calls than puts' : 'puts than calls'}`} opened, over ${String(c.l_sessions)} sessions.`;
 }
+/** The day of the company's newest merger filing within a year, or null (`core/merger_filings.py`). */
+export function mergerDay(c: Obj, nowMs: number): string | null {
+  const ms = Date.parse(String(c.merger_filed ?? ''));
+  return Number.isFinite(ms) ? dayText(ms, nowMs) : null;
+}
+export const mergerLine = (day: string) => `Filed merger papers with the SEC on ${day}: the price may follow the offer.`;
 export function poolButton(shown: boolean, n: number): string {
   return `${shown ? 'Hide' : 'Show'} the pool (${n})`;  // v1 report.py:746-747
 }

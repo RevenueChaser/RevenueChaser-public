@@ -430,6 +430,10 @@ fun FundSections(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
     val c = LocalRc.current
     // #61: a ranked row carries no gates, period or audit, so the Long-term tab has its own one section, as the web.
     if ("rank" in r.payload) {
+        mergerDay(r.payload, nowMs)?.let {
+            SheetTitle("Merger")
+            SheetLine("Filed merger papers with the SEC on $it: the price may follow the offer.")
+        }
         SheetTitle("LEAPS")
         SheetLine(leapsLine(r.payload))
         return

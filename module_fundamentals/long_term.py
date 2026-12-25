@@ -16,6 +16,8 @@ import re
 from bisect import bisect_left, bisect_right
 from datetime import date
 
+from revenuechaser.core import merger_filings
+
 from . import config, matrix
 
 F_INPUTS = ("ro40", "roic", "gross_margin", "leverage")
@@ -53,6 +55,15 @@ def read_leaps() -> list[dict]:
         return []
 
 
+def read_mergers(results: list[dict], as_of: str | None) -> dict[str, date]:
+    """``core.merger_filings.newest`` of the scanned names on the scan's day; a failed read marks nothing, never stops the Fetch."""
+    try:
+        return merger_filings.newest([r["ticker"] for r in results], date.fromisoformat(as_of) if as_of else date.today())
+    except Exception as exc:
+        logger.warning("long-term list: merger filings not read, no name is marked: %s", exc)
+        return {}
+
+
 def leaps_reading(rec: dict | None, market_cap, price) -> float | None:
     """The one rule for what counts as a LEAPS reading: the net opened contracts as a share of the company, or None.
 
@@ -71,9 +82,9 @@ def leaps_scores(readings: dict[str, float]) -> dict[str, float]:
             for t, x in readings.items()}
 
 
-def build(results: list[dict], opened: list[dict] | None = None) -> dict:
+def build(results: list[dict], opened: list[dict] | None = None, mergers: dict[str, date] | None = None) -> dict:
     """``{"long_term": every ranked name, best first, "long_term_summary": counts}`` from the scored rows;
-    ``opened`` is ``read_leaps``.
+    ``opened`` is ``read_leaps``, ``mergers`` is ``read_mergers`` (a marked name stays in the list).
 
     A name needs ``LT_F_MIN_INPUTS`` of the four fundamentals inputs and both momentum inputs to be ranked."""
     read = [(r, inputs(r["metrics"])) for r in results or []]
@@ -99,7 +110,8 @@ def build(results: list[dict], opened: list[dict] | None = None) -> dict:
             "m": round(m, 1), "l": None if leaps is None else round(leaps, 1),
             "l_net": int(rec["net"]) if rec else None, "l_sessions": rec.get("sessions"),
             "price": r.get("price"), **{k: round(r[k], 4) for k in ("d1", "w1") if r.get(k) is not None},
-            "market_cap": r.get("market_cap"), "adr": bool(r.get("adr")), "sector": r.get("sector")}
+            "market_cap": r.get("market_cap"), "adr": bool(r.get("adr")), "sector": r.get("sector"),
+            "merger_filed": d.isoformat() if (d := (mergers or {}).get(r["ticker"])) else None}
         rows.append((score, {k: v for k, v in row.items() if v is not None and v is not False}))
     rows.sort(key=lambda s: (-s[0], s[1]["ticker"]))
     ranked = [{**row, "rank": i} for i, (_, row) in enumerate(rows, 1)]

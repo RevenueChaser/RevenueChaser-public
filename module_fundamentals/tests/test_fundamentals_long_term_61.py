@@ -61,11 +61,18 @@ def test_a_full_score_carries_no_mark_and_the_summary_the_window():
     json.dumps(out)
 
 
+def test_a_name_with_a_merger_filing_stays_and_carries_the_day():
+    rows = long_term.build([_r("NVDA"), _r("AMD")], None, {"AMD": date(2026, 11, 16)})["long_term"]
+    assert {r["ticker"]: r.get("merger_filed") for r in rows} == {"NVDA": None, "AMD": "2026-11-16"}
+
+
 def test_a_failed_leaps_read_never_stops_the_fetch(monkeypatch):
     def broken(sessions):
         raise OSError("no file")
     monkeypatch.setattr(read, "far_opened", broken)
     assert long_term.read_leaps() == []
+    monkeypatch.setattr(long_term.merger_filings, "newest", lambda *_: broken(0))
+    assert long_term.read_mergers([_r("NVDA")], "2026-12-23") == {}
 
 
 def test_far_opened_nets_calls_and_puts_over_the_newest_matched_evenings(monkeypatch):

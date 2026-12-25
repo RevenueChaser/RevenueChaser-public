@@ -13,6 +13,7 @@ import {
   fundFooter,
   geoMark,
   leapsLine,
+  mergerDay,
   money,
   noDataText,
   poolButton,
@@ -146,6 +147,7 @@ describe('footer (W19, avo D6 = A)', () => {
     expect(leapsLine({ l_net: -5, l_sessions: 6 })).toBe('5 more far puts than calls opened, over 6 sessions.');
     expect(leapsLine({ l_net: 0, l_sessions: 6 })).toBe('As many far calls as far puts opened, over 6 sessions.');
     expect(leapsLine({})).toContain('No reading');
+    expect([mergerDay({ merger_filed: '2026-11-16' }, NOW), mergerDay({ merger_filed: '2025-12-31' }, NOW), mergerDay({}, NOW)]).toEqual(['16 Nov', '31 Dec 2025', null]);
   });
 
   it('the Long-term tab (#61) counts the ranked names and says each source its own day', () => {
