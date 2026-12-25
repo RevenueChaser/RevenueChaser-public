@@ -13,8 +13,8 @@ from revenuechaser.rcdata.tests import prices_store
 
 LAST = date(2026, 12, 23)
 DAYS = [d for d in (LAST - timedelta(days=k) for k in range(60, -1, -1)) if calendar.is_trading_day(d)]
-QUIET = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1000.0}
-PIVOT = {"open": 111.0, "high": 125.0, "low": 110.0, "close": 120.0, "volume": 3000.0}
+QUIET = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1e6}
+PIVOT = {"open": 111.0, "high": 125.0, "low": 110.0, "close": 120.0, "volume": 3e6}
 
 
 def _bars(ticker, last=PIVOT, days=DAYS):
@@ -44,7 +44,7 @@ def test_the_days_pivot_is_listed_and_nothing_else(market, monkeypatch):
     assert row["le200"] is None, "a figure without its history is empty, not a number"
     assert (row["price"], row["name"], row["sector"], row["market_cap"], row["index"]) == (120.0, "GOOD Inc", "Technology", 5e8, [])
     assert got["newest"] == "2026-12-23" and not got["no_data"]
-    assert got["setups"]["squeeze"] == [] and "ema200_touch" not in got["setups"], "it failed the count: no list"
+    assert got["setups"]["squeeze"] == [] and got["setups"]["ema200_touch"] == []
 
 
 def test_a_session_that_is_not_complete_yet_is_not_the_boards_day(market):

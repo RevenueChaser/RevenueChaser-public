@@ -13,7 +13,8 @@ from revenuechaser.module_chart_setups import setups
 
 
 def _bars(rows) -> pd.DataFrame:
-    return pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"]).astype(float)
+    """``rows`` with the volume in thousands of shares: a quiet day at 100 trades the floor's $100M."""
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"]).astype(float).assign(volume=lambda b: b["volume"] * 1000)
 
 
 def _flat(n, close=100.0):
@@ -28,9 +29,10 @@ def test_a_pivot_day_worked_out_by_hand():
     bars = _bars(_flat(30) + [(111, 125, 110, 120, 3000)])
     day = setups.columns(bars).iloc[-1]
     assert day["gap"] == pytest.approx(0.11) and day["r1"] == pytest.approx(0.20)
-    assert day["volx"] == pytest.approx(3.6)                 # 120 x 3,000 dollars against 100 x 1,000 a day
+    assert day["volx"] == pytest.approx(3.6)                 # 120 x 3,000 against 100 x 1,000 a day
     assert day["in_range"] == pytest.approx(10 / 15) and day["r5"] == pytest.approx(0.20)
     assert day["atr14"] == pytest.approx((13 * 2 + 25) / 14 / 120)      # 13 days of 2, then 125 - 100
+    assert day["traded"] == pytest.approx(120 * (9 * 1e6 + 3e6) / 10)
     assert _hits("episodic_pivot", bars) == [30]
 
 
@@ -119,6 +121,12 @@ def test_a_fall_to_the_200_day_average_worked_out_by_hand():
     assert 501 in _hits("ema200_touch", _touch(95)), "a low under the average counts"
     assert 501 not in _hits("ema200_touch", _touch(102)), "1.8 % above"
     assert 501 not in _hits("ema200_touch", _touch(100, day_before=99)), "it came from below"
+
+
+@pytest.mark.parametrize("setup, bars", [
+    ("episodic_pivot", _bars(_flat(30) + [(111, 125, 110, 120, 3000)])), ("squeeze", _bars(_rise_then_rest())), ("ema200_touch", _touch(101))])
+def test_a_company_that_trades_under_the_floor_stands_in_no_list(setup, bars):
+    assert _hits(setup, bars) and _hits(setup, bars.assign(volume=bars["volume"] / 10)) == []
 
 
 def test_too_little_history_has_no_200_day_average():

@@ -79,6 +79,9 @@ describe('the screen', () => {
     await tab('Squeeze');
     expect(box()).toContain('first day of a squeeze');
     expect([rows(), box()?.includes('Not measured')]).toEqual([2, true]);
+    await tab('EMA 200 touch');
+    expect(box()).toContain('200-day exponential average');
+    expect([rows(), box()?.includes('Not measured')]).toEqual([2, true]);
   });
 
   it('the list never stands without "Not measured", also when the head part did not load', async () => {
@@ -90,7 +93,7 @@ describe('the screen', () => {
 
   it('a setup nobody met says so under its rule, and the other tab stands', async () => {
     const { container, rows, box, tab } = await open({ ...sample.envelope.data, episodic_pivot: [] });
-    await waitFor(() => expect(box()).toContain('about 11 companies a day'));
+    await waitFor(() => expect(box()).toContain('none on one day in four'));
     expect(container.textContent).toContain(NO_MATCH_TEXT);
     await tab('Squeeze');
     expect(rows()).toBe(2);

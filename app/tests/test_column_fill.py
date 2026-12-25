@@ -223,7 +223,7 @@ def test_each_list_of_chart_setups_is_counted_under_its_own_name(monkeypatch, tm
     monkeypatch.setattr(runners, "CHART_SETUPS_LATEST", page)
     _write(envelope_path(page), json.loads((SCREENS / "chartSetups.sample.json").read_text(encoding="utf-8"))["envelope"])
     counts = column_fill.count("module_chart_setups")
-    assert {table: c["rows"] for table, c in counts.items()} == {"episodic_pivot": 3, "squeeze": 2}
+    assert {table: c["rows"] for table, c in counts.items()} == {"episodic_pivot": 3, "squeeze": 2, "ema200_touch": 2}
     assert [c for t in counts.values() for c, (_, n) in t["cols"].items() if n == 0] == []
 
 

@@ -421,11 +421,11 @@ async function openChartSetups(page: Page, width: number, height: number) {
   const many = (base: Array<Record<string, unknown>>) => Array.from({ length: MAIN_ROWS }, (_, i) =>
     i < base.length ? base[i] : {
       ...base[i % base.length], ticker: `WDE${i}`, price: 1234.56, r1: 1.7712, r5: -0.1234, market_cap: 499.87e9, gap: 0.8437, volx: 1234.5,
-      in_range: 1, r60_before: 12.3456, over21: 1.3123, over200: 12.3456, atr14: 0.1234, high252: -0.9876,
+      in_range: 1, r60_before: 12.3456, over21: 1.3123, le200: -0.1234, over200: 12.3456, atr14: 0.1234, high252: -0.9876,
       ...(i % 7 === 0 ? { name: 'Northwind Semiconductor Manufacturing Holdings Ltd' } : {}),
     });
-  const { episodic_pivot, squeeze } = CHART_SETUPS.envelope.data;
-  const envelope = { ...CHART_SETUPS.envelope, data: { episodic_pivot: many(episodic_pivot), squeeze: many(squeeze) } };
+  const { episodic_pivot, squeeze, ema200_touch } = CHART_SETUPS.envelope.data;
+  const envelope = { ...CHART_SETUPS.envelope, data: { episodic_pivot: many(episodic_pivot), squeeze: many(squeeze), ema200_touch: many(ema200_touch) } };
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   await page.context().route(/\/api\/v1\/boards\/module_chart_setups$/, (route) => route.fulfill(json(envelope)));
   await page.context().route(/\/api\/v1\/boards\/module_chart_setups\/part\/chart-setups-head$/, (route) => route.fulfill(json({ data: CHART_SETUPS.head })));
@@ -438,7 +438,7 @@ async function openChartSetups(page: Page, width: number, height: number) {
 for (const { width, height } of VIEWPORTS) {
   test(`the Chart Setups screener at ${width} px: no sideways scroll, its grid, nothing cut`, async ({ page }) => {
     await openChartSetups(page, width, height);
-    for (const [tab, last] of [['Episodic Pivot', '60 days before'], ['Squeeze', 'From 52-week high']]) {
+    for (const [tab, last] of [['Episodic Pivot', '60 days before'], ['Squeeze', 'From 52-week high'], ['EMA 200 touch', 'From 52-week high']]) {
       await page.locator('.rc-segment', { hasText: tab }).click();
       await expect(page.locator('[data-rc="setup"]')).toContainText('Not measured');
       expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });

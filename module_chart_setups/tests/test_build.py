@@ -63,7 +63,8 @@ def test_every_column_of_the_layout_is_a_field_of_the_row(scanned):
 
 def test_the_head_says_each_rule_with_its_own_numbers_and_claims_no_return(scanned):
     _, head = _written()
-    assert sorted(head["setups"]) == ["episodic_pivot", "squeeze"], "a rule that failed the count has no list"
+    assert list(head["setups"]) == ["episodic_pivot", "squeeze", "ema200_touch"]
+    assert all("at least $100M a day" in s["rule"] for s in head["setups"].values()), "one floor for every list"
     assert "opens at least 10% above" in head["setups"]["episodic_pivot"]["rule"]
     assert "at least 3 times" in head["setups"]["episodic_pivot"]["rule"]
     assert (head["checked"], head["universe_total"], head["missing"]) == (3, 3, 0)
@@ -82,7 +83,7 @@ def test_a_scan_without_data_writes_its_reason_and_ends_the_job_with_it(board, m
     with pytest.raises(runners.JobMessage, match="No stored list of companies"):
         runners.run_chart_setups()
     envelope, head = _written()
-    assert envelope["data"] == {"episodic_pivot": [], "squeeze": []} and head["no_data"] and head["no_data_message"]
+    assert envelope["data"] == {"episodic_pivot": [], "squeeze": [], "ema200_touch": []} and head["no_data"] and head["no_data_message"]
 
 
 def test_a_scan_without_data_never_replaces_a_stored_day(scanned, monkeypatch):

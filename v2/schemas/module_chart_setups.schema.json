@@ -59,11 +59,12 @@
     },
     "data": {
       "type": "object",
-      "description": "the companies that met each rule on the session, by ticker; a company can stand in both lists",
+      "description": "the companies that met each rule on the session, by ticker; a company can stand in more than one list",
       "additionalProperties": false,
       "required": [
         "episodic_pivot",
-        "squeeze"
+        "squeeze",
+        "ema200_touch"
       ],
       "properties": {
         "episodic_pivot": {
@@ -73,6 +74,12 @@
           }
         },
         "squeeze": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "ema200_touch": {
           "type": "array",
           "items": {
             "type": "object"

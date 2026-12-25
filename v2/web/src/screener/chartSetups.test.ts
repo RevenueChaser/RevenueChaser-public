@@ -23,14 +23,15 @@ const texts = (list: string, id: string) => {
 
 describe('the tabs', () => {
   it('are one list a setup, by ticker, each with its own columns', () => {
-    expect(view.panels.map((p) => p.title)).toEqual(['Episodic Pivot', 'Squeeze']);
-    expect([body('episodic_pivot'), body('squeeze')].map((b) => b.rows.map((r) => r.id))).toEqual([['ADVW', 'CNTS', 'NWND'], ['FABK', 'TLSP']]);
+    expect(view.panels.map((p) => p.title)).toEqual(['Episodic Pivot', 'Squeeze', 'EMA 200 touch']);
+    expect([body('episodic_pivot'), body('squeeze'), body('ema200_touch')].map((b) => b.rows.map((r) => r.id))).toEqual([['ADVW', 'CNTS', 'NWND'], ['FABK', 'TLSP'], ['LTWR', 'WNGT']]);
   });
 
   it('print the figures with their sign and unit, and keep the place of a missing one', () => {
     expect(texts('episodic_pivot', 'CNTS')).toEqual({ ticker: 'CNTS', gap: '+41.7%', volx: '23.4×', in_range: '91%', r60_before: '+14.6%', market_cap: '$310.0M' });
     expect(texts('episodic_pivot', 'ADVW').market_cap).toBe('—');
     expect(texts('squeeze', 'FABK')).toEqual({ ticker: 'FABK', over21: '+0.9%', over200: '+18.7%', atr14: '2.1%', high252: '-1.3%', market_cap: '$48.70B' });
+    expect(texts('ema200_touch', 'LTWR')).toEqual({ ticker: 'LTWR', le200: '-0.4%', over200: '+0.5%', atr14: '2.8%', high252: '-21.4%', market_cap: '$27.30B' });
   });
 
   it("the day's rise and the week's stand under the price", () => {
@@ -42,7 +43,7 @@ describe('the box over the list', () => {
   it('says the rule of the open tab, that nobody has measured it, and the example with its post', () => {
     const s = setupHead('episodic_pivot', HEAD, NOW);
     expect(s.rule).toContain('opens at least 10% above the last close');
-    expect(s.state).toBe('Counted: about 11 companies a day. Nobody knows yet whether these do better than the rest.');
+    expect(s.state).toBe('Counted over a year: about 1 company a day, and none on one day in four. Nobody knows yet whether these do better than the rest.');
     expect(s.example).toEqual({ text: 'MRNA, 19 Aug, the shared post', link: expect.stringMatching(/^https:\/\//) });
     expect(setupHead('squeeze', HEAD, NOW).example).toEqual({ text: 'NOW, 24 Sep, your own screenshot', link: null });
   });
@@ -55,14 +56,14 @@ describe('the box over the list', () => {
 describe('the detail rail', () => {
   it("shows every setup's figures for a company of either list", () => {
     expect([dayLines(CNTS), averageLines(CNTS), rangeLines(FABK)]).toEqual([
-      ["Opened +41.7% from the last close · closed at 91% of the day's range", '23.4× the average dollar volume of the 20 days before', '+14.6% over the 60 days before'],
-      ['8, 21, 50 and 200-day averages: not in order', '+48.0% from the 21-day · +55.0% from the 200-day'],
+      ["Opened +41.7% from the last close · closed at 91% of the day's range", '23.4× the average dollar volume of the 20 days before · $410.0M a day over 10 days', '+14.6% over the 60 days before'],
+      ['8, 21, 50 and 200-day averages: not in order', '+48.0% from the 21-day · +55.0% from the 200-day, the day\'s low +6.0%'],
       ['Squeeze: day 1', 'Average true range of 14 days: 2.1% of the price', '-1.3% from the 52-week high'],
     ]);
   });
 
   it('a figure without its history is unknown, not zero', () => {
-    expect([averageLines(ADVW), rangeLines(ADVW)[0]]).toEqual([['8, 21, 50 and 200-day averages: unknown, too few daily prices', '— from the 21-day · — from the 200-day'], 'Squeeze: unknown']);
+    expect([averageLines(ADVW), rangeLines(ADVW)[0]]).toEqual([['8, 21, 50 and 200-day averages: unknown, too few daily prices', '— from the 21-day · — from the 200-day, the day\'s low —'], 'Squeeze: unknown']);
   });
 });
 
@@ -80,7 +81,7 @@ describe('the words around the table', () => {
   });
 
   it('the fold names our own choices for each setup, and the footer what the list holds', () => {
-    expect(aboutLines(HEAD).slice(0, 2).map((line) => line.split(':')[0])).toEqual(['Episodic Pivot', 'Squeeze']);
+    expect(aboutLines(HEAD).slice(0, 3).map((line) => line.split(':')[0])).toEqual(['Episodic Pivot', 'Squeeze', 'EMA 200 touch']);
     expect(chartSetupsFooter({ shown: 2, total: 3, asof: '2026-12-23', nowMs: NOW, runId: 'testrun00000' }))
       .toMatch(/^2 of 3 companies · .* · ADRs are in this list and not in the past test · .* · build testrun0 · /);
   });

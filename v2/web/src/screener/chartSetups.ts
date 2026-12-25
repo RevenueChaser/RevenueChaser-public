@@ -8,13 +8,13 @@ import type { ColumnSpec, PriceCell, Value } from '../board/envelope';
 import { dayText } from '../format/format';
 import type { DataKit, Payload } from './kit';
 import { DISCLAIMER, fmtInt, obj, whenText, type ScanTile } from './scan';
-import { fmtPct, num, pts, screenerText, SECTOR_COLUMN, strings } from './select';
+import { fmtPct, num, pts, screenerText, SECTOR_COLUMN, strings, usd } from './select';
 
 export const CHART_SETUPS_DATA: DataKit = {
   moves: ['r1', 'r5'],
   detail: {},
   marks: [],
-  railKeys: ['gap', 'volx', 'in_range', 'r60_before', 'sqz', 'stack', 'over21', 'over200', 'atr14', 'high252', 'sector', 'industry', 'themes', 'index'],
+  railKeys: ['gap', 'volx', 'traded', 'in_range', 'r60_before', 'sqz', 'stack', 'over21', 'le200', 'over200', 'atr14', 'high252', 'sector', 'industry', 'themes', 'index'],
   pools: {},
   rowCells: () => ({}),
   factOf: (c) => ({
@@ -37,7 +37,7 @@ const signed = (v: unknown) => (num(v) === null ? '—' : `${pts(num(v)! * 100)}
 const times = (v: unknown) => (num(v) === null ? '—' : `${num(v)!.toFixed(1)}×`);
 const whole = (v: unknown) => (num(v) === null ? '—' : `${Math.round(num(v)! * 100)}%`);
 const FIGURES: Readonly<Record<string, (v: unknown) => string>> = {
-  gap: signed, r60_before: signed, over21: signed, over200: signed, high252: signed, volx: times, in_range: whole,
+  gap: signed, r60_before: signed, over21: signed, le200: signed, over200: signed, high252: signed, volx: times, in_range: whole,
 };
 
 export function chartSetupsText(column: ColumnSpec, v: Value | PriceCell): string {
@@ -55,7 +55,7 @@ export function setupHead(from: string | undefined, head: Payload | null, nowMs:
   const day = Date.parse(String(e.day ?? ''));
   return {
     rule: String(s.rule ?? ''),
-    state: num(s.a_day) === null ? UNKNOWN : `Counted: about ${num(s.a_day)} companies a day. ${UNKNOWN}`,
+    state: typeof s.counted !== 'string' ? UNKNOWN : `Counted over a year: ${s.counted}. ${UNKNOWN}`,
     example: Number.isFinite(day)
       ? { text: `${String(e.ticker)}, ${dayText(day, nowMs)}, ${String(e.from)}`, link: typeof e.link === 'string' ? e.link : null }
       : null,
@@ -69,14 +69,14 @@ export const RAIL_SECTIONS = ['Day', 'Averages', 'Range', 'Sector', 'Themes and 
 export function dayLines(c: Payload): string[] {
   return [
     `Opened ${signed(c.gap)} from the last close · closed at ${whole(c.in_range)} of the day's range`,
-    `${times(c.volx)} the average dollar volume of the 20 days before`,
+    `${times(c.volx)} the average dollar volume of the 20 days before · ${num(c.traded) === null ? '—' : usd(num(c.traded)!)} a day over 10 days`,
     `${signed(c.r60_before)} over the 60 days before`,
   ];
 }
 
 export function averageLines(c: Payload): string[] {
   const order = c.stack === 1 ? 'in order, the shortest on top' : c.stack === 0 ? 'not in order' : 'unknown, too few daily prices';
-  return [`8, 21, 50 and 200-day averages: ${order}`, `${signed(c.over21)} from the 21-day · ${signed(c.over200)} from the 200-day`];
+  return [`8, 21, 50 and 200-day averages: ${order}`, `${signed(c.over21)} from the 21-day · ${signed(c.over200)} from the 200-day, the day's low ${signed(c.le200)}`];
 }
 
 export function rangeLines(c: Payload): string[] {

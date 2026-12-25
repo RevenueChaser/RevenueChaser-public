@@ -11,11 +11,14 @@ import pandas as pd
 
 from revenuechaser.module_backtest import rules
 
-#: Fixed before any count was run. A change is a new dated note and a new try on the past, never a tuning.
+#: One floor for every list, from the screener on a card avo approved (ulkser, 3 Jun 2026): price x 10-day volume over $100M.
+FLOOR = {"kind": "traded", "millions": 100}
+
+#: Fixed before their count was run. A change is a new dated note and a new try on the past, never a tuning.
 SETUPS: dict[str, tuple[dict, ...]] = {
-    "episodic_pivot": ({"kind": "gap", "percent": 10}, {"kind": "volume", "times": 3}, {"kind": "day", "side": "up", "percent": 10}),
-    "squeeze": ({"kind": "squeeze"}, {"kind": "stack"}),
-    "ema200_touch": ({"kind": "touch"},),
+    "episodic_pivot": ({"kind": "gap", "percent": 10}, {"kind": "volume", "times": 3}, {"kind": "day", "side": "up", "percent": 10}, FLOOR),
+    "squeeze": ({"kind": "squeeze"}, {"kind": "stack"}, FLOOR),
+    "ema200_touch": ({"kind": "touch"}, FLOOR),
 }
 HOLD = 20                            # trading days a try on the past holds
 
@@ -29,6 +32,7 @@ _OWN = {
     "squeeze": lambda row: row["sqz"] == 1,
     "stack": lambda row: row["stack"] == 1,
     "touch": lambda row: (row["le200"] <= TOUCH) & (row["e200p"] > 0),
+    "traded": lambda row, millions: row["traded"] >= millions * 1e6,
 }
 
 
@@ -51,6 +55,7 @@ def columns(bars: pd.DataFrame) -> pd.DataFrame:
         "r5": c / c.shift(5) - 1,
         "gap": o / before - 1,
         "volx": dollars / usual.where(usual > 0),
+        "traded": c * bars["volume"].astype(float).rolling(10).mean(),
         "sqz": _squeeze_days(c, true_range),
         "stack": in_order.astype(float).where(settled),
         "le200": (l / ema[200] - 1).where(settled),

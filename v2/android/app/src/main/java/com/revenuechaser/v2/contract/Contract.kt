@@ -57,6 +57,7 @@ data class AsymmetricGrowthEnvelope(
 data class ChartSetupsData(
     @SerialName("episodic_pivot") val episodicPivot: List<JsonObject>,
     @SerialName("squeeze") val squeeze: List<JsonObject>,
+    @SerialName("ema200_touch") val ema200Touch: List<JsonObject>,
 )
 
 /** One list a setup, one row a company that meets it (module_chart_setups/build.py); what the screen says about each setup is in the chart-setups-head part. */

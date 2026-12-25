@@ -90,7 +90,7 @@ export const CHART_SETUPS_SCREEN: ScreenKit = {
   rules: null,
   filterEveryTab: true,
   wide: WIDE_COLUMNS,
-  besideRail: { episodic_pivot: ['r60_before', 'market_cap'], squeeze: ['over200', 'market_cap'] },
+  besideRail: { episodic_pivot: ['r60_before', 'market_cap'], squeeze: ['over200', 'market_cap'], ema200_touch: ['atr14', 'market_cap'] },
   loading: LOADING_TEXT,
   noMatch: NO_MATCH_TEXT,
   noFilterMatch: NO_FILTER_MATCH_TEXT,
