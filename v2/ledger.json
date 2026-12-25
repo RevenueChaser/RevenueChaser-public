@@ -772,6 +772,15 @@
         "VD10": {"item": "VIX: put side of the axis has no minus sign; bars touch the plot edge; status bar says \"0 rows\"", "state": "fixed", "note": "The bars keep a gap from the edge and the last line counts the expiries. Puts are counts of contracts drawn downwards, so their axis has no minus sign: v2/web/src/components/chart.tsx:157.", "proof": "v2/web/src/components/chart.test.ts::bars grow from zero and keep a gap from the edge of the plot; no bars at all still get a scale (VD10) + v2/web/tests/vix.spec.ts::VIX positioning and term structure, ${theme}: charts drawn, marker visible, no scroll, no CSP refusal"},
         "KVX1": {"item": "The whole board", "state": "same", "note": "On the web and on the phone.", "proof": "v2/web/tests/vix.spec.ts::VIX positioning and term structure, ${theme}: charts drawn, marker visible, no scroll, no CSP refusal + v2/android/app/src/test/java/com/revenuechaser/v2/VixTest.kt::the head names the session and the day the open interest is of"}
       }
+    },
+    "module_lifecycle": {
+      "compared_at": "",
+      "shell": {"SH9b": "v2/web/src/screener/LifecycleParts.test.tsx::no run yet says so under the name of the board"},
+      "ids": {
+        "KLC1": {"item": "The whole board", "state": "same", "note": "Only v2 has it (#65). On the web; the phone follows in its own step.", "proof": "v2/web/tests/screener.spec.ts::the Lifecycle screener at ${width} px: no sideways scroll, its grid, nothing cut"},
+        "KLC2": {"item": "The line over the list: a screen, not a tested buy signal, and what is not measured", "state": "same", "note": "The words come from the head part, so the web and the phone say the same.", "proof": "v2/web/src/screener/LifecycleParts.test.tsx::the warning stands over every tab before anything is clicked"},
+        "KLC3": {"item": "The filters work on every tab", "state": "same", "note": "The tabs are parts of one list.", "proof": "v2/web/src/screener/LifecycleParts.test.tsx::a filter holds on every tab"}
+      }
     }
   }
 }

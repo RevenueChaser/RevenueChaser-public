@@ -64,6 +64,8 @@ export type ScreenKit = {
   /** The dashboard's run route the REFRESH press posts to, after `/run/`. */
   refresh: string;
   rules: RuleChips | null;
+  /** The tabs are parts of the first tab's list, so the filter bar stands over every one of them; absent, only over the first. */
+  filterEveryTab?: boolean;
   /** The columns that follow the first one at 1884 px (W8), each only where the layout lacks it. */
   wide: readonly WideColumn[];
   /** By `rowsFrom`, columns the web's table adds after the layout's; the detail rail does not repeat them. */

@@ -51,9 +51,12 @@ const SPX_GAMMA = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 const ALERTS = 'M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 22h4';
 // Not a v1 mark: v1 has no VIX tab, and its wave is SPX Gamma's.
 const VIX = 'M3 12h3l3-7 4 14 3-7h5';
+// Nor this one: a fall, a floor and a rise.
+const LIFECYCLE = 'M3 4l6 13h6l6-8M17 9h4v4';
 
 /** In the order of v1's menu, `TABS` in app/dashboard.py (avo 23 Dec 2026); a new board takes its v1 place and
- * v1's group. VIX has no v1 tab: it stands in v1's Research group. Alerts has none either and is no board but a screen. */
+ * v1's group. VIX and Lifecycle have no v1 tab: they stand in v1's Research and Screeners groups. Alerts has none either
+ * and is no board but a screen. */
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', group: 'Home', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_watchlists', name: 'Watch lists', group: 'Home', href: '?view=watchlists', icon: <WatchIcon /> },
@@ -71,6 +74,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_asymmetric_growth', name: 'Asymmetric Growth', group: 'Screeners', href: '?view=board&board=module_asymmetric_growth', icon: <V1Icon d={ASYMMETRIC_GROWTH} /> },
   { key: 'module_swing_potential', name: 'Swing Potential', group: 'Screeners', href: '?view=board&board=module_swing_potential', icon: <V1Icon d={SWING} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', group: 'Screeners', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
+  { key: 'module_lifecycle', name: 'Lifecycle', group: 'Screeners', href: '?view=board&board=module_lifecycle', icon: <V1Icon d={LIFECYCLE} /> },
   { key: 'module_sec_13f', name: 'SEC 13F', group: 'Ownership', href: '?view=board&board=module_sec_13f', icon: <V1Icon d={SEC_13F} /> },
   { key: 'module_leaps', name: 'LEAPS', group: 'Ownership', href: '?view=board&board=module_leaps', icon: <V1Icon d={LEAPS} /> },
   { key: 'alerts', name: 'Alerts', group: 'Ops', href: '?view=alerts', icon: <V1Icon d={ALERTS} /> },
@@ -79,7 +83,7 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
 
 /** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to
  * Fundamentals instead of reaching a door path unchecked. */
-export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_lifecycle'];
 
 /** The jobs that load the shared universe, for every board that reads it (v1 `app/dashboard.py` `_UNIVERSE_JOBS`). */
 export const UNIVERSE_JOBS: readonly string[] = ['module_asymmetric_growth', 'swing', 'module_fundamentals'];
