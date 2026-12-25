@@ -54,7 +54,7 @@ from __future__ import annotations
 import html as html_mod
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
@@ -102,7 +102,9 @@ STAGING = {"filings": "stg_sec_filings", "segments": "stg_sec_segments",
 
 FILING = [("cik", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filing_date", "DATE"), ("report_date", "DATE"),
           ("primary_document", "TEXT"), ("item", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
-          ("run_id", "TEXT")]
+          ("run_id", "TEXT"),
+          # When EDGAR accepted the filing, in UTC (#2825). Last, so a Parquet file written before it reads it as NULL.
+          ("accepted_at", "TIMESTAMP")]
 # The annual report's inline XBRL (``ixbrl.py``): revenue by segment, product and country, and major customers.
 _FILED = [("cik", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filing_date", "DATE")]
 _STAMPS = [("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -321,7 +323,8 @@ def _untyped(companies: list[str]) -> list[str]:
 
 def parse(cik: str, body: dict) -> list[dict]:
     """The filings of one submissions answer (``filings.recent``): ``{cik, accession, form, filing_date,
-    report_date, primary_document, items}``; ``SourceError`` for a body that is not the documented shape."""
+    report_date, primary_document, items, accepted_at}``; ``SourceError`` for a body that is not the documented shape.
+    ``accepted_at`` is EDGAR's ``acceptanceDateTime``, UTC as its Z says (measured 24 Dec 2026, #2825)."""
     if not isinstance(body, dict) or not isinstance((body.get("filings") or {}).get("recent"), dict):
         raise base.SourceError(f"sec submissions {cik}: not the documented shape")
     recent = body["filings"]["recent"]
@@ -341,13 +344,20 @@ def parse(cik: str, body: dict) -> list[dict]:
         except (TypeError, ValueError):
             return None
 
+    def moment(v) -> datetime | None:
+        try:
+            return datetime.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            return None
+
     rows = []
     for i, acc in enumerate(recent.get("accessionNumber") or []):
         acc = text(acc)
         if acc:   # a row without an accession is dropped
             rows.append({"cik": c, "accession": acc, "form": text(col("form", i)),
                          "filing_date": day(col("filingDate", i)), "report_date": text(col("reportDate", i)),
-                         "primary_document": text(col("primaryDocument", i)), "items": text(col("items", i))})
+                         "primary_document": text(col("primaryDocument", i)), "items": text(col("items", i)),
+                         "accepted_at": moment(col("acceptanceDateTime", i))})
     return rows
 
 
