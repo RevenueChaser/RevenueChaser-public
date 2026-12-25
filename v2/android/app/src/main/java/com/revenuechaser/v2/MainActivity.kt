@@ -115,6 +115,7 @@ import com.revenuechaser.v2.repo.watchPostJson
 import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.BAR_BOARDS
+import com.revenuechaser.v2.ui.BAR_GROUPS
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.destOf
 import com.revenuechaser.v2.ui.Dest
@@ -2038,7 +2039,7 @@ fun App(vm: RcViewModel) {
                 JobStrip(jobs, jobSaid, openFacts?.timedWords(), System::currentTimeMillis, onCancel = vm::cancelJob, onHush = { vm.jobsLane.said.value = null })
                 RcStatusLine(if (company != null) "$company · live read" else listOfNotNull(statusText, openFacts?.words()).joinToString(" · "))
                 // Where the pager is going, not the pages it passes on the way.
-                RcBottomBar(BAR_BOARDS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs)
+                RcBottomBar(BAR_GROUPS, selected = boardOn(pager.targetPage), onBoard = goToBoard, jobs = jobs)
             }
         }
 
