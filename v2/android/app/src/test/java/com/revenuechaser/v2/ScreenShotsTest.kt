@@ -534,6 +534,13 @@ class ScreenShotsTest {
         capture()
     }
 
+    /** The AI debt card itself, its chart included, scrolled to the link at its foot. */
+    @Test fun creditAiDebtChart() {
+        shot { Credit() }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("TickerInside ↗ (CC BY 4.0)"))
+        capture()
+    }
+
     @Test fun creditCompanies() {
         shot { Credit(folds = setOf("companies")) }
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ZZAE"))

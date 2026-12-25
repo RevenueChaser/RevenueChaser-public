@@ -215,14 +215,14 @@ def _write_reading(path: Path, result: dict) -> None:
         raise
 
 
-def _tries(path: Path) -> int:
-    """Failed readings of this report under this PROMPT_VERSION."""
+def _tried(path: Path) -> tuple[int, str | None]:
+    """Failed readings of this report under this PROMPT_VERSION, and what the last one said."""
     try:
         got = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return 0
+        return 0, None
     ok = isinstance(got, dict) and got.get("prompt_version") == PROMPT_VERSION and isinstance(got.get("failures"), int)
-    return got["failures"] if ok else 0
+    return (got["failures"], got.get("error")) if ok else (0, None)
 
 
 def _stale(reading: Path, status: str | None) -> bool:
@@ -235,6 +235,41 @@ def _stale(reading: Path, status: str | None) -> bool:
     except (OSError, ValueError, AttributeError):
         return False
     return isinstance(meta, dict) and meta.get("job") == JOB and meta.get("prompt_version") != PROMPT_VERSION
+
+
+def _inbox_shas(folder: Path) -> set[str]:
+    shas = set()
+    for pdf in folder.glob("*.pdf"):
+        try:
+            shas.add(ingest._sha256(pdf))
+        except OSError:                   # gone since the listing
+            continue
+    return shas
+
+
+def next_tries(reports: list[dict], folder: Path | None = None) -> list[dict]:
+    """What the next pass does with each stored report that shows no values, from the files :func:`run` and
+    ``ingest.ingest`` decide on: ``does`` is ``read`` (a new reading), ``check`` (the reading beside it is checked),
+    ``nothing`` (the same reading gives the same answer), ``left`` (its tries are used up) or ``gone`` (its PDF is not
+    in the inbox; a PDF is its bytes and not its name, as for the pass); ``failures`` counts the tries used under this
+    PROMPT_VERSION, ``error`` is the last one's."""
+    folder = Path(folder) if folder is not None else ingest.inbox()
+    here = _inbox_shas(folder) if reports else set()
+    out = []
+    for report in reports:
+        sha = report["sha256"]
+        reading = folder / f"{sha}.extract.json"
+        failures, error = _tried(folder / f"{sha}.reader.json")
+        if sha not in here:
+            does = "gone"
+        elif (not reading.is_file() or _stale(reading, report["status"])) and failures < MAX_TRIES:
+            does = "read"
+        elif not reading.is_file():
+            does = "left"
+        else:
+            does = "nothing" if report["status"] == ingest.OTHER_LAYOUT else "check"
+        out.append({"does": does, "failures": failures, "error": error})
+    return out
 
 
 def _passed(reading: dict, pages: list[str]) -> int:
@@ -290,7 +325,7 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         stale = reading.exists() and _stale(reading, status)
         if reading.exists() and not stale:
             continue
-        if _tries(tries) >= MAX_TRIES:
+        if _tried(tries)[0] >= MAX_TRIES:
             out["left"] += 1
             continue
         attempts += 1
@@ -311,7 +346,7 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
             out["failed"] += 1
             out["error"] = str(exc)
             try:
-                _write_reading(tries, {"prompt_version": PROMPT_VERSION, "failures": _tries(tries) + 1,
+                _write_reading(tries, {"prompt_version": PROMPT_VERSION, "failures": _tried(tries)[0] + 1,
                                        "error": str(exc)[:300]})
             except OSError:
                 pass

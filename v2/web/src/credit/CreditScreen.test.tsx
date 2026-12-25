@@ -111,6 +111,19 @@ it('the report files in a fold, one line each with its state (CR3)', async () =>
   expect([...files.querySelectorAll('li')].map((l) => l.textContent)).toEqual(sample.report.files);
 });
 
+it('a skipped report says in view why and when it is tried again, and nothing is said when all are read (CR3)', async () => {
+  open();
+  await ready();
+  const box = document.querySelector('[data-rc="credit-skipped"]') as HTMLElement;
+  expect(box.closest('details')).toBeNull();
+  expect(box.querySelector('p')?.textContent).toBe(sample.report.skipped.head);
+  expect([...box.querySelectorAll('li')].map((l) => l.textContent)).toEqual(sample.report.skipped.lines);
+  cleanup();
+  open('', [[/\/api\/credit-report\/v2$/, { ...sample.report, skipped: { head: '', lines: [] } }]]);
+  await ready();
+  expect(document.querySelector('[data-rc="credit-skipped"]')).toBeNull();
+});
+
 it('the AI debt: tiles, the bars of its kinds, a card a kind, every borrower and the source (CR4, CR6, CR8)', async () => {
   open();
   await ready();
