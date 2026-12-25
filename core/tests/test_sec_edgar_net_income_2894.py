@@ -53,7 +53,7 @@ def test_the_shareholders_part_is_read_where_both_are_filed_though_the_group_ser
 def test_without_it_the_minority_part_comes_off_the_groups_profit():
     facts = _facts(**{GROUP: [_year(2025, 40.0)], PART: [_year(2025, 30.0, filed="2026-04-01", accn="k-2025-a")]})
     rec, = se.extract_annual(facts)
-    assert rec["net_income"] == 10.0 and rec["net_income_less_minority"] is True
+    assert rec["net_income"] == 10.0 and rec["net_income_from"] == se.LESS_MINORITY
     # The later of the two filings, and no year-to-date difference.
     assert (rec["filed"]["net_income"], rec["accn"]["net_income"]) == ("2026-04-01", "k-2025-a")
     assert "derived" not in rec
@@ -63,15 +63,15 @@ def test_a_loss_of_the_shareholders_beside_a_profit_of_the_group():
     assert _annual(_facts(**{GROUP: [_year(2025, 5.0)], PART: [_year(2025, 8.0)]})) == {"2025": -3.0}
 
 
-def test_a_minority_part_of_another_span_is_not_taken_off():
+def test_only_the_minority_part_of_the_same_span_is_taken_off():
     other = _f("2025-02-01", "2025-12-31", 30.0, "2026-02-15", "k-2025", form="10-K", fp="FY")
-    assert _annual(_facts(**{GROUP: [_year(2025, 40.0)], PART: [other]})) == {"2025": 40.0}
+    assert _annual(_facts(**{GROUP: [_year(2024, 40.0), _year(2025, 40.0)], PART: [_year(2024, 30.0), other]})) == {
+        "2024": 10.0, "2025": 40.0}
 
 
-def test_a_filer_with_no_minority_owners_keeps_its_only_figure():
-    facts = _facts(**{GROUP: [_year(y, 40.0) for y in (2024, 2025)]})
-    assert _annual(facts) == {"2024": 40.0, "2025": 40.0}
-    assert "net_income_less_minority" not in se.extract_annual(facts)[0]
+def test_a_filer_with_no_minority_owners_keeps_its_only_figure_in_both_fields():
+    for rec in se.extract_annual(_facts(**{GROUP: [_year(y, 40.0) for y in (2024, 2025)]})):
+        assert (rec["net_income"], rec["net_income_incl_minority"], rec["net_income_from"]) == (40.0, 40.0, se.GROUP_ALONE)
 
 
 @pytest.mark.parametrize("group, middle", [(40.0, {}), (10.05, {"2026-06-30": 10.05})])
@@ -92,7 +92,8 @@ def test_a_fourth_quarter_comes_from_the_shareholders_year_less_their_nine_month
     facts = _facts(**{OWN: [_to_date(2025, 3, 30.0), _year(2025, 45.0)],
                       GROUP: [_to_date(2025, 3, 120.0), _year(2025, 170.0)]})
     rec = _q(facts)["2025-12-31"]
-    assert rec["net_income"] == 15.0 and "net_income" in rec["derived"]
+    assert (rec["net_income"], rec["net_income_incl_minority"]) == (15.0, 50.0)
+    assert {"net_income", "net_income_incl_minority"} <= set(rec["derived"])
 
 
 def test_a_computed_fourth_quarter_is_derived_and_its_year_to_date_is_computed_too():

@@ -1069,6 +1069,7 @@ def _series_by_priority(facts_fn, facts: dict, concepts: list[str], unit: str,
 
 
 _MINORITY_PART = "NetIncomeLossAttributableToNoncontrollingInterest"
+LESS_MINORITY, GROUP_ALONE = "group less minority", "group"      # ``net_income_from`` of a record
 
 
 def _less(whole: _Fact, part: _Fact) -> _Fact:
@@ -1083,29 +1084,32 @@ def _less(whole: _Fact, part: _Fact) -> _Fact:
                                                 "derived": bool(w.get("derived") or m.get("derived"))})
 
 
-def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple[dict[str, _Fact], set[str]]:
-    """``(net income by period, the periods where it is computed)``: the part of the company's own shareholders (#2894).
+def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple[dict[str, _Fact], dict[str, str]]:
+    """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
 
     Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span; else
     ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the filer never shows the two more
     than ``_SAME_QUARTER_TOL`` apart, or the period is newer than every value of the first two steps. Any other period
-    stays empty. Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
+    stays empty. The second mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
+    Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
     part = facts_fn(facts, [_MINORITY_PART], "USD")
-    out, computed = dict(own), set()
+    out, source = dict(own), {}
     for period, fact in whole.items():
         minority = part.get(period)
         if period in out or minority is None or not fact.info.get("start"):
             continue
         if (fact.info["start"], fact[1]) == (minority.info.get("start"), minority[1]):
             out[period] = _less(fact, minority)
-            computed.add(period)
+            source[period] = LESS_MINORITY
     two_quantities = any(abs(out[p][0] - fact[0]) > _SAME_QUARTER_TOL * max(abs(out[p][0]), abs(fact[0]))
                          for p, fact in whole.items() if p in out and out[p][1] == fact[1])
     newest = max(out, default="")
-    out.update({p: fact for p, fact in whole.items() if p not in out and (not two_quantities or p > newest)})
-    return out, computed
+    for period, fact in whole.items():
+        if period not in out and (not two_quantities or period > newest):
+            out[period], source[period] = fact, GROUP_ALONE
+    return out, source
 
 
 def _short_term_investments(facts_fn, facts: dict, cash_ends: dict[str, str],
@@ -1178,7 +1182,7 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
             continue  # needs the cash ends: resolved below
         concepts = [c for c in concepts if c not in _CASH_ADD_ONLY]      # ``_fill_cash`` below
         if field == "net_income":
-            picked, less_minority = _net_income(facts_fn, facts, non_usd)
+            picked, income_from = _net_income(facts_fn, facts, non_usd)
         elif field in _PRIORITY_FIELDS:
             picked = _series_by_priority(facts_fn, facts, concepts, unit, non_usd)
         else:
@@ -1196,7 +1200,7 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     series["short_term_investments"] = sti
     ends["short_term_investments"] = {p: ends["cash"][p] for p in sti}
     flags = {"short_term_investments_basis": basis, "short_term_investments_suspect": suspect,
-             "negative_derived": negative, "cash_add_only": cash_filled, "net_income_less_minority": less_minority}
+             "negative_derived": negative, "cash_add_only": cash_filled, "net_income_from": income_from}
     return series, ends, flags, infos
 
 
@@ -1224,8 +1228,8 @@ def _apply_flags(rec: dict, period: str, flags: dict) -> None:
         rec["short_term_investments_suspect"] = True
     if period in flags["cash_add_only"]:
         rec["cash_add_only"] = True      # its provenance is looked up under ``_CASH_ADD_ONLY`` (``facts._rows_of``)
-    if period in flags["net_income_less_minority"]:
-        rec["net_income_less_minority"] = True      # two tags: no filing first reported it (``facts._rows_of``)
+    if period in flags["net_income_from"]:
+        rec["net_income_from"] = flags["net_income_from"][period]      # its first report is looked up by it (``facts._rows_of``)
     for field, periods in flags["negative_derived"].items():
         if period in periods:
             rec[f"{field}_suspect"] = True

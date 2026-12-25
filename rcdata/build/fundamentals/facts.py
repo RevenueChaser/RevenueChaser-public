@@ -537,6 +537,9 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
         concepts, unit = sec_edgar.CONCEPTS[field]
         if field == "cash":      # one tag group per period (#2063 T13), or a mapped value's first report moves to ``Cash``
             concepts = [c for c in concepts if (c in sec_edgar._CASH_ADD_ONLY) == bool(rec.get("cash_add_only"))]
+        income_from = rec.get("net_income_from") if field == "net_income" else None
+        if field == "net_income" and income_from != sec_edgar.LESS_MINORITY:      # one of its two tags, never the other's report
+            concepts = concepts[1:] if income_from else concepts[:1]
         value = rec.get(field)
         if value is None:
             continue
@@ -551,8 +554,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
             derived.add(field)
         else:
             p = index.newest(concepts, end, starts.get(field))
-        # A net income computed from two tags was first reported by no filing, and ``_first`` would find the group's.
-        no_first = field in derived or (field == "net_income" and rec.get("net_income_less_minority"))
+        # A net income computed from two tags was first reported by no filing.
+        no_first = field in derived or income_from == sec_edgar.LESS_MINORITY
         prov[field] = p
         if p is None or end is None:
             counts["no_provenance"] = counts.get("no_provenance", 0) + 1

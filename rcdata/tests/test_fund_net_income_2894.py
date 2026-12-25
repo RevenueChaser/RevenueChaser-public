@@ -27,6 +27,14 @@ def test_both_figures_are_served_each_with_its_own_first_report():
         "net_income": (984, 984, DAY), "net_income_incl_minority": (4_357, 4_357, DAY)}
 
 
+def test_a_later_filing_of_the_shareholders_part_does_not_make_the_groups_its_first_report():
+    # TTEC 2025: the 10-K tags both, the proxy repeats ``NetIncomeLoss``, so only ``ProfitLoss`` still names the 10-K.
+    proxy = _one(-192, accn="0000000003-26-000009", filed="2026-04-10", form="DEF 14A") | {"fp": None}
+    row = _rows("us-gaap", {"NetIncomeLoss": [_one(-192), proxy], "ProfitLoss": [_one(-185)]})["net_income"]
+    assert (row["value"], row["accn"], row["first_value"], row["first_accn"]) == (
+        -192, "0000000003-26-000001", -192, "0000000003-26-000001")
+
+
 def test_a_computed_net_income_has_no_first_reported_value():
     # ``_first`` would find ``ProfitLoss`` on the span and give the group's figure as the first report of this one.
     rows = _rows("us-gaap", {"ProfitLoss": [_one(4_357)],
@@ -38,16 +46,13 @@ def test_a_computed_net_income_has_no_first_reported_value():
     assert rows["net_income_incl_minority"]["first_value"] == 4_357
 
 
-def test_an_ifrs_filer_gets_the_owners_part_and_the_groups():
+def test_an_ifrs_filer_gets_the_owners_part_and_the_groups_and_the_minority_tag_makes_no_filer_ifrs():
     def one(val):
         return [_one(val, form="20-F")]
     rows = _rows("ifrs-full", {"ProfitLossAttributableToOwnersOfParent": one(70), "ProfitLoss": one(100)})
     assert (rows["net_income"]["value"], rows["net_income_incl_minority"]["value"]) == (70, 100)
     rows = _rows("ifrs-full", {"ProfitLossAttributableToNoncontrollingInterests": one(30), "ProfitLoss": one(100)})
     assert (rows["net_income"]["value"], rows["net_income_incl_minority"]["value"]) == (70, 100)
-
-
-def test_the_minority_part_alone_does_not_make_a_filer_an_ifrs_one():
     body = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": [_one(984)]}}},
                       "ifrs-full": {"ProfitLossAttributableToNoncontrollingInterests": {"units": {"USD": [
                           fx._fact(1, "2026-12-31", "x", "2027-02-20", "10-K", "FY", 2026, "2026-01-01")]}}}}}
