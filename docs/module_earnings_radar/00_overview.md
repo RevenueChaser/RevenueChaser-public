@@ -103,6 +103,14 @@ kept apart from the rules' inputs: R4 still has no price and no past moves, R6 s
 | Edge (#2825) | the median 1-day move of the last four reports before the card's own over the expected move. `filing_item.accepted_at` of the 8-K with item 2.02 says which session traded a report first: before 09:30 New York that day, from 16:00 the next one; in between nothing is decided. 949 of 955 decided reports were right (24 Dec 2026). R4's own `hist_move_ratio` stays empty | fewer than three of the four are decided, the company files no such 8-K ("report time not known", most often a foreign one), no expected move, or the report has passed |
 | GEX of a report that has passed | the last stored evening before the report day (`store_reads.evenings_before`), against that evening's close | the chain did not hold the name, or the report is more than two evenings ahead |
 
+### The expected move of a report that is out (#2822)
+
+The gate, R4 and the card read one expected move. For a coming report it comes from the newest option evening. Once the
+report is out, that evening prices the days after the news, so the move comes from the last stored evening before the
+report (at most five calendar days before it), and the company stays on the page (avo, 25 Dec 2026). When no such evening
+is stored, the move is empty and the 1.5 % gate does not judge the name. Volume, open interest and premium are the newest
+evening's in every case. The report's day is the calendar's, or the filing day of the 8-K with results next to it.
+
 ## Sector Classification
 
 Tick are classified into 6 clusters via GICS sector → cluster routing:

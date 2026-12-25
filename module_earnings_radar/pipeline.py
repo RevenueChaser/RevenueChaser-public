@@ -618,6 +618,8 @@ class EarningsPipeline:
             dollar_opt_vol = option_premium(scr)   # None when the screener served no premium: fails $Vol
 
             em = _expected_move_pct(cal, scr)     # the calendar's first, else the stored chain's straddle
+            # A report that is out with no stored evening before it: the move is unknown, not small (#2822).
+            em_unknown = not em and bool(scr.get("report_out"))
 
             # Filter gates
             passed = True
@@ -626,7 +628,7 @@ class EarningsPipeline:
             if oi < MIN_TOTAL_OI: passed = False; reasons.append("OI"); stats["oi"] += 1
             if dollar_opt_vol is None or dollar_opt_vol < MIN_DOLLAR_OPTION_VOLUME:
                 passed = False; reasons.append("$Vol"); stats["dollar_vol"] += 1
-            if em < MIN_EXPECTED_MOVE_PCT: passed = False; reasons.append("EM<1.5%"); stats["em_low"] += 1
+            if em < MIN_EXPECTED_MOVE_PCT and not em_unknown: passed = False; reasons.append("EM<1.5%"); stats["em_low"] += 1
             if em > MAX_EXPECTED_MOVE_PCT: passed = False; reasons.append("EM>25%"); stats["em_high"] += 1
             
             if not passed:

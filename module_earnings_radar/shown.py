@@ -101,7 +101,7 @@ def edge(past: list[dict], bars, accepted, em_pct: float, report_date: str, toda
         return None, None, "Edge needs the day of the coming report."
     own = (date.fromisoformat(report_date) - timedelta(days=OWN_REPORT_DAYS)).isoformat()
     if report_date < today.isoformat() or any(own <= h["report_date"] < today.isoformat() for h in past):
-        return None, None, "Edge is shown for a coming report only. This one is out, and the newest option evening is after it."
+        return None, None, "Edge is shown for a coming report only. This one is out."
     last = [h["report_date"] for h in past if h["report_date"] < own][:EDGE_REPORTS]
     if len(last) < EDGE_NEEDS:
         return None, None, f"Edge needs three past reports. Stored: {len(last)}."

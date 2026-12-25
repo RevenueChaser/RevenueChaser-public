@@ -21,6 +21,7 @@ from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALEND
 from revenuechaser.core.reaction_anchor import timing_kind
 from revenuechaser.rcdata import read as market_read
 
+from . import store_reads
 from .store_reads import _sessions_after  # the same lag count, so the board measures one kind of lag
 
 logger = logging.getLogger(__name__)
@@ -212,18 +213,49 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
 
 # ── The liquidity gate without UW: the nightly Alpaca chain's per-expiry sums (options 4) ────────────────────────
 
+def _straddle_move(rows: list[dict], report: date, report_time) -> float | None:
+    """The expected move (a ratio) off one evening's per-expiry ``rows``: ``EXPECTED_MOVE_STRADDLE_SHARE`` x the at-the-money
+    call plus put mid over the spot, of the first expiry that holds the report; None when that expiry lacks a part."""
+    from revenuechaser.rcdata.build.options.ibkr_earnings_straddle import first_expiry
+    exp = {_as_date(r.get("expiry")).strftime("%Y%m%d"): r for r in rows if _as_date(r.get("expiry"))}
+    row = exp.get(first_expiry(report, report_time, exp)) or {}
+    call, put, spot = (_num(row.get(k)) for k in ("atm_call_mid", "atm_put_mid", "spot"))
+    return EXPECTED_MOVE_STRADDLE_SHARE * (call + put) / spot if call is not None and put is not None and spot else None
+
+
+def _moves_before(reports: dict[str, tuple[date, object]], results: dict[str, str]) -> dict[str, float]:
+    """``{ticker: expected move}`` of the reports that are out, from the last stored evening before each one (#2822; avo,
+    25 Dec 2026). ``reports`` holds the calendar's day and time, ``results`` the ISO day of an 8-K with results long before
+    that day. The report's own day is the one the card uses (``shown.own_report``), because the evening must be before the
+    news and the calendar's day can be a guess."""
+    from .shown import own_report
+    filed = confirmed_reports({t: day for t, (day, _) in reports.items()})
+    own = {}
+    for t, (day, _) in reports.items():
+        known = results.get(t) or day.isoformat()
+        own[t] = _as_date(own_report(known, [], filed.get(t, ()))[0] or known)
+    by: dict[str, list[dict]] = {}
+    try:
+        for r in market_read.straddles_before(own, store_reads.EVENING_BEFORE_DAYS):
+            by.setdefault(r["ticker"], []).append(r)
+    except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
+        _note_once("option_quote", exc)
+    moves = {t: _straddle_move(rows, own[t], reports[t][1]) for t, rows in by.items()}
+    return {t: m for t, m in moves.items() if m is not None}
+
+
 def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[str, dict]:
     """``{ticker: screener answer}`` from the served ``option_expiry_liquidity`` (UW off since 7 Dec 2026).
 
     The answer carries the fields the gates and the liquidity label read off a UW screener row, under UW's names:
     ``call_volume``, ``put_volume``, ``total_open_interest`` (call plus put, every expiry), ``call_premium`` and
-    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's) = ``EXPECTED_MOVE_STRADDLE_SHARE`` x the at-the-money
-    call plus put mid over the spot of the first expiry that holds the report
-    (``ibkr_earnings_straddle.first_expiry``), when ``cal_meta`` gives the report day and that expiry has both mids. A
+    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's; :func:`_straddle_move`), when ``cal_meta`` gives the
+    report day and the expiry has both mids. The sums are the newest session's. So is the move of a coming report; a report
+    on or before that session's day is out, ``report_out`` says so, and its move is that of the evening before it
+    (:func:`_moves_before`), or absent when no such evening is stored. A
     name is not covered when the table is empty or unreadable, or its newest session lags ``calendar_max_lag()``
     sessions behind ``today``. Read only; a store error is "nothing stored".
     """
-    from revenuechaser.rcdata.build.options.ibkr_earnings_straddle import first_expiry
     wanted = {str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()}
     if not wanted:
         return {}
@@ -242,6 +274,8 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
     for r in rows:
         by.setdefault(str(r.get("ticker") or "").upper(), []).append(r)
     out: dict[str, dict] = {}
+    past: dict[str, tuple[date, object]] = {}
+    results: dict[str, str] = {}
     for ticker, group in by.items():
         if ticker not in wanted:
             continue
@@ -253,13 +287,15 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
         ans["source"] = "thetadata" if str(group[0].get("source") or "").startswith("thetadata") else "alpaca"
         cal = (cal_meta or {}).get(ticker) or {}
         report = _as_date(cal.get("earnings_date") or cal.get("report_date"))
-        if report is not None:
-            exp = {_as_date(r.get("expiry")).strftime("%Y%m%d"): r for r in group if _as_date(r.get("expiry"))}
-            row = exp.get(first_expiry(report, cal.get("report_time") or cal.get("earnings_time"), exp))
-            call, put, spot = (_num(row.get(k)) for k in ("atm_call_mid", "atm_put_mid", "spot")) if row else (None,) * 3
-            if call is not None and put is not None and spot:
-                ans["expected_move_perc"] = EXPECTED_MOVE_STRADDLE_SHARE * (call + put) / spot
+        when = cal.get("report_time") or cal.get("earnings_time")
+        if report is not None and report <= max(sessions):
+            ans["report_out"], past[ticker] = True, (report, when)
+            results[ticker] = cal.get("results_date") or ""
+        elif report is not None and (move := _straddle_move(group, report, when)) is not None:
+            ans["expected_move_perc"] = move
         out[ticker] = ans
+    for ticker, move in (_moves_before(past, results) if past else {}).items():
+        out[ticker]["expected_move_perc"] = move
     return out
 
 
