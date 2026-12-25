@@ -163,8 +163,11 @@ for (const { width, height } of VIEWPORTS) {
 
     // F9 (CT `:419`): rows start on the first screen, at 1187 and 412 (1884 has more room than 1187).
     const first = width === 412 ? '[data-rc="table"] [data-rc="row-card"]' : '[data-rc="table"] .rc-tr:not(.rc-tr-head)';
-    const top = await page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top);
-    expect(top, 'the first row starts above the fold').toBeLessThan(height);
+    // Asked until it holds: after the scroll back up the windowed table draws its first rows on a later frame, and
+    // until then its first drawn row is still one of the bottom's.
+    await expect
+      .poll(() => page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top), { message: 'the first row starts above the fold' })
+      .toBeLessThan(height);
 
     mkdirSync(SHOTS, { recursive: true });
     await page.screenshot({ path: join(SHOTS, `screener-fundamentals-${width}-light.png`), fullPage: true });

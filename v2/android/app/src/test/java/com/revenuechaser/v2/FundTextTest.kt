@@ -114,7 +114,8 @@ class FundTextTest {
         val lines = aboutLines(head)
         assertEquals(SUB_LINE, lines.first())
         assertEquals(DISCLAIMER, lines.last())
-        assertEquals(10, lines.size)   // sub-line, provenance, summary, countries, 3 funnel rows, help, price line, disclaimer
+        assertEquals(11, lines.size)   // sub-line, provenance, summary, countries, scan line, 3 funnel rows, help, price line, disclaimer
+        assertEquals("Data: close of 8 Dec · 4 shown of 5,123 scanned · 2 left out for a data gap", lines[4])   // N3
         assertEquals("About these figures", ABOUT_TITLE)
     }
 }

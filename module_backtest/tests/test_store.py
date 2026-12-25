@@ -80,7 +80,7 @@ def test_the_screen_carries_the_catalogue_and_what_the_next_try_costs(rawstore_t
     monkeypatch.setattr(run.config, "BACKTEST_DIR", tmp_path)
     answer = v2.answer()
     assert {k["kind"]: [f["name"] for f in k["fields"]] for k in answer["kinds"]} == {k: list(f) for k, f in rules.CATALOGUE.items()}
-    assert answer["next"] == "This will be try 1. The bar will be t 3.0."
+    assert answer["next"] == "This will be try 1. The bar will be at least t 3.0."
     assert (answer["ready"], answer["why"], answer["check"]) == (False, "The price file is not built yet.", None)
 
 

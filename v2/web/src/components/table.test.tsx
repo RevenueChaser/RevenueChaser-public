@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
@@ -315,6 +315,62 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('draws only the rows that come on screen as the page scrolls, and all of them again when the table changes (#1791)', async () => {
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+    try {
+      const drawn: string[] = [];
+      const rows = many(500);
+      const table = (word: string) => (
+        <DataTable
+          columns={COLUMNS}
+          rows={rows}
+          caption="Quotes"
+          renderCell={(column, row) => {
+            if (column.key !== 'volume') return undefined;
+            drawn.push(row.id);
+            return <b>{word}</b>;
+          }}
+        />
+      );
+      const { container, rerender } = render(table('old'));
+      const scrollTo = (row: number) =>
+        act(async () => {
+          spy.mockReturnValue({ top: -row * ROW_PX.normal } as DOMRect);
+          fireEvent.scroll(window);
+          await new Promise((done) => requestAnimationFrame(done));
+        });
+      await scrollTo(100); // past the 60 rows of the first drawing
+      const shown = [...bodyRows(container)].map((row) => row.textContent ?? '');
+      expect(shown[0]).toContain('Name 92'); // 8 rows are kept above the screen
+      drawn.length = 0;
+      await scrollTo(101);
+      expect(drawn).toEqual([`r${92 + shown.length}`]);
+      expect(bodyRows(container)[0].textContent).toContain('Name 93');
+      rerender(table('new'));
+      expect([...container.querySelectorAll('.rc-tr b')].map((b) => b.textContent)).toEqual(Array(bodyRows(container).length).fill('new'));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('cuts a long grouped table to the screen only when its rows are even, with no header and nothing to drag (#1791)', () => {
+    const rows = many(500).map((row, i) => ({ ...row, group: i % 2 ? 'b' : 'a' }));
+    const bare = [{ key: 'a', label: '' }, { key: 'b', label: '' }];
+    const count = (more: object) => {
+      const { container, unmount } = render(<DataTable columns={COLUMNS} rows={rows} groups={bare} caption="Watch list" {...more} />);
+      const texts = [...bodyRows(container)].map((row) => row.textContent ?? '');
+      unmount();
+      return texts;
+    };
+    const cut = count({ evenRows: true });
+    expect(cut.length).toBeLessThan(100);
+    expect(cut[1]).toContain('Name 2'); // the first group's rows first, as in the whole table
+    expect(count({})).toHaveLength(500);
+    expect(count({ evenRows: true, groups: [{ key: 'a', label: 'Chips' }, bare[1]] })).toHaveLength(501);
+    expect(count({ evenRows: true, onMove: () => undefined })).toHaveLength(500);
+    expect(count({ evenRows: true, onMoveGroup: () => undefined })).toHaveLength(500);
   });
 });
 

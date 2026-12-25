@@ -156,6 +156,8 @@ ICONS: dict[str, str] = {
     "tradingview": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",                                  # Tabler ``chart-line``
     "finnhub": "M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z M16 3l0 4 M8 3l0 4 "
                "M4 11l16 0 M8 15h2v2h-2z",                                              # Tabler ``calendar-event``
+    # Kalshi's event contracts (Tabler ``percentage``).
+    "kalshi": "M17 17m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M7 7m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M6 18l12 -12",
     "federalregister": "M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6l0 13 M12 6l0 13 "
                        "M21 6l0 13",                                                          # Tabler ``book``
 }
