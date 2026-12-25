@@ -726,22 +726,28 @@ class EarningsPipeline:
         year_closes = [float(c["close"]) for c in ohlc_year if c.get("close")]
         # The quarters the card shows: the tape's, else ``earnings_reported``'s. The rules below read ``hist`` (#2819).
         past_closes = (self._past_closes or {}).get(ticker) or (self._ohlc_bars or {}).get(ticker) or []
-        shown_hist, earn_note, earn_days = hist, "", []
+        shown_hist, earn_note, earn_days, own_day = hist, "", [], report_date
         if hist:
             earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
         else:
             shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
             confirmed = (self._confirmed or {}).get(ticker.upper()) or ()
-            if cal_raw.get("calendar_date") and not confirmed:
+            # An 8-K with results long before the filing is the report's own day only where a stored result stands on it (#2890).
+            early = cal_raw.get("results_date") or ""
+            own_day = early if shown.own_report(early, shown_hist)[1] else report_date
+            if cal_raw.get("calendar_date") and not confirmed and not early:
                 confirmed = (report_date,)          # its 10-Q or 10-K was filed that day (#2830)
-            earn_days = shown.print_days(report_date, shown_hist, confirmed, today_ny())
+            earn_days = shown.print_days(own_day, shown_hist, confirmed, today_ny())
             earn_reactions = dict(zip(("m1", "m2", "m3", "m4"), shown.since_prints(earn_days, past_closes)))
-            earn_note = shown.since_print_note(report_date, earn_days, past_closes)
+            earn_note = shown.since_print_note(own_day, earn_days, past_closes)
+            if early and not earn_days[0] and past_closes:
+                earn_note = (f"An 8-K with results came on {early}, before the filing of {report_date}, and no stored result says "
+                             "which of them is the report: no return is measured.")
         # R3 and R7: the SEC quarters known before the report day, or the reason there are none (#2350).
         fin_records, no_financials = self._financials.get(ticker) or ([], financials.UNREADABLE)
         detail = _build_earnings_detail(shown_hist, fin_records)
         if (detail and not hist and report_date and report_date < today_ny().isoformat()
-                and not shown.own_report(report_date, shown_hist)[1]):
+                and not shown.own_report(own_day, shown_hist)[1]):
             detail[-1]["not_this"] = report_date          # the newest quarter is an older report: the drawer says so
         detail_json = json.dumps(detail)
 
@@ -1014,7 +1020,9 @@ class EarningsPipeline:
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
             day_note=(f"The {cal_raw['filed_form']} was filed on {report_date}, so this report is out. The calendar still "
-                      f"waits for it on {cal_raw['calendar_date']}.") if cal_raw.get("calendar_date") else "",
+                      f"waits for it on {cal_raw['calendar_date']}."
+                      + (f" An 8-K with results came earlier, on {cal_raw['results_date']}." if cal_raw.get("results_date") else "")
+                      ) if cal_raw.get("calendar_date") else "",
             final_action=action, direction_score=direction,
             bias_label=bias_label, conviction=conviction,
             suggested_structure=suggested_structure,

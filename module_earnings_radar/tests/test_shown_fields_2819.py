@@ -299,6 +299,22 @@ def test_the_empty_cells_say_what_is_missing():
     assert "Edge needs three past 1-day moves" in _edge_cell(TradeCard())
 
 
+def test_an_early_8k_is_the_report_s_day_only_with_a_stored_result(monkeypatch):
+    """#2890: the 10-Q came long after an 8-K with results. A return is measured from the 8-K's day where a stored result
+    stands on it, from no day otherwise, and never from the filing's."""
+    def score(early, rows):
+        p = _pipeline(report="2026-12-09", time="", rows=rows)
+        p.cal_meta["ZQAA"] |= {"calendar_date": "2026-12-28", "filed_form": "10-Q", "results_date": early}
+        return p._score("ZQAA")
+    on_it = {**ROWS[-1], "period_end": date(2026, 10, 31), "report_date": date(2026, 11, 24)}
+    card = score("2026-11-24", [*ROWS, on_it])
+    assert card.day_note.endswith("on 2026-12-28. An 8-K with results came earlier, on 2026-11-24.")
+    assert card.earn_days[:2] == ["2026-11-24", "2026-09-17"] and card.earn_m1_pct and card.earn_note == ""
+    card = score("2026-11-24", ROWS)
+    assert card.earn_days[:2] == ["", "2026-09-17"] and card.earn_m1_pct == ""
+    assert card.earn_note.startswith("An 8-K with results came on 2026-11-24, before the filing of 2026-12-09")
+
+
 def test_a_card_moved_to_its_filing_day_says_what_moved_it(tmp_path):
     """#2830: the date cell's tooltip names the filing and the calendar's day, in v1 and so in v2; another card has none."""
     from revenuechaser.module_earnings_radar import v2_split

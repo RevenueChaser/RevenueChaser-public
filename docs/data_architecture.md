@@ -2520,7 +2520,10 @@ has the name.
 `fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
 Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A report the calendar still waits for
 although its 10-Q or 10-K was filed in the ten days before carries the filing day (`reports_already_filed`: `filing_item`,
-the same period only, an 8-K alone moves nothing; #2830); it stays on the page of the calendar's day too when only that day was asked for. A `(report day, report session)`
+the same period only, an 8-K alone moves nothing; #2830). Where the calendar names the period it awaits (Alpha Vantage's
+does), that period's filing counts at any distance, as long as the calendar's day is at most 100 days after the period's end
+(#2890); an 8-K with results more than ten days before the filing is said on the card (`results_date`), and is the report's
+own day only where `earnings_reported` holds a result on it. The report stays on the page of the calendar's day too when only that day was asked for. A `(report day, report session)`
 pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The
 `option_screener_daily` calendar reader (E5a, #273) and the watch-list augmentation (#1138), which read that table as a
 calendar and asked UW for the rest, were removed: the table is frozen since 4 Dec 2026, and the served calendar
