@@ -8,7 +8,8 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
   a stale copy.
 - `repo/`: `FileStore` (last body + ETag as files), `Door` (OkHttp, one conditional GET, tailnet-off vs server-down),
   `Repository` (paint the stored copy, then revalidate).
-- Screens: Watch lists (through the door's read proxy) and Screeners, a menu upward from the bottom bar. Fundamentals
+- The bottom bar holds every board in one row that scrolls sideways (`BAR_BOARDS` in `ui/Nav.kt`, the web menu's order).
+- Screens: Watch lists (through the door's read proxy) and Screeners. Fundamentals
   and Swing Potential are drawn natively by the generic screener (`ui/Screener.kt` maps the envelope's `layout` +
   `data` to row cards in the web's number forms); what a board brings itself is its `ScreenKit` (`ui/ScreenKit.kt`:
   `Fund.kt` and `FundRail.kt`, `Swing.kt` and `SwingParts.kt`, `Lifecycle.kt` and `LifecycleParts.kt`). The other boards say "open on the web".

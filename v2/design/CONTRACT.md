@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 17
+    contract_version: 18
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -80,6 +80,8 @@ a legend of names alone. No token, state or component row changed. `contract_ver
 the view and is one scroll of cards, where it was to split the view 60/40; §10 names its closes. `tile` gained the tones `pos` and `neg`. No token or state changed.
 `contract_version 17` (25 Dec 2026, #1684): §9's `candle-chart` takes bar sizes and indicators, and §10 says how an
 indicator is drawn. No token or state changed.
+`contract_version 18` (25 Dec 2026, avo's word on the phone's bottom bar): §5.2's grouped destinations became one low bar
+that holds every board and scrolls sideways; §6 and §9 say the same. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -280,7 +282,7 @@ scroll — but that is a floor, not a design round.
 | Explanations | behind a click: a screen's explanatory sentences live in one closed "About these figures" fold at the bottom. **Warnings stay in view** (missing prices, stale reads, sample data). |
 | Grouping | rows that belong together are **one card with a thin line between them**, not separate boxes with gaps. Headers are more prominent than body rows. |
 | Figures | as tiles, two per row; a line under a figure is **data**, never a description. |
-| Navigation | five bottom-bar destinations, **grouped as the dashboard's own headers are** (avo, 21 Nov 2026 16:18): **Welcome · Watch lists · Research ▴ · Screeners ▴ · More ▴**. The first two open a board directly; the three marked ▴ open a small menu **upward** from the bar, listing that group's boards — Research: News, Earnings Radar, SPX Gamma, Implied Probability, Financials; Screeners: Sector Rotation, Asymmetric Growth, Swing Potential, Fundamentals, Hit Rate; More: Classification, Ownership and Ops. Swipe moves between the bar's destinations; back from a destination goes to Welcome; back from Welcome closes the app. |
+| Navigation | one bottom bar, **28 dp** high, that holds **every board** and scrolls sideways (avo, 25 Dec 2026 13:35: "alt menu buçuğunu kucult ve kaydirilabilir yap saga sola, ben panolari oyle secmek isityorum"; it replaces the grouped destinations of 21 Nov 2026). The order is the web menu's; Live, which that menu does not list, stands after Portfolio. The shown board is marked, and the bar moves to it when it was opened from elsewhere. The bar stands above Android's own gesture strip. A swipe over the content still moves between Welcome, Watch lists, the last screener and the last other board; back from a board goes to Welcome; back from Welcome closes the app. |
 | Charts | **native** (run plan decision 5), drawn from the same door payloads and schemas as the web. §10 is what they share. |
 | Screenshots | Roborazzi, at his width, **light only**, shown to avo inline in the thread — **before** any APK, and an APK only on avo's word (claude-coordinator `rules/rules.md` section 5, avo 8 Dec 2026 01:34). |
 
@@ -292,7 +294,7 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
 | Part | Web | Android |
 |---|---|---|
 | App bar | our mark · the command box · the data-freshness dot · the clock (Amsterdam) · the account | 48 dp top bar: mark · search icon opening the command sheet · freshness dot · overflow |
-| Board tab row | the same shape as the reference: one filled block per board, 12 visible and the rest behind an overflow | the bottom navigation bar's destinations, one board at a time, the rest in a sheet |
+| Board tab row | the same shape as the reference: one filled block per board, 12 visible and the rest behind an overflow | the bottom bar: every board in one row that scrolls sideways (§5.2) |
 | Document tab row | **kept, for sub-screens only.** Clicking a board replaces the view, and so does opening a ticker page (`?view=ticker&ticker=`, avo 25 Dec 2026): one scroll of cards with its own toolbar and status line; Back returns to the board, on the row the page was opened from | the navigation back stack carries it |
 | Screen toolbar | every board carries it, same button order: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET. ADD is a menu of the Dashboard's panels or Fundamentals' columns (one list for its tabs), each ticked while it is on (#2198); on Watch lists it goes to the add box, elsewhere it is greyed | one row of the same actions in the same order, the tail behind an overflow menu |
 | Ticker tape | **off.** Our data is hourly; a moving tape would lie | not present |
@@ -355,8 +357,8 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `shell` | `Shell` | `RcScaffold` | rail/sidebar on the web; `TopAppBar` + `NavigationBar` + drawer on the phone (§6) |
 | `app-bar` | `AppBar` | `RcTopBar` | 48 dp on the phone |
 | `command-box` | `CommandBox` | `RcCommandSheet` | one entry point: a ticker **or** a board name |
-| `board-tabs` | `BoardTabs` | `RcBoardDestinations` | bottom bar + overflow sheet on the phone |
-| `nav-group-sheet` | `BoardMenu` | `RcNavGroupSheet` | the menu a grouped bottom-bar destination opens **upward** (§5.2); the web's overflow menu is its counterpart |
+| `board-tabs` | `BoardTabs` | `RcBoardDestinations` | one bottom bar on the phone, every board in it, scrolled sideways (§5.2) |
+| `nav-group-sheet` | `BoardMenu` | `RcNavGroupSheet` | the web's overflow menu; the phone's bar holds every board, so no menu opens from it (§5.2) |
 | `document-tabs` | `DocumentTabs` | `RcOpenPagesSheet` | on the phone the back stack carries it |
 | `screen-toolbar` | `ScreenToolbar` | `RcScreenToolbar` | same action order, tail in an overflow menu |
 | `status-bar` | `StatusLine` | `RcStatusLine` | rows · build/job · as-of · the screen's cost where it is measured (§6); on the web the job lane (`JobLane`) stands under it: the running job with its Cancel, the universe's count, the board's data date and its last timed run (SH4, SH8) |
