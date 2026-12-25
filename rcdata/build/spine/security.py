@@ -730,13 +730,18 @@ class SpineSecurity:
         # opened AVZO and VESI on 23 Nov 2026 while ``tic`` still said RLYB and BKHA, and the SEC file listed both:
         # AVZO and VESI were Tier A rows with no gvkey beside the old tickers that held it.
         # #2747: the daily price file has the last word. It had OMSW and TSGB while three weekly name files still said
-        # OMH and TGL (23 Dec 2026). Its last priced day may be older than a rename, so it does not bring back a
-        # former ticker while the present one is in the SEC file. Only a ticker on a listed exchange: an OTC one (AMZED,
-        # AHTR) would take the link, and with it the universe place, of the ticker the SEC file still lists.
+        # OMH and TGL (23 Dec 2026). Its last priced day may be older than a rename, so it brings back a former ticker
+        # beside the present one in the SEC file only when it still prices it more than
+        # ``TIC_RECENT_DAYS`` after that ticker's period ended (#2788): within them it may be the old name, not yet moved.
+        # Only a ticker on a listed exchange: an OTC one (AMZED, AHTR) would take the link, and with it the universe
+        # place, of the ticker the SEC file still lists.
         still_open = f"(effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}')"
         names = "FROM stg_wrds_idhist WHERE upper(item) = 'TIC' AND itemvalue IS NOT NULL AND"
-        former = {(gk, ii, compustat_ticker(tic)) for gk, ii, tic in con.execute(
-            f"SELECT gvkey, iid, itemvalue {names} NOT {still_open}").fetchall()}
+        former: dict[tuple[str, str, str], date] = {}              # (gvkey, iid, old ticker) -> its last day
+        for gk, ii, tic, end in con.execute(
+                f"SELECT gvkey, iid, itemvalue, CAST(effthru AS DATE) {names} NOT {still_open} "
+                "ORDER BY effthru").fetchall():
+            former[(gk, ii, compustat_ticker(tic))] = end
         renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
         line_of = {(gk, s["iid"]): s for gk, ss in securities.items() for s in ss}
         for gk, ii, tic in con.execute(f"SELECT gvkey, iid, arg_max(itemvalue, efffrom) {names} {still_open} "
@@ -750,14 +755,18 @@ class SpineSecurity:
         # All the day's holders are read against the name file before any ticker moves, so their order says nothing.
         holds = []
         daily = etf.daily_tickers([r["ticker"] for r in sec if tier_rule.listed(r["exchange"])], ctx.as_of)
-        for new, (gk, ii, exchg) in daily.items():
+        for new, (gk, ii, exchg, day) in daily.items():
             cik, s = cik_of_gvkey.get(gk), line_of.get((gk, ii))
             listed = sec_tickers_of_cik.get(cik, ())
             old = compustat_ticker(s.get("tic")) if s else None
-            if s and new in listed and (old == new or old not in listed or (gk, ii, new) not in former):
+            ended = former.get((gk, ii, new))
+            back = ended is None or day > ended + timedelta(days=etf.TIC_RECENT_DAYS)
+            if s and new in listed and (old == new or old not in listed or back):
                 # The company's other lines the name file has on this ticker: ``link`` would take any of them.
                 stale = [o for g in gvkeys_of_cik[cik] for o in securities.get(g, [])
                          if o is not s and compustat_ticker(o.get("tic")) == new]
+                if s.get("secstat") != "A" and any(o.get("secstat") == "A" for o in stale):
+                    continue            # a delisted line priced last: the ticker is the active line's (#2788)
                 holds.append((s, new, exchg, stale))
                 if old != new and old in listed:
                     renamed[old] = (cik, gk, ii, new)
@@ -888,7 +897,8 @@ class SpineSecurity:
             rows.append(row)
             if sec_row:
                 linked[(sec_row["gvkey"], sec_row["iid"])] = r["ticker"]
-            found += self._row_issues(row, f, wrds_on, figi_on, figi_by_ticker.get(r["ticker"]))
+            if not (is_old and sec_row is None):        # ``compustat_renamed`` says why it has no link and no FIGI
+                found += self._row_issues(row, f, wrds_on, figi_on, figi_by_ticker.get(r["ticker"]))
         by_cusip: dict[str, list[str]] = defaultdict(list)
         for row in rows:
             if row["cusip"]:

@@ -78,7 +78,8 @@ def test_the_daily_price_file_names_a_renamed_ticker_before_the_weekly_name_file
     _wrds_snapshot(ARMED_DAY)
 
     assert (_sec("DAYN")["gvkey"], _sec("DAYN")["link_source"]) == ("050041", "tic")
-    assert _sec("DAYO")["gvkey"] is None and ("compustat_renamed", "DAYO") in _issues()
+    assert _sec("DAYO")["gvkey"] is None
+    assert {k for k, t in _issues() if t == "DAYO"} == {"compustat_renamed"}        # no "no link", no "no FIGI" (#2788)
     assert (_sec("REIT")["gvkey"], _sec("REIT")["link_source"], _sec("REIT")["tier"]) == ("050042", "tic", "A")
     assert _sec("KEPT")["gvkey"] == "050043" and _sec("OTHR")["gvkey"] is None
     assert _sec("HLTN")["gvkey"] == "050045" and _sec("HLTO")["gvkey"] is None
@@ -170,3 +171,26 @@ def test_a_reverse_merger_links_by_the_daily_file_when_cik_and_name_both_changed
     assert {("linked_cik_moved", "SLAT"), ("linked_by_ticker_name_differs", "SLAT")} <= _issues()
     for t in ("NODY", "OTCD", "OWND", "HLDR"):
         assert _sec(t)["gvkey"] is None, t
+
+
+def test_a_security_priced_under_its_former_ticker_after_the_rename_is_back_on_it(built, monkeypatch):
+    """#2788 (INNI -> INNID -> INNI): the daily file prices the former ticker weeks after the name file ended it."""
+    _with(monkeypatch,
+          [[4000071, "BACKAGAIN INC", "BAKO", "Nasdaq"], [4000071, "BACKAGAIN INC", "BAKOD", "Nasdaq"]],
+          [_co("050071", "BACKAGAIN", "0004000071")], [_security("050071", "BAKOD", "75500X220")])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        _tic("050071", "BAKO", "2020-01-01", "2026-11-03"), _tic("050071", "BAKOD", "2026-11-04", None)])
+    put_secd(series("050071", "01", "BAKO", 3, 1e6, last=date(2026, 11, 20), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("BAKO")["gvkey"], _sec("BAKO")["link_source"]) == ("050071", "tic")
+    assert _sec("BAKOD")["gvkey"] is None and ("compustat_renamed", "BAKOD") in _issues()
+
+
+def test_an_inactive_line_priced_last_does_not_hold_the_active_lines_ticker(built, monkeypatch):
+    """#2788: the name file has the ticker on the new, active line, which has no priced day yet."""
+    _with(monkeypatch, [[4000072, "NEWLINE CORP", "NLIN", "Nasdaq"]], [_co("050072", "NEWLINE", "0004000072")],
+          [{**_security("050072", "NLIN", "75500X221"), "secstat": "I"},
+           {**_security("050072", "NLIN", "75500X222"), "iid": "02"}])
+    put_secd(series("050072", "01", "NLIN", 3, 1e6, last=date(2026, 11, 18), exchg=14))
+    _wrds_snapshot(ARMED_DAY)
+    assert (_sec("NLIN")["gvkey"], _sec("NLIN")["iid"], _sec("NLIN")["tier"]) == ("050072", "02", "A")

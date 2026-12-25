@@ -402,10 +402,11 @@ def etf_series(tickers: list[str], as_of: date | None = None) -> dict[str, tuple
     return {str(t): (str(g), str(i), (str(c).strip().upper() or None) if c else None) for t, g, i, c in rows}
 
 
-def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[str, str, int | None]]:
-    """``{ticker: (gvkey, iid, exchg)}``: :func:`etf_series` for a share that may just have been renamed, with the
-    exchange code of its newest priced day. Two live series on one ticker: the newest priced day is the holder, since
-    Compustat can write a ticker back over the days before a rename; the dollar volume decides only on the same day."""
+def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tuple[str, str, int | None, date]]:
+    """``{ticker: (gvkey, iid, exchg, day)}``: :func:`etf_series` for a share that may just have been renamed, with
+    its newest priced day and that day's exchange code. Two live series on one ticker: the newest priced day is
+    the holder, since Compustat can write a ticker back over the days before a rename; the dollar volume decides only
+    on the same day."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     files = secd_files(as_of)
     if not wanted or not files:
@@ -415,12 +416,13 @@ def daily_tickers(tickers: list[str], as_of: date | None = None) -> dict[str, tu
     con = base.scratch_con()
     try:
         rows = con.execute(f"""{_claimed(src, cutoff, len(wanted))}
-            SELECT ticker, any_value(gvkey), any_value(iid), arg_max(exchg, datadate) FROM recent GROUP BY ticker, gid
+            SELECT ticker, any_value(gvkey), any_value(iid), arg_max(exchg, datadate), max(datadate)
+            FROM recent GROUP BY ticker, gid
             QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY max(datadate) DESC, avg(dollars) DESC, gid) = 1""",
                            wanted).fetchall()
     finally:
         con.close()
-    return {str(t): (str(g), str(i), e) for t, g, i, e in rows}
+    return {str(t): (str(g), str(i), e, d) for t, g, i, e, d in rows}
 
 
 SHARES_X_CLOSE, NCEN_SERIES = "shares_x_close", "ncen_series"
