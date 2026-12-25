@@ -56,7 +56,8 @@
 
   The VALUE then stands and the shares are VALUE over price. ``share_row_replaced`` on the issues board. Nothing
   else changes a filed share count, but a line's units (``LINE_MOVES``). A low line that agrees with the price of the
-  quarter before is left as filed: this quarter's price is what is wrong (a bond at $1,080 for $1.08).
+  quarter before or after is left as filed: this quarter's price is what is wrong (a bond at $1,080 for $1.08; a bond
+  fund of 2022 Q3 at $697,000 for $6.5, which put $720bn on NISA's book).
 - *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
   the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
   units: ``line_moved``; (1) Compustat's dated identifier
@@ -1308,17 +1309,19 @@ class OwnershipServe:
                               held IS NOT NULL AND NOT unit AND {_near("held * f.px", "f.shares", SWAP_ROOM)} AS swap,
                               m.shares > a.shares AND a.holders >= {AGREE_HOLDERS} AS too_many,
                               seen.off_filed, seen.off_priced,
-                              low AND {_near("f.value / f.shares", "b.px", AGREE_BAND)} AS as_before
+                              low AND ({_near("f.value / f.shares", "b.px", AGREE_BAND)}
+                                       OR {_near("f.value / f.shares", "d.px", AGREE_BAND)}) AS as_around
                        FROM f JOIN mine m USING (cik, cusip) LEFT JOIN agree a USING (cusip)
                        LEFT JOIN seen ON seen.rid = f.rid
-                       LEFT JOIN _px b ON b.cusip = f.cusip AND b.period = {before}),
+                       LEFT JOIN _px b ON b.cusip = f.cusip AND b.period = {before}
+                       LEFT JOIN _px d ON d.cusip = f.cusip AND d.period = {after}),
                  w AS (SELECT *, {SWAPS} <= count(*) FILTER (WHERE swap) OVER (PARTITION BY cik) AS swapper FROM u),
                  k AS (SELECT *, CASE WHEN swapper AND held IS NOT NULL THEN 'swapped'
                                       WHEN low AND off_filed <= ln({NEAR!r}) THEN 'value'
                                       WHEN low AND off_priced <= ln({AGREE_BAND!r}) THEN 'shares'
                                       WHEN low AND shares * px >= {DOUBT_USD!r} AND (too_many OR NOT unit) THEN 'shares'
                                       ELSE 'value' END AS how
-                       FROM w WHERE as_before IS NOT TRUE)
+                       FROM w WHERE as_around IS NOT TRUE)
             SELECT rid, cik, period, cusip, filer_name, value, factor, shares, how,
                    CASE how WHEN 'swapped' THEN shares WHEN 'shares' THEN value ELSE shares * px END,
                    CASE how WHEN 'swapped' THEN held WHEN 'shares' THEN value / px ELSE shares END

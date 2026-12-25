@@ -304,7 +304,8 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
 def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
     """#2850: filer 5 held 100 MSFT and now writes 100,000 at the old value (Mizuho's ON, 2026 Q3); filer 6 holds
     100,000 in both quarters and writes the second value in thousands (Stonepine's RADX): its shares stay. Filer 4 wrote
-    100,000 in the first quarter and 100 in the second."""
+    100,000 in the first quarter and 100 in the second. The note's other holders wrote 1,000 times its price in the first
+    quarter: filer 5's line agrees with the second one's price and stays (NISA's bond fund, 2022 Q3)."""
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     ox.make_spine()
@@ -316,6 +317,8 @@ def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monk
             book = _book()
             if i in odd:
                 book[0] = _h("ISSUER 594918104", "594918104", *odd[i])
+            if i in (1, 2, 3, 5):
+                book.append(_h("A NOTE", "999999999", 2_500 * (1 if first or i == 5 else 1_000), 100))
             filers.append(_f(f"000200000{i}-26-{first + i:06d}", 2000000 + i, when, book, period=period))
         e.add_day(when, filers)
     day(0, "2026-08-10", "06-30-2026", {4: (40_000, 100_000), 6: (40_000_000, 100_000)})
