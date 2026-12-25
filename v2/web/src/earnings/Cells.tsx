@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 
 import { Chip } from '../components';
-import type { Cell, Level, Said } from './data';
+import { placed, type Cell, type Level, type Said } from './data';
 
 /** A cell's chip: its tone is the word's own, muted is the plain chip. */
 const Word = ({ said }: { said: Said }) => <Chip label={said.t} tone={said.tone === 'muted' ? 'neutral' : said.tone} title={said.tip} />;
@@ -95,6 +95,7 @@ function Since({ cell }: { cell: Cell }) {
 const LEVEL_TONE = { put: 'pos', magnet: 'sky', flip: 'amber', call: 'neg', spot: undefined } as const;
 /** v1's levels on their true scale, each letter over its strike and held clear of its neighbour. */
 function GexTrack({ cell, levels }: { cell: Cell; levels: Level[] }) {
+  const at = placed(levels);
   return (
     <span className="rc-er-gex" title={cell.tip}>
       <small data-tone={cell.tone}>{cell.t}</small>
@@ -102,8 +103,8 @@ function GexTrack({ cell, levels }: { cell: Cell; levels: Level[] }) {
         {levels.map((l) => <i key={l.key} data-kind={l.kind} data-tone={LEVEL_TONE[l.kind]} style={{ left: `${l.tick}%` }} />)}
       </i>
       <span className="rc-er-levels">
-        {levels.map((l) => (
-          <span key={l.key} title={l.tip} style={{ left: `${l.at}%` }}>
+        {levels.map((l, i) => (
+          <span key={l.key} title={l.tip} style={{ left: `${at[i]}%` }}>
             <b data-tone={LEVEL_TONE[l.kind]}>{l.key}</b>
             <span>{l.strike}</span>
             <small>{l.name}</small>
