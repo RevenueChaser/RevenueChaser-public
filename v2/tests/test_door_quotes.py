@@ -53,6 +53,14 @@ def test_the_feed_says_whether_new_york_trades_today(lane):
     assert list(said.values()) == [True, False, False, None]
 
 
+def test_the_feed_says_when_todays_session_ends(lane):
+    r, p, *_ = lane
+    at = lambda *t: int(datetime(*t, tzinfo=timezone.utc).timestamp())
+    said = [quotes.frame(r, 0, at(*day, 15, 0), prefix=p)["feed"]["closes"]
+            for day in [(2026, 12, 24), (2026, 12, 23), (2026, 12, 25), (2099, 1, 5)]]
+    assert said == [at(2026, 12, 24, 18, 0), at(2026, 12, 23, 21, 0), None, None]   # 13:00 and 16:00 in New York
+
+
 def test_only_quotes_that_moved_since_seq_are_sent(lane):
     r, p, src, ing, lists = lane
     lists[:] = ["A", "B", "C"]

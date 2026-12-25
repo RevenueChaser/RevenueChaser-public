@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.repo
 
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -60,10 +61,16 @@ class Door(
                 }
             }
         } catch (e: IOException) {
-            // MagicDNS answers *.ts.net only while Tailscale runs, so an unknown host is the tailnet as well.
-            val tailnet = !vpnUp() || e is UnknownHostException
-            Fetch.Failed(if (tailnet) Problem.TailnetOff else Problem.ServerDown, e.javaClass.simpleName)
+            Fetch.Failed(if (tailnetOff(e)) Problem.TailnetOff else Problem.ServerDown, e.javaClass.simpleName)
         }
+    }
+
+    /** Why a read got no answer. MagicDNS answers *.ts.net only while Tailscale runs, so an unknown host is the tailnet as well. */
+    fun tailnetOff(e: IOException): Boolean = !vpnUp() || e is UnknownHostException
+
+    /** Returns at once while the phone has a VPN network, else when it has one again. It asks the phone, never the door. */
+    suspend fun awaitVpn() {
+        while (!vpnUp()) delay(1_000L)
     }
 
     /** What the dashboard says of its refusal: `message` or `error`, then `remedy`. */
