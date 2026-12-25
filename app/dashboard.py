@@ -35,6 +35,7 @@ from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
 from revenuechaser.core.reporting_common import drop_board_data, payload_path
 from revenuechaser.rcdata import caps
+from . import column_fill
 from . import runners
 from . import jobs
 from . import logview
@@ -45,6 +46,7 @@ logger = logging.getLogger("dashboard")
 # The Logs tab polls /api/logs every few seconds, the Runs tab /api/runs; keep both out of the log it shows.
 logview.quiet_polling()
 logview.quiet_path(runview.POLL_PATH)
+jobs.count_columns = column_fill.after_job
 
 app = Flask(__name__, template_folder=str(Path(__file__).resolve().parent.parent / "templates"))
 # Local tool served with debug=False, which makes Jinja compile the template once
@@ -3080,6 +3082,17 @@ def api_idle():
     other process's live marker in either store dir. The deploy gate reads this (F8 A)."""
     ok, reasons = jobs.idle()
     return jsonify({"idle": ok, "reasons": reasons})
+
+
+@app.route("/api/column-fill")
+def api_column_fill():
+    """The boards' shown columns that stand empty (``app/column_fill.py``, #2910), for home-server's Grafana Home. Read from the
+    ops store only: no page is counted here."""
+    try:
+        return jsonify(ok=True, empty=column_fill.named())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("column fill: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
 
 
 @app.route("/api/logs")

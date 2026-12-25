@@ -69,7 +69,7 @@ def test_every_text_of_v1s_page_stands_in_v1s_order(served, name):
     body = v2_split.answer(day)             # the route's JSON sorts its keys, so the order is read before it
     assert _get(f"?day={day}") == body
     said, at = _tight(_words(body)), 0
-    texts = _v1_texts(served[day], run._load_prev_snapshot(None, day))
+    texts = _v1_texts(served[day], run._load_prev_snapshot(None, day, run.day_source(served[day])))
     assert len(texts) > 600
     for text in texts:
         found = said.find(_tight(text), at)

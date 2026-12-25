@@ -190,11 +190,13 @@ eight answers are kept while no store or board file changes; `?refresh=1` reads 
   `market_series` and `spx_gamma_expiry_strike`; VIX and COT judged against the
   day rendered), so a Fetch and a Refresh of a day render the same.
 - **SPX Gamma's Fetch (`POST /run/spxgamma`) also asks the builder** (PR 3, decision
-  A4): the job of an accepted Fetch first queues one `uw/spot_expiry_strike` and
-  one `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
+  A4): the job of an accepted Fetch first queues one `thetadata/spx_chain` fetch
+  (fetch and Parquet only, so the quarter-hour storage fetch takes it, #2811) and one
+  `market_series` build (`ops.enqueue_once`, `requested_by` `spx_gamma`; one
   already queued adds nothing; a refused Fetch queues nothing), then runs the
-  board's own UW snapshot as before and renders at once with what is
-  stored, saying "builder requested at <time>; the builder runs hourly at :05". It
+  board's own job as before and renders at once with what is
+  stored, saying "builder requested at <time>; the next build adds
+  the new data". It
   never waits on the builder. There is no live fallback any more: no yfinance VIX,
   no Socrata COT, no candle fetch; an input the store does not hold for the day
   shows "<input> not stored for <day>" on its panel and in the data-quality banner,
@@ -300,6 +302,11 @@ know its datasets until its due step has run, so it takes them in the drain rath
   dashboard job is queued or running, while any `core/job_lock` name is held by any process, or while another
   process's live `.rc-proc-<pid>` marker sits in the store dir or the market dir (F8 A). The deploy gate reads
   it.
+- **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
+  columns that stand empty on the boards `app/column_fill.py` counts (Earnings Radar, Fundamentals, Swing Potential,
+  Asymmetric Growth, Lifecycle, SEC 13F). `kind` is `went` (it had values before), `start` (empty the first
+  time it was counted) or `listed` (on the list of columns empty on purpose, and filled again). home-server's Grafana
+  Home reads it. The counts behind it are in each job's record, `job_runs2.counts["fill"]`.
 
 ### The needs routes (#290, renamed in #329)
 

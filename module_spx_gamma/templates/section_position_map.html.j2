@@ -657,16 +657,20 @@ Friday a week.</div>
 {% endif %}
 
 <h2>Level Migration vs Prior Snapshot</h2>
+{% if migration_days %}
 <table class="stack">
-  <thead><tr><th>Level</th><th>This Week</th><th>Previous</th><th>Δ</th></tr></thead>
+  <thead><tr><th>Level</th><th>{{ migration_days[0] }}</th><th>{{ migration_days[1] }}</th><th>Δ</th></tr></thead>
   <tbody>
   {% for m in migration %}
-  <tr><td data-label="Level">{{ m.level }}</td><td data-label="This Week">{{ m.now | fmtnum }}</td>
-    <td data-label="Previous">{{ m.prev | fmtnum }}</td>
+  <tr><td data-label="Level">{{ m.level }}</td><td data-label="{{ migration_days[0] }}">{{ m.now | fmtnum }}</td>
+    <td data-label="{{ migration_days[1] }}">{{ m.prev | fmtnum }}</td>
     <td data-label="Δ">{{ m.delta | fmtnum('{:+,.1f}') }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
+{% else %}
+<p>{{ no_migration }}</p>
+{% endif %}
 
 <h2>Top-10 GEX Strikes</h2>
 <table class="stack">

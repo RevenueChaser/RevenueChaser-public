@@ -1,7 +1,7 @@
 """PR 3, sub-step 5: the SPX Gamma Fetch also asks the builder for the two datasets the board reads (A4).
 
 A Fetch the dashboard accepts (``POST /run/spxgamma`` -> 202) starts the board's job, and the job's first step puts
-one ``uw/spot_expiry_strike`` and one ``market_series`` request into ``ops.sqlite`` (``ops.enqueue_once``,
+one ``thetadata/spx_chain`` and one ``market_series`` request into ``ops.sqlite`` (``ops.enqueue_once``,
 ``requested_by`` ``spx_gamma``), then renders at once with what is stored; it never waits for the builder. A request
 already queued is fine and adds nothing. A refused Fetch (403, 409, a failed key probe) starts no job and so queues
 nothing, and the queueing runs outside the route's submit lock (review nit, dashboard.py:807).
@@ -75,6 +75,18 @@ def test_a_fetch_queues_one_request_per_dataset_and_runs_the_board_job(ran):
     assert set(req["datasets"].values()) == {"queued"}
 
 
+def test_the_storage_fetch_takes_the_chain_request_and_the_build_takes_market_series(ran):
+    """#2811: a whole chain request waited for the 06:30 options build, and the evening's own request could not be
+    queued beside it. The quarter-hour storage fetch (``fetch_only``) must be able to claim the chain's."""
+    assert _client().post("/run/spxgamma", data={"date": "2026-10-26"}).status_code == 202
+    taken = ops.next_request(fetch_only=True, or_by="schedule")
+    assert taken and taken["dataset"] == "thetadata/spx_chain"
+    ops.finish_request(taken["id"], "skipped")
+    assert ops.next_request(fetch_only=True, or_by="schedule") is None, "market_series stays a whole request"
+    assert ops.enqueue_once("thetadata/spx_chain", {"no_duckdb": True}, by="schedule") is not None, (
+        "the evening's request is not blocked")
+
+
 def test_a_second_fetch_while_queued_adds_none_and_still_runs(ran):
     c = _client()
     assert c.post("/run/spxgamma", data={"date": "2026-10-26"}).status_code == 202
@@ -142,4 +154,4 @@ def test_the_board_says_the_builder_was_asked_and_when_it_runs():
                                "datasets": {"uw/spot_expiry_strike": "queued", "market_series": "already queued"}}
     html = render.render_html(snap)
     assert "builder requested at 2026-10-26 16:40 New York" in html
-    assert "the builder runs hourly at :05" in html
+    assert "the next build adds the new data" in html
