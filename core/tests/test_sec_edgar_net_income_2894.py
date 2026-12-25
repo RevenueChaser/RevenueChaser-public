@@ -1,0 +1,137 @@
+"""#2894: ``net_income`` is the part of the company's own shareholders, in every period.
+
+``NetIncomeLoss`` is their part; ``ProfitLoss`` also holds the minority owners'. The extraction took the tag with the
+longer or newer series, so 313 filers got the group's profit in their newest year or quarter (SEC facts, 25 Dec 2026).
+The group's profit has a field of its own, ``net_income_incl_minority``.
+
+Synthetic companyfacts only, no network.
+"""
+from __future__ import annotations
+
+import pytest
+
+from revenuechaser.core.providers import sec_edgar as se
+from revenuechaser.core.tests.test_sec_edgar_quarters_158 import _f, _facts, _q
+
+OWN, GROUP, PART = "NetIncomeLoss", "ProfitLoss", "NetIncomeLossAttributableToNoncontrollingInterest"
+ENDS = {1: "03-31", 2: "06-30", 3: "09-30", 4: "12-31"}
+STARTS = {1: "01-01", 2: "04-01", 3: "07-01", 4: "10-01"}
+
+
+def _year(year: int, val: float, **kw) -> dict:
+    return _f(f"{year}-01-01", f"{year}-12-31", val, kw.pop("filed", f"{year + 1}-02-15"), kw.pop("accn", f"k-{year}"),
+              form="10-K", fp="FY", **kw)
+
+
+def _quarter(year: int, q: int, val: float, filed: str | None = None, accn: str | None = None) -> dict:
+    return _f(f"{year}-{STARTS[q]}", f"{year}-{ENDS[q]}", val, filed or f"{year}-{3 * q + 1:02d}-28",
+              accn or f"q-{year}-{q}", fp=f"Q{q}")
+
+
+def _to_date(year: int, q: int, val: float) -> dict:
+    return _f(f"{year}-01-01", f"{year}-{ENDS[q]}", val, f"{year}-{3 * q + 1:02d}-28", f"q-{year}-{q}", fp=f"Q{q}")
+
+
+def _annual(facts: dict) -> dict:
+    return {r["fiscal_year"]: r["net_income"] for r in se.extract_annual(facts) if r["net_income"] is not None}
+
+
+def _quarterly(facts: dict) -> dict:
+    return {p: r["net_income"] for p, r in _q(facts).items() if r["net_income"] is not None}
+
+
+# ── which figure a period gets ──────────────────────────────────────────────
+
+def test_the_shareholders_part_is_read_where_both_are_filed_though_the_group_series_is_longer():
+    facts = _facts(**{OWN: [_year(y, 10.0) for y in (2024, 2025)], GROUP: [_year(y, 40.0) for y in range(2022, 2026)]})
+    assert _annual(facts) == {"2024": 10.0, "2025": 10.0}
+    facts = _facts(**{OWN: [_quarter(2026, q, 10.0) for q in (2, 3)],
+                      GROUP: [_quarter(2026, q, 40.0) for q in (1, 2, 3)]})
+    assert _quarterly(facts) == {"2026-06-30": 10.0, "2026-09-30": 10.0}
+
+
+def test_without_it_the_minority_part_comes_off_the_groups_profit():
+    facts = _facts(**{GROUP: [_year(2025, 40.0)], PART: [_year(2025, 30.0, filed="2026-04-01", accn="k-2025-a")]})
+    rec, = se.extract_annual(facts)
+    assert rec["net_income"] == 10.0 and rec["net_income_less_minority"] is True
+    # The later of the two filings, and no year-to-date difference.
+    assert (rec["filed"]["net_income"], rec["accn"]["net_income"]) == ("2026-04-01", "k-2025-a")
+    assert "derived" not in rec
+
+
+def test_a_loss_of_the_shareholders_beside_a_profit_of_the_group():
+    assert _annual(_facts(**{GROUP: [_year(2025, 5.0)], PART: [_year(2025, 8.0)]})) == {"2025": -3.0}
+
+
+def test_a_minority_part_of_another_span_is_not_taken_off():
+    other = _f("2025-02-01", "2025-12-31", 30.0, "2026-02-15", "k-2025", form="10-K", fp="FY")
+    assert _annual(_facts(**{GROUP: [_year(2025, 40.0)], PART: [other]})) == {"2025": 40.0}
+
+
+def test_a_filer_with_no_minority_owners_keeps_its_only_figure():
+    facts = _facts(**{GROUP: [_year(y, 40.0) for y in (2024, 2025)]})
+    assert _annual(facts) == {"2024": 40.0, "2025": 40.0}
+    assert "net_income_less_minority" not in se.extract_annual(facts)[0]
+
+
+@pytest.mark.parametrize("group, middle", [(40.0, {}), (10.05, {"2026-06-30": 10.05})])
+def test_a_quarter_with_the_groups_figure_alone_is_filled_only_when_the_two_are_one_quantity(group, middle):
+    facts = _facts(**{OWN: [_quarter(2026, q, 10.0) for q in (1, 3)],
+                      GROUP: [_quarter(2026, q, group) for q in (1, 2, 3)]})
+    assert _quarterly(facts) == {"2026-03-31": 10.0, **middle, "2026-09-30": 10.0}
+
+
+def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_stay_filled():
+    facts = _facts(**{OWN: [_year(2023, 10.0)], GROUP: [_year(y, 40.0) for y in (2023, 2024, 2025)]})
+    assert _annual(facts) == {"2023": 10.0, "2024": 40.0, "2025": 40.0}
+
+
+# ── the fourth quarter, and the year to date beside a quarter ───────────────
+
+def test_a_fourth_quarter_comes_from_the_shareholders_year_less_their_nine_months():
+    facts = _facts(**{OWN: [_to_date(2025, 3, 30.0), _year(2025, 45.0)],
+                      GROUP: [_to_date(2025, 3, 120.0), _year(2025, 170.0)]})
+    rec = _q(facts)["2025-12-31"]
+    assert rec["net_income"] == 15.0 and "net_income" in rec["derived"]
+
+
+def test_a_computed_fourth_quarter_is_derived_and_its_year_to_date_is_computed_too():
+    facts = _facts(**{GROUP: [_to_date(2025, 3, 120.0), _year(2025, 170.0)],
+                      PART: [_to_date(2025, 3, 90.0), _year(2025, 125.0)]})
+    rec = _q(facts)["2025-12-31"]
+    assert rec["net_income"] == 50.0 - 35.0 and "net_income" in rec["derived"]
+    assert rec["ytd"]["net_income"] == {"months": 12, "start": "2025-01-01", "val": 45.0}
+
+
+@pytest.mark.parametrize("form", ["DEF 14A", "PRE 14A", "DEFM14A", "DEF 14C"])
+def test_a_fourth_quarter_never_comes_from_a_proxy_statements_pay_table(form):
+    """#2897: Medline's proxy of April 2026 tags the year's 1,157 m as 1,157 bn: the fourth quarter came out at 1,156 bn."""
+    proxy = {**_year(2025, 45_000.0, filed="2026-04-23", accn="proxy"), "form": form, "fp": None}
+    facts = _facts(**{OWN: [_to_date(2025, 3, 30.0), _year(2025, 45.0), proxy]})
+    rec = _q(facts)["2025-12-31"]
+    assert (rec["net_income"], rec["filed"]["net_income"]) == (15.0, "2026-02-15")
+    assert rec["ytd"]["net_income"]["val"] == 45.0
+
+
+def test_a_computed_quarter_of_two_reported_ones_is_reported_and_has_no_year_to_date_of_one_part_only():
+    facts = _facts(**{GROUP: [_quarter(2025, 2, 40.0), _to_date(2025, 2, 75.0)], PART: [_quarter(2025, 2, 30.0)]})
+    rec = _q(facts)["2025-06-30"]
+    assert rec["net_income"] == 10.0 and "net_income" not in rec.get("derived", [])
+    assert "net_income" not in rec["ytd"]
+
+
+# ── the group's profit, a field of its own ──────────────────────────────────
+
+def test_the_groups_profit_is_its_own_field_and_absent_where_none_is_filed():
+    facts = _facts(**{OWN: [_year(2024, 10.0), _year(2025, 11.0)], GROUP: [_year(2025, 40.0)]})
+    old, new = se.extract_annual(facts)
+    assert "net_income_incl_minority" not in old
+    assert (new["net_income"], new["net_income_incl_minority"]) == (11.0, 40.0)
+
+
+def test_the_groups_profit_opens_no_record_and_moves_no_period_end():
+    facts = _facts(**{OWN: [_quarter(2026, q, 10.0) for q in (1, 3)],
+                      GROUP: [_quarter(2026, q, 40.0) for q in (1, 2, 3)]})
+    assert list(_q(facts)) == ["2026-03-31", "2026-09-30"]
+    rec, = se.extract_annual(_facts(**{OWN: [_year(2025, 10.0)], GROUP: [_year(2025, 40.0)]}))
+    assert rec["period_ends"] == {"net_income": "2025-12-31"}
