@@ -50,15 +50,16 @@ def test_a_line_stands_before_the_first_report_after_the_break_and_the_run_stops
     assert "2 beat" in html and "8 beat" not in html
 
 
-def test_no_colour_and_no_number_changes(monkeypatch):
+def test_the_mark_changes_no_colour_and_no_number(monkeypatch):
     chips = _chips(_cell(monkeypatch, _rows()))
+    assert sum(bool(c.get("cut")) for c in chips) == 1
     assert [(c["t"], c["tone"]) for c in chips] == [("+5", "pos")] * 8
 
 
-@pytest.mark.parametrize("n", [1, 2])
-def test_cells_on_one_basis_carry_no_mark(monkeypatch, n):
-    html = _cell(monkeypatch, _rows(n=n))
-    assert "bm-cut" not in html and "basis" not in html and f"{n} beat" in html
+def test_only_a_strip_on_two_bases_carries_the_mark_and_the_words(monkeypatch):
+    strips = {n: _cell(monkeypatch, _rows(n=n)) for n in (1, 2, 3)}
+    assert [("bm-cut" in html, "basis" in html) for html in strips.values()] == [(False, False), (False, False), (True, True)]
+    assert "1 beat" in strips[1] and "2 beat" in strips[2] and "2 beat" in strips[3]
 
 
 def test_a_yahoo_quarter_is_named_and_stands_between_two_lines(monkeypatch):
@@ -97,8 +98,9 @@ def report_source() -> str:
     return Path(report.__file__).read_text(encoding="utf-8")
 
 
-def test_rule_r2_reads_the_same_rows_as_before(monkeypatch):
+def test_the_card_gets_the_basis_and_rule_r2_does_not():
     """The mark is for show: R2's input carries no basis (a change of the rule is avo's)."""
     from revenuechaser.module_earnings_radar import report_inputs
+    assert {q["eps_basis"] for q in shown.past_reports(_rows(), [], date(2026, 12, 24))} == {"before", "after"}
     rows = report_inputs.inputs_of(_rows(), date(2026, 12, 24))
     assert len(rows) == 8 and "basis" not in json.dumps(rows)
