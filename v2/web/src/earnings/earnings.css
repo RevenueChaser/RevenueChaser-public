@@ -47,6 +47,7 @@
 .rc-er-beats > i { height: 18px; line-height: 18px; background: var(--grid); border-radius: 2px; font-size: var(--fs-xs); text-align: center; }
 .rc-er-beats > i[data-tone='pos'] { background: var(--pos-soft); }
 .rc-er-beats > i[data-tone='neg'] { background: var(--neg-soft); }
+.rc-er-beats > i[data-cut] { margin-left: 3px; box-shadow: -2px 0 0 var(--amber); }
 .rc-er-cell em { padding: 0 3px; border: 1px solid var(--border); border-radius: 3px; font-style: normal; }
 .rc-er-since { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .rc-er-since svg { flex: none; width: 56px; height: 24px; }

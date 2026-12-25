@@ -320,8 +320,9 @@ private fun PrintBars(bars: List<ErBar>) = Row(verticalAlignment = Alignment.Bot
 @Composable
 private fun Beats(cell: ErCell) = Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
     val c = LocalRc.current
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         cell.chips.forEach {
+            if (it.cut) Box(Modifier.width(2.dp).height(20.dp).background(c.said("amber")))
             Text(it.text, color = c.said(it.tone), fontSize = 11.5.sp, style = Tabular, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f).clip(RoundedCornerShape(3.dp)).background(c.said(it.tone).copy(alpha = 0.14f)).padding(vertical = 3.dp))
         }
     }

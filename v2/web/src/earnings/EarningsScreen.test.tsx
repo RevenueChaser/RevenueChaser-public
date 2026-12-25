@@ -91,6 +91,14 @@ it.each(['scan', 'earnings', 'gex', 'full&page=decision', 'full&page=earnings', 
   }
 });
 
+it('a line stands in Beat/miss where the EPS numbers change basis, and nowhere else (#2777)', async () => {
+  open('&tab=full&page=earnings');
+  await settled();
+  const cuts = (ticker: string) => [...rowOf(ticker).querySelectorAll('.rc-er-beats > i')].map((i) => i.hasAttribute('data-cut'));
+  expect(cuts('ZQAA')).toEqual([false, false, false, false, false, false, true, false]);
+  expect(cuts('ZQDD')).toEqual([false, false]);
+});
+
 it.each(['scan', 'earnings', 'gex', 'full&page=gex'])("%s: the report's day stands under the ticker, the last day to trade before it in the tip and the open name (#2383)", async (tab) => {
   open(`&tab=${tab}`);
   await settled();

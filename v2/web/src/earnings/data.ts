@@ -8,6 +8,8 @@ import type { Sort } from '../state/url';
 
 export type Tone = 'pos' | 'neg' | 'amber' | 'sky' | 'muted';
 export type Said = { t: string; tone?: Tone; tip?: string };
+/** `cut`: the EPS numbers change basis between the quarter before and this one. */
+export type Chip = Said & { cut?: boolean };
 export type Level = { key: string; kind: 'put' | 'magnet' | 'spot' | 'flip' | 'call'; name: string; strike: string; tip: string; tick: number; at: number };
 /** A cell in v1's words, with the parts v1 draws. */
 export type Cell = Said & {
@@ -19,7 +21,7 @@ export type Cell = Said & {
   of?: number;
   lit?: Tone;
   bars?: Array<Said & { h: number }>;
-  chips?: Said[];
+  chips?: Chip[];
   tag?: string;
   line?: { points: Array<[number, number]>; base: number; from: string; now: string; at: string; to: string };
   levels?: Level[];

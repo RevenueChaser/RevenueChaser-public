@@ -65,7 +65,7 @@ function Beats({ cell }: { cell: Cell }) {
   return (
     <span className="rc-er-cell" title={cell.tip}>
       <span className="rc-er-beats">
-        {cell.chips?.map((c, i) => <i key={i} data-tone={c.tone} title={c.tip}>{c.t}</i>)}
+        {cell.chips?.map((c, i) => <i key={i} data-tone={c.tone} data-cut={c.cut || undefined} title={c.tip}>{c.t}</i>)}
       </span>
       <small>
         {cell.sub} <em>{cell.tag}</em>
