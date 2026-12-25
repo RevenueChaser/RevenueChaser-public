@@ -397,9 +397,10 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
     val newest by rememberUpdatedState(b)
     val at = pressed?.let { b.t.indexOf(it) }?.takeIf { it >= 0 }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val fit = ((maxWidth - 50.dp) / BAR).toInt().coerceAtLeast(10)
+        val plot = maxWidth - 50.dp
+        val fit = (plot / BAR).toInt().coerceAtLeast(10)
         val shown = barsShown(b, end, fit)
-        val wide = if (shown.count() < fit) minOf((maxWidth - 50.dp) / shown.count(), WIDEST_BAR) else BAR
+        val wide = if (shown.count() < fit) minOf(plot / shown.count(), WIDEST_BAR) else BAR
         // The scale takes the lines in: a Bollinger band lies outside the candles.
         val lines = over.flatMap { x -> x.value.lines.flatMap { line -> shown.mapNotNull { line.v.getOrNull(it) } } }
         val high = maxOf(shown.maxOf { b.h[it] }, lines.maxOrNull() ?: Double.NEGATIVE_INFINITY)
@@ -482,7 +483,7 @@ private fun CandleChart(sym: String, b: Bars, forming: Boolean, height: Dp, regi
                 }
             }
             // As wide as the candles, so a time stands under its own; under a few candles only the first has room.
-            val across = if (shown.count() < fit) wide * shown.count() else maxWidth - 50.dp
+            val across = if (shown.count() < fit) wide * shown.count() else plot
             Row(Modifier.width(maxOf(across, 80.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
                 barTicks(b, shown).take(if (across < 160.dp) 1 else 3).forEach { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
             }
