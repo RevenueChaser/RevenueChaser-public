@@ -82,6 +82,7 @@ async function open(page: Page, theme: 'light' | 'dark', streamStatus = 200): Pr
   await page.context().route(/\/api\/v1\/bars\//, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answered(r.request().url())) }),
   );
+  await page.context().route(/\/api\/v1\/bars\/.*macd:30:26/, (r) => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ detail: 'macd:30:26:9: fast must be under slow' }) }));
   await page.context().route(/\/api\/v1\/indicators$/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(REGISTRY) }));
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) =>
     r.fulfill({
@@ -200,6 +201,15 @@ for (const theme of ['light', 'dark'] as const) {
     await expect.poll(async () => (await canvas.boundingBox())!.height).toBe(plain + 144);
     expect(await page.evaluate(() => (document.scrollingElement?.scrollWidth ?? 0) <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: join(SHOTS, `live-indicators-${theme}.png`), fullPage: true });
+
+    // What only the door can judge: its reason stands over the last chart, and goes with the next good number.
+    await add.getByLabel('fast').fill('30');
+    await add.getByLabel('fast').press('Enter');
+    await expect(chart).toContainText('macd:30:26:9: fast must be under slow');
+    await expect(chart.locator('[data-rc="legend"]')).toContainText('MACD 12, 26, 9');
+    await add.getByLabel('fast').fill('12');
+    await add.getByLabel('fast').press('Enter');
+    await expect(chart).not.toContainText('fast must be under slow');
 
     await add.getByRole('button', { name: 'Remove RSI 14' }).click();
     await expect.poll(async () => (await canvas.boundingBox())!.height).toBe(plain + 72);

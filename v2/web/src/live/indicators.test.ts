@@ -51,6 +51,7 @@ describe('the choice', () => {
   it('keeps only what the registry knows, inside its limits', () => {
     const asked = { tf: 7, ind: ['foo:1', 'ema:20', 'ema:1', 'ema', 'bb:20:2.3', 'bb:20:2.5', 'vwap', 'rsi:14', 'rsi:9'] };
     expect(clean(asked, REGISTRY)).toEqual({ tf: 1, ind: ['ema:20', 'bb:20:2.5', 'rsi:14'] });
+    expect(clean({ tf: 5, ind: ['bb:020:2.0', 'bb:20:2'] }, REGISTRY)).toEqual({ tf: 5, ind: ['bb:20:2'] });
     const fine = { tf: 5, ind: ['ema:20'] };
     expect(clean(fine, REGISTRY)).toBe(fine);
   });

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CandleChart } from '../components';
+import { linePoints } from '../components/candles';
 import { IndicatorMenu } from './IndicatorMenu';
 import { lastIsForming, type Bars } from './bars';
 import sample from './bars.sample.json';
@@ -66,6 +67,19 @@ describe('IndicatorMenu', () => {
     const onChange = menu(['ema:20', 'vwap']);
     fireEvent.click(button('Remove EMA 20'));
     expect(onChange).toHaveBeenCalledWith(['vwap']);
+  });
+});
+
+describe('the colour of a point', () => {
+  const tones = { muted: 'grey', pos: 'up', neg: 'down' };
+  const drawn = (kind: 'line' | 'hist', running: boolean) =>
+    linePoints([60, 120, 180, 240, 300], { name: '', kind, v: [null, 1, -1, 2, -2] }, 2, running, tones).map((p) => ('color' in p ? p.color : 'value' in p ? 'own' : 'gap'));
+
+  it("is grey before `from`, and a line's running stretch starts at the point before it", () => {
+    expect(drawn('line', false)).toEqual(['gap', 'grey', 'own', 'own', 'own']);
+    expect(drawn('line', true)).toEqual(['gap', 'grey', 'own', 'grey', 'grey']);
+    expect(drawn('hist', false)).toEqual(['gap', 'grey', 'down', 'up', 'down']);
+    expect(drawn('hist', true)).toEqual(['gap', 'grey', 'down', 'up', 'grey']);
   });
 });
 

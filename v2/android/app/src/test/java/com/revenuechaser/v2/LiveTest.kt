@@ -64,7 +64,7 @@ internal const val LIVE_REGISTRY = """{"sizes":[1,5,15],"limits":{"price":4,"own
     {"id":"vwap","label":"VWAP","rule":"mean price of the day so far, weighted by volume","pane":"price","presets":[[]],"params":[]},
     {"id":"bb","label":"Bollinger","rule":"mean and standard deviations around it","pane":"price","presets":[[20,2.0]],"params":[{"name":"length","min":2,"max":400,"step":1},{"name":"deviations","min":0.5,"max":4,"step":0.5}]},
     {"id":"rsi","label":"RSI","rule":"average gain against average loss","pane":"own","presets":[[14]],"params":[{"name":"length","min":2,"max":100,"step":1}]},
-    {"id":"macd","label":"MACD","rule":"fast mean minus slow mean, and its signal","pane":"own","presets":[[12,26,9]],"params":[{"name":"fast","min":2,"max":200,"step":1},{"name":"slow","min":2,"max":400,"step":1},{"name":"signal","min":2,"max":200,"step":1}]}]}"""
+    {"id":"macd","label":"MACD","rule":"fast mean minus slow mean, and its signal","pane":"own","presets":[[12,26,9]],"params":[{"name":"fast","min":2,"max":200,"step":1},{"name":"slow","min":2,"max":200,"step":1},{"name":"signal","min":2,"max":200,"step":1}]}]}"""
 
 class LiveTest {
     @Before @After fun emptyHub() = QuoteHub.reset()
@@ -273,6 +273,7 @@ class LiveTest {
         // Only what the registry knows, inside its limits.
         val old = LiveChoice(7, listOf("foo:1", "ema:20", "ema:1", "ema", "bb:20:2.3", "bb:20:2.5", "vwap", "rsi:14", "rsi:9"))
         assertEquals(LiveChoice(1, listOf("ema:20", "bb:20:2.5", "rsi:14")), clean(old, registry))
+        assertEquals(LiveChoice(5, listOf("bb:20:2")), clean(LiveChoice(5, listOf("bb:020:2.0", "bb:20:2")), registry))
     }
 
     @Test fun `what an Add button puts on, and what a typed number becomes`() {

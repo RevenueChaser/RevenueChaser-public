@@ -20,10 +20,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.contract.RcColors
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -100,12 +103,13 @@ private fun keyOf(id: String, values: List<BigDecimal>) = (listOf(id) + values.m
 
 fun allowed(p: IndicatorParam, v: BigDecimal): Boolean = v >= p.min && v <= p.max && v.remainder(p.step).signum() == 0
 
-/** Without what the registry does not know or allow: an old choice must not leave the chart empty. */
+/** Without what the registry does not know or allow, and each key as the door writes it: an old choice must not leave the
+ * chart empty. */
 fun clean(choice: LiveChoice, registry: IndicatorRegistry): LiveChoice {
     val used = mutableMapOf<Boolean, Int>()
     return LiveChoice(
         choice.tf.takeIf { it in registry.sizes } ?: 1,
-        choice.ind.filter { key ->
+        choice.ind.map { keyOf(idOf(it), valuesOf(it)) }.distinct().filter { key ->
             val row = registry.row(key) ?: return@filter false
             val values = valuesOf(key)
             if (values.size != row.params.size || !row.params.zip(values).all { (p, v) -> allowed(p, v) }) return@filter false
@@ -145,7 +149,7 @@ fun IndicatorMenu(registry: IndicatorRegistry, on: List<String>, onChange: (List
         on.forEachIndexed { at, key ->
             val row = registry.row(key) ?: return@forEachIndexed
             val values = valuesOf(key)
-            key(key) {
+            key(at, row.id) {   // the box keeps the keyboard while its number changes
                 Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Swatch(c.line(at))
                     Text(row.label, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -176,14 +180,20 @@ fun IndicatorMenu(registry: IndicatorRegistry, on: List<String>, onChange: (List
     }
 }
 
-/** One of an indicator's numbers. It is taken when the box is left or the keyboard's Done is pressed, not at every key;
- * [onDone] says whether it was, and else the box shows the old one again. */
+/** One of an indicator's numbers. It is taken a second after the last key, for a press on another button does not leave the
+ * box, or at the keyboard's Done. [onDone] says whether it was; left with one that was not, the box shows the old one. */
 @Composable
 private fun NumberBox(label: String, value: String, onDone: (String) -> Boolean) {
     val c = LocalRc.current
     val focus = LocalFocusManager.current
     var typed by remember(value) { mutableStateOf(value) }
     var inside by remember { mutableStateOf(false) }
+    val take by rememberUpdatedState(onDone)
+    LaunchedEffect(typed) {
+        if (typed == value) return@LaunchedEffect
+        delay(1_000L)
+        take(typed)
+    }
     BasicTextField(
         typed, { typed = it }, singleLine = true,
         textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp, fontFamily = Inter),
@@ -191,7 +201,7 @@ private fun NumberBox(label: String, value: String, onDone: (String) -> Boolean)
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         modifier = Modifier.width(48.dp).height(28.dp).semantics { contentDescription = label }
-            .onFocusChanged { now -> if (inside && !now.isFocused && !onDone(typed)) typed = value; inside = now.isFocused },
+            .onFocusChanged { now -> if (inside && !now.isFocused && !take(typed)) typed = value; inside = now.isFocused },
         decorationBox = { inner ->
             Box(
                 Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(6.dp)).background(c.inputBg).padding(horizontal = 8.dp),

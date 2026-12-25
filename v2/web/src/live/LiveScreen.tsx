@@ -187,15 +187,6 @@ export default function LiveScreen() {
   const [choice, setChoice] = useState(() => startChoice(start)); // one for every ticker
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [menu, setMenu] = useState(false);
-  useEffect(() => {
-    let gone = false;
-    loadRegistry().then((got) => {
-      if (gone) return;
-      setRegistry(got);
-      setChoice((c) => clean(c, got));
-    }, () => undefined); // the plain chart needs no registry
-    return () => { gone = true; };
-  }, []);
   function chooseChart(next: Choice) {
     setChoice(next);
     keepChoice(next);
@@ -210,6 +201,15 @@ export default function LiveScreen() {
   const tickers = list?.tickers ?? [];
   // The first ticker is open from the start, so the pane never jumps in later.
   const sym = asked ?? tickers[0] ?? null;
+  useEffect(() => {
+    let gone = false;
+    loadRegistry().then((got) => {
+      if (gone) return;
+      setRegistry(got);
+      setChoice((c) => clean(c, got));
+    }, () => undefined); // the plain chart needs no registry
+    return () => { gone = true; };
+  }, [sym]); // read once; after a failed read the next ticker asks again
 
   const open = marketOpen(nowMs, feed.closes) && feed.trading_day !== false;
   // A tab hidden for longer lets the option contracts go, until it is looked at again. Not while the market is closed:

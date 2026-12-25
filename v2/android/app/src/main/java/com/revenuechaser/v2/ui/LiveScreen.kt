@@ -322,7 +322,7 @@ fun LivePane(sym: String, ui: LiveUiState, feed: Feed, reached: Boolean, live: B
             Box(Modifier.weight(1f)) { QuoteMark(q, feed.notLive[sym], nowMs, live, whole = true) }
             RcToggle("Options flow", ui.flowOn) { ui.showFlow(!ui.flowOn) }
         }
-        CoQuiet("Trades minute by minute, as IBKR streams them. Up to four tickers are charted at once.")
+        CoQuiet("Trades, ${bars?.tf?.takeIf { it > 1 }?.let { "$it minutes a candle" } ?: "minute by minute"}, as IBKR streams them. Up to four tickers are charted at once.")
         RcSegmented(listOf(COMPACT to COMPACT, EXPANDED to EXPANDED), size, Modifier) { size = it }
         ui.registry?.let { registry ->
             var menu by rememberSaveable { mutableStateOf(false) }

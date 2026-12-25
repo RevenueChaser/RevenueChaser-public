@@ -49,12 +49,13 @@ export function IndicatorMenu({ registry, on, onChange }: Props) {
           const next = nextKey(r, on);
           const full = used(r.pane) >= registry.limits[r.pane];
           const why = next === null ? `${r.label} is on already`
-            : full ? `At most ${registry.limits[r.pane]} ${r.pane === 'price' ? 'over the candles' : 'under the chart'}` : undefined;
+            : full ? `At most ${registry.limits[r.pane]} ${r.pane === 'price' ? 'over the candles' : 'under them'}` : undefined;
           return (
             <button key={r.id} type="button" className="rc-button" disabled={why !== undefined} title={why ?? r.rule}
               onClick={() => next !== null && onChange([...on, next])}>{r.label}</button>
           );
         })}
+        <span>At most {registry.limits.price} over the candles and {registry.limits.own} under them.</span>
       </p>
     </div>
   );

@@ -58,10 +58,11 @@ export const idOf = (key: string) => key.split(':')[0];
 export const valuesOf = (key: string) => key.split(':').slice(1).map(Number);
 const keyOf = (id: string, values: number[]) => [id, ...values].join(':');
 
-/** Without what the registry does not know or allow: an old address must not leave the chart empty. */
+/** Without what the registry does not know or allow, and each key as the door writes it (`bb:20:2.0` is `bb:20:2`): an old
+ * address must not leave the chart empty. */
 export function clean(choice: Choice, registry: Registry): Choice {
   const left = { ...registry.limits };
-  const ind = choice.ind.filter((key) => {
+  const ind = [...new Set(choice.ind.map((key) => keyOf(idOf(key), valuesOf(key))))].filter((key) => {
     const row = registry.indicators.find((r) => r.id === idOf(key));
     const values = valuesOf(key);
     const fits = row !== undefined && values.length === row.params.length
@@ -69,7 +70,8 @@ export function clean(choice: Choice, registry: Registry): Choice {
     return fits && left[row.pane]-- > 0;
   });
   const tf = registry.sizes.includes(choice.tf) ? choice.tf : 1;
-  return tf === choice.tf && ind.length === choice.ind.length ? choice : { tf, ind };
+  const next = { tf, ind };
+  return query(next) === query(choice) ? choice : next;
 }
 
 /** The key `Add` puts on: the first preset that is not on yet, then the last one a step longer. */

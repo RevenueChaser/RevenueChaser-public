@@ -32,6 +32,20 @@ type Drawn = {
   tf: number;
 };
 
+/** One series' points, grey where it is not settled or its candle still runs. The library draws the stretch after a line's
+ * point in that point's colour, so the one before the running candle is grey too; a histogram's bar is its own. */
+export function linePoints(
+  t: number[], { kind, v }: Indicator['series'][number], from: number, running: boolean, { muted, pos, neg }: Record<'muted' | 'pos' | 'neg', string>,
+) {
+  const runs = running ? t.length - (kind === 'hist' ? 1 : 2) : t.length;
+  return t.map((at, x) => {
+    const time = at as UTCTimestamp;
+    const value = v[x];
+    if (value === null) return { time };
+    return { time, value, ...(x < from || x >= runs ? { color: muted } : kind === 'hist' ? { color: value >= 0 ? pos : neg } : {}) };
+  });
+}
+
 /** The indicators' series, made again when another set, or another theme, is on; else only their points are new. */
 function paintLines(drawn: Drawn, bars: Bars, height: number, token: (name: string) => string, running: boolean) {
   const { chart, lines, addLine } = drawn;
@@ -58,17 +72,8 @@ function paintLines(drawn: Drawn, bars: Bars, height: number, token: (name: stri
     chart.panes().forEach((p, i) => p.setStretchFactor([height * 0.75, height * 0.25][i] ?? OWN_PX));
     lines.shape = shape;
   }
-  const last = bars.t.length - 1;
   ind.forEach((i, at) => i.series.forEach((s, k) => {
-    lines.series[at][k].setData(bars.t.map((t, x) => {
-      const value = s.v[x];
-      if (value === null) return { time: t as UTCTimestamp };
-      const grey = x < i.from || (running && x === last);
-      return {
-        time: t as UTCTimestamp, value,
-        ...(grey ? { color: muted } : s.kind === 'hist' ? { color: value >= 0 ? pos : neg } : {}),
-      };
-    }));
+    lines.series[at][k].setData(linePoints(bars.t, s, i.from, running, { muted, pos, neg }));
   }));
 }
 
