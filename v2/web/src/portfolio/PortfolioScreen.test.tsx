@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { loadMarks } from '../components/marks';
 import { chartOf, count, largest, money, nextExpiry, ordered, share, symbolsOf, within as days, type Held, type Position } from './data';
 import sample from './portfolio.sample.json';
 import PortfolioScreen from './PortfolioScreen';
@@ -100,10 +101,16 @@ it('says what is wrong with the report in one place, and nothing when nothing is
 });
 
 it('without a key it waits and shows no figure (KPF5, SH9b)', async () => {
-  const { container } = open({ ok: true, state: 'no_key', message: 'Waiting for the IBKR key.', warnings: ['The IBKR key is not set, so no new report comes in.'], accounts: [] });
+  const { container } = open({ ok: true, state: 'no_key', message: 'Waiting for the IBKR key.', warnings: [], accounts: [] });
   expect((await screen.findByText('Waiting for the IBKR key.')).closest('[data-rc="notice"]')).toBeTruthy();
   expect(container.querySelectorAll('[data-rc="notice"]')).toHaveLength(1);
   expect(container.querySelector('.rc-tile, table, canvas')).toBeNull();
+});
+
+it('before the first report it still says when the key ends (KPF5)', async () => {
+  const { container } = open({ ok: true, state: 'empty', message: 'Waiting for the first report.', warnings: ['The IBKR key ends in 12 days. Make a new one.'], accounts: [] });
+  await screen.findByText('Waiting for the first report.');
+  expect([...container.querySelectorAll('[data-rc="notice"]')].map((n) => n.textContent)).toEqual(['Waiting for the first report.', 'The IBKR key ends in 12 days. Make a new one.']);
 });
 
 it('REFRESH reads again and starts nothing; a store that cannot be read says so and the figures stay (KPF6, SH9a)', async () => {
@@ -115,6 +122,18 @@ it('REFRESH reads again and starts nothing; a store that cannot be read says so 
   expect(names(await table())).toHaveLength(9);
   expect(reads(calls)).toEqual(['/api/portfolio/v2', '/api/portfolio/v2']);
   expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+});
+
+it('names no holding in any request: every tile is the monogram, also where a mark is held (KPF7)', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => json({ NVDA: 'v1', MSFT: 'v1' })));
+  await act(loadMarks);
+  const { calls } = open();
+  const t = await table();
+  expect(t.querySelector('img')).toBeNull();
+  expect(t.querySelector('.rc-symbol-letters')?.textContent).toBe('NV');
+  expect(calls.filter((c) => /NVDA|MSFT/.test(c.url))).toEqual([]);
+  vi.stubGlobal('fetch', vi.fn(() => json({})));
+  await act(loadMarks);
 });
 
 it('another login gets the refusal and nothing else (KPF7)', async () => {

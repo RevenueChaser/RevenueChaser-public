@@ -135,8 +135,9 @@ export function nextExpiry(positions: readonly Position[], nowMs: number): Posit
   return coming.reduce<Position | null>((first, p) => (first === null || (p.expiry as string) < (first.expiry as string) ? p : first), null);
 }
 
+/** A future has no share of the account, so it is never the largest. */
 export const largest = (positions: readonly Position[]) =>
-  positions.reduce<Position | null>((top, p) => (top === null || Math.abs(p.value_base) > Math.abs(top.value_base) ? p : top), null);
+  positions.filter((p) => p.share !== null).reduce<Position | null>((top, p) => (top === null || Math.abs(p.value_base) > Math.abs(top.value_base) ? p : top), null);
 
 export const RANGES = ['1M', '3M', '6M', '1Y'] as const;
 export type Range = (typeof RANGES)[number];

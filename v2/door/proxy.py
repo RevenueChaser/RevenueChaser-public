@@ -1,4 +1,4 @@
-"""The door's proxy: the route table, the three classes, and the one function that authorises a request.
+"""The door's proxy: the route table, the four classes, and the one function that authorises a request.
 
 Run plan row 7 (#1317, epic #1238). The dashboard on port 8000 keeps the DuckDB writer and the job queue; v2 adds
 no second writer, so every press a v2 screen makes is the dashboard's own route, reached through here.

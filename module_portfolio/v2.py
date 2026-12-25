@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 KEY_WARN_DAYS = 30
 #: The sector column's word for what has no sector of its own.
 FUNDS, OTHER = "Funds", "Other"
+#: Kinds whose value in the report is the whole contract, not money in the account: they have no share of it.
+NOTIONAL = ("FUT", "CFD")
 KIND_WORDS = {"BOND": "Bonds", "BILL": "Bonds", "FUND": FUNDS, "CASH": "Currency", "CRYPTO": "Crypto", "FUT": "Futures",
               "FOP": "Futures", "CMDTY": "Commodities"}
 
@@ -37,7 +39,7 @@ def answer(files: Mapping[str, Path], *, key_set: bool, key_ends: str | None, ac
            "accounts": [{"name": r["account"], "base": r["base_currency"]} for r in reports]}
     if not reports:
         said = (last or {}).get("said") or ""
-        return {**out, "state": "empty" if key_set else "no_key",
+        return {**out, "state": "empty" if key_set else "no_key", "warnings": out["warnings"] if key_set else [],
                 "message": said if key_set and said else "Waiting for the first report." if key_set
                 else "Waiting for the IBKR key."}
     index = account if 0 <= account < len(reports) else 0
@@ -118,6 +120,7 @@ def _positions(rows: list[dict], before: dict[str, float] | None, total: float |
     known = {r["ticker"]: r for r in read.identity(tickers)} if tickers else {}
     funds = {r["ticker"] for r in read.etf_names(tickers)} if tickers else set()
     reports = {**earnings_dates.stored_next_dates(), **earnings_dates.calendar_next_dates()} if tickers else {}
+    shares = {r["ticker"]: r["conid"] for r in rows if r["kind"] == "STK" and r["ticker"]}
     out = []
     for r in rows:
         ticker, kind = r["ticker"], r["kind"]
@@ -128,12 +131,12 @@ def _positions(rows: list[dict], before: dict[str, float] | None, total: float |
         out.append({
             "id": r["conid"], "ticker": ticker, "symbol": r["symbol"], "name": company.get("name") or r["name"],
             "etf": ticker in funds, "kind": kind, "sector": _sector(kind, ticker, company, funds),
-            "group": (r["underlying_conid"] or r["underlying"] or r["conid"]) if option else r["conid"],
+            "group": (r["underlying_conid"] or shares.get(ticker) or r["underlying"] or r["conid"]) if option else r["conid"],
             "underlying": r["underlying"] if option else None, "currency": r["currency"], "quantity": r["quantity"],
             # None: no earlier report to compare with. A position the earlier report did not have is all new.
             "moved": None if before is None else r["quantity"] - before.get(r["conid"], 0.0),
             "cost_price": r["cost_price"], "price": r["price"], "value": r["value"], "value_base": r["value_base"],
-            "share": _share(r["value_base"], total), "pnl": r["pnl"],
+            "share": _share(r["value_base"], total) if kind not in NOTIONAL else None, "pnl": r["pnl"],
             "pnl_share": _share(r["pnl"], abs(r["cost"]) if r["cost"] else None),
             "pnl_base": r["pnl"] * to_base if r["pnl"] is not None and to_base is not None else None,
             "cost_base": r["cost"] * to_base if r["cost"] is not None and to_base is not None else None,
@@ -150,9 +153,12 @@ def _sector(kind: str, ticker: str | None, company: dict, funds: set[str]) -> st
 
 
 def _sectors(positions: list[dict], cash: float | None, total: float | None) -> list[dict]:
-    """The account by sector, cash included, the largest first; an option counts under its share's sector."""
+    """The account by sector, cash included, the largest first; an option counts under its share's sector and a
+    future not at all."""
     sums: dict[str, float] = {}
     for p in positions:
+        if p["kind"] in NOTIONAL:
+            continue
         sums[p["sector"]] = sums.get(p["sector"], 0.0) + p["value_base"]
     if cash:
         sums["Cash"] = cash

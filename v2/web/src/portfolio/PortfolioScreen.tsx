@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readLive } from '../board/live';
 import { AppBar, Banner, ChartBlock, CommandBox, Notice, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, SortableHeader, StatusLine, SymbolTile, Tile } from '../components';
 import { nowFromSearch, openBoard, useSearch, V2_BOARDS } from '../components/boards';
-import { useJobEnds } from '../components/jobs';
 import { ADD_LATER } from '../components/views';
 import { footerLine, nextSort, signTone, stamp } from '../format/format';
 import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
@@ -42,7 +41,6 @@ export default function PortfolioScreen() {
   const [why, setWhy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const again = useCallback(() => setTurn((n) => n + 1), []);
-  useJobEnds(BOARD, again);
 
   useEffect(() => {
     let live = true;
@@ -92,7 +90,7 @@ export default function PortfolioScreen() {
         {why !== null && <Notice tone="neg">{held === null ? why : `The figures below were read before; the board could not be read now (${why}).`}</Notice>}
         {d !== null && d.state !== 'ok' && <Notice>{d.message}</Notice>}
         {held?.sample === true && <Banner>Sample data: every figure below is invented.</Banner>}
-        {held !== null && held.warnings.length > 0 && <Notice tone="amber">{held.warnings.join(' ')}</Notice>}
+        {d !== null && d.warnings.length > 0 && <Notice tone="amber">{d.warnings.join(' ')}</Notice>}
         {d === null && reading && <SkeletonRows widths={['24%', '10%', '26%', '40%']} rows={12} running="Loading the last report…" />}
         {held !== null && (
           <>
@@ -189,7 +187,7 @@ function PositionRow({ p, under, d, nowMs, symbol, lists, onOpen }: RowProps) {
     <tr data-under={under || undefined}>
       <th scope="row">
         <span className="rc-pf-name">
-          {under || p.ticker === null ? <i /> : <SymbolTile ticker={p.ticker} etf={p.etf} lists={lists} onOpen={() => onOpen(p.ticker as string)} />}
+          {under || p.ticker === null ? <i /> : <SymbolTile ticker={p.ticker} etf={p.etf} mark={false} lists={lists} onOpen={() => onOpen(p.ticker as string)} />}
           <span className="rc-pf-stack">
             <b>{title}</b>
             <small>{about}</small>

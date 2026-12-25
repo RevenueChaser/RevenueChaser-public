@@ -405,7 +405,8 @@ one component with one fallback, never two layouts.
 - **The mark is served by us, never hot-linked and never taken from another product's icon set.** TradingView's
   and Unusual Whales' sets are their assets: no file, sprite or URL of theirs is copied into this repository or
   fetched by a screen. A mark enters the cache only through the job below, and the door serves it from our own
-  store (`/api/v1/marks`), so a screen makes no outbound request.
+  store (`/api/v1/marks`), so a screen makes no outbound request. **Portfolio draws monograms only** (#1818): a mark is
+  asked for by its ticker, and the door's log and the browser's cache may not name a holding.
 - **The source is Finnhub's company profile** (`finnhub/logo`, #1858; avo, 23 Dec 2026: *"Yine de Finnhub"*, after its
   terms were read: `docs/v2/logo-licence.md`). It replaces the two services measured on 21 Nov 2026; FMP is not used
   anywhere. An ETF wears its issuer's logo, from Logo.dev.

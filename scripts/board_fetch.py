@@ -134,6 +134,9 @@ def run(board: str) -> int:
             body = {"error": r.text[:200]}
         if r.status_code != 202:
             out = {"status": "refused", "http": r.status_code, "error": body.get("error")}
+            if board == "portfolio" and r.status_code == 400:       # no IBKR key yet: the board says so, no run failed
+                print(json.dumps({"board": board, **out}))
+                return EXIT_NOT_READY
         else:
             out = {"status": "timeout", "job_id": body["job_id"]}
             while time.monotonic() <= deadline:

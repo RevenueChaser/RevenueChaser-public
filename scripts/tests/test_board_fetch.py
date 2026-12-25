@@ -131,6 +131,16 @@ def test_each_board_posts_exactly_the_form_fields_its_route_takes(seams, board):
     assert set(cli.FORM) == {"relatedness", "portfolio"}, "another board with a field needs its own words here"
 
 
+def test_a_portfolio_without_its_key_is_not_a_failed_run(seams, monkeypatch, capsys):
+    """#1818: the hourly task must not fail 24 times a day until the owner's key is set; another refusal still does."""
+    refused = {"code": 400}
+    monkeypatch.setattr(cli.httpx, "post", lambda *_a, **_k: _Resp(refused["code"], {"ok": False, "error": "no key"}))
+    assert cli.main(["portfolio"]) == cli.EXIT_NOT_READY and _line(capsys)["error"] == "no key"
+    assert cli.main(["swing"]) == 1
+    refused["code"] = 409
+    assert cli.main(["portfolio"]) == 1
+
+
 def test_it_waits_for_no_session_bar(seams, monkeypatch):
     """Profiles are scored against each other, so there is no SPY bar to wait for -- and Sunday 22:15 has none."""
     monkeypatch.setattr(cli.ledger, "d01_has_session", lambda session, ticker: False)

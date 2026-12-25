@@ -1,4 +1,4 @@
-"""v2 step 7 (#1317): the door's proxy — its route table, the three classes and the one function that authorises.
+"""v2 step 7 (#1317): the door's proxy — its route table, the four classes and the one function that authorises.
 
 Everything a request is allowed or refused by lives in :func:`v2.door.proxy.decide`, which takes a method, a path
 and the request's headers and returns a decision. That is deliberate: route authorisation is the kind of logic the

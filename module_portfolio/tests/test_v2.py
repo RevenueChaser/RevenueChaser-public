@@ -66,6 +66,21 @@ def test_an_option_stands_with_its_share_and_a_foreign_listing_has_no_ticker_of_
     assert held["105"]["sector"] == "Bonds" and held["106"]["sector"] == "Funds" and held["106"]["etf"] is True
 
 
+def test_an_option_stands_with_its_share_also_when_the_query_has_no_underlying_conid():
+    rows = [{k: v for k, v in p.items() if k != "underlyingConid"} for p in xml.POSITIONS]
+    job.run(lambda: xml.report(xml.statement(rows)), now=THURSDAY)
+    assert _by_id(_answer())["104"]["group"] == "101"
+
+
+def test_a_future_has_no_share_of_the_account():
+    """Its value in the report is the whole contract, many times the money in it."""
+    rows = (*xml.POSITIONS, xml.position("ZZH7", "107", 1, 5000.0, 4990.0, assetCategory="FUT", multiplier="50"))
+    job.run(lambda: xml.report(xml.statement(rows)), now=THURSDAY)
+    got = _answer()
+    assert _by_id(got)["107"]["share"] is None and _by_id(got)["107"]["pnl"] == pytest.approx(500)
+    assert sum(s["share"] for s in got["sectors"]) == pytest.approx(1)
+
+
 def test_what_was_bought_since_the_report_before_it():
     earlier = [{**p, "reportDate": "20261222"} for p in xml.POSITIONS[:2]]
     earlier[0].update(position="80", positionValue="4000")
@@ -123,6 +138,8 @@ def test_the_warnings_say_only_what_is_wrong():
     assert _answer()["state"] == "empty" and _answer()["message"] == "Waiting for the first report."
     waiting = _answer(key_set=False, key_ends=None)
     assert waiting["state"] == "no_key" and waiting["message"] == "Waiting for the IBKR key." and "value" not in waiting
+    assert waiting["warnings"] == [], "the message says it already"
+    assert _answer(key_ends="2026-12-24")["warnings"] == ["The IBKR key ends today. Make a new one."]
     job.run(xml.report, now=THURSDAY)
     assert _answer(key_ends=None)["warnings"] == []
     assert _answer(key_ends="2027-01-23")["warnings"] == ["The IBKR key ends in 30 days. Make a new one."]
