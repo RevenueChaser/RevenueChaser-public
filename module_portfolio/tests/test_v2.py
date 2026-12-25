@@ -227,9 +227,7 @@ def test_the_other_answers_hold_nothing_of_it(ask):
     for path in paths:
         text = ask(url=path).text
         assert not [v for v in ("AAAA", "BB-B", "INVENTED CO", "14700.0", "4500.0", "…789") if v in text], path
-
-
-def test_settings_has_no_sample_of_its_tables(ask):
+    # Settings shows five rows of a table it samples; of these it has no sample.
     for table in ("portfolio_reports", "portfolio_positions", "portfolio_cash", "portfolio_values", "portfolio_status"):
         assert ask(url=f"/api/settings/sample/{table}").status_code == 404, table
 
