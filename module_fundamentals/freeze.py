@@ -119,3 +119,58 @@ def freeze_turnaround(payload: dict, *, run_id: str | None = None, now=None) -> 
         TURN_SOURCE, TURN_LABEL, payload, rows_key="turnaround", to_rows=turnaround_picks,
         model_version=turnaround_model_version(payload.get("setting_overrides")), run_id=run_id, now=now, anchor=ledger.spy_anchor_problem,
         bar_gaps=ledger.ohlc_gaps)
+
+
+# ── Long-term list (#61): every ranked name, once a month, for a forward test fixed before any return is read ──
+LT_SOURCE = "fundamentals_long_term"
+LT_LABEL = "Fundamentals long-term"
+_LT_HASHED = ("LT_F_MIN_INPUTS", "LT_NEUTRAL", "LT_SESSIONS", "LT_MIN_SESSIONS", "LT_MIN_NOTIONAL", "LT_MAX_ONE_CONTRACT",
+              "LT_FREEZE_LAST_DAY", "LT_GAP_MAX_SHARE")
+
+
+def long_term_model_version(overrides: dict | None = None) -> str:
+    """The list ranks the board's own scan, so the board's version and saved settings are part of its version."""
+    return ledger.model_version(config.LT_SELECTION_VERSION, {**{name: getattr(config, name) for name in _LT_HASHED},
+                                                              "SELECTION_VERSION": config.SELECTION_VERSION, **effective_config(overrides)})
+
+
+def long_term_picks(items: list[dict]) -> list[dict]:
+    """Every ranked name; ``bucket`` keeps the three parts ("F86.8 M21.5 L85.0", "L-" without a reading), which the
+    next Fetch would otherwise replace with the payload file."""
+    return [{
+        "subject": c["ticker"], "rank": c["rank"], "score": c["score"], "bucket": f"F{c['f']} M{c['m']} L{c.get('l', '-')}",
+        "market_cap": c.get("market_cap"), "sector": c.get("sector"), "shown_price": c.get("price"),
+        "stop": None, "target": None,
+    } for c in items]
+
+
+def freeze_long_term(payload: dict, *, run_id: str | None = None, now=None) -> ledger.Outcome:
+    """Freeze the whole ranked list once in a calendar month, in its first ``LT_FREEZE_LAST_DAY`` days.
+
+    Unlike the board, a few names without the session's bar do not refuse the day (1,735 names would hardly ever be
+    complete): they are left out, the others keep their rank, and the job note counts them."""
+    gaps: dict[str, str] = {}
+
+    def refused(session) -> str | None:
+        if session.day > config.LT_FREEZE_LAST_DAY:
+            return f"it freezes in the first {config.LT_FREEZE_LAST_DAY} days of a month only"
+        newest = ledger.newest_day(LT_SOURCE)
+        if newest and newest["forecast_date"][:7] == session.isoformat()[:7]:
+            return f"already frozen this month, for {newest['forecast_date']}"
+        if not (payload.get("long_term_summary") or {}).get("leaps_days"):
+            return "the LEAPS part was not read"
+        if why := ledger.spy_anchor_problem(session):
+            return why
+        names = [c["ticker"] for c in payload["long_term"]]
+        gaps.update(ledger.ohlc_gaps(session, names))
+        if len(gaps) > config.LT_GAP_MAX_SHARE * len(names):
+            return f"{len(gaps):,} of {len(names):,} names lack a complete {session} daily bar"
+        return None
+
+    out = ledger.freeze_board(
+        LT_SOURCE, LT_LABEL, payload, rows_key="long_term", anchor=refused,
+        to_rows=lambda items: [p for p in long_term_picks(items) if p["subject"] not in gaps],
+        model_version=long_term_model_version(payload.get("setting_overrides")), run_id=run_id, now=now)
+    if out.frozen and gaps:
+        ledger.add_note(f"{LT_LABEL}: {len(gaps):,} names without a complete session bar left out: {', '.join(sorted(gaps)[:10])}.")
+    return out

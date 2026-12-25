@@ -5,8 +5,10 @@ import json
 from datetime import date
 
 import duckdb
+import pytest
 
-from revenuechaser.module_fundamentals import config, long_term, report
+from revenuechaser.core import ledger, rawstore
+from revenuechaser.module_fundamentals import config, freeze, long_term, report
 from revenuechaser.rcdata import read
 
 GOOD = {"ro40": 60.0, "ro40_basis": "TTM", "roic": 0.30, "gross_margin": 0.70, "net_debt_ebitda": -1.0,
@@ -143,3 +145,47 @@ def test_a_payload_stored_before_the_list_draws_no_key():
     head = report.v2_head_part({"candidates": []})["fund-head"]
     assert "long_term_dates" not in head
     assert report.render_fundamental_board({"candidates": []})[1] is None
+
+
+# ── the monthly frozen list ──────────────────────────────────────────────────
+
+def test_the_long_term_model_version_is_golden_and_moves_with_a_saved_setting():
+    assert freeze.long_term_model_version({}) == "1+48c4949d"        # a changed number or board version: bump and update
+    assert freeze.long_term_model_version({"RO40_MIN": 30.0}) != freeze.long_term_model_version({})
+
+
+@pytest.fixture
+def january(monkeypatch):
+    """A ranked list of 100 names on 5 Jan 2027, every bar complete; ``set`` changes the session and the gaps."""
+    now = {"session": date(2027, 1, 5), "gaps": {}}
+    monkeypatch.setattr(ledger, "session_gate", lambda _now=None: (now["session"], None))
+    monkeypatch.setattr(ledger, "spy_anchor_problem", lambda _day: None)
+    monkeypatch.setattr(ledger, "ohlc_gaps", lambda _day, _names: now["gaps"])
+    rows = [{"ticker": f"T{i}", "rank": i, "score": 90 - i / 10, "f": 80.0, "m": 70.5, **({"l": 60.0} if i % 2 else {})}
+            for i in range(1, 101)]
+    payload = {"data_quality": {}, "setting_overrides": {}, "long_term": rows, "long_term_summary": {"leaps_days": 13}}
+    return now, payload
+
+
+def test_the_whole_list_freezes_once_a_month_with_its_parts(january):
+    now, payload = january
+    now["gaps"] = {"T3": ledger.NO_SESSION_BAR}
+    assert freeze.freeze_long_term(payload, run_id="t61").frozen == 99
+    rows = rawstore.query("SELECT subject, rank, bucket FROM forecast_ledger WHERE source = 'fundamentals_long_term' "
+                          "ORDER BY rank LIMIT 3", db="forecast")
+    assert rows == [{"subject": "T1", "rank": 1, "bucket": "F80.0 M70.5 L60.0"},
+                    {"subject": "T2", "rank": 2, "bucket": "F80.0 M70.5 L-"},
+                    {"subject": "T4", "rank": 4, "bucket": "F80.0 M70.5 L-"}]
+    now["session"] = date(2027, 1, 6)
+    assert "already frozen this month" in freeze.freeze_long_term(payload, run_id="t61").reason
+    now["session"] = date(2027, 2, 2)
+    assert freeze.freeze_long_term(payload, run_id="t61").frozen == 99
+
+
+def test_what_refuses_the_month(january):
+    now, payload = january
+    assert "LEAPS part was not read" in freeze.freeze_long_term({**payload, "long_term_summary": {}}).reason
+    now["gaps"] = {f"T{i}": ledger.NO_SESSION_BAR for i in (1, 2, 3)}
+    assert "3 of 100 names lack" in freeze.freeze_long_term(payload).reason
+    now.update(gaps={}, session=date(2027, 1, 11))
+    assert "first 10 days" in freeze.freeze_long_term(payload).reason
