@@ -3087,7 +3087,11 @@ def api_column_fill():
     """The boards' shown columns that stand empty (``app/column_fill.py``, #2910), for home-server's Grafana Home. Read from the
     ops store only: no page is counted here."""
     from . import column_fill
-    return jsonify(ok=True, empty=column_fill.named())
+    try:
+        return jsonify(ok=True, empty=column_fill.named())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("column fill: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
 
 
 @app.route("/api/logs")

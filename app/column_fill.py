@@ -2,7 +2,7 @@
 
 After a job wrote its board, ``jobs.execute`` calls ``after_job``: it reads the files the job left, counts per shown column
 the rows that have a value, and gives the counts to the job's record (``ops.job_runs2.counts["fill"]``). A column that had
-values on the last pages and has almost none now is named from that day until it has values again, or stands on
+values and has almost none now is named from that day until it has values again, or stands on
 ``EMPTY_ON_PURPOSE``. ``GET /api/column-fill`` gives the names; home-server's Grafana Home shows them.
 
 It sees a missing value, not a wrong one. Nothing here opens a board's store, asks a provider or changes a page.
@@ -24,7 +24,6 @@ logger = logging.getLogger(__name__)
 EMPTY = 0.10       # under this share of the rows a column is empty
 FILLED = 0.50      # from this share on it is filled
 MIN_ROWS = 10      # a shorter table is counted and not judged
-PAGES = 3          # how many judged pages back "it was filled" looks
 
 #: (board, column) that is empty on purpose -> the issue that says why. A listed column that fills again is named, so that
 #: the entry goes and cannot hide a later loss.
@@ -85,7 +84,8 @@ def _declared(board: str, layout: dict, data: dict) -> dict:
         body = panel["body"]
         rows = data.get(body.get("rowsFrom"))
         if body["kind"] == "table" and isinstance(rows, list):
-            out[body["rowsFrom"]] = (rows, {c["key"]: (c["label"], built.get(c["key"]) or (lambda row, key=c["key"]: row.get(key)))
+            table = "" if body["rowsFrom"] == "rows" else f"{panel['title']} "        # a second list says which it is
+            out[body["rowsFrom"]] = (rows, {c["key"]: (table + c["label"], built.get(c["key"]) or (lambda row, key=c["key"]: row.get(key)))
                                             for c in body["columns"]})
     return out
 
@@ -153,11 +153,12 @@ def band(n: int, rows: int) -> str:
 
 
 def judged(counts: dict, before: dict, day: str) -> dict:
-    """The board's columns after a page of ``day``: ``{"table.column": {label, last, since?, kind?}}``.
+    """The board's columns after a page of ``day``: ``{"table.column": {label, now, was, since?, kind?}}``.
 
-    ``last`` holds the bands of the last judged pages. ``since`` stands while the column is empty: ``kind`` is ``went`` when
-    most of those pages had it filled, ``start`` when it was empty the first time it was counted. Later empty pages keep
-    the day. A table under ``MIN_ROWS`` changes nothing, and a column the page no longer has is forgotten.
+    ``now`` is the band of this page, ``was`` the last one that was filled or empty: a page between the two decides nothing.
+    ``since`` is the day the column went empty and stands until it is filled again: ``kind`` is ``went`` when it was filled
+    before, ``start`` when it was empty the first time it was counted. A table under ``MIN_ROWS`` changes nothing, and a
+    column the page no longer has is forgotten.
     """
     after = {}
     for table, page in counts.items():
@@ -168,16 +169,14 @@ def judged(counts: dict, before: dict, day: str) -> dict:
                 if old:
                     after[key] = old
                 continue
-            now, last = band(n, page["rows"]), (old or {}).get("last", "")
-            named = {}
-            if now == "e":
-                if "since" in (old or {}):
-                    named = {"since": old["since"], "kind": old["kind"]}
-                elif last.count("f") * 2 > len(last):
+            now, was = band(n, page["rows"]), old["was"] if old else ""
+            named = {k: old[k] for k in ("since", "kind") if old and k in old and now != "f"}
+            if now == "e" and not named:
+                if was == "f":
                     named = {"since": day, "kind": "went"}
-                elif not last and not column.startswith(ARRIVING):
+                elif not old and not column.startswith(ARRIVING):
                     named = {"since": day, "kind": "start"}
-            after[key] = {"label": label, "last": (last + now)[-PAGES:], **named}
+            after[key] = {"label": label, "now": now, "was": was if now == "m" else now, **named}
     return after
 
 
@@ -213,8 +212,8 @@ def named() -> list[dict]:
             table, column = key.split(".", 1)
             item = {"board": board, "name": READERS[board][0], "column": column if table == "rows" else key, "label": state["label"]}
             issue = EMPTY_ON_PURPOSE.get((board, item["column"]))
-            if issue and state["last"].endswith("f"):
+            if issue and state["now"] == "f":
                 out.append({**item, "kind": "listed", "since": None, "issue": issue})
-            elif not issue and "since" in state:
+            elif not issue and state["now"] == "e" and "since" in state:
                 out.append({**item, "kind": state["kind"], "since": state["since"]})
     return sorted(out, key=lambda i: (i["since"] or "", i["name"], i["label"]))

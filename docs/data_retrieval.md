@@ -302,7 +302,7 @@ know its datasets until its due step has run, so it takes them in the drain rath
   it.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts (Earnings Radar, Fundamentals, Swing Potential,
-  Asymmetric Growth, Lifecycle, SEC 13F). `kind` is `went` (it had values on the last pages), `start` (empty the first
+  Asymmetric Growth, Lifecycle, SEC 13F). `kind` is `went` (it had values before), `start` (empty the first
   time it was counted) or `listed` (on the list of columns empty on purpose, and filled again). home-server's Grafana
   Home reads it. The counts behind it are in each job's record, `job_runs2.counts["fill"]`.
 

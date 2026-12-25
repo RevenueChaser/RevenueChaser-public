@@ -124,6 +124,14 @@ def test_a_fault_in_the_count_costs_the_job_nothing(run, monkeypatch, fault):
     assert run(8)["counts"] == {"cards": 12}
 
 
+def test_an_unreadable_ops_store_is_an_answer(monkeypatch):
+    def down(_topic):
+        raise OSError("no ops store")
+    monkeypatch.setattr(ops, "setting_changes", down)
+    answer = dashboard.app.test_client().get("/api/column-fill")
+    assert (answer.status_code, answer.get_json()) == (200, {"ok": False, "error": "OSError"})
+
+
 def test_the_runs_tab_leaves_the_counts_per_column_out(run):
     assert runview.view_row(run(8))["counts"] == {"cards": 12}
 
@@ -142,9 +150,12 @@ def test_the_rule():
     state = column_fill.judged(page(100, a=100, b=30, c=60), state, "d2")
     state = column_fill.judged(page(100, a=10, b=9, c=9, d=2), state, "d3")
     assert {k: v.get("since") for k, v in state.items()} == {"rows.a": None, "rows.b": None, "rows.c": "d3", "rows.d": "d3"}
-    assert state["rows.d"] == {"label": "D", "last": "e", "since": "d3", "kind": "start"}
+    assert state["rows.d"] == {"label": "D", "now": "e", "was": "e", "since": "d3", "kind": "start"}
+    between = column_fill.judged(page(100, c=20), column_fill.judged(page(100, c=20), state, "d4"), "d5")
+    assert column_fill.judged(page(100, c=0), between, "d6")["rows.c"]["since"] == "d3"        # pages between decide nothing
+    assert "since" not in column_fill.judged(page(100, c=50), between, "d6")["rows.c"]
     assert "rows.c" not in column_fill.judged(page(100, a=100), state, "d4")          # the page has it no more
-    assert column_fill.judged(page(100, sh_x=0), {}, "d1") == {"rows.sh_x": {"label": "SH_X", "last": "e"}}     # its filings arrive
+    assert column_fill.judged(page(100, sh_x=0), {}, "d1") == {"rows.sh_x": {"label": "SH_X", "now": "e", "was": "e"}}     # its filings arrive
 
 
 # ── the other boards, on the samples their v2 screens are tested with ──
@@ -166,18 +177,20 @@ def test_every_column_a_screener_draws_is_found_in_its_rows(monkeypatch, tmp_pat
     assert [c for c, (_, n) in counts["rows"]["cols"].items() if n == 0] == []
     if board == "module_fundamentals":
         assert [c for c, (_, n) in counts["turnaround"]["cols"].items() if n == 0] == []
+        assert {label.split()[0] for label, _ in counts["turnaround"]["cols"].values()} == {"Turnaround"}
 
 
 def test_asymmetric_growths_packed_cards_are_counted(monkeypatch, tmp_path):
-    from revenuechaser.module_asymmetric_growth import v2_layout
+    from revenuechaser.module_asymmetric_growth import report
     page = tmp_path / "ag.html"
     monkeypatch.setattr(runners, "ASYMMETRIC_GROWTH_LATEST", page)
-    signals = [{"key": k, "name": k, "passed": 0, "known": n, "total": 1, "subs": []} for k, n in (("growth", 1), ("survival", 1), ("momentum", 0))]
-    card = {**{c["key"]: 1.0 for c in v2_layout.COLUMNS if c["key"] not in ("growth", "survival", "momentum")}, "fcf": None, "signals": signals}
-    _write(payload_path(page), {"schema": 1, "cards": [{**card, "ticker": f"T{i}"} for i in range(3)]})
-    columns = column_fill.count("module_asymmetric_growth")["rows"]["cols"]
-    assert list(columns) == [c["key"] for c in v2_layout.COLUMNS]
-    assert {c for c, (_, n) in columns.items() if n == 0} == {"fcf", "momentum"}
+    envelope = json.loads((SCREENS / "ag.sample.json").read_text(encoding="utf-8"))["envelope"]
+    data = envelope["data"]                  # v2's view holds the payload's rows by column (``v2_split.split``)
+    rows = [None if str(i) in data["odd"] else row for i, row in enumerate(zip(*data["columns"]))]
+    _write(payload_path(page), {**data, "schema": report.PAYLOAD_SCHEMA, "rows": rows})
+    counts = column_fill.count("module_asymmetric_growth")["rows"]
+    assert list(counts["cols"]) == [c["key"] for c in envelope["layout"]["panels"][0]["body"]["columns"]]
+    assert counts["rows"] >= 9 and [c for c, (_, n) in counts["cols"].items() if n == 0] == []
 
 
 def test_sec_13fs_cells_are_counted_by_their_place(monkeypatch, tmp_path):
