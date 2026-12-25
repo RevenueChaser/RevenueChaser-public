@@ -40,17 +40,22 @@
   read as $79B). A holding whose VALUE lies 300 times or more **below** its price has a wrong VALUE or a wrong count,
   and it is read at its price, as above, but where one of these says that the count is wrong:
 
-  - *The filer's own quarter before*, when its lines of the CUSIP agreed with the price then (``AGREE_BAND``): the count
-    of the two, as filed or VALUE over price, that lies nearer to that quarter's, and within ``NEAR`` times. It decides
-    before the other two, so a position that is as large as the quarter before keeps its shares (RADX of Stonepine).
+  - *The filer's own quarter before*, when its lines of the CUSIP agreed with the price then (``AGREE_BAND``): a filed
+    count within ``NEAR`` times of it stays, before any of the others (RADX of Stonepine), and VALUE over price within
+    ``AGREE_BAND`` times of it is the count.
   - *Swapped columns*: the VALUE field times the price is the share field within 1 % (``SWAP_ROOM``), in ``SWAPS`` or
-    more lines of the filing, as one line can look so by chance. They are swapped back.
+    more lines of the filing. They are swapped back, with the filing's other lines that look so at the price of another
+    day (``SWAP_WIDE``). A plain error of units looks swapped at a price near $31.6, the root of 1,000 (Feltz 2016 Q2,
+    Janus 2022 Q3), so such a line is not one of the three.
+  - *No error of units*: a VALUE in the wrong unit is 1,000 or a million times off, within ``UNIT_ROOM`` or one unit of
+    the field. Anything else is a wrong count: dollars in the share field, class B shares under BRK-A.
   - *More than everyone else*: at a price of ``DEAR`` or more, in a filer the median test can judge (``MIN_NAMES``),
     its lines of the CUSIP hold more shares than all the holders whose lines agree with the price, and those are
-    ``AGREE_HOLDERS`` or more: a preferred of $1,000 counted by its face amount, class B shares under BRK-A.
+    ``AGREE_HOLDERS`` or more: a preferred of $1,000 counted by its face amount.
 
-  The VALUE then stands and the shares are VALUE over price. ``share_row_replaced`` on the issues board. Any other wrong
-  count stays priced up. Nothing else changes a filed share count, but a line's units (``LINE_MOVES``).
+  The VALUE then stands and the shares are VALUE over price. ``share_row_replaced`` on the issues board. Nothing
+  else changes a filed share count, but a line's units (``LINE_MOVES``). A low line that agrees with the price of the
+  quarter before is left as filed: this quarter's price is what is wrong (a bond at $1,080 for $1.08).
 - *Each CUSIP named*, per report period, by the first source that answers: (0) ``LINE_MOVES``, the CUSIP of a line
   the company replaced (AstraZeneca's ADS, #1749), under the new line's ticker and with its shares in the new line's
   units: ``line_moved``; (1) Compustat's dated identifier
@@ -230,7 +235,9 @@ COVER_ROOM = 1.0 / SCALE_BAND[0]
 ROW_BAND = 300.0                         # one holding this far from its consensus price is read at that price (#780)
 # When a share count and not the VALUE is wrong (#2850, module doc).
 SWAP_ROOM = 1.01
+SWAP_WIDE = 1.5
 SWAPS = 3
+UNIT_ROOM = 0.05
 DEAR = 300.0                             # dollars a share
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
@@ -625,6 +632,10 @@ _PAIRS = f"""
            ON cp.cik = p.cik AND cp.period = {PREV}
     LEFT JOIN _split sn ON sn.ticker = p.ticker AND sn.period = p.period
     LEFT JOIN _split sp ON sp.ticker = p.ticker AND sp.period = {PREV}"""
+
+
+def _near(a: str, b: str, room: float) -> str:
+    return f"{a} BETWEEN {b} / {room!r} AND {b} * {room!r}"
 
 
 def _successions(con: duckdb.DuckDBPyConnection) -> None:
@@ -1281,24 +1292,32 @@ class OwnershipServe:
                          WHERE l.period = {before} AND l.shares > 0 GROUP BY ALL
                          HAVING sum(l.value_usd * coalesce(x.factor, 1.0)) / sum(l.shares) / any_value(p.px)
                                 BETWEEN {1 / AGREE_BAND!r} AND {AGREE_BAND!r}),
-                 w AS (SELECT f.*, f.value < f.shares * f.px AS low,
-                              low AND f.value / f.factor / f.scale * f.px
-                                BETWEEN f.shares / {SWAP_ROOM!r} AND f.shares * {SWAP_ROOM!r} AS swap,
+                 u AS (SELECT f.*, f.value < f.shares * f.px AS low,
+                              list_bool_or([abs(f.shares * f.px / z - f.value)
+                                            <= {UNIT_ROOM!r} * f.value + f.factor * f.scale
+                                            FOR z IN [1e3, 1e6, 1e-3, 1e-6]]) AS unit,
+                              CASE WHEN {_near("f.value / f.factor / f.scale * f.px", "f.shares", SWAP_WIDE)}
+                                     THEN f.value / f.factor / f.scale
+                                   WHEN low AND {_near("f.value * f.px", "f.shares", SWAP_WIDE)}
+                                     THEN f.value END AS held,
+                              held IS NOT NULL AND NOT unit AND {_near("held * f.px", "f.shares", SWAP_ROOM)} AS swap,
                               m.shares > a.shares AND a.holders >= {AGREE_HOLDERS} AS too_many,
                               abs(ln(f.shares / was.shares)) AS off_filed,
-                              abs(ln(f.value / f.px / was.shares)) AS off_priced
+                              abs(ln(f.value / f.px / was.shares)) AS off_priced,
+                              low AND {_near("f.value / f.shares", "b.px", AGREE_BAND)} AS as_before
                        FROM f JOIN mine m USING (cik, cusip) LEFT JOIN agree a USING (cusip)
-                       LEFT JOIN was ON was.cik = f.cik AND was.cusip = f.cusip),
-                 k AS (SELECT *, CASE WHEN low AND off_priced <= ln({NEAR!r}) AND off_priced < off_filed THEN 'shares'
-                                      WHEN low AND off_filed <= ln({NEAR!r}) THEN 'value'
-                                      WHEN swap AND {SWAPS} <= count(*) FILTER (WHERE swap) OVER (PARTITION BY cik)
-                                        THEN 'swapped'
-                                      WHEN low AND judged AND too_many AND px >= {DEAR!r} THEN 'shares'
+                       LEFT JOIN was ON was.cik = f.cik AND was.cusip = f.cusip
+                       LEFT JOIN _px b ON b.cusip = f.cusip AND b.period = {before}),
+                 w AS (SELECT *, {SWAPS} <= count(*) FILTER (WHERE swap) OVER (PARTITION BY cik) AS swapper FROM u),
+                 k AS (SELECT *, CASE WHEN low AND off_filed <= ln({NEAR!r}) THEN 'value'
+                                      WHEN swapper AND held IS NOT NULL THEN 'swapped'
+                                      WHEN low AND off_priced <= ln({AGREE_BAND!r}) THEN 'shares'
+                                      WHEN low AND (NOT unit OR judged AND too_many AND px >= {DEAR!r}) THEN 'shares'
                                       ELSE 'value' END AS how
-                       FROM w)
+                       FROM w WHERE as_before IS NOT TRUE)
             SELECT rid, cik, period, cusip, filer_name, value, factor, shares, how,
                    CASE how WHEN 'swapped' THEN shares WHEN 'shares' THEN value ELSE shares * px END,
-                   CASE how WHEN 'swapped' THEN value / factor / scale WHEN 'shares' THEN value / px ELSE shares END
+                   CASE how WHEN 'swapped' THEN held WHEN 'shares' THEN value / px ELSE shares END
             FROM k WHERE how <> 'value' OR cover IS NULL OR shares * px <= cover * {COVER_ROOM!r}""",
                    [("rid", "BIGINT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"), ("filer_name", "TEXT"),
                     ("old_value", "DOUBLE"), ("factor", "DOUBLE"), ("old_shares", "DOUBLE"), ("how", "TEXT"),
