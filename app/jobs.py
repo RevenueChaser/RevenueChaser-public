@@ -340,6 +340,22 @@ def _counts_of(result) -> dict | None:
     return None
 
 
+#: ``column_fill.after_job``, set by ``app/dashboard.py``: that module imports the boards. Were it imported here, every board
+#: change would reach the root conftest and each push would run the full suite (``scripts/select_tests.py``).
+count_columns: Callable[[list[str]], dict] = lambda _boards: {}
+
+
+def _with_fill(module: str, counts: dict | None) -> dict | None:
+    """``counts`` with how many rows of each shown column have a value on the boards this job wrote, as ``fill``
+    (``app/column_fill.py``, #2910). A fault there is logged and never fails the job."""
+    try:
+        fill = count_columns(_PRODUCES.get(module) or [])
+    except Exception:  # noqa: BLE001 - the board is written; a count must not turn its job red
+        logger.exception("column fill after %s", module)
+        return counts
+    return {**(counts or {}), "fill": fill} if fill else counts
+
+
 #: The job statuses that end a run (``_run_log``).
 _TERMINAL = ("done", "error", "cancelled")
 
@@ -481,7 +497,7 @@ def execute(job_id: str) -> None:
         if token.cancel_requested:  # the cancel came after the runner's last checkpoint: it ran to the end
             fields = {**fields, "notes": fields.get("notes", []) + [
                 "The cancel came after the last safe stopping point; the run finished."]}
-        counts = _counts_of(result)
+        counts = _with_fill(job["module"], _counts_of(result))
         if counts is not None:
             fields["counts"] = counts
         _set(job_id, status="done", finished_at=_utc_now(), **fields)
@@ -490,7 +506,7 @@ def execute(job_id: str) -> None:
         if gap:
             gap["message"] = f"{exc.message} {gap['message']}"
         fields = _with_freeze_notes(gap or {"message": exc.message})
-        counts = _counts_of({"counts": exc.counts})
+        counts = _with_fill(job["module"], _counts_of({"counts": exc.counts}))
         if counts is not None:
             fields["counts"] = counts                   # #136: a runner that ends with a message, not a return
         _set(job_id, status="done", finished_at=_utc_now(), **fields)
