@@ -310,8 +310,9 @@ def test_an_early_8k_is_the_report_s_day_only_with_a_stored_result(monkeypatch):
     card = score("2026-11-24", [*ROWS, on_it])
     assert card.day_note.endswith("on 2026-12-28. An 8-K with results came earlier, on 2026-11-24.")
     assert card.earn_days[:2] == ["2026-11-24", "2026-09-17"] and card.earn_m1_pct and card.earn_note == ""
+    assert card.last_er_label.startswith("11-24")
     card = score("2026-11-24", ROWS)
-    assert card.earn_days[:2] == ["", "2026-09-17"] and card.earn_m1_pct == ""
+    assert card.earn_days[:2] == ["", "2026-09-17"] and (card.earn_m1_pct, card.return_since_er, card.since_er_chart) == ("", "", "")
     assert card.earn_note.startswith("An 8-K with results came on 2026-11-24, before the filing of 2026-12-09")
 
 
