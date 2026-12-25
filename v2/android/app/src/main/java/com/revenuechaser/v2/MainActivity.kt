@@ -1253,7 +1253,7 @@ fun App(vm: RcViewModel) {
             REL_BOARD -> relUi.picked = ticker
             "module_value_chain" -> vcPicked.value = ticker
             "live" -> liveUi.open(ticker)
-            LEAPS_BOARD -> leapsUi.place = LeapsPlace(query = ticker)
+            LEAPS_BOARD -> leapsUi.place = LeapsPlace(tab = "Names", query = ticker)
             NEWS_BOARD -> {
                 newsUi.place = newsUi.place.copy(page = "heads")
                 vm.pickNews(ticker)

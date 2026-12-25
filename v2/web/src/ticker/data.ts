@@ -285,7 +285,7 @@ export function valuationOf(d: Financials): { values: Line[]; credit: Line[] } {
 /* ── where a board opens ───────────────────────────────────────────────── */
 /** What stands before the ticker in each board's address, so that the board opens on it. */
 const ASKED: Record<string, string> = {
-  module_financials: 'ticker=', module_oipd: 'ticker=', module_news: 'page=heads&ticker=', module_relatedness: 'focal=', module_leaps: 'query=',
+  module_financials: 'ticker=', module_oipd: 'ticker=', module_news: 'page=heads&ticker=', module_relatedness: 'focal=', module_leaps: 'tab=names&query=',
   module_value_chain: 'open=', module_sec_13f: 'open=', module_earnings_radar: 'open=', module_comovement: 'open=',
   module_fundamentals: 'open=', module_asymmetric_growth: 'open=', module_swing_potential: 'open=',
 };

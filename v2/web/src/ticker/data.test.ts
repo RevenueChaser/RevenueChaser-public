@@ -27,7 +27,7 @@ describe('the address', () => {
     expect([rangeFrom(''), rangeFrom('?range=5Y'), rangeFrom('?range=toString')]).toEqual(['1Y', '5Y', '1Y']);
   });
   it('sends each board the ticker in the word that board reads', () => {
-    expect(boardHref('module_leaps', 'NWND')).toBe('?view=board&board=module_leaps&query=NWND');
+    expect(boardHref('module_leaps', 'NWND')).toBe('?view=board&board=module_leaps&tab=names&query=NWND');
     expect(boardHref('module_financials', 'NWND')).toBe('?view=board&board=module_financials&ticker=NWND');
     expect(boardHref('module_relatedness', 'NWND')).toBe('?view=board&board=module_relatedness&focal=NWND');
     expect(boardHref('module_value_chain', 'BRK.B')).toBe('?view=board&board=module_value_chain&open=BRK.B');

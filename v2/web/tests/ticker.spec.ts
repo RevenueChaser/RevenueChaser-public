@@ -83,7 +83,7 @@ test('the page opens in five reads of its own, draws the chart, and Back returns
   await expect(page.locator('.rc-tk-card[data-board="module_news"]')).toContainText('Earnings call 2026Q4');
   expect(asked.sort()).toEqual(['company/v2', 'financials/v2', 'news/call/NWND', 'news/ticker/NWND', 'watchlists']);
   await page.getByRole('link', { name: 'Open LEAPS' }).click();
-  await expect(page).toHaveURL(/view=board&board=module_leaps&query=NWND$/);
+  await expect(page).toHaveURL(/view=board&board=module_leaps&tab=names&query=NWND$/);
   await page.goBack();
   await expect(page.locator('[data-rc="ticker-head"]')).toContainText('Northwind Semiconductor');
 });
