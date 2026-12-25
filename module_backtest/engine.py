@@ -198,14 +198,14 @@ def run(panel: Panel, pickers: list[Picker], hold: int, columns, costs: Costs) -
 
 def _ending_factors(panel: Panel) -> tuple[np.ndarray, np.ndarray]:
     """What the last close is multiplied by when closes stop: CRSP's return, 1 where none is known; and the harsh
-    version's extra factor where neither a return nor a merger is known."""
+    version's extra factor where neither a return, a merger nor the same share on another line is known."""
     known, unknown = np.ones(panel.size, dtype=np.float32), np.ones(panel.size, dtype=np.float32)
     sid = np.asarray(panel.endings["sid"])
     ret = np.ma.filled(np.ma.asarray(panel.endings["delret"], dtype=np.float64), np.nan)
     why = np.ma.filled(np.ma.asarray(panel.endings["delactiontype"], dtype=object), None)
     has = np.isfinite(ret)
     known[sid[has]] = 1 + ret[has]
-    unknown[sid[~has & (why != "MER")]] = 1 + HARSH
+    unknown[sid[~has & (why != "MER") & (why != _panel.GOES_ON)]] = 1 + HARSH
     return known, unknown
 
 
