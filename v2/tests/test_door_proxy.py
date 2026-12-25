@@ -179,12 +179,21 @@ def test_sec13f_refresh_is_a_write_and_only_its_v2_reads_are_open():
 
 
 def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
-    for path in ("/api/oipd/v2", "/api/oipd/odds"):
-        d = proxy.decide("GET", path, {})
-        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == path
-        assert proxy.decide("POST", path, LOGIN).status == 405
+    d = proxy.decide("GET", "/api/oipd/v2", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/oipd/v2"
+    assert proxy.decide("POST", "/api/oipd/v2", LOGIN).status == 405
     for path in ("/run/module_oipd", "/run/module_oipd/refresh", "/api/oipd/v2/SPY", "/api/oipd/odds/KXCPIYOY", "/api/oipd"):
         assert proxy.decide("POST", path, LOGIN).status == 404, path
+
+
+def test_the_market_odds_are_a_private_read():
+    """#1819: Kalshi's permission is for the owner's own research, so the odds need a login and his own page."""
+    path, who = "/api/oipd/odds", {"tailscale-user-login": LOGIN["tailscale-user-login"]}
+    d = proxy.decide("GET", path, who)
+    assert d.allowed and d.klass is proxy.RouteClass.PRIVATE and d.upstream_path == path
+    for headers in ({}, {"x-rc-panel": "v2"}, {**who, "sec-fetch-site": "cross-site"}, {**who, "origin": "null"}):
+        assert proxy.decide("GET", path, headers).status == 403
+    assert proxy.decide("POST", path, LOGIN).status == 405
 
 
 def test_financials_is_read_live_and_its_job_stays_closed():
@@ -264,7 +273,7 @@ PORTFOLIO = "/api/portfolio/v2"
 
 
 def test_the_portfolio_is_read_with_a_login_only():
-    """#1818: the one private read. The panel header is a press's; the job that asks IBKR stays closed."""
+    """#1818: a private read. The panel header is a press's; the job that asks IBKR stays closed."""
     who = {"tailscale-user-login": LOGIN["tailscale-user-login"]}
     for method in ("GET", "HEAD"):
         d = proxy.decide(method, PORTFOLIO, who)

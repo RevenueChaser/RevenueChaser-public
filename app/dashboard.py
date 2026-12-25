@@ -238,8 +238,8 @@ def _compress_and_tag(resp):
     return resp
 
 
-#: Answers with the owner's own positions (#1818): never tagged, never kept by a browser.
-_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2"})
+#: Answers for the owner alone, his positions (#1818) and the market odds (#1819): never tagged, never kept by a browser.
+_PRIVATE_ENDPOINTS = frozenset({"api_portfolio_v2", "api_oipd_odds"})
 
 
 @app.after_request
@@ -840,10 +840,11 @@ def api_oipd_v2():
 @app.route("/api/oipd/odds")
 def api_oipd_odds():
     """What the "Fed & CPI" view of v2's Implied Probability screen draws (#1819): the stored odds, by meeting and
-    release. A route of its own: it is about no ticker, so no fit waits for it. Starts nothing, calls no provider."""
+    release, for the owner's login only: Kalshi's permission is for his own research and offers its data to nobody. A route
+    of its own: it is about no ticker, so no fit waits for it. Starts nothing, calls no provider."""
     from revenuechaser.module_oipd import odds
-    if _from_another_site():
-        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    if _from_another_site() or not _is_owner():
+        return jsonify(ok=False, error="This view opens with its owner's login only."), 403
     return jsonify(odds.answer())
 
 
