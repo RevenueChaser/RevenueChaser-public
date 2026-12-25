@@ -83,6 +83,9 @@ const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
 // The Alerts screen (#1238 step 17) arrives with its view.
 const AlertsScreen = lazy(() => import('./alerts/AlertsScreen'));
 
+// One company, as every board last stored it (#1238 step 10); its screen arrives with its view.
+const TickerScreen = lazy(() => import('./ticker/TickerScreen'));
+
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
   { id: 'index', label: 'Index', value: 'S&P 500', on: true },
@@ -135,6 +138,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the alerts…</p>}>
         <AlertsScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'ticker') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the ticker page…</p>}>
+        <TickerScreen />
       </Suspense>
     );
   }

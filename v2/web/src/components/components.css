@@ -328,6 +328,8 @@
 .rc-tile-comparison { color: var(--muted); font-size: var(--fs-xs); }
 .rc-tile[data-tone='warn'] { border-color: var(--amber); }
 .rc-tile[data-tone='warn'] .rc-tile-value { color: var(--amber); }
+.rc-tile[data-tone='pos'] .rc-tile-value { color: var(--pos); }
+.rc-tile[data-tone='neg'] .rc-tile-value { color: var(--neg); }
 
 .rc-judgement {
   display: flex;

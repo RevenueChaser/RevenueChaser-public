@@ -1,0 +1,215 @@
+package com.revenuechaser.v2
+
+import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.repo.TickerName
+import com.revenuechaser.v2.ui.CompanyAnswer
+import com.revenuechaser.v2.ui.CompanyCard
+import com.revenuechaser.v2.ui.CompanyLine
+import com.revenuechaser.v2.ui.CompanyPage
+import com.revenuechaser.v2.ui.CompanyRead
+import com.revenuechaser.v2.ui.CompanyState
+import com.revenuechaser.v2.ui.CompanyTrail
+import com.revenuechaser.v2.ui.FinAnswer
+import com.revenuechaser.v2.ui.NewsCall
+import com.revenuechaser.v2.ui.StoredNews
+import com.revenuechaser.v2.ui.commandTickers
+import com.revenuechaser.v2.ui.companyDrawn
+import com.revenuechaser.v2.ui.companyPath
+import com.revenuechaser.v2.ui.companyValuation
+import com.revenuechaser.v2.ui.destOf
+import com.revenuechaser.v2.ui.finPath
+import com.revenuechaser.v2.ui.newsCallPath
+import com.revenuechaser.v2.ui.newsStockPath
+import com.revenuechaser.v2.ui.obj
+import com.revenuechaser.v2.ui.str
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+private fun web(path: String) = Json.parseToJsonElement(File("../../web/src/$path").readText()).jsonObject
+/** What the route itself answers for the invented companies (`app/tests/company_rows.py` `web_sample`). */
+private val SAMPLE by lazy { web("ticker/ticker.sample.json") }
+/** What the web draws of them (`data.test.ts` holds the web to the same file). */
+private val DRAWN by lazy { web("ticker/ticker.drawn.json") }
+private val NEWS by lazy { web("news/news.sample.json") }
+val companyNow = Instant.parse("2026-12-23T09:00:00Z").toEpochMilli()
+fun companyAnswer(key: String) = CompanyAnswer(SAMPLE.obj(key)!!)
+fun companyPage(key: String) = companyAnswer(key).let {
+    CompanyPage(
+        it.ticker, reading = false, CompanyRead(it), CompanyRead(finAnswer("nord")), CompanyRead(StoredNews(NEWS.obj("stock")!!.obj("AAAA")!!)),
+        CompanyRead(NewsCall(NEWS.obj("call")!!.obj("AAAA")!!)), callRead = true,
+    )
+}
+
+class CompanyTest {
+    private val full = companyAnswer("full")
+    private fun words(lines: List<CompanyLine>) = lines.map { listOf(it.label, it.value, it.tone, it.ticker ?: "") }
+    private fun words(lines: JsonElement?) = lines!!.jsonArray.map { l -> l.jsonArray.map { it.jsonPrimitive.content } }
+    private fun with(card: CompanyCard, board: String, slice: JsonObject) =
+        CompanyCard(JsonObject(mapOf("board" to JsonPrimitive(board), "name" to JsonPrimitive(card.name), "state" to JsonPrimitive("data"), "slice" to slice)))
+
+    @Test fun everyCardSaysWhatTheWebSaysOfTheSameAnswer() {
+        val seen = mutableSetOf<String>()
+        for ((key, boards) in DRAWN) {
+            if (key == "valuation" || key == "analysts") continue
+            val answer = companyAnswer(key)
+            assertEquals(key, boards.jsonObject.keys, answer.cards.filter { it.state == "data" }.map { it.board }.toSet())
+            for (card in answer.cards.filter { it.state == "data" }) {
+                val want = boards.jsonObject[card.board]!!.jsonObject
+                val drawn = companyDrawn(card, answer.ticker, companyNow)
+                assertEquals("$key ${card.board}", want.str("scope").orEmpty(), drawn.scope.orEmpty())
+                assertEquals("$key ${card.board}", words(want["lines"]), words(drawn.lines))
+                assertEquals("$key ${card.board}", want["notes"]!!.jsonArray.map { it.jsonPrimitive.content }, drawn.notes)
+                seen += card.board
+            }
+        }
+        assertEquals("Every board of the page is compared", full.cards.map { it.board }.toSet(), seen)
+        val rated = full.ratings!!.drawn!!
+        assertEquals(DRAWN.obj("analysts")!!.str("scope"), rated.scope)
+        assertEquals(words(DRAWN.obj("analysts")!!["lines"]), words(rated.lines))
+        assertEquals(words(DRAWN["valuation"]), words(companyValuation(finAnswer("nord"))))
+    }
+
+    @Test fun leapsCountsThePremiumOnlyWhereTheSourceGaveOne() {
+        val card = full.cards.first { it.board == "module_leaps" }
+        val uw = with(card, card.board, JsonObject(card.slice!! + mapOf("source" to JsonPrimitive("uw"), "prints" to JsonPrimitive(2))))
+        val labels = companyDrawn(uw, "NWND", companyNow).lines.map { it.label }
+        assertEquals(listOf("Contracts", "Volume", "Premium", "Calls · puts, premium", "Open interest change", "Largest by premium", "Large prints"), labels)
+    }
+
+    @Test fun aSliceItsReaderCannotReadAndABoardItDoesNotKnowAreThatCardsFaultAlone() {
+        val card = full.cards.first { it.board == "module_comovement" }
+        assertEquals(listOf("Co-movement could not be drawn from its file."), companyDrawn(with(card, card.board, JsonObject(mapOf("groups" to JsonNull))), "NWND", companyNow).notes)
+        assertEquals(listOf("This app does not know how to draw this board yet."), companyDrawn(with(card, "module_new", JsonObject(emptyMap())), "NWND", companyNow).notes)
+    }
+
+    @Test fun whoItIsItsPriceAndTheReturns() {
+        assertEquals(listOf("Nasdaq", "Technology", "Semiconductors", "S&P 500", "Nasdaq Composite"), full.chips)
+        assertEquals("12/24 AM", full.reports)
+        val p = full.price!!
+        assertEquals("52 weeks", p.rangeName)
+        assertEquals(0.25, p.move!!, 0.005)
+        assertEquals(listOf("1W", "1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y"), p.returns.map { it.first })
+        // The line starts at the close the tile of the same name is measured from.
+        val month = p.chart("1M").values
+        assertEquals(22, month.size)
+        assertEquals(p.returns[1].second!!, (month.last()!! / month.first()!! - 1) * 100, 1e-6)
+        assertTrue("all 300 sessions there are" in p.chart("5Y").method)
+    }
+
+    @Test fun aCompanyOnNoBoardAnUnknownOneAndBoardsThatCouldNotBeRead() {
+        val alone = companyAnswer("alone")
+        assertEquals(0, alone.holding)
+        assertEquals(alone.cards.size, alone.absent.size)
+        assertEquals("No daily bars stored for LONE." to false, alone.noPrice)
+        assertEquals("absent" to "No analyst rating counts stored.", alone.ratings!!.let { it.state to it.words })
+        assertTrue(companyAnswer("unknown").unknown)
+        val broken = companyAnswer("broken")
+        assertEquals(true, broken.noPrice?.second)
+        assertTrue(broken.shown.filter { it.state != "data" }.all { it.words.isNotEmpty() })
+    }
+
+    @Test fun theSearchPutsTheTickerFirstAndOffersOneThatIsOnNoList() {
+        val names = listOf(TickerName("ANVL", "Anvil Works"), TickerName("NVDA", "Nvidia"), TickerName("NV", "Nova"), TickerName("XYZ", "Envoy"))
+        assertEquals(listOf("NV", "NVDA", "ANVL", "XYZ"), commandTickers("nv", names).map { it.ticker })
+        assertEquals(listOf("ANVL"), commandTickers("anvil", names).map { it.ticker })
+        assertEquals(listOf("BRK.B"), commandTickers("brk.b", names).map { it.ticker })
+        assertEquals(listOf("NV"), commandTickers("nv", emptyList()).map { it.ticker })
+        assertEquals(emptyList<TickerName>(), commandTickers("no such company", names))
+        assertEquals(emptyList<TickerName>(), commandTickers("", names))
+    }
+
+    // ── the reads ──
+
+    private val server = MockWebServer()
+    private val served = mutableMapOf<String, String>()
+    private val asked = mutableListOf<String>()
+    private var hold: CountDownLatch? = null
+
+    @Before fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path!!.removePrefix("/")
+                synchronized(asked) { asked += path }
+                if (path == companyPath("NWND")) hold?.await(5, TimeUnit.SECONDS)
+                return served[path]?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(502).setBody("""{"ok":false,"error":"the door is away"}""")
+            }
+        }
+        server.start()
+        for ((ticker, key) in listOf("NWND" to "full", "LONE" to "alone")) {
+            served[companyPath(ticker)] = SAMPLE.obj(key).toString()
+            served[finPath(ticker)] = JsonObject(web("financials/financials.sample.json").obj("nord")!! + ("ok" to JsonPrimitive(true))).toString()
+            served[newsStockPath(ticker)] = JsonObject(NEWS.obj("stock")!!.obj("AAAA")!! + ("ok" to JsonPrimitive(true))).toString()
+            served[newsCallPath(ticker)] = """{"ok":true,"card":null}"""
+        }
+    }
+
+    @After fun stop() = server.shutdown()
+
+    @Test fun backGoesFromTheBoardToThePageAndFromThePageToWhereItWasOpened() {
+        val home = mapOf("Screeners" to "module_fundamentals")
+        val page = CompanyTrail().open("NWND", 2, home)
+        assertEquals("NWND" to (2 to home), page.shown to page.home)
+        val board = page.cover(3)
+        assertEquals(null to null, board.shown to board.home)
+        assertEquals("On its way to the board the pager still rests on the old one", board, board.settled(2))
+        val there = board.settled(3)
+        assertEquals(page, there.back())
+        assertEquals("A swipe to another board leaves the page", CompanyTrail(), there.settled(1))
+        val second = page.open("LONE", 2, home).open("LONE", 2, home)
+        assertEquals(listOf("NWND", "LONE") to null, second.companies to second.home)
+        assertEquals(page, second.back())
+        assertEquals(CompanyTrail(), page.back())
+        assertEquals("A company of the covering board starts anew, from that board", 3, there.open("LONE", 3, home).home!!.first)
+        assertEquals(listOf(0, 1, 2, 3, -1), listOf("module_welcome", "module_watchlists", "module_swing_potential", "module_sec_13f", "nothing").map(::destOf))
+    }
+
+    @Test fun thePageIsFourReadsAndAFailedOneKeepsWhatStood() = runTest {
+        val s = CompanyState(Door(server.url("/"), vpnUp = { true }))
+        s.open("NWND")
+        assertEquals(listOf(companyPath("NWND"), finPath("NWND"), newsCallPath("NWND"), newsStockPath("NWND")).sorted(), asked.sorted())
+        val page = s.page.value!!
+        assertEquals(9, page.answer.d!!.holding)
+        assertTrue("A call that was not read yet is an answer, not a wait", page.callRead && page.call.d == null && page.call.trouble == null)
+        s.open("NWND", again = true)
+        assertTrue(companyPath("NWND", again = true) in asked && finPath("NWND", again = true) in asked)
+        val after = s.page.value!!
+        assertEquals("the door is away", after.answer.trouble)
+        assertEquals(9, after.answer.d!!.holding)
+        assertEquals(page.models.d, after.models.d)
+    }
+
+    @Test fun aLateAnswerOfTheLastCompanyDoesNotLandOnTheNextOne() = runTest {
+        val s = CompanyState(Door(server.url("/"), vpnUp = { true }))
+        hold = CountDownLatch(1)
+        val late = async { s.open("NWND") }
+        testScheduler.runCurrent()
+        s.open("LONE")
+        hold!!.countDown()
+        late.await()
+        assertEquals("LONE", s.page.value!!.ticker)
+        assertEquals("LONE", s.page.value!!.answer.d!!.ticker)
+    }
+}

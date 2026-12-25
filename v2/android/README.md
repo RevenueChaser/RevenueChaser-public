@@ -12,6 +12,8 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
   and Swing Potential are drawn natively by the generic screener (`ui/Screener.kt` maps the envelope's `layout` +
   `data` to row cards in the web's number forms); what a board brings itself is its `ScreenKit` (`ui/ScreenKit.kt`:
   `Fund.kt` and `FundRail.kt`, `Swing.kt` and `SwingParts.kt`). The other boards say "open on the web".
+- The ticker page (`ui/Company.kt` reads the answer, `ui/CompanyScreen.kt` draws it, #1238 step 10) stands over the boards.
+  The search box and every list sheet open it; its cards open their boards on the company, and Back returns.
 - Screenshots: `ScreenShotsTest` (Roborazzi under Robolectric, 411 dp, light) on the invented fixtures in
   `app/src/test/resources/fixtures/`. The baselines are committed in `app/src/test/screenshots/` and CI's Android
   job runs `verifyRoborazziDebug` against them (#2246 xs3-32-I1, avo 20 Dec 2026), so a changed pixel fails the job

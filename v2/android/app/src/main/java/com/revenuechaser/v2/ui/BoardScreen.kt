@@ -151,6 +151,17 @@ fun BoardScreen(
                 state.sort = sortFor(state.sort, parsed.tabs.first { it.id == id }.columns)   // a column the tab lacks sorts nothing
             }
         }
+        val away = askedOf(board, parsed != null) { ticker ->
+            fun at(t: ScreenTab) = (t.rows + t.pool).firstOrNull { it.ticker == ticker }
+            val holds = parsed!!.tabs.firstOrNull { at(it) != null }
+            if (holds != null) {
+                state.tabId = holds.id
+                state.sort = sortFor(state.sort, holds.columns)
+                open = at(holds)!!.id
+            }
+            holds != null
+        }
+        away?.let { RcBanner(it, c.amber, c.amberSoft) }
         val onListSet = remember(lists) { lists.flatMap { it.tickers }.toSet() }
         val side = kit.sideLists[tab?.rowsFrom]
         val meta = remember(head) { filterMeta(head) }
@@ -257,7 +268,7 @@ fun BoardScreen(
             }
         }
         val row = tab?.let { t -> (all + t.pool).firstOrNull { it.id == open } }
-        if (tab != null && row != null) {
+        if (tab != null && row != null && !LocalCompany.current.up) {
             // Per run too: after a REFRESH the open row may stand in another part.
             LaunchedEffect(row.id, parsed?.runId) { onOpenRow(tab, row) }
             ModalBottomSheet(onDismissRequest = { open = null }, containerColor = c.card) {

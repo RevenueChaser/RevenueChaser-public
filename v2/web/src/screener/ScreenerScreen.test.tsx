@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Envelope, PanelSpec } from '../board/envelope';
 import type { FromWorker } from '../hub/messages';
+import { defaults } from './filters';
+import { SHARED_KEY } from './filterState';
 import { LOADING_TEXT, NO_LIVE_FUNNEL_TEXT } from './fund';
 import { FUND_DATA } from './fundSelect';
 import sample from './fundamentals.sample.json';
@@ -95,6 +97,24 @@ describe('the screen', () => {
     await waitFor(() => expect(asked()).toBe(1));
     await act(async () => fireEvent.click(rows()[1]));
     await waitFor(() => expect(asked()).toBe(2));
+  });
+
+  it('opens on the company of the address, also when a filter hides its row; one no list holds is said (#1238)', async () => {
+    window.localStorage.setItem(SHARED_KEY, JSON.stringify({ ...defaults(), mc: { b: [], min: 9e15, max: null } }));
+    const at = (ticker: string) => {
+      window.history.replaceState(null, '', `/?view=board&board=module_fundamentals&open=${ticker}`);
+      const screen = render(<ScreenerScreen />);
+      act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+      return screen;
+    };
+    const one = at('TSM');
+    await waitFor(() => expect(one.container.querySelector('[data-rc="detail-rail"]')?.textContent).toContain('TSM'));
+    expect(one.container.querySelectorAll('.rc-tr[data-clickable="true"]')).toHaveLength(0);
+    one.unmount();
+    const { container } = at('ZZZZ');
+    await waitFor(() => expect(container.querySelector('[data-rc="notice"]')?.textContent).toBe('ZZZZ is not on this board.'));
+    expect(container.querySelector('[data-rc="detail-rail"]')).toBeNull();
+    window.localStorage.clear();
   });
 
   it('a moved slider without the live funnel says the list stays as scanned (#2176 L19)', async () => {

@@ -130,15 +130,18 @@ fun relPartPath(ticker: String, shards: Int) = "api/v1/boards/$REL_BOARD/part/${
 /** A part's run and one company's peers, the closest first; a company that is not in it has none. */
 fun parseRelPeers(body: String, ticker: String): Pair<String?, List<RelPeer>> {
     val o = json.parseToJsonElement(body) as JsonObject
-    val peers = o.obj("data")?.obj("tickers")?.obj(ticker)?.arr("peers").orEmpty().mapNotNull { it as? JsonObject }
-    return o.str("run_id") to peers.mapNotNull { p ->
+    return o.str("run_id") to relPeersIn(o.obj("data"), ticker)
+}
+
+/** The peers of [ticker] in a part's `data`. */
+fun relPeersIn(data: JsonObject?, ticker: String): List<RelPeer> =
+    data?.obj("tickers")?.obj(ticker)?.arr("peers").orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { p ->
         val move = p.obj("move")
         RelPeer(
             p.str("peer") ?: return@mapNotNull null, p.str("name"), p.num("score") ?: 0.0, p.num("percentile"), p.num("n_shared")?.toInt(), words(p, "shared").orEmpty(),
             REL_HORIZONS.mapNotNull { h -> move?.num(h)?.let { h to it } }.toMap(), p.num("beyond_spy"),
         )
     }.distinctBy { it.ticker }.sortedByDescending { it.score }
-}
 
 /** v1's figures of a peer; one it does not have is left out. */
 fun relFigures(p: RelPeer): List<Pair<String, String>> = listOfNotNull(

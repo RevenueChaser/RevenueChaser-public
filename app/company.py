@@ -296,6 +296,20 @@ def _price(ticker: str) -> dict:
     }
 
 
+#: The five counts, from the best to the worst, as the store names them.
+RATINGS = ("strong_buy", "buy", "hold", "sell", "strong_sell")
+
+
+def _analysts(ticker: str) -> dict:
+    """How many analysts say what, in the newest month stored. No trend: the store has too few months of its own (#1856)."""
+    row = read.recommendation(ticker)
+    if row is None:
+        return {"state": "absent", "words": "No analyst rating counts stored."}
+    asked = row["source_as_of"]
+    return {"state": "data", "words": None, "month": row["period"].isoformat(), "as_of": asked and asked.isoformat(),
+            "counts": {k: row[k] for k in RATINGS}, "source": "Finnhub, analyst rating counts"}
+
+
 def _safely(what: str, ticker: str, make, failed: dict) -> dict:
     try:
         return make(ticker)
@@ -310,14 +324,15 @@ def answer(ticker: str, earnings) -> tuple[dict, bool]:
     # A lock another process holds is waited for briefly: a card that says so beats a page that hangs for 29 s.
     with rawstore.brief_wait():
         who = _safely("name", ticker, _who, {"known": None, "name": ticker, "etf": False})
-        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "cards": []}
+        body = {"ok": True, "ticker": ticker, **who, "identity": None, "price": None, "analysts": None, "cards": []}
         if who["known"] is False:
             return body, True
         body["identity"] = _safely("identity", ticker, _identity, {"state": "unread"})
         body["price"] = _safely("price", ticker, _price, {"state": "unread"})
+        body["analysts"] = _safely("analyst counts", ticker, _analysts, {"state": "unread"})
         cards = [_card(board, ticker, earnings) for board in BOARDS]
     body["cards"] = [card for card, _ in cards]
-    again = who["known"] is None or "unread" in (body["identity"]["state"], body["price"]["state"])
+    again = who["known"] is None or "unread" in (body["identity"]["state"], body["price"]["state"], body["analysts"]["state"])
     return body, not again and not any(moment for _, moment in cards)
 
 

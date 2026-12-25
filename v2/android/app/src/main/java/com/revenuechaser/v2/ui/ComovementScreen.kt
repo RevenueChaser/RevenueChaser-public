@@ -128,6 +128,7 @@ fun ComovementScreen(
     var found by rememberSaveable { mutableStateOf<String?>(null) }
     // The view it was opened on goes with the id: another clustering gives the same ids to other groups.
     var open by remember(view, cut) { mutableStateOf<String?>(null) }
+    val away = askedOf(CO_BOARD, view != null) { t -> view!!.names.any { it.ticker == t }.also { if (it) { found = t; typed = t } } }
     var filtersOpen by remember { mutableStateOf(false) }
     var watchFor by remember { mutableStateOf<String?>(null) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
@@ -139,6 +140,7 @@ fun ComovementScreen(
         item {
             Column {
                 viewsNote?.let { RcBanner(it, c.amber, c.amberSoft) }
+                away?.let { RcBanner(it, c.amber, c.amberSoft) }
                 snapshot?.problem?.let { RcBanner(it.sentence, c.amber, c.amberSoft) }
                 (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
                 pick.note?.let { RcBanner(it, c.neg, c.negSoft) }
