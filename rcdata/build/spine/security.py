@@ -28,7 +28,9 @@ is linked to the one active US security of its ticker whose Compustat company ha
 #1334 K-C, :func:`link_by_ticker`); one under another company CIK is refused, unless the company moved to a new
 CIK (``tic_cikmoved``, #1601: the old CIK is gone from the SEC file, the new one has no Compustat company, the names
 share a word or the daily price file has that security under the ticker on a US exchange, #2919 -- a re-domiciled
-de-SPAC such as AGLT, a reverse merger such as SLTE). Last, an ``etp`` row still unlinked and with no composite
+de-SPAC such as AGLT, a reverse merger such as SLTE). A listed row still unlinked takes the one active line of its CIK
+that carried its ticker before and trades over the counter under a new one the SEC file does not list (``tic_former``,
+#2944), which makes it Tier C. Last, an ``etp`` row still unlinked and with no composite
 FIGI takes the Compustat series its ``etf`` row resolved (``etf_series``, #1334 K-A, :func:`link_funds`). A ticker
 link whose SEC name and
 Compustat ``conm`` share no word (:func:`names_share_word`) stays, and is named. That scan, and the delisted rule
@@ -835,6 +837,16 @@ class SpineSecurity:
                 if sec_row and not names_share_word(r["name"], conm.get(sec_row["gvkey"])):
                     found.append(("linked_by_ticker_name_differs", r["ticker"],
                                   f"SEC name {r['name']!r}, Compustat conm {conm.get(sec_row['gvkey'])!r}"))
+            if sec_row is None and tier_rule.listed(r["exchange"]) and r["ticker"] not in daily:
+                # #2944: CSTE and LVWR fell over the counter as CSTEQ and LVWRQ (23 Dec 2026), which the SEC file does
+                # not list, so neither the ticker nor the one-active-US-line rule finds them any more. Only an active
+                # line that is over the counter now, and no line priced under the old ticker: the row becomes Tier C.
+                fell = [s for g in gvkeys_of_cik.get(r["cik"], ()) for s in securities.get(g, ())
+                        if (g, s["iid"], r["ticker"]) in former and s.get("secstat") == "A"
+                        and s.get("exchg") in tier_rule.COMPUSTAT_OTC
+                        and compustat_ticker(s.get("tic")) not in sec_tickers_of_cik[r["cik"]]]
+                if len(fell) == 1:
+                    sec_row, how = fell[0], "tic_former"
             cusip = (sec_row or {}).get("cusip")
             cusip = str(cusip).strip().upper() if cusip else None
             f = figi.get(cusip) if cusip else None

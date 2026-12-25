@@ -112,6 +112,31 @@ def test_a_stock_the_daily_file_has_over_the_counter_is_tier_c_under_its_own_tic
     assert (_sec("UPLS")["gvkey"], _sec("UPLS")["tier"]) == ("050052", "C")
 
 
+def test_a_stock_that_fell_over_the_counter_under_a_new_ticker_keeps_its_link_as_tier_c(built, monkeypatch):
+    """#2944 (CSTE is CSTEQ, LVWR is LVWRQ): the SEC file still lists only the old ticker. Not linked: a line that is
+    inactive (BTA), one still on an exchange beside another (two lines), and an old ticker whose new one the SEC file
+    lists too (DRMA)."""
+    _with(monkeypatch,
+          [[4000061, "BANKRUPT CORP", "BNKR", "NYSE"], [4000062, "INACTIVE CORP", "INAC", "NYSE"],
+           [4000063, "TWOLIST CORP", "TWOL", "NYSE"],
+           [4000064, "BOTH CORP", "BOTO", "Nasdaq"], [4000064, "BOTH CORP", "BOTN", "OTC"]],
+          [_co("050061", "BANKRUPT", "0004000061"), _co("050062", "INACTIVE", "0004000062"),
+           _co("050063", "TWOLIST", "0004000063"), _co("050064", "BOTH", "0004000064")],
+          [_security("050061", "BNKRQ", "75500X221", exchg=19),
+           {**_security("050062", "INACQ", "75500X222", exchg=19), "secstat": "I"},
+           _security("050063", "TWOM", "75500X223"), {**_security("050063", "TWOB", "75500X224"), "iid": "02"},
+           _security("050064", "BOTN", "75500X225", exchg=19)])
+    monkeypatch.setattr(fx, "IDHIST", fx.IDHIST + [
+        r for g, old, new in (("050061", "BNKR", "BNKRQ"), ("050062", "INAC", "INACQ"), ("050063", "TWOL", "TWOM"),
+                              ("050064", "BOTO", "BOTN"))
+        for r in (_tic(g, old, "2020-01-01", "2026-11-19"), _tic(g, new, "2026-11-20", None))])
+    _wrds_snapshot(ARMED_DAY)
+    fell = _sec("BNKR")
+    assert (fell["gvkey"], fell["link_source"], fell["tier"]) == ("050061", "tic_former", "C")
+    assert [_sec(t)["gvkey"] for t in ("INAC", "TWOL", "BOTO")] == [None] * 3
+    assert _sec("BOTN")["gvkey"] == "050064"
+
+
 @pytest.mark.parametrize("named", ["TWLB", "TWLN"])          # the newer line in the name file: old, or caught up
 def test_of_two_securities_on_one_ticker_the_one_priced_last_holds_it(built, monkeypatch, named):
     """Compustat can write a ticker back over the days before a rename, and its name file has it on the older line, which
