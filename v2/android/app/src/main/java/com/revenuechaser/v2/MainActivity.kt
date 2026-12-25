@@ -1658,6 +1658,7 @@ fun App(vm: RcViewModel) {
             page == 0 && (todaySnap?.problem != null || welcomePanels.any { it.second.snapshot?.problem != null }) -> c.amber
             page == 0 -> if (welcomeChecked != null) c.pos else c.muted
             onAlerts -> if (alertsView.keptWhy != null || alertsView.watchWhy != null) c.amber else if (alertsView.kept != null) c.pos else c.muted
+            onSpx && spxStock != null -> if (spxStock?.failed != null) c.amber else if (spxStock?.reading == false) c.pos else c.muted
             currentSnap?.problem != null -> c.amber
             currentSnap?.checked == true -> c.pos
             else -> c.muted
@@ -1729,7 +1730,7 @@ fun App(vm: RcViewModel) {
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
-            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onPf) pfAnswer?.report?.positions?.size else if (onCredit) creditAnswer?.weeks?.size else if (onBack) backAnswer?.tries?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) (if (spxStock != null) spxStock?.names?.size else spxDays?.count { it.stored }) else if (onEarn) earnUi.count else if (onAlerts) alertsView.kept?.armed?.size else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else if (onRel) relRun?.names?.size else if (onF13) f13Run?.names else if (onLeaps) leapsUi.count else if (onPf) pfAnswer?.report?.positions?.size else if (onCredit) creditAnswer?.weeks?.size else if (onBack) backAnswer?.tries?.size else if (onOipd) oipdUi.count else if (onFin) finUi.count else if (onNews) newsAnswer?.let(newsUi::rows) else if (onRot) rotUi.count(rotAnswer?.board) else if (onSpx) (if (spxStock != null) spxStock?.names?.size?.takeIf { it > 0 } else spxDays?.count { it.stored }) else if (onEarn) earnUi.count else if (onAlerts) alertsView.kept?.armed?.size else if (moreKey == VIX_BOARD) vixRun?.let { it.expiries.size + it.term.size } else null
             else -> null
         }
         val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running

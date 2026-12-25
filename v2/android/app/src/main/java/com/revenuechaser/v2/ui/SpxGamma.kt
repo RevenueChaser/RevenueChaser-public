@@ -314,6 +314,10 @@ class SpxState(private val door: Door, private val repo: Repository) {
     suspend fun read(again: Boolean = false) {
         // The stock view reads its own name, and like an older day only on a press or after a failure.
         stock.value?.let { if (again || it.failed != null) openStock(it.ticker); return }
+        readIndex(again)
+    }
+
+    private suspend fun readIndex(again: Boolean = false) {
         val older = picked.value
         board.run(repo, SPX_BOARD, spxPath(rebuild = again && older == null && board.parsed.value?.page != null))
         newsRead(door, SPX_DAYS_PATH).onSuccess { o ->
@@ -341,7 +345,8 @@ class SpxState(private val door: Door, private val repo: Repository) {
     /** v1's Fetch of one day. The chain can hold no session for it: the run then builds the last one before it. */
     suspend fun fetchDay(day: String, pollMs: Long = 2_000L) {
         if (!fetch.run(listOf(day), pollMs)) return
-        read()
+        // Also while the stock view is open: the sentence below is about the calendar as it stands now.
+        readIndex()
         val built = days.value.orEmpty().lastOrNull { it.stored && it.day <= day }?.day.takeIf { unread.value == null }
         if (built != day && unread.value == null) fetch.say("The stored option chain has no session of $day, so the Fetch built the last one before it.")
         pick(built)

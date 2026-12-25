@@ -360,6 +360,22 @@ class SpxGammaTest {
         assertEquals(listOf(run, job), asked.take(2))
     }
 
+    @Test fun aFetchThatEndsInTheStockViewReadsTheCalendarFirst() = runTest {
+        val day = "2026-08-13"
+        val before = body("days").replace(Regex(""""day":"$day"[^}]*""")) { it.value.replace("\"stored\":true", "\"stored\":false") }
+        assertTrue("The day is not stored yet", before != body("days"))
+        served[SPX_DAYS_PATH] = 200 to before
+        served[run] = 202 to """{"ok":true,"job_id":"j1"}"""
+        served[job] = 200 to """{"ok":true,"job":{"status":"done"}}"""
+        val s = state()
+        s.read()
+        s.openStock("DEMO")
+        served[SPX_DAYS_PATH] = 200 to body("days")
+        s.fetchDay(day, pollMs = 1)
+        assertEquals(day to null, s.picked.value!!.page!!.day to s.fetch.state.value.said)
+        assertEquals("The stock stays open", "DEMO", s.stock.value!!.ticker)
+    }
+
     @Test fun aRefusedFetchLeavesTheBoardAndReadsNothing() = runTest {
         served[run] = 409 to """{"ok":false,"error":"Another job or a store build is running."}"""
         val s = state()

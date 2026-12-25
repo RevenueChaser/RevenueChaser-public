@@ -91,7 +91,7 @@ def answer(ticker: str | None, day: str | None, offered: list[dict]) -> dict | N
     return {
         "day": str(on), "newest": str(stored[-1]["session_date"]), "built_from": "live read", "builder": "", "title": ticker,
         "banners": [UNTESTED,
-                    *([f"Partial: {1 - share:.0%} of this name's open interest has no gamma and is left out of the walls."] if partial else []),
+                    *([f"Partial: {1 - share:.0%} of this name's open interest has no gamma, so the levels marked * can be off."] if partial else []),
                     *([f"No open interest per contract is served for {on}, so how much of it is behind these levels is not known."] if share is None else []),
                     *([f"These levels are from {on}; the newest stored session is {newest}."] if str(on) < newest else [])],
         "chips": [{"t": t, "tone": "amber"} for t in ("Untested", *(["Partial"] if partial else []))],
