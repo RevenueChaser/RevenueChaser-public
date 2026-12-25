@@ -144,6 +144,16 @@ function priceSize({ price, d1, w1 }: PriceCell): number {
   return Math.max((price ?? 0).toFixed(2).length, 2 * Math.max(move(d1), move(w1)) + 1);
 }
 
+/** A text's width in the page's own type; its characters where nothing can be measured (jsdom has no canvas). */
+let ruler: CanvasRenderingContext2D | null | undefined;
+function inkWidth(text: string): number {
+  if (ruler === undefined) {
+    ruler = typeof CanvasRenderingContext2D === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+    if (ruler) ruler.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+  }
+  return ruler ? ruler.measureText(text).width : text.length;
+}
+
 export type DataTableProps = {
   columns: readonly ColumnSpec[];
   rows: readonly Row[];
@@ -291,16 +301,32 @@ export function DataTable({
   const rowPx = ROW_PX[useDensity()];
   const cards = useGrow(sorted.length, narrow && sorted.length > WINDOW_ABOVE);
   // A windowed grid sizes its tracks from the rows it draws, so a wide value out of the slice would move every
-  // column as the page scrolls. One hidden row carries, per column, the cell of the row with the longest text.
-  // shortcut: longest by characters, not by measured pixels; measure when a board's widths still move.
+  // column as the page scrolls. One hidden row carries, per column, the cell of the row with the widest text: the
+  // longest by characters, and among nearly as long words the widest in the page's own type ("MGM GROWTH" is wider
+  // than "Lilly Illinois"; by characters alone a list of names moved up to 27 px, #1791).
   const widest = useMemo(() => {
     if (!windowed) return null;
-    const size = (row: Row, column: ColumnSpec) => {
-      const raw = row.cells[column.key];
-      const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
-      return Math.max(isPriceCell(raw) ? priceSize(raw) : (drawnText?.(column, row) ?? formatCell(column, raw)).length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
-    };
-    return columns.map((column) => sorted.reduce((best, row) => (size(row, column) > size(best, column) ? row : best), sorted[0]));
+    return columns.map((column) => {
+      const parts = (row: Row): [figure: string, detail: string] => {
+        const raw = row.cells[column.key];
+        const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
+        return [isPriceCell(raw) ? '' : (drawnText?.(column, row) ?? formatCell(column, raw)), detail === undefined || isMissing(detail) ? '' : String(detail)];
+      };
+      const sizes = sorted.map((row) => {
+        const raw = row.cells[column.key];
+        const [figure, detail] = parts(row);
+        return Math.max(isPriceCell(raw) ? priceSize(raw) : figure.length, detail.length);
+      });
+      const most = sizes.reduce((a, b) => Math.max(a, b), 0);
+      const longest = sorted[sizes.indexOf(most)];
+      if (column.kind !== 'text') return longest;
+      const inked = (row: Row) => Math.max(...parts(row).map(inkWidth));
+      return sorted.reduce((best, row, at) => {
+        if (sizes[at] < 0.7 * most) return best;
+        const width = inked(row);
+        return width > best.width ? { row, width } : best;
+      }, { row: longest, width: inked(longest) }).row;
+    });
   }, [windowed, columns, sorted, formatCell, drawnText]);
 
   if (narrow) {

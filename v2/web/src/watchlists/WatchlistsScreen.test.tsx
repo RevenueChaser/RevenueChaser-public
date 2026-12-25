@@ -466,7 +466,7 @@ describe('the Watch lists screen', () => {
       data.sections = [{ ...data.sections[0], name: '' }];
       data.list = { ...data.list, ...list };
       open('/?view=watchlists', { '/first/board': boardOf(data) });
-      await screen.findByText('T0');
+      await screen.findByText('NASDAQ:T0'); // the name; the tile and the ticker both read T0
       const rows = document.querySelectorAll('.rc-table-grid > .rc-tr:not(.rc-tr-head)').length;
       cleanup();
       return rows;
