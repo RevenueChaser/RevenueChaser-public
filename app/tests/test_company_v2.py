@@ -199,7 +199,7 @@ def test_a_fund_the_company_list_lacks_is_known_by_the_fund_table(served, monkey
 def test_the_returns_are_watch_lists_and_the_rest_is_worked_out_from_the_same_closes(served, monkeypatch):
     price = _get()["price"]
     assert (price["last"], price["prev"], price["session"]) == (399.0, 398.0, "2026-12-22")
-    # the class's own, not the issuer's; of its newest session that has one, and never of a Saturday's carried row
+    # the class's own, not the issuer's; of its newest session that has one, and never of a newer carried-forward row
     assert (price["market_cap"], price["cap_session"]) == (4.1e11, "2026-12-21")
     found = watchlists_board._history([TICKER])[TICKER]
     performance = watchlists_board._performance(found["bars"], sum(d.year == 2026 for d in found["sessions"]))
@@ -282,10 +282,10 @@ def test_a_locked_store_costs_its_own_card_only_and_is_waited_for_briefly(served
 
     def locked(session_date=None, tickers=None):
         waits.append(rawstore._LOCAL.brief)
-        raise rawstore.StoreLockedError("held by pid 7")
+        raise rawstore.StoreLockedError("leaps.duckdb", 7, "python", "", "Could not set lock on file")
     monkeypatch.setattr(leaps_board, "payload", locked)
     cards = _cards(_get())
-    assert cards["module_leaps"]["state"] == "unread" and "held by pid 7" in cards["module_leaps"]["words"] and waits == [True]
+    assert cards["module_leaps"]["state"] == "unread" and "PID 7" in cards["module_leaps"]["words"] and waits == [True]
     assert sum(c["state"] == "data" for c in cards.values()) == 8
 
 

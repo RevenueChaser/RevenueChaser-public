@@ -92,11 +92,11 @@ def bars(tickers, start=None, end=None, basis="split") -> pd.DataFrame:
 
 
 def caps(security_ids, start=None, end=None) -> list[dict]:
-    """NWND's caps: a session with one, a session without, and a Saturday's carried-forward row."""
+    """NWND's caps: two sessions with one, the last session without, and after it a carried-forward row of no session."""
     assert security_ids == [SECURITY] and start == date(2026, 12, 8)
     return [{"security_id": SECURITY, "session_date": day, "market_cap": cap, "issuer_market_cap": 5e11}
-            for day, cap in ((date(2026, 12, 18), 4.0e11), (date(2026, 12, 19), 9.9e11), (date(2026, 12, 21), 4.1e11),
-                             (date(2026, 12, 22), None))]
+            for day, cap in ((date(2026, 12, 18), 4.0e11), (date(2026, 12, 21), 4.1e11), (date(2026, 12, 22), None),
+                             (date(2026, 12, 23), 9.9e11))]
 
 
 def install(folder: Path, monkeypatch) -> None:
