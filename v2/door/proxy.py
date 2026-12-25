@@ -170,6 +170,8 @@ ROUTES: tuple[Route, ...] = (
         # Implied Probability (step 9): the stored chain of one ticker, fitted when it is asked for as on v1's page. Its
         # Fetch and Refresh do the same and write v1's one file, so the job has no row.
         "/api/oipd/v2",
+        # Its "Fed & CPI" view (#1819): the stored market odds, about no ticker.
+        "/api/oipd/odds",
         # Financials (step 12): the models of one ticker, computed when it is asked for, and the names of its Ticker box.
         # Its Fetch writes v1's one report file, so the job (`/run/quick`) has no row.
         "/api/financials/v2",

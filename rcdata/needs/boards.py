@@ -47,7 +47,7 @@ UNDECLARED = frozenset({
 #: calls of the board's own package (``unplanned_reads``, #491), so a read the code makes cannot go missing again.
 PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_oipd": ("macro.dgs10", "options.quotes", "options.chain", "options.strikes", "options.expiries",
-                    "options.daily"),
+                    "options.daily", "market.prediction_odds"),
     "module_financials": ("identity.universe", "identity.security", "prices.bars", "prices.shares",
                           "prices.market_cap", "prices.latest", "macro.dgs10", "fundamentals.statements", "fundamentals.segments", "fundamentals.peers",
                           "fundamentals.companies"),

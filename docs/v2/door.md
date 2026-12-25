@@ -93,7 +93,8 @@ And the Credit Report board's: `/api/credit-report/v2` (`?week=yyyy-mm-dd` picks
 `/api/credit-report/v2/debts` (its two debt sections). Both are live reads, as v1's page is; the job that has the weekly
 PDFs read (`/run/credit_report`) is 404 here.
 And Implied Probability's: `/api/oipd/v2` (`?ticker=`, `?refresh=1` to fit it anew): the stored chain of one name, fitted when it is asked for as on
-v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here.
+v1's page. It starts no job and writes no file; `/run/module_oipd` is 404 here. Its "Fed & CPI" view reads
+`/api/oipd/odds`: the market odds stored on this machine (#1819).
 And the News board's: `/api/news/v2` (v1's page as data), `/api/news/v2/picker`, `/api/news/headlines` (`?since=`, the
 two-second poll; its window form `?from=&to=` too, stored rows only), `/api/news/ticker/{ticker}` and `/api/news/call/{ticker}`. Its one press is class Write:
 `/run/news_ticker`, which asks IBKR for one stock's headlines. `/run/news_reading` and `/run/news_sentiment` (a language
