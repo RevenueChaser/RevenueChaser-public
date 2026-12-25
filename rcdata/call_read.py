@@ -18,8 +18,8 @@ before the call.
 
 **Nothing is taken on trust** (:func:`check`). An item is kept only when its ``quote`` is in the text of the source it
 names (case and spacing aside), every number it carries is written in that quote, and its source has the role the
-field needs (an analyst figure from an analyst turn, an unanswered question asked by an analyst and answered by
-management). A failed item is dropped with its reason, never repaired; a field the text does not support stays
+field needs (an analyst's objection from an analyst turn, an unanswered question asked by an analyst and answered by
+management). Who said it is never asked: the code writes the turn's ``speaker`` and ``role`` on the item. A failed item is dropped with its reason, never repaired; a field the text does not support stays
 empty. When the call's prepared remarks were published separately (a Q&A-only call, CPB), a guide item must come
 from the release.
 
@@ -43,14 +43,19 @@ import unicodedata
 #: ``-4`` (#1931, the TradingAgents review of 7 Dec 2026: its real runs estimated a prior-year figure and called a
 #: beat a miss when the release was missing): a call with no paired release says so in the message
 #: (:data:`NO_RELEASE_NOTE`) and the prompt, so reported numbers and a beat or miss never come from memory.
-PROMPT_VERSION = "earnings.call-4"
+#: ``-5`` (#2719, avo 25 Dec 2026: one reading of a call for the News card and Earnings Radar R8): his six questions.
+#: New: the three main numbers against last year, the reason, the risks, the analysts' objections, and how management
+#: speaks before and in the answers. Gone, because no page showed them: the long KPI list (the audits of 25 Dec found
+#: full-year figures standing as the quarter's), ``reported``, ``reconciliation``, analyst figures, capital actions and
+#: one-offs.
+PROMPT_VERSION = "earnings.call-5"
 #: The version of the rules that keep or drop an item, here and in ``against_read``; an answer holds it in ``checked``
 #: (#2790). Raise it with every such change: the prompt's version does not move with the check. No value: before 2.
-CHECK_VERSION = 2
+CHECK_VERSION = 3
 
 #: The line a message carries when no release is paired (#1931). It is not a numbered source, so nothing cites it.
-NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported and reconciliation empty; never "
-                   "write a reported figure, a prior-year figure or a beat or miss from memory.")
+NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Never write a reported figure, a prior-year "
+                   "figure or a beat or miss from memory.")
 
 #: One call is one message: the fields cannot be merged across chunks, so a longer call is skipped, never split.
 MAX_CHARS = 160_000
@@ -61,24 +66,38 @@ RELEASE_MAX_CHARS = 40_000
 MAX_ITEMS = 40
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
-#: The lists whose quote may run over several release lines (:func:`in_source`). No page shows them: when a release
-#: stacks a table's cells by column, a label can still meet another row's figure there (#2786).
-OVER_LINES = ("reconciliation", "one_offs")
-#: How many release lines around the named one such a quote may run over.
-NEAR_LINES = 8
+#: The lists avo asked for short (25 Dec 2026): the first ones that pass their check.
+CAPS = {"key_numbers": 3, "cause": 3, "risks": 5, "pushes": 12}
 
 ROLES = ("operator", "ir", "management", "analyst", "unknown")
 BASES = ("gaap", "adjusted", "unspecified")
 DIRECTIONS = ("raise", "cut", "reaffirm", "withdraw", "mixed", "initiate", "none")
-KPI_DIRECTIONS = ("beat", "miss", "above_plan", "below_plan", "up", "down", "flat", "stated")
+#: The span a key number covers. ``unclear`` when the text does not settle it, so a page says so.
+PERIODS = ("quarter", "year_to_date", "full_year", "unclear")
 CHANGES = ("departure", "appointment", "interim", "transition")
-CAPITAL_KINDS = ("dividend", "buyback", "debt", "m_and_a", "other")
-REPORTED_METRICS = ("revenue", "eps")
-UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected")
+UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected", "unclear")
 PROMISE_STATUSES = ("kept", "slipped", "dropped", "not_mentioned")
 #: The list fields, in the order the answer holds them.
-LIST_FIELDS = ("guide", "not_in_guide", "one_offs", "segment_kpis", "unanswered", "analyst_figures",
-               "management_change", "capital_actions", "reported", "reconciliation", "promises", "promise_status")
+LIST_FIELDS = ("guide", "not_in_guide", "key_numbers", "cause", "risks", "pushes", "unanswered", "management_change",
+               "promises", "promise_status", "roles_differ")
+PUSH_KINDS = ("objection", "hard")
+#: What an analyst's turn asks. ``none``: a greeting or a thank-you, no question.
+QUESTION_KINDS = (*PUSH_KINDS, "plain", "none")
+TONES = ("much_weaker", "weaker", "mixed", "stronger", "much_stronger", "not_stated")
+TONE_FIELDS = ("tone_prepared", "tone_answers")
+
+#: Question 5 (what the analysts pushed on). B's trial of 25 Dec 2026 decides these words (#2889, #2719).
+Q5_INSTRUCTION = (
+    "  pushes: list of the analyst turns that push management: {kind (objection or hard), topic, challenge, source (an "
+    "analyst turn), quote}. objection: the analyst SAYS that a result, the outlook or an answer is weak, "
+    "disappointing, inconsistent or hard to believe; challenge is those words of doubt, copied EXACTLY from the quote, "
+    "such as \"that looks light against your peers\". hard: a question that asks management to defend or explain a "
+    "weak point named in the question; challenge is \"\". An analyst who only asks for a number, an update, a cause, an "
+    "outlook or more detail gives NO item, also on a weak subject (\"how should we think about margins\", \"what drove "
+    "the decline\").\n"
+    "  question_kinds: {\"T14\": kind, ...}: ONE label for EVERY analyst turn: objection, hard, plain (every other "
+    "question) or none (a greeting or a thank-you with no question). A turn in pushes has the same kind here.\n"
+)
 
 SYSTEM = (
     "You read one company's earnings call and its earnings release and return ONE JSON object of fixed fields.\n"
@@ -101,39 +120,41 @@ SYSTEM = (
     "reaffirm, withdraw, mixed (one metric up, another down), initiate (a first guide), none (no guide). An explicit "
     "verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"none\" takes no quote.\n"
     "  not_in_guide: list of what management says the guide leaves out: {item, source, quote}.\n"
-    "  one_offs: list of one-time items in THIS quarter's results (tariff refunds, accrual reversals, proxy costs, "
-    "impairments); never a prior-year item named for comparison: {item, amount (number or null), unit, source, "
-    "quote}.\n"
-    "  segment_kpis: list of the quarter's segment or KPI RESULTS named (an expectation for a coming period is "
-    "guide): {name, direction, value (number or null), value_high (the top of a range, else null), unit, source, "
-    "quote}. direction is beat, miss, above_plan, below_plan, up, down or flat ONLY when the quote states what it is "
-    "compared with (year over year, sequentially, versus plan or guide); otherwise stated.\n"
-    "  unanswered: list of analyst questions that ask for a number or a date and get none: {topic, label (no_number: "
-    "the answer has no number; range_only: only a wide range; follow_up: \"we'll follow up\"; deflected: answers "
-    "another question), question_source (an analyst turn), question_quote, answer_source (the management turn that "
-    "answered), answer_quote}.\n"
-    "  analyst_figures: list of figures only an analyst states that management does not rebut: {figure, value "
-    "(number or null), value_high (the top of a range, else null), unit, source (an analyst turn), quote}.\n"
+    "  key_numbers: the 3 numbers that matter most for this quarter, most important first, at most 3: RESULTS, never an "
+    "expectation: {name, period, value (the level, or null when only a change is stated), value_high (the top of a "
+    "range, else null), unit, change (the change against the SAME PERIOD LAST YEAR, only when the quote states it, else "
+    "null), change_unit, source, quote}. Take the company's own main numbers (revenue, EPS, margin, the unit count or "
+    "backlog it is run by). period is the span the figure covers: quarter, year_to_date, full_year or unclear; read it "
+    "from the quote, from the sentences before it or from the heading of its table, never from the call being about a "
+    "quarter: a fourth-quarter release often gives the full year beside the quarter. When the text gives both, take the "
+    "quarter's. A balance on the quarter's last day is quarter. Never a change against the previous quarter.\n"
+    "  cause: why results grew or fell in management's own words, at most 3, the largest first: {subject (what moved), "
+    "direction (up or down), reason (at most 200 characters, only from its quote), source, quote}.\n"
+    "  risks: problems or risks management names for the business, at most 5, the largest first: {risk (at most 200 "
+    "characters, only from its quote), new (true only when the words say it is new or has just begun), source, quote}. "
+    "Never the legal safe-harbor list.\n"
+    + Q5_INSTRUCTION +
+    "  unanswered: list of analyst questions management did not answer clearly: {topic, label (no_number: a number or a "
+    "date was asked and the answer has none; range_only: only a wide range; follow_up: \"we'll follow up\"; deflected: "
+    "answers another question; unclear: talks about it and settles nothing), question_source (an analyst turn), "
+    "question_quote, answer_source (the management turn that answered), answer_quote}.\n"
     "  management_change: list of CEO, CFO or other officer changes: {role, change (departure, appointment, "
     "interim, transition), person, effective (date or text as stated, or \"\"), source, quote}.\n"
-    "  capital_actions: list of ACTIONS taken, declared, authorized or announced: a dividend declared or changed, a "
-    "buyback authorized or executed, debt issued, repaid or refinanced, a credit facility entered or amended, a deal "
-    "signed: {kind (dividend, buyback, debt, m_and_a, other), item, amount (number or null), unit, source, quote}. "
-    "Never a balance, a cash level, available capacity or an interest saving; a dividend's period as stated "
-    "(quarterly is not annual).\n"
-    "  reported: list of the quarter's REPORTED results from the release ONLY (empty when no release is given): "
-    "revenue and EPS: {metric (revenue or eps), "
-    "basis (gaap, adjusted or unspecified), period, value, unit, currency, source (a release paragraph), quote}.\n"
-    "  reconciliation: list of the lines of the release's non-GAAP reconciliation: {label (the line's own words), "
-    "amount, unit, per_share (true for a per-share line), source (a release paragraph), quote}.\n"
     "  promises: list of non-numeric commitments with a date or period (\"plant online by year-end\", \"deal closes "
     "in H2\"): {promise, due (as stated), source, quote}.\n"
     "  promise_status: for each PREVIOUS PROMISE [P<n>] listed, if any: {ref (\"P1\"), status (kept, slipped, "
     "dropped, not_mentioned), source, quote}; not_mentioned takes no source or quote.\n"
     "  call_format: {prepared_separately (true when the call says its prepared remarks were published separately and "
-    "only Q&A follows), moderated (true when a moderator reads the questions), source, quote (for a true value)}.\n"
-    "When no release is given, reported and reconciliation stay empty, and no reported, prior-year or consensus "
-    "figure and no beat or miss comes from memory: only what a call turn says, quoted.\n"
+    "only Q&A follows), source, quote (for a true value)}.\n"
+    "  tone_prepared, tone_answers: {value, quotes: [1 to 3 of {source, quote}]}: how management speaks of the business "
+    "AHEAD in its prepared speech (before the first analyst turn), and in its answers to analysts: much_weaker, weaker, "
+    "mixed, stronger, much_stronger, or not_stated when it does not say. Only management's own words in this call; no "
+    "comparison with another call, no guess about the share price.\n"
+    "  roles_differ: list of the turns you cite whose role in brackets is wrong by what the turn says (an analyst's turn "
+    "that is management answering): {source, role (operator, ir, management or analyst), quote (the words that show "
+    "it)}.\n"
+    "When no release is given, no reported, prior-year or consensus figure and no beat or miss comes from memory: only "
+    "what a call turn says, quoted.\n"
     "Return JSON only."
 )
 
@@ -141,9 +162,6 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
-#: What makes a release line words or a figure (:func:`_one_row`).
-_WORDS = re.compile(r"[^\W\d_]")          # one letter is enough: "R & D", "Q2"
-_DIGIT = re.compile(r"\d")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
 #: The characters around a cut that falls inside a number (:func:`_splits_number`).
@@ -156,15 +174,31 @@ _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u
                     r"|\$\d[\d.,]*\s*,\s*\$\d|plus or minus|\u00b1|\b(?:low|mid|high)-(?:\s*to\s*(?:low|mid|high)-)?\s*\d", re.IGNORECASE)
 #: The one shape of :data:`_RANGE` that is never a range: a change and the level it led to, "77% to $18 billion".
 _PCT_TO_LEVEL = re.compile(r"\d[\d.,]*\s*(?:%|percent)\s*to\s*\$\d", re.IGNORECASE)
-#: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``); a
-#: beat or miss against an expectation (``_EXPECTED``) is compared too.
+#: The words of a move, up or down.
+_UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|up|gain(?:ed|s)?|improv(?:ed|ement|es|ing)"
+       r"|expan(?:ded|sion)")
+_DOWN = r"decreas(?:ed?|es|ing)|declin(?:ed?|es|ing)|down|fell|dropp?(?:ed)?|contract(?:ed|ion)|reduc(?:ed|tion)"
+_ABOUT = r"(?:approximately|about|around|nearly|almost|roughly|over|more than|slightly|another|(?:US)?\$|RMB|BRL|\s)*"
+#: The move's word right before the figure ("declined 26%", "growth of $0.55"), or a few words and then "by" ("reduced
+#: revenue from X by nearly 50%"). "Lower margin of 20%" and "down at 74%" may be levels, so they get no sign.
+_MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
+                    rf"|(?:(?!\b(?:to|driven|led|offset|helped|supported|impacted|fueled)\b)[^\d,;.$]){{1,50}}?\bby\b)?"
+                    rf"\s*{_ABOUT}$", re.I)
+_UP_WORD = re.compile(rf"\b(?:{_UP}|higher|stronger|strength|record|accelerat\w*)\b", re.I)
+_DOWN_WORD = re.compile(rf"\b(?:{_DOWN}|lower|weak\w*|soft\w*|slow\w*|headwinds?|pressur\w*)\b", re.I)
+#: The same period of last year, the one comparison a key number's ``change`` may have.
+_LAST_YEAR = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|(?:prior|last|previous)[- ](?:fiscal )?year|"
+                        r"a year (?:ago|earlier)|year[- ]ago|(?:compared (?:to|with)|versus|vs\.?|from|over) (?:the )?(?:same "
+                        r"(?:quarter|period)|(?:first|second|third|fourth) quarter of (?:fiscal )?(?:20)?\d\d|"
+                        r"(?:fiscal )?20\d\d|q[1-4] (?:of )?(?:fiscal )?(?:20)?\d\d)", re.I)
+#: Words that say a risk is new.
+_NEW = re.compile(r"\b(?:new|newly|first time|emerg\w*|beg[au]n|begin\w*|start(?:ed|ing)|recent(?:ly)?|just)\b", re.I)
+#: How a plain question starts: such words are no doubt of the analyst's own (#2889).
+_ASKS = re.compile(r"\W*(?:and |so |just |then )*(?:how|what|when|where|which|who|why|whether|if|any|can|could|would|will|"
+                   r"should|do|does|did|is|are|was|were|has|have)\b", re.I)
+#: What a result is compared with (``against_read``'s miss and decline rules).
 _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
                        r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
-#: The KPI directions that say "against what was expected" rather than "against a prior period".
-_AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
-#: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
-_EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|(?-i:\btargets?\b)|forecast|outlook|"
-                       r"\bstreet\b", re.IGNORECASE)
 #: Words that name a span longer than the quarter, and words that name the quarter (:func:`quote_period`). A year named
 #: for a date or for another year ("fiscal year-end", "last fiscal year") names no span.
 _YEAR_SPAN = re.compile(r"(?<!last )(?<!prior )(?<!previous )(?<!next )(?<!end of )(?<!end of the )"
@@ -255,7 +289,7 @@ def build_user(ticker: str, quarter: str, turns: list[dict], release: dict | Non
         content = _one_line(t.get("content"))
         if not content:
             continue
-        speaker = _one_line(t.get("speaker")) or "unknown"
+        speaker = _one_line(str(t.get("speaker") or "").replace(":", " ")) or "unknown"     # ": " ends the name
         parts.append(f"[T{i}] ({role_of(t.get('title'), t.get('speaker'))}) {speaker}: {content}")
     return "\n".join(parts) + "\n"
 
@@ -272,6 +306,16 @@ def sources(message: str) -> dict[str, tuple[str, str]]:
             # A text of the source's own that looks like our tag goes too, as it does from a quote (#2790).
             out[sid] = (kind or role or "unknown", _TAG.sub(" ", text))
     return out
+
+
+def said(src: dict[str, tuple[str, str]]) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    """``(the sources with a turn's words alone, {turn: speaker})``: a quote is somebody's words, never their name."""
+    words, who = dict(src), {}
+    for sid, (role, text) in src.items():
+        if sid.startswith("T"):
+            who[sid], _, rest = text.partition(": ")
+            words[sid] = (role, rest)
+    return words, who
 
 
 # ── the parse: the reply's shape ─────────────────────────────────────────────────────────────────────────────────
@@ -325,15 +369,30 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
             return None, "no number"
     elif field == "not_in_guide":
         out["item"] = _text(item.get("item"), 200)
-    elif field == "one_offs":
-        out.update(item=_text(item.get("item"), 200), unit=_text(item.get("unit"), 40))
-        nums = {"amount": _num(item.get("amount"))}
-    elif field == "segment_kpis":
-        out.update(name=_text(item.get("name"), 120), direction=_choice(item.get("direction"), KPI_DIRECTIONS),
-                   unit=_text(item.get("unit"), 40))
-        nums = {"value": _num(item.get("value")), "value_high": _num(item.get("value_high"))}
-        if not out["direction"]:
-            return None, "unknown direction"
+    elif field == "key_numbers":
+        out.update(name=_text(item.get("name"), 120), period=_choice(item.get("period"), PERIODS) or "unclear",
+                   unit=_text(item.get("unit"), 40), change_unit=_text(item.get("change_unit"), 40))
+        nums = {k: _num(item.get(k)) for k in ("value", "value_high", "change")}
+        if not out["name"] or (nums["value"] is None and nums["change"] is None):
+            return None, "no name or number"
+    elif field == "cause":
+        out.update(subject=_text(item.get("subject"), 120), direction=_choice(item.get("direction"), ("up", "down")),
+                   reason=_text(item.get("reason"), 200))
+        if not out["subject"] or not out["reason"]:
+            return None, "no subject or reason"
+    elif field == "risks":
+        out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
+        if not out["risk"]:
+            return None, "no risk"
+    elif field == "pushes":
+        out.update(kind=_choice(item.get("kind"), PUSH_KINDS), topic=_text(item.get("topic"), 200),
+                   challenge=quote_text(item.get("challenge")))
+        if not out["kind"]:
+            return None, "unknown kind"
+    elif field == "roles_differ":
+        out["role"] = _choice(item.get("role"), ROLES[:-1])
+        if not out["role"] or not out["source"].startswith("T"):
+            return None, "no turn or role"
     elif field == "unanswered":
         out = {"topic": _text(item.get("topic"), 200),
                "label": _choice(item.get("label"), UNANSWERED_LABELS) or "no_number",
@@ -344,31 +403,11 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         if not all(out[k] for k in ("question_source", "question_quote", "answer_source", "answer_quote")):
             return None, "no question or answer source"
         return out, ""
-    elif field == "analyst_figures":
-        out.update(figure=_text(item.get("figure"), 200), unit=_text(item.get("unit"), 40))
-        nums = {"value": _num(item.get("value")), "value_high": _num(item.get("value_high"))}
     elif field == "management_change":
         out.update(role=_text(item.get("role"), 40), change=_choice(item.get("change"), CHANGES),
                    person=_text(item.get("person"), 80), effective=_text(item.get("effective"), 40))
         if not out["change"]:
             return None, "unknown change"
-    elif field == "capital_actions":
-        out.update(kind=_choice(item.get("kind"), CAPITAL_KINDS) or "other", item=_text(item.get("item"), 200),
-                   unit=_text(item.get("unit"), 40))
-        nums = {"amount": _num(item.get("amount"))}
-    elif field == "reported":
-        out.update(metric=_choice(item.get("metric"), REPORTED_METRICS), basis=_choice(item.get("basis"), BASES)
-                   or "unspecified", period=_text(item.get("period"), 40), unit=_text(item.get("unit"), 40),
-                   currency=_text(item.get("currency"), 3).upper())
-        nums = {"value": _num(item.get("value"))}
-        if not out["metric"] or nums["value"] is None:
-            return None, "no metric or value"
-    elif field == "reconciliation":
-        out.update(label=_text(item.get("label"), 120), unit=_text(item.get("unit"), 40),
-                   per_share=item.get("per_share") is True)
-        nums = {"amount": _num(item.get("amount"))}
-        if not out["label"] or nums["amount"] is None:
-            return None, "no label or amount"
     elif field == "promises":
         out.update(promise=_text(item.get("promise"), 200), due=_text(item.get("due"), 60))
         if not out["promise"] or not out["due"]:
@@ -422,9 +461,17 @@ def parse(raw) -> dict | None:
     out["guide_direction"] = {"value": _choice(d.get("value"), DIRECTIONS), "source": _source(d.get("source")),
                               "quote": quote_text(d.get("quote"))}
     f = data.get("call_format") if isinstance(data.get("call_format"), dict) else {}
-    out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True,
-                          "moderated": f.get("moderated") is True, "source": _source(f.get("source")),
+    out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True, "source": _source(f.get("source")),
                           "quote": quote_text(f.get("quote"))}
+    kinds = data.get("question_kinds") if isinstance(data.get("question_kinds"), dict) else {}
+    out["question_kinds"] = {sid: kind for k, v in kinds.items()
+                             if (sid := _source(k)).startswith("T") and (kind := _choice(v, QUESTION_KINDS))}
+    for field in TONE_FIELDS:
+        t = data.get(field) if isinstance(data.get(field), dict) else {}
+        said_ = t.get("quotes") if isinstance(t.get("quotes"), list) else []
+        out[field] = {"value": _choice(t.get("value"), TONES),
+                      "quotes": [{"source": _source(q.get("source")), "quote": quote_text(q.get("quote"))}
+                                 for q in said_[:3] if isinstance(q, dict)]}
     return out
 
 
@@ -465,39 +512,6 @@ def quoted(quote: str, text: str, whole_numbers: bool = False) -> bool:
     return bool(_fold(quote).strip(". …"))
 
 
-def _one_row(lines: list[str]) -> bool:
-    """Whether folded release ``lines`` read as one table row: its words, then its figures. Words after a line with
-    a digit start the next row ("$ 1.2 billion", "revenue": the figure is the row's above); a label with a digit in
-    it is refused with them, since a lost row is better than a wrong figure."""
-    figure = False
-    for line in lines:
-        words = bool(_WORDS.search(line))
-        if words and figure:
-            return False
-        figure = figure or not words or bool(_DIGIT.search(line))
-    return True
-
-
-def in_source(quote: str, sid: str, src: dict[str, tuple[str, str]]) -> bool:
-    """Whether ``quote`` is in the source ``sid``, or runs over the release lines next to it.
-
-    A release's table cell can be a line of its own, so a row's label and its figure stand in two numbered lines and
-    no single one holds the quote (#2780: AAOI lost every reconciliation row). Only an unbroken run of lines counts
-    there, inside one table row, each line touched by the quote and ``sid`` one of them: an ellipsis, or a label after
-    a figure, could pair one row's label with another row's figure."""
-    if quoted(quote, src[sid][1], whole_numbers=True):
-        return True
-    want = _fold(quote)
-    if src[sid][0] != "release" or not re.search(r"\w", want):
-        return False
-    n = int(sid[1:])
-    above, below = ([_fold(src[k][1]) for i in span if (k := f"R{i}") in src]
-                    for span in (range(n - NEAR_LINES, n), range(n, n + NEAR_LINES + 1)))
-    runs = (above[a:] + below[:b] for a in range(len(above) + 1) for b in range(1, len(below) + 1))
-    return any(_find(want, " ".join(run)) >= 0 and want not in " ".join(run[1:]) and want not in " ".join(run[:-1])
-               and _one_row(run) for run in runs)
-
-
 def numbers_in(text: str) -> list[float]:
     return [float(n.replace(",", "")) for n in _NUMBER.findall(str(text or ""))]
 
@@ -511,25 +525,27 @@ def numbers_written(values, quote: str) -> bool:
 
 #: The roles a field's source may have.
 #: IR may carry the guide: on many calls the IR officer reads it (the first pass dropped 25 items as "source is ir").
-_ROLES = {"guide": ("release", "management", "ir"), "guide_direction": ("release", "management", "ir"),
-          "not_in_guide": ("release", "management", "ir"), "one_offs": ("release", "management", "ir"),
-          "segment_kpis": ("release", "management", "ir"), "analyst_figures": ("analyst",),
+_COMPANY = ("release", "management", "ir")
+_ROLES = {"guide": _COMPANY, "guide_direction": _COMPANY, "not_in_guide": _COMPANY, "key_numbers": _COMPANY,
+          "cause": _COMPANY, "risks": _COMPANY, "pushes": ("analyst",),
           "management_change": ("release", "management", "operator", "ir"),
-          "capital_actions": ("release", "management", "ir"), "call_format": ("operator", "ir", "management", "release"),
-          "reported": ("release",), "reconciliation": ("release",), "promises": ("release", "management"),
-          "promise_status": ("release", "management")}
-_NUMS = {"guide": ("low", "high", "spread"), "one_offs": ("amount",), "segment_kpis": ("value", "value_high"),
-         "analyst_figures": ("value", "value_high"), "capital_actions": ("amount",), "reported": ("value",),
-         "reconciliation": ("amount",)}
+          "call_format": ("operator", "ir", "management", "release"), "promises": ("release", "management"),
+          "promise_status": ("release", "management"), "roles_differ": ROLES}
+_NUMS = {"guide": ("low", "high", "spread"), "key_numbers": ("value", "value_high", "change")}
 
 
-def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_separately: bool) -> str:
-    """Why ``item`` is not supported by the text, or "" when it is."""
+def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_separately: bool,
+             read_as: dict[str, str]) -> str:
+    """Why ``item`` is not supported by the text, or "" when it is. ``read_as`` is the role the model read where the
+    provider's title is wrong: the source fits its field when either role does, and :func:`_who` marks the item."""
+    def fits(sid: str, roles) -> bool:
+        return src[sid][0] in roles or read_as.get(sid) in roles
+
     if field == "unanswered":
         q, a = src.get(item["question_source"]), src.get(item["answer_source"])
         if q is None or a is None:
             return "unknown source"
-        if q[0] != "analyst" or a[0] != "management":
+        if not fits(item["question_source"], ("analyst",)) or not fits(item["answer_source"], ("management",)):
             return "question not from an analyst or answer not from management"
         if not quoted(item["question_quote"], q[1], True) or not quoted(item["answer_quote"], a[1], True):
             return "quote not in its source"
@@ -542,18 +558,96 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
     s = src.get(item["source"])
     if s is None:
         return "unknown source"
-    if s[0] not in _ROLES[field]:
+    if not fits(item["source"], _ROLES[field]):
         return f"source is {s[0]}"
     if field == "guide" and prepared_separately and s[0] != "release":
         return "prepared remarks not in the call: guide from the release only"
-    if not (in_source(item["quote"], item["source"], src) if field in OVER_LINES
-            else quoted(item["quote"], s[1], whole_numbers=True)):
+    quote = item["quote"]
+    if not quoted(quote, s[1], whole_numbers=True):
         return "quote not in its source"
-    if field == "guide" and item.get("words") and not quoted(item["words"], item["quote"]):
+    if field == "guide" and item.get("words") and not quoted(item["words"], quote):
         return "words not in the quote"
-    if not numbers_written([item.get(k) for k in _NUMS.get(field, ())], item["quote"]):
+    # A line built from the quote ("reason", "risk") may carry no number the quote does not write.
+    if not numbers_written([item.get(k) for k in _NUMS.get(field, ())]
+                           + numbers_in(item.get("reason") or item.get("risk") or ""), quote):
         return "a number is not in the quote"
+    if field == "pushes" and item["kind"] == "objection":
+        words = item.get("challenge") or ""
+        if len(words.split()) < 2 or not quoted(words, quote):
+            return "an objection without the analyst's words of doubt"
+        if _ASKS.match(words):
+            return "a question is not an objection"
     return ""
+
+
+def _who(item: dict, src: dict[str, tuple[str, str]], who: dict[str, str], read_as: dict[str, str],
+         key: str = "source", prefix: str = "") -> dict:
+    """``{speaker, role}`` of a call turn an item cites, and ``role_read`` where the model read another role."""
+    sid = item.get(key) or ""
+    if sid not in who:
+        return {}
+    out = {f"{prefix}speaker": who[sid], f"{prefix}role": src[sid][0]}
+    if sid in read_as:
+        out[f"{prefix}role_read"] = read_as[sid]
+    return out
+
+
+def move_sign(value, quote: str) -> str:
+    """``"+"`` or ``"−"`` when ``quote`` names the figure ``value`` as a move, not a level; else ``""``."""
+    if value is None or value <= 0:
+        return ""
+    at = re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
+    m = _MOVED.search(quote[:at.start()]) if at else None
+    return "" if m is None else "+" if m["up"] else "−"
+
+
+def _one_way(quote: str) -> str:
+    """``up`` or ``down`` when the quote's words name one of the two and not the other, else ``""``."""
+    up, down = bool(_UP_WORD.search(quote)), bool(_DOWN_WORD.search(quote))
+    return "" if up == down else "up" if up else "down"
+
+
+def _mark_number(it: dict) -> None:
+    """A key number's span from its quote, and its ``change`` signed by the quote's words. A change that is not against
+    last year, or whose side the words do not settle, is taken off: the level still stands."""
+    quote = it["quote"]
+    it["period"] = quote_period(quote) or it["period"]                       # the quote's own words win
+    if it["change"] is None:
+        return
+    size = abs(it["change"])
+    sign = move_sign(size, quote) or {"up": "+", "down": "−"}.get(_one_way(quote), "")
+    it["change"] = None if not sign or not _LAST_YEAR.search(quote) else -size if sign == "−" else size
+    if it["change"] is None:
+        it["change_unit"] = ""
+
+
+def _tone(t: dict, field: str, src: dict[str, tuple[str, str]], who: dict[str, str], first: int | None,
+          dropped: list[dict]) -> dict:
+    """A tone with its quotes checked: management's own words, before the first analyst turn (``first``) or after it.
+    A value that keeps no quote is unknown (""), which is not ``not_stated``."""
+    after = field == "tone_answers"
+    if after and first is None:
+        return {"value": "not_stated", "quotes": []}
+    value, kept = t.get("value") or "", []
+    for i, q in enumerate(t.get("quotes") or [] if value not in ("", "not_stated") else []):
+        s = src.get(q["source"])
+        turn = int(q["source"][1:]) if q["source"] in who else None
+        why = ("unknown source" if s is None or turn is None else
+               f"source is {s[0]}" if s[0] not in ("management", "ir") else
+               "not in this part of the call" if first is not None and (turn > first) != after else
+               "quote not in its source" if not quoted(q["quote"], s[1], whole_numbers=True) else "")
+        if why:
+            dropped.append({"field": field, "index": i, "why": why})
+        else:
+            kept.append({**q, "speaker": who[q["source"]]})
+    return {"value": value if kept or value == "not_stated" else "", "quotes": kept}
+
+
+def _questions(kinds: dict[str, str], src: dict[str, tuple[str, str]]) -> dict:
+    """The analysts' turns counted by kind; ``unlabelled`` are those the reply left out, so the counts add up."""
+    turns = [sid for sid, (role, _) in src.items() if sid.startswith("T") and role == "analyst"]
+    count = {k: sum(1 for t in turns if kinds.get(t) == k) for k in QUESTION_KINDS}
+    return {"turns": len(turns), **count, "unlabelled": len(turns) - sum(count.values())}
 
 
 def a_range(quote: str) -> bool:
@@ -569,7 +663,7 @@ def a_range(quote: str) -> bool:
 
 
 def quote_period(quote: str) -> str:
-    """The span a KPI's quote itself names, ``full_year`` or ``year_to_date``; "" when its words do not settle it: they
+    """The span a figure's quote itself names, ``full_year`` or ``year_to_date``; "" when its words do not settle it: they
     name none, a quarter too, or a plan."""
     q = _fold(quote)
     said = _OTHER_SIDE.split(q, maxsplit=1)[0]
@@ -605,41 +699,56 @@ def check(answer: dict | None, message: str) -> dict | None:
     """
     if answer is None:
         return None
-    src = sources(message)
+    src, who = said(sources(message))
     out = dict(answer)
     dropped = list(answer.get("dropped") or [])
     fmt = dict(answer.get("call_format") or {})
-    if fmt.get("prepared_separately") or fmt.get("moderated"):
+    if fmt.get("prepared_separately"):
         s = src.get(fmt.get("source") or "")
         if s is None or not quoted(fmt.get("quote") or "", s[1]):
             dropped.append({"field": "call_format", "index": 0,
                             "why": "unknown source" if s is None else "quote not in its source"})
-            fmt = {"prepared_separately": None, "moderated": None, "source": "", "quote": ""}
+            fmt = {"prepared_separately": None, "source": "", "quote": ""}
     out["call_format"] = fmt
+    separately = bool(fmt.get("prepared_separately"))
+    kinds = answer.get("question_kinds") or {}
+    read_as = {d["source"]: d["role"] for d in answer.get("roles_differ") or []
+               if not _why_not("roles_differ", d, src, separately, {}) and d["role"] != src[d["source"]][0]}
     for field in LIST_FIELDS:
         kept = []
         for i, item in enumerate(answer.get(field) or []):
-            why = _why_not(field, item, src, bool(fmt.get("prepared_separately")))
-            if why or len(kept) >= MAX_ITEMS:
+            why = _why_not(field, item, src, separately, read_as)
+            if not why and field == "pushes" and kinds.get(item["source"], item["kind"]) != item["kind"]:
+                why = "its turn has another label"
+            if why or len(kept) >= CAPS.get(field, MAX_ITEMS):
                 dropped.append({"field": field, "index": i, "why": why or OVER})
-            else:
-                kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
+                continue
+            origin = "release" if item.get("source", "").startswith("R") else "call"
+            named = (_who(item, src, who, read_as) if field != "unanswered" else
+                     {**_who(item, src, who, read_as, "question_source", "question_"),
+                      **_who(item, src, who, read_as, "answer_source", "answer_")})
+            kept.append({**item, "from": origin, **named})
         out[field] = kept
     _mark_guide(out["guide"], src)
-    for it in out["segment_kpis"]:
-        quote = it.get("quote") or ""
-        it["compared"] = bool(_COMPARED.search(quote))
-        # The direction is derived, not taken on trust (#2361, LA4-F1): a beat or miss needs an expectation or a
-        # plan in the quote, not only last year; any other direction needs a comparison, or it is a stated level.
-        expected = it.get("direction") in _AGAINST_EXPECTED
-        it["compared"] = it["compared"] or (expected and bool(_EXPECTED.search(quote)))   # an estimate is one
-        if not (_EXPECTED.search(quote) if expected else it["compared"]):
-            it["direction"] = "stated"
+    for i, it in enumerate(out["key_numbers"]):
+        _mark_number(it)
+        if it["value"] is None and it["change"] is None:
+            dropped.append({"field": "key_numbers", "index": i, "why": "a change that is not against last year"})
+    out["key_numbers"] = [it for it in out["key_numbers"] if it["value"] is not None or it["change"] is not None]
+    for it in out["cause"]:
+        it["direction"] = it["direction"] if it["direction"] == _one_way(it["quote"]) else ""
+    for it in out["risks"]:
+        it["new"] = it["new"] and bool(_NEW.search(it["quote"]))
+    out["questions"] = _questions(kinds, src)
+    first = min((int(sid[1:]) for sid, (role, _) in src.items() if sid in who and role == "analyst"), default=None)
+    out["qa_start"] = None if first is None else f"T{first}"
+    for field in TONE_FIELDS:
+        out[field] = _tone(answer.get(field) or {}, field, src, who, first, dropped)
     officers = [text for sid, (kind, text) in sorted(src.items()) if kind == "filing"]
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})
     if d.get("value") and d["value"] != "none":
-        why = _why_not("guide_direction", d, src, False)
+        why = _why_not("guide_direction", d, src, False, read_as)
         if why:
             dropped.append({"field": "guide_direction", "index": 0, "why": why})
             d = {"value": "", "source": "", "quote": ""}
@@ -650,7 +759,7 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["checked"] = {"call_only_guide": sum(1 for g in out["guide"] if g.get("in_release") is False),
                       # a kept call format counts like a dropped one does (#2146), so the two counts add up
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
-                      + bool(fmt.get("prepared_separately") or fmt.get("moderated")),
+                      + separately,
                       "dropped": sum(1 for x in dropped if x.get("why") != OVER),
                       "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}
     return out

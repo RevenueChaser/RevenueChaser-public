@@ -101,13 +101,6 @@ def test_a_quote_from_another_turn_is_dropped():
     assert got["guide"] == [] and got["dropped"][0]["why"] == "quote not in its source"
 
 
-def test_an_analyst_figure_must_come_from_an_analyst_turn():
-    fig = {"figure": "dividend cut", "value": 50, "unit": "%", "source": "T2", "quote": "cut the dividend by 50%"}
-    assert answer(analyst_figures=[fig])["analyst_figures"][0]["value"] == 50
-    got = answer(analyst_figures=[{**fig, "source": "T1", "quote": "Q3 EPS"}])
-    assert got["analyst_figures"] == [] and got["dropped"][0]["why"] == "source is management"
-
-
 def test_an_unanswered_question_is_asked_by_an_analyst_and_answered_by_management():
     q = {"topic": "trough", "question_source": "T2", "question_quote": "What gives you confidence Q3 is the trough?",
          "answer_source": "T3", "answer_quote": "too early to share"}
@@ -117,10 +110,11 @@ def test_an_unanswered_question_is_asked_by_an_analyst_and_answered_by_managemen
 
 
 def test_a_release_item_is_marked_from_the_release_and_an_ellipsis_quote_is_read_in_parts():
-    one = {"item": "tariff refunds", "amount": 560, "unit": "bp", "source": "R2",
+    one = {"name": "tariff refunds", "value": 560, "unit": "bp", "source": "R2",
            "quote": "Tariff refunds ... 560 basis points"}
-    got = answer(one_offs=[one])
-    assert got["one_offs"][0]["from"] == "release" and got["checked"]["release"] is True
+    got = answer(key_numbers=[one])
+    assert got["key_numbers"][0]["from"] == "release" and got["checked"]["release"] is True
+    assert "speaker" not in got["key_numbers"][0]
 
 
 def test_the_guide_direction_needs_its_quote_unless_it_is_none():
@@ -141,15 +135,6 @@ def test_a_call_with_prepared_remarks_published_separately_takes_its_guide_from_
 def test_an_unsupported_call_format_is_unknown_not_true():
     got = answer(call_format={"prepared_separately": True, "source": "T0", "quote": "Prepared remarks were posted"})
     assert got["call_format"]["prepared_separately"] is None
-
-
-def test_reported_results_and_reconciliation_lines_come_from_the_release_only():
-    rec = {"label": "Tariff refunds", "amount": 560, "unit": "bp", "per_share": False, "source": "R2",
-           "quote": "Tariff refunds added 560 basis points"}
-    got = answer(reconciliation=[rec], reported=[{"metric": "revenue", "value": 560, "basis": "gaap",
-                                                  "period": "Q2", "source": "T1", "quote": "Q3 EPS"}])
-    assert len(got["reconciliation"]) == 1 and got["reported"] == []
-    assert got["dropped"][0]["why"] == "source is management"
 
 
 def test_a_promise_status_names_a_listed_promise_and_not_mentioned_needs_no_quote():
@@ -223,26 +208,11 @@ def test_a_worded_range_has_no_number_and_its_words_must_be_in_the_quote():
     assert got["guide"] == [] and got["dropped"][0]["why"] == "words not in the quote"
 
 
-def test_an_analyst_range_keeps_both_ends():
-    f = {"figure": "share", "value": 29, "value_high": 30, "unit": "%", "source": "T5", "quote": "29% to 30% share"}
-    got = audit_answer(analyst_figures=[f])["analyst_figures"][0]
-    assert (got["value"], got["value_high"]) == (29, 30)
-    assert audit_answer(analyst_figures=[{**f, "value_high": 31}])["analyst_figures"] == []
-
-
-def test_a_kpi_direction_is_marked_compared_only_when_the_quote_says_against_what():
-    up = {"name": "segment revenue", "direction": "up", "value": 8, "unit": "%", "source": "T4",
-          "quote": "Segment revenue was $40 million, up 8% year-over-year"}
-    level = {"name": "backlog", "direction": "stated", "value": 9, "unit": "USD million", "source": "T4",
-             "quote": "backlog was $9 million"}
-    got = audit_answer(segment_kpis=[up, level])["segment_kpis"]
-    assert [(k["direction"], k["compared"]) for k in got] == [("up", True), ("stated", False)]
-
-
-def test_the_prompt_says_ranges_stay_whole_and_capital_actions_are_actions():
+def test_the_prompt_says_ranges_stay_whole_and_names_every_field():
     text = cr.system_prompt()
     assert cr.PROMPT_VERSION in text and "Never keep one end of a range" in text
-    assert "Never a balance, a cash level, available capacity" in text
+    assert [f for f in (*cr.LIST_FIELDS, "guide_direction", "call_format", "question_kinds", *cr.TONE_FIELDS)
+            if f not in text] == []
 
 
 # ── the release pairing and the inputs ─────────────────────────────────────────────────────────────────────────

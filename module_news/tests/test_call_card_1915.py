@@ -95,6 +95,35 @@ def test_the_foot_counts_only_the_rows_the_card_draws(store):
     assert "1 items, each checked against its source; 1 the text did not support" in _page()
 
 
+def test_the_six_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
+    """#2719: ``-5``; a read of its own shape, no second read beside it, and what no page shows stays out."""
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    monkeypatch.setattr(call_card, "against", lambda cik, accession: pytest.fail("the read asks for objections itself"))
+    row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "management"}
+    answer = {"guide": [], "guide_direction": {"value": "none"}, "checked": {"kept": 9, "dropped": 0},
+              "key_numbers": [{**row, "name": "Revenue", "value": 40, "unit": "USD million", "change": -8,
+                               "change_unit": "%", "period": "full_year"},
+                              {**row, "name": "Orders", "value": None, "unit": "", "change": 5, "change_unit": "%",
+                               "period": "quarter"}],
+              "cause": [{**row, "subject": "Demand", "direction": "down", "reason": "fewer stores"}],
+              "risks": [{**row, "risk": "A tariff", "new": True}],
+              "pushes": [{**row, "kind": "objection", "topic": "Margin"}, {**row, "kind": "hard", "topic": "Orders"}],
+              "questions": {"turns": 9, "objection": 1, "hard": 1, "plain": 5, "none": 2, "unlabelled": 0},
+              "tone_prepared": {"value": "stronger", "quotes": [{**row, "quote": "Tonewords"}]}}
+    store["reads"]["1"] = _row("1", answer, version="earnings.call-5")
+    b = call_card.blocks(call_card.card("ACME"))
+    shown = {s["title"]: [([p["t"] for p in r["parts"]], [t["t"] for t in r["tags"]]) for r in s["rows"]]
+             for s in b["sections"]}
+    assert shown == {
+        "Main numbers": [(["Revenue", "40 USD million", "−8 % vs last year"], ["full year"]),
+                         (["Orders", "+5 % vs last year"], [])],
+        "Why": [(["Demand", "fewer stores"], ["down"])], "Risks": [(["A tariff"], ["new"])],
+        "Analysts pushed on": [(["Margin"], ["objection"]), (["Orders"], ["hard question"]),
+                               (["5 of 7 analyst questions were plain questions."], [])]}
+    assert b["sections"][0]["rows"][0]["cites"][0]["quote"] == "Ann Lee: “words”"
+    assert "Tonewords" not in _flat(b) and b["foot"].startswith("6 items, each checked")
+
+
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
     store["reads"]["1"] = _row("1", _answer(
         guide=[{"metric": "Revenue", "period": "FY2026", "low": 4.1, "high": 4.3, "unit": "USD billion",

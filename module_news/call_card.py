@@ -15,7 +15,10 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 * **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
-* **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
+* **Prompt ``-5`` answers avo's six questions** (#2719, 25 Dec 2026): the guide, the three main numbers against last
+  year, the reason, the risks, what the analysts pushed on and what stayed unanswered, each quote with its speaker.
+  An older read keeps its own sections until its company is read again.
+* **The case against of an older read is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
   shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
 """
@@ -32,8 +35,12 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 #: The parts of an audited read whose labels were too often wrong, not shown (avo, 23 Dec 2026; ``-4``: at least
 #: 23 of the 98 items of these three wrong, at most 24 of the other 382).
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
+#: What the foot calls a hidden part.
+_PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
+         "cause": "reasons", "risks": "risks", "pushes": "analysts' objections", "unanswered": "unanswered questions",
+         "key_numbers": "main numbers"}
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
-UNDRAWN = ("reported", "reconciliation", "call_format")
+UNDRAWN = ("reported", "reconciliation", "call_format", "tone_prepared", "tone_answers", "roles_differ")
 #: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
 #: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
 AGAINST = "earnings.against"
@@ -51,7 +58,7 @@ _KPI_WORD = {"beat": "beat", "miss": "miss", "above_plan": "above plan", "below_
 #: The span a KPI's quote names when it is longer than the quarter (#2889).
 _PERIOD_WORD = {"full_year": "full year", "year_to_date": "year to date"}
 _UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", "follow_up": "offered a follow-up",
-                    "deflected": "deflected"}
+                    "deflected": "deflected", "unclear": "no clear answer"}
 _CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
 _PROMISE_WORD = {"kept": "kept", "slipped": "slipped", "dropped": "dropped"}
 _AGAINST_WORD = {"miss": "miss", "guide_cut": "softer outlook", "risk": "risk", "pushback": "analyst pushback",
@@ -95,25 +102,9 @@ def kpi_direction(k: dict) -> str:
     return _KPI_WORD.get(k.get("direction") or "", "") if k.get("compared") is True else ""
 
 
-_UP = (r"increas(?:ed?|es|ing)|grew|grow(?:th|n|s|ing)?|r[oi]sen?|rises|up|gain(?:ed|s)?|improv(?:ed|ement|es|ing)"
-       r"|expan(?:ded|sion)")
-_DOWN = r"decreas(?:ed?|es|ing)|declin(?:ed?|es|ing)|down|fell|dropp?(?:ed)?|contract(?:ed|ion)|reduc(?:ed|tion)"
-_ABOUT = r"(?:approximately|about|around|nearly|almost|roughly|over|more than|slightly|another|(?:US)?\$|RMB|BRL|\s)*"
-#: The move's word right before the figure ("declined 26%", "growth of $0.55"), or a few words and then "by" ("reduced
-#: revenue from X by nearly 50%"). "Lower margin of 20%" and "down at 74%" may be levels, so they get no sign.
-_MOVED = re.compile(rf"\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b(?:\s+(?:by|of)\b"
-                    rf"|(?:(?!\b(?:to|driven|led|offset|helped|supported|impacted|fueled)\b)[^\d,;.$]){{1,50}}?\bby\b)?"
-                    rf"\s*{_ABOUT}$", re.I)
-
-
 def change_sign(k: dict) -> str:
     """``"+"`` or ``"−"`` when the quote names the KPI's figure as a move, not a level; else ``""``."""
-    value, quote = k.get("value"), k.get("quote") or ""
-    if value is None or value <= 0:
-        return ""
-    at = re.search(rf"(?<![\d.,]){re.escape(f'{value:,.10g}')}(?:\.0+)?(?![\d]|[.,]\d)", quote.replace("‑", "-"))
-    m = _MOVED.search(quote[:at.start()]) if at else None
-    return "" if m is None else "+" if m["up"] else "−"
+    return call_read.move_sign(k.get("value"), k.get("quote") or "")
 
 
 def _quarter(accession: str) -> str:
@@ -186,8 +177,9 @@ def card(ticker: str) -> dict:
         answer["checked"] = {**answer["checked"],
                              "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
-            "hidden": bool(hidden), "peers": peers(ticker),
-            "against": against(cik, row.get("accession"))}
+            "hidden": list(hidden), "peers": peers(ticker),
+            # ``-5`` asks for the analysts' objections itself; the second read is the older ones' (#2719).
+            "against": None if "pushes" in row["answer"] else against(cik, row.get("accession"))}
 
 
 def against(cik: str, accession) -> dict | None:
@@ -213,7 +205,8 @@ def _cite(item: dict, source_key: str = "source", quote_key: str = "quote") -> l
     src = item.get(source_key) or ""
     if not src:
         return []
-    return [{"src": src, "quote": item.get(quote_key) or "", "kind": "release" if src.startswith("R") else "call"}]
+    quote, who = item.get(quote_key) or "", item.get(quote_key.replace("quote", "speaker"))
+    return [{"src": src, "quote": f"{who}: “{quote}”" if who else quote, "kind": "release" if src.startswith("R") else "call"}]
 
 
 def _tags(*pairs) -> list[dict]:
@@ -245,6 +238,40 @@ def _kpi_rows(a: dict) -> list[dict]:
         value = change_sign(k) + _amount(k.get("value"), k.get("unit") or "", k.get("value_high"))
         span = _PERIOD_WORD.get(call_read.quote_period(k.get("quote") or ""), "")
         out.append(_row([_t(k.get("name"), "b"), _t(value, "val")], _tags((span, "warn"), (d, cls)), _cite(k)))
+    return out
+
+
+def _number_rows(a: dict) -> list[dict]:
+    """The main numbers: the level, its change against last year, and the span when it is not the quarter."""
+    out = []
+    for k in a.get("key_numbers") or []:
+        change = k.get("change")
+        side = "" if change is None else "−" if change < 0 else "+"
+        vs = f"{side}{_amount(abs(change), k.get('change_unit') or '')} vs last year" if side else ""
+        span = _PERIOD_WORD.get(k.get("period") or "", "period not stated" if k.get("period") == "unclear" else "")
+        out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")), "val"),
+                         _t(vs, "muted")], _tags((span, "warn")), _cite(k)))
+    return out
+
+
+def _cause_rows(a: dict) -> list[dict]:
+    return [_row([_t(c.get("subject"), "b"), _t(c.get("reason"))],
+                 _tags((c.get("direction") or "", "good" if c.get("direction") == "up" else "bad")), _cite(c))
+            for c in a.get("cause") or []]
+
+
+def _risk_rows(a: dict) -> list[dict]:
+    return [_row([_t(x.get("risk"))], _tags(("new" if x.get("new") else "", "bad")), _cite(x)) for x in a.get("risks") or []]
+
+
+def _push_rows(a: dict) -> list[dict]:
+    """The objections and the hard questions; under them, how many analyst questions were plain."""
+    out = [_row([_t(x.get("topic"))], _tags(("objection", "bad") if x.get("kind") == "objection" else
+                                           ("hard question", "warn")), _cite(x)) for x in a.get("pushes") or []]
+    q = a.get("questions") or {}
+    asked = int(q.get("turns") or 0) - int(q.get("none") or 0)
+    if "pushes" in a and asked > 0:
+        out.append(_row([_t(f"{int(q.get('plain') or 0)} of {asked} analyst questions were plain questions.", "muted")]))
     return out
 
 
@@ -309,13 +336,17 @@ def blocks(c: dict) -> dict | None:
     d = a.get("guide_direction") or {}
     sections = [{"title": t, "rows": rows} for t, rows in (
         ("Guide", _guide_rows(a)), ("Left out of the guide", _simple(a, "not_in_guide", "item")),
+        ("Main numbers", _number_rows(a)), ("Why", _cause_rows(a)), ("Risks", _risk_rows(a)),
+        ("Analysts pushed on", _push_rows(a)),
         ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
         ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
         ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),
         ("Against the quarter", _against_rows(c.get("against"))))
         if rows]
     checked = a.get("checked") or {}
-    left = "Analyst figures, capital actions and one-offs of this read are not shown. " if c.get("hidden") else ""
+    parts = [_PART.get(p, p) for p in c.get("hidden") or ()]
+    names = " and ".join(x for x in (", ".join(parts[:-1]), *parts[-1:]) if x)
+    left = f"{names[0].upper()}{names[1:]} of this read are not shown. " if names else ""
     peer = ""
     if c.get("peers"):
         peer = "Same industry, a note only: " + ", ".join(
@@ -325,7 +356,7 @@ def blocks(c: dict) -> dict | None:
             "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
             "note": "" if sections else ("Nothing to show from this read." if left else
                                         "The read found nothing the text supports."),
-            "foot": (f"{sum(len(s['rows']) for s in sections)} items, each checked against its source; "
+            "foot": (f"{sum(1 for s in sections for x in s['rows'] if x['cites'])} items, each checked against its source; "
                      f"{int(checked.get('dropped') or 0)} the text did not support were left out. {left}"
                      f"Tap a source chip for its quote. "
                      f"{'R = release, ' if checked.get('release') else ''}T = call turn.")}
