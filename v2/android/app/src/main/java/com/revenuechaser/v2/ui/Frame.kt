@@ -25,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -336,8 +337,9 @@ fun RcBottomBar(
         if (!whole) list.animateScrollToItem(at, -info.viewportSize.width / 3)
     }
     LazyRow(
-        // Above Android's own gesture strip: a sideways swipe there changes the app, not the bar.
-        Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(28.dp).selectableGroup(),
+        // Above Android's own gesture strip, where a sideways swipe changes the app; and a swipe that begins at the
+        // screen's edge scrolls the bar, it is not Back.
+        Modifier.fillMaxWidth().background(c.sidebar).navigationBarsPadding().height(28.dp).systemGestureExclusion().selectableGroup(),
         state = list,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
