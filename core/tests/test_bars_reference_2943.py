@@ -1,10 +1,10 @@
 """#2943: the scans' reference session and stale names come from the newest stored session with a close, without the
-split-adjusted view."""
+split-adjusted view, and SPY's own session is asked of that view for its one day."""
 from __future__ import annotations
 
 from datetime import date
 
-from revenuechaser.core import ledger, screen_common
+from revenuechaser.core import ledger, prices, screen_common
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.tests import prices_store
 
@@ -38,6 +38,14 @@ def test_the_stale_names_do_not_read_the_view(monkeypatch):
         raise AssertionError("the price_bars_daily view was read for the names' newest day")
     monkeypatch.setattr(ledger, "d01_last_bars", view)
     assert screen_common.stale_names([*names, "late", "NONE"], NEXT) == {"LATE"}
+
+
+def test_the_session_check_reads_only_the_session_of_the_view(monkeypatch):
+    prices_store.put_bars([_spy(DAY, 500.0), _spy(NEXT, 501.0)])
+    asked, read_view = [], prices._read
+    monkeypatch.setattr(prices, "_read", lambda sql, params=None, layer=True: asked.append(params) or read_view(sql, params, layer))
+    assert ledger.d01_has_session(NEXT, "SPY") is True and ledger.d01_has_session(LAST, "SPY") is False
+    assert asked == [[["SPY"], NEXT, NEXT], [["SPY"], LAST, LAST]]
 
 
 def test_no_store_and_a_failed_read_are_no_reference(monkeypatch):

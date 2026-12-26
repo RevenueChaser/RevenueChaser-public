@@ -242,12 +242,13 @@ _D01_BARS_OF = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS
 D01_RECENT_DAYS = 14
 
 
-def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, float | None]]:
+def d01_last_bars(tickers, upto: date | None = None, since: date | None = None) -> dict[str, tuple[str, float | None]]:
     """``{ticker: (last session 'YYYY-MM-DD', fetched_at of that bar)}`` from D01.
 
     With ``upto`` the newest bar **of that session or before** is returned, so a question about a past session
     is answered with that session's own bar instead of a later one (#881). Without it the ticker's newest bar
     comes back; for that date alone ``rcdata.read.last_sessions`` is the cheap read (#2943).
+    ``since`` leaves the bars before it out, so the view need not join them all to their split factors (#2943).
 
     A row with neither ``open`` nor ``volume`` is not a session bar (#2165): Compustat's daily file keeps a row for a
     name after its trading ended, the previous high, low and close carried with ``prcod`` and ``cshtrd`` NULL, and
@@ -262,7 +263,9 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
         return {}
     where, params = _D01_BARS_OF, [tickers]
     if upto is not None:
-        where, params = where + " AND session_date <= ?", [tickers, upto]
+        where, params = where + " AND session_date <= ?", [*params, upto]
+    if since is not None:
+        where, params = where + " AND session_date >= ?", [*params, since]
     try:
         from revenuechaser.core import prices   # the read API picks the file (``prices.source_state``)
         rows = prices._read(
@@ -301,9 +304,10 @@ def d01_has_session(session: date, ticker: str) -> bool:
     """True when D01 holds ``ticker``'s own ``session`` bar, written after that session's close + 30 min.
 
     The read is bounded by ``session`` (#881): the ticker's newest bar is a later session's once the store has
-    moved on, and the old unbounded read therefore answered False for every past session.
+    moved on, and the old unbounded read therefore answered False for every past session. No earlier bar can make it
+    True, so none is read: over the whole view this one answer took 10 s and 1.4 GB (#2943).
     """
-    return _bar_cause(session, d01_last_bars([ticker], upto=session).get(_norm(ticker))) is None
+    return _bar_cause(session, d01_last_bars([ticker], upto=session, since=session).get(_norm(ticker))) is None
 
 
 def spy_anchor_problem(session: date) -> str | None:
