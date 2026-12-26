@@ -667,7 +667,7 @@ def _one_row(lines: list[str], src: dict[str, tuple[str, str]]) -> bool:
     if cells[0] or not all(cells[1:]):
         return False
     above = text(int(lines[0][1:]) - 1)
-    if not above or _is_cell(above) or _ENDS_A_ROW.search(above) or above.endswith((".", "!", ";")) and len(above.split()) > 5:
+    if not above or _is_cell(above) or _ENDS_A_ROW.search(above) or above.endswith((".", "!", ";")) and len(above.split()) > 3:
         return True
     own, after = figures(int(lines[0][1:]) + 1)
     return own == figures(after + 1)[0]
