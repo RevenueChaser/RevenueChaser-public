@@ -1850,7 +1850,7 @@ COMMON_CLASS_SQL = f"""
         WHERE tpci IN ({_in(code for code, t in tier_rule.TPCI_TYPES.items() if t in COMMON_TYPES)})
           AND gvkey || ':' || iid NOT IN (
               SELECT security_id FROM stg_spine WHERE security_id IS NOT NULL
-              AND security_type NOT IN ({_in(t for t in tier_rule.UNTYPED if t)})))"""
+              AND false))"""
 
 MARKET_CAP_SQL = f"""
     WITH o AS (SELECT security_id, as_of, value, source FROM shares_class WHERE measure = 'outstanding'

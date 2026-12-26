@@ -273,7 +273,6 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     add(universe)
     add(alias)
     add(link)
-    add(common)
     # Yahoo's bars (``yfinance/bars``): one file per ticker holds its whole history (``period="max"``), rewritten
     # only when its bars changed, so the name of a changed file is rebuilt whole, keyed as ``serving.YAHOO_BARS`` is.
     from .. import base
