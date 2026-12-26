@@ -1,13 +1,13 @@
 """CFTC's Commitments of Traders release schedule (keyless HTML, fetched once a week), for #227.
 
-The page lists the current year's release dates by month, a ``*`` marking a release a federal holiday moved. Each
-release carries the report of the last Tuesday before it; since 16 Dec 2026 there are two a week, Monday's positions on
-Wednesday and Wednesday's on Friday (#3020). Series ``CFTC_COT_RELEASE_LAG``: one row per release on that report day,
-valued in calendar days from the report to its release (2; before 16 Dec 2026 3 for an ordinary Friday, 6 for a
-Monday). Rows stored before #3020 stay on Tuesdays after 14 Dec 2026; ``store_reads`` does not read those. Keyed
-on the report, so when CFTC moves a release, the next weekly fetch overwrites that key; a key on the release day would
-leave the old day served. The page holds one year only: earlier years were never fetched, and their reports have no
-row (``store_reads.cot_tff`` falls back to an estimate).
+The page lists the release dates of the current year, in December also of the next one, by month, a ``*`` marking a
+release a federal holiday moved. Each release carries the report of the last Tuesday before it; since 16 Dec 2026 there
+are two a week, Monday's positions on Wednesday and Wednesday's on Friday (#3020). Series ``CFTC_COT_RELEASE_LAG``: one
+row per release on that report day, valued in calendar days from the report to its release (2; before 16 Dec 2026 3 for
+an ordinary Friday, 6 for a Monday). Rows stored before #3020 stay on Tuesdays after 14 Dec 2026; ``store_reads`` does
+not read those. Keyed on the report, so when CFTC moves a release, the next weekly fetch overwrites that key; a key on
+the release day would leave the old day served. The page holds no past year: earlier years were never fetched, and their
+reports have no row (``store_reads.cot_tff`` falls back to an estimate).
 """
 from __future__ import annotations
 

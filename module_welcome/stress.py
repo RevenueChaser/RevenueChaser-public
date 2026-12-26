@@ -101,8 +101,10 @@ def legs(rows: list[dict], rule: dict) -> list[dict]:
         if wide is not None and not wide.empty:
             # A named contract with no row is an empty column, so the leg has no z: never a median over fewer.
             wide = wide.reindex(columns=contracts(leg))
-            # The window counts weeks, so a week with two reports is one row: its newest (#3020).
-            wide = wide.groupby(wide.index.to_period("W")).tail(1)
+            # The window counts weeks, so a week with two reports is one row (#3020): its newest with every contract,
+            # else its newest. The complete rows stand last, so ``tail`` takes one of them where the week has any.
+            both = pd.concat([wide, wide.dropna()])
+            wide = both.groupby(both.index.to_period("W")).tail(1).sort_index()
             z = (wide - wide.rolling(window, min_periods=window).mean()) / wide.rolling(
                 window, min_periods=window).std(ddof=1)
             med = z.abs().median(axis=1, skipna=False).dropna()

@@ -407,7 +407,8 @@ def cot_tff(day) -> dict:
             reports.setdefault(obs, {})[field_name] = r.get("value")
             meta.setdefault(obs, r)
         lags = {_day(r["obs_date"]): r["value"]
-                for r in needs.ask("market.cot_release", as_of=d, start=start, end=d).rows}
+                # A week ahead: the release that carries a report can be keyed on a later report day (#3020).
+                for r in needs.ask("market.cot_release", as_of=d, start=start, end=d + timedelta(days=WEEK_DAYS)).rows}
         release = {obs: _release_of(obs, lags) for obs in reports}
         # Only reports released by the day, so the envelope judges the newest *released* report against it.
         reports = {obs: v for obs, v in reports.items() if release[obs][0] <= d}

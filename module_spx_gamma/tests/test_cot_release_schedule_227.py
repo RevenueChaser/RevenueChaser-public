@@ -99,12 +99,19 @@ def test_without_a_schedule_a_report_of_the_two_a_week_counts_two_days_later(rcd
 
 
 @pytest.mark.parametrize("report, lags, released", [
-    # The Tuesday key an earlier build left in the store is not the release of either report of its week.
-    (date(2026, 12, 16), {date(2026, 12, 15): 1.0, date(2026, 12, 16): 2.0}, date(2026, 12, 18)),
     # CFTC lists no release between 23 and 30 Dec, so Wednesday 23 Dec's report is out with Monday 28 Dec's.
     (date(2026, 12, 23), {date(2026, 12, 21): 2.0, date(2026, 12, 28): 2.0}, date(2026, 12, 30)),
+    # The Tuesday key an earlier build left in the store (28 Dec, from CFTC's page before the move) is not read.
+    (date(2026, 12, 23), {date(2026, 12, 22): 6.0, date(2026, 12, 28): 2.0}, date(2026, 12, 30)),
     # A holiday Monday: a report dated the Friday before is still the Wednesday release.
     (date(2027, 1, 15), {date(2027, 1, 13): 2.0, date(2027, 1, 18): 2.0}, date(2027, 1, 20)),
 ])
 def test_a_report_of_the_two_a_week_is_out_at_the_first_release_two_days_later(report, lags, released):
     assert store_reads._release_of(report, lags) == (released, False)
+
+
+def test_a_report_whose_release_is_keyed_after_the_day_shown_is_not_out_yet(rcdata_market):
+    """On Saturday 26 Dec the report of Wednesday 23 Dec waits for 30 Dec, a release keyed on Monday 28 Dec."""
+    fx.serve(cot_reports=TWICE + (date(2026, 12, 23),), series_end=date(2026, 12, 24),
+             releases=tuple(date(2026, 12, d) for d in (4, 11, 16, 18, 23, 30)))
+    assert store_reads.cot_tff(date(2026, 12, 26))["payload"]["report_date"] == "2026-12-21"
