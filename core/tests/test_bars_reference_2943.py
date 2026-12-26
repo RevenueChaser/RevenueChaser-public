@@ -1,4 +1,5 @@
-"""#2943: the scans' reference session is SPY's newest stored session with a close, without the split-adjusted view."""
+"""#2943: the scans' reference session and stale names come from the newest stored session with a close, without the
+split-adjusted view."""
 from __future__ import annotations
 
 from datetime import date
@@ -27,6 +28,16 @@ def test_the_reference_does_not_read_the_view(monkeypatch):
         raise AssertionError("the price_bars_daily view was read for one date")
     monkeypatch.setattr(ledger, "d01_last_bars", view)
     assert screen_common.bars_reference_session() == NEXT
+
+
+def test_the_stale_names_do_not_read_the_view(monkeypatch):
+    names = [f"N{i:02d}" for i in range(20)]
+    prices_store.put_bars([{**_spy(NEXT, 10.0), "ticker": t} for t in names] + [{**_spy(DAY, 10.0), "ticker": "LATE"}])
+
+    def view(*a, **k):
+        raise AssertionError("the price_bars_daily view was read for the names' newest day")
+    monkeypatch.setattr(ledger, "d01_last_bars", view)
+    assert screen_common.stale_names([*names, "late", "NONE"], NEXT) == {"LATE"}
 
 
 def test_no_store_and_a_failed_read_are_no_reference(monkeypatch):
