@@ -17,6 +17,9 @@ them here double-counted SaaS and false-fired names whose “DR” is
 accruals = (net_income − cash_from_operations) / total_assets
 ```
 
+`net_income` is the whole group's profit, minority owners included (`net_income_incl_minority`), because the cash flow
+and the assets hold their part too; the shareholders' part stands in where the company files no group figure (#2894).
+
 Need all three fields and `TA ≠ 0`. Else `unavailable` (`score=None`, never 0). A net-income mismatch between
 the income statement and the cash-flow statement is `unavailable` too, before Sloan is computed
 ("Sloan period mismatch").
