@@ -691,7 +691,8 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
 def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
     """``{ticker: (value_usd, via_parent_usd)}`` of one fund's one report (31 Jul 2026) with the debt lines ``holds``
     ``[(cusip, value, lei)]``, over a spine file of ``[(ticker, cik, cusip, security_type, tier)]``. Each of ``shares``
-    ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker."""
+    ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker; ``parents`` are
+    GLEIF's ``(child, parent, kind)``."""
     path = serving.live_path("spine")
     path.parent.mkdir(parents=True, exist_ok=True)
     with duckdb.connect(str(path)) as con:
@@ -709,8 +710,8 @@ def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
     sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, rows), 200, {}))
     _run()
     if parents:
-        _write_parent_parquet([(c, p, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))
-                               for c, p in parents])
+        _write_parent_parquet([(c, p, f"IS_{kind}_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))
+                               for c, p, kind in parents])
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
     con = duckdb.connect()
     nport.DATASET.build(base.RunContext(run_id="s3018", dataset=nport.NAME), con)
@@ -753,7 +754,37 @@ def test_a_note_names_the_debt_only_of_an_issuer_with_no_listed_stock(sets, monk
     spine = [("NRUC", "70502", "637432105", "etp", "B"), ("EAI", "7323", "29364D100", "etp", "B"),
              ("ETR", "65984", "29364G103", "common", "A")]
     assert _stock_debt(sets, monkeypatch, spine, [("637432AA1", "50", "N/A"), ("29364DAA1", "30", L1)],
-                       [("29364G103", L2)], [(L1, L2)]) == {"NRUC": (50.0, 0.0), "ETR": (30.0, 30.0)}
+                       [("29364G103", L2)], [(L1, L2, "ULTIMATELY")]) == {"NRUC": (50.0, 0.0), "ETR": (30.0, 30.0)}
+
+
+def test_an_untyped_company_keeps_its_debt_from_its_parent_and_its_note(sets, monkeypatch):
+    """A listed name the spine leaves untyped may be the stock: its bonds stay with it and not with its GLEIF parent
+    (XYZ), and it comes before its own note, whatever the alphabet says (red on base: ``BNOTE`` had the $5)."""
+    spine = [("XYZ", "1", "111111100", "unknown", "A"), ("PAR", "2", "222222200", "common", "A"),
+             ("CSTK", "3", "333333300", None, "A"), ("BNOTE", "3", "333333400", "etp", "B")]
+    assert _stock_debt(sets, monkeypatch, spine, [("111111AA1", "30", L1), ("333333AA1", "5", "N/A")],
+                       [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"XYZ": (30.0, 0.0), "CSTK": (5.0, 0.0)}
+
+
+def test_an_ultimate_parent_two_tickers_carry_does_not_take_a_direct_parents_name(sets, monkeypatch):
+    """The LEI of a stock and its preferred (``ULT``, ``ULT-PA``) named nothing before #3018, so the listed direct
+    parent ``DIR`` named its subsidiary's note: it still does. With no other parent, ``ULT`` now names it."""
+    spine = [("ULT", "1", "111111100", "common", "A"), ("ULT-PA", "1", "111111209", "preferred", "B"),
+             ("DIR", "2", "222222200", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine, [("N/A", "40", L3), ("N/A", "2", "L0000000000000000004")],
+                       [("111111100", L1), ("111111209", L1), ("222222200", L2)],
+                       [(L3, L1, "ULTIMATELY"), (L3, L2, "DIRECTLY"), ("L0000000000000000004", L1, "ULTIMATELY")]
+                       ) == {"DIR": (40.0, 40.0), "ULT": (2.0, 2.0)}
+
+
+def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch):
+    """HSBC's bonds on the issuer number of its ordinary share (HBCYF, over the counter) stand under the listed HSBC, in
+    one row. Red on base: two rows. A company with none listed keeps its own ticker."""
+    spine = [("HSBC", "1089113", "404280406", "adr", "A"), ("HBCYF", "1089113", "G4634U169", "common", "C"),
+             ("OTCY", "5", "555555500", "adr", "C")]
+    assert _stock_debt(sets, monkeypatch, spine, [("404280AA1", "100", "N/A"), ("G4634UAA1", "6", "N/A"),
+                                                  ("555555AA1", "3", "N/A")]) == {
+        "HSBC": (106.0, 0.0), "OTCY": (3.0, 0.0)}
 
 
 def test_debt_is_not_named_after_another_registrants_stock(sets, monkeypatch):

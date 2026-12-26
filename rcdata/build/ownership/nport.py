@@ -114,7 +114,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
-from ....core.identity.types import OPERATING_TYPES
+from ....core.identity.types import EXCLUDED_TYPES, OPERATING_TYPES
 from ... import private_names, serving
 from .. import base, dirty, secd
 from ..spine import ncen
@@ -175,6 +175,9 @@ DEBT_LEAD_MONTHS = 2
 #: (``etp``), preferred, unit or warrant while it has one. An ADR is the US stock of its company, so it counts here;
 #: the issuer's market cap (#2987) leaves it out, because its share count is the ordinary shares'.
 STOCK_TYPES = OPERATING_TYPES | {"spac", "cef"}
+#: The spine types that are never the stock. A name the spine leaves untyped is neither: it stands for the company only
+#: where no security of :data:`STOCK_TYPES` does.
+NOT_STOCK_TYPES = EXCLUDED_TYPES - STOCK_TYPES
 #: The spine tiers of a listed security (``spine.tier``): A, and B for a listed SPAC or closed-end fund.
 LISTED_TIERS = ("A", "B")
 MF_TICKER = "mf_ticker_ownership"
@@ -701,45 +704,49 @@ def _gleif_sql() -> str:
 
 
 def _stocks(con: duckdb.DuckDBPyConnection) -> None:
-    """Temp table ``_np_stock (ticker, company, own, stock, listed)`` (#3018): per spine ticker its registrant (the
-    SEC's CIK), whether it is itself a stock (:data:`STOCK_TYPES`), and the registrant's stock: itself, else the first of
-    the same CIK, a listed one before one over the counter. T-Mobile's bonds and its listed notes carry the CUSIP-6 of
-    T-Mobile USA, TMUS another, and the CIK is what ties the two."""
+    """Temp table ``_np_stock (ticker, company, typed, listed, stock)`` (#3018): per spine ticker its registrant (the
+    SEC's CIK) and its company's stock. A stock (``typed``, :data:`STOCK_TYPES`) is its own, unless it trades over the
+    counter while the registrant has a listed one (HBCYF is HSBC). Any other ticker takes the registrant's: a typed
+    stock before an untyped name, a listed one before one over the counter, then the first by ticker; NULL where the
+    registrant has none. T-Mobile's bonds and its listed notes carry the CUSIP-6 of T-Mobile USA, TMUS another, and the
+    CIK is what ties the two."""
     common.temp_rows(con, "_np_listing", [("ticker", "TEXT"), ("cik", "TEXT"), ("security_type", "TEXT"),
                                           ("tier", "TEXT")], common.spine_listings())
-    types = ", ".join(f"'{t}'" for t in sorted(STOCK_TYPES))
+    stock, never = (", ".join(f"'{t}'" for t in sorted(types)) for types in (STOCK_TYPES, NOT_STOCK_TYPES))
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE _np_stock AS
-        WITH s AS (SELECT ticker, cik, coalesce(security_type IN ({types}), false) AS own,
+        WITH s AS (SELECT ticker, coalesce(cik, ticker) AS company,
+                          coalesce(security_type IN ({stock}), false) AS typed,
+                          coalesce(security_type IN ({never}), false) AS never,
                           coalesce(tier IN {LISTED_TIERS}, false) AS listed FROM _np_listing),
-             r AS (SELECT cik, first(ticker ORDER BY listed DESC, ticker) AS ticker, bool_or(listed) AS listed
-                   FROM s WHERE own AND cik IS NOT NULL GROUP BY 1)
-        SELECT s.ticker, coalesce(s.cik, s.ticker) AS company, s.own,
-               CASE WHEN s.own THEN s.ticker ELSE r.ticker END AS stock,
-               CASE WHEN s.own THEN s.listed ELSE r.listed END AS listed
-        FROM s LEFT JOIN r ON r.cik = s.cik""")
+             r AS (SELECT company, first(ticker ORDER BY typed DESC, listed DESC, ticker) AS ticker,
+                          first(listed ORDER BY typed DESC, listed DESC, ticker) AS listed
+                   FROM s WHERE NOT never GROUP BY company)
+        SELECT s.ticker, s.company, s.typed, s.listed,
+               CASE WHEN s.typed AND (s.listed OR NOT r.listed) THEN s.ticker ELSE r.ticker END AS stock
+        FROM s LEFT JOIN r ON r.company = s.company""")
     con.execute("DROP TABLE _np_listing")
 
 
 def _stock_of(keyed: str) -> str:
     """SQL ``(key, stock)`` over ``keyed``'s ``(key, ticker)``, an issuer's number (a CUSIP-6 or an LEI) and each spine
-    ticker that carries it: the stock among them, else the stock of the one registrant they share (``_np_stock``). Two
-    share classes are one company and the first by ticker names it (GOOG for GOOGL), a listed class before any other;
-    several of which none is listed, or stocks of two registrants, name nothing."""
+    ticker that carries it: the company's stock (``_np_stock``) by the stocks among them, else by the rest. Two share
+    classes are one company and the first by ticker names it (GOOG for GOOGL). Tickers of two registrants name nothing,
+    and neither do several of which none is listed."""
     return f"""
         SELECT key, first(stock ORDER BY listed DESC, stock) AS stock
-        FROM (SELECT k.key, s.*, bool_or(s.own) OVER (PARTITION BY k.key) AS has_stock
+        FROM (SELECT k.key, s.*, bool_or(s.typed) OVER (PARTITION BY k.key) AS has_stock
               FROM ({keyed}) k JOIN _np_stock s USING (ticker))
-        WHERE own OR NOT has_stock GROUP BY key
-        HAVING count(DISTINCT company) = 1 AND (count(DISTINCT stock) = 1 OR bool_or(listed))"""
+        WHERE typed OR NOT has_stock GROUP BY key
+        HAVING count(DISTINCT company) = 1 AND (count(DISTINCT ticker) = 1 OR bool_or(listed))"""
 
 
 def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
-    """Temp table ``_np_lei (lei, ticker, stock)``: a spine ticker's LEI, as :func:`_local_listings` reads it -- GLEIF's
-    for its in-force ISIN, or the one more than half of its CUSIP's long-equity lines report, at least
+    """Temp table ``_np_lei (lei, ticker, stock, one_stock)``: a spine ticker's LEI, as :func:`_local_listings` reads
+    it -- GLEIF's for its in-force ISIN, or the one more than half of its CUSIP's long-equity lines report, at least
     :data:`LOCAL_MIN_LINES` of them. ``ticker`` is the LEI's one ticker, NULL where two carry it (#1925); ``stock`` is
-    its company's stock (:func:`_stock_of`, #3018). shortcut: today's map, the newest quarter's lines, used for every
-    quarter."""
+    its company's stock (:func:`_stock_of`, #3018), ``one_stock`` the same where one ticker carries the LEI. shortcut:
+    today's map, the newest quarter's lines, used for every quarter."""
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE _np_lei AS
         WITH h AS (SELECT h.cusip, h.issuer_lei AS lei FROM read_parquet({base.sql_path(holdings)}) h
@@ -754,7 +761,7 @@ def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
                  WHERE n >= {LOCAL_MIN_LINES} AND 2 * n > total),
              one AS (SELECT lei, CASE WHEN count(DISTINCT ticker) = 1 THEN min(ticker) END AS ticker
                      FROM spine_lei GROUP BY 1)
-        SELECT one.lei, one.ticker, s.stock FROM one
+        SELECT one.lei, one.ticker, s.stock, CASE WHEN one.ticker IS NOT NULL THEN s.stock END AS one_stock FROM one
         LEFT JOIN ({_stock_of("SELECT lei AS key, ticker FROM spine_lei")}) s ON s.key = one.lei""")
 
 
@@ -1268,11 +1275,12 @@ class Nport:
         and a value other than 0, summed per listed company under **one ticker, its stock's** (#3018): the stock of
         the holding's CUSIP-6 (:func:`_stock_of`: the issuer number's own stock, else its registrant's), else of its
         LEI (``_np_lei``), else of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that
-        started on or before the report date, else the direct parent). Only a line none of them gives a stock is named
-        after a ticker that is none, in the same order: an issuer whose only listing is a note or a preferred. Two share
-        classes are one row, under the first by ticker. ``via_parent_usd`` is the value of the lines named
-        through a parent, 0 for the rest; ``funds`` counts fund keys; ``convertible_usd`` is what converts, mandatory
-        or contingent; ``issuer_names`` keeps the funds' own filing names.
+        started on or before the report date, else the direct parent; a parent whose LEI one ticker carries comes before
+        one that two carry, which named nothing before #3018, so no direct parent's name is lost to it). Only a
+        line none of them gives a stock is named after a ticker that is none, in the same order: an issuer whose only
+        listing is a note or a preferred. Two share classes are one row, under the first by ticker.
+        ``via_parent_usd`` is the value of the lines named through a parent, 0 for the rest; ``funds`` counts fund
+        keys; ``convertible_usd`` is what converts, mandatory or contingent; ``issuer_names`` keeps the funds' own filing names.
 
         This rule reproduces TickerInside's 2026q3 figures for Beignet Investor and CoreWeave from the same set
         (claude-coordinator ``store_ownership/notes/2026-12-11_1636_1925-nport-debt-vs-tickerinside.md``).
@@ -1303,7 +1311,8 @@ class Nport:
                      fw AS (SELECT * FROM f WHERE report_date >= DATE '{first_day(q)}'
                                                                  - INTERVAL {DEBT_LEAD_MONTHS} MONTH),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
-                                  coalesce(c.stock, l.stock) AS own_stock, {pt("stock")} AS parent_stock,
+                                  coalesce(c.stock, l.stock) AS own_stock,
+                                  coalesce({pt("one_stock")}, {pt("stock")}) AS parent_stock,
                                   coalesce(c.ticker, l.ticker) AS own_other, {pt("ticker")} AS parent_other
                            FROM fw JOIN read_parquet({holds}) h ON h.accession = fw.accession
                            JOIN read_parquet({debt}) d ON d.accession = h.accession AND d.holding_id = h.holding_id
