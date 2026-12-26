@@ -87,7 +87,8 @@ the additive ``facts_build``, ``selection_version`` and ``scored_at`` columns an
 The Reclaim list (#1834, 23 Dec 2026) added the additive Swing key ``reclaims`` (empty here: no scenario name crosses its
 50-day average); CI showed it as the only difference, edited in by hand.
 #61 (the Long-term list) added the additive Fundamentals keys ``long_term`` and ``long_term_summary`` (seven of the eight
-scored names; no LEAPS store here, so every score is of two parts); CI showed them as the only difference.
+scored names; no LEAPS and no companies stored
+here, so every score is of two parts and no offer is read); CI showed them as the only difference.
 """
 from __future__ import annotations
 
