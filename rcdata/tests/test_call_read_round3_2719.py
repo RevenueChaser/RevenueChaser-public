@@ -305,3 +305,57 @@ def test_one_small_line_does_not_turn_a_guide_that_stands():
     assert value("reaffirm", [move]) == "reaffirm"
     assert value("mixed", [move]) == ""                      # one line moved, and the model saw more than a raise
     assert value("raise", [move]) == "raise"
+
+
+@pytest.mark.parametrize("raw", ['{"guide": [], "key_numbers": [{"value": ' + "1" * 5000 + "}]}", "[" * 100000])
+def test_a_reply_that_python_cannot_read_is_unusable_and_raises_nothing(raw):
+    assert cr.parse(raw) is None
+
+
+def test_a_number_too_large_or_a_field_that_is_no_list_costs_only_itself():
+    said = "Costs may rise next year."
+    huge = {"name": "sales", "value": 10 ** 400, "source": "T0", "quote": said}
+    got = check(said=said, cause="nothing said", key_numbers=[huge],
+                risks=[{"risk": "costs may rise", "told_as": "may_go_wrong", "source": "T0", "quote": said}])
+    assert len(got["risks"]) == 1 and (got["cause"], got["key_numbers"]) == ([], [])
+    assert {d["why"] for d in got["dropped"]} == {"a number is not a number", "not a list"}
+
+
+def test_a_quote_put_together_from_scraps_is_nobodys_words():
+    text = "Revenue increased 12% in the quarter. Volume fell 3% on weather. EPS was up from a year ago."
+    assert not cr.quoted("Revenue ... fell 3%", text, True)
+    assert cr.quoted("Revenue increased 12% ... EPS was up from a year ago", text, True)
+
+
+def test_a_quarters_name_is_no_amount():
+    assert not cr.numbers_written([2], "Orders grew 5% from Q2")
+    assert cr.numbers_written([2, 5], "Orders of $2 billion grew 5% from Q2") and cr.numbers_written([2015], "sales of $2015 million")
+
+
+def test_a_result_better_than_expected_is_a_result():
+    quote = "Revenue came in better than expected at $5.2 billion, up 9% year over year."
+    got = check(said=quote, key_numbers=[{"name": "Revenue", "period": "quarter", "unit": "USD billion", "value": 5.2, "change": 9,
+                                          "change_unit": "%", "source": "T0", "quote": quote}])
+    assert [k["value"] for k in got["key_numbers"]] == [5.2]
+    ahead = "Revenue is expected at $5.2 billion."
+    assert not check(said=ahead, key_numbers=[{"name": "Revenue", "period": "quarter", "unit": "USD billion", "value": 5.2,
+                                               "source": "T0", "quote": ahead}])["key_numbers"]
+
+
+@pytest.mark.parametrize(("text", "kept"), [
+    ("Customers may shift to lower cost alternatives, cutting volume", True),
+    ("Largest customer will not renew: no impact this year but a $300 million hit to 2027 sales", True),
+    ("Some volatility in orders will reduce utilization", True),
+    ("Tariffs may bring no impact this year", False),
+    ("Results can be volatile", False),
+])
+def test_a_harm_beside_a_cautions_words_stays_a_risk(text, kept):
+    got = check(said=f"{text}.", risks=[{"risk": text, "told_as": "may_go_wrong", "ahead": "lower sales", "source": "T0", "quote": text}])
+    assert bool(got["risks"]) is kept
+
+
+def test_what_its_own_label_left_out_is_not_counted_as_unsupported():
+    said = "Costs may rise next year."
+    row = {"risk": "costs may rise", "source": "T0", "quote": said}
+    got = check(said=said, risks=[{**row, "told_as": "usual"}, {**row, "told_as": "over"}, {**row, "told_as": "going_wrong", "quote": "Costs exploded."}])
+    assert len(got["dropped"]) == 3 and got["checked"]["dropped"] == 1

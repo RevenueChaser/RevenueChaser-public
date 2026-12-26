@@ -185,6 +185,8 @@ def test_stored_text_reaches_the_page_as_plain_text(store):
      "mid- to high-6%", True),
     ({"low": 5, "high": None, "unit": "%", "quote": "at least 5% growth"}, "at least 5 %", False),
     ({"low": None, "high": 500, "unit": "USD million", "quote": "below $500 million"}, "up to 500 USD million", False),
+    # a denied bound: only the words know which side is open
+    ({"low": 2, "high": None, "unit": "USD billion", "quote": "will not exceed $2 billion"}, "will not exceed $2 billion", True),
 ])
 def test_a_guide_range_stays_whole(item, shown, worded):
     assert call_card.guide_value(item) == (shown, worded)

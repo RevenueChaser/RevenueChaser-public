@@ -69,6 +69,8 @@ MAX_ITEMS = 40
 NEAR_LINES = 8
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
+#: How the reason of an item starts that its own label, not the text, left out.
+OWN_LABEL = ("kind: ", "told_as: ", "settled: ", "a split into")
 #: The lists avo asked for short (25 Dec 2026): the first ones that pass their check.
 CAPS = {"key_numbers": 3, "cause": 3, "risks": 5}
 
@@ -294,9 +296,12 @@ _CAUTION = re.compile(
     r"\b(?:higher or lower|no (?:assurance|guarantee)|can(?:'t|not) (?:predict|assure)|(?:may|might) not (?:result|close|occur)|"
     r"subject to (?:\S+ ){0,2}conditions|outside this range|(?:be|some) volatil\w*|(?<!been )seasonally (?:lower|softer|weaker|slower)|"
     r"(?:reflecting|due to|with|expect) (?:normal|typical|usual) (?:\w+ )?seasonality|toughest quarter|(?:typically|usually|normally) (?:does )?(?:soft|slow|weak|declin|drop|lower|dip)\w*|"
-    r"tougher Q[1-4]|for whatever reason|people (?:might|may) have questions|remains a factor|(?:no|not expect(?:ing)?(?: any| a)?|not see(?:ing)?(?: any| a)?|don't (?:expect|see)(?: any| a)?|without) "
+    r"tougher Q[1-4]|for whatever reason|people (?:might|may) have questions|remains a factor(?: in\b|$)|(?:no|not expect(?:ing)?(?: any| a)?|not see(?:ing)?(?: any| a)?|don't (?:expect|see)(?: any| a)?|without) "
     r"(?:\w+ )?(?:risks?|delays?|impacts?|disruptions?|pressure|slowdown)|(?:inflation|tariffs?|pressures?|headwinds?|costs?) (?:(?!not )\w+ ){0,2}(?:eas|abat|moderat|improv)(?:e|es|ed|ing)|"
     r"lower (?:\w+ )?(?:costs?|expenses?|tax rate))\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
+#: What follows a caution's words and makes a risk of the line after all: "no impact this year but a $300 million hit to 2027 sales".
+_HARM_AFTER = re.compile(r"\b(?:but|however|yet|although)\b|\b(?:will|would|could|may|might) (?:\w+ )?(?:reduce|cut|hurt|weigh|lower|delay|cost|pressure)\b|"
+                         r"(?<=cost) (?:alternativ|provid|compet|product|option|supplier|rival|countr|region|generic|import)", re.I)
 #: A sum split into its two factors, with nothing that says why either moved ("volume plus 230 basis points of price").
 _SPLIT_SIDES = re.compile(r"volume|pric|transaction|traffic|ticket|unit")
 _SPLIT_WORDS = re.compile(
@@ -304,7 +309,7 @@ _SPLIT_WORDS = re.compile(
     r"higher|lower|increased?|decreased?|declined?|increases|decreases|growth|gains?|positive|favorable|unfavorable|net|sales|average|selling|realized|organic|total|"
     r"volumes?|pric(?:e|es|ing)|transactions?|traffic|tickets?|size|units?|number|products?|categor(?:y|ies)|basis|points?|percent|bps?)\b|[^A-Za-z]+", re.I)
 #: What the model writes where a risk's words name no harm from here on.
-_NOTHING_AHEAD = re.compile(r"(?:nothing|none|no harm|not (?:said|stated|named))\b", re.I)
+_NOTHING_AHEAD = re.compile(r"(?:nothing|none(?! of)|no harm|not (?:said|stated|named))\b", re.I)
 #: A paragraph that looks ahead: a guide's figure in one that does not may be a result.
 _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(?:s|ed|ion)|\bwill\b", re.I)
 #: A table's cell that says its unit or a note ("100 basis points", "$ 100 (unaudited)"); a year or a list's number opens a label.
@@ -396,9 +401,13 @@ _RESULT_AFTER = re.compile(r"\s*(?:%|percent|cents|thousand|million|billion)?\s*
 _HELD_AGAINST = re.compile(r"\b(?:above|below|ahead of|exceed\w*|beat(?:ing|s)?|versus|vs\.?|against|in line with|within|than|"
                            r"compared (?:to|with)|(?:high|low|top|upper|lower) end of)\s+(?:[\w'-]+\s+){0,5}?"
                            r"(?:guidance|outlook|forecasts?|targets?|estimates?|range)\b(?: of\b)?", re.I)
+#: "Better than expected at $5.2 billion": a result, though it says "expected at".
+_THAN_EXPECTED = re.compile(r"\b(?:than|as|what) (?:(?:we|was|were|had|have|originally|previously|initially) ){0,3}(?:expected|anticipated|projected|forecast(?:ed)?|planned|guided)\b", re.I)
 _CLAUSE = re.compile(r";|\.(?=\s|$)")
 #: Period and year labels a line may name without its quote writing them ("Q3", "FY2026", "2026"); ``against_read`` too.
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
+#: A quarter's or a fiscal year's name; a bare 2026 is left, for it may be an amount ("$2015 million").
+_QUARTER_NAME = re.compile(r"\b(?:[QH][1-4]|[1-4][QH]|(?:FY|CY)\s?['’]?\d{2,4})\b", re.I)
 #: What a result is compared with (``against_read``'s miss and decline rules).
 _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
                        r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
@@ -527,9 +536,12 @@ def _num(v):
     """A finite number, None for null; ``False`` for anything else."""
     if v is None:
         return None
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
         return False
-    return float(v)
+    try:
+        return float(v) if math.isfinite(v) else False
+    except OverflowError:                                                   # a whole number of 400 digits
+        return False
 
 
 def _text(v, n: int = 300) -> str:
@@ -539,7 +551,7 @@ def _text(v, n: int = 300) -> str:
 def quote_text(v) -> str:
     """A reply's quote without the message's own line tags: they are ours, not the source's words (#2780). A quote
     too long to keep never ends inside a number."""
-    quote = _text(_TAG.sub(" ", v) if isinstance(v, str) else v, MAX_QUOTE + 2)
+    quote = _text(_TAG.sub(" ", v[:20 * MAX_QUOTE]) if isinstance(v, str) else v, MAX_QUOTE + 2)
     cut = quote[:MAX_QUOTE]
     return cut.rstrip("0123456789.,") if _splits_number(quote, MAX_QUOTE) else cut
 
@@ -604,7 +616,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
             return None, "no risk"
         if _NOTHING_AHEAD.match(_text(item.get("ahead"))):
             return None, "told_as: nothing ahead"
-        if kind == "may_go_wrong" and _CAUTION.search(out["risk"]):
+        if kind == "may_go_wrong" and (m := _CAUTION.search(out["risk"])) and not _HARM_AFTER.search(out["risk"], m.end()):
             return None, "told_as: a caution"
     elif field == "roles_differ":
         out["role"] = _choice(item.get("role"), ROLES[:-1])
@@ -668,7 +680,7 @@ def parse(raw) -> dict | None:
     """The reply in its stored shape, or None when it cannot be used (never raises).
 
     Only the shape is checked here: a JSON object, each list item with its fields, known choices, numbers that are
-    numbers. A malformed item is dropped with its reason; a malformed whole is None. Whether the quotes are in the
+    numbers. A malformed item or list is dropped with its reason; a malformed whole is None. Whether the quotes are in the
     text is :func:`check`'s, which has the message.
     """
     if isinstance(raw, str):
@@ -676,15 +688,16 @@ def parse(raw) -> dict | None:
         raw = strip_fence(raw)
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
-    except (json.JSONDecodeError, TypeError):
+    except (ValueError, TypeError, RecursionError):                         # also a number of 5,000 digits, a list 100,000 deep
         return None
     if not isinstance(data, dict) or not any(k in data for k in (*LIST_FIELDS, "guide_direction")):
         return None
     out: dict = {"prompt_version": PROMPT_VERSION, "dropped": []}
     for field in LIST_FIELDS:
         items = data.get(field) or []
-        if not isinstance(items, list):
-            return None
+        if not isinstance(items, list):                                     # "cause": "nothing said": the other fields still stand
+            out["dropped"].append({"field": field, "index": 0, "why": "not a list"})
+            items = []
         kept = []
         for i, item in enumerate(items):
             shaped, why = _shape(field, item)
@@ -738,10 +751,14 @@ def _find(part: str, hay: str, at: int = 0) -> int:
 def quoted(quote: str, text: str, whole_numbers: bool = False) -> bool:
     """Whether ``quote`` is in ``text``, case, spacing, curly quotes and dash kinds aside; an ellipsis splits a
     quote into parts that must each be there, in order. ``whole_numbers``: a quote that cuts a number is not
-    ("$ 76" of "$ 76,155", #2790); not for a text whose spaces were taken out (``sec_debt_note``)."""
+    ("$ 76" of "$ 76,155", #2790), nor one put together from scraps of under three words ("Revenue ... fell 3%", #2719); not for
+    a text whose spaces were taken out (``sec_debt_note``)."""
     hay = _fold(text)
     at = 0
-    for part in re.split(r"\s*(?:\.\.\.|…)\s*", _fold(quote)):
+    parts = re.split(r"\s*(?:\.\.\.|…)\s*", _fold(quote))
+    if whole_numbers and sum(map(bool, parts)) > 1 and any(0 < len(part.split()) < 3 for part in parts):
+        return False
+    for part in parts:
         if not part:
             continue
         found = _find(part, hay, at) if whole_numbers else hay.find(part, at)
@@ -759,6 +776,7 @@ def numbers_written(values, quote: str, unit: str = "") -> bool:
     """Every number of ``values`` (None skipped) is written in ``quote``; a sign is the words' business
     ("down 12%"), so the absolute value is what must be there. In a ``unit`` of millions "$1.025 billion" is 1025 too
     ("between $975 million and $1.025 billion"), and in one of billions "plus or minus $100 million" is 0.1."""
+    quote = _QUARTER_NAME.sub(" ", quote)                                   # the 2 of "orders grew from Q2" is no amount
     have = numbers_in(quote)
     if unit:
         have += [round(float(m[0].replace(",", "")) * _to_unit(quote[m.end():], unit), 6) for m in _NUMBER.finditer(quote)]
@@ -1258,7 +1276,7 @@ def _forecast(it: dict) -> bool:
     at = _figure(abs(value), it["quote"], unit=it["unit"]) if value is not None else None
     if at is None or _RESULT_AFTER.match(it["quote"], at.end()):
         return False
-    before = _HELD_AGAINST.sub(" ", _CLAUSE.split(it["quote"][:at.start()])[-1])
+    before = _HELD_AGAINST.sub(" ", _THAN_EXPECTED.sub(" ", _CLAUSE.split(it["quote"][:at.start()])[-1]))
     last = {kind: max((m.start() for m in kind.finditer(before)), default=-1) for kind in (_FORECAST, _RESULT)}
     return last[_FORECAST] > last[_RESULT]
 
@@ -1538,7 +1556,8 @@ def check(answer: dict | None, message: str) -> dict | None:
                       # a kept call format counts like a dropped one does (#2146), so the two counts add up
                       "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
                       + bool(fmt.get("prepared_separately")),
-                      "dropped": sum(1 for x in dropped if x.get("why") != OVER),
+                      # what the model itself labelled out (a season's swing, an answered question) is no unsupported item
+                      "dropped": sum(1 for x in dropped if x.get("why") != OVER and not str(x.get("why")).startswith(OWN_LABEL)),
                       # kept although the provider gives a cited turn another role than the model read
                       "role_differs": sum(1 for f in LIST_FIELDS if f != "roles_differ" for it in out[f] if role_differs(it)),
                       "release": any(k.startswith("R") for k in src), "rules": CHECK_VERSION}
