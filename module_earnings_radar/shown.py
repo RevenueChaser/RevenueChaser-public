@@ -120,16 +120,19 @@ def edge(past: list[dict], bars, accepted, em_pct: float, report_date: str, toda
     return median, median / em_pct, "1-day moves: " + ", ".join(f"{d} {m * 100:+.1f}%" for d, m in moves) + "."
 
 
-def past_reports(rows, bars, today: date) -> list[dict]:
+def past_reports(rows, bars, today: date, own: str = "") -> list[dict]:
     """The company's ``earnings_reported`` rows reported by ``today``, newest first, in the field names the card's quarter
     history reads.
 
     ``earnings_reported`` has no time of day for a past report, and the company's present one was wrong for 7.3 % of 1,491 past reports
     (24 Dec 2026, against the frozen option tape). So the move is the two-day one, under its own name: the 1-day readers
-    do not see it, and Edge works out its own moves (:func:`edge`). ``expected_move_perc`` is absent: no option price from before a past report is stored."""
+    do not see it, and Edge works out its own moves (:func:`edge`). ``expected_move_perc`` is absent: no option price from before a past report is stored.
+    ``own`` is the day the card's own report was found to have (``report_day.decide``): its row stands on that day (#2990)."""
+    days = [str(r.get("report_date") or "")[:10] for r in rows or ()]
+    mine = min((d for d in days if d and own and _apart(d, own) <= OWN_REPORT_DAYS), key=lambda d: _apart(d, own), default=None)
     out = []
-    for r in rows or ():
-        day = str(r.get("report_date") or "")[:10]
+    for r, day in zip(rows or (), days):
+        day = own if day and day == mine else day
         if not day or day > today.isoformat() or r.get("eps_reported") is None:
             continue
         out.append({"report_date": day, "ending_fiscal_quarter": str(r.get("period_end") or "")[:10],
@@ -138,18 +141,20 @@ def past_reports(rows, bars, today: date) -> list[dict]:
     return sorted(out, key=lambda h: h["report_date"], reverse=True)
 
 
+def _apart(day: str, other: str) -> int:
+    return abs((date.fromisoformat(day) - date.fromisoformat(other)).days)
+
+
 def own_report(report_date: str, past: list[dict], confirmed=()) -> tuple[str | None, bool]:
     """``(day, stored)`` of the report the card is about, once it has happened: the day of its row in ``past`` (``stored``
     True), else the filing day of the 8-K with results nearest to the card's day (``confirmed``, ISO days). A company files it
     up to a session late, so one filed on the session after the card's day confirms that day. ``(None, False)``: neither lies
     within ``OWN_REPORT_DAYS`` of the card's day, which is then a calendar's guess."""
-    def gap(day: str) -> int:
-        return abs((date.fromisoformat(day) - date.fromisoformat(report_date)).days)
     if not report_date:
         return None, False
     for days, stored in (([h["report_date"] for h in past], True), (confirmed, False)):
-        near = min(days, key=gap, default=None)
-        if near and gap(near) <= OWN_REPORT_DAYS:
+        near = min(days, key=lambda day: _apart(day, report_date), default=None)
+        if near and _apart(near, report_date) <= OWN_REPORT_DAYS:
             late = not stored and near == calendar.next_trading_day(date.fromisoformat(report_date)).isoformat()
             return (report_date if late else near), stored
     return None, False
