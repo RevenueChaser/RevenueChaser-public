@@ -10,6 +10,7 @@ Notes:
 from __future__ import annotations
 
 import bisect
+import functools
 import json
 import logging
 import threading
@@ -560,7 +561,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 # 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
-EXTRACT_VERSION = 13
+# 14: the minority owners' part is also read from the other tags filers put it under, and from the EPS line
+#    (``_net_income``, #3035): Hamilton Insurance's quarter to September 2026 is 81.5 m, not the group's 228.2 m.
+EXTRACT_VERSION = 14
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1076,7 +1079,21 @@ def _series_by_priority(facts_fn, facts: dict, concepts: list[str], unit: str,
 
 
 _MINORITY_PART = "NetIncomeLossAttributableToNoncontrollingInterest"
-LESS_MINORITY, GROUP_ALONE = "group less minority", "group"      # ``net_income_from`` of a record
+# The other tags filers put the minority owners' part under (#3035): sets that together are the whole part, best first.
+# Measured 27 Dec 2026 on 1,463 filers, in periods that also show the shareholders' own part: group less the first set
+# that answers meets it in 77 to 94 of 100, the group's figure alone in 29 to 49.
+_KINDS = ("Redeemable", "Nonredeemable")
+_OWNERS = ("OperatingPartnerships", "JointVenturePartners", "LimitedPartnerships", "PreferredUnitHolders",
+           "OtherNoncontrollingInterests")
+_OLD_OWNERS = (*(o for o in _OWNERS if o != "OtherNoncontrollingInterests"), "OtherMinorityInterests")
+_MINORITY_SETS = (
+    (_MINORITY_PART,),
+    tuple(f"NetIncomeLossAttributableTo{kind}NoncontrollingInterest" for kind in _KINDS),
+    ("IncomeLossAttributableToNoncontrollingInterest",),
+    tuple(f"NoncontrollingInterestInNetIncomeLoss{owner}{kind}" for owner in _OWNERS for kind in _KINDS),
+    tuple(f"MinorityInterestInNetIncomeLoss{owner}" for owner in _OLD_OWNERS))
+_COMMON = "NetIncomeLossAvailableToCommonStockholdersBasic"
+LESS_MINORITY, GROUP_ALONE, COMMON = "group less minority", "group", "common"      # ``net_income_from`` of a record
 
 
 def _less(whole: _Fact, part: _Fact) -> _Fact:
@@ -1091,31 +1108,50 @@ def _less(whole: _Fact, part: _Fact) -> _Fact:
                                                 "derived": bool(w.get("derived") or m.get("derived"))})
 
 
+def _same_span(a: _Fact, b: _Fact) -> bool:
+    return (a.info.get("start"), a[1]) == (b.info.get("start"), b[1])
+
+
+def _apart(a: _Fact, b: _Fact) -> bool:
+    return abs(a[0] - b[0]) > _NO_MINORITY_TOL * max(abs(a[0]), abs(b[0]))
+
+
 def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple[dict[str, _Fact], dict[str, str]]:
     """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
 
-    Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span; else
-    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the filer never shows the two more
-    than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the nearest after that show both, or the
-    period is newer than every value of the first two steps. Any other period stays empty, so the quarters before a
-    listing do. The second mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
+    Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span, under the
+    first of ``_MINORITY_SETS`` that has one; else, of a filer that tags no preferred stock, the line the EPS stands
+    on, which also corrects the second step where its part came from any set but the first and the two are more than
+    ``_NO_MINORITY_TOL`` apart (#3035); else ``ProfitLoss`` alone, but only where it cannot put two quantities in one
+    series: the filer never shows the two more than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before
+    and the nearest after that show both, or the period is newer than every value of the steps before, or the EPS line
+    shows the same figure. Any other period stays empty, so the quarters before a listing do. The second mapping says
+    ``LESS_MINORITY`` for the second step, ``COMMON`` for the third and ``GROUP_ALONE`` for the last.
     A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
     because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
-    part = facts_fn(facts, [_MINORITY_PART], "USD")
+    sets = [[facts_fn(facts, [tag], "USD") for tag in tags] for tags in _MINORITY_SETS]
+    common = {} if any(tag.startswith("PreferredStock") for tag in _gaap(facts)) else facts_fn(facts, [_COMMON], "USD")
     out, source = dict(own), {}
     for period, fact in whole.items():
-        minority = part.get(period)
-        if period in out or minority is None or not fact.info.get("start"):
+        if period in out or not fact.info.get("start"):
             continue
-        if (fact.info["start"], fact[1]) == (minority.info.get("start"), minority[1]):
-            out[period] = _less(fact, minority)
-            source[period] = LESS_MINORITY
+        found = next((same for parts in sets
+                      if (same := [p for part in parts if (p := part.get(period)) and _same_span(p, fact)])), [])
+        if found:
+            out[period], source[period] = functools.reduce(_less, found, fact), LESS_MINORITY
+        # The line the EPS stands on also leaves out what the filer takes off for its minority owners outside every
+        # tag above. Only of a filer with no preferred stock, whose dividends it would leave out too.
+        line = common.get(period)
+        if line and _same_span(line, fact) and not (found and period in sets[0][0]):
+            if _apart(line, out.get(period, fact)):
+                out[period], source[period] = line, COMMON
+            elif not found:
+                out[period], source[period] = fact, GROUP_ALONE      # no minority part to miss: the two agree
     newest = max(out, default="")
-    apart = {p: abs(out[p][0] - fact[0]) > _NO_MINORITY_TOL * max(abs(out[p][0]), abs(fact[0]))
-             for p, fact in whole.items() if p in out and out[p][1] == fact[1]}
+    apart = {p: _apart(out[p], fact) for p, fact in whole.items() if p in out and out[p][1] == fact[1]}
     shown = sorted(apart)
     for period, fact in whole.items():
         if period in out:

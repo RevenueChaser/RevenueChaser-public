@@ -125,6 +125,48 @@ def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_
     assert _annual(facts) == {"2023": 10.0, "2024": 40.0, "2025": 40.0}
 
 
+# ── the minority owners' part under another tag (#3035) ─────────────────────
+
+LINE = "NetIncomeLossAvailableToCommonStockholdersBasic"
+
+
+@pytest.mark.parametrize("parts", [
+    {"NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": 30.0},
+    {"NetIncomeLossAttributableToRedeemableNoncontrollingInterest": 32.0,
+     "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": -2.0},
+    {"IncomeLossAttributableToNoncontrollingInterest": 30.0},
+    {"NoncontrollingInterestInNetIncomeLossOperatingPartnershipsNonredeemable": 25.0,
+     "NoncontrollingInterestInNetIncomeLossPreferredUnitHoldersNonredeemable": 5.0},
+    {"MinorityInterestInNetIncomeLossOperatingPartnerships": 30.0},
+    # Two sets say the same thing twice: only the first is taken off.
+    {PART: 30.0, "NetIncomeLossAttributableToNonredeemableNoncontrollingInterest": 30.0},
+])
+def test_the_minority_part_is_found_under_every_tag_filers_use_and_taken_off_once(parts):
+    rec, = se.extract_annual(_facts(**{GROUP: [_year(2025, 40.0)], **{t: [_year(2025, v)] for t, v in parts.items()}}))
+    assert (rec["net_income"], rec["net_income_from"]) == (10.0, se.LESS_MINORITY)
+
+
+@pytest.mark.parametrize("more, net_income, source", [
+    ({}, 10.0, se.COMMON),
+    # The tagged part is not the whole: a redemption adjustment, as FirstService files.
+    ({"NetIncomeLossAttributableToRedeemableNoncontrollingInterest": [_year(2025, 20.0)]}, 10.0, se.COMMON),
+    # The plain tag is the whole part, so the line's difference is something else.
+    ({PART: [_year(2025, 20.0)]}, 20.0, se.LESS_MINORITY),
+    # Preferred dividends are off the line, and net income is before them.
+    ({"PreferredStockDividendsIncomeStatementImpact": [_year(2025, 5.0)]}, 40.0, se.GROUP_ALONE),
+])
+def test_the_line_the_eps_stands_on_is_the_shareholders_part_of_a_filer_without_preferred_stock(more, net_income, source):
+    rec, = se.extract_annual(_facts(**{GROUP: [_year(2025, 40.0)], LINE: [_year(2025, 10.0)], **more}))
+    assert (rec["net_income"], rec["net_income_from"]) == (net_income, source)
+
+
+def test_an_eps_line_that_equals_the_groups_profit_says_there_is_no_minority_part():
+    facts = _joined(_both(2026, 1, 10.0, 40.0), {GROUP: [_quarter(2026, 2, 40.0)]}, _both(2026, 3, 10.0, 40.0))
+    assert "2026-06-30" not in _quarterly(facts)
+    facts["facts"]["us-gaap"][LINE] = {"units": {"USD": [_quarter(2026, 2, 39.9)]}}
+    assert _quarterly(facts)["2026-06-30"] == 40.0
+
+
 # ── the fourth quarter, and the year to date beside a quarter ───────────────
 
 def test_a_fourth_quarter_comes_from_the_shareholders_year_less_their_nine_months():

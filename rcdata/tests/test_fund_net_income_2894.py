@@ -46,6 +46,14 @@ def test_a_computed_net_income_has_no_first_reported_value():
     assert rows["net_income_incl_minority"]["first_value"] == 4_357
 
 
+def test_a_net_income_from_the_eps_line_has_that_lines_first_report():
+    later = _one(80, accn="0000000003-27-000001", filed="2027-02-20")
+    row = _rows("us-gaap", {"ProfitLoss": [_one(228)],
+                            "NetIncomeLossAvailableToCommonStockholdersBasic": [_one(81), later]})["net_income"]
+    assert (row["value"], row["accn"], row["first_value"], row["first_accn"]) == (
+        80, "0000000003-27-000001", 81, "0000000003-26-000001")
+
+
 def test_an_ifrs_filer_gets_the_owners_part_and_the_groups_and_the_minority_tag_makes_no_filer_ifrs():
     def one(val):
         return [_one(val, form="20-F")]
