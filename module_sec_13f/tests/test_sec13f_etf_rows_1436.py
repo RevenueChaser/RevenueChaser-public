@@ -24,6 +24,8 @@ def test_the_newest_two_settled_quarters_give_the_change(monkeypatch):
     assert rows["NEW"] == {} and "AAPL" not in rows       # a fund with no settled quarter; no fund at all
     assert ownership.etf_13f_text(rows["IVV"]) == ("1,031 (+31)", "$618.0B (+3.0%)")
     assert ownership.etf_13f_text({}) == ("—", "—")
+    monkeypatch.setattr(ownership, "sec13f_filer_breaks", lambda ts, kind: {"IVV": [{"period": "2026-06-30"}]})
+    assert ownership.etf_13f_text(ownership.etf_13f(["IVV"])["IVV"]) == ("1,031", "$618.0B")     # became reportable
 
 
 def test_an_etf_row_shows_holders_where_a_stock_shows_pct_out():

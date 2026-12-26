@@ -2141,7 +2141,9 @@ NULL).
 `filings_unparsed`, `value_rescaled` (the 50 filer-quarters whose VALUE rescale, by 1,000 or 1,000,000, or down by 10
 or 100 (#934), moved the most dollars, keyed `cik|period`, with the median ratio and the names it rests on),
 `value_row_replaced` (the 50 holdings, keyed `cik|period|cusip`, whose value lay 300 times or more from the 13F's own
-price and was read at that price, #780; never above 3,000 times its filing's cover total, #932) and `value_suspect`
+price and was read at that price, #780; never above 3,000 times its filing's cover total, #932), `share_row_replaced`
+(the 50 holdings, same key, whose share count and not the value was wrong by 300 times or more: read as value over
+price, or with the two columns swapped back, #2850) and `value_suspect`
 (the 50 largest filer-quarters left as filed whose median ratio lies over 3 or under 1/3: VALUE or share counts
 wrong, listed and not changed; avo, 16 Nov 2026) and `cusip_not_listed` (per period from 2020 Q1 on, keyed by the
 period: the CUSIPs and dollars not on that quarter's SEC 13(f) list, `sec/13f_list`, with the largest as the example;
