@@ -282,6 +282,8 @@ def test_a_segments_share_of_its_sales_is_a_share_of_a_part():
     part = ("Our Component Products Segment\u2019s largest ten customers accounted for approximately 52% of its consolidated net "
             "sales, with a single customer accounting for 26% of its consolidated net sales.")
     assert _checked(part, share=0.26)["share"] is None
+    both = "Our Component Products Segment\u2019s largest customer was 26% of its net sales and 3% of total consolidated net sales."
+    assert _checked(both, share=0.26)["share"] is None and _checked(both, share=0.03)["share"] == 0.03
     whole = "The Company operates in one segment and Acme accounted for 26% of its consolidated net sales."
     assert _checked(whole, share=0.26)["share"] == 0.26
 

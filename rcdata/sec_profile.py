@@ -413,6 +413,7 @@ _ITS_SEGMENT = re.compile(r"\b(?:[Oo]ur|[Tt]he)\s+(?:[A-Z][\w&'\u2019-]*\s+){1,4
                           r"(?:(?:total|operating|net|consolidated|annual)\s+)*(?:revenues?|sales)\b")
 _WHOLE = r"(?:(?:total|operating|net|consolidated|annual)\s+)*(?:revenues?|sales)\b"
 _WHOLE_NAMED = re.compile(rf"\b(?:total|our|its|net|consolidated|company['\u2019]s)\s+{_WHOLE}", re.I)
+_OF_ITS = re.compile(rf"(\d+(?:[.,]\d+)?)\s*%\s+of\s+its\s+{_WHOLE}", re.I)
 #: "22% of revenue": plain revenue is the whole for that figure, not for another one of the sentence.
 _OF_WHOLE = re.compile(_PERCENT.pattern + rf"\s+of\s+{_WHOLE}", re.I)
 #: How far above a table's row its heading is looked for, in characters.
@@ -474,7 +475,7 @@ def _part_of_sales(share: float, quote: str, message: str) -> bool:
     own = _own_percents(quote)
     if own and not any(_same(share, x) for x in own):
         return False
-    if _ITS_SEGMENT.search(quote) and not re.search(rf"\b(?:our|company['\u2019]s)\s+{_WHOLE}", quote, re.I):
+    if _ITS_SEGMENT.search(quote) and any(_same(share, float(x.replace(",", "."))) for x in _OF_ITS.findall(quote)):
         return True
     beside = _PART_NAMED.sub(" ", quote)
     if beside != quote and not _WHOLE_NAMED.search(beside) and not any(

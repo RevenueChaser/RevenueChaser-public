@@ -78,10 +78,11 @@ def test_a_customers_share_of_a_part_of_the_revenue_is_not_one_of_revenue():
     # Within the segment's own part of the group: the share is one of revenue, the segment is where it buys.
     assert shares(("Acme", 40, power), ("Bravo", 7, coal)) == {("Acme", 0.40, "revenue"), ("Bravo", 0.07, "revenue")}
     # One customer with two shares has one of each segment; a share with no segment beside it is the whole's.
-    assert shares(("Acme", 40, power), ("Acme", 5, coal)) == {("Acme", 0.40, part)}
+    assert shares(("Acme", 40, power), ("Acme", 5, coal), ("Bravo", 7, coal)) == {("Acme", 0.40, part), ("Bravo", 0.07, part)}
     assert shares(("Acme", 40, power), ("Acme", 37, {})) == {("Acme", 0.37, "revenue")}
-    # Together they pass 100%.
+    # Together they pass 100%, which a share with no segment beside it does not count for.
     assert shares(("Acme", 60, power), ("Bravo", 55, power)) == {("Acme", 0.60, part), ("Bravo", 0.55, part)}
+    assert ("Acme", 0.12, "revenue") in shares(("Acme", 12, power), ("TopTen", 60, {}), ("TopFive", 45, {}))
     # "Up to 30%", and a share of another company's revenue.
     assert shares(("Acme", 30, {"srt:RangeAxis": "srt:MaximumMember"})) == {("Acme", 0.30, part)}
     assert shares(("Acme", 30, {"dei:LegalEntityAxis": "x:OtherMember"})) == {("Acme", 0.30, part)}

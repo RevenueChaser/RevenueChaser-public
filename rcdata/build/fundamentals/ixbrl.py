@@ -226,19 +226,26 @@ def _plain(member: str) -> str:
 
 def _part_sizes(found, end: date) -> dict[tuple[str, str], float]:
     """``{(axis, member): its part of the revenue of the year that ended ``end``}`` of the members of :data:`BASE_AXES`
-    whose revenue the document tags beside the whole's."""
-    whole, parts = 0.0, {}
+    whose revenue the document tags, each over the whole of its own concept where that is tagged too."""
+    wholes: dict[str, float] = {}
+    parts: dict[tuple[str, str, str], float] = {}
     for f, ctx, value in found:
-        if local(f["name"]) not in REVENUE_CONCEPTS or ctx["end"] != end or not _year_long(ctx):
+        concept = local(f["name"])
+        if concept not in REVENUE_CONCEPTS or ctx["end"] != end or not _year_long(ctx):
             continue
         dims = [(local(a), m) for a, m in ctx["dims"].items()
                 if not (local(a) == CONSOLIDATION_AXIS and local(m) == OPERATING_SEGMENTS)]
         if not dims:
-            whole = max(whole, value)
+            wholes[concept] = max(wholes.get(concept, 0.0), value)
         elif len(dims) == 1 and dims[0][0] in BASE_AXES:
-            key = (dims[0][0], _plain(dims[0][1]))
+            key = (concept, dims[0][0], _plain(dims[0][1]))
             parts[key] = max(parts.get(key, 0.0), value)
-    return {k: v / whole for k, v in parts.items()} if whole > 0 else {}
+    sizes: dict[tuple[str, str], float] = {}
+    for (concept, axis, member), value in parts.items():
+        whole = wholes.get(concept) or max(wholes.values(), default=0.0)
+        if whole > 0:
+            sizes[axis, member] = max(sizes.get((axis, member), 0.0), value / whole)
+    return sizes
 
 
 def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
@@ -246,23 +253,25 @@ def _of_a_part(rows: list[dict], found, end: date) -> list[bool]:
 
     A segment beside the customer says one of two things: the share is of that segment's revenue (Valhi: 26% of
     Component Products), or it is of the whole and the customer buys from that segment (Argan). The numbers tell them
-    apart. A share of the whole is no bigger than the segment itself, so one that is shows the base of every share of
-    that member. Nor has one customer two shares of the whole, nor do all shares pass 100%. What the numbers leave open
-    stays a share of revenue. The top of a range ("up to 88%") and a share of another legal entity's revenue are none."""
+    apart, for every share of that segment at once: a share of the whole is no bigger than the segment itself, one
+    customer has no two shares of the whole, and the customers' shares do not pass 100% together. What the numbers leave
+    open stays a share of revenue. The top of a range ("up to 88%") and a share of another legal entity's revenue are
+    none."""
     sizes = _part_sizes(found, end)
     bases = [{(a, _plain(m)) for a, m in r["dims"].items() if a in BASE_AXES} for r in rows]
-    too_big = {b for r, of in zip(rows, bases) for b in of if r["share"] > sizes.get(b, 1.0) + SHARE_ROUNDING}
+    parts: set[tuple[str, str]] = set()
     biggest: dict[str, float] = {}
-    for r in rows:
-        biggest[r["member"]] = max(biggest.get(r["member"], 0.0), r["share"])
-    over = sum(biggest.values()) > 1 + SHARE_ROUNDING * len(biggest)
-
-    def two_bases(r: dict, of: set) -> bool:
-        return any(o["member"] == r["member"] and abs(o["share"] - r["share"]) > SHARE_ROUNDING and other != of
-                   for o, other in zip(rows, bases) if other)
-
-    return [bool(of & too_big) or (bool(of) and (over or two_bases(r, of))) or ENTITY_AXIS in r["dims"]
-            or local(r["dims"].get(RANGE_AXIS)) == "MaximumMember" for r, of in zip(rows, bases)]
+    for r, of in zip(rows, bases):
+        parts |= {b for b in of if r["share"] > sizes.get(b, 1.0) + SHARE_ROUNDING}
+        for o, other in zip(rows, bases):
+            if o["member"] == r["member"] and abs(o["share"] - r["share"]) > SHARE_ROUNDING and of and other != of and other:
+                parts |= of - other
+        if of:
+            biggest[r["member"]] = max(biggest.get(r["member"], 0.0), r["share"])
+    if sum(biggest.values()) > 1 + SHARE_ROUNDING * len(biggest):
+        parts = set().union(*bases)
+    return [bool(of & parts) or ENTITY_AXIS in r["dims"] or local(r["dims"].get(RANGE_AXIS)) == "MaximumMember"
+            for r, of in zip(rows, bases)]
 
 
 def _customers(found, counts) -> list[dict]:
