@@ -50,6 +50,12 @@ def test_a_last_try_that_failed_says_why(store):
     assert newdata.on_without_run(NOW)[0]["why"] == "the last check failed: fetch failed: HTTP 500"
 
 
+def test_a_due_check_that_raises_is_the_reason_and_hides_no_name(store, monkeypatch):
+    _on(store)
+    monkeypatch.setattr(due, "is_due", lambda *a: 1 / 0)
+    assert newdata.on_without_run(NOW)[0]["why"] == "due check failed: ZeroDivisionError: division by zero"
+
+
 def test_a_good_run_counts_a_partial_modes_stage_too(store):
     _on(store)
     ops.record_check(REC, "unchanged", checked_on="2026-12-15")
@@ -70,6 +76,8 @@ def test_what_waits_on_purpose_is_not_named(store, monkeypatch):
     assert _names() == []
     ops.schedule_resume(REC)
     ops.schedule_set(REC, "daily", "2027-01-05")
+    assert _names() == []
+    ops.schedule_set(REC, "daily", "2026-12-16")                                # a hold that just ended starts the count
     assert _names() == []
     ops.schedule_set(REC, "daily", None)
     monkeypatch.setitem(due.SOURCE_ENDS, REC, datetime(2026, 12, 1).date())

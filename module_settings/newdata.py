@@ -286,12 +286,17 @@ def on_without_run(now: datetime | None = None) -> list[dict]:
         if mode in due.STAGE_DONE:               # a partial mode's own run builds nothing
             good += [c for c in ops.recent_checks(name, due.STAGE_LOOKBACK) if due._stage_done(c, mode)]
         since = max([calendar._as_ny(datetime.fromtimestamp(row["set_at"], timezone.utc)).date(),
-                     *(_day(c["checked_on"]) for c in good if c)])
+                     *(_day(c["checked_on"]) for c in good if c), *([hold] if hold else [])])
+        # shortcut: a pause or a switch keeps no day it was lifted, so an old dataset is named until its next good run;
+        # store that day if such names stay for more than a pass.
         if not _periods_over(_cadence(name, schedule), since, now):
             continue
-        is_due, why = due.is_due(ds, mode)
+        try:
+            is_due, why = due.is_due(ds, mode)
+        except Exception as e:  # noqa: BLE001 - as due.enqueue_due: one dataset's error hides no other name
+            is_due, why = False, f"due check failed: {type(e).__name__}: {e}"[:300]
         last = ops.latest_check(name) or {}
-        if is_due and last.get("note"):          # due, and still no good run: its last try says why
+        if is_due and last.get("result") in ("failed", "skipped") and last.get("note"):   # its last try says why
             why += f": {last['note'][:200]}"
         card = api_screen.DATASETS.get(name)
         out.append({"name": name, "label": (card.short or card.label) if card else name, "since": since.isoformat(), "why": why})
