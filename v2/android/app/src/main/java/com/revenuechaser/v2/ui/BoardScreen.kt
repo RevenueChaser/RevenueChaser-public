@@ -249,7 +249,8 @@ fun BoardScreen(
                         if (tab != null && tab.pool.isNotEmpty()) {
                             RcButton(poolButton(showPool, tab.pool.size), { showPool = !showPool }, Modifier.padding(12.dp, 8.dp, 12.dp, 0.dp))
                         }
-                        RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs))
+                        // #61: the Long-term footer also names the companies left out, so it is not cut at two lines.
+                        RcFooter(footer(kit, parsed, tab, shown?.size, head, snapshot, nowMs), if (tab?.rowsFrom == "long_term") 6 else 2)
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -351,7 +352,7 @@ fun RcRowCard(
                         Spacer(Modifier.width(4.dp))
                         Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
                         // #61: a marked figure says why ("2/3"), so the colour does not say it alone.
-                        if (l.partial && l.detail != null) {
+                        if (l.key == "score" && l.partial && l.detail != null) {
                             Spacer(Modifier.width(4.dp))
                             Text(l.detail, color = c.muted, fontSize = 11.sp, maxLines = 1)
                         }
