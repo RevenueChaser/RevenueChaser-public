@@ -1,7 +1,7 @@
 """The questions ``business.locate`` and ``company.profile`` (#894; plan 2026-11-15_1722 §12.3 step 2).
 
 ``company.profile`` is the structured profile of a company, read from the business section of its newest annual
-report (``rcdata/sec_profile.py``, prompt ``v3f``); the Relatedness and Value Chain boards read its answer.
+report (``rcdata/sec_profile.py``, prompt ``v3g``); the Relatedness and Value Chain boards read its answer.
 ``business.locate`` asks where that section is, from the document's heading list, for a filing whose rule cut is
 suspect (``rcdata/sec_locator.py``); only ``company.profile`` reads its answer.
 
@@ -217,13 +217,20 @@ def _day(value) -> date | None:
     return date.fromisoformat(str(value)[:10]) if value else None
 
 
-def _customer_lines(rows: list[dict], year_end) -> list[str]:
+#: Compustat's word for a customer whose name the filing withholds, and the label the message gives it instead.
+NOT_REPORTED, UNNAMED = "not reported", "One customer"
+#: Real estate investment trusts: Compustat's customer amounts are a tenant's yearly base rent there, not revenue (PINE).
+REIT_SIC = "6798"
+
+
+def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
     """The newest year's customers as lines: a share only when it is one of revenue, any other customer by name.
 
     A share of accounts receivable, or of a base the filer did not state, is left out: sent, it came back as a share of
     sales (#2928). So is every line when the newest year is not the report's own (``year_end``, None when not known).
     Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`; the filing's own share
-    wins over its."""
+    wins over its. An unnamed customer of Compustat's is sent as "One customer", only with a share of 10% or more; a
+    REIT's Compustat share is not sent, the tenant's name is."""
     def days(a, b) -> int:
         return abs((a - b).days)
 
@@ -234,12 +241,20 @@ def _customer_lines(rows: list[dict], year_end) -> list[str]:
     rows = [r for r in rows if r.get("period_end") and days(newest, _day(r["period_end"])) <= SAME_YEAR_DAYS]
     rows.sort(key=lambda r: r.get("source") != "sec/filings")
     share = {r.get("customer"): r["share"] for r in reversed(rows)
-             if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)}
-    return [f"{name}: {share[name]:.1%} of revenue in the year ended {newest}" if name in share else str(name)
-            for name in dict.fromkeys(r.get("customer") for r in rows)][:MAX_XBRL_CUSTOMERS]
+             if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)
+             and not (sic == REIT_SIC and r.get("source") != "sec/filings")}
+    out = []
+    for name in dict.fromkeys(r.get("customer") for r in rows):
+        label = str(name)
+        if label.strip().lower() == NOT_REPORTED:
+            if share.get(name, 0) < 0.1:
+                continue
+            label = UNNAMED
+        out.append(f"{label}: {share[name]:.1%} of revenue in the year ended {newest}" if name in share else label)
+    return out[:MAX_XBRL_CUSTOMERS]
 
 
-def _extras(cik: str, text: str, year_end=None) -> dict:
+def _extras(cik: str, text: str, year_end=None, sic: str = "") -> dict:
     """The filing's customer sentences that ``text`` does not hold, its two note blocks and its XBRL customers."""
     out: dict = {}
     sents = filing_sentences((_whole(cik) or {}).get("text") or "", text)
@@ -253,7 +268,7 @@ def _extras(cik: str, text: str, year_end=None) -> dict:
             continue
         if block:
             out[key] = block
-    lines = _customer_lines(read.customers(cik), year_end)
+    lines = _customer_lines(read.customers(cik), year_end, sic)
     if lines:
         out["xbrl_customers"] = lines
     return out
@@ -274,7 +289,7 @@ def _context(cik: str, company: dict, got: dict) -> dict:
     except Exception:  # noqa: BLE001 - optional context
         logger.debug("%s: no segment note for cik %s", PROFILE_ID, cik, exc_info=True)
     try:
-        out.update(_extras(cik, got["text"], year_end))
+        out.update(_extras(cik, got["text"], year_end, str(company.get("sic") or "")))
     except Exception:  # noqa: BLE001 - optional context, as the rest of it
         logger.debug("%s: no filing extras for cik %s", PROFILE_ID, cik, exc_info=True)
     return out

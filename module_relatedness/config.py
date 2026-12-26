@@ -45,7 +45,9 @@ def default_writer() -> str:
 # can tell a prior year's share from the current one. Every v3d answer reads stale (badged, kept) until re-read.
 # v3f (#2928, avo 25 Dec 2026): a customer's share is of total sales, never of accounts receivable, and of the newest
 # fiscal year only; regions are no segments. Every older answer reads stale (badged, kept) until re-read.
-PROMPT_VERSION = "v3f"
+# v3g (#2928, 26 Dec 2026): an unnamed customer with a share is listed under its label; a percentage of a part of the
+# sales is no share. v3f was only tried on 200 companies, never stored.
+PROMPT_VERSION = "v3g"
 
 # The board's own spend ceiling. Since #894 step 3b it caps nothing of this board's own -- it calls no writer
 # (#1520) -- and is kept because the day ledger reads the same per-call figure (``core.llm_prices``, #166), the day

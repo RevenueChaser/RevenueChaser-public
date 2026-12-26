@@ -1,4 +1,4 @@
-"""#2928 (avo, 25 Dec 2026): ``company.profile`` v3f gives a customer's share of total sales, of the newest year only.
+"""#2928 (avo, 25 Dec 2026): ``company.profile`` from v3f on gives a customer's share of total sales, of the newest year.
 
 The trial of 24 Dec 2026 read shares of accounts receivable as shares of sales (Veeva, Vulcan, W&T) and an earlier
 year's share as the current one (Micron, Estee Lauder, Red Cat). The message fed the first: it carried every XBRL
@@ -34,10 +34,10 @@ def context(monkeypatch):
     monkeypatch.setattr(read, "form_notes", lambda ciks, local_name: [])
     monkeypatch.setattr(read, "segments", lambda cik, source: [])
 
-    def of(rows: list[dict], report_date=YEAR_END) -> str:
+    def of(rows: list[dict], report_date=YEAR_END, sic=None) -> str:
         monkeypatch.setattr(read, "customers", lambda cik: rows)
         got = {"doc": {"cik": "1", "accession": "a", "report_date": report_date}, "text": "We make things."}
-        return sec_profile.build_user("X", "We make things.", cp._context("1", {}, got))
+        return sec_profile.build_user("X", "We make things.", cp._context("1", {"sic": sic}, got))
     return of
 
 
@@ -47,6 +47,14 @@ def test_a_receivables_share_is_not_sent_as_a_customers_share(context):
     assert "Customer C: 12.0% of revenue in the year ended 2026-06-30" in user
     assert "- Customer A\n" in user and "- Customer B\n" in user           # still named, without the figure
     assert "88.0%" not in user and "31.0%" not in user
+
+
+def test_compustats_unnamed_customer_gets_a_label_and_a_reits_rent_is_no_share(context):
+    rows = [{**_row(name, share), "source": "wrds/segments"} for name, share in (("Not Reported", 0.12), ("BIG CO", 0.075))]
+    assert "- One customer: 12.0% of revenue" in context(rows) and "BIG CO: 7.5%" in context(rows)
+    assert "One customer" not in context([{**rows[0], "share": 0.01}]) and "Not Reported" not in context(rows)
+    reit = context([*rows, {**_row("Acme", 0.2), "source": "sec/filings"}], sic=6798)
+    assert "- BIG CO\n" in reit and "7.5%" not in reit and "Acme: 20.0%" in reit
 
 
 def test_a_customer_with_both_bases_keeps_its_share_of_revenue_once(context):
@@ -136,8 +144,16 @@ def test_a_stand_in_name_goes_when_one_named_customer_has_its_share():
         return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message="Company: X")]
 
     assert names(("U.S. Government", 0.73), ("Customer One", 0.73)) == ["U.S. Government"]
+    assert names(("Acme", 0.12), ("One customer", 0.12)) == ["Acme"]
     assert names(("Acme", 0.11), ("Bolt", 0.11), ("Customer B", 0.11)) == ["Acme", "Bolt", "Customer B"]
     assert names(("Acme", None), ("Customer B", None), ("Customer C", 0.2)) == ["Acme", "Customer B", "Customer C"]
+
+
+def test_two_spellings_of_one_customer_are_one():
+    names = ("AeroRep\u00fablica S.A.", "Aerorepublica SA", "Haisu Machinery Co., Ltd", "Haisu Machinery Co.Ltd",
+             "Amazon.com, Inc.")
+    got = _customers(*({"name": n} for n in names), message="Company: X")
+    assert [c["name"] for c in got] == ["AeroRep\u00fablica S.A.", "Haisu Machinery Co., Ltd", "Amazon.com, Inc."]
 
 
 def test_a_stand_in_and_the_name_from_two_chunks_become_one():
@@ -155,6 +171,7 @@ def test_a_receivables_quote_the_message_does_not_hold_loses_both_share_and_quot
 
 def test_the_prompt_states_the_two_rules_under_a_new_version():
     from revenuechaser.module_relatedness import config
-    assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3f"
+    assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3g"
     assert "accounts receivable" in sec_profile.SYSTEM and "never an earlier year's" in sec_profile.SYSTEM
     assert "never list regions as segments" in sec_profile.SYSTEM
+    assert "without its name is listed too" in sec_profile.SYSTEM and "only a part of the sales" in sec_profile.SYSTEM

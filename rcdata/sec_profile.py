@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from datetime import date
 
 # v3e (#2273 item 21, avo's card B of 21 Dec 2026 01:18 Amsterdam): a customer's share carries the fiscal year it is
@@ -37,7 +38,10 @@ from datetime import date
 # v3f (#2928, avo 25 Dec 2026): a share is of the company's total sales, never of accounts receivable (Veeva, Vulcan and
 # W&T gave a receivable's), and only of the newest fiscal year, else null; a customer is listed once;
 # regions are no segments. Every older answer reads stale and is asked again on a request with reread.
-PROMPT_VERSION = "v3f"
+# v3g (#2928, after the first trial of 200, 26 Dec 2026): a customer the text gives a share but no name is listed under a
+# label (21 of the 23 missed customers of 10% or more), and a percentage of a part of the sales (an airport's
+# aeronautical revenue, one country's, a lease income) is no share (ASR, OMAB). v3f was never stored.
+PROMPT_VERSION = "v3g"
 MAX_KEYWORDS = 15
 MAX_LIST = 30
 # A customer's or supplier's quote: one sentence, kept short so a reply of 30 parties fits ``token_budget``.
@@ -74,9 +78,14 @@ SYSTEM = (
     "Rules: a segment's share is its fraction of revenue (0 to 1) when the text or a table states it, else null; "
     "never list regions as segments, unless regions are the only segments the text states; "
     "source is \"table\" only when the share comes from a segment table or note. A customer's or supplier's name is "
-    "a named company, never a category; its type says what it is (\"distributor\", \"oem\", \"government\"); its "
+    "a named company, never a category (\"government entities\", \"distributors\"), with one exception: one customer whose "
+    "share of total sales the text or the tagged list states without its name is listed too, under the text's own label "
+    "(\"Customer A\", \"One customer\"), or as \"Customer 1\", \"Customer 2\" when one sentence gives several such "
+    "customers a share each; several customers with one share together are not listed for it; its type says what it is (\"distributor\", \"oem\", \"government\"); its "
     "share is the stated fraction of the company's total sales (revenue), else null: a percentage of accounts "
-    "receivable, or of any other balance, is never a share, so that customer is listed with share null; share_year is "
+    "receivable, or of any other balance, is never a share, nor is a percentage of only a part of the sales (one segment, "
+    "product, country or subsidiary, or one kind of revenue such as aeronautical, regulated or lease revenue) or of "
+    "passengers, volume, rent or orders, so that customer is listed with share null; share_year is "
     "the fiscal year that share is for, as the text states it (2025 for \"fiscal 2025\"), else null; share and "
     "share_year are the newest fiscal year's only: when the text gives several years take the newest, and when it "
     "gives a customer no share for the newest year, or says no customer reached 10% in it, both are null, never an earlier "
@@ -303,7 +312,7 @@ _TAGGED = re.compile(r"^- (.+): (\d+\.\d)% of revenue in the year ended ", re.M)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
 _PLACEHOLDER = re.compile(r"(customer|client|distributor)s?\s+(no\.?\s*)?"
-                          r"([a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten)", re.I)
+                          r"([a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten)|one\s+customer", re.I)
 #: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
 SAME_PERCENT = 0.6
 
@@ -395,16 +404,17 @@ def is_shell(prof: dict | None, sic=None) -> bool:
 
 
 # A company suffix dropped before two names are compared ("Apple Inc." and "Apple" are one counterparty).
-_SUFFIX = re.compile(r"[\s,]+(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|llc|lp|l\.p|ag|sa|s\.a|"
+_SUFFIX = re.compile(r"[\s,.]+(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|llc|lp|l\.p|ag|sa|s\.a|"
                      r"nv|n\.v|se|gmbh|holdings?|group)\.?$", re.I)
 
 
 def resolve_key(name: str) -> str:
-    """The key two spellings of one company share: lower case, punctuation folded, legal suffixes dropped.
+    """The key two spellings of one company share: lower case, accents and punctuation folded, legal suffixes dropped.
 
     It only decides "the same name" inside one profile (the chunk merge's union). Resolving a name to a spine issuer
     is #410's resolver."""
-    s = re.sub(r"\s+", " ", str(name or "").strip().lower())
+    s = "".join(c for c in unicodedata.normalize("NFKD", str(name or "")) if not unicodedata.combining(c))
+    s = re.sub(r"\s+", " ", s.strip().lower())
     s = s.replace("&", " and ")
     prev = None
     while prev != s:
