@@ -228,8 +228,8 @@ def test_one_years_slip_of_a_sign_costs_that_year_only():
         {"end": end, "val": val, "accn": OLD, "form": "20-F", "fp": "FY", "fy": 2025, "filed": "2025-06-25"}
         for end, val in ends.items()]}}
     minus = 'sign="-"'
-    report = _report(REVENUE, _tag(equity, "5,000,000", "end", more=minus), _tag(equity, "2,000,000", "bend", more=minus),
-                     _tag(equity, "3,000,000", "older", more=minus))
+    report = _report(REVENUE, _tag(equity, "5,000,000", "end", more=minus),
+                     _tag(equity, "2,000,000", "bend", more=minus), _tag(equity, "3,000,000", "older", more=minus))
     _on_disk(report.replace("</ix:resources>", _context("older", None, "2024-03-31") + "</ix:resources>"))
     own = companyfacts.own_xbrl.merge(body, CIK, {OLD})
     held = {f["end"]: f["val"] for f in body["facts"]["ifrs-full"][equity]["units"]["JPY"] if f["accn"] == NEW}
