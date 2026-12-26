@@ -335,15 +335,16 @@ _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
 #: A list of metrics with none in it ("none", "n/a", "unchanged").
 _NO_METRIC = re.compile(r"(?:none\b.*|no(?: (?:metrics?|change|item))?|null|nothing|n/?a|not (?:applicable|stated|given|any)|unchanged|narrowed(?: range)?|(?:the )?same(?: as before)?)?", re.I)
-_NEITHER = re.compile(r"\bcap(?:ital )?(?:ex\b|expend\w*|spend\w*|invest\w*)|\btax rate|\bshare count|\b(?:diluted )?shares outstanding", re.I)
+_NEITHER = re.compile(r"\bcap(?:ital )?(?:ex\b|expend\w*|spend\w*|invest\w*)|\b(?:effective )?(?:income )?tax rate|\bshare count|\b(?:diluted )?shares outstanding", re.I)
 _OUTLOOK = re.compile(r"outlook|guidance|expect|target", re.I)
+_ASIDE = re.compile(r"\([^)]*\)?|\bas an? (?:percent(?:age)?|%|share) of .*", re.I)
 #: One column's head: a quarter with its year, or a year alone.
 _COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)\s?(?:FY\s?)?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
 _COLUMN_WORD = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg)\b", re.I)
 #: The last cell of a guidance table's row: "~$16.5 billion No change".
 _NO_CHANGE = re.compile(r"\s*\b(?:no change|unchanged)\W*$", re.I)
 #: A heading over a table, which is no row's label: "Fourth Quarter 2026 Guidance".
-_HEADING = re.compile(r"(?=.*(?:\bquarter\b|\b20\d\d\b|\bfull[ -]year\b)).*\b(?:guidance|outlook|highlights|results)\W*(?:\d\W*)?$", re.I)
+_HEADING = re.compile(r"(?!.*\b(?:prior|previous|old|new|updated|current|revised)\b)(?=.*(?:\bquarter\b|\b20\d\d\b|\bfull[ -]year\b)).*\b(?:guidance|outlook)\W*(?:\d\W*)?$", re.I)
 #: A footnote's mark in a row's label: "Net income per share (1)".
 _FOOTNOTE = re.compile(r"[a-z]\)? ?\($", re.I)
 #: A date's month, over a table's columns or in a sentence.
@@ -612,7 +613,7 @@ def _direction(d: dict) -> str:
     if value not in ("raise", "cut", "mixed") or "better" not in d or "worse" not in d:
         return value
     said = [_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-") for k in ("better", "worse")]
-    named = [any(not _NEITHER.search(m) or _METRIC.search(_NEITHER.sub(" ", m)) for m in re.split("[,;]", t)) and not _NO_METRIC.fullmatch(t) for t in said]
+    named = [any(not _NEITHER.search(m) or _METRIC.search(_NEITHER.sub(" ", _ASIDE.sub(" ", m))) for m in re.split("[,;]", t)) and not _NO_METRIC.fullmatch(t) for t in said]
     if not any(named) and any(_NEITHER.search(t) for t in said):
         return ""                                                       # more capital spending alone is neither better nor worse
     better, worse = named
@@ -915,7 +916,7 @@ def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     if out["basis"] == "unspecified" and _HAS_BASIS.search(item["metric"]):
         at = int(item["source"][1:]) if item["source"].startswith("R") else 0
         heads = [t for n in range(at - 12, at) if _BASIS_HEAD.match(t := src.get(f"R{n}", ("", ""))[1])]
-        basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) else quote if _NON_GAAP.search(quote) or _GAAP.search(quote) else " ".join(heads)
+        basis_said = item["metric"] if _ADJUSTED.search(item["metric"]) or _GAAP.search(item["metric"]) else quote if _NON_GAAP.search(quote) or _GAAP.search(quote) else " ".join(heads)
         out["basis"] = "unspecified" if not basis_said or _GAAP.search(basis_said) else "adjusted"
     figure = _figure(low, quote) if low is not None else None
     if figure and re.match(r"\s*(?:(?:million|billion) )?shares\b", quote[figure.end():], re.I) and not re.search(r"[$€£]\s*$", quote[:figure.start()]):

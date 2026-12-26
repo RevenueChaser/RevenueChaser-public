@@ -167,8 +167,9 @@ def test_more_capital_spending_alone_is_no_worse_guide():
     said = "We now expect capital expenditures of $105 million."
     got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0", "quote": said})["guide_direction"]["value"]
            for better, worse, value in (("", "capital expenditures", "cut"), ("", "capex, revenue", "cut"), ("revenue, tax rate", "", "raise"),
-                                         ("revenue and capital expenditures", "EPS", "mixed"), ("EPS (lower tax rate)", "revenue", "mixed"))]
-    assert got == ["", "cut", "raise", "mixed", "mixed"]
+                                         ("revenue and capital expenditures", "EPS", "mixed"), ("EPS (lower tax rate)", "revenue", "mixed"),
+                                         ("", "effective income tax rate", "cut"), ("", "capex as a percent of revenue", "cut"))]
+    assert got == ["", "cut", "raise", "mixed", "mixed", "", ""]
 
 
 def test_a_row_under_its_tables_heads_or_heading_is_one_row():
