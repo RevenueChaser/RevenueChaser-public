@@ -39,7 +39,9 @@ def scope() -> list[str]:
 
 def _input(call: Input, messages: tuple[str, ...], document: str = "") -> Input:
     return Input(accession=call.accession.split("+")[0], document=document, filing_date=None, text="\n".join(messages),
-                 messages=messages, kind="analyst turns", form="transcript")
+                 messages=messages, kind="analyst turns", form="transcript",
+                 # The turn numbers are not in the messages: a call whose turns moved is asked again, not shown under old ones.
+                 hash_text=f"{document}\n" + "\n".join(messages) if document else None)
 
 
 def _turns(ciks: list[str]) -> tuple[dict[str, tuple[Input, dict[str, str]]], dict[str, str]]:

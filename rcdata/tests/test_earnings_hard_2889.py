@@ -119,6 +119,15 @@ def test_a_reply_that_is_no_list_of_labels_is_unusable_and_the_second_look_waits
     assert row["error"] == earnings_hard.NOT_READ
 
 
+def test_the_kept_turns_stand_in_call_order_and_their_numbers_are_part_of_the_hash():
+    hard = {"label": "hard", "words": "w"}
+    read_ = {"turns": {"T10": hard, "T2": hard}}                # as a stored answer comes back: sorted as text
+    assert list(hq.kept(read_, read_)) == ["T2", "T10"]
+    call, messages = _call("ACME"), (hq.again_message("a", "b"),)
+    moved = [earnings_hard.HARD.input_hash(earnings_hard._input(call, messages, turns)) for turns in ("T2", "T4")]
+    assert moved[0] != moved[1]
+
+
 def test_only_the_cards_of_the_day_avo_chose_are_in_scope(env):
     day = earnings_hard.CARDS_BEFORE.timestamp()
     _store_call("2", day + 1)

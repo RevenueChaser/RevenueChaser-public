@@ -175,8 +175,9 @@ def join_again(got: list[tuple[dict, int]]) -> dict:
 
 
 def kept(first: dict, second: dict) -> dict[str, str]:
-    """``{source: the second read's words}`` of the turns neither read called plain, in the second read's order."""
-    return {sid: item["words"] for sid, item in second["turns"].items()
+    """``{source: the second read's words}`` of the turns neither read called plain, in call order (a stored
+    answer is written with sorted keys, so T10 stands before T2 in it)."""
+    return {sid: item["words"] for sid, item in sorted(second["turns"].items(), key=lambda one: int(one[0][1:]))
             if item["label"] != "plain" and first["turns"].get(sid, {}).get("label", "plain") != "plain"}
 
 
