@@ -147,8 +147,10 @@ IFRS_ADD_ONLY = {
     "CashFlowsFromUsedInOperatingActivitiesContinuingOperations": "CashFlowsFromUsedInOperatingActivitiesContinuingOperations",
 }
 # #2210: IFRS 16 has one lease liability; served as ``finance_lease_total``, collected only (in no debt ladder).
-# Kept out of ``IFRS_AS_GAAP`` so ``reads_ifrs`` does not count it and no filer's taxonomy flips.
-IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability"}
+# #2894: the minority owners' part of the profit, read only to take it out of ``ProfitLoss`` (``sec_edgar._net_income``).
+# Kept out of ``IFRS_AS_GAAP`` so ``reads_ifrs`` does not count them and no filer's taxonomy flips.
+IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability",
+                "ProfitLossAttributableToNoncontrollingInterests": sec_edgar._MINORITY_PART}
 # #2273 item 2: how close an IFRS filer's Borrowings (less its leases, or not) must be to its long-term line plus its
 # current borrowings for the long-term line to read as noncurrent (``_ifrs_long_term_is_noncurrent``).
 IFRS_BORROWINGS_BAND = 0.005
@@ -535,6 +537,9 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
         concepts, unit = sec_edgar.CONCEPTS[field]
         if field == "cash":      # one tag group per period (#2063 T13), or a mapped value's first report moves to ``Cash``
             concepts = [c for c in concepts if (c in sec_edgar._CASH_ADD_ONLY) == bool(rec.get("cash_add_only"))]
+        income_from = rec.get("net_income_from") if field == "net_income" else None
+        if field == "net_income" and income_from != sec_edgar.LESS_MINORITY:      # one of its two tags, never the other's report
+            concepts = concepts[1:] if income_from else concepts[:1]
         value = rec.get(field)
         if value is None:
             continue
@@ -549,6 +554,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
             derived.add(field)
         else:
             p = index.newest(concepts, end, starts.get(field))
+        # A net income computed from two tags was first reported by no filing.
+        no_first = field in derived or income_from == sec_edgar.LESS_MINORITY
         prov[field] = p
         if p is None or end is None:
             counts["no_provenance"] = counts.get("no_provenance", 0) + 1
@@ -557,7 +564,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
                       "period_start": _day(starts.get(field)), "period_end": _day(end), "value": float(value),
                       "unit": unit, "accn": p[1], "filed": _day(p[0]), "form": index.form.get(p[1]),
                       "derived": field in derived,
-                      **({} if field in derived else _first(index, concepts, unit, starts.get(field), end, p))}
+                      **({} if no_first else _first(index, concepts, unit, starts.get(field), end, p))}
     da = None if rec.get("depreciation_suspect") else _depreciation(out, index)
     if da:
         out["depreciation"] = da
