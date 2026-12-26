@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 
-from revenuechaser.module_news import call_card
+import pytest
+
 from revenuechaser.rcdata import against_read as ar, call_read as cr
 
 TURNS = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO",
@@ -14,8 +15,8 @@ MESSAGE = cr.build_user("ACME", "2026Q2", TURNS, {"text": "Net debt\n$ 91,300"})
 
 
 def _kpi(quote: str, value: float) -> dict:
-    item = {"name": "x", "direction": "stated", "value": value, "source": "T0", "quote": quote}
-    return cr.check(cr.parse(json.dumps({"segment_kpis": [item]})), MESSAGE)
+    item = {"name": "x", "value": value, "source": "T0", "quote": quote}
+    return cr.check(cr.parse(json.dumps({"key_numbers": [item]})), MESSAGE)
 
 
 def _against(quote: str, value: float) -> dict:
@@ -29,27 +30,40 @@ def test_a_quote_never_cuts_a_number():
             ("155 and margin", 155, False), ("5%", 5, False), ("margin was 12", 12, False),
             ("Adjusted EBITDA was $ 76,155", 76155, True), ("margin was 12.5%", 12.5, True),
             ("76", 76, True)):                              # cut in "76,155", whole in "76 more"
-        assert bool(_kpi(quote, value)["segment_kpis"]) is kept, quote
+        assert bool(_kpi(quote, value)["key_numbers"]) is kept, quote
         assert bool(_against(quote, value)["against"]) is kept, quote
 
 
 def test_a_tag_like_text_of_the_source_does_not_lose_a_quote():
-    assert _kpi("Per note [R12] churn was 3 %", 3)["segment_kpis"]
+    assert _kpi("Per note [R12] churn was 3 %", 3)["key_numbers"]
     assert _against("Per note [R12] churn was 3 %", 3)["against"]
 
 
-def test_a_row_over_two_lines_does_not_cut_its_figure_and_its_list_is_not_on_the_page():
-    def rows(quote, amount):
-        item = {"label": "Net debt", "amount": amount, "source": "R1", "quote": quote}
-        return cr.check(cr.parse(json.dumps({"reconciliation": [item]})), MESSAGE)["reconciliation"]
-    assert rows("Net debt $ 91,300", 91300) and not rows("Net debt $ 91", 91)
-    # a stacked table can pair a label with another row's figure there (#2786)
-    row = {"item": "Secretrow", "label": "Secretrow", "amount": 1, "unit": "", "source": "R1", "quote": "Secretrow 1"}
-    hidden = call_card.HIDDEN_PARTS[cr.PROMPT_VERSION]
-    answer = {field: [row] for field in cr.OVER_LINES if field not in hidden}
-    shown = call_card.blocks({"ticker": "ACME", "state": "shown", "quarter": "2026Q2", "peers": [], "hidden": True,
-                              "prompt_version": cr.PROMPT_VERSION, "answer": answer, "against": None})
-    assert "Secretrow" not in json.dumps(shown)
+def test_a_label_takes_the_figure_of_the_next_line_but_not_out_of_a_stack():
+    """A stacked table (its labels, then its figures) pairs its last label with the first row's figure there (#2786)."""
+    item = {"name": "Net debt", "value": 91300, "source": "R1", "quote": "Net debt $ 91,300"}
+    stack = cr.build_user("ACME", "2026Q2", TURNS, {"text": "Total cash\nNet debt\n$ 91,300\n$ 12"})
+    for message, source, kept in ((MESSAGE, "R1", 1), (stack, "R2", 0)):
+        got = cr.check(cr.parse(json.dumps({"key_numbers": [{**item, "source": source}]})), message)
+        assert len(got["key_numbers"]) == kept
+
+
+ROW = "Gross profit $ 100 $ 90"
+
+
+@pytest.mark.parametrize("table, quote, kept", [
+    *((f"{label}\nGross profit\n$ 100\n$ 90\n$ 50\n$ 40", ROW, 0) for label in ("Revenue", "Revenue (1)", "1. Revenue", "2026 Notes")),
+    ("Revenue\nGross profit\n$ 100 (unaudited)\n$ 50 (unaudited)", "Gross profit $ 100", 0),      # a stack, its cells with a note
+    ("Revenue $ 100 $ 90\nGross profit\n$ 50", "$ 100 $ 90 Gross profit", 0),                     # the row above, the next label
+    *((f"{title}\nGross profit\n$ 100\n$ 90\nSelling expense\n$ 7\n$ 6", ROW, 1)                  # a title over whole rows
+      for title in ("Operating expenses", "(unaudited)", "Change")),
+    ("EPS\n$ 100\n$ 90", "EPS $ 100 $ 90", 1),
+    ("Revenues $ 975 $ 1,025\nGross profit\n$ 100 $ 90", ROW, 1),
+])
+def test_a_quote_over_lines_is_one_row_of_its_table(table, quote, kept):
+    message = cr.build_user("ACME", "2026Q2", TURNS, {"text": f"Three Months Ended June 30,\n2026\n2025\n{table}"})
+    item = {"name": "Gross profit", "value": 100, "source": "R5", "quote": quote}
+    assert len(cr.check(cr.parse(json.dumps({"key_numbers": [item]})), message)["key_numbers"]) == kept
 
 
 def test_a_quote_too_long_to_keep_does_not_end_inside_a_number():

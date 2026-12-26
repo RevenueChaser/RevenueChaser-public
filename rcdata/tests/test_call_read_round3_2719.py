@@ -1,0 +1,222 @@
+"""``earnings.call-5`` (#2719): the faults five readers found in 30 calls nobody had read before, each with the text's own shape."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from revenuechaser.rcdata import call_read as cr
+
+BLANK = "\u200b"
+
+
+def check(release: str = "", said: str = "Thank you.", **fields) -> dict:
+    turns = [{"quarter": "2026Q3", "speaker": "Ann Lee", "title": "CEO", "content": said},
+             {"quarter": "2026Q3", "speaker": "Bob Ray", "title": "Analyst", "content": "What will the rate be?"},
+             {"quarter": "2026Q3", "speaker": "Ann Lee", "title": "CEO", "content": "Stay tuned."}]
+    message = cr.build_user("ACME", "2026Q3", turns, {"text": release} if release else None)
+    return cr.check(cr.parse(json.dumps({"guide": [], **fields})), message)
+
+
+def number(release: str, quote: str, value: float, source: str, **item) -> dict | None:
+    got = check(release, key_numbers=[{"name": "EPS", "period": "quarter", "unit": "USD", "source": source, "quote": quote,
+                                       "value": value, **item}])["key_numbers"]
+    return got[0] if got else None
+
+
+@pytest.mark.parametrize(("heads", "row", "quote", "value", "prior"), [
+    # empty cells between the figures, and a footnote's mark in the label
+    (["2026", BLANK, "2025"], ["AFFO per Diluted Share (1)", BLANK, "$", "0.55", BLANK, "$", "0.46"],
+     "AFFO per Diluted Share (1) $ 0.55 $ 0.46", 0.55, 0.46),
+    # the quarter before stands between the quarter and last year's
+    (["3Q'26", BLANK, "2Q'26", BLANK, "3Q'25"], ["Total revenues", BLANK, "23,845", BLANK, "24,766", BLANK, "22,090"],
+     "Total revenues 23,845 24,766 22,090", 23845, 22090),
+    (["FQ1 2027 FQ4 2026 FQ1 2026"], ["Net income per share", "$1.22 $1.05 $0.88"],
+     "Net income per share $1.22 $1.05 $0.88", 1.22, 0.88),
+])
+def test_a_tables_row_is_read_across_its_cells_with_last_years_figure(heads, row, quote, value, prior):
+    release = "\n\n".join(["Results", *heads, *row])
+    got = number(release, quote, value, f"R{2 + len(heads)}", prior=prior)
+    assert got is not None and (got["value"], got["prior"]) == (value, prior)
+    other = number(release, quote, value, f"R{2 + len(heads)}", prior=24766 if value > 100 else 1.05)
+    assert other is not None and other["prior"] is None, "the quarter before is not last year"
+
+
+def test_of_a_quote_over_several_rows_the_numbers_own_row_stays():
+    release = "\n\n".join(["Non-GAAP Results", "Q1 FY 2027 Q4 FY 2026 Q1 FY 2026", "Net Income $1,603 million $1,386 million",
+                           "Net Income per Diluted Share (1)", "$1.22 $1.05 $0.88", "A reconciliation follows."])
+    quote = "Non-GAAP Results Q1 FY 2027 Q4 FY 2026 Q1 FY 2026 Net Income $1,603 million $1,386 million Net Income per Diluted Share (1) $1.22 $1.05 $0.88"
+    got = number(release, quote, 1.22, "R5")
+    assert got is not None and (got["source"], got["quote"]) == ("R4", "Net Income per Diluted Share (1) $1.22 $1.05 $0.88")
+
+
+def test_a_sentence_in_a_narrow_column_is_prose():
+    release = "\n\n".join(["Highlights:", "– Net income was $632.1 million, or $1.28 per diluted",
+                           "share, compared to $123.1 million, or $0.27 per", "diluted share, in Q3 2025."])
+    got = number(release, "Net income was $632.1 million, or $1.28 per diluted share, compared to $123.1 million, or $0.27 per "
+                 "diluted share, in Q3 2025.", 632.1, "R2", unit="USD million", prior=123.1)
+    assert got is not None and got["prior"] == 123.1
+
+
+def test_a_figure_in_brackets_of_an_aside_is_no_loss():
+    text = "Adjusted net income was $111 million ($6.16 per diluted share), compared to $140 million ($7.17 per diluted share) in third quarter 2025."
+    got = number(text, text, 6.16, "R1", prior=7.17)
+    text = "Net income was $6.16 per share, compared to $(7.17) per share in third quarter 2025."
+    lost = number(text, text, 6.16, "R1", prior=7.17)
+    assert got is not None and lost is not None and (got["prior"], lost["prior"]) == (7.17, -7.17)
+
+
+def test_a_change_beside_last_years_figure_is_last_years():
+    text = ("Net income was $16.0 million, a $3.3 million or 25.5% increase compared to $12.8 million for the third quarter 2025, and a "
+            "$1.7 million increase from the second quarter 2026.")
+    got = number(text, text, 16.0, "R1", unit="USD million", prior=12.8, change=25.5, change_unit="%")
+    assert got is not None and (got["prior"], got["change"]) == (12.8, 25.5)
+    row = "Net loss per share (1) $ (1.05) $ (0.94)"
+    got = number(f"2026 2025\n\n{row}", row, -1.05, "R2", prior=-0.94)
+    assert got is not None and got["prior"] == -0.94
+
+
+def test_a_level_from_another_sentence_goes_and_the_change_stays():
+    text = "Operating revenues increased 42.8% from the third quarter of 2025 due to higher average assets."
+    got = number(text, text, 179.4, "R1", name="operating revenues", unit="USD million", change=42.8, change_unit="%")
+    assert got is not None and (got["value"], got["change"]) == (None, 42.8)
+    for name, other in (("operating income", "Revenue grew 12% year over year, while operating income declined."),
+                        ("operating income", "Operating income declined while revenue grew 12% year over year."),
+                        ("revenue", "Cost of sales rose 12% year over year."), ("revenue", "Same-store sales rose 12% year over year."),
+                        ("net income", "Operating income rose 12% year over year.")):
+        assert number(other, other, 500, "R1", name=name, unit="USD million", change=12, change_unit="%") is None, "revenue's change"
+    text = "Revenue reached $1.44 billion, up 27% year-over-year."
+    got = number(text, text, 1440, "R1", unit="USD million", change=27, change_unit="%")
+    assert got is not None and (got["value"], got["change"]) == (1440, 27)
+
+
+def ends(quote: str, low, high, unit: str = "%", words: str = "") -> list[tuple]:
+    got = check(quote, guide=[{"metric": "cost", "period": "FY2026", "unit": unit, "source": "R1", "quote": quote, "low": low, "high": high, "words": words}])
+    return [(g["low"], g["high"]) for g in got["guide"]]
+
+
+def test_a_guides_ends_are_what_its_words_say():
+    assert ends("We expect about $1.7 billion.", 1.7, None, "USD billion") == [(1.7, 1.7)]
+    assert ends("We expect approximately $300 million of cash flow growth and more than $1 billion over the period.", 300, None, "USD million") == [(300, 300)]
+    assert ends("We expect growth of approximately 10% year-over-year.", 10, None) == [(10, 10)]
+    assert ends("We expect capital expenditures of 4% of revenue, below last year.", None, 4) == [(4, 4)]
+    assert ends("Production will ramp up to 50 aircraft a month.", 50, None, "aircraft") == [(50, 50)]
+    assert ends("We expect over 20% growth.", 20, 20) == [(20, None)], "a point whose words open one end"
+    assert ends("We see a chance to drive one to two points of margin expansion annually.", 1, 2, "points") == [(1, 2)]
+    assert ends("We expect EPS growth of 20%.", 20, 20, words="approximately +20%") == [(20, 20)], "words the quote lacks go, the figure stays"
+
+
+def test_a_side_the_model_gave_is_never_turned_into_the_other():
+    denied = ("Capital expenditures are not expected to exceed $500 million.", "We do not expect that capex will exceed $500 million.",
+              "We do not expect capital expenditures for the full year 2026 to exceed $500 million.",
+              "Capex is not expected, at this point, to exceed $500 million.", "We will spend no more than $500 million.")
+    assert [ends(q, None, 500, "USD million") for q in denied] == [[(None, 500)]] * len(denied)
+    assert [ends(q, 500, 500, "USD million") for q in denied] == [[(500, 500)]] * len(denied)
+    assert ends("The margin will not fall below 20%.", 20, None) == [(20, None)]
+    assert ends("Growth will be above 20%.", 20, 20) == [(20, None)]
+    assert ends("We expect growth of up to 20%.", 20, None) == [(20, 20)], "the words say the other side: the figure alone is sure"
+    points = ("We expect the rate to rise up to 25%.", "We expect less than 25 stores and a rate of 25%.", "The rate was over 25% and will be 25%.")
+    assert [ends(q, 25, 25) for q in points] == [[(25, 25)]] * len(points)
+
+
+def test_a_guide_outside_a_range_starts_or_ends_at_its_edge():
+    assert ends("We expect the margin to be above the 17% to 20% range.", 17, 20) == [(20, None)]
+    assert ends("We expect the ratio to be below our 48% to 52% range.", 48, 52) == [(None, 48)]
+    assert ends("We expect the margin above the low end of our 17% to 20% range.", 17, 20) == [(17, None)]
+    assert ends("We expect the margin above the midpoint of our 17% to 20% range.", 17, 20) == [(17, 20)]
+    assert ends("We expect sales growth above 3% and a margin in the 17% to 20% range.", 3, None) == [(3, None)]
+
+
+def test_a_results_bullet_above_the_outlook_is_no_guide_of_the_release():
+    guide = {"metric": "capital expenditures", "period": "FY2026", "unit": "USD billion", "low": 1.3, "high": 1.3, "source": "T0",
+             "quote": "We expect capital expenditures of $1.3 billion"}
+    said = "We expect capital expenditures of $1.3 billion for the full year."
+    result = "Highlights\n\nDelivered strong operations with capital expenditures of $1.3 billion\n\nIncome exceeded the high end of guidance"
+    table = "Full Year 2026 Outlook\n\nReported capital expenditures of $1.3 billion"
+    assert [check(r, said, guide=[guide])["guide"][0]["in_release"] for r in (result, table)] == [False, True]
+
+
+def test_a_guides_basis_and_unit_come_from_its_quote_or_the_head_of_its_table():
+    release = "\n\n".join(["Outlook", "Non-GAAP (1)", "Revenue $5.1B", "Gross margin 60% - 61%", "Tax is 5% on a non-GAAP basis.",
+                           "We expect a share count of approximately 1.31 billion shares."])
+    row = {"period": "Q4", "unit": "%", "basis": "unspecified"}
+    got = check(release, guide=[
+        {**row, "metric": "revenue", "low": 5.1, "high": 5.1, "unit": "USD billion", "source": "R3", "quote": "Revenue $5.1B"},
+        {**row, "metric": "gross margin", "low": 60, "high": 61, "source": "R4", "quote": "Gross margin 60% - 61%"},
+        {**row, "metric": "tax rate", "low": 5, "high": 5, "source": "R5", "quote": "Tax is 5% on a non-GAAP basis."},
+        {**row, "metric": "share count", "low": 1.31, "high": 1.31, "unit": "USD billion", "source": "R6",
+         "quote": "a share count of approximately 1.31 billion shares"}])["guide"]
+    assert [(g["basis"], g["unit"]) for g in got] == [
+        ("unspecified", "USD billion"), ("adjusted", "%"), ("adjusted", "%"), ("unspecified", "billion shares")]
+
+
+def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
+    said = "We now expect EPS of $2 and sales of $5 billion."
+    got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": "mixed", "source": "T0",
+                                             "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
+           for better, worse in (("EPS", ""), ("", "sales"), ("EPS", "sales"), ("none", []))]
+    assert got == ["raise", "cut", "mixed", ""]
+    title = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0",
+                                               "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
+             for better, worse, value in (("sales", "EPS", "raise"), ("sales", "narrowed", "raise"), ("", "EPS", "raise"), ("unchanged", "EPS", "cut"),
+                                            ("revenue", "same-store sales", "mixed"))]
+    assert title == ["mixed", "raise", "", "cut", "mixed"], "two answers that contradict each other are no answer"
+
+
+def test_more_capital_spending_alone_is_no_worse_guide():
+    said = "We now expect capital expenditures of $105 million."
+    got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0", "quote": said})["guide_direction"]["value"]
+           for better, worse, value in (("", "capital expenditures", "cut"), ("", "capex, revenue", "cut"), ("revenue, tax rate", "", "raise"),
+                                         ("revenue and capital expenditures", "EPS", "mixed"), ("EPS (lower tax rate)", "revenue", "mixed"),
+                                         ("", "effective income tax rate", "cut"), ("", "capex as a percent of revenue", "cut"))]
+    assert got == ["", "cut", "raise", "mixed", "mixed", "", ""]
+
+
+def test_a_row_under_its_tables_heads_or_heading_is_one_row():
+    heads = "\n\n".join(["GAAP", "Q1FY27 Q4FY26 Q1FY26 Q/Q Y/Y", "Revenue", "$4,381 $3,747 $2,818 +17% +55%", "Gross Margin 57.8% 54.1% 43.5% +370 bps +1430 bps",
+                         "Operating Income $2,046 $1,563 $792 +31% +158%"])
+    got = number(heads, "Revenue $4,381 $3,747 $2,818 +17% +55%", 4381, "R4", name="revenue", unit="USD million", prior=2818, change=55, change_unit="%")
+    assert got is not None and (got["source"], got["value"], got["prior"], got["change"]) == ("R3", 4381, 2818, 55)
+    guide = "\n\n".join(["2026 Non-GAAP 1,2 Line-Item Guidance", "Gross Margin % ~69% - 70% No change", "Operating Expenses 3", "~$16.5 billion No change",
+                         "Effective tax rate ~18% No change", "Fourth Quarter 2026 Guidance", "Net Daily Production (Bcfe/d)", "4.3",
+                         "Realized Price ($/Mcf)", "($0.15) to ($0.25)"])
+    row = {"period": "FY2026", "basis": "unspecified", "currency": ""}
+    kept = check(guide, guide=[{**row, "metric": "operating expenses", "unit": "USD billion", "low": 16.5, "high": 16.5, "source": "R4",
+                                "quote": "Operating Expenses 3 ~$16.5 billion No change"},
+                               {**row, "metric": "net daily production", "unit": "Bcfe/d", "low": 4.3, "high": 4.3, "source": "R8",
+                                "quote": "Net Daily Production (Bcfe/d) 4.3"}])["guide"]
+    assert [(g["low"], g["basis"]) for g in kept] == [(16.5, "adjusted"), (4.3, "unspecified")]
+    both = "\n\n".join(["2026 Non-GAAP Guidance", "Operating margin 21% to 22%", "2026 GAAP Guidance", "Operating margin 15% to 16%"])
+    margin = check(both, guide=[{**row, "metric": "operating margin", "unit": "%", "low": low, "high": low + 1, "source": source,
+                                 "quote": f"Operating margin {low}% to {low + 1}%"} for source, low in (("R2", 21), ("R4", 15))])["guide"]
+    assert [g["basis"] for g in margin] == ["adjusted", "unspecified"]
+    stack = "\n\n".join(["Total assets", "Net income", "$ 976", "$ 1,025", "$ 12", "$ 15"])
+    assert number(stack, "Net income $ 976 $ 1,025", 976, "R2", name="net income") is None, "the figures below two labels are the first one's"
+    stack = "\n\n".join(["Total assets", "Net income", "$ 976", "$ 12", "Total liabilities $ 512 $ 498"])
+    assert number(stack, "Net income $ 976", 976, "R2", name="net income") is None
+
+
+def test_a_tables_figure_beside_the_sentences_rounded_one_takes_the_sentences():
+    text = "Net sales increased 1.0% to $1,602 million in the third quarter."
+    got = number(text, text, 1602.1, "R1", name="net sales", unit="USD million", prior=1585.6)
+    other = number(text, text, 1604.1, "R1", name="net sales", unit="USD million")
+    assert got is not None and (got["value"], got["prior"]) == (1602, None) and other is None
+    for text, value in (("Net sales in fiscal 2026 rose 4%.", 2026.3), ("Margin improved 150 basis points on net sales growth of 3%.", 150.2),
+                        ("Net sales rose as units shipped rose to 1,602 thousand.", 1602.1)):
+        assert number(text, text, value, "R1", name="net sales", unit="USD million") is None
+
+
+def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
+    said = "Sales grew on strong growth in cloud. We raised prices in May. Costs may rise next year. We will open Ohio by June."
+    grew, may, plan = "Sales grew on strong growth in cloud", "Costs may rise next year", "We will open Ohio by June"
+    asked = {"topic": "rate", "label": "unclear", "question_source": "T1", "question_quote": "What will the rate be?",
+             "answer_source": "T2", "answer_quote": "Stay tuned."}
+    got = check(said=said,
+                cause=[{"subject": "sales", "direction": "up", "reason": "growth in cloud", "kind": k, "source": "T0", "quote": grew} for k in ("parts", "praise", "mix")],
+                risks=[{"risk": "costs may rise", "told_as": k, "source": "T0", "quote": may} for k in ("no_concern", "asked_only", "usual", "own rule", "if_only", "open", "may_go_wrong", "")],
+                unanswered=[*({**asked, "settled": k} for k in ("yes", "no")), {**asked, "settled": "partly", "label": "range_only"}],
+                promises=[{"promise": "open Ohio", "due": "June", "kind": k, "source": "T0", "quote": plan} for k in ("figure", "other_party", "action")])
+    assert {f: len(got[f]) for f in ("cause", "risks", "unanswered", "promises")} == {"cause": 1, "risks": 2, "unanswered": 1, "promises": 1}
+    assert {d["why"] for d in got["dropped"]} == {"kind: parts", "kind: praise", "told_as: no_concern", "told_as: asked_only", "told_as: usual", "told_as: own_rule",
+                                                  "told_as: if_only", "told_as: open", "settled: yes", "settled: a range",
+                                                  "kind: figure", "kind: other_party"}

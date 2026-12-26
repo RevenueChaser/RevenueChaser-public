@@ -101,13 +101,6 @@ def test_a_quote_from_another_turn_is_dropped():
     assert got["guide"] == [] and got["dropped"][0]["why"] == "quote not in its source"
 
 
-def test_an_analyst_figure_must_come_from_an_analyst_turn():
-    fig = {"figure": "dividend cut", "value": 50, "unit": "%", "source": "T2", "quote": "cut the dividend by 50%"}
-    assert answer(analyst_figures=[fig])["analyst_figures"][0]["value"] == 50
-    got = answer(analyst_figures=[{**fig, "source": "T1", "quote": "Q3 EPS"}])
-    assert got["analyst_figures"] == [] and got["dropped"][0]["why"] == "source is management"
-
-
 def test_an_unanswered_question_is_asked_by_an_analyst_and_answered_by_management():
     q = {"topic": "trough", "question_source": "T2", "question_quote": "What gives you confidence Q3 is the trough?",
          "answer_source": "T3", "answer_quote": "too early to share"}
@@ -117,10 +110,11 @@ def test_an_unanswered_question_is_asked_by_an_analyst_and_answered_by_managemen
 
 
 def test_a_release_item_is_marked_from_the_release_and_an_ellipsis_quote_is_read_in_parts():
-    one = {"item": "tariff refunds", "amount": 560, "unit": "bp", "source": "R2",
+    one = {"name": "tariff refunds", "value": 560, "unit": "bp", "source": "R2",
            "quote": "Tariff refunds ... 560 basis points"}
-    got = answer(one_offs=[one])
-    assert got["one_offs"][0]["from"] == "release" and got["checked"]["release"] is True
+    got = answer(key_numbers=[one])
+    assert got["key_numbers"][0]["from"] == "release" and got["checked"]["release"] is True
+    assert "speaker" not in got["key_numbers"][0]
 
 
 def test_the_guide_direction_needs_its_quote_unless_it_is_none():
@@ -141,15 +135,6 @@ def test_a_call_with_prepared_remarks_published_separately_takes_its_guide_from_
 def test_an_unsupported_call_format_is_unknown_not_true():
     got = answer(call_format={"prepared_separately": True, "source": "T0", "quote": "Prepared remarks were posted"})
     assert got["call_format"]["prepared_separately"] is None
-
-
-def test_reported_results_and_reconciliation_lines_come_from_the_release_only():
-    rec = {"label": "Tariff refunds", "amount": 560, "unit": "bp", "per_share": False, "source": "R2",
-           "quote": "Tariff refunds added 560 basis points"}
-    got = answer(reconciliation=[rec], reported=[{"metric": "revenue", "value": 560, "basis": "gaap",
-                                                  "period": "Q2", "source": "T1", "quote": "Q3 EPS"}])
-    assert len(got["reconciliation"]) == 1 and got["reported"] == []
-    assert got["dropped"][0]["why"] == "source is management"
 
 
 def test_a_promise_status_names_a_listed_promise_and_not_mentioned_needs_no_quote():
@@ -173,6 +158,87 @@ def test_a_guide_said_only_on_the_call_and_one_the_release_contradicts_are_marke
     assert call["in_release"] is False and call["release_conflict"] is True
     assert got["checked"]["call_only_guide"] == 1
     assert answer(guide=[item()])["guide"][0]["in_release"] is False    # no 0.93/0.98 in the release text
+
+
+@pytest.mark.parametrize("release, guide, marks", [
+    ("Q3 EPS guidance is $0.931 to $0.98.", {}, (True, False)),                                       # a rounding
+    ("Buybacks were 0.93 million shares.\n\nx\n\ny\n\nTax was 0.98 million.", {}, (False, False)),    # not the metric's
+    ("We had a good quarter.", {"low": None, "high": None, "words": "$0.93 to $0.98"}, (False, False)),  # words alone
+])
+def test_a_guide_said_on_the_call_is_looked_up_at_its_metric(release, guide, marks):
+    rows = [item(**guide)]
+    if "guidance" in release:
+        rows.append(item(source="R1", quote="Q3 EPS guidance is $0.931 to $0.98", low=0.931))
+    msg = cr.build_user("ACME", "2026Q2", TURNS, {**RELEASE, "text": release})
+    got = cr.check(cr.parse(json.dumps({f: [] for f in cr.LIST_FIELDS} | {"guide": rows})), msg)["guide"][0]
+    assert (got["in_release"], got["release_conflict"]) == marks
+
+
+def test_a_result_of_the_same_size_is_no_guide_in_the_release():
+    row = item(metric="free cash flow", low=300, high=300, unit="USD million", source="T0",
+               quote="we expect free cash flow of $300 million")
+    def marked(release):
+        msg = cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": row["quote"]}], {**RELEASE, "text": release})
+        return cr.check(cr.parse(json.dumps({"guide": [row]})), msg)["guide"][0]["in_release"]
+    assert marked("Free cash flow was $300 million.") is False
+    assert marked("Outlook\n\nFree cash flow\n\n$300 million") is True                      # a table's cells
+
+
+@pytest.mark.parametrize("low, high, marks", [(4.0, 4.2, (True, False)), (4.1, 4.3, (False, True)), (4.1, 4.2, (False, True))])
+def test_a_guide_is_held_against_the_release_in_one_scale_and_one_name_of_the_year(low, high, marks):
+    release, call = "We expect fiscal 2026 revenue of $4,000 to $4,200 million", f"we see revenue of ${low} to ${high} billion"
+    rows = [item(metric="revenue", period="fiscal 2026", low=4000, high=4200, unit="USD million", source="R1", quote=release),
+            item(metric="revenue", period="FY26", low=low, high=high, unit="USD billion", source="T0", quote=call)]
+    msg = cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": call}], {**RELEASE, "text": release})
+    got = cr.check(cr.parse(json.dumps({"guide": rows})), msg)["guide"][1]
+    assert (got["in_release"], got["release_conflict"]) == marks
+
+
+def test_a_guide_in_millions_may_be_told_in_billions():
+    turns = [{**TURNS[1], "content": "We expect revenue of $975 million to $1.025 billion"}]
+    row = item(metric="revenue", low=975, high=1025, unit="USD million", source="T0", quote=turns[0]["content"])
+    got = cr.check(cr.parse(json.dumps({f: [] for f in cr.LIST_FIELDS} | {"guide": [row, {**row, "unit": "USD"}]})),
+                   cr.build_user("ACME", "2026Q2", turns, None))
+    assert [g["unit"] for g in got["guide"]] == ["USD million"]
+    got = cr.check(cr.parse(json.dumps({"guide": [{**row, "high": 1.025}]})), cr.build_user("ACME", "2026Q2", turns, None))
+    assert (got["guide"][0]["low"], got["guide"][0]["high"]) == (975, 1025)
+    turns = [{**TURNS[1], "content": "We expect revenue of $0.9 to $1.1 billion"}]              # the scale said once
+    row = {**row, "low": 0.9, "high": 1.1, "quote": turns[0]["content"]}
+    got = cr.check(cr.parse(json.dumps({"guide": [row]})), cr.build_user("ACME", "2026Q2", turns, None))
+    assert (got["guide"][0]["low"], got["guide"][0]["high"]) == (900, 1100)
+
+
+def test_the_two_ends_of_a_plus_or_minus_become_its_middle_and_spread():
+    def stored(low, high, unit, quote):
+        turns = [{**TURNS[1], "content": quote}]
+        answer = cr.parse(json.dumps({"guide": [item(low=low, high=high, unit=unit, source="T0", quote=quote)]}))
+        return [(g["low"], g["high"], g["spread"]) for g in cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))["guide"]]
+    assert stored(4.7, 4.9, "USD billion", "Revenue of $4.8 billion, plus or minus $100 million") == [(4.8, 4.8, 0.1)]
+    assert stored(9.0, 9.4, "USD", "EPS of $9.20, plus or minus $0.20") == [(9.2, 9.2, 0.2)]
+    assert stored(9.0, 9.6, "USD", "EPS of $9.20, plus or minus $0.20") == []                       # not what was said
+
+
+def test_an_answer_with_the_number_asked_for_is_no_number_missing():
+    turns = [{**TURNS[1], "title": "Analyst", "content": "What is the capital plan for 2028?"},
+             {**TURNS[1], "content": "It would be around $4 billion. We will see for 2029."}]
+    row = {"topic": "capital plan", "label": "no_number", "question_source": "T0", "question_quote": "What is the capital plan",
+           "answer_source": "T1", "answer_quote": "We will see for 2029"}
+    answer = cr.parse(json.dumps({"unanswered": [row, {**row, "answer_quote": "around $4 billion"}]}))
+    got = cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))
+    assert len(got["unanswered"]) == 1 and got["dropped"][0]["why"] == "the answer gives a number"
+
+
+def test_another_period_or_another_unit_in_the_release_is_not_the_calls_guide():
+    def marked(release, **fields):
+        row = item(**{"metric": "free cash flow", "period": "2028", "low": 3, "high": 3, "unit": "USD billion", "source": "T0",
+                      "quote": "we expect free cash flow of $3 billion or 3%", **fields})
+        msg = cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": row["quote"]}], {**RELEASE, "text": release})
+        return cr.check(cr.parse(json.dumps({"guide": [row]})), msg)["guide"][0]["in_release"]
+    assert marked("We expect 2028 free cash flow of $3 billion.") is True
+    assert marked("We expect free cash flow of $3 billion.") is False                               # this year's
+    assert marked("We expect 2028 free cash flow to grow by 3%.") is False                          # another unit
+    assert marked("2028 Outlook\n\n(in millions)\n\nFree cash flow $ 3,000") is True                 # a table's scale
+    assert marked("Third quarter free cash flow is expected at $3 billion.", period="Q4 2026") is False
 
 
 def test_an_unanswered_question_keeps_its_label():
@@ -223,26 +289,11 @@ def test_a_worded_range_has_no_number_and_its_words_must_be_in_the_quote():
     assert got["guide"] == [] and got["dropped"][0]["why"] == "words not in the quote"
 
 
-def test_an_analyst_range_keeps_both_ends():
-    f = {"figure": "share", "value": 29, "value_high": 30, "unit": "%", "source": "T5", "quote": "29% to 30% share"}
-    got = audit_answer(analyst_figures=[f])["analyst_figures"][0]
-    assert (got["value"], got["value_high"]) == (29, 30)
-    assert audit_answer(analyst_figures=[{**f, "value_high": 31}])["analyst_figures"] == []
-
-
-def test_a_kpi_direction_is_marked_compared_only_when_the_quote_says_against_what():
-    up = {"name": "segment revenue", "direction": "up", "value": 8, "unit": "%", "source": "T4",
-          "quote": "Segment revenue was $40 million, up 8% year-over-year"}
-    level = {"name": "backlog", "direction": "stated", "value": 9, "unit": "USD million", "source": "T4",
-             "quote": "backlog was $9 million"}
-    got = audit_answer(segment_kpis=[up, level])["segment_kpis"]
-    assert [(k["direction"], k["compared"]) for k in got] == [("up", True), ("stated", False)]
-
-
-def test_the_prompt_says_ranges_stay_whole_and_capital_actions_are_actions():
+def test_the_prompt_says_ranges_stay_whole_and_names_every_field():
     text = cr.system_prompt()
     assert cr.PROMPT_VERSION in text and "Never keep one end of a range" in text
-    assert "Never a balance, a cash level, available capacity" in text
+    assert [f for f in (*cr.LIST_FIELDS, "guide_direction", "call_format", *cr.TONE_FIELDS)
+            if f not in text] == []
 
 
 # ── the release pairing and the inputs ─────────────────────────────────────────────────────────────────────────

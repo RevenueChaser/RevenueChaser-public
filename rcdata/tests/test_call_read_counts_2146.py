@@ -19,7 +19,7 @@ def _checked(call_format: dict) -> dict:
 
 
 def test_a_kept_call_format_is_counted_as_kept():
-    got = _checked({"prepared_separately": False, "moderated": True, "source": "T0",
+    got = _checked({"prepared_separately": True, "source": "T0",
                     "quote": "Welcome to the call."})
     assert got == {**got, "kept": 1, "dropped": 0}
 
@@ -30,5 +30,5 @@ def test_a_failed_call_format_is_dropped_and_not_kept():
 
 
 def test_a_plain_call_format_counts_nowhere():
-    got = _checked({"prepared_separately": False, "moderated": False})
+    got = _checked({"prepared_separately": False})
     assert got == {**got, "kept": 0, "dropped": 0}

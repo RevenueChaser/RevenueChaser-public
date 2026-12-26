@@ -95,6 +95,44 @@ def test_the_foot_counts_only_the_rows_the_card_draws(store):
     assert "1 items, each checked against its source; 1 the text did not support" in _page()
 
 
+def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
+    """#2719: ``-5``; a read of its own shape, and what no page shows stays out."""
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "management"}
+    answer = {"guide": [], "guide_direction": {"value": "none"}, "checked": {"kept": 9, "dropped": 0},
+              "key_numbers": [{**row, "name": "Revenue", "value": 40, "unit": "USD million", "change": -8,
+                               "change_unit": "%", "period": "full_year"},
+                              {**row, "name": "Orders", "value": None, "unit": "", "change": 5, "change_unit": "%",
+                               "period": "quarter"},
+                              {**row, "name": "EPS", "value": 0.77, "unit": "USD", "change": None, "prior": 0.68,
+                               "period": "quarter"}],
+              "cause": [{**row, "subject": "Demand", "direction": "down", "reason": "fewer stores"}],
+              "risks": [{**row, "risk": "A tariff", "new": True}],
+              "tone_prepared": {"value": "stronger", "quotes": [{**row, "quote": "Tonewords"}]}}
+    store["reads"]["1"] = _row("1", answer, version="earnings.call-5")
+    b = call_card.blocks(call_card.card("ACME"))
+    shown = {s["title"]: [([p["t"] for p in r["parts"]], [t["t"] for t in r["tags"]]) for r in s["rows"]]
+             for s in b["sections"]}
+    assert shown == {
+        "Main numbers": [(["Revenue", "40 USD million", "−8 % vs last year"], ["full year"]),
+                         (["Orders", "+5 % vs last year"], []), (["EPS", "0.77 USD", "0.68 USD a year ago"], [])],
+        "Why": [(["Demand", "fewer stores"], ["down"])], "Risks": [(["A tariff"], ["new"])]}
+    assert b["sections"][0]["rows"][0]["cites"][0]["quote"] == "Ann Lee: “words”"
+    assert "Tonewords" not in _flat(b) and b["foot"].startswith("5 items, each checked")
+
+
+def test_items_on_another_role_can_be_hidden(store, monkeypatch):
+    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
+    row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "analyst"}
+    store["reads"]["1"] = _row("1", {"guide": [], "risks": [{**row, "risk": "Own words"},
+                                                             {**row, "risk": "Other role", "role_read": "management"}]},
+                               version="earnings.call-5")
+    for show, risks in ((True, ["Own words", "Other role"]), (False, ["Own words"])):
+        monkeypatch.setattr(call_card, "SHOW_ROLE_DIFFERS", show)
+        b = call_card.blocks(call_card.card("ACME"))
+        assert [p["t"] for s in b["sections"] for r in s["rows"] for p in r["parts"]] == risks
+
+
 def test_an_audited_read_shows_its_items_with_their_quotes(store):
     store["reads"]["1"] = _row("1", _answer(
         guide=[{"metric": "Revenue", "period": "FY2026", "low": 4.1, "high": 4.3, "unit": "USD billion",
@@ -130,6 +168,8 @@ def test_stored_text_reaches_the_page_as_plain_text(store):
     ({"low": 1, "high": 1, "unit": "USD billion", "spread": 5, "spread_unit": "%"}, "1 USD billion ± 5 %", False),
     ({"low": None, "high": None, "words": "mid- to high-6%", "quote": "mid- to high-6% growth"},
      "mid- to high-6%", True),
+    ({"low": 5, "high": None, "unit": "%", "quote": "at least 5% growth"}, "at least 5 %", False),
+    ({"low": None, "high": 500, "unit": "USD million", "quote": "below $500 million"}, "up to 500 USD million", False),
 ])
 def test_a_guide_range_stays_whole(item, shown, worded):
     assert call_card.guide_value(item) == (shown, worded)
