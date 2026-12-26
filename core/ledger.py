@@ -247,7 +247,7 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
 
     With ``upto`` the newest bar **of that session or before** is returned, so a question about a past session
     is answered with that session's own bar instead of a later one (#881). Without it the ticker's newest bar
-    comes back, which is what the staleness readers want (``screen_common.bars_reference_session``).
+    comes back, which is what the staleness check wants (``screen_common.stale_names``).
 
     A row with neither ``open`` nor ``volume`` is not a session bar (#2165): Compustat's daily file keeps a row for a
     name after its trading ended, the previous high, low and close carried with ``prcod`` and ``cshtrd`` NULL, and
