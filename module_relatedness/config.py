@@ -46,9 +46,9 @@ def default_writer() -> str:
 # v3f (#2928, avo 25 Dec 2026): a customer's share is of total sales, never of accounts receivable, and of the newest
 # fiscal year only; regions are no segments. Every older answer reads stale (badged, kept) until re-read.
 # v3g (#2928, 26 Dec 2026): an unnamed customer with a share is listed under its label; a percentage of a part of the
-# sales is no share. v3h (same day): groups and kinds of customer are not sent and not kept. v3f and v3g were only
-# tried, never stored.
-PROMPT_VERSION = "v3h"
+# sales is no share. v3h (same day): groups and kinds of customer are not sent and not kept. v3i (same day): the model
+# says what each customer is, and a supplier is defined. v3f, v3g and v3h were only tried, never stored.
+PROMPT_VERSION = "v3i"
 
 # The board's own spend ceiling. Since #894 step 3b it caps nothing of this board's own -- it calls no writer
 # (#1520) -- and is kept because the day ledger reads the same per-call figure (``core.llm_prices``, #166), the day

@@ -303,9 +303,69 @@ def test_a_receivables_quote_the_message_does_not_hold_loses_both_share_and_quot
     assert (got["share"], got["quote"]) == (None, "")
 
 
+def test_a_customer_the_model_calls_a_kind_a_group_or_a_region_is_dropped():
+    said = {"Dealer": "kind", "Medicaid MCO": "Kind", "Four Customer": "group", "Outside North America": "region",
+            "Acme": "company", "Medicare": "agency", "Customer A": "unnamed customer", "Beta": "partner", "Gamma": None}
+    got = _customers(*({"name": n, "what": w, "share": None} for n, w in said.items()), message="Company: X")
+    assert [c["name"] for c in got] == ["Acme", "Medicare", "Customer A", "Beta", "Gamma"]
+    assert all("what" not in c for c in got)                                # the stored answer keeps its shape
+
+
+def test_a_tagged_share_that_the_text_gives_to_something_else_is_taken_out():
+    def share(name: str, pct: float, *text: str):
+        tag = f"{name}: {pct:.1f}% of revenue in the year ended 2026-06-30"
+        got = _customers({"name": name, "share": pct / 100, "quote": tag}, message="\n".join(("Company: X", f"- {tag}", *text)))
+        return got[0]["share"]
+
+    owed = "Customer 2 was 14% of total accounts receivable."
+    assert share("Customer 2", 14, owed) is None
+    assert share("Customer 2", 14, owed, "Customer 2 was 14% of revenue.") == 0.14
+    assert share("Customer 2", 14, "* customer below 14% of accounts receivable") == 0.14
+    assert share("Acme", 14, owed) == 0.14                                  # a named customer's tag stands
+    both = "Our two largest customers in the aggregate represented approximately 35% of net revenues."
+    assert share("One customer", 35, both) is None and share("One customer", 11.5, both) == 0.115
+    assert share("One customer", 10, "One customer accounted for greater than 10% of revenue.") is None
+    assert share("One customer", 10, "One customer accounted for 10% of revenue.") == 0.1
+
+
+def test_a_single_customer_of_a_threshold_is_no_customer():
+    got = _customers(*({"name": n, "share": 0.02} for n in ("Any Single Customer", "Single Customer", "Single Source Ltd")),
+                     message="Company: X")
+    assert [c["name"] for c in got] == ["Single Source Ltd"]
+
+
+def test_a_label_rounded_apart_from_a_named_customer_is_that_customer():
+    def names(label: float, named: float, quote: str) -> list[str]:
+        return [c["name"] for c in _customers({"name": "Acme", "share": named, "quote": ""},
+                                              {"name": "Customer A", "share": label, "quote": quote}, message=quote)]
+
+    tag = "Customer A: 17.0% of revenue in the year ended 2026-06-30"
+    assert names(0.17, 0.165, tag) == ["Acme"]                              # the tagged list only: the text rounds
+    assert names(0.43, 0.431, "Customer A was 43.0% of revenue.") == ["Acme"]
+    assert names(0.17, 0.165, "Customer A was 17% of revenue.") == ["Acme", "Customer A"]
+
+
+def test_a_customer_named_again_in_brackets_is_one():
+    got = _customers({"name": "AeroRepublica S.A. (COPA Airlines)", "share": 0.12}, {"name": "Copa Airlines", "share": None},
+                     {"name": "Avianca", "share": None}, message="Company: X")
+    assert [c["name"] for c in got] == ["AeroRepublica S.A. (COPA Airlines)", "Avianca"]
+
+
+def test_a_market_or_a_region_of_the_customer_rows_is_not_sent(context):
+    user = context([{**_row("Dealer", 0.89), "customer_type": "MARKET"}, {**_row("Overseas", 0.4), "customer_type": "GEOREG"},
+                    {**_row("North America", 0.3), "member": "srt:NorthAmericaMember"},
+                    {**_row("United States", 0.2), "member": "country:US"},
+                    {**_row("Acme", 0.12), "customer_type": "COMPANY", "member": "x:AcmeMember"},
+                    {**_row("US Navy", 0.11), "customer_type": "GOVDOM"}])
+    assert "Acme: 12.0%" in user and "US Navy: 11.0%" in user
+    assert not [n for n in ("Dealer", "Overseas", "North America", "United States") if n in user]
+
+
 def test_the_prompt_states_the_two_rules_under_a_new_version():
     from revenuechaser.module_relatedness import config
-    assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3h"
+    assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3i"
     assert "accounts receivable" in sec_profile.SYSTEM and "never an earlier year's" in sec_profile.SYSTEM
     assert "never list regions as segments" in sec_profile.SYSTEM
     assert "without its name is listed too" in sec_profile.SYSTEM and "only a part of the sales" in sec_profile.SYSTEM
+    assert all(f'"{w}"' in sec_profile.SYSTEM for w in sec_profile.WHATS)
+    assert "a supplier is a company the text names as selling or providing" in sec_profile.SYSTEM

@@ -1,7 +1,7 @@
 """The questions ``business.locate`` and ``company.profile`` (#894; plan 2026-11-15_1722 §12.3 step 2).
 
 ``company.profile`` is the structured profile of a company, read from the business section of its newest annual
-report (``rcdata/sec_profile.py``, prompt ``v3h``); the Relatedness and Value Chain boards read its answer.
+report (``rcdata/sec_profile.py``, prompt ``v3i``); the Relatedness and Value Chain boards read its answer.
 ``business.locate`` asks where that section is, from the document's heading list, for a filing whose rule cut is
 suspect (``rcdata/sec_locator.py``); only ``company.profile`` reads its answer.
 
@@ -227,6 +227,12 @@ VENDOR = re.compile(r"(?:(?:first|second|third|one|two|three|major)\s+)*(?:vendo
                     r"(?:\s+(?:[a-z]|\d+|one|two|three|four|five))?", re.I)
 
 
+#: A row its own source calls no customer: Compustat's market segments and regions (``customer_type``), and a country, a
+#: state or a standard region tagged on the customers' axis (``member``).
+NO_CUSTOMER_TYPES = ("MARKET", "GEOREG")
+NO_CUSTOMER_MEMBERS = ("country:", "stpr:", "srt:")
+
+
 def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
     """The newest year's customers as lines: a share only when it is one of revenue, any other customer by name.
 
@@ -235,7 +241,7 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
     Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`; the filing's own share
     wins over its. Compustat's unnamed customers are sent as "One customer", or "Customer 1", "Customer 2", only with a
     share of 10% or more; a REIT's Compustat share is not sent, the tenant's name is. Groups, kinds of customer and the vendors
-    some filers tag on the same axis are not sent."""
+    some filers tag on the same axis are not sent, nor what the row itself calls a market or a region."""
     def days(a, b) -> int:
         return abs((a - b).days)
 
@@ -244,6 +250,8 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
     if newest is None or (year_end and days(newest, year_end) > SAME_YEAR_DAYS):
         return []
     rows = [r for r in rows if r.get("period_end") and days(newest, _day(r["period_end"])) <= SAME_YEAR_DAYS]
+    rows = [r for r in rows if str(r.get("customer_type") or "").strip().upper() not in NO_CUSTOMER_TYPES
+            and not str(r.get("member") or "").startswith(NO_CUSTOMER_MEMBERS)]
     rows.sort(key=lambda r: r.get("source") != "sec/filings")
     of_sales = [r for r in rows if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)
                 and not (sic == REIT_SIC and r.get("source") != "sec/filings")]
