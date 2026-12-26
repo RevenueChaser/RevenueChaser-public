@@ -286,11 +286,16 @@ _MOST = re.compile(r"(?:at most|(?:less|fewer|lower) than|under|below|up to|shy 
                    r"south of|as (?:much|high|many) as|(?:maximum|cap) of|[<≤])(?: (?:approximately|about|roughly|around|the|an?|our))*(?: (?:usd|gbp|eur|cad|aud|chf|jpy|inr|rmb|cny|hkd|twd|krw|brl|mxn|sek|nok|dkk)\b)?[\s$€£~(]*$", re.I)
 _LEAST = re.compile(r"(?:at least|(?:more|greater|higher|better) than|over|above|north of|exceed\w*|"
                     r"in excess of|upwards? of|beyond|surpass\w*|(?:minimum|floor) of|as (?:low|little|few) as|[>≥])(?: (?:approximately|about|roughly|around|the|an?|our))*(?: (?:usd|gbp|eur|cad|aud|chf|jpy|inr|rmb|cny|hkd|twd|krw|brl|mxn|sek|nok|dkk)\b)?[\s$€£~(]*$", re.I)
-_SIDE_BEHIND = re.compile(r"\s*(?:%|percent|thousand|million|billion|x|bps?|basis points|points)?\s*(?:(?P<least>\+(?!\s*/)|-? ?plus\b(?! or minus)|or (?:more|better|higher|above|greater)\b)"
+_SIDE_BEHIND = re.compile(r"\s*(?:%|percent|thousand|million|billion|x|bps?|basis points|points)?\s*(?:(?P<least>\+(?!\s*/)|-? ?plus\b(?! or minus| another| an?\b| [$€£\d])|or (?:more|better|higher|above|greater)\b)"
                           r"|or (?:less|lower|below|fewer)\b)", re.I)
 _NOT = re.compile(r"(?:\b(?:not|no|never|cannot|without)\b|n['’]t\b|\bfrom(?= (?:exceeding|going|rising|falling)))(?!(?: [\w'’-]+)* (?:and|but|which|that|while)\b)"
                   r"(?: [\w'’-]+){0,7}[\s$€£~(]*$", re.I)
 _MOVES_UP_TO = re.compile(r"\b(?:ramp|step|go|goes|going|mov|scal|build|back|grow|increas)(?:e|es|ed|s|ing|ping|ped)? up to(?: [a-z]+)*[\s$€£~(]*$|\bback up to(?: [a-z]+)*[\s$€£~(]*$", re.I)
+#: A denial anywhere in the quote, and the words that open one end of a guide the model gave as a point.
+_DENIED = re.compile(r"\b(?:not|never|cannot|without|no longer|avoid|prevent|keep)\b|n['’]t\b", re.I)
+_OPENS = re.compile(r"\b(?:at (?:least|most)|(?:more|greater|less|fewer) than|in excess of|exceed(?:s|ing)?|north of|shy of|above|below|under|(?:of|be) up to|"
+                    r"(?<!roll )(?<!turn )(?<!carry )(?<!take )(?<!rolling )(?<!turning )over)(?: (?:approximately|about|the|an?|our))*\s*[$€£]?(?=\d)|"
+                    r"\d\s*(?:%|percent|x)?(?:\+(?!\s*/)|-plus\b)", re.I)
 #: What :func:`one_end` says of a denied bound.
 NEGATED = "negated"
 _OUTSIDE = re.compile(r"\b(?:(above|exceeds?|exceeding)|(below|under)) (?:(?:the |our |its )?(?:(high|top|upper)|(low|lower|bottom)) end of )?(?:the |our |its |a )?"
@@ -319,10 +324,12 @@ _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis
                           r"(?:(?:reported|recorded|earned|achieved|generated)\s+)?(?:(?:in|for|during|of)\s+)?", re.I)
 #: Words right before a figure that say something moved from it.
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
+#: A list of metrics with none in it ("none", "n/a", "unchanged").
+_NO_METRIC = re.compile(r"$|(?:no|none|not|null|nothing|n/?a|unchanged|narrowed|same)\b", re.I)
 #: One column's head: a quarter with its year, or a year alone.
 _COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)\s?(?:FY\s?)?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
 #: A footnote's mark in a row's label: "Net income per share (1)".
-_FOOTNOTE = re.compile(r"[a-z] \(\d\)", re.I)
+_FOOTNOTE = re.compile(r"[a-z]\)? ?\($", re.I)
 #: A date's month, over a table's columns or in a sentence.
 _MONTH = re.compile(rf"\b({'|'.join(_MONTHS)})[a-z]*\.? \d")
 _DAY_BEFORE = re.compile(rf"{_MONTH.pattern}$")
@@ -507,9 +514,9 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
     out = {"source": _source(item.get("source")), "quote": quote_text(item.get("quote"))}
     nums: dict = {}
     if field in KINDS:
-        key, _, out_of_it = KINDS[field]
+        key, kept, out_of_it = KINDS[field]
         words = re.findall(r"[a-z_]+", str(item.get(key) or "").lower().replace("-", "_").replace("no concern", "no_concern").replace("other party", "other_party"))
-        if kind := next((w for w in words if w in out_of_it), ""):
+        if (kind := next((w for w in words if w in kept + out_of_it), "")) in out_of_it:
             return None, f"{key}: {kind}"
     if field == "guide":
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
@@ -583,11 +590,13 @@ def _direction(d: dict) -> str:
     value = _choice(d.get("value"), DIRECTIONS)
     if value not in ("raise", "cut", "mixed") or "better" not in d or "worse" not in d:
         return value
-    better, worse = (_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-").lower() not in ("", "none", "null", "n/a", "na")
+    better, worse = (not _NO_METRIC.match(_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-"))
                      for k in ("better", "worse"))
-    if not better and not worse:
-        return "" if value == "mixed" else value
-    return "mixed" if better and worse else "raise" if better else "cut"
+    if better and worse:
+        return "mixed"
+    if value == "mixed":
+        return "raise" if better else "cut" if worse else ""
+    return "" if (worse if value == "raise" else better) else value         # the two answers contradict each other
 
 
 def parse(raw) -> dict | None:
@@ -803,14 +812,21 @@ def one_end(value: float, quote: str, unit: str = "") -> str:
     """"at least" or "up to" when the words at the figure itself leave one side open, else "": the "over" of "10%
     year-over-year" and the "more than" of the next figure are not this one's. :data:`NEGATED` when the bound is denied ("not
     expected to exceed", "will not fall below"): then the side is the reader's."""
-    at = _figure(abs(value), quote, unit=unit)
-    if at is None:
-        return ""
-    if behind := _SIDE_BEHIND.match(quote, at.end()):
-        return "at least" if behind["least"] else "up to"
-    before = quote[:at.start()]
-    side = "up to" if _MOST.search(before) and not _MOVES_UP_TO.search(before) else "at least" if _LEAST.search(before) else ""
-    return NEGATED if side and _NOT.search(before) else side
+    for at in _written(value, quote, unit):
+        if behind := _SIDE_BEHIND.match(quote, at.end()):
+            return "at least" if behind["least"] else "up to"
+        before = quote[:at.start()]
+        if side := "up to" if _MOST.search(before) and not _MOVES_UP_TO.search(before) else "at least" if _LEAST.search(before) else "":
+            return NEGATED if _NOT.search(before) else side
+    return ""
+
+
+def _written(value: float, quote: str, unit: str) -> list[re.Match]:
+    """Every place where ``quote`` writes a guide's figure, with a percent sign or without as the first one in its unit has."""
+    first = _figure(abs(value), quote, "%" in unit, unit=unit)
+    return [] if first is None else [
+        m for m in _NUMBER.finditer(quote) if float(m[0].replace(",", "")) == float(first[0].replace(",", ""))
+        and bool(_PERCENT.match(quote, m.end())) == bool(_PERCENT.match(quote, first.end()))]
 
 
 def _tells(name: str, quote: str, size: float) -> bool:
@@ -824,20 +840,27 @@ def _tells(name: str, quote: str, size: float) -> bool:
     before = one_name(quote[:at.start()]) if at else ""
     if not words or any(w not in before for w in words):
         return False
+    lead = re.search(r"([a-z-]+) +$", before[:min(before.rfind(w) for w in words)])
+    if lead and lead[1] not in _PLAIN_WORDS and lead[1] not in ("the", "our", "its", "net", "and", "in", "with", "company's", "non-gaap", "overall"):
+        return False                                                        # "cost of revenue", "same-store sales", "operating income"
     return not _METRIC.search(before[max(before.rfind(w) + len(w) for w in words):])
 
 
 def _guide_ends(item: dict, src: dict[str, tuple[str, str]]) -> dict:
     """A guide's open and closed ends, its basis and its unit by the words of its quote: "approximately $1.7 billion" is a
-    point, "above the 17% to 20% range" starts at 20, and a count of shares is no money."""
+    point, "above the 17% to 20% range" starts at 20, and a count of shares is no money. A side the model gave is never turned
+    into the other one: a sentence denies a bound in more ways than a pattern knows."""
     quote, low, high = item["quote"], item["low"], item["high"]
     out = dict(item)
-    if (low is None) != (high is None) or low is not None and low == high:
-        only, side = high if low is None else low, one_end(high if low is None else low, quote, item["unit"])
-        if side != NEGATED:                                                 # else the ends stay as the model gave them
-            out["low"], out["high"] = (None if side == "up to" else only), (None if side == "at least" else only)
+    if (low is None) != (high is None):
+        only = high if low is None else low
+        if not one_end(only, quote, item["unit"]):                          # the words name no side: a point
+            out["low"] = out["high"] = only
+    elif low is not None and low == high and not item["spread"] and not _DENIED.search(quote):
+        side = one_end(low, quote, item["unit"]) if _OPENS.search(quote) and len(_written(low, quote, item["unit"])) == 1 else ""
+        out["low"], out["high"] = (None if side == "up to" else low), (None if side == "at least" else high)
     ends = {v for v in (low, high) if v is not None}
-    for m in _OUTSIDE.finditer(quote) if ends else ():
+    for m in _OUTSIDE.finditer(quote) if ends and not _DENIED.search(quote) else ():
         bounds = [float(x.replace(",", "")) for x in (m[5], m[6])]
         if ends <= set(bounds):
             edge = bounds[1 if m[3] else 0] if m[3] or m[4] else bounds[1 if m[1] else 0]
@@ -1091,7 +1114,7 @@ def _last_years(name: str, value: float | None, prior: float, unit: str, quote: 
         last_year, other = _compared(heading, call) if not _compared(quote, call)[1] else (False, True)
         return prior if last_year and not other else None
     row = [m for m in _NUMBER.finditer(quote) if (not _PERCENT.match(quote, m.end()) or _PERCENT.match(quote, at.end()))
-           and (m.start() in (figure.start(), at.start()) or not _FOOTNOTE.match(quote, max(0, m.start() - 3)))]
+           and (m.start() in (figure.start(), at.start()) or not (len(m[0]) == 1 and quote[m.end():m.end() + 1] == ")" and _FOOTNOTE.search(quote[:m.start()])))]
     order = [m.start() for m in row]
     if figure.start() not in order or at.start() not in order or re.search(r"[a-z]", between or quote[at.end():figure.start()], re.I):
         return None
@@ -1287,17 +1310,20 @@ def _in_release(g: dict, release: list[str], call: Call | None) -> bool:
                 return True
         return False
 
+    def result(text: str) -> bool:          # a result's bullet, not the guidance's
+        return len(text.split()) > 4 and bool(_RESULT.search(text)) and not _AHEAD.search(text)
+
     for n, text in enumerate(release):
+        if result(text):
+            continue
         last = n + 3
         while last < min(len(release), n + 9) and _is_cell(release[last]) and _is_cell(release[last - 1]):
             last += 1
-        near = text if len(text.split()) > 25 else " ".join(release[n:last])
+        near = text if len(text.split()) > 25 else " ".join(t for t in release[n:last] if not result(t))
         low = _fold(near)
         if sum(w in low for w in words) * 2 < len(words) or not all(w in low for w in names):
             continue
         heads = " ".join(t for t in release[max(0, n - 12):n] if len(t) < 120)
-        if len(text.split()) > 4 and _RESULT.search(text) and not _AHEAD.search(text):
-            continue                                                        # a result's bullet above the guidance's
         if not _AHEAD.search(near) and (_RESULT.search(near) or not re.search(r"outlook|guidance|expect|target", heads, re.I)):
             continue                                                        # last quarter's own figure, not the guide's
         if year and year[0] not in f"{near} {heads}" and (re.search(r"\b20\d\d\b", near) or call and int(year[0]) != call[0]):

@@ -81,34 +81,49 @@ def test_a_level_from_another_sentence_goes_and_the_change_stays():
     got = number(text, text, 179.4, "R1", name="operating revenues", unit="USD million", change=42.8, change_unit="%")
     assert got is not None and (got["value"], got["change"]) == (None, 42.8)
     for name, other in (("operating income", "Revenue grew 12% year over year, while operating income declined."),
-                        ("operating income", "Operating income declined while revenue grew 12% year over year.")):
+                        ("operating income", "Operating income declined while revenue grew 12% year over year."),
+                        ("revenue", "Cost of sales rose 12% year over year."), ("revenue", "Same-store sales rose 12% year over year."),
+                        ("net income", "Operating income rose 12% year over year.")):
         assert number(other, other, 500, "R1", name=name, unit="USD million", change=12, change_unit="%") is None, "revenue's change"
     text = "Revenue reached $1.44 billion, up 27% year-over-year."
     got = number(text, text, 1440, "R1", unit="USD million", change=27, change_unit="%")
     assert got is not None and (got["value"], got["change"]) == (1440, 27)
 
 
-@pytest.mark.parametrize(("quote", "item", "want"), [
-    ("Cost of sales is expected to be approximately $1.7 billion.", {"low": 1.7, "high": None, "words": "approximately"}, (1.7, 1.7)),
-    ("We expect approximately $300 million of cash flow growth and more than $1 billion over the period.",
-     {"low": 300, "high": None, "unit": "USD million"}, (300, 300)),
-    ("We expect growth of approximately 10% year-over-year.", {"low": 10, "high": None, "unit": "%"}, (10, 10)),
-    ("We expect capital expenditures of 4% of revenue, below last year.", {"low": None, "high": 4, "unit": "%"}, (4, 4)),
-    ("We expect growth of 30%-plus.", {"low": None, "high": 30, "unit": "%"}, (30, None)),
-    ("We expect the margin to be above the 17% to 20% range.", {"low": 17, "high": 20, "unit": "%"}, (20, None)),
-    ("We expect the ratio to be below our 48% to 52% range.", {"low": 48, "high": 52, "unit": "%"}, (None, 48)),
-    ("Capital expenditures are not expected to exceed $500 million.", {"low": None, "high": 500, "unit": "USD million"}, (None, 500)),
-    ("The margin will not fall below 20%.", {"low": 20, "high": None, "unit": "%"}, (20, None)),
-    ("We do not see a slowdown and expect at least 5% growth.", {"low": 5, "high": 5, "unit": "%"}, (5, None)),
-    ("Production will ramp up to 50 aircraft a month.", {"low": 50, "high": None, "unit": "aircraft"}, (50, 50)),
-    ("We expect the margin above the low end of our 17% to 20% range.", {"low": 17, "high": 20, "unit": "%"}, (17, None)),
-    ("We expect sales growth above 3% and a margin in the 17% to 20% range.", {"low": 3, "high": None, "unit": "%"}, (3, None)),
-    ("We see a chance to drive one to two points of margin expansion annually.", {"low": 1, "high": 2, "unit": "points"}, (1, 2)),
-    ("We expect EPS growth of 20%.", {"low": 20, "high": 20, "unit": "%", "words": "approximately +20%"}, (20, 20)),
-])
-def test_a_guides_ends_are_what_its_words_say(quote, item, want):
-    got = check(quote, guide=[{"metric": "cost", "period": "FY2026", "unit": "USD billion", "source": "R1", "quote": quote, **item}])
-    assert [(g["low"], g["high"]) for g in got["guide"]] == [want]
+def ends(quote: str, low, high, unit: str = "%", words: str = "") -> list[tuple]:
+    got = check(quote, guide=[{"metric": "cost", "period": "FY2026", "unit": unit, "source": "R1", "quote": quote, "low": low, "high": high, "words": words}])
+    return [(g["low"], g["high"]) for g in got["guide"]]
+
+
+def test_a_guides_ends_are_what_its_words_say():
+    assert ends("We expect about $1.7 billion.", 1.7, None, "USD billion") == [(1.7, 1.7)]
+    assert ends("We expect approximately $300 million of cash flow growth and more than $1 billion over the period.", 300, None, "USD million") == [(300, 300)]
+    assert ends("We expect growth of approximately 10% year-over-year.", 10, None) == [(10, 10)]
+    assert ends("We expect capital expenditures of 4% of revenue, below last year.", None, 4) == [(4, 4)]
+    assert ends("Production will ramp up to 50 aircraft a month.", 50, None, "aircraft") == [(50, 50)]
+    assert ends("We expect over 20% growth.", 20, 20) == [(20, None)], "a point whose words open one end"
+    assert ends("We see a chance to drive one to two points of margin expansion annually.", 1, 2, "points") == [(1, 2)]
+    assert ends("We expect EPS growth of 20%.", 20, 20, words="approximately +20%") == [(20, 20)], "words the quote lacks go, the figure stays"
+
+
+def test_a_side_the_model_gave_is_never_turned_into_the_other():
+    denied = ("Capital expenditures are not expected to exceed $500 million.", "We do not expect that capex will exceed $500 million.",
+              "We do not expect capital expenditures for the full year 2026 to exceed $500 million.",
+              "Capex is not expected, at this point, to exceed $500 million.", "We will spend no more than $500 million.")
+    assert [ends(q, None, 500, "USD million") for q in denied] == [[(None, 500)]] * len(denied)
+    assert [ends(q, 500, 500, "USD million") for q in denied] == [[(500, 500)]] * len(denied)
+    assert ends("The margin will not fall below 20%.", 20, None) == [(20, None)]
+    assert ends("Growth will be above 20%.", 20, 20) == [(20, None)]
+    points = ("We expect the rate to rise up to 25%.", "We expect less than 25 stores and a rate of 25%.", "The rate was over 25% and will be 25%.")
+    assert [ends(q, 25, 25) for q in points] == [[(25, 25)]] * len(points)
+
+
+def test_a_guide_outside_a_range_starts_or_ends_at_its_edge():
+    assert ends("We expect the margin to be above the 17% to 20% range.", 17, 20) == [(20, None)]
+    assert ends("We expect the ratio to be below our 48% to 52% range.", 48, 52) == [(None, 48)]
+    assert ends("We expect the margin above the low end of our 17% to 20% range.", 17, 20) == [(17, None)]
+    assert ends("We expect the margin above the midpoint of our 17% to 20% range.", 17, 20) == [(17, 20)]
+    assert ends("We expect sales growth above 3% and a margin in the 17% to 20% range.", 3, None) == [(3, None)]
 
 
 def test_a_guides_basis_and_unit_come_from_its_quote_or_the_head_of_its_table():
@@ -131,8 +146,10 @@ def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
                                              "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
            for better, worse in (("EPS", ""), ("", "sales"), ("EPS", "sales"), ("none", []))]
     assert got == ["raise", "cut", "mixed", ""]
-    said_raise = check(said=said, guide_direction={"better": "sales", "worse": "EPS", "value": "raise", "source": "T0", "quote": "We now expect EPS of $2"})
-    assert said_raise["guide_direction"]["value"] == "mixed", "a title's verb does not hide what got worse"
+    title = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0",
+                                               "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
+             for better, worse, value in (("sales", "EPS", "raise"), ("sales", "narrowed", "raise"), ("", "EPS", "raise"), ("unchanged", "EPS", "cut"))]
+    assert title == ["mixed", "raise", "", "cut"], "two answers that contradict each other are no answer"
 
 
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
