@@ -302,6 +302,9 @@ jobs.register("module_fundamentals", runners.run_fundamentals,
 # Lifecycle (#65): store only, so its one job is the v2 screen's REFRESH; it stops between two price reads.
 jobs.register("module_lifecycle", runners.run_lifecycle, ["module_lifecycle"],
               requires_uw=False, lane="long", cancellable=True)
+# Chart Setups (#68): the same kind of job.
+jobs.register("module_chart_setups", runners.run_chart_setups, ["module_chart_setups"],
+              requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -413,6 +416,7 @@ def _module_file(mod: str) -> Path:
         "module_settings": runners.SETTINGS_LATEST,
         "module_vix": runners.VIX_LATEST,
         "module_lifecycle": runners.LIFECYCLE_LATEST,
+        "module_chart_setups": runners.CHART_SETUPS_LATEST,
     }.get(mod)
 
 
@@ -1795,6 +1799,14 @@ def run_module_lifecycle():
             or _v2_fetch(modules, lambda: _submit("module_lifecycle", {}), press="Refresh"))
 
 
+@app.route("/run/module_chart_setups", methods=["POST"])
+def run_module_chart_setups():
+    """As Lifecycle's: one scan reads every stored price."""
+    modules = ("module_chart_setups",)
+    return (_busy(modules, "A Chart Setups scan is already queued or running.")
+            or _v2_fetch(modules, lambda: _submit("module_chart_setups", {}), press="Refresh"))
+
+
 @app.route("/run/module_fundamentals", methods=["POST"])
 def run_module_fundamentals():
     return _universe_press("module_fundamentals")
@@ -2817,6 +2829,18 @@ def api_build_datasets():
             return jsonify({"ok": False, "error": "from must be before to"}), 400
         return jsonify({"ok": True, "datasets": metrics.datasets_detail(span=span), "head": metrics.board_head()})
     return jsonify({"ok": True, "datasets": metrics.datasets_list()})
+
+
+@app.route("/api/build/on-without-run")
+def api_build_on_without_run():
+    """The datasets that are on and do no work (``newdata.on_without_run``, #2953), for home-server's Grafana Home."""
+    from revenuechaser.module_settings import newdata
+
+    try:
+        return jsonify(ok=True, datasets=newdata.on_without_run())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("on without run: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
 
 
 @app.route("/api/build/state")

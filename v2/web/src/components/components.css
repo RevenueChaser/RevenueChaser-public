@@ -803,6 +803,23 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-scan-note > summary::-webkit-details-marker { display: none; }
 .rc-scan-note[open] { flex-basis: 100%; text-align: left; }
 .rc-scan-note[open] > summary { white-space: normal; }
+/* Chart Setups (#68): the open tab's rule, its state and its example, one box of three cells. */
+.rc-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr);
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+}
+.rc-setup > p { margin: 0; }
+.rc-setup .rc-chip { min-height: 0; padding: 0 var(--sp-2); }
+.rc-setup a { color: var(--accent); }
+.rc-setup > p:nth-child(2) { text-align: center; }
+.rc-setup > p:nth-child(3) { text-align: right; }
+@media (max-width: 640px) { .rc-setup { grid-template-columns: minmax(0, 1fr); } .rc-setup > p:nth-child(n) { text-align: left; } }
 [data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
 .rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
 .rc-filter-search { display: inline-flex; flex: 1 1 110px; justify-content: flex-end; min-width: 0; }

@@ -108,6 +108,7 @@ route's own `/refresh` address.
 | Fundamentals | `/run/module_fundamentals` | `mode=fetch`, `refresh_universe`, `no_fetch` | model-only |
 | SEC 13F | `/run/module_sec_13f` (Fetch: names/sectors → shares outstanding → render; no UW key needed, and no SEC call since G9 — the builder owns the numbers) | — | store |
 | Lifecycle (v2 only, #65) | `/run/module_lifecycle` (one scan of the stored prices, statements and universe; no provider; the list is frozen once a session; `RC-Fetch-Lifecycle` runs it after the prices build) | — | the same job; v1's tab address serves a signpost to v2 |
+| Chart Setups (v2 only, #68) | `/run/module_chart_setups` (one scan of the stored daily bars and universe; no provider) | — | the same job; v1's tab address serves a signpost to v2 |
 | LEAPS | *(the scan is switched off, #730: `/run/module_leaps` answers `409` and the job is not registered; the tab reads the stored sessions on each load, and a "no data yet" page before the first)* | — | model-only; v2 reads the same payload live at `/api/leaps/v2` |
 | Watch lists | *(none, #786: a watch list is typed, not downloaded; the board has no Fetch and no job)* | — | store — avo's lists from `boards/watchlists.duckdb`, the numbers beside them from the rcdata layer (`prices.bars`, `prices.latest`, `identity.security`, `market.series`) |
 | Forwards Testing | *(none)* | — | always live from files |
@@ -304,7 +305,7 @@ know its datasets until its due step has run, so it takes them in the drain rath
   it.
 - **`GET /api/column-fill`** (#2910): `{ok, empty: [{board, name, column, label, kind, since, issue?}]}`, the shown
   columns that stand empty on the boards `app/column_fill.py` counts. Earnings Radar, Fundamentals, Swing Potential,
-  Asymmetric Growth, Lifecycle, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes
+  Asymmetric Growth, Lifecycle, Chart Setups, SEC 13F, Relatedness, Value Chain and Co-movement are counted after each job that writes
   them; Sector Rotation, LEAPS and Watch lists within an hour of a build that changed the market data (Sector Rotation
   also of its own job); a board with a named column every hour; every board once after a restart. `kind` is `went` (it had
   values before), `start` (empty the first time it was counted) or `listed` (on the list of columns empty on purpose, and
