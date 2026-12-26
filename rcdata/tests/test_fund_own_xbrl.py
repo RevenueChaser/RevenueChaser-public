@@ -40,9 +40,10 @@ def _context(cid: str, start: str | None, end: str, member: str = "") -> str:
             f"<xbrli:period>{period}</xbrli:period></xbrli:context>")
 
 
-def _tag(concept: str, text: str, ctx: str = "y", unit: str = "cur", scale: str = "6", more: str = "") -> str:
+def _tag(concept: str, text: str, ctx: str = "y", unit: str = "cur", scale: str = "6", more: str = "",
+         fmt: str = "num-dot-decimal") -> str:
     return (f'<ix:nonFraction name="{concept if ":" in concept else "ifrs-full:" + concept}" contextRef="{ctx}" '
-            f'unitRef="{unit}" scale="{scale}" format="ixt:num-dot-decimal" {more}>{text}</ix:nonFraction>')
+            f'unitRef="{unit}" scale="{scale}" format="ixt:{fmt}" {more}>{text}</ix:nonFraction>')
 
 
 def _report(*tags: str, currency: str = "JPY") -> str:
@@ -163,6 +164,21 @@ def test_a_report_that_repeats_a_served_money_figure_at_a_thousandth_is_left_out
     _on_disk(_report(REVENUE, _tag(DEBT, "296", "bend"),
                      _tag("KeyManagementPersonnelCompensation", "92,235", "bend", scale="0")))
     assert ("revenue", YEAR[1]) in _typed(_with_debt())
+
+
+def test_a_report_with_a_served_line_nobody_can_read_is_left_out():
+    # Its total debt would be served without the unread part. The same line for a year the SEC holds costs nothing.
+    debt = (_tag("NoncurrentPortionOfNoncurrentBorrowings", "1,000", "end"),
+            _tag("ShorttermBorrowings", "500", "end", fmt="num-unit-decimal"))
+    _on_disk(_report(REVENUE, *debt))
+    assert ("revenue", YEAR[1]) not in _typed()
+    _on_disk(_report(REVENUE, _tag("Revenue", "48,000,000", "b", fmt="num-unit-decimal")))
+    assert ("revenue", YEAR[1]) in _typed()
+
+
+def test_of_two_tags_of_one_figure_the_exact_one_is_served():
+    _on_disk(_report(_tag("Revenue", "33.3", scale="9"), _tag("Revenue", "33,312,456", scale="3")))
+    assert _values(_typed())[("revenue", YEAR[1])] == 333_124_560
 
 
 def test_only_a_20f_is_read():

@@ -25,7 +25,7 @@ company from its held raw at the next fetch, with no SEC request.
 
 A 20-F the SEC's answer lacks is read from the report's own inline XBRL while a company is typed (#2174,
 ``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
-The SEC is asked for such a company again every ``ASK_AGAIN_DAYS``: the daily index names a filing for a week only.
+The SEC is asked for such a company again every ``ABSENT_DAYS``: the daily index names a filing for a week only.
 
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
 """
@@ -47,7 +47,6 @@ from . import KIND, common, facts, fx_rates, own_xbrl, sec_index
 NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
-ASK_AGAIN_DAYS = 30
 STALE_DAYS = 120
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
@@ -91,12 +90,12 @@ def _untyped(cik: str) -> Path | None:
 
 
 def _ask_again(cik: str, as_of: date) -> bool:
-    """True when the SEC's answer lacked a 20-F of ``cik`` and the SEC was last asked ``ASK_AGAIN_DAYS`` ago (#2174)."""
+    """True when the SEC's answer lacked a 20-F of ``cik`` and the SEC was last asked ``ABSENT_DAYS`` ago (#2174)."""
     report = own_xbrl.read_sidecar(common.parquet_dir(NAME) / f"cik={cik}")
     if not report.get("merged") and not report.get("skipped"):
         return False
     asked = max(filter(None, (_newest_read(cik), _absent_since(cik))), default=None)
-    return asked is None or as_of - asked >= timedelta(days=ASK_AGAIN_DAYS)
+    return asked is None or as_of - asked >= timedelta(days=ABSENT_DAYS)
 
 
 def _absent_since(cik: str) -> date | None:

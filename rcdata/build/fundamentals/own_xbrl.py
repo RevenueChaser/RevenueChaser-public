@@ -15,7 +15,9 @@ its statements in an exhibit that is not stored. Skipped whole, with the reason 
   be converted at the old year's rate;
 - a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
   company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
-  the new year alone is not seen.
+  the new year alone is not seen;
+- a report with a served figure in a number format ``ixbrl.number`` does not know, for a period the SEC's answer lacks:
+  without its current debt, a total debt would be served too low.
 """
 from __future__ import annotations
 
@@ -50,7 +52,7 @@ class _Reader(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.contexts: dict[str, dict] = {}
         self.units: dict[str, list[str]] = {}
-        self.facts: list[tuple] = []          # (name, context, unit, value; None for a format ``ixbrl`` does not know)
+        self.facts: list[tuple] = []          # (name, context, unit, format, value or None)
         self._open: list[tuple[dict, list[str]]] = []
         self._context: dict | None = None
         self._unit: str | None = None
@@ -83,7 +85,7 @@ class _Reader(HTMLParser):
         if tag == "ix:nonfraction" and self._open:
             a, parts = self._open.pop()
             if str(a.get("xsi:nil") or "").lower() != "true":
-                self.facts.append((a.get("name") or "", a.get("contextref"), a.get("unitref"),
+                self.facts.append((a.get("name") or "", a.get("contextref"), a.get("unitref"), a.get("format"),
                                    ixbrl.number("".join(parts), a.get("format"), a.get("scale"), a.get("sign"))))
         elif name == self._field:
             if name == "measure":
@@ -99,29 +101,34 @@ class _Reader(HTMLParser):
 
 
 def _digits(value: float) -> int:
-    return len(f"{value:.6f}".rstrip("0").rstrip(".").rstrip("0"))
+    return len(f"{abs(value):.14e}".split("e")[0].rstrip("0"))         # 33.3 x 10^9 has three, float noise or not
 
 
-def figures(html: str) -> tuple[dict, set[str]]:
-    """``{(taxonomy, concept, unit, start, end): value}`` of the report's undimensioned facts, and the served concepts
-    with a figure in a format that is not known (left out, never guessed)."""
+def figures(html: str) -> tuple[dict, dict]:
+    """``{(taxonomy, concept, unit, start, end): value}`` of the report's undimensioned facts, and ``{the same key:
+    format}`` of those no tag of which could be read (never guessed)."""
     reader = _Reader()
     reader.feed(_OTHER_TAGS.sub("", html))
     out: dict[tuple, float] = {}
-    unread = set()
-    for name, context, unit, value in reader.facts:
+    unread: dict[tuple, str] = {}
+    for name, context, unit, fmt, value in reader.facts:
         taxonomy, _, concept = name.partition(":")
         c = reader.contexts.get(context)
         if taxonomy not in SERVED or c is None or c["dims"] or not c["end"]:
             continue
-        if value is None:
-            if concept in SERVED[taxonomy]:
-                unread.add(concept)
-            continue
         key = (taxonomy, concept, "/".join(reader.units.get(unit) or []), c["start"], c["end"])
+        if value is None:
+            unread[key] = ixbrl.local(fmt)
+            continue
         # A figure tagged twice with other rounding: the one with more digits.
         out[key] = max((out[key], value), key=_digits) if key in out else value
-    return out, unread
+    return out, {key: fmt for key, fmt in unread.items() if key not in out}
+
+
+def _lost(body: dict, unread: dict) -> str | None:
+    """The first served figure in an unknown format that the SEC's answer does not hold either, or None."""
+    return next((f"{key[1]} ({fmt})" for key, fmt in unread.items()
+                 if key[1] in SERVED[key[0]] and _secs(body, key) is None), None)
 
 
 def _money(unit: str) -> str:
@@ -129,15 +136,20 @@ def _money(unit: str) -> str:
     return "" if "/" in unit else facts._money_unit(unit)
 
 
+def _secs(body: dict, key: tuple) -> float | None:
+    """The newest value the SEC's answer holds for ``key``."""
+    taxonomy, concept, unit, start, end = key
+    units = (((body["facts"].get(taxonomy) or {}).get(concept) or {}).get("units") or {}).get(unit) or []
+    same = [f for f in units if (f.get("start"), f.get("end")) == (start, end)
+            and isinstance(f.get("val"), (int, float))]
+    return max(same, key=lambda f: f.get("filed") or "")["val"] if same else None
+
+
 def _wrong_scale(body: dict, found: dict) -> str | None:
     """The served money concept the report repeats about 10^3 (10^6 ...) away from the SEC's newest value, or None."""
-    for (taxonomy, concept, unit, start, end), value in found.items():
-        if concept not in SERVED[taxonomy] or not _money(unit) or not value:
-            continue
-        units = (((body["facts"].get(taxonomy) or {}).get(concept) or {}).get("units") or {}).get(unit) or []
-        same = [f for f in units if (f.get("start"), f.get("end")) == (start, end)
-                and isinstance(f.get("val"), (int, float))]
-        sec = max(same, key=lambda f: f.get("filed") or "")["val"] if same else 0
+    for key, value in found.items():
+        taxonomy, concept, unit = key[:3]
+        sec = _secs(body, key) if value and _money(unit) and concept in SERVED[taxonomy] else None
         if sec:
             power = math.log10(abs(sec / value))
             step = 3 * round(power / 3)
@@ -159,7 +171,7 @@ def reports(cik: str) -> dict[str, Path]:
 
 
 def read_sidecar(folder: Path) -> dict:
-    """What the last typing of a company's partition did: ``{"reports", "merged", "skipped", "unread"}``."""
+    """What the last typing of a company's partition did: ``{"reports", "merged", "skipped"}``."""
     try:
         return json.loads((folder / SIDECAR).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -171,7 +183,7 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
     the ones it has); the sidecar's record. ``reports`` in it is every 20-F that was on disk, held or not."""
     on_disk = reports(cik)
     lacking = {accn: path for accn, path in on_disk.items() if accn not in held}
-    done = {"reports": sorted(on_disk), "merged": [], "skipped": {}, "unread": {}}
+    done = {"reports": sorted(on_disk), "merged": [], "skipped": {}}
     lists = filings._subs_raws(cik) if lacking else []
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     filed = {f["accession"]: f["filing_date"] for f in listed}
@@ -190,14 +202,14 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
             done["skipped"][accn] = "hyperinflation"
         elif wrong := _wrong_scale(body, found):
             done["skipped"][accn] = f"scale: {wrong}"
+        elif lost := _lost(body, unread):
+            done["skipped"][accn] = f"unread: {lost}"
         else:
             day = filed[accn].isoformat()
             for (taxonomy, concept, unit, start, end), value in found.items():
                 units = body["facts"].setdefault(taxonomy, {}).setdefault(concept, {}).setdefault("units", {})
                 units.setdefault(unit, []).append({
                     **({"start": start} if start else {}), "end": end, "val": value, "accn": accn,
-                    "fy": filed[accn].year, "fp": "FY", "form": FORM, "filed": day})
+                    "fp": "FY", "form": FORM, "filed": day})
             done["merged"].append(accn)
-            if unread:
-                done["unread"][accn] = sorted(unread)
     return done
