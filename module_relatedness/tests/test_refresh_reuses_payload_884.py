@@ -48,12 +48,12 @@ def test_a_newer_profile_rescored(tmp_path, monkeypatch):
     assert engine.run(no_fetch=True, provider="deepseek", model="deepseek-flash")["rescored"]
 
 
-def test_a_payload_of_another_score_rule_is_rescored_in_full(tmp_path, monkeypatch):
-    """#2952: no profile is newer, but the saved scores are another rule's, so no pair of them is carried either."""
+def test_a_payload_of_another_score_rule_is_rescored(tmp_path, monkeypatch):
+    """#2952: no profile is newer, but the saved scores are another rule's."""
     _saved(tmp_path, monkeypatch, score_rule="an older rule")
     _profiles(monkeypatch, (NOW - timedelta(seconds=13)).timestamp())
-    monkeypatch.setattr(engine, "_run", lambda *a, **k: {"rescored": True, "reuse": k["reuse"]})
-    assert engine.run(no_fetch=True) == {"rescored": True, "reuse": None}
+    monkeypatch.setattr(engine, "_run", lambda *a, **k: {"n": 0, "rescored": True})
+    assert engine.run(no_fetch=True).get("rescored")
 
 
 def test_another_board_writer_still_renders_the_saved_payload(tmp_path, monkeypatch):

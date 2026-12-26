@@ -617,7 +617,9 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
 
     ``only_if_new`` skips the day whose profiles are all older than the saved payload (the comparison
     ``_reusable_payload`` makes); the answer then carries ``skipped`` and nothing is written. ``--force`` rescores
-    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). It holds the board's job lock, as a Fetch does, because it writes.
+    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). A Refresh
+    that scored first makes this step skip, and a Refresh writes no ``relatedness_scores`` row. It holds the board's
+    job lock, as a Fetch does, because it writes.
     """
     from . import store
     provider = provider or config.default_writer()
