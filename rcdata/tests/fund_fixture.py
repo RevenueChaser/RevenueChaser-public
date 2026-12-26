@@ -40,8 +40,9 @@ COMPANIES = [
 TIER_A = sorted(c["ticker"] for c in COMPANIES if c["tier"] == "A")
 
 
-def spine(rows: list[dict] | None = None, as_of: date = SPINE_AS_OF) -> None:
-    """Build and swap in a ``spine.duckdb`` whose ``security`` table holds ``rows`` (the spine's own schema)."""
+def spine(rows: list[dict] | None = None, as_of: date = SPINE_AS_OF, history: list[dict] | None = None) -> None:
+    """Build and swap in a ``spine.duckdb`` whose ``security`` table holds ``rows`` (the spine's own schema) and
+    whose ``security_history`` holds ``history``, empty if not given."""
     from revenuechaser.rcdata import serving
     from revenuechaser.rcdata.build.spine import security
     full = [{**{c: None for c, _ in security.SECURITY}, "source": "sec/company_tickers_exchange",
@@ -52,7 +53,9 @@ def spine(rows: list[dict] | None = None, as_of: date = SPINE_AS_OF) -> None:
         # The swap refuses a build that drops a table the live file holds, and the readers' fixture
         # (``spine_fixture.write_security``) creates all four, so the build carries the other three empty.
         for table in ("security_history", "gics_history", "index_membership"):
-            counts[table] = security._create(b.con, table, [])
+            counts[table] = security._create(b.con, table, [
+                {**{c: None for c, _ in security.HISTORY}, **r} for r in history or []]
+                if table == "security_history" else [])
         b.swap(counts)
 
 

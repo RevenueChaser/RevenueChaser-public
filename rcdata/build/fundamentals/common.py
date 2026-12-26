@@ -190,9 +190,18 @@ def predecessor_ciks(rows: Iterable[dict] | None = None) -> dict[str, list[str]]
 
     A company that reorganised or redomiciled files its history under a CIK the spine no longer holds, and the SEC
     serves that history only under the old CIK. The pairs come from ``build/cik_history.py`` (the seed file,
-    ``cik_history.SEED_SOURCE``); a company with no such pair is not in the result.
+    ``cik_history.SEED_SOURCE``) and from the changed CIKs the filings themselves prove (``cik_moves.pairs``, #2950),
+    where the seed file's word wins; a company with no such pair is not in the result.
     """
-    return cik_history.predecessors(ciks(universe() if rows is None else rows))
+    from . import cik_moves
+    rows = universe() if rows is None else list(rows)
+    return cik_history.predecessors(ciks(rows), {**cik_moves.pairs(rows), **cik_history.seed()})
+
+
+def pairs_state() -> str:
+    """The pairs in force as one text, for the ``rules_state()`` of a dataset whose rows a new pair restates although no
+    file of its own changed (``sec/forms``, #2950)."""
+    return repr(sorted(predecessor_ciks().items()))
 
 
 def with_predecessors(ctx: base.RunContext, rows: list[dict], companies: list[str]) -> list[str]:
@@ -202,13 +211,15 @@ def with_predecessors(ctx: base.RunContext, rows: list[dict], companies: list[st
     serves them only there: asked for as a company of its own, the file is read once like any new company's, and
     ``tables._facts`` serves its older periods under the successor. ``sec/filings`` reads its filing list and
     documents the same way, and ``sec/forms`` cuts them (``forms._predecessor_rows``). The pairs and their source:
-    ``build/cik_history.py``.
+    ``build/cik_history.py`` and ``cik_moves.py``, whose undecided pairs are read too: the old files decide them.
     """
+    from . import cik_moves
     pairs = predecessor_ciks(rows)
-    extra = sorted({c for pres in pairs.values() for c in pres} - set(companies), key=int)
+    extra = sorted(({c for pres in pairs.values() for c in pres} | set(cik_moves.to_read(rows))) - set(companies),
+                   key=int)
     if extra:
-        ctx.notes.append(f"{len(extra)} predecessor CIK(s) of {len(pairs)} company(ies) read as well "
-                         f"({cik_history.SEED_SOURCE})")
+        ctx.notes.append(f"{len(extra)} predecessor CIK(s) read as well ({cik_history.SEED_SOURCE}, or a changed CIK "
+                         "of the spine)")
     return sorted(set(companies) | set(extra), key=int)
 
 

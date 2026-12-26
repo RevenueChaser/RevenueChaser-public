@@ -12,15 +12,17 @@ from datetime import date
 import duckdb
 
 from ....core import calendar
-from ... import ops
+from ... import ops, serving
 from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
-from . import (KIND, av_earnings, common, companyfacts, differences, earnings, estimates, facts, filings,
+from . import (KIND, av_earnings, cik_moves, common, companyfacts, differences, earnings, estimates, facts, filings,
                finnhub_earnings, fsds, fx_rates, recommendation, segment_split, transcripts, uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
+#: ``ctx.pending`` key: the tickers this build serves no annual figure (for ``annual_figures_lost``).
+EMPTY = "fundamentals/without_annual"
 
 COMPANY = [
     ("ticker", "TEXT PRIMARY KEY"), ("cik", "TEXT NOT NULL"), ("gvkey", "TEXT"), ("name", "TEXT"),
@@ -248,6 +250,9 @@ FACT_EPS_MAX = 1000.0
 # The named problems, one kind each; ``key`` is the CIK unless the kind says otherwise.
 ISSUE_KINDS: dict[str, str] = {
     "source_never_run": "a source this build needs has no data yet (key: the dataset)",
+    **cik_moves.ISSUE_KINDS,
+    "annual_figures_lost": ("a company had annual figures in the file before this build and has none in this one; open "
+                            "until it has some again (key: the ticker, #2950)"),
     "statement_older_than_120_days": ("a Tier A quarterly filer whose newest statement was filed more than 120 days "
                                       "before the build's as-of"),
     "annual_statement_older_than_400_days": ("a Tier A annual-only filer (20-F, 40-F) whose newest statement was "
@@ -346,6 +351,12 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     never replaces what the company itself reported, and the two never give one period two rows. The copied row
     keeps the predecessor's own ``accn``, ``form`` and ``filed``, which say which registrant filed it.
 
+    **A hole between the successor's own periods** is filled as well (#2950): its first 10-Q repeats the quarter of a
+    year ago, which put that quarter before the two its predecessor had filed since (Expro: Q4 2025 and Q1 2026 were
+    missing). Only from what the predecessor filed before the successor filed any figure at all, so a predecessor
+    that goes on reporting as a subsidiary adds nothing, and only where the successor has no period within
+    ``wrds_fund.PERIOD_DAYS``.
+
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
     successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
     marks its predecessors dirty (#2126), so their rows are in the staging this reads.
@@ -369,7 +380,14 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         LEFT JOIN (SELECT cik, field, period_type, min(period_end) AS earliest FROM fundamental_fact
                    GROUP BY cik, field, period_type) s
                ON s.cik = m.cik AND s.field = f.field AND s.period_type = f.period_type
-        WHERE f.period_type <> '{facts.YTD}' AND (s.earliest IS NULL OR f.period_end < s.earliest)""")
+        LEFT JOIN (SELECT cik, min(coalesce(first_filed, filed)) AS first_filed FROM {companyfacts.STAGING['facts']}
+                   GROUP BY cik) w ON w.cik = m.cik
+        WHERE f.period_type <> '{facts.YTD}'
+          AND (s.earliest IS NULL OR f.period_end < s.earliest
+               OR (f.filed < w.first_filed AND NOT EXISTS (
+                       SELECT 1 FROM fundamental_fact o
+                       WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
+                         AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})))""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 
@@ -418,7 +436,9 @@ EARNINGS_8K_ITEM = "2.02"
 
 def _earnings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``earnings_event``: Finnhub's and Alpha Vantage's coming reports of the Tier A tickers (each its own
-    ``source``; the readers prefer Finnhub, #1860), and the 8-K item 2.02 reports."""
+    ``source``; the readers prefer Finnhub, #1860), and the 8-K item 2.02 reports. Those come from ``filing_item``,
+    which lists a predecessor's filings under its successor too (#2950: XOM had 3 of its 26 past report days)."""
+    dirty = f"AND f.cik IN {DIRTY}" if ciks is not None else ""
     _clear(con, "earnings_event", ciks, f"source = '{earnings.NAME}'", f"source = '{finnhub_earnings.NAME}'",
            f"source = '{filings.NAME}' AND cik IN {DIRTY}")
     con.execute(f"""
@@ -434,8 +454,8 @@ def _earnings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         UNION ALL
         SELECT DISTINCT f.cik, NULL, f.filing_date, NULL, NULL, NULL, NULL, true, f.accession, '{filings.NAME}',
                f.source_as_of, f.fetched_at, f.run_id
-        FROM {filings.STAGING['filings']} f
-        WHERE f.form = '8-K' AND f.item = '{EARNINGS_8K_ITEM}' AND f.filing_date IS NOT NULL""")
+        FROM filing_item f
+        WHERE f.form = '8-K' AND f.item = '{EARNINGS_8K_ITEM}' AND f.filing_date IS NOT NULL {dirty}""")
     return common.count(con, "earnings_event")
 
 
@@ -604,15 +624,19 @@ def _transcripts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
 def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``fiscal_calendar``: one row per company, from its newest ``EARNINGS`` answer (#1870). Keyed by ticker, so
-    it is made again whole from the staging, as ``earnings_transcript`` is."""
+    it is made again whole from the staging, as ``earnings_transcript`` is. An answer stored under a predecessor's CIK
+    is served under its successor's; not under whatever CIK the ticker has now, which may be another company's."""
     _clear(con, "fiscal_calendar", ciks, "true")
+    base.rows_table(con, "_heir", [("old", "TEXT"), ("new", "TEXT")],
+                    [{"old": pre, "new": cik} for cik, pres in common.predecessor_ciks().items() for pre in pres])
     con.execute(f"""
         INSERT INTO fiscal_calendar
-        SELECT cik, ticker, fiscal_year_end_month, latest_period_end, latest_report_date, latest_label,
-               previous_label, '{av_earnings.NAME}' AS source, source_as_of, fetched_at, run_id
-        FROM {av_earnings.FISCAL_STAGING}
+        SELECT coalesce((SELECT h.new FROM _heir h WHERE h.old = a.cik), a.cik), ticker, fiscal_year_end_month,
+               latest_period_end, latest_report_date, latest_label, previous_label, '{av_earnings.NAME}' AS source, source_as_of, fetched_at, run_id
+        FROM {av_earnings.FISCAL_STAGING} a
         WHERE ticker IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
+    con.execute("DROP TABLE _heir")
     return common.count(con, "fiscal_calendar")
 
 
@@ -1028,6 +1052,33 @@ def _issues(con: duckdb.DuckDBPyConnection, as_of: date) -> list[tuple[str, str,
     return found
 
 
+#: The tickers of a ``fundamentals`` file whose company has no annual figure, and those whose company has some.
+_ANNUAL_TICKERS = ("SELECT ticker, cik FROM {db}fundamental_company WHERE cik {has} "
+                   "(SELECT cik FROM {db}fundamental_fact WHERE period_type = 'annual')")
+
+
+def _without_annual(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
+    """``{ticker: cik}`` of the companies this build serves no annual figure."""
+    return dict(con.execute(_ANNUAL_TICKERS.format(db="", has="NOT IN")).fetchall())
+
+
+def _lost_annual(con: duckdb.DuckDBPyConnection, empty: dict[str, str]) -> list[tuple[str, str, str]]:
+    """``annual_figures_lost``: the tickers of ``empty`` whose company had annual figures in the live file (#2950: SYY
+    was served empty for a day and nothing said so). It names them and stops nothing."""
+    live = serving.live_path(KIND)
+    if not empty or not live.exists():
+        return []
+    con.execute(f"ATTACH {base.sql_path(live)} AS live_lost (READ_ONLY)")
+    try:
+        had = dict(con.execute(_ANNUAL_TICKERS.format(db="live_lost.", has="IN")).fetchall())
+    except duckdb.CatalogException:                     # a live file from before one of the two tables
+        return []
+    finally:
+        con.execute("DETACH live_lost")
+    return [("annual_figures_lost", t, f"{t} (CIK {cik}) had annual figures under CIK {had[t]} and has none now")
+            for t, cik in sorted(empty.items()) if t in had]
+
+
 def _duplicate_key_issues(con: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str]]:
     """``duplicate_key``: one finding per table of ``TABLE_KEYS`` whose rows repeat a key (#1414 G-12)."""
     found = []
@@ -1147,7 +1198,13 @@ class FundamentalsTables:
         found += [("source_never_run", name, "no Parquet yet") for name, table, where in
                   ((companyfacts.NAME, "fundamental_fact", f"source = '{facts.SOURCE}'"),
                    (filings.NAME, "filing_item", "kind = 'item'")) if not common.count(con, table, where)]
-        ctx.pending[NAME] = found
+        empty = _without_annual(con)
+        found += cik_moves.issues(common.universe(), empty.values())
+        lost = _lost_annual(con, empty)
+        ctx.pending[NAME], ctx.pending[EMPTY] = found + lost, frozenset(empty)
+        if lost:
+            ctx.notes.append(f"{len(lost)} company(ies) lost their annual figures: "
+                             + ", ".join(t for _, t, _ in lost[:10]) + (" ..." if len(lost) > 10 else ""))
         return counts
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
@@ -1166,7 +1223,10 @@ class FundamentalsTables:
         found = ctx.pending.get(NAME)
         if found is None:
             return
-        ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id)
+        # The next build compares with a live file that is empty already, so a lost company stays named while it is.
+        empty = ctx.pending.get(EMPTY, frozenset())
+        ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id,
+                        keep=lambda kind, key: kind == "annual_figures_lost" and key in empty)
 
 
 DATASET = FundamentalsTables()
