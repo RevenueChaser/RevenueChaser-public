@@ -236,6 +236,7 @@ READERS = {
     "module_swing_potential": ("Swing Potential", "SWING_LATEST", _enveloped("module_swing_potential")),
     "module_asymmetric_growth": ("Asymmetric Growth", "ASYMMETRIC_GROWTH_LATEST", _growth),
     "module_lifecycle": ("Lifecycle", "LIFECYCLE_LATEST", _enveloped("module_lifecycle")),
+    "module_chart_setups": ("Chart Setups", "CHART_SETUPS_LATEST", _enveloped("module_chart_setups")),
     "module_sec_13f": ("SEC 13F", "SEC_13F_LATEST", _holdings),
     "module_relatedness": ("Relatedness", "RELATEDNESS_LATEST", _companies("peers-", ("peers", "peers", _PEERS))),
     "module_value_chain": ("Value Chain", "VALUE_CHAIN_LATEST", _companies(

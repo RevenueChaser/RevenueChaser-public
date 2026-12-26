@@ -22,6 +22,7 @@ SCREENS: dict[str, frozenset[str]] = {
     "module_swing_potential": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_asymmetric_growth": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_lifecycle": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
+    "module_chart_setups": frozenset({"tab", "sort", "filters", "query", "thresholds", "hidden"}),
     "module_value_chain": frozenset({"filters", "query", "focal", "allEvidence"}),
     "module_relatedness": frozenset({"filters", "query", "focal", "allPeers", "sort"}),
     "module_comovement": frozenset({"filters", "setting", "level", "only", "sort"}),

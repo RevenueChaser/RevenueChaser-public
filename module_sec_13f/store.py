@@ -25,8 +25,9 @@ breaks, from ``engine.START_QUARTER`` on (the range the board shows), and is the
 builder's in every quarter, and a mark it no longer makes leaves.
 
 Once, the closed quarters are taken again (#2860; avo, 24 Dec 2026): they were stored before the build's fix to doubled
-funds, and part of the older ones with dollars far too high. ``RETAKE`` names the last such time; a file that has not done it
-does it in its next ``sync``, and its quarters are closed again after it.
+funds, and part of the older ones with dollars far too high; and once more for share counts filed far too high (#2850;
+avo, 26 Dec 2026: BRK-A, BAC-PL). ``RETAKE`` names the last such time; a file that has not done it does it in its next
+``sync``, and its quarters are closed again after it.
 
 The counts are kept as filed. The board puts them on today's share basis when it renders, with the split factors
 of the prices store (``enrich.load_inputs``), because a split after a quarter changes that basis but not what was
@@ -51,7 +52,7 @@ BREAKS = "sec13f_board_breaks"
 META = "sec13f_board_meta"
 SOURCE_KEY = "source"
 PAGE_KEY = "page"
-RETAKE_KEY, RETAKE = "retake", "#2860"
+RETAKE_KEY, RETAKE = "retake", "#2850"
 DRIFT = 0.10                             # a closed cell this far from the builder's is counted in the log
 
 METRICS = ownership.SEC13F_METRICS

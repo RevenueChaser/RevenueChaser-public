@@ -563,6 +563,13 @@ def _lifecycle(tmp_path, monkeypatch):
     return build.placeholder_html().replace("</body>", f"<p>{esc(H('lifecycle_note'))}</p>\n</body>")
 
 
+def _chart_setups(tmp_path, monkeypatch):
+    """The Chart Setups board's v1 page, the same kind of signpost."""
+    from revenuechaser.core.html_safe import esc
+    from revenuechaser.module_chart_setups import build
+    return build.placeholder_html().replace("</body>", f"<p>{esc(H('chart_setups_note'))}</p>\n</body>")
+
+
 def _logs(tmp_path, monkeypatch):
     from revenuechaser.app import logview
     from revenuechaser.core import config
@@ -644,6 +651,7 @@ BOARDS: dict[str, Board] = {
     "module_spx_gamma": Board(_spx_gamma),
     "module_vix": Board(_vix),
     "module_lifecycle": Board(_lifecycle),
+    "module_chart_setups": Board(_chart_setups),
     "module_oipd": Board(_oipd),
     "module_financials": Board(_financials),
     "module_comovement": Board(_comovement),

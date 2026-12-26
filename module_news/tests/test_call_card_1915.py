@@ -157,6 +157,23 @@ def test_a_kpi_change_shows_its_sign_and_a_level_does_not(store):
     assert [row["parts"][1]["t"] for row in rows] == [shown for *_, shown in cases]
 
 
+def test_a_kpi_change_is_seen_in_every_wording_of_it():
+    """#2889: "a 68% increase in" stood on the card without its sign, and "made up 77%" stood with one."""
+    for value, quote, sign in (
+            (68, "driven by a nearly 68% increase in our cloud business", "+"), (7.1, "7.1% net sales growth", "+"),
+            (12, "12% higher than last year", "+"), (9, "prices were 9% lower versus the prior year", "−"),
+            (17.4, "a 17.4% decrease in comparable sales", "−"), (100.4, "income climbed 100.4% to $43 million", "+"),
+            (2.5, "an increase in same-store sales of 2.5%", "+"), (14, "a reduction in cash costs of 14%", "−"),
+            (5, "a decline of 4% on a reported basis and 5% on a currency-neutral basis", "−"),
+            (9, "Industry and Aviation, which grew 24% and 9%, respectively", "+"),
+            # levels
+            (77, "own brands made up 77% of deliveries", ""), (36, "they make up approximately 36% of the total", ""),
+            (15.3, "a 15.3% operating margin, a 20 basis point increase", ""), (20, "20% margin on lower sales", ""),
+            (34, "sales grew 8% and 34% of them came from new stores", ""), (10, "stayed at 10% with higher sales", ""),
+            (26.7, "gross margin of 26.7%, improving 60 basis points", "")):
+        assert call_card.change_sign({"value": value, "quote": quote}) == sign, quote
+
+
 def test_a_kpi_direction_needs_its_comparison():
     assert call_card.kpi_direction({"direction": "beat", "compared": True}) == "beat"
     assert call_card.kpi_direction({"direction": "beat", "compared": False}) == ""

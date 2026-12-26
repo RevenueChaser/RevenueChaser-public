@@ -13,7 +13,8 @@ from revenuechaser.module_chart_setups import setups
 
 
 def _bars(rows) -> pd.DataFrame:
-    return pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"]).astype(float)
+    """``rows`` with the volume in thousands of shares: a quiet day at 100 trades the floor's $100M."""
+    return pd.DataFrame(rows, columns=["open", "high", "low", "close", "volume"]).astype(float).assign(volume=lambda b: b["volume"] * 1000)
 
 
 def _flat(n, close=100.0):
@@ -28,10 +29,12 @@ def test_a_pivot_day_worked_out_by_hand():
     bars = _bars(_flat(30) + [(111, 125, 110, 120, 3000)])
     day = setups.columns(bars).iloc[-1]
     assert day["gap"] == pytest.approx(0.11) and day["r1"] == pytest.approx(0.20)
-    assert day["volx"] == pytest.approx(3.6)                 # 120 x 3,000 dollars against 100 x 1,000 a day
-    assert day["in_range"] == pytest.approx(10 / 15)
+    assert day["volx"] == pytest.approx(3.6)                 # 120 x 3,000 against 100 x 1,000 a day
+    assert day["in_range"] == pytest.approx(10 / 15) and day["r5"] == pytest.approx(0.20)
     assert day["atr14"] == pytest.approx((13 * 2 + 25) / 14 / 120)      # 13 days of 2, then 125 - 100
+    assert day["traded"] == pytest.approx(120 * (9 * 1e6 + 3e6) / 10)
     assert _hits("episodic_pivot", bars) == [30]
+    assert _hits("episodic_pivot", _bars(_flat(30) + [(120, 125, 110, 120, 3000)])) == [30], "a close at the open holds the gap"
 
 
 @pytest.mark.parametrize("day", [
@@ -39,6 +42,7 @@ def test_a_pivot_day_worked_out_by_hand():
     (111, 125, 108, 109, 4000),       # gives the gap back: 9 % up at the close
     (111, 125, 110, 120, 2400),       # 2.88 times the usual dollars
     (None, 125, 110, 120, 3000),      # no open
+    (121, 125, 110, 120, 3000),       # 20 % up, and under its open
 ])
 def test_a_day_that_misses_one_condition_is_no_pivot(day):
     assert _hits("episodic_pivot", _bars(_flat(30) + [day])) == []
@@ -46,6 +50,11 @@ def test_a_day_that_misses_one_condition_is_no_pivot(day):
 
 def test_a_previous_close_of_zero_is_no_rise():
     assert _hits("episodic_pivot", _bars(_flat(30) + [(0, 0, 0, 0, 0), (111, 125, 110, 120, 9000)])) == []
+
+
+def test_a_low_of_zero_is_a_missing_low():
+    got = setups.columns(_touch(0)).iloc[-1]
+    assert got[["le200", "in_range", "atr14"]].isna().all() and 501 not in _hits("ema200_touch", _touch(0))
 
 
 def test_the_day_itself_is_not_in_its_usual_volume():
@@ -112,8 +121,22 @@ def test_a_fall_to_the_200_day_average_worked_out_by_hand():
     assert day["e200p"] == pytest.approx(110 / (100 + 20 / 201) - 1)
     assert 501 in _hits("ema200_touch", _touch(101))
     assert 501 in _hits("ema200_touch", _touch(95)), "a low under the average counts"
+    assert 501 in _hits("ema200_touch", _touch(90.2)), "9.9 % under"
+    assert 501 not in _hits("ema200_touch", _touch(90)), "10.1 % under: it fell through"
     assert 501 not in _hits("ema200_touch", _touch(102)), "1.8 % above"
     assert 501 not in _hits("ema200_touch", _touch(100, day_before=99)), "it came from below"
+
+
+def test_a_day_without_a_close_and_the_day_after_it_meet_no_touch():
+    bars = _touch(101)
+    assert 501 not in _hits("ema200_touch", bars.assign(close=bars["close"].mask(bars.index == 501)))
+    assert 501 not in _hits("ema200_touch", bars.assign(close=bars["close"].mask(bars.index == 500)))
+
+
+@pytest.mark.parametrize("setup, bars", [
+    ("episodic_pivot", _bars(_flat(30) + [(111, 125, 110, 120, 3000)])), ("squeeze", _bars(_rise_then_rest())), ("ema200_touch", _touch(101))])
+def test_a_company_that_trades_under_the_floor_stands_in_no_list(setup, bars):
+    assert _hits(setup, bars) and _hits(setup, bars.assign(volume=bars["volume"] / 10)) == []
 
 
 def test_too_little_history_has_no_200_day_average():

@@ -283,6 +283,7 @@ ROUTES: tuple[Route, ...] = (
         "/run/module_sec_13f",
         # Lifecycle's REFRESH (#65): the board's one job. It reads the store, asks no provider and freezes nothing.
         "/run/module_lifecycle",
+        "/run/module_chart_setups",      # the same kind of press (#68)
         # The Fetch of SPX Gamma for one day and of Earnings Radar for the picked days, v1's own job routes (parity with
         # v1, 24 Dec 2026). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets.
         # From v2 the dashboard refuses them while anything else runs (`app/dashboard._v2_fetch`); BODY_DAYS fixes the body.

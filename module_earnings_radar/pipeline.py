@@ -185,6 +185,7 @@ class EarningsPipeline:
         # Shown only, never a rule's input (#2819): two years of closes, and the last option evening before a past report.
         self._past_closes = None
         self._confirmed = None
+        self._releases = None
         self._evenings_before = None
         # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
         self._iv_store = None
@@ -527,6 +528,7 @@ class EarningsPipeline:
         self._reported = reported or {}
         self.input_sources["reported"] = (
             "none" if reported is None else {"stored": len(reported), "missing": len(scoring) - len(reported)})
+        self._releases = stored_inputs.release_times(self._reported)
         self._warm_estimates()
         self._warm_er_options(scoring)
         self._confirmed = stored_inputs.confirmed_reports({t: stored_inputs._as_date(self._report_date(t)) for t in scoring})
@@ -616,6 +618,8 @@ class EarningsPipeline:
             dollar_opt_vol = option_premium(scr)   # None when the screener served no premium: fails $Vol
 
             em = _expected_move_pct(cal, scr)     # the calendar's first, else the stored chain's straddle
+            # A report that is out with no stored evening before it: the move is unknown, not small (#2822).
+            em_unknown = not em and bool(scr.get("report_out"))
 
             # Filter gates
             passed = True
@@ -624,7 +628,7 @@ class EarningsPipeline:
             if oi < MIN_TOTAL_OI: passed = False; reasons.append("OI"); stats["oi"] += 1
             if dollar_opt_vol is None or dollar_opt_vol < MIN_DOLLAR_OPTION_VOLUME:
                 passed = False; reasons.append("$Vol"); stats["dollar_vol"] += 1
-            if em < MIN_EXPECTED_MOVE_PCT: passed = False; reasons.append("EM<1.5%"); stats["em_low"] += 1
+            if em < MIN_EXPECTED_MOVE_PCT and not em_unknown: passed = False; reasons.append("EM<1.5%"); stats["em_low"] += 1
             if em > MAX_EXPECTED_MOVE_PCT: passed = False; reasons.append("EM>25%"); stats["em_high"] += 1
             
             if not passed:
@@ -791,6 +795,10 @@ class EarningsPipeline:
         }
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
         opt["hist_move_ratio"] = edge_ratio if edge_median is not None else None
+        edge_note = ""
+        if not hist:                 # shown only, and set after R4's field: no rule reads it (#2825)
+            edge_median, edge_ratio, edge_note = shown.edge(shown_hist, past_closes, (self._releases or {}).get(ticker.upper()), em_pct,
+                                                            report_date, today_ny())
         r2 = rule2_guidance.score(ticker, r2_hist)
         r3 = _score_financials(ticker, cluster, fin_records, no_financials)
         r4 = rule4_volatility.score(opt) if em_pct else rule4_volatility.score(None)
@@ -1075,7 +1083,7 @@ class EarningsPipeline:
             detail_json=detail_json,
             trade_read=trade_read,
             trade_read_reason=trade_reason,
-            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, earn_note=earn_note, earn_days=earn_days,
+            edge_ratio=round(edge_ratio, 2) if edge_ratio else 0.0, edge_note=edge_note, earn_note=earn_note, earn_days=earn_days,
             edge_median_realized=round(edge_median, 2) if edge_median else 0.0,
             liquidity_label=liquidity,
             badges_json=json.dumps(badges),

@@ -65,6 +65,7 @@ BOARDS: dict[str, str] = {
     "module_vix": "vix_latest",
     # Lifecycle (#65): v2 only as well, its v1 HTML the same kind of signpost.
     "module_lifecycle": "lifecycle_latest",
+    "module_chart_setups": "chart_setups_latest",     # the same (#68)
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 

@@ -329,7 +329,11 @@ CONCEPTS = {
     "cost_of_revenue": (["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold",
                          "CostOfServices"], "USD"),
     "ebit": (["OperatingIncomeLoss"], "USD"),
+    # What belongs to the company's own shareholders (#2894): settled period by period in ``_net_income``, never by the
+    # pick of the longest series, because ``ProfitLoss`` also holds the minority owners' part.
     "net_income": (["NetIncomeLoss", "ProfitLoss"], "USD"),
+    # The whole group's profit, for a reader that sets it against the group's cash flow and assets (Earnings Radar R7).
+    "net_income_incl_minority": (["ProfitLoss"], "USD"),
     "operating_cash_flow": (["NetCashProvidedByUsedInOperatingActivities",
                              "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", *_OCF_ADD_ONLY], "USD"),
     "capex": (["PaymentsToAcquirePropertyPlantAndEquipment",
@@ -486,7 +490,7 @@ _PRIORITY_FIELDS = frozenset({"cost_of_revenue", "marketable_securities_noncurre
                               "interest_expense_borrowings", "interest_expense_other"}) | _DEBT_COMPONENT_FIELDS
 
 # #271: the fields only the fundamentals layer reads (its D&A rungs, the current lines), so no old record moves.
-_LAYER_ONLY_FIELDS = frozenset({"cost_of_revenue_ex_da",
+_LAYER_ONLY_FIELDS = frozenset({"cost_of_revenue_ex_da", "net_income_incl_minority",
                                 "depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
                                 "current_assets", "current_liabilities",
                                 "income_tax_expense", "pretax_income", "interest_expense",
@@ -548,7 +552,12 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 11: a filer that reports in USD now is served the USD figures of its USD reports before our conversions
 #    (facts._usd_reports, #2840); a total_debt below zero, or of a converted line and one
 #    restated in USD since, is unknown (facts._not_a_part, #2758).
-EXTRACT_VERSION = 11
+# 12: net_income is the shareholders' own part in every period (``_net_income``), and the group's profit is a field of
+#    its own, net_income_incl_minority; no quarter is derived from a proxy statement's fact (#2897).
+#    Released with it, all in ``facts.py``: a year the 10-K dates as its last quarter is the year (#2731), a debt balance
+#    a later report dates a year too early is left out (#2902), IFRS ``Borrowings`` and its short-term part are not added
+#    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
+EXTRACT_VERSION = 12
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -851,6 +860,8 @@ def _flow_quarters(units: list[dict]) -> dict[str, _Fact]:
         months = _months_of(days)
         if months == 12 and (f.get("form") or "").startswith("10-Q"):
             continue  # a 10-Q's trailing-twelve-month column is no fiscal year and no YTD fact
+        if "14A" in (f.get("form") or "") or "14C" in (f.get("form") or ""):
+            continue  # a proxy statement's pay table repeats the year's profit rounded, often in the wrong unit (#2897)
         # A 3M fact filed under fp Q1-Q4 is what the pre-#158 extraction counted; it outranks a 3M fact
         # of a 10-K (fp FY, a quarterly note) for the same period, so a v1 value is never replaced.
         is_q = months == 3 and f.get("fp") in ("Q1", "Q2", "Q3", "Q4")
@@ -1060,6 +1071,50 @@ def _series_by_priority(facts_fn, facts: dict, concepts: list[str], unit: str,
     return out
 
 
+_MINORITY_PART = "NetIncomeLossAttributableToNoncontrollingInterest"
+LESS_MINORITY, GROUP_ALONE = "group less minority", "group"      # ``net_income_from`` of a record
+
+
+def _less(whole: _Fact, part: _Fact) -> _Fact:
+    """``whole`` less ``part``, two facts of one span, with the filing of the later one. ``derived`` only when one of
+    the two is a year-to-date difference, so the difference of two reported figures is a reported quarter."""
+    w, m = whole.info, part.info
+    later = m if (m["filed"], m["accn"]) > (w["filed"], w["accn"]) else w
+    a, b = w.get("ytd"), m.get("ytd")
+    ytd = ({**a, "val": a["val"] - b["val"]}
+           if a and b and (a["months"], a["start"]) == (b["months"], b["start"]) else None)
+    return _Fact(whole[0] - part[0], whole[1], {**w, "filed": later["filed"], "accn": later["accn"], "ytd": ytd,
+                                                "derived": bool(w.get("derived") or m.get("derived"))})
+
+
+def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple[dict[str, _Fact], dict[str, str]]:
+    """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
+
+    Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span; else
+    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the filer never shows the two more
+    than ``_SAME_QUARTER_TOL`` apart, or the period is newer than every value of the first two steps. Any other period
+    stays empty. The second mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
+    Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
+    group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
+    own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
+    part = facts_fn(facts, [_MINORITY_PART], "USD")
+    out, source = dict(own), {}
+    for period, fact in whole.items():
+        minority = part.get(period)
+        if period in out or minority is None or not fact.info.get("start"):
+            continue
+        if (fact.info["start"], fact[1]) == (minority.info.get("start"), minority[1]):
+            out[period] = _less(fact, minority)
+            source[period] = LESS_MINORITY
+    two_quantities = any(abs(out[p][0] - fact[0]) > _SAME_QUARTER_TOL * max(abs(out[p][0]), abs(fact[0]))
+                         for p, fact in whole.items() if p in out and out[p][1] == fact[1])
+    newest = max(out, default="")
+    for period, fact in whole.items():
+        if period not in out and (not two_quantities or period > newest):
+            out[period], source[period] = fact, GROUP_ALONE
+    return out, source
+
+
 def _short_term_investments(facts_fn, facts: dict, cash_ends: dict[str, str],
                             non_usd: set[str] | None = None):
     """Per period: short-term investments paired with that period's ``cash`` (#187).
@@ -1129,7 +1184,9 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
         if field == "short_term_investments":
             continue  # needs the cash ends: resolved below
         concepts = [c for c in concepts if c not in _CASH_ADD_ONLY]      # ``_fill_cash`` below
-        if field in _PRIORITY_FIELDS:
+        if field == "net_income":
+            picked, income_from = _net_income(facts_fn, facts, non_usd)
+        elif field in _PRIORITY_FIELDS:
             picked = _series_by_priority(facts_fn, facts, concepts, unit, non_usd)
         else:
             picked = facts_fn(facts, concepts, unit, non_usd)
@@ -1146,7 +1203,7 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     series["short_term_investments"] = sti
     ends["short_term_investments"] = {p: ends["cash"][p] for p in sti}
     flags = {"short_term_investments_basis": basis, "short_term_investments_suspect": suspect,
-             "negative_derived": negative, "cash_add_only": cash_filled}
+             "negative_derived": negative, "cash_add_only": cash_filled, "net_income_from": income_from}
     return series, ends, flags, infos
 
 
@@ -1174,6 +1231,8 @@ def _apply_flags(rec: dict, period: str, flags: dict) -> None:
         rec["short_term_investments_suspect"] = True
     if period in flags["cash_add_only"]:
         rec["cash_add_only"] = True      # its provenance is looked up under ``_CASH_ADD_ONLY`` (``facts._rows_of``)
+    if period in flags["net_income_from"]:
+        rec["net_income_from"] = flags["net_income_from"][period]      # its first report is looked up by it (``facts._rows_of``)
     for field, periods in flags["negative_derived"].items():
         if period in periods:
             rec[f"{field}_suspect"] = True
