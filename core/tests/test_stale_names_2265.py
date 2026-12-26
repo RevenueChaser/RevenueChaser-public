@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, screen_common
-from revenuechaser.rcdata import needs
+from revenuechaser.rcdata import needs, read
 
 REF = date(2026, 12, 15)      # a real NYSE session
 
@@ -18,10 +18,7 @@ def _behind(n: int) -> date:
 
 
 def _patch_last(monkeypatch, last: dict[str, date]):
-    def fake_last_bars(tickers):
-        return {t: (last[t].isoformat(), 0.0) for t in tickers if t in last}
-
-    monkeypatch.setattr(screen_common.ledger, "d01_last_bars", fake_last_bars)
+    monkeypatch.setattr(read, "last_sessions", lambda tickers: {t: last[t] for t in tickers if t in last})
 
 
 def test_a_hard_stale_name_always_drops_while_soft_stale_is_capped(monkeypatch):
