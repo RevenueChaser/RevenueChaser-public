@@ -102,6 +102,9 @@ ALIASES: dict[str, str | None] = {
     "venture global lng": "VG", "w r berkley": "WRB", "waste connections us": "WCN", "waymo": "GOOGL",
 }
 
+#: The aliases' tickers were read on filings of that quarter: a symbol its company gave up earlier is another's.
+ALIASES_READ = date(2026, 7, 1)
+
 _PARENS = re.compile(r"\([^()]*\)?")
 _TAIL = re.compile(r"[\s,/]+(?:D/?B/?A\b|F/?K/?A\b|FORMERLY\b|"
                    r"(?:AND|&) (?:ITS |VARIOUS |ALL )*(?:SUBSIDIAR|AFFILIATE)).*$")
@@ -206,7 +209,7 @@ def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
 
     names, ciks = common.spine_names(), common.spine_ciks() or {}
     mine = set(read.my_universe_tickers() or ())
-    renamed = {p.symbol: p.ticker for p in ticker_history.periods()}       # by date, so the last company to hold it
+    renamed = {p.symbol: p.ticker for p in ticker_history.periods() if p.valid_to > ALIASES_READ}
     companies: dict[str, dict[str, list[str]]] = {}
     for ticker, name in names.items():
         key = normalise_sponsor(name)
