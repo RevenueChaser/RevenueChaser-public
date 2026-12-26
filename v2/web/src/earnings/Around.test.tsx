@@ -70,6 +70,7 @@ it('against the sector: the differences, the fund by its name, and no priced mov
 });
 
 it('the pointer reads one day of every strong line', async () => {
+  vi.stubGlobal('PointerEvent', MouseEvent);   // jsdom has none, and without it the pointer has no place
   await open(sample.whole);
   const svg = part().querySelector('svg') as SVGSVGElement;
   vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 320, height: 200 } as DOMRect);
