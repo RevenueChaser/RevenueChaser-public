@@ -92,7 +92,7 @@ def _question(id_: str, system: str, version: str, inputs, parse, check, merge) 
     provider, model = writer_for(ID)            # one Settings job for the three
     return Question(id=id_, owner=OWNER, system=system, prompt_version=version, scope=scope, inputs=inputs, parse=parse,
                     check=check, merge=merge, provider=provider, model=model, max_tokens=MAX_TOKENS, recheck_ok=True,
-                    order=earnings_call.ask_order)
+                    max_calls=earnings_call.MAX_CALLS if provider == "deepseek" else None, order=earnings_call.ask_order)
 
 
 HARD_ALL = _question(ALL_ID, hq.ALL, hq.ALL_VERSION, all_inputs, hq.parse_turns, hq.check_turns, hq.join_turns)

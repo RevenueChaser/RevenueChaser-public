@@ -104,10 +104,10 @@ JOBS: dict[str, Job] = {
         Job("sec_reads.earnings.against", "SEC reads · earnings.against",
             "rcdata/build/sec_reads/earnings_against.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),
-        # The analysts' hard questions (#2889): three short questions with one writer. EVREN only, thinking off, because
-        # its trial (25 Dec 2026) holds for that model alone; it asks about 11 requests a call.
+        # The analysts' hard questions (#2889): three short questions with one writer, about 11 requests a call. Thinking
+        # off, because its trial (25 Dec 2026) holds for that model alone, so no environment switch moves it either.
         Job("sec_reads.earnings.hard", "SEC reads · earnings.hard", "rcdata/build/sec_reads/earnings_hard.py",
-            paid_ok=False, writers=("evren",), model="evren-deepseek-v4.1-flash-nothink"),
+            writers=SEC_READS_WRITERS, model="evren-deepseek-v4.1-flash-nothink"),
         # The News board's hourly reading of the headline flow (#1234, avo 21 Nov 2026). EVREN by default like
         # every job here; the pass itself refuses to run on a paid writer unless it is started with
         # ``allow_paid``, because an hourly pass is a standing cost and a paid run needs avo's own word.
