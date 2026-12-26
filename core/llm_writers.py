@@ -29,7 +29,8 @@ class Writer:
 
 WRITERS: dict[str, Writer] = {
     # One default each, a name of home-server etc/litellm/config.yaml, the one model list (avo 15 Nov 2026); Flash only.
-    # The -nothink twin (``reasoning_effort: none`` at the gate) is a choice, never a default: EVREN's model thinks
+    # The -nothink twin (``reasoning_effort: none`` at the gate) is a choice, never the writer's default (a job tried on
+    # it may name it, ``llm_jobs.Job.model``): EVREN's model thinks
     # inside max_tokens and cut 9 of 10 re-asked earnings rows on 17 Dec 2026 (#2273 item 15, #2329, #2330).
     "evren": Writer("evren", "EVREN (no fee)", "revenuechaser.core.providers.evren",
                     ("evren-deepseek-v4.1-flash", "evren-deepseek-v4.1-flash-nothink"), "LITELLM_RC_KEY"),

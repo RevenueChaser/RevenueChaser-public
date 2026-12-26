@@ -185,6 +185,12 @@ def test_lifecycle_has_one_press():
     assert proxy.decide("GET", "/run/module_lifecycle", LOGIN).status == 405
 
 
+def test_chart_setups_has_one_press():
+    path = "/run/module_chart_setups"
+    assert proxy.decide("POST", path, LOGIN).klass is proxy.RouteClass.WRITE
+    assert [proxy.decide("POST", path, {}).status, proxy.decide("GET", path, LOGIN).status] == [403, 405]
+
+
 def test_implied_probability_is_one_live_read_and_its_job_stays_closed():
     d = proxy.decide("GET", "/api/oipd/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/oipd/v2"
