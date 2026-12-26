@@ -1,0 +1,215 @@
+"""#2174: a 20-F the SEC's companyfacts answer lacks is read from the report's own inline XBRL.
+
+Every company here is Toyota's fixture CIK with invented figures. The SEC's answer (``fx.tm_facts``) ends with the year
+to March 2025; the 20-F for the year to March 2026 is on disk. A test that says "not read" holds a report that is read
+beside it, so it cannot pass where nothing is read at all.
+"""
+from __future__ import annotations
+
+from datetime import date
+
+import duckdb
+import pytest
+
+from revenuechaser.core.providers import sec_edgar
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.fundamentals import companyfacts, filings
+
+from . import fund_fixture as fx
+
+CIK = "1094517"
+OLD, NEW = "0001193125-25-150000", "0001193125-26-264811"
+FILED = "2026-06-18"
+YEAR, BEFORE = ("2025-04-01", "2026-03-31"), ("2024-04-01", "2025-03-31")
+RATE = 0.01
+DEBT = "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"
+
+
+def _flat(currencies=("JPY", "ARS")) -> dict:
+    """One rate for every day from 2024, so a converted value is the tagged one times ``RATE``."""
+    from revenuechaser.rcdata.build.fundamentals import fx_rates
+    first = date(2024, 1, 1).toordinal()
+    return fx_rates.index_rates([(c, date.fromordinal(first + n).isoformat(), RATE) for c in currencies
+                                 for n in range(1000)])
+
+
+def _context(cid: str, start: str | None, end: str, member: str = "") -> str:
+    period = (f"<xbrli:startDate>{start}</xbrli:startDate><xbrli:endDate>{end}</xbrli:endDate>" if start
+              else f"<xbrli:instant>{end}</xbrli:instant>")
+    return (f'<xbrli:context id="{cid}"><xbrli:entity><xbrli:identifier>1</xbrli:identifier>{member}</xbrli:entity>'
+            f"<xbrli:period>{period}</xbrli:period></xbrli:context>")
+
+
+def _tag(concept: str, text: str, ctx: str = "y", unit: str = "cur", scale: str = "6", more: str = "") -> str:
+    return (f'<ix:nonFraction name="{concept if ":" in concept else "ifrs-full:" + concept}" contextRef="{ctx}" '
+            f'unitRef="{unit}" scale="{scale}" format="ixt:num-dot-decimal" {more}>{text}</ix:nonFraction>')
+
+
+def _report(*tags: str, currency: str = "JPY") -> str:
+    segment = ('<xbrli:segment><xbrldi:typedMember dimension="x:PartAxis"><x:id>1</x:id></xbrldi:typedMember>'
+               "</xbrli:segment>")
+    return ("<html><body><ix:header><ix:resources>"
+            + _context("y", *YEAR) + _context("b", *BEFORE) + _context("end", None, YEAR[1])
+            + _context("bend", None, BEFORE[1]) + _context("part", *YEAR, member=segment)
+            + f'<xbrli:unit id="cur"><xbrli:measure>iso4217:{currency}</xbrli:measure></xbrli:unit>'
+            + '<xbrli:unit id="sh"><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unit>'
+            + f'<xbrli:unit id="per"><xbrli:divide><xbrli:unitNumerator><xbrli:measure>iso4217:{currency}'
+            + "</xbrli:measure></xbrli:unitNumerator><xbrli:unitDenominator><xbrli:measure>xbrli:shares"
+            + "</xbrli:measure></xbrli:unitDenominator></xbrli:divide></xbrli:unit>"
+            + "</ix:resources></ix:header>" + "".join(f"<p>{t}</p>" for t in tags) + "</body></html>")
+
+
+REVENUE = _tag("Revenue", "50,000,000")          # 50 trillion for the new year
+
+
+def _on_disk(html: str, form: str = "20-F", accn: str = NEW) -> None:
+    """The report as ``sec/filings`` leaves it: the document, its sidecar, and the filing list that names it."""
+    path = filings._doc_path(CIK, accn)
+    base.write_raw_json(companyfacts.common.meta_path(path), {"cik": CIK, "accession": accn, "form": form})
+    base.write_raw(path, html.encode())
+    lists = filings._subs_dir(CIK) / "2026-06-19.json.gz"
+    base.write_raw_json(lists, fx.submissions(CIK, [(accn, form, FILED, YEAR[1], "report.htm", "")]))
+
+
+def _sec_answer(body: dict, as_of: str = "2026-11-05", accessions: list[str] | None = None):
+    raw = companyfacts.cik_dir(CIK) / f"{as_of}.json.gz"
+    base.write_raw_json(companyfacts.common.meta_path(raw), {
+        "cik": CIK, "as_of": as_of, "fetched_at": 1.0, "run_id": "r",
+        "accessions": sorted(companyfacts._accessions(body)) if accessions is None else accessions})
+    base.write_raw_json(raw, body)
+    return raw
+
+
+def _typed(body: dict | None = None, **answer) -> dict:
+    """``{(field, period_end): row}`` of the annual rows after the company is typed from the SEC's answer."""
+    raw = _sec_answer(body or fx.tm_facts(), **answer)
+    companyfacts.CompanyFacts._type_company(CIK, raw, [], _flat())
+    part = companyfacts.common.parquet_dir(companyfacts.NAME) / f"cik={CIK}" / "part-0.parquet"
+    con = duckdb.connect()
+    try:
+        cur = con.execute(f"SELECT * FROM read_parquet({base.sql_path(part)}) WHERE period_type = 'annual'")
+        names = [d[0] for d in cur.description]
+        return {(r["field"], r["period_end"].isoformat()): r for r in (dict(zip(names, row)) for row in cur.fetchall())}
+    finally:
+        con.close()
+
+
+def _values(rows: dict) -> dict:
+    return {k: round(r["value"]) for k, r in rows.items()}
+
+
+@pytest.fixture(autouse=True)
+def roots(market_roots):
+    fx.parquet_root()
+
+
+def test_the_new_year_is_served_from_the_report_with_its_own_accession():
+    _on_disk(_report(REVENUE, _tag("Revenue", "48,000,000", "b")))
+    rows = _typed()
+    new = rows[("revenue", YEAR[1])]
+    assert round(new["value"]) == 500_000_000_000                       # 50 trillion yen at the held rate
+    assert (new["accn"], new["filed"], new["form"], new["fiscal_year"], new["source"]) == (
+        NEW, date(2026, 6, 18), "20-F", 2026, "sec/companyfacts")
+    assert round(rows[("revenue", BEFORE[1])]["value"]) == 480_000_000_000
+    assert rows[("revenue", BEFORE[1])]["first_accn"] == OLD             # the SEC's own first report of that year
+
+
+def test_the_secs_own_answer_replaces_the_report_once_it_carries_it():
+    _on_disk(_report(REVENUE))
+    assert _values(_typed())[("revenue", YEAR[1])] == 500_000_000_000
+    body = fx.tm_facts()
+    body["facts"]["ifrs-full"]["Revenue"]["units"]["JPY"].append(
+        fx._fact(51e12, YEAR[1], NEW, FILED, "20-F", "FY", 2025, YEAR[0]))
+    assert _values(_typed(body, as_of="2026-12-05"))[("revenue", YEAR[1])] == 510_000_000_000
+
+
+def test_a_filing_an_old_raw_names_held_by_its_cover_facts_is_read():
+    # A raw read before 14 Dec 2026 lists the 20-F as held although the answer has only a `dei` fact of it (TSM).
+    _on_disk(_report(REVENUE))
+    assert _values(_typed(accessions=[OLD, NEW]))[("revenue", YEAR[1])] == 500_000_000_000
+
+
+def test_a_report_that_arrives_after_the_typing_makes_the_company_untyped_once():
+    _typed()
+    assert companyfacts._untyped(CIK) is None
+    _on_disk(_report(REVENUE))
+    raw = companyfacts._untyped(CIK)
+    assert raw is not None
+    companyfacts.CompanyFacts._type_company(CIK, raw, [], _flat())
+    assert companyfacts._untyped(CIK) is None
+
+
+def test_a_report_in_a_hyperinflation_currency_is_left_out():
+    _on_disk(_report(REVENUE, currency="ARS"))
+    assert ("revenue", YEAR[1]) not in _typed()
+    _on_disk(_report(REVENUE))
+    assert ("revenue", YEAR[1]) in _typed()
+
+
+def _with_debt() -> dict:
+    body = fx.tm_facts()
+    body["facts"]["ifrs-full"][DEBT] = {"units": {"JPY": [
+        fx._fact(318_200_000, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025)]}}
+    body["facts"]["ifrs-full"]["KeyManagementPersonnelCompensation"] = {"units": {"JPY": [
+        fx._fact(92_235_000, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025)]}}
+    return body
+
+
+def test_a_report_that_repeats_a_served_money_figure_at_a_thousandth_is_left_out():
+    # GRFS: 316,000 typed for 318.2 million. The same slip in a line no field reads changes nothing (NU), and a year
+    # restated by a few percent is the company's own correction.
+    _on_disk(_report(REVENUE, _tag(DEBT, "316", "bend", scale="3")))
+    assert ("revenue", YEAR[1]) not in _typed(_with_debt())
+    _on_disk(_report(REVENUE, _tag(DEBT, "296", "bend"),
+                     _tag("KeyManagementPersonnelCompensation", "92,235", "bend", scale="0")))
+    assert ("revenue", YEAR[1]) in _typed(_with_debt())
+
+
+def test_only_a_20f_is_read():
+    for form in ("10-K", "40-F"):
+        _on_disk(_report(REVENUE), form=form)
+        assert ("revenue", YEAR[1]) not in _typed(), form
+    _on_disk(_report(REVENUE))
+    assert ("revenue", YEAR[1]) in _typed()
+
+
+def test_the_reader_takes_nested_scaled_signed_and_per_share_facts_and_no_part():
+    _on_disk(_report(
+        _tag("Revenue", _tag("RevenueFromContractsWithCustomers", "50,000,000")),        # one figure, two tags
+        _tag("Revenue", "50.0", scale="12"),                                             # the same, rounded
+        _tag("Revenue", "7", "part"),                                                    # a part, by a typed member
+        _tag("ProfitLossAttributableToOwnersOfParent", "2,000", more='sign="-"'),
+        _tag("ProfitLossFromOperatingActivities", "9", more='xsi:nil="true"'),
+        _tag("BasicEarningsLossPerShare", "250.5", unit="per", scale="0")))
+    rows = _typed()
+    new = {field: r["value"] for (field, end), r in rows.items() if end == YEAR[1]}
+    assert round(new["revenue"]) == 500_000_000_000
+    assert round(new["net_income"]) == -20_000_000
+    assert round(new["eps_basic"], 4) == 2.505
+    assert "ebit" not in new
+
+
+def test_an_unreadable_report_leaves_the_secs_own_years_typed():
+    _on_disk(_report(REVENUE))
+    assert ("revenue", YEAR[1]) in _typed()
+    filings._doc_path(CIK, NEW).write_bytes(b"not gzip")
+    assert set(_typed()) == {("revenue", BEFORE[1])}
+
+
+def test_the_sec_is_asked_again_after_thirty_days(monkeypatch, http_mock):
+    monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
+    monkeypatch.setattr(sec_edgar, "SEC_DATA_BASE", "https://data.sec.test")
+    monkeypatch.setattr(companyfacts.fx_rates, "held_rates", _flat)
+    fx.spine()
+    fx.sec_routes(http_mock, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), CIK: fx.tm_facts()})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-05")
+    _on_disk(_report(REVENUE))
+    check = fx.run(companyfacts.NAME, "2026-10-06")
+    assert "read from the report itself: merged 1 (1094517)" in check["note"], check["note"]
+    assert fx.q("SELECT accn FROM fundamental_fact WHERE cik = ? AND period_end = DATE '2026-03-31'", CIK) == [(NEW,)]
+    before = len(http_mock.calls(f"CIK{int(CIK):010d}"))
+    fx.run(companyfacts.NAME, "2026-11-03")
+    assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before          # 29 days after the last answer
+    check = fx.run(companyfacts.NAME, "2026-11-04")
+    assert len(http_mock.calls(f"CIK{int(CIK):010d}")) == before + 1
+    assert "1 asked again for a 20-F the SEC lacks" in check["note"], check["note"]
