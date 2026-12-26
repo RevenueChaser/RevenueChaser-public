@@ -231,7 +231,6 @@ _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
 #: A call's own fiscal year and quarter, and the day that quarter ended, when the text says it.
 Call = tuple[int, int, date | None]
 _NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
-_QUARTER_WORDS = {"1": "first", "2": "second", "3": "third", "4": "fourth"}
 #: A change against the quarter before, or against the last balance sheet.
 _SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|(?:prior|previous|last|preceding) quarter|"
                          r"\bfrom (?:january|february|march|april|may|june|july|august|september|october|november|december)\b(?! 20)", re.I)
@@ -1125,11 +1124,13 @@ def _in_release(g: dict, release: list[str], call: Call | None) -> bool:
         if sum(w in low for w in words) * 2 < len(words) or not all(w in low for w in names):
             continue
         heads = " ".join(t for t in release[max(0, n - 12):n] if len(t) < 120)
-        if not _AHEAD.search(f"{near} {heads}"):
+        if not _AHEAD.search(near) and (_RESULT.search(near) or not re.search(r"outlook|guidance|expect|target", heads, re.I)):
             continue                                                        # last quarter's own figure, not the guide's
         if year and year[0] not in f"{near} {heads}" and (re.search(r"\b20\d\d\b", near) or call and int(year[0]) != call[0]):
             continue                                                        # another year's guide
-        if quarter and not re.search(rf"\bq{quarter[1]}\b|\b{_QUARTER_WORDS[quarter[1]]}[- ](?:fiscal )?quarter|quarter ending", _fold(f"{near} {heads}")):
+        named = {m[1] or str(_NTH[m[2]]) for m in re.finditer(r"\bq([1-4])\b|\b(first|second|third|fourth)[- ](?:fiscal )?quarter",
+                                                              _fold(f"{near} {heads}"))}
+        if quarter and named and quarter[1] not in named:                   # another quarter's
             continue
         if all(says(v, near) for v in figures) if figures else quoted(g.get("words") or "", near):
             return True
