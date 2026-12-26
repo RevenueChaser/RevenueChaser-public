@@ -8,13 +8,16 @@ single prints, sweeps or blocks, and the side is an estimate (the midpoint rule 
 prints, Test 8, 2 Dec 2026).
 
 One ticker at a time, ``MAX_FLOW`` contracts near the money, chosen from the stored contract list: IBKR is never asked
-for a chain here. The ingest gives the lines and passes the ticks; this module opens no socket and no store.
+for a chain here. An index (``ibkr_tws.INDEXES``) has no live price on this account (354), so its first strikes come from
+the price IBKR sends 15 minutes late and the later ones from the options themselves (``_level``). The ingest gives the
+lines and passes the ticks; this module opens no socket and no store.
 """
 from __future__ import annotations
 
 import csv
 import json
 from datetime import date
+from statistics import median
 from typing import Callable
 
 from revenuechaser.core.providers import ibkr_tws as tws
@@ -22,6 +25,7 @@ from revenuechaser.core.providers import ibkr_tws as tws
 EXPIRIES, STRIKES = 4, 10    # the nearest of each, calls and puts
 MAX_FLOW = EXPIRIES * STRIKES * 2
 RECENTER_STRIKES, RECENTER_S = 2, 60   # a new choice only when the price moved this far, and not more often
+LATE_RETRY_S, LATE_RETRY_MAX_S = 5, 60  # an index's late price refused once (354, 26 Dec 2026) came on a later try
 WINDOW_MIN = 5
 WRITE_EVERY_S = 1
 FLOW_TTL_S = 4 * 24 * 3600
@@ -118,6 +122,9 @@ class OptionFlow:
         self.strikes = STRIKES
         self.centre = self.chosen_at = 0.0
         self.spot: float | None = None
+        self.late_price: dict[str, float] = {}   # an index's "last" and "close", 15 minutes late
+        self.no_index = ""                 # why IBKR refused even that, and when it is asked again
+        self.ask_index_at, self.index_wait = 0.0, LATE_RETRY_S
         self.since: float | None = None
         self.error = ""
         self.open = False
@@ -140,7 +147,7 @@ class OptionFlow:
             return {}
         self.open = self.is_open()
         q = quotes.get(sym, {})
-        self.spot = q.get("last") or q.get("bid") or self.spot
+        self.spot = q.get("last") or q.get("bid") or self._level() or self.late_price.get("last") or self.late_price.get("close") or self.spot
         strikes = max(1, min(STRIKES, room // (EXPIRIES * 2)))
         if self.open and self.rows and self.spot and (not self.chosen or strikes != self.strikes or self._moved(now)):
             self.strikes = strikes
@@ -152,6 +159,25 @@ class OptionFlow:
             self.refused = {i: why for i, why in self.refused.items() if i in self.chosen}
             self.delayed &= self.chosen.keys()
         return {i: c for i, c in self.chosen.items() if i not in self.refused} if self.open else {}
+
+    def index(self, now: float) -> str | None:
+        """The opened ticker when it is an index whose late price is needed now."""
+        return self.sym if self.sym in tws.INDEXES and self.open and self.rows and now >= self.ask_index_at else None
+
+    def refuse_index(self, why: str, now: float) -> None:
+        self.no_index, self.ask_index_at = why, now + self.index_wait
+        self.index_wait = min(self.index_wait * 2, LATE_RETRY_MAX_S)
+
+    def _level(self) -> float | None:
+        """Where an index's own live options put it: strike + call - put, the middle one of the nearest expiry. Index
+        options are European, so the two sides differ by that alone. VIX options follow its future: their level, not VIX's."""
+        if self.sym not in tws.INDEXES or not self.chosen:
+            return None
+        first = min(c.expiry for c in self.chosen.values())
+        mids = {(c.strike, c.right): (q["bid"] + q["ask"]) / 2 for i, c in self.chosen.items()
+                if c.expiry == first and (q := self.figures[i].quote).get("bid") and q.get("ask")}
+        levels = [k + mid - mids[k, "P"] for (k, right), mid in mids.items() if right == "C" and (k, "P") in mids]
+        return median(levels) if levels else None
 
     def _moved(self, now: float) -> bool:
         if now - self.chosen_at < RECENTER_S:
@@ -185,6 +211,7 @@ class OptionFlow:
     def new_session(self) -> None:
         self.refused.clear()
         self.delayed.clear()
+        self.no_index, self.ask_index_at, self.index_wait = "", 0.0, LATE_RETRY_S
 
     def write(self, r, prefix: str, now: float, *, live: bool) -> None:
         """``<p>:flow:<SYM>``, at most once a second while open and once more at the close; gone with the panel.
@@ -203,7 +230,7 @@ class OptionFlow:
         if not self.open and self.closed_written:
             return
         self.written, self.closed_written = now, not self.open
-        waiting = "" if self.spot or not self.open else f"no price for {self.sym} yet"
+        waiting = "" if self.spot or not self.open else self.no_index or f"no price for {self.sym} yet"
         all_refused = self.chosen and len(self.refused) == len(self.chosen)
         why = self.error or waiting or (next(iter(self.refused.values())) if all_refused else "")
         doc = {"ts": now, "spot": self.spot, "since": self.since, "open": self.open,

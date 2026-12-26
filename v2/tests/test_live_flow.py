@@ -252,6 +252,81 @@ def test_new_strikes_are_chosen_only_after_two_strikes_and_a_minute(lane):
     assert lane.src.options == moved
 
 
+# ── an index: no live price on the account ──
+def index_lane(lane):
+    """SPX opened: its own quote is refused, as on the account."""
+    lane.syms, lane.want = ["SPX"], "SPX"
+    lane.ing.flow.contracts = chain
+    lane.ing.step(T0)
+    lane.src.push(("error", "SPX", 354, "Requested market data is not subscribed"))
+    lane.ing.step(T0 + 1)
+
+
+@needs_redis
+def test_an_index_gets_its_strikes_from_the_late_price(lane):
+    index_lane(lane)
+    assert lane.src.late == {"SPX"} and lane.src.options == set() and "no price for SPX" in lane.doc("SPX")["error"]
+    lane.src.push(("late_error", "SPX", 10167, "Displaying delayed market data"), ("late", "SPX", {"close": 60.0}),
+                  ("late", "SPX", {"last": 101.0}))
+    for t in (2, 3, 4):
+        lane.ing.step(T0 + t)
+    assert len(lane.src.options) == flow.MAX_FLOW and lane.src.late == {"SPX"}
+    assert lane.doc("SPX")["spot"] == 101.0 and "error" not in lane.doc("SPX")
+    assert lane.feed()["lines_used"] == str(flow.MAX_FLOW + 1)
+    assert not lane.r.exists(f"{lane.p}:quote:SPX") and "SPX" in json.loads(lane.feed()["not_live"])     # never shown as live
+    lane.src.drop("gateway restart")
+    for t in range(5, 12):
+        lane.ing.step(T0 + t)
+    assert lane.src.late == {"SPX"} and len(lane.src.options) == flow.MAX_FLOW
+    lane.want = None
+    lane.ing.step(T0 + 20)
+    assert lane.src.late == set() and lane.src.options == set()
+
+
+@needs_redis
+def test_an_indexs_own_options_move_the_strikes_before_the_late_price_does(lane):
+    index_lane(lane)
+    lane.src.push(("late", "SPX", {"last": 101.0}))
+    for t in (2, 3, 4):
+        lane.ing.step(T0 + t)
+    held = dict(lane.ing.options)
+    for i, c in held.items():                                               # the level is 111: call - put = 111 - strike
+        if c.expiry == "20270115":
+            mid = 20 + (111 - c.strike if c.right == "C" else 0)
+            lane.src.push(("option", i, {"bid": mid - 0.1, "ask": mid + 0.1}))
+    lane.ing.step(T0 + 100)
+    lane.ing.step(T0 + 101)
+    assert lane.doc("SPX")["spot"] == pytest.approx(111.0)
+    assert set(lane.ing.options) != set(held)
+
+
+@needs_redis
+def test_a_refused_late_price_says_why_and_is_asked_again_later(lane):
+    index_lane(lane)
+    lane.src.push(("late_error", "SPX", 354, "no permissions"))
+    lane.ing.step(T0 + 2)
+    lane.ing.step(T0 + 3)
+    assert lane.src.late == set() and lane.doc("SPX")["error"] == "354 no permissions"
+    lane.ing.step(T0 + 2 + flow.LATE_RETRY_S - 1)
+    assert lane.src.late == set()
+    lane.ing.step(T0 + 2 + flow.LATE_RETRY_S)
+    assert lane.src.late == {"SPX"}
+    lane.src.push(("late_error", "SPX", 354, "no permissions"))
+    lane.ing.step(T0 + 10)
+    lane.ing.step(T0 + 10 + 2 * flow.LATE_RETRY_S - 1)
+    assert lane.src.late == set()                                           # each wait twice as long
+    lane.ing.step(T0 + 10 + 2 * flow.LATE_RETRY_S)
+    assert lane.src.late == {"SPX"}
+
+
+@needs_redis
+def test_a_stock_asks_for_no_late_price(lane):
+    lane.ing.step(T0)
+    assert lane.src.late == set()
+    lane.open()
+    assert lane.src.late == set()
+
+
 @needs_redis
 def test_outside_option_hours_no_line_is_held_and_the_last_figures_stay(lane):
     lane.open()
