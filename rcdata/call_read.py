@@ -248,6 +248,10 @@ _KNOWN = re.compile(r"\b(?:as we(?:'ve| have)? (?:\w+ )?(?:discussed|said|noted|
                     r"remain(?:s|ed|ing)?|ongoing|still|for (?:several|many|some|a few|the past|the last))\b", re.I)
 #: A paragraph that looks ahead: a guide's figure in one that does not may be a result.
 _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(?:s|ed|ion)|\bwill\b", re.I)
+#: A table's cell that says its unit or a note ("100 basis points", "$ 100 (unaudited)"); a year or a list's number opens a label.
+_FIGURE_CELL = re.compile(r"\W*(?!20\d\d\s+[a-z]|\d\d?\.\s)\d[\d.,]*\W*(?:[a-z]+\W*){0,2}$", re.I)
+#: The end of a row that is one paragraph ("Revenues $ 975 $ 1,025"), or of a title ("Highlights:"); not a footnote's mark.
+_ENDS_A_ROW = re.compile(r"\s(?:[$€£]\s*\(?\d[\d.,]*|\(?\d[\d.,]+)\)?\s*%?$|%\)?$|:$")
 #: A list's bullet, at the start of a release paragraph.
 _BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-]|l(?= [A-Z]))\s")
 _NOTE = re.compile(r"unless otherwise", re.I)
@@ -635,19 +639,38 @@ def _lines(quote: str, source: str, src: dict[str, tuple[str, str]]) -> list[str
 
 
 def _is_cell(text: str) -> bool:
-    """A table's figure, sign or short head ("$ 76,155", "%", "% Chg.", "2026"), not a label."""
-    return len(re.findall(r"[^\W\d_]", re.sub(r"\b(?:thousand|million|billion|trillion)\b", "", text, flags=re.I))) <= 4
+    """A table's figure, sign or head ("$ 76,155", "100 basis points", "%", "% Chg.", "2026"), not a label ("EPS",
+    "2026 Notes", "1. Revenue")."""
+    letters = len(re.findall(r"[^\W\d_]", _SCALE_WORD.sub("", text)))
+    if not letters or re.fullmatch(r"\W*(?:n/?[am]|nm\w?)\W*", text, re.I):
+        return True
+    return letters <= 4 and bool(re.search(r"[\d%$]", text)) or bool(_FIGURE_CELL.match(text))
 
 
 def _one_row(lines: list[str], src: dict[str, tuple[str, str]]) -> bool:
-    """Whether paragraphs with a table's cells among them are one row: a label, then figures alone. Below another label the
-    label may be the last of a stack, whose first figure is another row's (#2786)."""
+    """Whether the paragraphs a quote runs over are wrapped prose, or one row of a table: a label, then figures alone.
+    Below another label the label may be the last of a stack, whose first figure is another row's (#2786), so the row after
+    it has to stand the same way: a label and as many figures."""
+    def text(n: int) -> str:
+        return src.get(f"R{n}", ("", ""))[1]
+
+    def figures(n: int) -> tuple[int, int]:
+        """How many figures the cells from paragraph ``n`` on hold, and the paragraph after them."""
+        count = 0
+        while text(n) and _is_cell(text(n)):
+            count, n = count + len(_NUMBER.findall(text(n))), n + 1
+        return count, n
+
     cells = [_is_cell(src[k][1]) for k in lines]
-    if not any(cells) or len(lines) == 1:
+    if len(lines) < 2 or not any(cells) and any(len(re.findall(r"[^\W\d_]{2,}", src[k][1])) > 8 for k in lines):
         return bool(lines)
-    above = src.get(f"R{int(lines[0][1:]) - 1}", ("", ""))[1]
-    stacked = above and not _is_cell(above) and len(above) <= 80 and not re.search(r"\d|[.:;!]$", above)
-    return not cells[0] and all(cells[1:]) and not stacked
+    if cells[0] or not all(cells[1:]):
+        return False
+    above = text(int(lines[0][1:]) - 1)
+    if not above or _is_cell(above) or _ENDS_A_ROW.search(above) or above.endswith((".", "!", ";")) and len(above.split()) > 5:
+        return True
+    own, after = figures(int(lines[0][1:]) + 1)
+    return own == figures(after + 1)[0]
 
 
 def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
@@ -1014,7 +1037,7 @@ def _in_release(g: dict, release: list[str]) -> bool:
     for n, text in enumerate(release):
         if not name or any(w in _fold(text) for w in name):
             near = " ".join(release[n:n + 3])
-            if not _AHEAD.search(near) and not any(len(t) < 120 and _AHEAD.search(t) for t in release[max(0, n - 40):n]):
+            if not _AHEAD.search(near) and not any(len(t) < 120 and _AHEAD.search(t) for t in release[max(0, n - 12):n]):
                 continue                                                    # last quarter's own figure, not the guide's
             if numbers_written(figures, near, g.get("unit") or "") if figures else quoted(g.get("words") or "", near):
                 return True

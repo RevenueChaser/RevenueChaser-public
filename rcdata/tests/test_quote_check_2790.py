@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from revenuechaser.rcdata import against_read as ar, call_read as cr
 
 TURNS = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO",
@@ -44,6 +46,24 @@ def test_a_label_takes_the_figure_of_the_next_line_but_not_out_of_a_stack():
     for message, source, kept in ((MESSAGE, "R1", 1), (stack, "R2", 0)):
         got = cr.check(cr.parse(json.dumps({"key_numbers": [{**item, "source": source}]})), message)
         assert len(got["key_numbers"]) == kept
+
+
+ROW = "Gross profit $ 100 $ 90"
+
+
+@pytest.mark.parametrize("table, quote, kept", [
+    *((f"{label}\nGross profit\n$ 100\n$ 90\n$ 50\n$ 40", ROW, 0) for label in ("Revenue", "Revenue (1)", "1. Revenue", "2026 Notes")),
+    ("Revenue\nGross profit\n$ 100 (unaudited)\n$ 50 (unaudited)", "Gross profit $ 100", 0),      # a stack, its cells with a note
+    ("Revenue $ 100 $ 90\nGross profit\n$ 50", "$ 100 $ 90 Gross profit", 0),                     # the row above, the next label
+    *((f"{title}\nGross profit\n$ 100\n$ 90\nSelling expense\n$ 7\n$ 6", ROW, 1)                  # a title over whole rows
+      for title in ("Operating expenses", "(unaudited)", "Change")),
+    ("EPS\n$ 100\n$ 90", "EPS $ 100 $ 90", 1),
+    ("Revenues $ 975 $ 1,025\nGross profit\n$ 100 $ 90", ROW, 1),
+])
+def test_a_quote_over_lines_is_one_row_of_its_table(table, quote, kept):
+    message = cr.build_user("ACME", "2026Q2", TURNS, {"text": f"Three Months Ended June 30,\n2026\n2025\n{table}"})
+    item = {"name": "Gross profit", "value": 100, "source": "R5", "quote": quote}
+    assert len(cr.check(cr.parse(json.dumps({"key_numbers": [item]})), message)["key_numbers"]) == kept
 
 
 def test_a_quote_too_long_to_keep_does_not_end_inside_a_number():
