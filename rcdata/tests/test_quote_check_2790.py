@@ -37,11 +37,13 @@ def test_a_tag_like_text_of_the_source_does_not_lose_a_quote():
     assert _against("Per note [R12] churn was 3 %", 3)["against"]
 
 
-def test_a_label_and_a_figure_of_two_release_lines_are_no_quote():
-    """A stacked table can pair a label with another row's figure there (#2786), so a shown number stands in one line."""
+def test_a_label_takes_the_figure_of_the_next_line_but_not_out_of_a_stack():
+    """A stacked table (its labels, then its figures) pairs its last label with the first row's figure there (#2786)."""
     item = {"name": "Net debt", "value": 91300, "source": "R1", "quote": "Net debt $ 91,300"}
-    got = cr.check(cr.parse(json.dumps({"key_numbers": [item, {**item, "source": "R2", "quote": "$ 91,300"}]})), MESSAGE)
-    assert [k["quote"] for k in got["key_numbers"]] == ["$ 91,300"]
+    stack = cr.build_user("ACME", "2026Q2", TURNS, {"text": "Total cash\nNet debt\n$ 91,300\n$ 12"})
+    for message, source, kept in ((MESSAGE, "R1", 1), (stack, "R2", 0)):
+        got = cr.check(cr.parse(json.dumps({"key_numbers": [{**item, "source": source}]})), message)
+        assert len(got["key_numbers"]) == kept
 
 
 def test_a_quote_too_long_to_keep_does_not_end_inside_a_number():

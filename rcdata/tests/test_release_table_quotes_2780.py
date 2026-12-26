@@ -28,14 +28,17 @@ def read(*items: dict) -> dict:
     return cr.check(cr.parse(json.dumps({"not_in_guide": list(items)})), MESSAGE)
 
 
-def test_a_quote_takes_one_release_line_and_our_line_tag_is_no_part_of_it():
+def test_a_quote_takes_one_row_of_the_table_and_our_line_tag_is_no_part_of_it():
     assert cr.sources(MESSAGE)["R3"] == ("release", "$ 76,155"), "the label and its figure are two lines"
     row, one = "GAAP total gross profit (a) $ 76,155", "[R3] $ 76,155"
     got = cr.check(cr.parse(json.dumps({"key_numbers": [
         {"name": "Gross profit", "period": "quarter", "value": 76155, "unit": "USD thousand", "source": s, "quote": q}
-        for s, q in (("R2", row), ("R3", one))]})), MESSAGE)
-    assert [x["quote"] for x in got["key_numbers"]] == ["$ 76,155"]
-    assert [(d["index"], d["why"]) for d in got["dropped"]] == [(0, "quote not in its source")]
+        for s, q in (("R3", row), ("R3", one),
+                     ("R3", "$ 76,155 Share-based compensation expense"),              # the figure of the row above
+                     ("R2", f"{row} Share-based compensation expense 1,204"),          # two rows
+                     ("T0", f"Gross profit was up. {row}"))]})), MESSAGE)              # a turn is no release line
+    assert [(x["source"], x["quote"]) for x in got["key_numbers"]] == [("R2", row), ("R3", "$ 76,155")]
+    assert [(d["index"], d["why"]) for d in got["dropped"]] == [(i, "quote not in its source") for i in (2, 3, 4)]
     against = ar.check(ar.parse(json.dumps({"against": [
         {"source": s, "quote": q, "kind": "other", "point": "Gross profit", "value": 76155}
         for s, q in (("R2", row), ("R3", one))]})), MESSAGE)

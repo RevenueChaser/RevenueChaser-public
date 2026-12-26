@@ -65,6 +65,8 @@ RELEASE_MAX_CHARS = 40_000
 #: The most checked items one field keeps, in the order the model gave them; an item that fails its check takes no
 #: place. 40 is a bound on a runaway answer, not a page's length (lists ran to 41 valid items, 24 Dec 2026).
 MAX_ITEMS = 40
+#: How many release paragraphs around the named one a quote may stand in or run over.
+NEAR_LINES = 8
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
 #: The lists avo asked for short (25 Dec 2026): the first ones that pass their check.
@@ -617,24 +619,45 @@ _ROLES = {"guide": _COMPANY, "guide_direction": _COMPANY, "not_in_guide": _COMPA
 _NUMS = {"guide": ("low", "high", "spread"), "key_numbers": ("value", "value_high", "change")}
 
 
-def _around(source: str, src: dict[str, tuple[str, str]]) -> str:
-    """A release paragraph with its neighbours in one text: a table's row is often one paragraph a cell."""
-    at = int(source[1:])
-    return _IN_LETTERS.sub("", " ".join(src[k][1] for n in range(at - 8, at + 9) if (k := f"R{n}") in src))
+def _lines(quote: str, source: str, src: dict[str, tuple[str, str]]) -> list[str]:
+    """The release paragraphs ``quote`` runs over, the nearest to ``source`` that write it; [] when none do. A file wraps its
+    lines, breaks a word in two, and may give every cell of a table a paragraph of its own."""
+    at, quote = int(source[1:]), _IN_LETTERS.sub("", quote)
+
+    def text(first: int, last: int) -> str:
+        return _IN_LETTERS.sub("", " ".join(src[k][1] for n in range(first, last + 1) if (k := f"R{n}") in src))
+
+    for first in sorted(range(max(1, at - NEAR_LINES), at + NEAR_LINES + 1), key=lambda n: abs(n - at)):
+        if quoted(quote, text(first, first + NEAR_LINES), True) and not quoted(quote, text(first + 1, first + NEAR_LINES), True):
+            last = next(n for n in range(first, first + NEAR_LINES + 1) if quoted(quote, text(first, n), True))
+            return [f"R{n}" for n in range(first, last + 1)]
+    return []
+
+
+def _is_cell(text: str) -> bool:
+    """A table's figure, sign or short head ("$ 76,155", "%", "% Chg.", "2026"), not a label."""
+    return len(re.findall(r"[^\W\d_]", re.sub(r"\b(?:thousand|million|billion|trillion)\b", "", text, flags=re.I))) <= 4
+
+
+def _one_row(lines: list[str], src: dict[str, tuple[str, str]]) -> bool:
+    """Whether paragraphs with a table's cells among them are one row: a label, then figures alone. Below another label the
+    label may be the last of a stack, whose first figure is another row's (#2786)."""
+    cells = [_is_cell(src[k][1]) for k in lines]
+    if not any(cells) or len(lines) == 1:
+        return bool(lines)
+    above = src.get(f"R{int(lines[0][1:]) - 1}", ("", ""))[1]
+    stacked = above and not _is_cell(above) and len(above) <= 80 and not re.search(r"\d|[.:;!]$", above)
+    return not cells[0] and all(cells[1:]) and not stacked
 
 
 def _starts_at(item: dict, src: dict[str, tuple[str, str]]) -> dict:
-    """A release item whose quote runs over neighbouring paragraphs, or stands in another one than the item names, with the
-    paragraph the quote begins in as its ``source``: that one's heading and columns are the quote's."""
+    """A release item whose quote does not stand in the paragraph it names, with the one the quote begins in as its
+    ``source``: that one's heading and columns are the quote's."""
     source, quote = item.get("source") or "", item.get("quote") or ""
     if not source.startswith("R") or source not in src or quoted(quote, src[source][1], whole_numbers=True):
         return item
-    at, quote = int(source[1:]), _IN_LETTERS.sub("", quote)
-    for n in range(at + 8, at - 9, -1):
-        here = _IN_LETTERS.sub("", " ".join(src[k][1] for m in range(n, at + 9) if (k := f"R{m}") in src))
-        if f"R{n}" in src and quoted(quote, here, whole_numbers=True):
-            return {**item, "source": f"R{n}"}
-    return item
+    lines = _lines(quote, source, src)
+    return {**item, "source": lines[0]} if lines else item
 
 
 def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_separately: bool,
@@ -667,7 +690,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return "prepared remarks not in the call: guide from the release only"
     quote = item["quote"]
     if not quoted(quote, s[1], whole_numbers=True) and not (
-            s[0] == "release" and quoted(_IN_LETTERS.sub("", quote), _around(item["source"], src), whole_numbers=True)):
+            s[0] == "release" and _one_row(_lines(quote, item["source"], src), src)):
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], quote):
         return "words not in the quote"
