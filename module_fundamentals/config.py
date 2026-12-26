@@ -95,6 +95,19 @@ TURN_COMMODITY_SECTORS = ["Energy", "Basic Materials"]
 # 3: capex components and IFRS lines fill the years the totals lack (unknown-rules E4).
 TURN_SELECTION_VERSION = "3"
 
+# Long-term list (#61, ``long_term.py``): its own numbers, not in the board's ``freeze._HASHED``.
+LT_F_MIN_INPUTS = 3                  # of Rule of 40, ROIC, gross margin and leverage; fewer: not ranked
+LT_NEUTRAL = 50.0                    # what a part with no reading counts as
+LT_SESSIONS = 20                     # the LEAPS part's window, in matched evening sessions
+LT_MIN_SESSIONS = 5                  # sessions of it a name needs for a LEAPS reading
+LT_MIN_NOTIONAL = MIN_DOLLAR_VOLUME * LT_MIN_SESSIONS  # $ of shares behind the opened contracts, below it no LEAPS reading
+LT_MAX_ONE_CONTRACT = 0.5            # one contract holding more than this share of the opened ones: no reading
+LT_LEAPS_MAX_LAG = 3                 # sessions the newest LEAPS evening may lie before the frozen one (1 is normal); older: no freeze
+LT_GAP_MAX_SHARE = 0.02              # more names than this share without the session's bar: a prices outage, no freeze
+# Bump by hand when the list's scoring changes in a way the numbers above do not show (as ``SELECTION_VERSION``).
+LT_SELECTION_VERSION = "1"
+LT_SHOWN = 200                       # rows the page gets; the stored payload keeps every ranked name
+
 # ── ROIC ──
 TAX_RATE = 0.21
 

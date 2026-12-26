@@ -887,25 +887,20 @@
      ]
     },
     {
-     "title": "Against the quarter",
+     "title": "Hard questions",
      "rows": [
       {
        "parts": [
         {
-         "t": "Orders slowed",
-         "c": ""
+         "t": "But why did orders slow?",
+         "c": "said"
         }
        ],
-       "tags": [
-        {
-         "t": "analyst pushback",
-         "c": "bad"
-        }
-       ],
+       "tags": [],
        "cites": [
         {
          "src": "T9",
-         "quote": "why did orders slow?",
+         "quote": "orders slow",
          "kind": "call"
         }
        ]

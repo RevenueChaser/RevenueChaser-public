@@ -280,6 +280,7 @@ def _finish(r, key: str, use_cache: bool, validate, ticker, cik, prompt_version,
         if isinstance(data, dict) and isinstance(data.get("usage"), dict):
             usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
         usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
+        usage["model"] = data.get("model") if isinstance(data, dict) else None   # the one that answered (#2719)
     if not content:
         if isinstance(first, dict) and first.get("finish_reason") == "length":
             raise EvrenError("EVREN cut the reply at max_tokens (finish_reason length) before any content: "

@@ -141,6 +141,24 @@ def test_a_sync_counts_the_customers_a_filing_does_not_name(layer):
     assert info["unnamed"] == {"MSFT": ["Customer B"]}
 
 
+def test_a_sync_never_adds_compustats_unnamed_customers_to_the_filings(layer, monkeypatch):
+    """#2637: Compustat's "One customer" is one the filing calls "Customer A" (WDC, DXCM and 20 more)."""
+    _filing("We build cloud software for enterprises around the world.")
+
+    def counted(*rows):
+        monkeypatch.setattr(engine, "_stored_customers", lambda _rows: {"MSFT": [
+            {"customer": n, "share": 0.2, "period_end": "2025-06-30", "source": source} for n, source in rows]})
+        info: dict = {}
+        engine.build_edges(info)
+        return info["unnamed"]["MSFT"]
+
+    compustat = ("One customer", "wrds/segments")
+    filing = [("Customer A", "sec/filings"), ("Customer B", "sec/filings")]
+    assert counted(compustat, *filing) == ["Customer A", "Customer B"]
+    assert counted(compustat, filing[0]) == ["Customer A"]          # a tie: the filing's own label
+    assert counted(compustat) == ["One customer"]
+
+
 def test_an_xbrl_edge_carries_the_corpus_filing_date_not_a_period_end():
     """#2410, #2261 F1: a Compustat row has no document date; its period end (2021) is no filing date."""
     wrds = [{"customer": "Apple Inc", "share": 0.12, "period_end": "2021-12-31", "source": "wrds/segments"}]

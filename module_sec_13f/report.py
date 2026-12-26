@@ -1279,6 +1279,7 @@ def owners_view(rows: list[dict], top: int = 10) -> dict:
 
 
 LOBBYING_QUARTERS = 8
+LOBBYING_SILENT = 2          # quarters without a report after which an own registrant is taken as gone (#2784: IFF)
 LOBBYING_ARRIVES = 27        # days after a quarter's end: reports are due on day 20, plus a week to post and fetch them
 
 
@@ -1289,7 +1290,8 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
     stand alone when there are any (``in_house``); else the outside firms' ``income`` is summed; never both.
     ``partial`` marks a quarter whose reports are still arriving, whose filing list was not read to its end (not in
     ``whole``; None: not asked), or where an own registrant of the company that reported spend before, and filed no
-    termination since, has no report. ``filers`` are the newest whole quarter's with
+    termination since, has no report; from its ``LOBBYING_SILENT``-th silent quarter on it no longer counts as one.
+    ``filers`` are the newest whole quarter's with
     an amount, largest first, ``counted`` false for a firm the in-house amount already holds."""
     today = today or date.today()
     by: dict[str, list[dict]] = {}
@@ -1306,13 +1308,17 @@ def lobbying_view(rows: list[dict], today: date | None = None, top: int = 10,
                             "partial": (today - end).days < LOBBYING_ARRIVES
                             or (whole is not None and f"{year}q{q}" not in whole)})
     spending: set = set()                                # the company's own registrants, until they terminate
+    silent: dict = {}                                    # the quarters in a row each of them filed nothing
     for x in quarters:
         own = [r for r in by.get(x["quarter"], [])
                if r.get("self_filed") or r.get("expenses") or r["registrant_id"] in spending]
         ended = {r["registrant_id"] for r in own if r["filing_type"][1] in "T@"}
         spending = (spending | {r["registrant_id"] for r in own if r.get("expenses")}) - ended
-        if spending - {r["registrant_id"] for r in own} and x["amount"] is not None:
-            x["partial"] = True                          # one of them filed nothing: a false fall
+        if x["partial"]:                                 # its reports can still come: no silence
+            continue
+        silent = {i: silent.get(i, 0) + 1 for i in spending - {r["registrant_id"] for r in own}}
+        spending -= {i for i, n in silent.items() if n >= LOBBYING_SILENT}
+        x["partial"] = any(i in spending for i in silent)                      # one filed nothing: a false fall
     newest = next((x for x in reversed(quarters) if x["amount"] is not None and not x["partial"]), None)
     filers = []
     for r in by.get(newest["quarter"], []) if newest else []:

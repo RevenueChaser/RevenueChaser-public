@@ -137,7 +137,7 @@ def _job_key(j: asker.Job) -> tuple:
 
 
 def held(question: str) -> dict[tuple, dict]:
-    """The stored rows of ``question`` by key."""
+    """The stored rows of ``question`` by key, a predecessor's under its successor's CIK too (:func:`_heirs`)."""
     path = partition_path(question)
     if not path.exists():
         return {}
@@ -145,9 +145,26 @@ def held(question: str) -> dict[tuple, dict]:
     try:
         cur = con.execute(f"SELECT * FROM read_parquet({base.sql_path(path)})")
         cols = [d[0] for d in cur.description]
-        return {_key(r): r for r in (dict(zip(cols, t)) for t in cur.fetchall())}
+        rows = [dict(zip(cols, t)) for t in cur.fetchall()]
     finally:
         con.close()
+    heirs = _heirs()
+    # The company's own rows last: they win over a copy on the same key.
+    return {_key(r): r for r in [{**r, "cik": new} for r in rows for new in heirs.get(r["cik"], ())] + rows}
+
+
+def _heirs() -> dict[str, list[str]]:
+    """``{former CIK: [the CIKs of the universe that inherited its history]}`` (#749).
+
+    A company that moves to a new SEC number is the same company with the same filings: its answers count as read and
+    are served under the new number, so nothing is asked (or paid) twice. The answer keeps the accession it was read
+    from. Unlike ``sec_forms`` there is no guard for a successor with rows of its own: a reader takes the newest filing.
+    """
+    out: dict[str, list[str]] = {}
+    for new, olds in common.predecessor_ciks().items():
+        for old in olds:
+            out.setdefault(old, []).append(new)
+    return out
 
 
 def recheck(question: str, apply: bool = False) -> dict:
@@ -190,6 +207,8 @@ def recheck(question: str, apply: bool = False) -> dict:
             continue
         new = q.merge([(p, len(message)) for p, message in zip(parsed, messages)])
         old = json.loads(row["answer"]) if row.get("answer") else None
+        if (old or {}).get("read"):
+            new = {**new, "read": old["read"]}     # checked again, not read again
         for answer, counter in ((old, why_before), (new, why_after)):
             for item in (answer or {}).get("dropped") or []:
                 counter[str(item.get("why"))] += 1
@@ -238,6 +257,9 @@ def _plan(q: Question, ctx: base.RunContext) -> tuple[list[asker.Job], dict[tupl
     ciks = sorted({common.norm_cik(c) for c in q.scope()} - {None, ""}, key=int)
     if not ciks:
         return [], {}, []
+    if q.order is not None:
+        at = {cik: n for n, cik in enumerate(q.order(ciks))}
+        ciks.sort(key=lambda c: at.get(c, len(at)))         # stable: a company the order left out keeps its place, last
     have = held(q.id)
     behind = tree_behind(q, have)
     if behind:
@@ -358,13 +380,15 @@ def tree_behind(q: Question, have: dict[tuple, dict]) -> str | None:
     except serving.ServingFileMissing:
         return None
     try:
-        n = con.execute(f"SELECT count(*) FROM {TABLE} WHERE question = ? AND status = ?",
-                        [q.id, asker.OK]).fetchone()[0]
+        # Counted without the CIK: a successor's copy (``_heirs``) is no answer of its own, and it goes when the
+        # company leaves the universe, which must not read as a lost answer.
+        n = con.execute(f"SELECT count(*) FROM (SELECT DISTINCT {', '.join(c for c in KEY if c != 'cik')} "
+                        f"FROM {TABLE} WHERE question = ? AND status = ?)", [q.id, asker.OK]).fetchone()[0]
     except duckdb.Error:                # a live file from before the table existed holds no answers
         return None
     finally:
         con.close()
-    held_ok = sum(1 for r in have.values() if r["status"] == asker.OK)
+    held_ok = len({tuple(r[c] for c in KEY if c != "cik") for r in have.values() if r["status"] == asker.OK})
     if n > held_ok:
         return (f"{q.id}: the live table holds {n} ok answers and the Parquet tree {held_ok}; the tree is behind "
                 f"(lost or restored older), so nothing is asked until it is rebuilt from {KIND}.duckdb")
@@ -377,16 +401,20 @@ def _count(missing_chunks: str | None) -> int:
 
 def row_of(ctx: base.RunContext, reply: asker.Reply, old: dict | None) -> dict:
     """The stored row for ``reply``; a ``partial`` answer stays unless the new reply answered more chunks."""
-    j, q = reply.job, reply.job.question
+    j, q, now, answer = reply.job, reply.job.question, time.time(), reply.answer
+    if q.stamp_reading and answer is not None:
+        # The store time, so "read before the company's next report" is never claimed too early (R8, #2719).
+        answer = {**answer, "read": {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(timespec="seconds"),
+                                     "run_id": ctx.run_id, "model": reply.model}}
     row = {"question": q.id, "prompt_version": q.prompt_version, "cik": j.cik, "accession": j.input.accession,
            "document": j.input.document,
            "filing_date": j.input.filing_date.isoformat() if j.input.filing_date else None,
            "input_hash": j.input_hash, "provider": q.provider, "model": q.writer_model,
            # A reply cut short by a pause, the day cap or a provider stop is not an attempt: nothing was unusable.
            "status": reply.status, "attempts": (old["attempts"] if old else 0) + (0 if reply.stop else 1),
-           "answer": None if reply.answer is None else json.dumps(reply.answer, sort_keys=True),
+           "answer": None if answer is None else json.dumps(answer, sort_keys=True),
            "raw": json.dumps(reply.raws), "missing_chunks": ",".join(map(str, reply.missing)),
-           "rules_version": j.input.rules_version, "fetched_at": time.time(), "run_id": ctx.run_id,
+           "rules_version": j.input.rules_version, "fetched_at": now, "run_id": ctx.run_id,
            "form": j.input.form, "input_kind": j.input.kind, "error": reply.error or None,
            "report_date": j.input.report_date.isoformat() if j.input.report_date else None,
            # What the key has cost in all, over every attempt.
@@ -505,6 +533,17 @@ class Reads:
             src = f"read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)"
             con.execute(f"INSERT INTO {TABLE} SELECT {cols} FROM {base.with_all(con, SCHEMA, src)} "
                         f"ORDER BY question, cik, fetched_at")
+            links = [(old, new) for old, news in _heirs().items() for new in news]
+            if links:
+                take = ", ".join("m.new" if c == "cik" else f't."{c}"' for c, _ in SCHEMA)
+                same = " AND ".join(f'o."{c}" IS NOT DISTINCT FROM ' + ("m.new" if c == "cik" else f't."{c}"')
+                                    for c in KEY)
+                con.execute(f"INSERT INTO {TABLE} SELECT {take} FROM {TABLE} t "
+                            f"JOIN (SELECT unnest(?) AS old, unnest(?) AS new) m ON t.cik = m.old "
+                            f"WHERE NOT EXISTS (SELECT 1 FROM {TABLE} o WHERE {same}) QUALIFY row_number() OVER ("
+                            f"PARTITION BY m.new, {', '.join(f't.{c}' for c in KEY if c != 'cik')} "
+                            f"ORDER BY t.fetched_at DESC) = 1",
+                            [[o for o, _ in links], [n for _, n in links]])
         return {TABLE: con.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0]}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

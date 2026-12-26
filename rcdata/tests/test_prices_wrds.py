@@ -11,14 +11,14 @@ were read from WRDS's ``information_schema`` on homesrv (1 Nov 2026)."""
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 import pytest
 
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import caps, ops, read, serving
-from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build import DATASETS, base, due
 from revenuechaser.rcdata.build.prices import actions, bars, cover_shares, floats, wrds_history
 from revenuechaser.rcdata.build.prices import serving as prices_serving
 from revenuechaser.rcdata.build.prices import stage as prices_stage
@@ -174,6 +174,35 @@ def _asked(conn) -> list[str]:
         year = re.search(r"BETWEEN '(\d{4})", sql)
         out.append(f"{table} {year.group(1)}" if year else table)
     return out
+
+
+# ── When it is asked again ────────────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("held, ran, again", [
+    ("2026-10-27", "2026-10-28", "2026-10-29"),     # an ordinary day: yesterday's bar is in, today's comes tomorrow
+    ("2026-12-23", "2026-12-24", "2026-12-25"),     # the day before a holiday: its bar comes on the holiday
+    ("2026-12-23", "2026-12-25", "2026-12-26"),     # not published on the holiday: once more the next morning
+    ("2026-12-24", "2026-12-25", "2026-12-28"),     # published: nothing new before the next session
+    ("2026-09-03", "2026-09-04", "2026-09-05"),     # the Friday before Labor Day
+    ("2026-09-04", "2026-09-05", "2026-09-08"),
+])
+def test_a_session_before_a_closed_day_is_asked_the_next_morning(fake, monkeypatch, held, ran, again):
+    conn, _ = fake
+    conn.data["comp.secd"] = [_secd("001690", "01", held, "AAPL", 201.0, 1.0, 1.0113)]
+    ds = DATASETS[wrds_history.NAME]
+
+    def due_on(day):
+        when = datetime.fromisoformat(f"{day}T15:00:00+00:00")
+        monkeypatch.setattr(calendar, "_now", lambda: when)
+        return due.is_due(ds, "parquet")[0]
+    due_on(ran)
+    row = base.run_request({"dataset": ds.name, "requested_by": "cli", "params": {"no_duckdb": True}})
+    assert row["result"] == "skipped", row                          # staged, as the storage fetch leaves it
+    day = date.fromisoformat(ran)
+    while day < date.fromisoformat(again):
+        assert due_on(day.isoformat()) is False, day                # one ask a day, none on a day with nothing new
+        day += timedelta(days=1)
+    assert due_on(again) is True
 
 
 # ── What is asked ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -351,13 +380,13 @@ def test_compustat_bars_of_a_permnos_gvkey_join_the_security_its_crsp_bars_won()
         con.execute("INSERT INTO stg_wrds_secd VALUES (?, '01', ?, ?, ?, 'USD', 400, 400, 401, 399, 1, 1, 1, 1, "
                     "NULL, NULL, NULL, NULL, NULL, NULL, NULL, 14)", [gvkey, END, tic, cusip])
     con.execute(f"CREATE TEMP TABLE _permno_link AS {wrds_history.PERMNO_LINK}")
+    # Every stored bar goes through the universe (``prices.universe``): both securities are in it here.
+    con.execute("CREATE TEMP TABLE _universe AS SELECT unnest(['001690:01', 'figi:BBG000BDTBL9']) AS security_id")
     con.execute(f"CREATE TEMP TABLE _gvkey_alias AS {wrds_history.GVKEY_ALIAS}")
     con.execute("CREATE TABLE stg_wrds_exchg (gvkey TEXT, iid TEXT, exchg INTEGER, efffrom DATE, effthru DATE)")
     con.execute("CREATE TABLE stg_wrds_divid (gvkey TEXT, iid TEXT, datadate DATE, div DOUBLE, divd DOUBLE, "
                 "divsp DOUBLE)")
     con.execute(f"CREATE TEMP TABLE _secd_listed AS {wrds_history.SECD_LISTED}")
-    # Every stored bar goes through the universe (``prices.universe``): both securities are in it here.
-    con.execute("CREATE TEMP TABLE _universe AS SELECT unnest(['001690:01', 'figi:BBG000BDTBL9']) AS security_id")
     con.execute("DROP TABLE stg_wrds_divid")                          # the actions below create their own
     got = sorted(con.execute(f"SELECT security_id, symbol FROM ({wrds_history.COMP_BARS})").fetchall())
     assert got == [("001690:01", "AAPL"), ("figi:BBG000BDTBL9", "SPY")], "SPY's Compustat bar is the FIGI's own"

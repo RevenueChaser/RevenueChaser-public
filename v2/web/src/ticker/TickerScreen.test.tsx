@@ -52,8 +52,8 @@ it('one company on one page: who it is, its price, the valuation and a card per 
   expect([...document.querySelectorAll('[data-rc="ticker-returns"] .rc-tile-label')].map((e) => e.textContent)).toEqual(['1W', '1M', '3M', '6M', 'YTD', '1Y', '3Y', '5Y']);
   // the menu's order, News among the boards that the page's own read brings
   expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual([
-    'module_news', 'module_earnings_radar', 'module_comovement', 'module_value_chain', 'module_relatedness', 'module_asymmetric_growth',
-    'module_swing_potential', 'module_fundamentals', 'module_sec_13f', 'module_leaps', 'analysts', 'module_watchlists',
+    'module_news', 'module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth', 'module_leaps', 'module_earnings_radar',
+    'module_sec_13f', 'module_value_chain', 'module_relatedness', 'module_comovement', 'analysts', 'module_watchlists',
   ]);
   expect(part('ticker-absent')).toBeNull();
   expect(card('analysts')?.textContent).toMatch(/December 2026, 41 ratings.*Strong buy11.*Buy23.*Hold6.*Sell1.*Strong sell0/);
@@ -80,7 +80,7 @@ it('a company on no board: no empty cards, one line that says why for each', asy
   open('ticker=LONE');
   await settled('LONE');
   expect([...document.querySelectorAll('[data-rc="ticker-cards"] > .rc-tk-card')].map((e) => e.getAttribute('data-board'))).toEqual(['module_news', 'module_watchlists']);
-  expect(document.body.textContent).toContain('No card on this page for Welcome, Portfolio, SPX Gamma, Credit Report, VIX, Backtest, Sector Rotation, Lifecycle.');
+  expect(document.body.textContent).toContain('No card on this page for Welcome, Portfolio, SPX Gamma, VIX, Sector Rotation, Credit Report, Lifecycle, Chart Setups, Backtest.');
   expect(part('ticker-absent')?.textContent).toContain('LEAPS (no far-dated contract in the newest session)');
   expect(document.body.textContent).toContain('No daily bars stored for LONE.');
   expect(document.body.textContent).toContain('No analyst rating counts stored.');

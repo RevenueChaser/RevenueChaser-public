@@ -20,13 +20,17 @@ import com.revenuechaser.v2.ui.parseSpxGamma
 import com.revenuechaser.v2.ui.spxBars
 import com.revenuechaser.v2.ui.spxBetween
 import com.revenuechaser.v2.ui.spxColumns
+import com.revenuechaser.v2.ui.spxFound
 import com.revenuechaser.v2.ui.spxLayer
 import com.revenuechaser.v2.ui.spxMonths
 import com.revenuechaser.v2.ui.spxOutside
 import com.revenuechaser.v2.ui.spxPath
 import com.revenuechaser.v2.ui.spxRound
 import com.revenuechaser.v2.ui.spxScale
+import com.revenuechaser.v2.ui.spxSaid
 import com.revenuechaser.v2.ui.spxSpread
+import com.revenuechaser.v2.ui.spxStock
+import com.revenuechaser.v2.ui.spxStockPath
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -52,6 +56,9 @@ import java.util.concurrent.CountDownLatch
 private val SAMPLE: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/spxgamma/spxgamma.sample.json").readText()).jsonObject }
 private fun body(key: String) = SAMPLE.obj(key)!!.toString()
 fun spxAnswer(key: String) = parseSpxGamma(body(key).encodeToByteArray())
+/** The web's invented stocks, written by `module_spx_gamma/tests/stock_rows.py`: whole, partial, none (no chain), ask (no name yet). */
+private val STOCKS: JsonObject by lazy { Json.parseToJsonElement(File("../../web/src/spxgamma/stock.sample.json").readText()).jsonObject }
+fun spxStockSample(key: String, ticker: String) = spxStock(ticker, STOCKS.obj(key)!!)
 fun spxDays() = SAMPLE.obj("days")!!.objects("days").map(::SpxDay)
 
 /** Every block of a page, also the ones inside a card or a fold. */
@@ -152,6 +159,32 @@ class SpxGammaTest {
         assertEquals(listOf(7500.0, 7600.0, 7700.0, 7800.0, 7900.0, 8000.0), spxRound(7460.0, 8040.0))
     }
 
+    // ── one stock ──
+
+    @Test fun aStockKeepsItsCentsAndEveryBlockHasAFormHere() {
+        val page = spxStockSample("whole", "DEMO").page!!
+        assertEquals(STOCKS.obj("whole")!!["groups"].toString().split("\"kind\":").size - 1, page.groups.sumOf { all(it.blocks).size })
+        assertEquals(listOf("Close" to "393.52", "Call wall" to "400.00", "Put wall" to "390.00", "Gamma flip" to "370.44"), page.first<SpxBlock.Tiles>("levels").tiles.map { it.tile.label to it.tile.value })
+        assertTrue(page.banners.first().startsWith("Untested"))
+        val t = page.first<SpxBlock.Tornado>("strikes")
+        assertEquals("Close 393.52 · Call wall 400 · Put wall 390 · Gamma flip 370.44", spxSaid(t, t.levels))
+        val near = spxBars(t, all = false)
+        val close = near.indexOfFirst { it is SpxBar.Mark && it.text == "Close 393.52" }
+        assertEquals("The strikes shown are the ones nearest the close", listOf(395.0, 392.5), listOf(near[close - 1], near[close + 1]).map { (it as SpxBar.Strike).strike })
+        assertEquals(listOf("Gamma flip"), spxOutside(t, near).map { it.label })
+        assertNull("The index chart keeps its own words", uw.first<SpxBlock.Tornado>("g6b").unit)
+    }
+
+    @Test fun aNameWithoutAChainIsASentenceAndTheSearchPutsTheFirstLettersFirst() {
+        val none = spxStockSample("none", "NEW")
+        assertNull(none.page)
+        assertTrue(none.message.startsWith("No option chain is stored for NEW yet"))
+        assertEquals(listOf("DEMO", "NEW", "THIN"), none.names.map { it.ticker })
+        assertEquals(listOf("NEW"), none.names.filter { it.day == null }.map { it.ticker })
+        assertEquals(listOf("NEW", "DEMO"), spxFound(none.names, " ne ").map { it.ticker } + spxFound(none.names, "em").map { it.ticker })
+        assertEquals("THIN starts with it, no other has it", listOf("THIN"), spxFound(none.names, "t").map { it.ticker })
+    }
+
     // ── the calendar and the saved view ──
 
     @Test fun theCalendarIsMonthsOfWeeks() {
@@ -189,11 +222,12 @@ class SpxGammaTest {
         served[spxPath("2026-08-13")] = 200 to body("later")
         served[spxPath("2026-08-13", rebuild = true)] = 200 to body("later")
         served[SPX_DAYS_PATH] = 200 to body("days")
+        for ((ticker, key) in listOf("" to "ask", "DEMO" to "whole", "NEW" to "none")) served[spxStockPath(ticker)] = 200 to STOCKS.obj(key)!!.toString()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!.removePrefix("/")
                 synchronized(asked) { asked += path }
-                if ("day=" in path) hold?.await()
+                if ("day=" in path || "ticker=" in path) hold?.await()
                 val (code, body) = served[path] ?: (404 to """{"ok":false,"message":"This day is not stored."}""")
                 return MockResponse().setResponseCode(code).setBody(body)
             }
@@ -267,6 +301,47 @@ class SpxGammaTest {
         assertEquals("2026-08-14" to true, s.board.parsed.value!!.page!!.day to (s.board.snapshot.value!!.problem != null))
     }
 
+    @Test fun aStockIsReadOnItsOwnAndOnlyAPressReadsItAgain() = runTest {
+        val s = state()
+        s.read()
+        s.openStock("")
+        assertEquals(3 to null, s.stock.value!!.names.size to s.stock.value!!.page)
+        s.openStock("DEMO")
+        assertEquals("DEMO" to false, s.stock.value!!.page!!.title to s.stock.value!!.reading)
+        asked.clear()
+        s.read()
+        assertTrue("Not on its own", asked.isEmpty())
+        s.read(again = true)
+        assertEquals("The index day is not built again behind it", listOf("api/v1/proxy/api/spxgamma/v2/stock?ticker=DEMO"), asked)
+        s.openStock("NEW")
+        assertNull(s.stock.value!!.page)
+        s.openStock(null)
+        assertEquals(null to "2026-08-14", s.stock.value to s.board.parsed.value!!.page!!.day)
+    }
+
+    @Test fun aStockThatCannotBeReadLeavesTheOneBeforeOpenAndIsAskedAgain() = runTest {
+        val s = state()
+        s.openStock("DEMO")
+        s.openStock("THIN")
+        val p = s.stock.value!!
+        assertEquals(listOf("THIN", "DEMO", "This day is not stored", 3), listOf(p.ticker, p.page!!.title, p.failed, p.names.size))
+        asked.clear()
+        s.read()
+        assertEquals(listOf(spxStockPath("THIN")), asked)
+    }
+
+    @Test fun aLateStockIsDroppedWhenTheIndexWasOpened() = runTest {
+        val s = state()
+        s.openStock("")
+        hold = CountDownLatch(1)
+        val late = async { s.openStock("DEMO") }
+        testScheduler.runCurrent()
+        s.openStock(null)
+        hold!!.countDown()
+        late.await()
+        assertNull(s.stock.value)
+    }
+
     private val job = "api/v1/proxy/api/job/j1"
     private val run = "api/v1/proxy/run/spxgamma"
 
@@ -283,6 +358,22 @@ class SpxGammaTest {
         s.fetchDay("2026-08-13", pollMs = 1)
         assertEquals("2026-08-13" to null, s.picked.value!!.page!!.day to s.fetch.state.value.said)
         assertEquals(listOf(run, job), asked.take(2))
+    }
+
+    @Test fun aFetchThatEndsInTheStockViewReadsTheCalendarFirst() = runTest {
+        val day = "2026-08-13"
+        val before = body("days").replace(Regex(""""day":"$day"[^}]*""")) { it.value.replace("\"stored\":true", "\"stored\":false") }
+        assertTrue("The day is not stored yet", before != body("days"))
+        served[SPX_DAYS_PATH] = 200 to before
+        served[run] = 202 to """{"ok":true,"job_id":"j1"}"""
+        served[job] = 200 to """{"ok":true,"job":{"status":"done"}}"""
+        val s = state()
+        s.read()
+        s.openStock("DEMO")
+        served[SPX_DAYS_PATH] = 200 to body("days")
+        s.fetchDay(day, pollMs = 1)
+        assertEquals(day to null, s.picked.value!!.page!!.day to s.fetch.state.value.said)
+        assertEquals("The stock stays open", "DEMO", s.stock.value!!.ticker)
     }
 
     @Test fun aRefusedFetchLeavesTheBoardAndReadsNothing() = runTest {

@@ -160,6 +160,77 @@
      "detail": null,
      "sort": null
     }
+   },
+   {
+    "id": "long-term",
+    "title": "Long-term",
+    "description": "Every scanned name ranked on fundamentals, momentum and LEAPS, each 0 to 100.",
+    "honestScope": "Untested: no test has shown that the score says anything about returns. The best 200 are shown.",
+    "body": {
+     "kind": "table",
+     "columns": [
+      {
+       "key": "ticker",
+       "label": "Ticker",
+       "kind": "text",
+       "detailKey": "name"
+      },
+      {
+       "key": "rank",
+       "label": "Rank",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "score",
+       "label": "Score",
+       "kind": "number",
+       "precision": 0,
+       "detailKey": "parts"
+      },
+      {
+       "key": "f",
+       "label": "Fundamentals",
+       "kind": "number",
+       "precision": 0,
+       "detailKey": "f_parts"
+      },
+      {
+       "key": "m",
+       "label": "Momentum",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "l",
+       "label": "LEAPS",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "price",
+       "label": "Price",
+       "kind": "price",
+       "symbol": "$",
+       "precision": 2
+      },
+      {
+       "key": "market_cap",
+       "label": "Mkt cap",
+       "kind": "currency",
+       "symbol": "$"
+      },
+      {
+       "key": "sector",
+       "label": "Sector",
+       "kind": "text"
+      }
+     ],
+     "rows": [],
+     "rowsFrom": "long_term",
+     "detail": null,
+     "sort": null
+    }
    }
   ]
  },
@@ -1397,6 +1468,56 @@
     "flags": []
    }
   ],
-  "turnaround_pool": []
+  "turnaround_pool": [],
+  "long_term": [
+   {
+    "ticker": "NVDA",
+    "name": "NVIDIA Corp",
+    "score": 78.7,
+    "parts": "2/3",
+    "lt_partial": true,
+    "f": 90.0,
+    "m": 96.0,
+    "price": 182.4,
+    "d1": 0.0044,
+    "w1": -0.0213,
+    "market_cap": 4430000000000.0,
+    "sector": "Technology",
+    "rank": 1
+   },
+   {
+    "ticker": "MSFT",
+    "name": "Microsoft Corp",
+    "score": 75.7,
+    "parts": "2/3",
+    "lt_partial": true,
+    "f": 84.0,
+    "f_parts": "3/4",
+    "m": 93.0,
+    "price": 512.06,
+    "d1": -0.0031,
+    "w1": 0.0127,
+    "market_cap": 3810000000000.0,
+    "sector": "Technology",
+    "rank": 2
+   },
+   {
+    "ticker": "AAPL",
+    "name": "Apple Inc",
+    "score": 60.0,
+    "f": 80.0,
+    "m": 20.0,
+    "price": 271.49,
+    "d1": 0.0012,
+    "w1": 0.0048,
+    "market_cap": 4030000000000.0,
+    "sector": "Technology",
+    "rank": 3,
+    "l": 80.0,
+    "l_net": 12500,
+    "l_sessions": 12,
+    "merger_filed": "2026-11-16"
+   }
+  ]
  }
 }

@@ -7,7 +7,7 @@ through the asker answers from the HTTP mock.
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -327,6 +327,23 @@ def test_inputs_read_the_stores_once_a_batch_and_give_each_company_its_own_rows_
                                                {cik: whys[cik]} if cik in whys else {})
     monkeypatch.setattr(earnings_call, "BATCH", 2)
     assert earnings_call.inputs([*companies, "77"]) == (got, whys)
+
+
+def test_the_watch_lists_are_asked_first_then_the_next_report_day_2719(monkeypatch):
+    cik_of = {"AA": "1", "BB": "2", "CC": "3", "DD": "4", "EE": "5"}
+    today = date.today()
+    monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in cik_of])
+    monkeypatch.setattr(read, "fundamental_companies", lambda ts: [{"cik": cik_of[t], "ticker": t} for t in ts])
+    monkeypatch.setattr(earnings_call.transcripts, "watch_tickers", lambda: {"BB", "EE"})
+    monkeypatch.setattr(read, "earnings_events", lambda start, end: [
+        {"cik": "4", "report_date": today + timedelta(days=5)}, {"cik": "5", "report_date": today + timedelta(days=9)},
+        {"cik": "1", "report_date": today + timedelta(days=20)}, {"cik": "4", "report_date": today + timedelta(days=95)}])
+    assert earnings_call.EARNINGS_CALL.order(["1", "2", "3", "4", "5"]) == ["5", "2", "4", "1", "3"]
+
+    def broken(start, end):
+        raise RuntimeError("no calendar")
+    monkeypatch.setattr(read, "earnings_events", broken)
+    assert earnings_call.ask_order(["1", "2", "3"]) == ["1", "2", "3"]
 
 
 def test_the_previous_promises_are_only_those_of_a_call_of_the_year_before():

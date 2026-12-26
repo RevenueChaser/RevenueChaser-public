@@ -17,6 +17,7 @@ from revenuechaser.core import job_lock
 from revenuechaser.core.providers import deepseek, evren
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.fundamentals import common
 from revenuechaser.rcdata.build.sec_reads import asker, questions, reads
 from revenuechaser.rcdata.needs import serve
 
@@ -101,6 +102,64 @@ def test_a_question_is_asked_once_stored_served_and_never_asked_again(http_mock)
 
     run()
     assert len(http_mock.requests) == 2                    # same bytes, same key: no new call
+
+
+def test_a_company_with_a_new_sec_number_keeps_its_answers_and_is_not_asked_again(http_mock, monkeypatch):
+    # #2950: Sysco moved from CIK 96021 to 2134688 on 16 Dec 2026, its profile stayed under the old number, and
+    # Relatedness dropped SYY.
+    http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
+    old, new = "96021", "2134688"
+    question(ciks=(old,), text={old: "Sysco sells food."})
+    run()
+    assert read.sec_reads([new], "test.products") == []
+    asked = len(http_mock.requests)
+
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {new: [old]})
+    questions.QUESTIONS.clear()
+    question(ciks=(new,), inputs=lambda wanted: {          # the same annual report, now under the new number
+        c: questions.Input(f"acc-{old}", f"{old}.htm", date(2026, 2, 1), "Sysco sells food.", "ours-2") for c in wanted})
+    run()
+    run()
+    assert len(http_mock.requests) == asked                # read once, whatever the number
+    assert rows() == [(new, "ok", 1), (old, "ok", 1)]
+    got = read.sec_reads([new], "test.products")
+    assert [(r["cik"], r["answer"], r["accession"]) for r in got] == [(new, {"products": ["food"]}, f"acc-{old}")]
+
+    # Its own first annual report is a new filing, asked by itself, and is the one served from then on.
+    questions.QUESTIONS.clear()
+    question(ciks=(new,), inputs=lambda wanted: {
+        c: questions.Input("acc-own", "own.htm", date(2027, 8, 1), "Sysco Holdings sells food.", "ours-2") for c in wanted})
+    run(reread=False)
+    assert len(http_mock.requests) == asked + 1
+    assert [r["accession"] for r in read.sec_reads([new], "test.products")] == ["acc-own"]
+
+
+def test_a_company_that_moved_twice_or_was_asked_under_both_numbers_has_one_row_a_key(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
+    question(ciks=("1", "2", "3"), inputs=lambda wanted: {
+        c: questions.Input("acc", "a.htm", date(2026, 2, 1), "Sysco sells food.", "ours-2") for c in wanted})
+    run()                                                  # each number asked on its own, before the pairs were known
+    con = base.scratch_con()
+    try:
+        path = reads.partition_path("test.products")
+        base.write_parquet(con, f"SELECT * FROM read_parquet({base.sql_path(path)}) WHERE cik <> '3'", path)
+    finally:
+        con.close()
+    serving.live_path("sec_reads").unlink()                # so the smaller tree is not refused as a loss
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {"3": ["1", "2"]})
+    run()
+    assert rows() == [("1", "ok", 1), ("2", "ok", 1), ("3", "ok", 1)]
+    assert len(http_mock.requests) == 3
+
+
+def test_a_successor_that_leaves_the_universe_does_not_read_as_a_lost_answer(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {"2134688": ["96021"]})
+    q = question(ciks=("96021",), text={"96021": "Sysco sells food."})
+    run()
+    assert len(rows()) == 2
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
+    assert reads.tree_behind(q, reads.held(q.id)) is None
 
 
 def test_a_read_answer_keeps_its_own_status_not_the_datasets_freshness(http_mock):
@@ -443,6 +502,41 @@ def test_an_answer_carries_what_was_read_and_what_it_cost(http_mock):
         ("10-K", "section:business", 2, 80, 14, None)]
     assert rows("SELECT report_date FROM read_answer") == [(date(2025, 12, 31),)]     # serving version 3
     assert read.sec_reads(["789019"], "test.products")[0]["report_date"] == date(2025, 12, 31)
+
+
+def test_a_question_with_an_order_is_asked_in_it_and_a_company_the_order_leaves_out_is_asked_last(
+        http_mock, one_evren_worker):
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    text = {c: f"company {c}" for c in ("1", "2", "3", "4")}
+    question(ciks=tuple(text), text=text, order=lambda ciks: ["3", "1", "4"])
+    run()
+    assert [json.loads(r.content)["messages"][-1]["content"] for r in http_mock.requests] == [
+        "company 3", "company 1", "company 4", "company 2"]
+
+
+def test_the_day_cap_takes_the_first_companies_of_the_order(http_mock, monkeypatch):
+    many = {str(1000 + i): f"company {i}" for i in range(5)}
+    http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
+    monkeypatch.setattr(reads, "DAY_CAP", 3)
+    question(ciks=("1000",), text=many, provider="deepseek")
+    run()                                                   # one company asked today, by hand
+    questions.QUESTIONS.clear()
+    question(ciks=tuple(many), text=many, provider="deepseek", order=lambda ciks: sorted(ciks, reverse=True))
+    run(reread=False)
+    assert rows("SELECT cik FROM read_answer ORDER BY cik") == [("1000",), ("1003",), ("1004",)]
+
+
+def test_an_answer_says_when_and_by_which_model_it_was_read_only_when_its_question_asks_for_it(http_mock):
+    http_mock.add("/chat/completions", {**chat('{"products": ["x"]}'), "model": "evren-real"})
+    question(ciks=("789019",), stamp_reading=True)
+    question(ciks=("789019",), id="test.plain")
+    run()
+    stamped = read.sec_reads(["789019"], "test.products")[0]
+    assert stamped["model"] != "evren-real"                                     # the model that was asked for
+    assert stamped["answer"]["read"] == {
+        "at": datetime.fromtimestamp(stamped["fetched_at"], timezone.utc).isoformat(timespec="seconds"),
+        "run_id": stamped["run_id"], "model": "evren-real"}
+    assert read.sec_reads(["789019"], "test.plain")[0]["answer"] == {"products": ["x"]}
 
 
 def test_every_call_is_logged_with_how_it_failed(http_mock, monkeypatch):

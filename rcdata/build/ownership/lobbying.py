@@ -46,7 +46,7 @@ import duckdb
 from ....core import calendar
 from ....core.biotech.sponsor import normalise_sponsor
 from ... import retried_issues
-from .. import base
+from .. import base, ticker_history
 from ..spine.stage import partitions
 from . import KIND, common
 
@@ -87,11 +87,12 @@ ALIASES: dict[str, str | None] = {
     "exxon mobil": "XOM", "fresenius medical care north america": "FMS", "ge vernova international": "GEV",
     "general dynamics land systems": "GD", "general mills services": "GIS", "globalfoundries us": "GFS",
     "google client services": "GOOGL", "h and r block management llc a subsidiary of h and r block": "HRB",
-    "honeywell aerospace us": "HONA", "international paper": "IP", "jackson national life insurance": "JXN",
+    "honeywell": "HON", "honeywell aerospace us": "HONA", "honeywell technologies": "HON",
+    "international paper": "IP", "jackson national life insurance": "JXN",
     "johnson and johnson services": "JNJ", "live oak bank": "LOB", "lyondell chemical": "LYB",
     "mastercard worldwide": "MA", "molson coors beverage company usa": "TAP", "national grid usa": "NGG",
     "northrop grumman systems": "NOC", "oracle america": "ORCL", "pacific gas and electric": "PCG",
-    "paramount skydance": "PSKY", "parker meggitt": "PH", "pmi us corporate services": "PM",
+    "paramount global": "SKYD", "paramount skydance": "SKYD", "parker meggitt": "PH", "pmi us corporate services": "PM",
     "polaris industries": "PII", "rai services": "BTI", "rio tinto services": "RIO", "rocket lab usa": "RKLB",
     "sanofi us services": "SNY", "santander holdings usa": "SAN", "sap america": "SAP", "shell usa": "SHEL",
     "spotify usa": "SPOT", "state street bank and trust": "STT", "sylvamo north america": "SLVM", "t mobile": "TMUS",
@@ -100,6 +101,9 @@ ALIASES: dict[str, str | None] = {
     "travelers cos": "TRV", "ubs": "UBS", "union pacific railroad": "UNP", "ups": "UPS", "us bancorp": "USB",
     "venture global lng": "VG", "w r berkley": "WRB", "waste connections us": "WCN", "waymo": "GOOGL",
 }
+
+#: The aliases' tickers were read on filings of that quarter: a symbol its company gave up earlier is another's.
+ALIASES_READ = date(2026, 7, 1)
 
 _PARENS = re.compile(r"\([^()]*\)?")
 _TAIL = re.compile(r"[\s,/]+(?:D/?B/?A\b|F/?K/?A\b|FORMERLY\b|"
@@ -197,13 +201,15 @@ def mark_effective(rows: list[dict]) -> list[dict]:
 
 
 def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
-    """``{client_key: (ticker, ticker_source)}``: the alias, else the one spine company with that cleaned name (of its
+    """``{client_key: (ticker, ticker_source)}``: the alias (a renamed ticker as its company's of today: PSKY is SKYD
+    since 6 Oct 2026, #2784), else the one spine company with that cleaned name (of its
     share classes one on avo's own list first: Comcast is CMCSA, not its note CCZ; with none there, the first by the
     alphabet), else none."""
     from ... import read
 
     names, ciks = common.spine_names(), common.spine_ciks() or {}
     mine = set(read.my_universe_tickers() or ())
+    renamed = {p.symbol: p.ticker for p in ticker_history.periods() if p.valid_to > ALIASES_READ}
     companies: dict[str, dict[str, list[str]]] = {}
     for ticker, name in names.items():
         key = normalise_sponsor(name)
@@ -212,7 +218,7 @@ def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
     out: dict[str, tuple[str | None, str | None]] = {}
     for key in keys:
         if key in ALIASES:
-            ticker = ALIASES[key]
+            ticker = ALIASES[key] if ALIASES[key] in names else renamed.get(ALIASES[key])
             out[key] = (ticker, BY_ALIAS) if ticker in names else (None, None)
         else:
             hits = list(companies.get(key, {}).values())
@@ -224,6 +230,9 @@ def client_map(con: duckdb.DuckDBPyConnection, keys_sql: str, notes: list[str], 
     """``_client_map(client_key, ticker, ticker_source)`` (TEMP) for the distinct keys ``keys_sql`` selects."""
     keys = {r[0] for r in con.execute(f"SELECT DISTINCT client_key FROM ({keys_sql})").fetchall()}
     named = key_tickers(keys) if keys else {}
+    lost = sorted(f"{k} ({ALIASES[k]})" for k, (t, _) in named.items() if t is None and ALIASES.get(k))
+    if lost:
+        notes.append(f"{label}: alias ticker(s) the spine does not hold, left unnamed: {', '.join(lost)}")
     common.temp_rows(con, "_client_map", [("client_key", "TEXT"), ("ticker", "TEXT"), ("ticker_source", "TEXT"),
                                           *common.MAP_DAYS],
                      [{"client_key": k, "ticker": t, "ticker_source": src, "valid_from": common.FIRST,
@@ -283,10 +292,12 @@ class Lobbying:
                     shorter, state["page"] = True, 1
                     base.write_raw_json(_reread_path(quarter), state)
                 listed = answer["count"]
+                recount = _meta(path).exists() and base.read_raw_json(_meta(path))["count"] != listed
                 base.write_raw_json(_meta(path), {"url": URL, "params": {**params, "page": page},
                                                   "count": answer["count"], "fetched_at": time.time(),
                                                   "run_id": ctx.run_id})
-                if old != answer["results"] or bool(stored["next"]) != bool(answer["next"]):   # ``whole`` reads it
+                if old != answer["results"] or bool(stored["next"]) != bool(answer["next"]) or recount:
+                    # ``whole`` reads ``next``; a new count alone types the quarter again too, or its issue stays open
                     base.write_raw(path, r.content)
             if not answer["next"]:
                 last = page - past_end

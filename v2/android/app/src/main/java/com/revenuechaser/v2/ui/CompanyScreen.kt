@@ -44,10 +44,6 @@ import com.revenuechaser.v2.ui.settings.RcChip
  * valuation, and one card per board, each cut from what that board last stored. The page starts no job.
  */
 
-/** The menu's order of the cards; News and Watch lists are read beside the page's own answer. */
-private val ORDER = listOf(
-    NEWS_BOARD, EARN_BOARD, CO_BOARD, "module_value_chain", REL_BOARD, "module_asymmetric_growth", "module_swing_potential", "module_fundamentals", F13_BOARD, LEAPS_BOARD,
-)
 private const val HEADLINES = 3
 
 /** The way between the boards and the ticker page. [up]: the page stands over the boards, so their sheets wait under it.
@@ -137,7 +133,8 @@ fun CompanyScreen(
             }
             item { Models(page, nowMs) { asks.board(FIN_BOARD) } }
             val cards = d.shown.associateBy { it.board }
-            ORDER.forEach { board ->
+            // The cards stand in the menu's order; News and Watch lists are read beside the page's own answer.
+            BAR_BOARDS.forEach { (board) ->
                 if (board == NEWS_BOARD) item { Headlines(page, nowMs) { asks.board(NEWS_BOARD) } }
                 else cards[board]?.let { card -> item { BoardCard(card, drawn[board], nowMs, asks) } }
             }

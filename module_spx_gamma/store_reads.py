@@ -479,3 +479,21 @@ def read_day(day) -> dict:
         "store_inputs": {"vix": _meta(vix), "cftc": _meta(cot), "candles": _meta(candles),
                          "zero_one_dte": _meta(zod), "greek_grid": _meta(grid), "economic_calendar": _meta(cal)},
     }
+
+
+# ── single stocks (#62) ──────────────────────────────────────────────────────
+
+def stock_levels(tickers: list[str], start: date | None = None, end: date | None = None) -> list[dict]:
+    """The stored levels (``option_daily``) of option watch names from the ThetaData chain, by ticker and session. UW's older
+    rows are left out: their flip was made by another rule."""
+    return [r for r in needs.ask("options.daily", tickers=tickers, start=start, end=end).rows if r["source"] == "thetadata"]
+
+
+def stock_strikes(ticker: str, day: date) -> list[dict]:
+    """The stored exposure per strike of one option watch name and session."""
+    return needs.ask("options.strikes", as_of=day, ticker=ticker, session_date=day).rows
+
+
+def stock_chain(ticker: str, day: date) -> list[dict]:
+    """Every contract of one option watch name and session."""
+    return needs.ask("options.chain", as_of=day, ticker=ticker, session_date=day).rows

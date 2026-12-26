@@ -439,6 +439,14 @@ def _score_grid(arr) -> list[float]:
     return [round(float(x), 6) for x in np.asarray(arr)[idx]]
 
 
+def _rank_percentile(rank_over, raw: float) -> float:
+    """The share of the sorted ``rank_over`` below ``raw``, in percent. ``raw`` takes the array's own type: a Python
+    float makes NumPy copy the whole array (12.5 million pair scores) to float64 on each of 125,000 calls."""
+    if not len(rank_over):
+        return 0.0
+    return round(100.0 * float(rank_over.searchsorted(rank_over.dtype.type(raw), side="left")) / len(rank_over), 1)
+
+
 def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: str | None = None,
              write: bool = False, reuse: dict | None = None) -> dict:
     from revenuechaser.core.gics_map import canonical_sector, sector_path
@@ -516,8 +524,7 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         for p in scored[a]:
             p["name"] = names.get(p["peer"]) or p["peer"]
             raw = p.pop("score_raw", p["score"])    # compare the unrounded score
-            p["percentile"] = (round(100.0 * float(np.searchsorted(rank_over, raw, side="left")) / len(rank_over), 1)
-                               if len(rank_over) else 0.0)
+            p["percentile"] = _rank_percentile(rank_over, raw)
 
     # Market stats for every focal's peers, computed pair-only (never N x N); incrementally, for this run's own
     # pairs only.
@@ -610,7 +617,9 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
 
     ``only_if_new`` skips the day whose profiles are all older than the saved payload (the comparison
     ``_reusable_payload`` makes); the answer then carries ``skipped`` and nothing is written. ``--force`` rescores
-    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). It holds the board's job lock, as a Fetch does, because it writes.
+    anyway, and so does a payload scored under another ``config.SCORE_RULE`` (#2396). A Refresh
+    that scored first makes this step skip, and a Refresh writes no ``relatedness_scores`` row. It holds the board's
+    job lock, as a Fetch does, because it writes.
     """
     from . import store
     provider = provider or config.default_writer()
@@ -619,7 +628,7 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
             raise AlreadyRunning("Another Relatedness run is already in progress.")
         if only_if_new:
             cached = _reusable_payload(provider, model)
-            if cached is not None and cached.get("score_rule") == config.SCORE_RULE:
+            if cached is not None:
                 logger.info("relatedness score: no profile is newer than the saved payload (%s); nothing rescored",
                             cached.get("as_of"))
                 return {**cached, "skipped": "no profile is newer than the saved payload"}
@@ -688,13 +697,16 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider:
 
 def _reusable_payload(provider: str, model: str | None) -> dict | None:
     """The saved payload (``RELATEDNESS_JSON``) when a Refresh of the whole board can render it as it is: no stored
-    profile is newer than its ``as_of``, whichever writer wrote it, for the scores the run had just written.
+    profile is newer than its ``as_of``, whichever writer wrote it, for the scores the run had just written, and it was
+    scored under today's ``config.SCORE_RULE`` (#2952).
     Scoring every pair is not what makes that worth avoiding: it is ~27 s of CPU for 5,111 profiles on the server
     (measured 20 Nov 2026, #884), and the ~2 h read off the 15 Nov 2026 run was somewhere else in the run -- #1163
     measures where. What the saved payload still skips is the market stage (~16 s) and assembling the 41 MB JSON."""
     payload = load_payload()
     as_of = payload.get("as_of")
     if not as_of or not payload.get("companies"):
+        return None
+    if payload.get("score_rule") != config.SCORE_RULE:      # another rule's scores (#2952), as in ``_incremental_base``
         return None
     # The writer is not compared: another writer's profiles stay current and in the matrix (avo, 11 Nov 2026), so
     # a payload the DeepSeek batch wrote serves a board whose writer is EVREN (measured 15 Nov 2026 19:27: the

@@ -2,7 +2,7 @@
 import type { Tone, Row } from '../board/envelope';
 import { Badge, ChartBlock, Chip, DataTable, Legend, Tile } from '../components';
 import { LevelMap, token, WeekMap } from './Charts';
-import { cumulativeBody, tornadoBody, type Block, type Card, type Cell, type Mark, type Tornado } from './data';
+import { cumulativeBody, strikeText, tornadoBody, type Block, type Card, type Cell, type Mark, type Tornado } from './data';
 
 export const chipTone = (tone: Mark): Tone => (tone === 'pos' || tone === 'neg' || tone === 'amber' ? tone : 'neutral');
 const textOf = (cell: Cell) => (typeof cell === 'string' ? cell : cell.t);
@@ -245,8 +245,8 @@ function Strikes({ t }: { t: Tornado }) {
           caption="Net GEX by strike"
           columns={[{ key: 'strike', label: 'Strike', kind: 'number', precision: 0 }, { key: 'gex', label: 'Net GEX', kind: 'number', precision: 0 }]}
           rows={rows}
-          drawnText={(column, row) => (column.key === 'gex' ? t.texts[t.strikes.indexOf(Number(row.id))] : undefined)}
-          renderCell={(column, row) => (column.key === 'gex' ? <span data-tone={t.values[t.strikes.indexOf(Number(row.id))] >= 0 ? 'pos' : 'neg'}>{t.texts[t.strikes.indexOf(Number(row.id))]}</span> : undefined)}
+          drawnText={(column, row) => (column.key === 'gex' ? t.texts[t.strikes.indexOf(Number(row.id))] : strikeText(Number(row.id)))}
+          renderCell={(column, row) => (column.key === 'gex' ? <span data-tone={t.values[t.strikes.indexOf(Number(row.id))] >= 0 ? 'pos' : 'neg'}>{t.texts[t.strikes.indexOf(Number(row.id))]}</span> : strikeText(Number(row.id)))}
         />
       </div>
     </details>

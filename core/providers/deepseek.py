@@ -339,6 +339,7 @@ def _finish(r, key: str, use_cache: bool, validate, effort, thinking: bool, tick
         if isinstance(data.get("usage"), dict):
             usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
         usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
+        usage["model"] = data.get("model")      # the one that answered (#2719)
     if not content:
         if isinstance(first, dict) and first.get("finish_reason") == "length":
             raise DeepSeekError("DeepSeek cut the reply at max_tokens (finish_reason length) before any content: "

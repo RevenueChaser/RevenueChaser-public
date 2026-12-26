@@ -35,6 +35,7 @@ NAME = "sec/13f_list"
 PAGE_PATH = "/rules-regulations/staff-guidance/official-list-section-13f-securities"
 PAGE_ENV = "RC_SEC_13F_LIST_URL"
 LINK = re.compile(r'href="([^"]*/13flist(\d{4}q[1-4])(?:-txt)?\.txt)"', re.I)
+HELD = re.compile(r"\d{4}q[1-4]")
 ROW = re.compile(rb"^[0-9A-Z]{9}[ *]")
 SCHEMA = [("quarter", "TEXT"), ("cusip", "TEXT"), ("has_options", "BOOLEAN"), ("issuer", "TEXT"),
           ("description", "TEXT")]
@@ -52,10 +53,15 @@ def parquet_path() -> Path:
     return base.parquet_root() / "sec" / "13f_list" / "part-0.parquet"
 
 
+def held() -> list[Path]:
+    """The raw lists held, oldest quarter first; a file whose name is no quarter is none of them."""
+    return sorted(p for p in raw_dir().glob("*.txt") if HELD.fullmatch(p.stem))
+
+
 def arrived_after(mtime: float) -> list[date]:
     """The quarter ends of the held lists whose raw file is newer than ``mtime``."""
     out = []
-    for path in raw_dir().glob("*.txt"):
+    for path in held():
         if path.stat().st_mtime > mtime:
             year, q = int(path.stem[:4]), int(path.stem[5])
             out.append(date(year + q // 4, 3 * q % 12 + 1, 1) - timedelta(days=1))
@@ -102,18 +108,21 @@ class Sec13fList:
         out, earlier = [], {}                       # earlier: the hash of each list before this one, and its quarter
         for quarter, url in sorted(listed.items()):
             path = raw_dir() / f"{quarter}.txt"
-            held = hashlib.sha256(base.read_raw(path)).digest() if path.exists() else None
-            if held and earlier.setdefault(held, quarter) == quarter:
+            copy = hashlib.sha256(base.read_raw(path)).digest() if path.exists() else None
+            if copy and earlier.setdefault(copy, quarter) == quarter:
                 continue
             try:
                 body = sec.get(ctx, pacer, url).content
                 if not any(ROW.match(line) for line in body.splitlines()[:20]):
                     raise base.SourceError(f"13(f) list {quarter}: {url} is not the fixed-width list, not kept")
             except base.SourceError as e:
-                # A dead link of a held copy does not keep the newer lists out; a refusal or an outage stops the run.
-                if held is None or isinstance(e, base.CapReached) or e.transport or e.status not in (None, 404):
+                # A dead link of a held copy or of an older quarter does not keep the newer lists out; one of the
+                # newest quarter, a refusal or an outage stops the run.
+                if (copy is None and quarter == max(listed)) or isinstance(e, base.CapReached) or e.transport \
+                        or e.status not in (None, 404):
                     raise
-                ctx.notes.append(f"the held copy stays, asked again next run: {e}")
+                what = "the held copy stays" if copy else f"{quarter} is missing"
+                ctx.notes.append(f"{what}, asked again next run: {e}")
                 continue
             same = earlier.setdefault(hashlib.sha256(body).digest(), quarter)
             if same != quarter:
@@ -125,21 +134,23 @@ class Sec13fList:
         return out
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        # The page lists every quarter: a backfill is one run.
-        self.to_parquet_all(ctx, self.fetch(ctx, end))
+        # The page lists every quarter: a backfill is one run. It types the held lists again too (a new ``parse``).
+        self.to_parquet_all(ctx, self.fetch(ctx, end), again=True)
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
         return self.to_parquet_all(ctx, [raw])
 
-    def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
+    def to_parquet_all(self, ctx: base.RunContext, raws: list[Path], again: bool = False) -> list[Path]:
         """One file of every held quarter, written again whole (some 25,000 rows a quarter); left alone when no quarter
-        is newer than it, because a rewritten file makes ``serve`` derive the newest quarter again."""
-        held = sorted(raw_dir().glob("*.txt")) if raw_dir().exists() else []
-        if not held:
+        is newer than it (but for ``again``), because a rewritten file makes ``serve`` derive the newest quarter
+        again."""
+        paths = held()
+        if not paths:
             return []
-        if parquet_path().exists() and max(p.stat().st_mtime_ns for p in held) < parquet_path().stat().st_mtime_ns:
+        if not again and parquet_path().exists() and (
+                max(p.stat().st_mtime_ns for p in paths) < parquet_path().stat().st_mtime_ns):
             return []
-        rows = [r for path in held for r in parse(path.stem, base.read_raw(path))]
+        rows = [r for path in paths for r in parse(path.stem, base.read_raw(path))]
         con = base.scratch_con()
         try:
             base.rows_table(con, "rows", SCHEMA, rows)

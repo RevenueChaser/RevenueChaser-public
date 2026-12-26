@@ -86,6 +86,37 @@ def test_a_held_copy_that_cannot_be_asked_again_does_not_stop_the_newer_lists(se
     assert (sec13f_list.raw_dir() / "2026q2.txt").read_bytes() == LIST
 
 
+def test_a_dead_link_of_an_older_quarter_does_not_stop_the_newer_lists_and_a_dropped_connection_does(
+        sets, monkeypatch):
+    sets.routes.insert(0, (Q2, b"gone", 404, {}))
+    ctx, out = _run()
+    assert [p.stem for p in sec13f_list.held()] == ["2026q3"] and len(out) == 1
+    assert any("2026q2 is missing" in n for n in ctx.notes)
+    (sec13f_list.raw_dir() / "2026q3.txt").unlink()
+    asked, get = len(sets.calls(Q3)), sec.get
+
+    def dropped(ctx, pacer, url, **kw):
+        if url.endswith(Q2):
+            raise base.SourceError("connection dropped", transport=True)
+        return get(ctx, pacer, url, **kw)
+    monkeypatch.setattr(sec, "get", dropped)
+    with pytest.raises(base.SourceError):
+        _run()
+    assert len(sets.calls(Q3)) == asked
+
+
+def test_a_backfill_types_the_held_lists_again_and_a_stray_file_is_no_list(sets, monkeypatch):
+    _run()
+    (sec13f_list.raw_dir() / "readme.txt").write_bytes(LIST)
+    assert sec13f_list.arrived_after(0.0) == [date(2026, 6, 30), date(2026, 9, 30)]
+    parse = sec13f_list.parse
+    monkeypatch.setattr(sec13f_list, "parse", lambda q, body: parse(q, body)[:1])
+    ctx = base.RunContext(run_id="r2", dataset=sec13f_list.NAME, sleep=lambda s: None)
+    sec13f_list.DATASET.backfill(ctx, None, date(2026, 11, 18))
+    sql = f"SELECT quarter, cusip FROM read_parquet({base.sql_path(sec13f_list.parquet_path())}) ORDER BY 1"
+    assert duckdb.connect().execute(sql).fetchall() == [("2026q2", "037833100"), ("2026q3", "037833100")]
+
+
 @pytest.mark.parametrize("status", [403, 429, 503])
 def test_a_refusal_for_a_held_copy_stops_the_run(sets, status):
     _held_copy(sets, (b"slow down", status))

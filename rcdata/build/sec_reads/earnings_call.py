@@ -18,6 +18,9 @@ the year before this one), for the model to mark kept / slipped / dropped, and t
 filed there first and the call only confirms it. Neither moves the hash, so a call read once is not asked again when
 its context changes.
 
+**The order** is the watch lists first, then the rest, each by its next report day (:func:`ask_order`): a call read
+after the company's next report is too late for Earnings Radar's R8 (#2719). Never by price or news.
+
 **The accession** is ``<ticker>:<quarter>``, plus ``+<release accession>`` when one is paired, so a new call and a
 release that arrives after its call are each a new filing, asked by the run itself (``reads.stale_reason``). The
 question's first pass waits for ``reread`` like every question.
@@ -32,11 +35,12 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
+from ....core.identity.sources import norm_ticker
 from ... import call_read, read
 from .. import base
-from ..fundamentals import common
+from ..fundamentals import common, transcripts
 from .questions import Input, Question, register, writer_for
 
 logger = logging.getLogger(__name__)
@@ -88,6 +92,27 @@ def scope() -> list[str]:
     _ready()
     tickers = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
     return sorted(_tickers_by_cik(tickers)) if tickers else []
+
+
+def ask_order(ciks: list[str]) -> list[str]:
+    """``ciks`` with the watch lists' companies first, then the rest, each part by its next report day, soonest first; a
+    company with no coming report on the calendar goes last in its part. The calendar cannot be read: a log line, and
+    the companies keep the order they came in, because an order is no reason to ask nothing."""
+    try:
+        tickers = {str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""}
+        today = datetime.now(timezone.utc).date()
+        coming = {}
+        for e in read.earnings_events(start=today, end=today + timedelta(days=transcripts.CALENDAR_DAYS)):
+            coming.setdefault(common.norm_cik(e.get("cik")), e["report_date"])          # the rows come by date
+        listed = transcripts.watch_tickers()
+        if not listed:
+            logger.warning("%s: no watch list read, the next report day alone orders the companies", ID)
+        watched = {cik for cik, ts in _tickers_by_cik(tickers).items()
+                   if any(norm_ticker(t) in listed for t in ts)}
+    except Exception as e:  # noqa: BLE001 - see above
+        logger.warning("%s: no order, the companies are asked by CIK: %s", ID, e)
+        return list(ciks)
+    return sorted(ciks, key=lambda c: (c not in watched, coming.get(c, date.max)))
 
 
 def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> dict | None:
@@ -198,7 +223,7 @@ EARNINGS_CALL = Question(
     inputs=inputs, parse=call_read.parse, check=call_read.check, provider=writer_for(ID)[0], model=writer_for(ID)[1],
     max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=call_read.MAX_CHARS,
     # #2364: at 6,000 three of five calls were cut on 22 Dec 2026; finished at more room, the longest took 7,614.
-    max_tokens=8_000)
+    max_tokens=8_000, order=ask_order, stamp_reading=True)
 
 
 def register_all() -> None:

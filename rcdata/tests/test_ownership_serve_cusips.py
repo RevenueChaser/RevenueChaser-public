@@ -190,7 +190,7 @@ def test_a_quarters_cusips_not_on_the_13f_list_are_counted_not_dropped(monkeypat
     sec13f_list.raw_dir().mkdir(parents=True, exist_ok=True)
     (sec13f_list.raw_dir() / "2026q3.txt").write_bytes(b"".join(
         f"{c} {'ISSUER':<30}{'COM':<39}E\n".encode() for c, _ in rest)
-        + f"{top} {'DELETED':<30}{'COM':<20}*D*{'':<16}E\n".encode())
+        + f"{top} {'DELETED':<30}{'COM':<20}*D*{'':<16}E\n{top} {'AN OPTION':<30}{'CALL':<39}E\n".encode())
     sec13f_list.DATASET.to_parquet_all(base.RunContext(run_id="l1", dataset=sec13f_list.NAME), [])
     _serve()
     detail = _issues()[("cusip_not_listed", "2026-09-30")]

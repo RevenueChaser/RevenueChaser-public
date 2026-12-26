@@ -1,5 +1,5 @@
 /**
- * The left rail of every screen: the RevenueChaser mark, then the boards in v1's groups (SH2). A group's name opens and
+ * The left rail of every screen: the RevenueChaser mark, then the boards in the menu's groups (SH2). A group's name opens and
  * closes it, as v1's sidebar does (avo 23 Dec 2026 23:46, "v1 deki click to expand klasor duzenini unutma"), and the
  * browser remembers the closed ones. Arriving at a board in a closed group opens that group again, v1's `navOpenGroup`.
  */
