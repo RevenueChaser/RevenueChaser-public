@@ -4,7 +4,8 @@ avo, 7 Dec 2026 12:13 Amsterdam (card answer): "Welcome v2'de tek blok". The for
 slice 1 against the K6 report of 2026-08-15 (composite 0.40, Low): the positions of 2026-08-11 give 0.393.
 
 - Per contract, ``net = long - short`` of the group the leg reads (TFF leveraged money, Disaggregated managed
-  money), futures only, one row per weekly positions date (the Tuesday).
+  money), futures only, one row per week: its newest positions date (the CFTC reports
+  two a week since 14 Dec 2026, #3020).
 - ``level_z = (net - mean) / std`` over the ``window_weeks`` rows ending with and including that week (sample std).
 - A leg is the median of ``abs(level_z)`` over its contracts on the newest week **all** of them carry; the composite
   is the legs' weighted sum. Magnitude, not direction: a risk regime, not a signal.
@@ -100,6 +101,8 @@ def legs(rows: list[dict], rule: dict) -> list[dict]:
         if wide is not None and not wide.empty:
             # A named contract with no row is an empty column, so the leg has no z: never a median over fewer.
             wide = wide.reindex(columns=contracts(leg))
+            # The window counts weeks, so a week with two reports is one row: its newest (#3020).
+            wide = wide.groupby(wide.index.to_period("W")).tail(1)
             z = (wide - wide.rolling(window, min_periods=window).mean()) / wide.rolling(
                 window, min_periods=window).std(ddof=1)
             med = z.abs().median(axis=1, skipna=False).dropna()
