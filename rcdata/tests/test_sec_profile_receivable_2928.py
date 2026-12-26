@@ -164,6 +164,10 @@ def test_a_stand_in_name_goes_when_one_named_customer_has_its_share():
     assert names(("Customer", 0.34), ("One customer", 0.34)) == ["Customer"]
     assert names(("Customer A", 0.18), ("Customer B", 0.18), ("One customer", 0.3)) == [
         "Customer A", "Customer B", "One customer"]
+    # Its own sentence, not the tagged list: about the same share is no proof that it is the same customer.
+    for share, quote in ((0.12, "A second customer accounted for 12% of revenue."), (0.125, "One customer was 12.5%.")):
+        got = _customers({"name": "Acme", "share": 0.12}, {"name": "One customer", "share": share, "quote": quote}, message=quote)
+        assert [c["name"] for c in got] == ["Acme", "One customer"]
     assert names(("Acme", None), ("Customer B", None), ("Customer C", 0.2)) == ["Acme", "Customer B", "Customer C"]
 
 
@@ -186,21 +190,39 @@ def test_one_customer_under_a_short_and_a_long_name_stays_once():
         "Servicios Liverpool, S.A. de C.V."]
     assert names(("Nevada Power", None), ("Sierra Power and Nevada Power", 0.138)) == ["Sierra Power and Nevada Power"]
     assert names(("Acme", 0.1), ("Acme Pacific", 0.2), ("Bolt", 0.1)) == ["Acme", "Acme Pacific", "Bolt"]
+    # Two sentences, or one that says "each", speak of two customers.
+    each = "Toyota and Toyota Tsusho each were 10% of revenue."
+    for one, two in ((each, each), ("Toyota was 10% of revenue.", "Toyota Tsusho was 10% of revenue.")):
+        got = _customers({"name": "Toyota", "share": 0.1, "quote": one}, {"name": "Toyota Tsusho", "share": 0.1, "quote": two},
+                         message=f"{one}\n{two}")
+        assert [c["name"] for c in got] == ["Toyota", "Toyota Tsusho"]
 
 
 @pytest.mark.parametrize("name", ["10 Customers", "Top Five Customer", "Three Largest Clearing Members", "Customers",
                                   "No Single Customer", "Managed Care", "Medicare Advantage", "Distributors",
-                                  "Other third-party payors", "Consumer & Retail", "State and local government"])
+                                  "Other third-party payors", "Consumer & Retail", "State and local government",
+                                  "Three largest wholesalers", "Several customers", "Business to business (B2B)", "Enterprise"])
 def test_a_group_or_a_kind_of_customer_is_no_party_and_is_not_sent(context, name):
     assert _customers({"name": name, "share": 0.2}, {"name": "Acme", "share": 0.1}, message="Company: X")[0]["name"] == "Acme"
     assert f"- {name}" not in context([_row(name, 0.2), _row("Acme", 0.1)])
 
 
 @pytest.mark.parametrize("name", ["Customer 1", "One customer", "Two Customer", "U.S. Government", "Medicare", "Walmart Inc",
-                                  "BJ's Wholesale Club", "Best Buy", "Department of War", "7-Eleven Inc", "Dollar Tree"])
+                                  "BJ's Wholesale Club", "Best Buy", "Department of War", "7-Eleven Inc", "Dollar Tree",
+                                  "Direct Energy", "Consumers Energy", "Enterprise Products Partners", "Partners HealthCare",
+                                  "Top Customer", "Distributor"])
 def test_a_party_with_a_name_or_a_label_stays(context, name):
-    assert _customers({"name": name, "share": 0.2}, message="Company: X")[0]["share"] == 0.2
-    assert f"- {name}: 20.0% of revenue" in context([_row(name, 0.2)])
+    # Beside a group, which goes: a rule that drops nothing would pass this test otherwise.
+    got = _customers({"name": "10 Customers", "share": 0.3}, {"name": name, "share": 0.2}, message="Company: X")
+    assert [(c["name"], c["share"]) for c in got] == [(name, 0.2)]
+    sent = context([_row("10 Customers", 0.3), _row(name, 0.2)])
+    assert f"- {name}: 20.0% of revenue" in sent and "10 Customers" not in sent
+
+
+def test_a_group_of_suppliers_is_dropped_and_a_supplier_stays():
+    prof = sec_profile.parse(json.dumps({"summary": "S.", "suppliers": [{"name": "Five Unrelated Suppliers"},
+                                                                        {"name": "Direct Energy"}, {"name": "Vendor A"}]}))
+    assert [s["name"] for s in sec_profile.check(prof, "Company: X")["suppliers"]] == ["Direct Energy", "Vendor A"]
 
 
 def test_a_vendor_tagged_among_the_customers_is_not_sent(context):
@@ -212,18 +234,34 @@ def test_a_threshold_is_no_share():
     assert _checked("Acme and Bolt each accounted for more than 10% of revenue.", 0.1)["share"] is None
     assert _checked("Customers that were 10% or more of revenue: Acme.", 0.1)["share"] is None
     assert _checked("Acme was 10% of revenue; no other customer was more than 10%.", 0.1)["share"] == 0.1
-    assert _checked("Customers that were 10% or more of revenue: Acme.", 0.11)["share"] == 0.11
+    quote = "Customers that were 10% or more of revenue: Acme."
+    assert _checked(quote, 0.11)["share"] == 0.11
+    for words in ("more than ten percent", ">10%", "greater than or equal to 10%"):
+        assert _checked(f"Acme was {words} of revenue.", 0.1)["share"] is None
+    # Its own tagged line at the figure is taken at its word (Knowles); two named ones at it are a threshold (Tripadvisor).
+    tag = "- {}: 10.0% of revenue in the year ended 2026-06-30\n"
+    one = "Company: X\n" + tag.format("Customer B") + tag.format("Acme Inc")
+    assert _checked(quote, 0.1, one + quote)["share"] == 0.1
+    assert _checked(quote, 0.1, one + tag.format("Bolt") + quote)["share"] is None
 
 
 def test_a_share_of_a_part_of_the_sales_is_taken_out():
     assert _checked("Acme was 41.4% of the total aeronautical revenues.", 0.414)["share"] is None
     assert _checked("Acme was 34.8% of the segment's total net revenues.", 0.348)["share"] is None
     assert _checked("Acme, in the lease revenue line, was 12% of our total revenues.", 0.12)["share"] == 0.12
+    for words in ("the revenue of our Aerospace segment", "our rental income", "the division's sales"):
+        assert _checked(f"Acme was 40% of {words}.", 0.4)["share"] is None
+    for more in ("and 45% of Aerospace segment revenue", "in 2026; rental revenues are straight-line",
+                 "excluding inter-segment sales"):
+        assert _checked(f"Acme accounted for 22% of revenue {more}.", 0.22)["share"] == 0.22
     row = "Acme 13.4 % 14.3 % 14.6 %"
     head = "Customers {} Year ended December 31, 2023 2024 2025\u200b\n"
     for base, kept in (("based on the percentage of regulated revenues", None), ("Percentage of Asur Colombian Revenues", None),
                        ("percentage of total revenues", 0.146), ("", 0.146)):
         assert _checked(row, 0.146, f"Company: X\n{head.format(base)}{row}")["share"] == kept
+    # The nearest heading counts, not one of another table above it.
+    far = "Income as a percentage of segment revenues\n" + "Other text. " * 60 + "\nCustomers over 10% of total revenues\n"
+    assert _checked(row, 0.146, f"Company: X\n{far}{row}")["share"] == 0.146
     # The quote's own percent is another one: it says nothing against the tagged share (CoreWeave of Core Scientific).
     tagged = "- Acme: 20.5% of revenue in the year ended 2026-06-30\n"
     quote = "Acme is 100% of our Colocation segment revenue."
@@ -238,6 +276,7 @@ def test_one_share_of_two_customers_together_is_no_share_of_each():
     assert shares("Sierra and Nevada 136,730 13.8 133,108 15.1") == [None, None]
     assert shares("Sierra and Nevada each accounted for 13.8% of revenue.") == [0.138, 0.138]
     assert shares("Sierra and Nevada were 13.8% and 13.8% of revenue.") == [0.138, 0.138]
+    assert shares("Sierra and Nevada both accounted for 13.8% of revenue.") == [0.138, 0.138]
 
 
 def test_a_stand_in_and_the_name_from_two_chunks_become_one():

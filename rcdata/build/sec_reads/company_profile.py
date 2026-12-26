@@ -223,7 +223,8 @@ NOT_REPORTED = "not reported"
 #: Real estate investment trusts: Compustat's customer amounts are a tenant's yearly base rent there, not revenue (PINE).
 REIT_SIC = "6798"
 #: A vendor or supplier without its name, which some filers tag on the customers' axis: "Vendor A", "Two Supplier".
-VENDOR = re.compile(r"(?:(?:first|second|third|one|two|three|major)\s+)*(?:vendor|supplier)s?(?:\s+\w+)?", re.I)
+VENDOR = re.compile(r"(?:(?:first|second|third|one|two|three|major)\s+)*(?:vendor|supplier)s?"
+                    r"(?:\s+(?:[a-z]|\d+|one|two|three|four|five))?", re.I)
 
 
 def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
