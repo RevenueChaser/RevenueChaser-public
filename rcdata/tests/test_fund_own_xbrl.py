@@ -211,9 +211,10 @@ def test_two_tags_that_disagree_beyond_rounding_are_not_chosen_between():
 
 def test_two_round_figures_disagree_by_the_rounding_the_filer_states():
     # Few digits say nothing here: 50 and 48 trillion are two figures when both are given to the million.
-    to_million, to_trillion = 'decimals="-6"', 'decimals="-12"'
+    to_million, to_trillion, exact = 'decimals="-6"', 'decimals="-12"', 'decimals="INF"'
     for tags in ((_tag("Revenue", "50,000,000", more=to_million), _tag("Revenue", "48,000,000", more=to_million)),
-                 (_tag("Revenue", "48,000,000", more=to_million), _tag("Revenue", "50,000,000", more=to_million))):
+                 (_tag("Revenue", "48,000,000", more=to_million), _tag("Revenue", "50,000,000", more=to_million)),
+                 (_tag("Revenue", "48,000,000", more=exact), _tag("Revenue", "50,000,000", more=exact))):
         _on_disk(_report(*tags))
         assert ("revenue", YEAR[1]) not in _typed()
     _on_disk(_report(_tag("Revenue", "49,600,000", more=to_million),
@@ -224,6 +225,7 @@ def test_two_round_figures_disagree_by_the_rounding_the_filer_states():
 def test_a_lost_sign_in_a_part_of_a_sum_costs_the_report_not_the_part_alone():
     # Without the minority owners' part the group's profit would be served as the shareholders'.
     minority, minus = "ProfitLossAttributableToNoncontrollingInterests", 'sign="-"'
+    owners = "ProfitLossAttributableToOwnersOfParent"
     body = fx.tm_facts()
     body["facts"]["ifrs-full"][minority] = {"units": {"JPY": [
         fx._fact(1e9, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025, BEFORE[0])]}}
@@ -231,8 +233,12 @@ def test_a_lost_sign_in_a_part_of_a_sum_costs_the_report_not_the_part_alone():
              _tag(minority, "1,000", "b", more=minus))
     _on_disk(_report(*parts))
     assert ("revenue", YEAR[1]) not in _typed(body)
-    _on_disk(_report(*parts, _tag("ProfitLossAttributableToOwnersOfParent", "8,800")))    # as Guardforce AI tells it
+    _on_disk(_report(*parts, _tag(owners, "8,800")))                 # as Guardforce AI tells it
     assert _values(_typed(body))[("net_income", YEAR[1])] == 88_000_000
+    body["facts"]["ifrs-full"][owners] = {"units": {"JPY": [         # the owners' own sign lost as well
+        fx._fact(9e9, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025, BEFORE[0])]}}
+    _on_disk(_report(*parts, _tag(owners, "8,800", more=minus), _tag(owners, "9,000", "b", more=minus)))
+    assert ("revenue", YEAR[1]) not in _typed(body)
 
 
 def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():

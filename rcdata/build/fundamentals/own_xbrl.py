@@ -118,11 +118,12 @@ def _digits(value: float) -> int:
 
 def _agree(exact: float, rounded: float, decimals: str | None) -> bool:
     """Whether ``rounded`` is ``exact`` with fewer digits (one step of its last digit is allowed, for a cut figure). The
-    step is the filer's own (``decimals``: -6 is the million); ``INF`` or none, and it is read off the digits."""
+    step is the filer's own (``decimals``: -6 is the million, ``INF`` an exact figure); none, and it is read off the
+    digits."""
     if not rounded:
         return True
     try:
-        step = 10.0 ** -int(decimals)
+        step = 1e-9 * abs(rounded) if decimals == "INF" else 10.0 ** -int(decimals)
     except (TypeError, ValueError):
         step = 10 ** (math.floor(math.log10(abs(rounded))) - _digits(rounded) + 1)
     return abs(exact - rounded) <= step * 1.0001
@@ -194,7 +195,7 @@ def _broken_sum(body: dict, found: dict, signs: set[tuple]) -> str | None:
         tag = {**facts.IFRS_AS_GAAP, **facts.IFRS_COLLECT}.get(concept, concept)
         own = "ProfitLossAttributableToOwnersOfParent" if taxonomy == "ifrs-full" else "NetIncomeLoss"
         if _secs(body, key) is None and (tag in facts.DEBT_TAGS or tag == sec_edgar._MINORITY_PART
-                                         and (taxonomy, own, *span) not in found):
+                                         and (taxonomy, own, *span) not in found.keys() - signs):
             return concept
     return None
 
