@@ -70,6 +70,20 @@ def test_against_the_fund_of_the_industry_group_then_the_sectors():
     assert alone["sector"] is None and alone["reports"][0]["rel"] is None and alone["windows"]["8"]["rel"]["all"]["n"] == 0
 
 
+def test_without_the_industry_list_the_companys_own_lines_stand(monkeypatch):
+    def unreadable():
+        raise around.read.JobListUnreadable("no list")
+    with rows.stores():
+        monkeypatch.setattr(around.rotation_reference, "industry_groups", unreadable)
+        got = around.answer(rows.TICKER, rows.CARD, rows.TODAY)
+    assert got["sector"] is None and got["windows"]["8"]["own"]["all"]["n"] == 8
+
+
+def test_an_estimate_that_is_no_number_puts_a_report_on_neither_side():
+    got = _answer(reported=[{**r, "eps_estimate": float("nan")} for r in rows.earnings()])
+    assert {(r["est"], r["beat"]) for r in got["reports"]} == {(None, None)} and got["windows"]["8"]["own"]["not"]["n"] == 0
+
+
 def test_the_priced_move_opens_at_the_last_close_and_is_as_large_down_as_up():
     got = _answer()
     level = got["coming"]["own"]["line"][20]

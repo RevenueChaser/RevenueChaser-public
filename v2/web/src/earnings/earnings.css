@@ -123,7 +123,9 @@
 .rc-er-around path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .rc-er-around path[data-line='past'] { stroke: var(--muted); opacity: 0.5; }
 .rc-er-around path[data-line='lead'] { stroke: var(--bright); stroke-width: 1.8; }
-.rc-er-around g[data-line] path { stroke: var(--line); stroke-width: 2.5; }
+.rc-er-around g[data-line] path { stroke: var(--data-1); stroke-width: 2.5; }
+.rc-er-around g[data-line='beat'] path { stroke: var(--pos); }
+.rc-er-around g[data-line='not'] path { stroke: var(--neg); }
 .rc-er-around g[data-line] path[data-partial] { stroke-dasharray: 5 5; }
 .rc-er-around [data-priced] polygon { fill: var(--data-2); opacity: 0.1; }
 .rc-er-around [data-priced] path { stroke: var(--data-2); stroke-dasharray: 2 4; }

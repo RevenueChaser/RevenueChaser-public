@@ -1,6 +1,6 @@
 /** The price from four weeks before to four weeks after each of the last reports, their average, the coming report's own line and
  * the move the options price for it (C47). Read from the stores when a name is opened; past moves only, and no score reads them. */
-import { useEffect, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
 
 import { readLive } from '../board/live';
 import { Legend, SegmentedControl } from '../components';
@@ -48,6 +48,7 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
   const basis = a.sector === null ? 'own' : picked;
   const d = drawn(a, window, basis, split);
   const short = d.means.filter((m) => m.line === null);
+  const met = d.past.filter((r) => r.counts && r[basis] !== null && r.eps !== null && r.eps === r.est).length;
   const least = split ? a.side_needs : a.needs;
   const count = (n: number) => `${n} report${n === 1 ? '' : 's'}`;
   return (
@@ -55,14 +56,14 @@ function Panel({ a, window }: { a: Answer; window: Window }) {
       <div className="rc-er-around-tools">
         <SegmentedControl
           label="Move" options={[OWN, SECTOR]} selected={basis === 'own' ? OWN : SECTOR} onSelect={(v) => setBasis(v === OWN ? 'own' : 'rel')}
-          off={a.sector === null ? { [SECTOR]: 'No price of a sector fund is stored for this company.' } : {}}
+          off={a.sector === null ? { [SECTOR]: 'No sector fund can be read for this company.' } : {}}
         />
         <SegmentedControl label="Average" options={['All', 'Beat or not']} selected={split ? 'Beat or not' : 'All'} onSelect={(v) => setSplit(v !== 'All')} />
       </div>
       <Chart a={a} d={d} basis={basis} />
       <Legend
         entries={[
-          ...d.means.filter((m) => m.line !== null).map((m) => ({ name: m.name, token: m.token, value: count(m.n) })),
+          ...d.means.filter((m) => m.line !== null).map((m) => ({ name: m.name, token: m.token, value: `${count(m.n)}${m.key === 'not' && met > 0 ? `, ${met} met` : ''}` })),
           ...(d.lead.line === null ? [] : [{ name: d.lead.name, token: '--bright' }]),
           ...(d.others.length === 0 ? [] : [{ name: 'Each past report', token: '--muted', strength: 0.5 }]),
           ...(basis === 'own' && a.implied !== null ? [{ name: `Options priced ±${(a.implied.pct * 100).toFixed(1)}%`, token: '--data-2', strength: 0.5 }] : []),
@@ -142,7 +143,7 @@ function Chart({ a, d, basis }: { a: Answer; d: Drawn; basis: Basis }) {
         <line x1={x(zero)} x2={x(zero)} y1={TOP} y2={H - FOOT} data-report="true" />
         {d.others.map((line, i) => <path key={i} d={path(line)} data-line="past" />)}
         {d.means.map((m) => m.line !== null && (
-          <g key={m.key} style={{ '--line': `var(${m.token})` } as CSSProperties} data-line={m.key}>
+          <g key={m.key} data-line={m.key}>
             <path d={path(m.line, 0, m.partial === null ? end : m.partial - 1)} />
             {m.partial !== null && <path d={path(m.line, m.partial - 1)} data-partial="true" />}
           </g>
@@ -175,6 +176,7 @@ function Table({ a, d, basis }: { a: Answer; d: Drawn; basis: Basis }) {
   const figures = (line: Line) => line.map((v, i) => <td key={i} data-tone={toneOf(v)} data-after={i === a.before.length || undefined}>{points(v)}</td>);
   return (
     <table className="rc-er-table" aria-label="Moves around each report">
+      {d.past.slice(0, -1).some((r) => r.cut) && <caption>Below the amber line the EPS numbers are of another kind than above it.</caption>}
       <thead>
         <tr>
           <th colSpan={a.before.length} scope="colgroup">% to the report</th>
@@ -183,7 +185,7 @@ function Table({ a, d, basis }: { a: Answer; d: Drawn; basis: Basis }) {
         <tr>{columns.map((n) => <th key={n} scope="col" data-after={n === a.after[0] || undefined}>{column(n)}</th>)}</tr>
       </thead>
       <tbody data-sum="true">
-        <tr><th colSpan={columns.length} scope="rowgroup">{`Average of ${d.averages.all.n}, and how many rose`}</th></tr>
+        <tr><th colSpan={columns.length} scope="rowgroup">{`Average of ${d.averages.all.n}, and how many ${basis === 'own' ? 'rose' : 'did better'}`}</th></tr>
         <tr>{figures(d.averages.mean)}</tr>
         <tr>{d.averages.rose.map(([up, n], i) => <td key={i} data-after={i === a.before.length || undefined}><small>{n === 0 ? '—' : `${up} of ${n}`}</small></td>)}</tr>
       </tbody>
@@ -199,7 +201,6 @@ function Table({ a, d, basis }: { a: Answer; d: Drawn; basis: Basis }) {
           <tr>{figures(r[basis]?.moves ?? missing)}</tr>
         </tbody>
       ))}
-      {d.past.slice(0, -1).some((r) => r.cut) && <caption>Below the amber line the EPS numbers are of another kind than above it.</caption>}
     </table>
   );
 }

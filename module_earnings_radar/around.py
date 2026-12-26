@@ -11,6 +11,8 @@ always one the card shows too.
 """
 from __future__ import annotations
 
+import logging
+import math
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, prices, rotation_reference
@@ -20,6 +22,8 @@ from revenuechaser.rcdata import read
 
 from . import shown
 from .stored_inputs import _as_date
+
+logger = logging.getLogger(__name__)
 
 #: Sessions on either side of the last untouched close: four weeks.
 SPAN = 20
@@ -122,13 +126,22 @@ def _closes(names: set[str], start: date) -> dict[str, Closes]:
 
 def _funds(ticker: str) -> list[tuple[str, str]]:
     """``(fund, what it holds)`` the company can be read against, the closest first: the first fund of its industry group,
-    then its sector's."""
+    then its sector's. None while the industry list cannot be read: the company's own lines need no fund."""
     row = next(iter(read.identity([ticker])), {})
     code, sector = str(row.get("ggroup") or ""), canonical_sector(row.get("sector"))
-    out = [(etfs[0], name) for group, name, _sector, etfs in rotation_reference.industry_groups() if group == code and etfs]
-    if sector in (by_sector := rotation_reference.sector_etf()):
+    try:
+        out = [(etfs[0], name) for group, name, _sector, etfs in rotation_reference.industry_groups() if group == code and etfs]
+        by_sector = rotation_reference.sector_etf()
+    except read.JobListUnreadable as exc:
+        logger.warning("moves around earnings of %s: no fund, %s", ticker, exc)
+        return []
+    if sector in by_sector:
         out.append((by_sector[sector], sector))
-    return [f for f in out if f[0] != ticker]
+    return [(fund.upper(), name) for fund, name in out if fund.upper() != ticker]
+
+
+def _number(v) -> float | None:
+    return float(v) if v is not None and math.isfinite(v) else None
 
 
 def _result_times(cik: str, since: date) -> list:
@@ -165,8 +178,10 @@ def _coming(card: dict, times: list, closes: Closes, fund: Closes | None, today:
              else day if kind == "bmo" else calendar.next_trading_day(day))
     day0, first, known = frame(day, first)
     days = sessions(day0, first)
-    if days[0] > max(closes):
+    if days[0] > today:
         return None, f"The next report, {day:%d %b %Y}, is more than four weeks away."
+    if days[0] > max(closes):
+        return None, f"The stored prices end on {max(closes):%d %b %Y}, before the four weeks ahead of the next report, {day:%d %b %Y}."
     view = _view(closes, fund, days)
     if view["own"]["line"] is None:
         return None, "The stored prices do not reach four weeks before the next report."
@@ -204,9 +219,9 @@ def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
         view = _view(own, against, sessions(day0, first))
         said = other.get(r["ending_fiscal_quarter"])
         unsure = said is not None and not _before(day) <= said <= calendar.next_trading_day(day)
-        eps, est = r["actual_eps"], r["street_mean_est"]
+        eps, est = _number(r["actual_eps"]), _number(r["street_mean_est"])
         reports.append({"day": r["report_date"], "day0": day0.isoformat(), "known": known, "eps": eps, "est": est,
-                        "beat": None if est is None else eps > est, "basis": r["eps_basis"],
+                        "beat": None if eps is None or est is None else eps > est, "basis": r["eps_basis"],
                         "unsure": said.isoformat() if unsure else "", "counts": view["own"]["line"] is not None and not unsure, **view})
     for i, report in enumerate(reports):                          # the EPS numbers change kind below this row (#2777)
         report["cut"] = i + 1 < len(reports) and report["basis"] != reports[i + 1]["basis"]
@@ -218,6 +233,11 @@ def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
         why = "This company is not on the Radar's page, so no coming report is drawn."
     elif own and not stored:
         coming, why = _coming(card, times, own, against, today)
+    # a second report inside a window moved that line too, so its row names it
+    frames = [(r["day"], date.fromisoformat(r["day0"])) for r in [*reports, *([coming] if coming else [])]]
+    for r in reports:
+        here = sessions(date.fromisoformat(r["day0"]), calendar.next_trading_day(date.fromisoformat(r["day0"])))
+        r["also"] = [day for day, day0 in frames if day != r["day"] and here[0] <= day0 < here[-1]]
     lead = coming or lead
     return {
         "ticker": ticker, "days": DAYS, "before": list(BEFORE), "after": list(AFTER), "needs": NEEDS, "side_needs": SIDE_NEEDS,

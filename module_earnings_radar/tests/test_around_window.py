@@ -70,3 +70,27 @@ def test_the_reports_of_a_company_whose_card_is_one_of_them_are_not_drawn_twice(
     with rows.stores():
         got = around.answer(rows.TICKER, {**rows.CARD, "day": "2026-10-22"}, rows.TODAY)
     assert (got["coming"], got["why"], len(got["reports"])) == (None, "", 8) and got["implied"]["pct"] == pytest.approx(0.064)
+
+
+def test_stored_prices_that_end_too_early_are_said_so_and_not_called_a_far_report():
+    old = rows.bars(rows.TICKER, rows.jumps(), 0.002, last=date(2026, 11, 20))
+    with rows.stores(closes=old):
+        got = around.answer(rows.TICKER, {**rows.CARD, "day": "2026-12-29"}, rows.TODAY)
+    assert got["coming"] is None
+    assert got["why"] == "The stored prices end on 20 Nov 2026, before the four weeks ahead of the next report, 29 Dec 2026."
+
+
+def test_a_window_that_holds_a_second_report_names_it():
+    close_by = [rows.REPORTS[0], ("2026-10-08", 1.2, 1.1, 0.04), *rows.REPORTS[1:]]
+    with rows.stores(reported=rows.earnings(close_by)):
+        got = around.answer(rows.TICKER, rows.CARD, rows.TODAY)["reports"]
+    assert [r["also"] for r in got[:3]] == [["2026-10-08"], ["2026-10-22"], []]
+
+
+def test_the_closes_are_the_cards_splits_taken_out_and_dividends_left_in(monkeypatch):
+    asked = []
+    with rows.stores():
+        real = around.prices.daily_bars
+        monkeypatch.setattr(around.prices, "daily_bars", lambda names, basis, start: asked.append(basis) or real(names, basis=basis, start=start))
+        around.answer(rows.TICKER, rows.CARD, rows.TODAY)
+    assert asked == ["nominal"]

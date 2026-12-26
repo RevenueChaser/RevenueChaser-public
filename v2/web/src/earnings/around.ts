@@ -6,7 +6,7 @@ export type Basis = 'own' | 'rel';
 export type Line = Array<number | null>;
 export type View = { line: Line | null; moves: Line };
 export type Report = {
-  day: string; day0: string; known: boolean; eps: number; est: number | null; beat: boolean | null; unsure: string; counts: boolean; cut: boolean;
+  day: string; day0: string; known: boolean; eps: number | null; est: number | null; beat: boolean | null; unsure: string; also: string[]; counts: boolean; cut: boolean;
   own: View; rel: View | null;
 };
 export type Mean = { n: number; line: Line | null; partial: number | null };
@@ -31,7 +31,7 @@ export const toneOf = (v: number | null): 'pos' | 'neg' | undefined => (v === nu
 
 /** What a report brought, in the numbers of its own row: the surprise is never summed over rows, whose EPS can be of two kinds (#2777). */
 export function epsWords(r: Report): string {
-  if (r.est === null) return 'no estimate stored';
+  if (r.eps === null || r.est === null) return r.eps === null ? 'EPS not stored' : 'no estimate stored';
   const by = Math.abs(r.eps - r.est).toFixed(2);
   if (r.eps === r.est) return 'met the estimate';
   return `${r.beat ? 'beat' : 'missed'} by $${by === '0.00' ? Math.abs(r.eps - r.est).toFixed(3) : by}`;
@@ -41,6 +41,7 @@ export function epsWords(r: Report): string {
 export function rowNotes(r: Report): string[] {
   return [
     ...(r.known ? [] : ['hour not known: +1d is two sessions']),
+    ...(r.also.length === 0 ? [] : [`these weeks also hold the report of ${r.also.map(dayOf).join(' and ')}`]),
     ...(r.unsure !== '' ? [`another source says ${dayOf(r.unsure)}: not in the averages`] : []),
     ...(r.own.line === null ? ['no price from four weeks before: not in the averages'] : []),
   ];

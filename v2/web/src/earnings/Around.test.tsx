@@ -58,7 +58,7 @@ it('beat and did not beat are two averages', async () => {
   press('Beat or not');
   expect([drawn('all'), drawn('beat'), drawn('not')]).toEqual([0, 1, 1]);
   expect(part().textContent).toContain('Beat3 reports');
-  expect(part().textContent).toContain('Did not beat3 reports');
+  expect(part().textContent).toContain('Did not beat3 reports, 1 met');
 });
 
 it('against the sector: the differences, the fund by its name, and no priced move, which is the company alone', async () => {
@@ -98,7 +98,7 @@ it('too few reports, no fund and a report far away each say so', async () => {
   expect(part().textContent).toContain('The next report, 18 Feb 2027, is more than four weeks away.');
   expect(part().textContent).toContain('hour not known: +1d is two sessions');
   const sector = screen.getByRole('button', { name: 'vs sector' });
-  expect([sector.getAttribute('aria-disabled'), sector.title]).toEqual(['true', 'No price of a sector fund is stored for this company.']);
+  expect([sector.getAttribute('aria-disabled'), sector.title]).toEqual(['true', 'No sector fund can be read for this company.']);
   fireEvent.click(sector);
   expect(screen.getByRole('button', { name: 'Own' }).getAttribute('aria-pressed')).toBe('true');
 });

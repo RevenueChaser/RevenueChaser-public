@@ -20,12 +20,13 @@ describe('words', () => {
     expect(epsWords(report({ eps: 0.504, est: 0.5, beat: true }))).toBe('beat by $0.004');
     expect(epsWords(report({ eps: 1, est: 1, beat: false }))).toBe('met the estimate');
     expect(epsWords(report({ est: null, beat: null }))).toBe('no estimate stored');
+    expect(epsWords(report({ eps: null, beat: null }))).toBe('EPS not stored');
   });
 
   it('a row says when its hour, its day or its price is not sure', () => {
     expect(rowNotes(report({}))).toEqual([]);
-    expect(rowNotes(report({ known: false, unsure: '2025-04-10', own: { line: null, moves: [] } }))).toEqual([
-      'hour not known: +1d is two sessions', 'another source says 10 Apr 2025: not in the averages', 'no price from four weeks before: not in the averages',
+    expect(rowNotes(report({ known: false, also: ['2025-05-01'], unsure: '2025-04-10', own: { line: null, moves: [] } }))).toEqual([
+      'hour not known: +1d is two sessions', 'these weeks also hold the report of 1 May 2025', 'another source says 10 Apr 2025: not in the averages', 'no price from four weeks before: not in the averages',
     ]);
   });
 
