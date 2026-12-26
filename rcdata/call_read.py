@@ -120,7 +120,7 @@ SYSTEM = (
     "\"previously 5%\", \"we are raising\"), now, for_company (better: more revenue, profit, margin or cash, or less cost; worse; or "
     "same: a range that only got narrower around its middle)}. A guide for a new period, and a figure that only stands above last year's or above the "
     "quarter just reported, is no move. Then value: raise, cut, mixed (some of the company's figures better AND some worse), reaffirm (\"we "
-    "continue to expect\", \"no change to our targets\"), withdraw, initiate (the first guide for its period), none "
+    "continue to expect\", \"no change to our targets\"), withdraw, initiate (every figure is the first guide for its period), none "
     "(only when guide is empty; it takes no quote).\n"
     "  not_in_guide: list of what management says the guide leaves OUT (\"excludes any effect of the merger\"): {item, source, "
     "quote}. What the guide includes or assumes is no item.\n"
@@ -141,19 +141,19 @@ SYSTEM = (
     "company's revenue or sales moved, the next ones profit or margin, or the largest segment: look for it in the release AND in the prepared speech, "
     "where the reason often stands some sentences after the number. kind, decided last, says what the reason "
     "is: event (a site opened, a law, a strike, a storm), one_off (a charge, a gain, an adjustment, an unusual quarter last year), price, volume (units, traffic, users, "
-    "balances), demand (also a market or a group of customers that buys more), mix, product (a launch, a better product or assortment, share won, an acquisition, a sale of assets), "
+    "balances), demand (also an end market, such as data centers or autos, or a group of customers that buys more), mix, product (a launch, a better product or assortment, share won, an acquisition, a sale of assets), "
     "customer (a contract, an order, a delivery put off), cost (input prices, headcount, pay, a "
     "cost program), efficiency (productivity, a better process, fixed costs spread over more sales), market (interest rates, the stock market, the economy), currency; or parts, "
-    "when the quote names ONLY the company's own segments, regions, product lines or lines of the income statement and nothing that says why THEY moved "
+    "when a sum is only split (sales into volume and price, comparable sales into traffic and ticket) or the quote names ONLY the company's own segments, regions, product lines or lines of the income statement and nothing that says why THEY moved "
     "(\"driven by 10% growth in segment X\", \"due to lower SG&A\"), or praise (\"disciplined execution\"). A quote "
-    "that names a part and a reason has the reason's kind. When a quote has only parts, take instead the sentence that says why the largest part moved; "
-    "when the text gives none, give no item.\n"
+    "that names a part and a reason has the reason's kind. When a quote has only parts, take instead the sentence that says why the largest part moved: what brought the "
+    "traffic, the volume or the segment's growth. Subject, direction and reason must fit together: sales that rose less than hoped because of weak demand are \"sales growth\", down.\n"
     "  risks: what management itself says is going wrong or may go wrong for the business from here on, at most 5, the "
-    "largest first: {told_as, risk (at most 200 characters, only from its quote), new (true when it happened or came up in this "
-    "quarter or is first told here; false when it was there before or the text says it was discussed before), source, "
-    "quote}. Regulators' findings, delays, lost customers, weaker demand, rising costs: a thing that would cost the company sales, "
+    "largest first: {risk (at most 200 characters, only from its quote), source, quote, ahead (what it will cost the company from here on, in at most 12 words, as "
+    "management tells it: sales, profit, cash or time; \"nothing said\" when it only explains the past quarter, or no harm is named), told_as, new (true when it happened or came up in this "
+    "quarter or is first told here; false when it was there before or the text says it was discussed before)}. Regulators' findings, delays, lost customers, weaker demand, rising costs: a thing that would cost the company sales, "
     "profit, cash or time. Few are better than five: many calls name one or two. told_as is how management itself tells it, decided "
-    "before the item is written: going_wrong (it hurts now), may_go_wrong (management itself expects or fears that it will hurt), over (it explains the past quarter, or is behind the company), "
+    "from ahead: going_wrong (it hurts now and goes on), may_go_wrong (management itself expects or fears that it will hurt), over (it explains the past quarter, or is behind the company), "
     "no_concern (management says it does not hurt the company, is a strength or a chance, or demand is above supply), controlled (solved, "
     "secured or fully offset), asked_only (the worry is the analyst's), usual (a season's swing, timing between quarters, a legal, accounting or closing "
     "caution, \"no assurance\", \"can be volatile\"), own_rule (what the company itself forbids, requires, planned or chose), if_only (a made-up "
@@ -181,8 +181,9 @@ SYSTEM = (
     "only Q&A follows), source, quote (for a true value)}.\n"
     "  tone_prepared, tone_answers: {value, quotes: [1 to 3 of {source, quote}]}: how management speaks of the business "
     "AHEAD in its prepared speech (before the first analyst turn), and in its answers to analysts: much_weaker, weaker, "
-    "mixed, stronger, much_stronger, or not_stated when it does not say. mixed means that good and bad news about the time ahead weigh about "
-    "the same; confident answers with a caution or one weak spot among them are stronger, and a worse past quarter alone is not weaker. Only management's own words in this call; no "
+    "mixed, stronger, much_stronger, or not_stated when it does not say. mixed means that management itself names good AND bad things ahead that "
+    "both matter for the whole company (growth, but a main market that stays weak, a product in trouble or costs that keep rising); one small caution among confident answers "
+    "is stronger, and a worse past quarter alone is not weaker. Only management's own words in this call; no "
     "comparison with another call, no guess about the share price.\n"
     "  roles_differ: list of the turns you cite whose role in brackets is wrong by what the turn says (an analyst's turn "
     "that is management answering): {source, role (operator, ir, management or analyst), quote (the words that show "
@@ -289,6 +290,8 @@ _CAUTION = re.compile(
     r"tougher Q[1-4]|for whatever reason|people (?:might|may) have questions|remains a factor|(?:no|not expect(?:ing)?(?: any| a)?|not see(?:ing)?(?: any| a)?|don't (?:expect|see)(?: any| a)?|without) "
     r"(?:\w+ )?(?:risks?|delays?|impacts?|disruptions?|pressure|slowdown)|(?:inflation|tariffs?|pressures?|headwinds?|costs?) (?:(?!not )\w+ ){0,2}(?:eas|abat|moderat|improv)(?:e|es|ed|ing)|"
     r"lower (?:\w+ )?(?:costs?|expenses?|tax rate))\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
+#: What the model writes where a risk's words name no harm from here on.
+_NOTHING_AHEAD = re.compile(r"(?:nothing|none|no harm|not (?:said|stated|named))\b", re.I)
 #: A paragraph that looks ahead: a guide's figure in one that does not may be a result.
 _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(?:s|ed|ion)|\bwill\b", re.I)
 #: A table's cell that says its unit or a note ("100 basis points", "$ 100 (unaudited)"); a year or a list's number opens a label.
@@ -584,6 +587,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
         if not out["risk"]:
             return None, "no risk"
+        if _NOTHING_AHEAD.match(_text(item.get("ahead"))):
+            return None, "told_as: nothing ahead"
         if kind == "may_go_wrong" and _CAUTION.search(out["risk"]):
             return None, "told_as: a caution"
     elif field == "roles_differ":
@@ -669,6 +674,12 @@ def parse(raw) -> dict | None:
                 out["dropped"].append({"field": field, "index": i, "why": why})
             else:
                 kept.append(shaped)
+        if field == "cause" and not kept:                   # the split by parts is still more than no reason at all
+            first = next((i for i, x in enumerate(items) if isinstance(x, dict) and _choice(x.get("kind"), ("parts",))), None)
+            shaped = _shape(field, {**items[first], "kind": ""})[0] if first is not None else None
+            if shaped:
+                kept.append(shaped)
+                out["dropped"] = [d for d in out["dropped"] if (d["field"], d["index"]) != (field, first)]
         out[field] = kept
     d = data.get("guide_direction") if isinstance(data.get("guide_direction"), dict) else {}
     out["guide_direction"] = {"value": _direction(d), "source": _source(d.get("source")),

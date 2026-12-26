@@ -259,3 +259,23 @@ def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out()
     assert {d["why"] for d in got["dropped"]} == {"kind: parts", "kind: praise", "told_as: no_concern", "told_as: asked_only", "told_as: usual", "told_as: own_rule",
                                                   "told_as: if_only", "told_as: open", "settled: yes", "settled: a range", "settled: nothing named",
                                                   "kind: figure", "kind: other_party"}
+
+
+def test_a_split_by_parts_is_the_reason_only_when_there_is_no_other():
+    said = "Costs rose on higher clinical expenses. Sales grew 5% on growth in segment X. Sales grew because hospitals bought more."
+    split = {"subject": "sales", "direction": "up", "reason": "growth in segment X", "source": "T0", "kind": "parts",
+             "quote": "Sales grew 5% on growth in segment X."}
+    real = {"subject": "sales", "direction": "up", "reason": "hospitals bought more", "source": "T0", "kind": "demand",
+            "quote": "Sales grew because hospitals bought more."}
+    assert [c["reason"] for c in check(said=said, cause=[split])["cause"]] == ["growth in segment X"]
+    assert [c["reason"] for c in check(said=said, cause=[split, real])["cause"]] == ["hospitals bought more"]
+    assert check(said=said, cause=[{**split, "kind": "praise"}])["cause"] == []
+
+
+def test_a_past_quarters_hit_with_nothing_ahead_is_no_risk():
+    said = "The storm cost us 1% of sales in the quarter. Freight costs will weigh on margin next year."
+    row = {"source": "T0", "told_as": "going_wrong", "new": True}
+    got = check(said=said, risks=[
+        {**row, "risk": "the storm cost 1% of sales", "quote": "The storm cost us 1% of sales in the quarter.", "ahead": "nothing said"},
+        {**row, "risk": "freight costs will weigh on margin", "quote": "Freight costs will weigh on margin next year.", "ahead": "lower margin"}])["risks"]
+    assert [r["risk"] for r in got] == ["freight costs will weigh on margin"]
