@@ -35,6 +35,7 @@ def test_every_llm_job_the_repo_runs_is_in_the_registry():
         "sec_reads.business.locate", "sec_reads.company.profile", "sec_reads.debt.note",
         "sec_reads.earnings.call",                        # an earnings call into fixed fields (#1915)
         "sec_reads.earnings.against",                     # the evidence against the same quarter (#1932)
+        "sec_reads.earnings.hard",                        # the analysts' hard questions (#2889)
         "news.reading",                                   # the hourly reading of the headline flow (#1234)
         "news.sentiment",                                 # the headline sentiment (avo 13 Dec 2026)
         "credit_report.reading",                          # the weekly credit report reading on EVREN (#2346)

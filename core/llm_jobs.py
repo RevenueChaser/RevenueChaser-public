@@ -56,6 +56,7 @@ class Job:
     #: DeepSeek only (``rcdata.build.sec_reads.questions.PROVIDERS``), so a ``claude`` pick there broke its import
     #: (#2266 LA1-F1, LA5-F1, LA5-M1-r): it is neither offered nor saved, and a stored one reads the default.
     writers: tuple[str, ...] = ()
+    model: str = ""         #: the default model when it is not the writer's first: the one the job was tried on
 
     def allows(self, slug: str) -> bool:
         return not self.writers or slug in self.writers
@@ -103,6 +104,10 @@ JOBS: dict[str, Job] = {
         Job("sec_reads.earnings.against", "SEC reads · earnings.against",
             "rcdata/build/sec_reads/earnings_against.py", env="RC_SEC_READS_PROVIDER",
             writers=SEC_READS_WRITERS),
+        # The analysts' hard questions (#2889): three short questions with one writer. EVREN only, thinking off, because
+        # its trial (25 Dec 2026) holds for that model alone; it asks about 11 requests a call.
+        Job("sec_reads.earnings.hard", "SEC reads · earnings.hard", "rcdata/build/sec_reads/earnings_hard.py",
+            paid_ok=False, writers=("evren",), model="evren-deepseek-v4.1-flash-nothink"),
         # The News board's hourly reading of the headline flow (#1234, avo 21 Nov 2026). EVREN by default like
         # every job here; the pass itself refuses to run on a paid writer unless it is started with
         # ``allow_paid``, because an hourly pass is a standing cost and a paid run needs avo's own word.
@@ -137,7 +142,7 @@ def default_provider(job_id: str) -> str:
 
 
 def default_model(job_id: str) -> str:
-    return llm_writers.get(default_provider(job_id)).models[0]
+    return get(job_id).model or llm_writers.get(default_provider(job_id)).models[0]
 
 
 def setting_fields() -> list[dict]:
@@ -225,7 +230,9 @@ def pair(job_id: str) -> tuple[str, str]:
         slug = default_provider(job_id)
     models = llm_writers.get(slug).models
     model = values.get(job.model_key)
-    return slug, (model if model in models else models[0])
+    if model not in models:
+        model = job.model if job.model in models else models[0]
+    return slug, model
 
 
 def client(job_id: str):

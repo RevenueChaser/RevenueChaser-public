@@ -133,3 +133,7 @@ _earnings_call.register_all()
 from .sec_reads import earnings_against as _earnings_against  # noqa: E402
 
 _earnings_against.register_all()
+# ``earnings.hard.*`` (#2889): the analysts' hard questions, two reads of their turns and a third of what both kept.
+from .sec_reads import earnings_hard as _earnings_hard  # noqa: E402
+
+_earnings_hard.register_all()

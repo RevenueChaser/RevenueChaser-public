@@ -15,15 +15,16 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 * **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
-* **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
-  shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
+* **The analysts' hard questions are their own read** (``earnings.hard``, #2889): the questions that name something weak,
+  each as the analyst's own sentence, only for the same call; never a score. They replaced the ``pushback`` rows of
+  ``earnings.against`` (#1932), half of which were plain questions (avo, 26 Dec 2026).
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
 """
 from __future__ import annotations
 
 import re
 
-from revenuechaser.rcdata import call_read
+from revenuechaser.rcdata import call_read, hard_questions
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026),
@@ -34,13 +35,10 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
 UNDRAWN = ("reported", "reconciliation", "call_format")
-#: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
-#: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
-AGAINST = "earnings.against"
-#: ``-3`` (7 Dec 2026, seed 1915, 237 items): numbers 0.4 % wrong, but labels held only for ``pushback`` (0 of 34
-#: wrong; miss 17 %, guide_cut 27 %, risk 38 %), so only the kinds in :data:`AUDITED_AGAINST_KINDS` are shown.
-AUDITED_AGAINST: frozenset[str] = frozenset({"earnings.against-3"})
-AUDITED_AGAINST_KINDS: frozenset[str] = frozenset({"pushback"})
+#: The analysts' hard questions (#2889), shown only for a prompt version that was tried on unused calls: ``-1`` showed 78
+#: turns of 29 calls, 8 of them plain questions (25 Dec 2026); avo chose it for the cards on 26 Dec 2026.
+HARD = "earnings.hard"
+AUDITED_HARD = frozenset({"earnings.hard-1"})
 #: The most peers the note names.
 PEER_LIMIT = 6
 
@@ -54,8 +52,6 @@ _UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", 
                     "deflected": "deflected"}
 _CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
 _PROMISE_WORD = {"kept": "kept", "slipped": "slipped", "dropped": "dropped"}
-_AGAINST_WORD = {"miss": "miss", "guide_cut": "softer outlook", "risk": "risk", "pushback": "analyst pushback",
-                 "flattering_one_off": "one-off lifts it", "other": ""}
 
 
 def _num(v) -> str:
@@ -209,19 +205,18 @@ def card(ticker: str) -> dict:
                              "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
             "hidden": bool(hidden), "peers": peers(ticker),
-            "against": against(cik, row.get("accession"))}
+            "hard": hard(cik, row.get("accession"))}
 
 
-def against(cik: str, accession) -> dict | None:
-    """The ``earnings.against`` answer of the same call, when its prompt passed its audit; else None."""
+def hard(cik: str, accession) -> list[dict]:
+    """The hard questions of the same call (``accession`` without its release), [] when it has no complete read."""
     from revenuechaser.rcdata import read
-    rows = read.sec_reads([cik], AGAINST)
+    rows = read.sec_reads([cik], HARD, statuses=("ok",))
     row = rows[0] if rows else None
-    if (row is None or not row.get("answer") or row.get("prompt_version") not in AUDITED_AGAINST
-            or row.get("accession") != accession):
-        return None
-    answer = row["answer"]
-    return {**answer, "against": [i for i in answer.get("against") or [] if i.get("kind") in AUDITED_AGAINST_KINDS]}
+    if (row is None or row.get("prompt_version") not in AUDITED_HARD
+            or row.get("accession") != str(accession or "").split("+")[0]):
+        return []
+    return hard_questions.shown(row["document"], row["answer"])
 
 
 # ── The card's blocks ───────────────────────────────────────────────────────────────────────────────────────────
@@ -311,11 +306,9 @@ def _promise_rows(a: dict) -> list[dict]:
     return rows
 
 
-def _against_rows(a: dict | None) -> list[dict]:
-    return [_row([_t(it.get("point")),
-                  _t(_amount(it.get("value"), it.get("unit") or "", it.get("value_high")), "val")],
-                 _tags((_AGAINST_WORD.get(it.get("kind") or "", ""), "bad")), _cite(it))
-            for it in (a or {}).get("against") or []]
+def _hard_rows(questions: list[dict] | None) -> list[dict]:
+    """The analyst's sentence; its words for the weak point stand behind the chip."""
+    return [_row([_t(q["sentence"] or q["words"], "said")], [], _cite({**q, "quote": q["words"]})) for q in questions or []]
 
 
 def blocks(c: dict) -> dict | None:
@@ -334,7 +327,7 @@ def blocks(c: dict) -> dict | None:
         ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
         ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
         ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),
-        ("Against the quarter", _against_rows(c.get("against"))))
+        ("Hard questions", _hard_rows(c.get("hard"))))
         if rows]
     checked = a.get("checked") or {}
     left = "Analyst figures, capital actions and one-offs of this read are not shown. " if c.get("hidden") else ""
