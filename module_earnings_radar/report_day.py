@@ -73,12 +73,15 @@ def decide(day: date, session: str | None, seen: Evidence, today: date, source: 
     result = min(near, key=lambda r: abs(r - day), default=None)
     if result is not None and result < day:
         return None                                                # it was out before the calendar's day: ``shown.own_report``
+    trades, during = traded(late) if late else (None, False)
+    if late and (late.date() == day or trades <= first):           # the calendar and the 8-K agree, also against a later stored day
+        return Decided(day, session, OUT, f"{filed} The result is stored for {result}." if result and result > day else "")
     if result is not None and result > day:
-        when = _session(late) if late and late.date() == result else None
-        return Decided(result, when, OUT, f"{named} The result is stored for {result}.")
+        own = result if calendar.is_trading_day(result) else calendar.next_trading_day(result)
+        when = _session(late) if late and own == late.date() else "premarket" if own == trades else None
+        return Decided(own, when, OUT, f"{named} The result is stored for {result}.")
     if late is not None:
-        trades, during = traded(late)
-        if late.date() == day or trades <= first or during and trades <= after:       # its own day, or its 8-K filed a session late
+        if during and trades <= after:                             # its 8-K was filed a session late
             return Decided(day, session, OUT)
         if result is not None:
             return Decided(day, session, OUT, f"The result is stored for {day}, as the calendar said. {filed}")
