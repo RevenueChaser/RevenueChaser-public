@@ -19,7 +19,7 @@ NAMES, CONTRACTS, DONE = OUT / "names.csv", OUT / "contracts_all.csv", OUT / "do
 MAX_DAYS = None  # no filter at all (avo 3 Dec 22:19: "hic filtre yapmadan")
 REREAD_DAYS = 28
 INDEXES = {"SPX": "CBOE", "NDX": "NASDAQ", "RUT": "RUSSELL", "VIX": "CBOE"}  # core/providers/ibkr_tws.py INDEXES; this file runs alone
-INDEX_EXPIRIES = 8
+INDEX_EXPIRIES = 6    # two to spare for nights that fail; four took 8,478 contracts (26 Dec)
 REREAD_CONTRACTS = 15_000  # a night, the new expiries counted in; the gateway hung after 34 to 37 thousand (3-4 Dec), and 28 days hold about 66,500
 FIELDS = ["conId", "symbol", "expiry", "right", "strike", "tradingClass", "multiplier", "added"]
 
