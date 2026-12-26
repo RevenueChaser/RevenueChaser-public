@@ -203,14 +203,14 @@ class Ingest:
     def _ask_again(self, now: float) -> None:
         """Every line and chart once more on the same connection; the source replaces the request it holds."""
         self.asked_again = True
+        if self.late:                                  # first, as in ``_sync``
+            self.source.subscribe_late(self.late)
         for sym in sorted(self.subscribed):
             self.source.subscribe(sym)
         for sym in sorted(self.charting):
             self._ask_chart(sym, now)
         for contract in self.options.values():
             self.source.subscribe_option(contract)
-        if self.late:
-            self.source.subscribe_late(self.late)
 
     # ── one step ──
     def step(self, now: float) -> None:
@@ -297,6 +297,9 @@ class Ingest:
             self.source.unsubscribe(sym)
             self.quoted.pop(sym, None)
             self.last.pop(sym, None)     # back on a line later, its first quote is news to a client that polls since
+        if late not in (None, self.late):              # before the new lines, so IBKR answers none of them while it gives late prices
+            self.source.subscribe_late(late)
+        self.late = late
         for sym in keep:
             if sym not in self.subscribed:
                 self.source.subscribe(sym)
@@ -312,9 +315,6 @@ class Ingest:
             if con_id not in self.options:
                 self.source.subscribe_option(options[con_id])
         self.options = dict(options)
-        if late not in (None, self.late):
-            self.source.subscribe_late(late)
-        self.late = late
 
     def _ask_chart(self, sym: str, now: float) -> None:
         self.source.subscribe_bars(sym)
