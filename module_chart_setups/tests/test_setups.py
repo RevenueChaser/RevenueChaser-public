@@ -40,9 +40,9 @@ def test_a_pivot_day_worked_out_by_hand():
 @pytest.mark.parametrize("day", [
     (109, 125, 108, 120, 3000),       # opens 9 % up
     (111, 125, 108, 109, 4000),       # gives the gap back: 9 % up at the close
-    (121, 125, 110, 120, 3000),       # 20 % up, and under its open
     (111, 125, 110, 120, 2400),       # 2.88 times the usual dollars
     (None, 125, 110, 120, 3000),      # no open
+    (121, 125, 110, 120, 3000),       # 20 % up, and under its open
 ])
 def test_a_day_that_misses_one_condition_is_no_pivot(day):
     assert _hits("episodic_pivot", _bars(_flat(30) + [day])) == []

@@ -94,7 +94,7 @@ describe('the screen', () => {
 
   it('a setup nobody met says so under its rule, and the other tab stands', async () => {
     const { container, rows, box, tab } = await open({ ...sample.envelope.data, episodic_pivot: [] });
-    await waitFor(() => expect(box()).toContain('none on one day in four'));
+    await waitFor(() => expect(box()).toContain('none on one day in three'));
     expect(container.textContent).toContain(NO_MATCH_TEXT);
     await tab('Squeeze');
     expect(rows()).toBe(2);

@@ -51,7 +51,7 @@ describe('the box over the list', () => {
   it('says the rule of the open tab, that nobody has measured it, and the example with its post', () => {
     const s = setupHead('episodic_pivot', HEAD, NOW);
     expect(s.rule).toContain('opens at least 10% above the last close');
-    expect(s.state).toBe('Counted over a year: about 1 company a day, and none on one day in four. Nobody knows yet whether these do better than the rest.');
+    expect(s.state).toBe('Counted over a year: about 1 company a day, and none on one day in three. Nobody knows yet whether these do better than the rest.');
     expect(s.example).toEqual({ text: 'MRNA, 19 Aug, the shared post', link: expect.stringMatching(/^https:\/\//) });
     expect(setupHead('squeeze', HEAD, NOW).example).toEqual({ text: 'NOW, 24 Sep, your own screenshot', link: null });
   });

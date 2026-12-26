@@ -39,7 +39,7 @@ SHOWN = {
         "title": "Squeeze", "counted": "about 8 companies a day",
         "example": {"ticker": "NOW", "day": "2026-09-24", "from": "your own screenshot", "link": None},
         "about": "The screenshot shows a squeeze over 20 days with the four averages in order. Our own choices: the indicator's usual "
-                 "2 deviations and 1.5 ranges, and the first day only, so that a company is listed once and not every day.",
+                 "2 deviations and 1.5 ranges, and the first day only. A squeeze that stops for a day and comes back is listed again.",
     },
     "ema200_touch": {
         "title": "EMA 200 touch", "counted": "about 59 companies a day",

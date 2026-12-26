@@ -472,7 +472,7 @@
      "from": "your own screenshot",
      "link": null
     },
-    "about": "The screenshot shows a squeeze over 20 days with the four averages in order. Our own choices: the indicator's usual 2 deviations and 1.5 ranges, and the first day only, so that a company is listed once and not every day.",
+    "about": "The screenshot shows a squeeze over 20 days with the four averages in order. Our own choices: the indicator's usual 2 deviations and 1.5 ranges, and the first day only. A squeeze that stops for a day and comes back is listed again.",
     "rule": "Listed when the stock is on the first day of a squeeze (two deviations of 20 closes are under 1.5 average true ranges), has its 8, 21, 50 and 200-day exponential averages in that order, the shortest on top, and trades at least $100M a day (price times the average volume of 10 days)."
    },
    "ema200_touch": {
