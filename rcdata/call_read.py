@@ -203,6 +203,10 @@ _NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
 #: A change against the quarter before, or against the last balance sheet.
 _SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|(?:prior|previous|last|preceding) quarter|"
                          r"\byear[- ]end\b", re.I)
+#: A list's bullet, at the start of a release paragraph.
+_BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-])\s")
+#: A word a release's file breaks in two ("Pu rified"), whose quote the model writes whole.
+_IN_LETTERS = re.compile(r"(?<=[A-Za-z]) (?=[A-Za-z])")
 #: The next figure of a quote, a year or a quarter's number aside.
 _NEXT_FIGURE = re.compile(r"(?<![\dq.,])(?!20[1-3]\d\b)\d", re.I)
 #: Words of an expectation, and of a result: the one nearest before a figure, in its own clause, says which it is.
@@ -584,7 +588,8 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
     if field == "guide" and prepared_separately and s[0] != "release":
         return "prepared remarks not in the call: guide from the release only"
     quote = item["quote"]
-    if not quoted(quote, s[1], whole_numbers=True):
+    if not quoted(quote, s[1], whole_numbers=True) and not (
+            s[0] == "release" and quoted(_IN_LETTERS.sub("", quote), _IN_LETTERS.sub("", s[1]), whole_numbers=True)):
         return "quote not in its source"
     if field == "guide" and item.get("words") and not quoted(item["words"], quote):
         return "words not in the quote"
@@ -640,9 +645,24 @@ def _change_sign(size: float, quote: str, percent: bool) -> str:
     return "" if not m else "+" if m["up"] else "−"
 
 
-def _vs_last_year(size: float, quote: str, percent: bool, call: tuple[int, int] | None) -> bool:
+def _list_heading(source: str, src: dict[str, tuple[str, str]]) -> str:
+    """The heading of the release list ``source`` is a bullet of ("Third quarter highlights, year over year:"), or ""."""
+    text = src[source][1]
+    bullet = _BULLET.match(text) if source.startswith("R") else None
+    at = int(source[1:])
+    while bullet and (above := src.get(f"R{(at := at - 1)}")):
+        mark = _BULLET.match(above[1])
+        if mark is None:
+            return above[1] if above[1].rstrip().endswith(":") else ""
+        if mark[1] != bullet[1]:
+            return ""
+    return ""
+
+
+def _vs_last_year(size: float, quote: str, percent: bool, call: tuple[int, int] | None, heading: str = "") -> bool:
     """Whether ``quote`` compares the change ``size`` with last year. Beside a change against another quarter, only the
-    words between this figure and the next one count. ``call``: the call's own year and quarter."""
+    words between this figure and the next one count; a quote that names no comparison takes its list's ``heading``.
+    ``call``: the call's own year and quarter."""
     def named(m: re.Match) -> str:
         nth = int(m["digit"]) if m["digit"] else _NTH.get(m["word"].lower())
         own = (m["year"] or m["before"]) and (nth is None or call is not None and nth == call[1])
@@ -655,6 +675,9 @@ def _vs_last_year(size: float, quote: str, percent: bool, call: tuple[int, int] 
         return any(near), not all(near) or bool(_SEQUENTIAL.search(text))
 
     last_year, other = compared(quote)
+    if heading and not last_year and not other:
+        last_year, other = compared(heading)
+        return last_year and not other
     if other:
         at = _figure(size, quote, percent)
         rest = quote[at.end():] if at else ""
@@ -681,7 +704,7 @@ def _one_way(quote: str) -> str:
     return "" if up == down else "up" if up else "down"
 
 
-def _mark_number(it: dict, call: tuple[int, int] | None) -> str:
+def _mark_number(it: dict, call: tuple[int, int] | None, heading: str) -> str:
     """A key number's span from its quote, and its ``change`` signed by the quote's words. A change that is not against
     last year, or whose side the words do not settle, is taken off: the level still stands. Returns why the whole item
     goes, or ""."""
@@ -692,7 +715,7 @@ def _mark_number(it: dict, call: tuple[int, int] | None) -> str:
     if it["change"] is not None:
         size = abs(it["change"])
         percent = "%" in it["change_unit"] or "percent" in it["change_unit"].lower()
-        sign = _change_sign(size, quote, percent) if _vs_last_year(size, quote, percent, call) else ""
+        sign = _change_sign(size, quote, percent) if _vs_last_year(size, quote, percent, call, heading) else ""
         it["change"] = None if not sign else -size if sign == "−" else size
         if it["change"] is None:
             it["change_unit"] = ""
@@ -792,7 +815,7 @@ def check(answer: dict | None, message: str) -> dict | None:
             why = _why_not(field, item, src, separately, read_as)
             if not why and field == "key_numbers":
                 item = dict(item)
-                why = _mark_number(item, when)
+                why = _mark_number(item, when, _list_heading(item["source"], src))
             if why or len(kept) >= CAPS.get(field, MAX_ITEMS):
                 dropped.append({"field": field, "index": i, "why": why or OVER})
                 continue

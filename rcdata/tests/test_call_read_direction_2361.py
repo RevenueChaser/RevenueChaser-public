@@ -112,6 +112,32 @@ def test_a_figure_is_found_however_the_quote_writes_it():
     assert number("Revenue was $8 billion, up 8% year over year", value=8, change=8)[0]["change"] == 8
 
 
+@pytest.mark.parametrize("heading, line, change", [
+    ("Third quarter highlights, year over year:", "• Revenue increased 8% to $40 million", 8),
+    ("Highlights (second-quarter 2026 versus second-quarter 2025):", "• Revenue increased 8% to $40 million", 8),
+    ("Highlights, year over year:", "• Revenue increased 8% sequentially to $40 million", None),
+    ("Highlights versus the first quarter of 2026:", "• Revenue increased 8% to $40 million", None),
+    ("We grew year over year.", "• Revenue increased 8% to $40 million", None),                    # no heading
+    ("Highlights, year over year:", "Revenue increased 8% to $40 million", None),                   # not in its list
+])
+def test_a_bullet_takes_the_comparison_of_its_lists_heading(heading, line, change):
+    release = {"text": f"{heading}\n\n• Stores rose\n\n{line}"}
+    message = cr.build_user("ACME", "2026Q2", [], release)
+    source = next(sid for sid, (_, text) in cr.sources(message).items() if text.endswith("$40 million"))
+    row = {"name": "revenue", "value": 40, "unit": "USD million", "change": 8, "change_unit": "%", "period": "quarter",
+           "source": source, "quote": line.removeprefix("• ")}
+    (got,) = cr.check(cr.parse(json.dumps({"key_numbers": [row]})), message)["key_numbers"]
+    assert got["change"] == change
+
+
+def test_a_word_the_releases_file_breaks_is_still_quoted():
+    message = cr.build_user("ACME", "2026Q2", [], {"text": "Pu rified gel revenue was $40 million, not $4 0 million"})
+    row = {"name": "gel", "value": 40, "unit": "USD million", "period": "quarter", "source": "R1"}
+    got = cr.check(cr.parse(json.dumps({"key_numbers": [{**row, "quote": "Purified gel revenue was $40 million"},
+                                                         {**row, "quote": "not $40 million"}]})), message)
+    assert len(got["key_numbers"]) == 1 and [d["why"] for d in got["dropped"]] == ["quote not in its source"]
+
+
 def test_flat_against_last_year_keeps_the_level():
     (got,) = number("Revenue was $40 million, flat year over year", value=40, change=0)
     assert (got["value"], got["change"]) == (40, None)
