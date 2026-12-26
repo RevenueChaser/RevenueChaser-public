@@ -97,12 +97,12 @@ def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(monkey
 
 # ── step 2: the layout (avo D1: a table, detail on a row click) ──
 
-def test_the_layout_names_two_tables_that_read_the_data_lists_and_carry_no_rows():
+def test_the_layout_names_three_tables_that_read_the_data_lists_and_carry_no_rows():
     from revenuechaser.module_fundamentals import v2_layout
     lay = v2_layout.layout()
     assert lay["layout_version"] == 1 and lay["head"] == "fund-head"
     tables = {p["id"]: p["body"] for p in lay["panels"]}
-    assert set(tables) == {"quality-growth", "turnaround"}
+    assert set(tables) == {"quality-growth", "turnaround", "long-term"}
     assert tables["quality-growth"]["rowsFrom"] == "rows" and tables["turnaround"]["rowsFrom"] == "turnaround"
     assert all(body["kind"] == "table" and body["rows"] == [] for body in tables.values())
     assert tables["quality-growth"]["detail"] == {"part": "fund-countries"}
@@ -110,6 +110,7 @@ def test_the_layout_names_two_tables_that_read_the_data_lists_and_carry_no_rows(
         "ticker", "period", "rev_growth_ttm", "fcf_margin", "price", "market_cap", "roic", "ro40",
         "quality_score", "momentum_score"]
     assert len(tables["turnaround"]["columns"]) == 10
+    assert tables["long-term"]["rowsFrom"] == "long_term" and tables["long-term"]["columns"][0]["key"] == "ticker"
     assert all(p["description"] and p["honestScope"] for p in lay["panels"])
 
 

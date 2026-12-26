@@ -84,7 +84,7 @@ def test_spx_gamma_is_the_second_migrated_board_and_leaves_the_plan():
     reads = boards.all_reads()
     assert reads["module_spx_gamma"] == ("market.cot", "market.cot_release", "market.economic_calendar", "market.spx_close",
                                          "market.spx_expiry_strike", "market.spx_greek_expiry_strike",
-                                         "market.vix", "options.spx_chain")
+                                         "market.vix", "options.chain", "options.daily", "options.spx_chain", "options.strikes")
     assert "module_spx_gamma" not in boards.UNDECLARED and "module_spx_gamma" not in boards.PLANNED_READS
     assert boards.reads_of("module_spx_gamma") == {"declared": True, "needs": reads["module_spx_gamma"]}
     assert boards.readers_of("market.spx_close") == ("module_spx_gamma", "module_welcome")   # #643 PR 5
@@ -121,8 +121,9 @@ def test_the_flow_chart_rows_come_from_the_record_and_carry_what_it_draws():
     rows = boards.flow_rows()
     row = next(r for r in rows if r["need"] == "earnings.next")
     need = needs.NEEDS["earnings.next"]
-    # Welcome (#643), Portfolio (#1818) and Lifecycle, for its Earnings filter (#65), read it too
-    assert row["boards"] == ("module_earnings_radar", "module_lifecycle", "module_portfolio", "module_welcome")
+    # Welcome (#643), Portfolio (#1818) and, for their Earnings filter, Lifecycle (#65) and Chart Setups (#68) read it too
+    assert row["boards"] == ("module_chart_setups", "module_earnings_radar", "module_lifecycle", "module_portfolio",
+                             "module_welcome")
     assert row["dataset"] == need.dataset and row["kind"] == need.kind
     assert row["max_lag"] == need.max_lag and row["max_lag_unit"] == need.max_lag_unit
     assert {r["need"] for r in rows} == set(needs.NEEDS)

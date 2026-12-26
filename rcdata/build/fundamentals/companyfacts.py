@@ -35,7 +35,7 @@ import duckdb
 
 from ....core import calendar
 from ....core.providers import sec_edgar
-from .. import base
+from .. import base, cik_history
 from .. import dirty as dirty_set
 from . import KIND, common, facts, fx_rates, sec_index
 
@@ -279,6 +279,11 @@ class CompanyFacts:
         return {}
 
     dirty_keyed = True
+
+    def rules_state(self) -> str:
+        """The predecessor pairs the served facts are joined by: a pair added for a company whose files did not change
+        reloads the companies on the next build (#2950: SYY lost its years when its CIK changed)."""
+        return cik_history.seed_state()
 
     def dirty(self, ctx: base.RunContext):
         """The companies whose ``cik=<cik>`` partitions changed since the live file was built (#446)."""

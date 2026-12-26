@@ -76,7 +76,8 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     # #737: the SEC service's ``debt.note`` answers, read by ``core.fundamentals_layer`` (``sec.read``).
     "module_fundamentals": ("identity.universe", "prices.bars", "fundamentals.statements", "fundamentals.companies",
                             "fundamentals.filings", "earnings.next", "sec.read", "fundamentals.audit_flags",
-                            "fundamentals.segments"),        # #1351: revenue by country on the card
+                            "fundamentals.segments",         # #1351: revenue by country on the card
+                            "options.far_contracts"),        # #61: the Long-term tab's LEAPS part
     # #646 / #576: % Out reads the shared shares reader (``prices.latest``, ``prices.shares``), Short% FINRA.
     # #2163: a fund with no ``security`` name is named from ``etf``, then from avo's list (``load_sec13f_meta``).
     "module_sec_13f": ("ownership.filer_breaks_13f", "ownership.holders_13f", "ownership.periods_13f",

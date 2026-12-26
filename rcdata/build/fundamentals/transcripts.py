@@ -60,11 +60,13 @@ FUNCTION = "EARNINGS_CALL_TRANSCRIPT"
 REFUSALS = ("Note", "Information", "Error Message")
 #: A turn's own fields, in the order the provider sends them.
 TURN_FIELDS = ("speaker", "title", "content", "sentiment")
-#: One call every 2 s. Alpha Vantage's own refusal text (read 7 Dec 2026, #1323): "Please consider spreading out
-#: your free API requests more sparingly (1 request per second) ... raise the per-second burst limit". A window of
-#: 5 a minute (#1807) still let 5 calls go in the same second, so a run kept 5 of 24; the burst limit is per second.
+#: One call every 1.1 s (avo, 26 Dec 2026: one second; the tenth keeps two calls that travel at different speeds from
+#: landing in one second, which costs the key its day). Alpha Vantage's own refusal text (read 7 Dec 2026, #1323):
+#: "Please consider spreading out your free API requests more sparingly (1 request per second) ... raise the
+#: per-second burst limit". A window of 5 a minute (#1807) still let 5 calls go in the same second, so a run kept 5 of
+#: 24; the burst limit is per second.
 #: Alpha Vantage publishes no window on its limits page, so this stays here and not in ``caps``.
-AV_PACE = (1, 2.0)
+AV_PACE = (1, 1.1)
 SCHEMA = [("ticker", "TEXT"), ("quarter", "TEXT"), ("seq", "INTEGER"), ("speaker", "TEXT"), ("title", "TEXT"),
           ("content", "TEXT"), ("provider_sentiment", "DOUBLE"), ("source_as_of", "DATE"),
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -390,7 +392,7 @@ class EarningsTranscripts:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         newest, ask, rest_newest, rest_ask, older = self._due(ctx, as_of)
-        estimates = [] if ctx.scope and ctx.scope.names else av_estimates.waiting()
+        estimates = [] if ctx.scope and ctx.scope.names else av_estimates.waiting(as_of)
         if not (newest or ask or rest_newest or rest_ask or older or estimates):
             return []
         if not credentials.key_for(KEY):
@@ -406,10 +408,10 @@ class EarningsTranscripts:
         out: list[Path] = []
         missing = 0
         try:
-            # Each company's newest call, the watch lists first; then R1's earnings estimates (avo, 24 Dec 2026); then
-            # the older quarters, the watch lists' first again.
-            for part, p_due, p_ask in (("watch lists", newest, ask), ("rest of the universe", rest_newest, rest_ask),
-                                       ("estimates", [], []), ("older quarters", older, [])):
+            # A round of R1's earnings estimates first (avo, 26 Dec 2026: three a week); then each company's newest
+            # call, the watch lists first; then the older quarters, the watch lists' first again.
+            for part, p_due, p_ask in (("estimates", [], []), ("watch lists", newest, ask),
+                                       ("rest of the universe", rest_newest, rest_ask), ("older quarters", older, [])):
                 if part == "estimates":
                     left, capped = 0, av_estimates.pull(
                         ctx, estimates, lambda call: self._with_key(ctx, keys, turn, call), as_of)

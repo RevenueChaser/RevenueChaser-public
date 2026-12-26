@@ -15,17 +15,16 @@ afterEach(() => {
 });
 
 /** SH2, avo 23 Dec 2026 23:46: "v1 deki click to expand klasor duzenini unutma". */
-describe('the rail in v1 groups (SH2)', () => {
-  it("holds v1's groups in v1's order, every board in one", () => {
+describe('the rail in its groups (SH2)', () => {
+  it('holds the groups avo chose, in their order, every board in one (25 Dec 2026)', () => {
     const groups = railGroups(V2_BOARDS);
-    expect(groups.map((group) => group.name)).toEqual(['Home', 'Research', 'Classification', 'Screeners', 'Ownership', 'Ops']);
-    expect(groups.map((group) => group.boards.map((board) => board.name))).toEqual([
-      ['Welcome', 'Watch lists', 'Portfolio'],
-      ['News', 'Earnings Radar', 'SPX Gamma', 'Implied Probability', 'Financials', 'Credit Report', 'VIX', 'Backtest'],
-      ['Co-movement', 'Value Chain', 'Relatedness'],
-      ['Sector Rotation', 'Asymmetric Growth', 'Swing Potential', 'Fundamentals', 'Lifecycle'],
-      ['SEC 13F', 'LEAPS'],
-      ['Alerts', 'Settings'],
+    expect(groups.map((group) => [group.name, group.boards.map((board) => board.name)])).toEqual([
+      ['Home', ['Welcome', 'Watch lists', 'Portfolio', 'Alerts']],
+      ['Market', ['News', 'SPX Gamma', 'VIX', 'Sector Rotation', 'Credit Report']],
+      ['Screeners', ['Fundamentals', 'Swing Potential', 'Asymmetric Growth', 'Lifecycle', 'Chart Setups', 'LEAPS']],
+      ['Company', ['Financials', 'Earnings Radar', 'Implied Probability', 'SEC 13F']],
+      ['Links', ['Value Chain', 'Relatedness', 'Co-movement']],
+      ['System', ['Backtest', 'Settings']],
     ]);
   });
 
@@ -35,7 +34,7 @@ describe('the rail in v1 groups (SH2)', () => {
     fireEvent.click(header('Screeners'));
     expect(isOpen('Screeners')).toBe(false);
     expect(header('Screeners').getAttribute('aria-expanded')).toBe('false');
-    expect(isOpen('Classification')).toBe(true);
+    expect(isOpen('Links')).toBe(true);
     first.unmount();
 
     draw('dashboard');

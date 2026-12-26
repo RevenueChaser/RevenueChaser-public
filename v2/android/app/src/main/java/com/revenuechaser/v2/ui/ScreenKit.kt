@@ -111,8 +111,8 @@ val FUND_KIT = ScreenKit(
     rules = FUND_RULES,
     ruleState = ::ruleState,
     detail = mapOf("period" to "_age", "market_cap" to "_adr", "status" to "_reasons"),
-    // W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
-    marks = listOf("distorted" to "rev_growth_ttm", "old_period" to "period"),
+    // W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is; a long-term score with a part missing (#61).
+    marks = listOf("distorted" to "rev_growth_ttm", "old_period" to "period", "lt_partial" to "score"),
     // W10 (`v2_layout.py`: "Ro40, Q and M are the gate chips").
     gateColumns = mapOf("ro40" to "rule_of_40", "quality_score" to "quality", "momentum_score" to "momentum"),
     gateState = ::ruleState,
@@ -123,8 +123,8 @@ val FUND_KIT = ScreenKit(
     tuning = Tuning(::fundClean, ::fundCount) { FundControls(it) },
     problems = ::problems,
     about = ::aboutLines,
-    sideLists = mapOf("turnaround" to SideList(TURN_NOTE, NO_TURN_TEXT)),
-    footer = { _, shown, total, head, asof, nowMs, runId -> fundFooter(shown, total, head, asof, nowMs, runId) },
+    sideLists = mapOf("turnaround" to SideList(TURN_NOTE, NO_TURN_TEXT), "long_term" to SideList(LT_NOTE, NO_LT_TEXT)),
+    footer = { from, shown, total, head, asof, nowMs, runId -> if (from == "long_term") longTermFooter(shown, head, runId) else fundFooter(shown, total, head, asof, nowMs, runId) },
     sections = { row, detail, _, nowMs -> FundSections(row, detail, nowMs) },
 )
 

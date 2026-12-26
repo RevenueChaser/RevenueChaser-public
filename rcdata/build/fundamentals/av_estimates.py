@@ -1,21 +1,30 @@
-"""Alpha Vantage ``EARNINGS_ESTIMATES``, asked once per company for the R1 backtest (avo, 24 Dec 2026 01:42 Amsterdam:
-"Oncelikli olarak R1 icin gerekli olan datalar cekilecek sekilde kullanalim").
+"""Alpha Vantage ``EARNINGS_ESTIMATES``, every company of the universe three times a week for R1 (avo, 26 Dec 2026;
+the first pass of 24-25 Dec 2026 asked each company once).
 
-Not a dataset: no Parquet, no table, no board. A lane of the ``earnings_transcripts`` run (``transcripts.fetch``), after
-every company's newest call and before the older quarters, through the same keys: the watch lists first, then the rest of
-the universe.
+Not a dataset and not served: a lane of the ``earnings_transcripts`` run (``transcripts.fetch``), before its other work
+and through the same keys.
+
+**Rounds.** avo's times are Monday 00:15, Wednesday 22:00 and Saturday 23:00 Amsterdam. A key rests 24 hours after its
+last call, so the calls of a round go out in the morning, from New York midnight on: a round starts on a New York
+Monday, Thursday or Sunday (``ROUND_DAYS``). A company is due when it has no answer since the newest round day, so what
+a round day leaves goes on the day after, until the next round starts (Sunday's round has one day). The companies that
+report within ``SOON_DAYS`` first, then the watch lists, then the rest. A company whose last answer was empty waits
+``EMPTY_DAYS``.
 
 Kept per ticker: the whole answer as sent (``<ticker>/<day>.json.gz``) and its ``.meta.json`` with the fetch time, the
-sha256 of the answer and its number of rows. A company that answered is never asked again, an empty answer (``rows`` 0)
-included. A refusal is never kept as an answer: ``<ticker>/refused`` marks it and the ticker is asked again a day later,
-``<ticker>/unknown`` marks an ``Error Message`` (no such symbol there) and the ticker is left alone.
+sha256 of the answer and its number of rows. A refusal is never kept as an answer: ``<ticker>/refused`` marks it and the
+ticker is asked again a day later, ``<ticker>/unknown`` marks an ``Error Message`` (no such symbol there) and the ticker
+is left alone. Parquet, one file per ask day with the day in every row (``SCHEMA``):
+``parquet/alphavantage/earnings_estimates/day=<day>/part-0.parquet``.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
-from datetime import date
+import zlib
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -31,31 +40,83 @@ REFUSED_IN_A_ROW = 10
 #: The same stop for refused and unknown together: Alpha Vantage answers ``Error Message`` to a wrong function too, and
 #: ``unknown`` is not asked again.
 NO_ANSWER_IN_A_ROW = 30
+#: The New York days a round starts on: Monday, Thursday, Sunday (``date.weekday``).
+ROUND_DAYS = (0, 3, 6)
+#: The first round. Before it, one answer per company is enough.
+FIRST_ROUND = date(2026, 12, 28)
+SOON_DAYS = 7
+#: How long a company with an empty answer is left alone ("the empty ones once a month"; 493 on 25 Dec 2026).
+EMPTY_DAYS = 30
+#: The numbers of one row, as Alpha Vantage names them.
+VALUES = (*(f"eps_estimate_{x}" for x in (
+    "average", "high", "low", "analyst_count", "average_7_days_ago", "average_30_days_ago", "average_60_days_ago",
+    "average_90_days_ago", "revision_up_trailing_7_days", "revision_down_trailing_7_days",
+    "revision_up_trailing_30_days", "revision_down_trailing_30_days")),
+    *(f"revenue_estimate_{x}" for x in ("average", "high", "low", "analyst_count")))
+#: One row per company, ask day, period and horizon.
+SCHEMA = [("ticker", "TEXT"), ("as_of", "DATE"), ("period_end", "DATE"), ("horizon", "TEXT"),
+          *((v, "DOUBLE") for v in VALUES), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 
-def companies() -> list[str]:
-    """One ticker per company of the universe, those on a watch list first."""
+def round_day(as_of: date) -> date | None:
+    """The newest round day up to ``as_of``; None before the first round."""
+    day = next(d for n in range(7) if (d := as_of - timedelta(days=n)).weekday() in ROUND_DAYS)
+    return day if day >= FIRST_ROUND else None
+
+
+def companies(as_of: date) -> list[str]:
+    """One ticker per company of the universe: those that report within ``SOON_DAYS`` first, then the watch lists."""
+    from ... import read
     from . import transcripts
     watch = transcripts.watch_tickers()
-    universe = common.tickers_by_cik(common.universe()).values()
-    picked = [next((t for t in ts if norm_ticker(t) in watch), None) for ts in universe]
-    first = sorted(norm_ticker(t) for t in picked if t)
-    rest = sorted(norm_ticker(ts[0]) for ts, t in zip(universe, picked) if not t)
-    return list(dict.fromkeys([*first, *rest]))
+    soon = {common.norm_cik(e.get("cik"))
+            for e in read.earnings_events(start=as_of, end=as_of + timedelta(days=SOON_DAYS))}
+    ranked = []
+    for cik, tickers in common.tickers_by_cik(common.universe()).items():
+        names = [norm_ticker(t) for t in tickers]
+        listed = next((t for t in names if t in watch), None)
+        ranked.append((cik not in soon, listed is None, listed or names[0]))
+    return list(dict.fromkeys(t for _, _, t in sorted(ranked)))
 
 
 def _lately(mark: Path) -> bool:
     return mark.exists() and time.time() - mark.stat().st_mtime < av_keys.REST_S
 
 
-def waiting() -> list[str]:
-    """The companies with no answer on disk and no refusal in the last 24 hours, in the order they are asked."""
-    folder = common.raw_dir(FOLDER)
+def _raw(ticker: str, day: date | str) -> Path:
+    return common.raw_dir(FOLDER) / ticker / f"{day}.json.gz"
+
+
+def _newest(ticker: str) -> str | None:
+    folder = common.raw_dir(FOLDER) / ticker
+    names = [p.name for p in folder.iterdir()] if folder.is_dir() else []
+    return max((n[:10] for n in names if re.fullmatch(r"\d{4}-\d\d-\d\d\.json\.gz", n)), default=None)
+
+
+def _empty(ticker: str, day: str) -> bool:
+    try:
+        return not base.read_raw_json(common.meta_path(_raw(ticker, day)))["rows"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False                             # not readable: asked again like any other
+
+
+def waiting(as_of: date) -> list[str]:
+    """The companies this round still has to ask, in the order they are asked."""
+    folder, since, out = common.raw_dir(FOLDER), round_day(as_of), []
     if _lately(folder / "refused"):
         return []
-    out = {p.parent.name for pattern in ("*/*.json.gz", "*/unknown") for p in folder.glob(pattern)}
-    out |= {p.parent.name for p in folder.glob("*/refused") if _lately(p)}
-    return [t for t in companies() if t not in out]
+    round_days = [since + timedelta(days=n) for n in range((as_of - since).days + 1)] if since else []
+    for ticker in companies(as_of):
+        # The round's few days first: a folder gains two files a round, and most companies are answered.
+        if any(_raw(ticker, d).exists() for d in round_days) or (folder / ticker / "unknown").exists() \
+                or _lately(folder / ticker / "refused"):
+            continue
+        newest = _newest(ticker)
+        if newest and (since is None or (as_of - date.fromisoformat(newest)).days < EMPTY_DAYS
+                       and _empty(ticker, newest)):
+            continue
+        out.append(ticker)
+    return out
 
 
 def parse(text: str) -> list:
@@ -83,7 +144,7 @@ def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int
     r = common.get(ctx, key.counter, url, keyed=True, spacing=transcripts.av_pacer(ctx, key.counter),
                    http=av_keys.client(ctx, key),
                    params={"function": FUNCTION, "symbol": ticker, "apikey": key.value})
-    raw = common.raw_dir(FOLDER) / ticker / f"{as_of}.json.gz"
+    raw = _raw(ticker, as_of)
     try:
         rows = parse(r.text)
     except transcripts.KeyRefused:
@@ -102,7 +163,56 @@ def ask(ctx: base.RunContext, ticker: str, key: av_keys.Key, as_of: date) -> int
 
 
 def pull(ctx: base.RunContext, todo: list[str], with_key: Callable, as_of: date) -> bool:
-    """Ask ``todo`` (``waiting``) through ``with_key``; True when the keys ran out before the companies did."""
+    """Ask ``todo`` (``waiting``) through ``with_key`` and type the answers; True when the keys ran out before the
+    companies did."""
+    untyped = common.raw_dir(FOLDER) / "untyped"         # the ask days whose Parquet is behind; a killed run leaves it
+    days = set(untyped.read_text().split()) if untyped.exists() else set()
+    if not common.parquet_dir(FOLDER).is_dir():          # the first run: the answers of 24 and 25 December 2026 too
+        days |= {p.name[:10] for p in common.raw_dir(FOLDER).glob("*/*.json.gz")}
+    if todo:
+        days.add(as_of.isoformat())
+    if days:
+        untyped.parent.mkdir(parents=True, exist_ok=True)
+        untyped.write_text("\n".join(sorted(days)))
+    try:
+        return _ask_all(ctx, todo, with_key, as_of)
+    finally:
+        try:
+            for day in sorted(days):
+                to_parquet(ctx, day)
+            untyped.unlink(missing_ok=True)
+        except Exception as exc:                 # noqa: BLE001 - the transcripts after this lane do not wait for it
+            ctx.issue("parquet", FOLDER, f"{type(exc).__name__}: {exc}")
+
+
+def to_parquet(ctx: base.RunContext, day: str) -> Path:
+    """The Parquet file of ask day ``day``, written whole from its answers."""
+    rows = []
+    for raw in sorted(common.raw_dir(FOLDER).glob(f"*/{day}.json.gz")):
+        try:
+            rows += _typed(raw, day)
+        except (OSError, EOFError, ValueError, KeyError, TypeError, zlib.error, base.SourceError) as exc:
+            ctx.issue("unreadable", f"{raw.parent.name} {day}", type(exc).__name__)
+    con = base.scratch_con()
+    try:
+        base.rows_table(con, "rows", SCHEMA, rows)
+        return base.write_parquet(con, "SELECT * FROM rows ORDER BY ticker, period_end, horizon",
+                                  common.parquet_dir(FOLDER) / f"day={day}" / "part-0.parquet")
+    finally:
+        con.close()
+
+
+def _typed(raw: Path, day: str) -> list[dict]:
+    """One answer's rows in ``SCHEMA``'s shape."""
+    from .av_earnings import _day, _num
+    meta = base.read_raw_json(common.meta_path(raw))
+    return [{"ticker": raw.parent.name, "as_of": date.fromisoformat(day), "period_end": _day(row.get("date")),
+             "horizon": row.get("horizon"), **{v: _num(row.get(v)) for v in VALUES},
+             "fetched_at": float(meta["fetched_at"]), "run_id": meta["run_id"]}
+            for row in parse(base.read_raw(raw).decode("utf-8", "replace")) if isinstance(row, dict)]
+
+
+def _ask_all(ctx: base.RunContext, todo: list[str], with_key: Callable, as_of: date) -> bool:
     kept, empty, unknown, refused, capped = 0, 0, 0, 0, False
     refused_row = no_answer_row = 0
     for ticker in todo:

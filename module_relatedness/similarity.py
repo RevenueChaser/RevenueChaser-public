@@ -277,7 +277,7 @@ class Blend:
                 "shared": shared_terms(wa, wb), "n_shared": len(set(wa) & set(wb))}
 
     def top(self, focal: str, row, top: int) -> list[dict]:
-        """The top-``top`` peers of ``focal`` from its score ``row`` (its own and the zero scores left out)."""
+        """The top-``top`` peers of ``focal`` from its score ``row`` (itself and every score of zero or below left out)."""
         import numpy as np
 
         i = self.index[focal]

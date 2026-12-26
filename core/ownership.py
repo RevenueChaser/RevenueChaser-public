@@ -60,6 +60,8 @@ def etf_13f(tickers) -> dict[str, dict]:
     from revenuechaser.rcdata import read as rcread
     etfs = sorted(rcread.etf_tickers(tickers))
     out: dict[str, dict] = {}
+    # A fund that became reportable in its newest quarter has no quarter before to compare with (#2664).
+    marks = sec13f_filer_breaks(etfs, kind="reportable")
     for t, periods in (sec13f_totals(etfs) if etfs else {}).items():
         settled = [(p, periods[p]) for p in sorted(periods) if periods[p].get("complete")]
         if not settled:
@@ -67,6 +69,8 @@ def etf_13f(tickers) -> dict[str, dict]:
             continue
         period, cur = settled[-1]
         prev = settled[-2][1] if len(settled) > 1 else {}
+        if any(b["period"] == period for b in marks.get(t, ())):
+            prev = {}
         holders, value = cur.get("holders"), cur.get("value")
         out[t] = {"period": period, "holders": holders, "value": value,
                   "holders_chg": holders - prev["holders"] if holders is not None and prev.get("holders") is not None

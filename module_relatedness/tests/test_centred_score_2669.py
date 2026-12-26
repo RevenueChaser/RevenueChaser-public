@@ -118,15 +118,15 @@ def test_a_refresh_scores_a_changed_company_against_the_saved_mean(board):
     assert first["similarity"] == "embedding" and first["score_rule"] == config.SCORE_RULE
     assert saved == pytest.approx(similarity.vector_mean(_vectors()).tolist(), abs=1e-6)
 
-    board("PLAIN", [0, 2.5, 0.4])                                   # PLAIN now makes chips
+    board("PLAIN", [0, 2.5, 4])             # far enough that a mean made again would score 0.22, not the saved one's 0.36
     second = engine.run(no_fetch=True)
     assert second["incremental"]["changed"] == 1
     assert second["vector_mean"] == saved                           # the full run's, for the Refresh after this one too
     assert _pair(second, "CHIP1", "CHIP2") == _pair(first, "CHIP1", "CHIP2")
-    v = {**_vectors(), "PLAIN": embeddings._unit((COMMON + np.asarray([0, 2.5, 0.4])).astype("float32"))}
+    v = {**_vectors(), "PLAIN": embeddings._unit((COMMON + np.asarray([0, 2.5, 4])).astype("float32"))}
     want = similarity.Blend(_profiles(v), {}, v, mean=saved)
     assert _pair(second, "CHIP1", "PLAIN") == pytest.approx(
-        float(want.row("CHIP1")[want.index["PLAIN"]]), abs=1e-3)
+        float(want.row("CHIP1")[want.index["PLAIN"]]), abs=1e-4)
 
 
 def test_a_run_of_a_few_names_leaves_no_mean_for_the_board(board):
