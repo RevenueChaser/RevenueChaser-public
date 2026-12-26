@@ -164,9 +164,12 @@ DEBT_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("funds", "INTEGER"), ("
 DEBT_MEMBER = "DEBT_SECURITY"
 DEBT_COLUMNS = ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE", "IS_DEFAULT",
                 "IS_CONVTIBLE_MANDATORY", "IS_CONVTIBLE_CONTINGENT")
-#: A fund's newest report counts in a quarter's debt only if it ends less than this before the quarter's newest
-#: report: 2026q3's reports end 29 May to 31 Jul, and an amendment for 31 Mar is an older quarter's (#1925).
-DEBT_WINDOW_MONTHS = 3
+#: A set holds what was filed in its calendar quarter, up to 60 days after the report's month end, so its own reports
+#: end from two months before the quarter's first day on: 2026q3's end 29 May to 31 Jul, 2026q2's from February. A
+#: fund's newest report counts in a quarter's debt only from there; an amendment for an older month is an older
+#: quarter's (#1925). Counted from the quarter and never from its newest report: a few funds file a month early, and
+#: three months back from 31 May is 28 Feb, which cut February whole (#3017).
+DEBT_LEAD_MONTHS = 2
 MF_TICKER = "mf_ticker_ownership"
 MF_TICKER_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("kind", "TEXT"), ("funds", "INTEGER"),
                     ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("report_date", "DATE")]
@@ -249,6 +252,12 @@ def parquet_dir() -> Path:
 def quarter_of(name: str) -> str:
     """The partition key of a set: its zip name without the suffix (``2026q3``)."""
     return name[: -len(SUFFIX + ".zip")].lower()
+
+
+def first_day(folder: Path) -> date:
+    """The first filing day of a typed quarter's set (``quarter=2026q3``: 1 Jul 2026); the oldest date for a name that
+    says none."""
+    return (sec13f_sets.window(folder.name[8:] + SUFFIX + ".zip", SUFFIX) or (date.min,))[0]
 
 
 def typed(name: str) -> bool:
@@ -1050,8 +1059,6 @@ class Nport:
             _refuse_shrink(ctx, con, counts)
             return counts
         # The newest quarter by its set's window (``2026q3`` sorts as its name; a dated name by its first day).
-        def first_day(f: Path) -> date:
-            return (sec13f_sets.window(f.name[8:] + SUFFIX + ".zip", SUFFIX) or (date.min,))[0]
         newest = max(held, key=first_day)
         common.temp_rows(con, "_np_etf", [("etf_ticker", "TEXT"), ("series_id", "TEXT")],
                          [{"etf_ticker": t, "series_id": s} for t, s in etfs])
@@ -1209,9 +1216,9 @@ class Nport:
     @staticmethod
     def _debt_holding(con: duckdb.DuckDBPyConnection, held: list[Path]) -> int:
         """``fund_debt_holding`` (#1925) from every typed quarter with ``debt.parquet``, one quarter at a time: each
-        fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends less than
-        :data:`DEBT_WINDOW_MONTHS` before the quarter's newest report, and its long holdings with a debt row and a
-        value other than 0, summed per listed company. The company is the spine ticker of the holding's CUSIP-6
+        fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends no
+        earlier than :data:`DEBT_LEAD_MONTHS` before the quarter's first day, and its long holdings with a debt row
+        and a value other than 0, summed per listed company. The company is the spine ticker of the holding's CUSIP-6
         (``_np_cusip``; one issuer number, so a share class is one company), else of its LEI (``_np_lei``), else the
         spine ticker of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that started
         on or before the report date, else the direct parent). ``via_parent_usd`` is the value of the lines named
@@ -1240,8 +1247,8 @@ class Nport:
                            QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
                                                       ORDER BY report_date DESC NULLS LAST, filed DESC,
                                                                accession DESC) = 1),
-                     fw AS (SELECT * FROM f WHERE report_date > (SELECT max(report_date) FROM f)
-                                                                - INTERVAL {DEBT_WINDOW_MONTHS} MONTH),
+                     fw AS (SELECT * FROM f WHERE report_date >= DATE '{first_day(q)}'
+                                                                 - INTERVAL {DEBT_LEAD_MONTHS} MONTH),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
                                   coalesce(c.ticker, l.ticker, {pt}) AS ticker,
                                   CASE WHEN c.ticker IS NULL AND l.ticker IS NULL AND {pt} IS NOT NULL
