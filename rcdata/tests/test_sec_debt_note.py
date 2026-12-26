@@ -173,6 +173,14 @@ def test_a_short_term_or_fallback_current_line_alone_is_in_scope():
     assert not debt_note._in_scope({"senior_notes_noncurrent": 3.0, "debt_current": 1.0})
 
 
+def test_a_company_whose_total_was_refused_is_in_scope():
+    """#2733: DE tags 5.5 bn of noncurrent debt beside 15.1 bn of current debt, so the facts serve no total."""
+    lines = {"lt_debt": 5_503.0, "debt_current": 15_102.0}
+    assert debt_note._in_scope(lines)
+    assert not debt_note._in_scope({**lines, "total_debt": 20_605.0})
+    assert not debt_note._in_scope({"lt_debt": 5_503.0, "notes_and_loans_payable": 5_503.0})
+
+
 def test_an_input_is_the_chosen_note_with_its_filing_and_a_company_without_one_has_none(world):
     got, _whys = debt_note.inputs(["1", "4"])
     assert list(got) == ["1"]
