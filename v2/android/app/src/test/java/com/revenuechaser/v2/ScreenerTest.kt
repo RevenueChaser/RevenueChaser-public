@@ -3,6 +3,8 @@ package com.revenuechaser.v2
 import com.revenuechaser.v2.ui.ScreenRow
 import com.revenuechaser.v2.ui.fmtPct
 import com.revenuechaser.v2.ui.fundFooter
+import com.revenuechaser.v2.ui.leapsLine
+import com.revenuechaser.v2.ui.longTermFooter
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.latestQuarterLine
 import com.revenuechaser.v2.ui.newerQuarter
@@ -36,7 +38,7 @@ class ScreenerTest {
     private fun ScreenRow.detail() = lines.associate { it.key to it.detail }
 
     @Test fun layoutGivesTheTabsInOrder() {
-        assertEquals(listOf("Quality-growth 4", "Turnaround 2"), board.tabs.map(::tabLabel))
+        assertEquals(listOf("Quality-growth 4", "Turnaround 2", "Long-term 3"), board.tabs.map(::tabLabel))
         assertEquals("fund-head", board.head)
         assertEquals("fund-countries", main.detailPart)
         assertNull(turn.detailPart)
@@ -105,6 +107,23 @@ class ScreenerTest {
         assertTrue(g.muted)
         assertEquals("Pool", g.text()["status"])
         assertEquals("EBIT under -30%, one-off", g.detail()["status"])
+    }
+
+    /** #61: a score with a part missing says "2/3" and is marked; the missing part is an empty value. */
+    @Test fun longTermPartialScore() {
+        val r = board.tabs[2].rows[0]
+        assertEquals("79", r.text()["score"])
+        assertEquals("2/3", r.detail()["score"])
+        assertEquals(listOf("score"), r.lines.filter { it.partial }.map { it.key })
+        assertEquals("", r.text()["l"])
+        assertEquals("3/4", board.tabs[2].rows[1].detail()["f"])
+        assertEquals(listOf("Rank", "Score", "Fundamentals"), r.face.map { it.label })
+        assertEquals("80", board.tabs[2].rows[2].text()["l"])
+        assertEquals("Merger filing 16 Nov · Charlie Logistics Ltd", board.tabs[2].rows[2].name)
+        assertTrue(board.tabs[2].rows[2].lines.none { it.partial })
+        assertEquals("12,500 more far calls than puts opened, over 12 sessions.", leapsLine(board.tabs[2].rows[2].payload))
+        assertTrue(leapsLine(r.payload).startsWith("No reading"))
+        assertEquals("3 names shown · build 01234567", longTermFooter(3, null, board.runId))
     }
 
     @Test fun formsMatchJsRounding() {

@@ -45,6 +45,20 @@ TURN_COLUMNS = [
 ]
 
 
+# #61. The ticker stands first, as on every table: its cell carries the bookmark, and the phone's card is named by it.
+LT_COLUMNS = [
+    _col("ticker", "Ticker", "text", detailKey="name"),
+    _col("rank", "Rank", "number", precision=0),
+    _col("score", "Score", "number", precision=0, detailKey="parts"),
+    _col("f", "Fundamentals", "number", precision=0, detailKey="f_parts"),
+    _col("m", "Momentum", "number", precision=0),
+    _col("l", "LEAPS", "number", precision=0),
+    _col("price", "Price", "price", symbol="$", precision=2),
+    _col("market_cap", "Mkt cap", "currency", symbol="$"),
+    _col("sector", "Sector", "text"),
+]
+
+
 def _table(panel_id, title, rows_from, columns, description, honest_scope, sort):
     return {
         "id": panel_id, "title": title, "description": description, "honestScope": honest_scope,
@@ -68,5 +82,8 @@ def layout() -> dict:
             _table("turnaround", "Turnaround", "turnaround", TURN_COLUMNS,
                    "Names whose cash flow, margin or Rule of 40 turned up over the last fiscal year.",
                    "The turnaround list of the last Fetch; the pool is shown on request.", None),
+            _table("long-term", "Long-term", "long_term", LT_COLUMNS,
+                   "Every scanned name ranked on fundamentals, momentum and LEAPS, each 0 to 100.",
+                   "Untested: no test has shown that the score says anything about returns. The best 200 are shown.", None),
         ],
     }

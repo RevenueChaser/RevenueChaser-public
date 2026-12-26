@@ -17,7 +17,7 @@ import { expect, test, type Page } from '@playwright/test';
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 const SAMPLE = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'fundamentals.sample.json'), 'utf8'));
 const REAL = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'fundamentals-real.json'), 'utf8'));
-const DATA = { rows: REAL.rows, turnaround: REAL.turnaround, turnaround_pool: REAL.turnaround_pool };
+const DATA = { rows: REAL.rows, turnaround: REAL.turnaround, turnaround_pool: REAL.turnaround_pool, long_term: SAMPLE.data.long_term };
 const MAIN_ROWS = 300;
 const HEAD = readFileSync(
   join(import.meta.dirname, '..', '..', 'android', 'app', 'src', 'test', 'resources', 'fixtures', 'fund-head.json'),
