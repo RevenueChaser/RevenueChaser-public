@@ -281,8 +281,8 @@ _CAUTION = re.compile(
     r"subject to (?:\S+ ){0,2}conditions|outside this range|(?:be|some) volatil\w*|(?<!been )seasonally (?:lower|softer|weaker|slower)|"
     r"(?:reflecting|due to|with|expect) (?:normal|typical|usual) (?:\w+ )?seasonality|toughest quarter|(?:typically|usually|normally) (?:does )?(?:soft|slow|weak|declin|drop|lower|dip)\w*|"
     r"tougher Q[1-4]|for whatever reason|people (?:might|may) have questions|remains a factor|(?:no|not expect(?:ing)?(?: any| a)?|not see(?:ing)?(?: any| a)?|don't (?:expect|see)(?: any| a)?|without) "
-    r"(?:\w+ )?(?:risks?|delays?|impacts?|disruptions?|pressure|slowdown)|(?:inflation|tariffs?|pressures?|headwinds?|costs?) (?:\w+ ){0,2}(?:eas|abat|moderat|improv)(?:e|es|ed|ing)|"
-    r"lower (?:\w+ )?(?:costs?|expenses?|tax rate|interest))\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
+    r"(?:\w+ )?(?:risks?|delays?|impacts?|disruptions?|pressure|slowdown)|(?:inflation|tariffs?|pressures?|headwinds?|costs?) (?:(?!not )\w+ ){0,2}(?:eas|abat|moderat|improv)(?:e|es|ed|ing)|"
+    r"lower (?:\w+ )?(?:costs?|expenses?|tax rate))\b|^if we (?:\w+ )?(?:fall|fail|do not|don't)\b", re.I)
 #: A paragraph that looks ahead: a guide's figure in one that does not may be a result.
 _AHEAD = re.compile(r"guidance|outlook|expect|anticipat|forecast|target|project(?:s|ed|ion)|\bwill\b", re.I)
 #: A table's cell that says its unit or a note ("100 basis points", "$ 100 (unaudited)"); a year or a list's number opens a label.

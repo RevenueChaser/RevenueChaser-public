@@ -209,7 +209,8 @@ def test_a_tables_figure_beside_the_sentences_rounded_one_takes_the_sentences():
 def test_what_may_go_wrong_is_no_risk_when_its_words_say_only_that_nobody_knows():
     kept = ("Volatile commodity prices will pressure margins.", "Beyond normal seasonality, demand is weakening.", "Customers are delaying orders longer than they typically do.",
             "October tonnage is below normal seasonality.", "We have not yet seen the typical seasonal improvement in volumes.", "Freight will be a 50 basis point hit to margin.",
-            "The merger is subject to regulatory approval and a delay would cost us $50 million.")
+            "The merger is subject to regulatory approval and a delay would cost us $50 million.",
+            "We expect lower interest income as rates fall.", "Tariff costs will not ease before June.")
     left = ("The rate could be higher or lower next quarter.", "Rent spreads can be volatile when leases slip.", "Q4 is our toughest quarter.", "The used car market typically softens in Q4.",
             "We can offer no assurance on the sale, which may be delayed.", "If we fall behind, our share drops.", "We see no risk to the timeline.", "We expect lower costs next year.")
     said = " ".join(kept + left)
