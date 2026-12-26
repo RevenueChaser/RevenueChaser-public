@@ -200,6 +200,32 @@ def test_the_financials_tab_answers_one_row_per_us_listing(stubbed):
     assert row["beta"] is None, "no bars, no beta"
 
 
+def test_an_adr_has_no_eps_and_no_pe_and_keeps_the_rest(stubbed, monkeypatch):
+    """#3037: the stored EPS is per ordinary share and BABA's price is of an ADS of eight, so 150 / 1.36 read as a P/E
+    of 110. No ratio is stored, so an ADR of one share (ASML) is as unknown as BABA; a common stock keeps both."""
+    held = {"BABA": ("adr", 150.0, 1.36), "ASML": ("adr", 1000.0, 25.0), "KO": ("common", 70.0, 2.8)}
+    monkeypatch.setattr(board.read, "identity", lambda tickers=None: [
+        {"ticker": t, "security_type": kind} for t, (kind, _price, _eps) in held.items()])
+    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {
+        t: {"price": price} for t, (_kind, price, _eps) in held.items()})
+    monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {t: f"S-{t}" for t in held})
+    monkeypatch.setattr(board.read, "actions", lambda *a, **k: [
+        {"security_id": f"S-{t}", "ex_date": date.today() - timedelta(days=20), "action": "cash_dividend",
+         "amount": 1.0, "currency": "USD"} for t in held])
+    monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {
+        t: ([_year(2025, 130e9, 13e9, 1e9, eps=e)], [], {}) for t, (_k, _p, e) in held.items()})
+    list_id = store.create_list("Foreign")
+    for symbol in ("NYSE:BABA", "NASDAQ:ASML", "NYSE:KO"):
+        store.add_symbol(list_id, symbol)
+    values = board.columns(list_id, "financials")["values"]
+    for symbol, price in (("NYSE:BABA", 150.0), ("NASDAQ:ASML", 1000.0)):
+        row = values[symbol]
+        assert row["eps"] is None and row["pe"] is None, symbol
+        assert row["rev"] == 130e9 and row["fb"] == "FY2025" and row["div"] == pytest.approx(1.0)
+        assert row["yld"] == pytest.approx(100.0 / price), "the dividend is the ADS's own, like the price"
+    assert values["NYSE:KO"]["eps"] == 2.8 and values["NYSE:KO"]["pe"] == pytest.approx(70.0 / 2.8)
+
+
 def test_the_page_has_a_column_for_every_financials_value():
     keys = [k for k, *_ in board.COLUMNS["financials"]]
     assert keys == ["t", "rev", "eps", "pe", "beta", "div", "yld"]

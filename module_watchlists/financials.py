@@ -12,6 +12,9 @@ is worked out from what this repository already holds, through the read layer on
   revenue can. On the fiscal year it is the filer's own diluted EPS, or the same quotient when the filer tags none.
 - **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
   A loss gives no P/E ("—"), as TradingView shows it.
+- **An ADR has neither EPS nor P/E** (``board._financials``): the store's EPS is per ordinary share, its price is the
+  ADS's, and one ADS can stand for several shares (BABA 8), whose ratio is not stored. Unknown until it is, as on
+  the Fundamentals board (avo's decision B of 17 Nov 2026; #3037).
 - **Dividend** is the cash dividends per share with an ex-date in the last 365 days, each put on today's share basis
   by the splits that came after it. A special counts only when it recurs: the same security paid a special in the
   365 days before that window too (MAIN's supplemental counts, a one-off special does not; #2558). **Yield** is
