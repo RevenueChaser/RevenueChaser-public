@@ -186,6 +186,76 @@ def test_a_change_alone_may_be_told_whole_in_another_sentence(other, change):
     assert got["change"] == change
 
 
+def judged(quote, call="2026Q2", more="", text="", source="T0", **item):
+    """``(value, prior, change)`` a key number keeps, and the source it ends on."""
+    turns = [{"quarter": call, "speaker": "Jane CFO", "title": "CFO", "content": f"{quote}{more}"}]
+    row = {"name": "revenue", "unit": "USD million", "period": "quarter", "change_unit": "%", "source": source, "quote": quote, **item}
+    (got,) = cr.check(cr.parse(json.dumps({"key_numbers": [row]})),
+                      cr.build_user("ACME", call, turns, {"text": text} if text else None))["key_numbers"]
+    return got["value"], got["prior"], got["change"], got["source"]
+
+
+@pytest.mark.parametrize("unit, stored", [("USD billion", (1.04, 0.97)), ("USD million", (1040, 970))])
+def test_last_years_figure_is_in_the_numbers_own_scale(unit, stored):
+    assert judged("Revenue was $1.04 billion, up from $970 million a year ago", value=1.04, prior=970, unit=unit)[:2] == stored
+
+
+@pytest.mark.parametrize("ended, call, more, change", [
+    ("December 31, 2025", "2026Q1", "", None), ("June 30, 2025", "2026Q2", "", 3), ("June 30, 2024", "2026Q2", "", None),
+    ("March 31, 2026", "2026Q2", " in the three months ended June 30, 2026", None),
+    ("December 28, 2025", "2026Q3", " in the quarter ended June 28, 2026", None),                   # a fiscal year of its own
+    ("June 29, 2025", "2026Q3", " in the quarter ended June 28, 2026", 3),
+])
+def test_a_quarter_named_by_its_last_day_is_last_years_a_year_before(ended, call, more, change):
+    quote = f"Revenue of $40 million was up 3% compared to the quarter ended {ended}"
+    assert judged(quote, call, more, value=40, change=3)[2] == change
+
+
+def test_a_quote_takes_the_heading_of_the_paragraph_it_stands_in():
+    text = ("Highlights, year over year:\n\n• Stores rose\n\n• Costs rose\n\nCompared to the first quarter of 2026:\n\n"
+            "• Revenue increased 8% to $40 million")
+    assert judged("Revenue increased 8% to $40 million", text=text, source="R2", value=40, change=8) == (40, None, None, "R5")
+
+
+@pytest.mark.parametrize("quote, item, prior", [
+    ("Revenue was $40 million compared with $37 million for the three months ended June 30, 2025", {}, 37),
+    ("Net income was $40 million compared to $37 million, or $1.05 per diluted share, in the second quarter of 2025", {}, 37),
+    ("Revenue was $40 million, or $1.05 per share, compared to $37 million a year ago", {}, 37),
+    ("Sales were $40 million versus $37 million in 2Q25", {}, 37), ("Sales were $40 million versus $37 million in Q2'25", {}, 37),
+    ("Sales were $40 million versus $37 million in Q1'26", {}, None),
+    ("Revenue was $40 million, an increase of $37 million from the prior year", {}, None),
+    ("Backlog of $40 million compares to $37 million at the end of last year", {}, None),
+    ("Net loss was $40 million compared to net income of $37 million a year ago", {"name": "net loss"}, None),
+    ("Net loss was $40 million compared to a net loss of $37 million a year ago", {"name": "net loss"}, 37),
+    ("Net income was $40 million compared to a net loss of $37 million a year ago", {"name": "net income"}, -37),
+    ("Revenue was $40 million and net income was $5 million compared to $37 million a year ago", {}, None),
+])
+def test_last_years_figure_is_of_the_same_number(quote, item, prior):
+    assert judged(quote, value=40, prior=37, **item)[1] == prior
+
+
+@pytest.mark.parametrize("value, prior, stored", [(7.68, 2.43, None), (7.68, 2.61, 2.61), (7.59, 2.61, None), (7.59, 2.43, 2.43)])
+def test_a_table_pairs_a_column_with_the_one_beside_it(value, prior, stored):
+    row = "Diluted EPS $ 7.59 $ 2.43 $ 7.68 $ 2.61"
+    assert judged(row, text=f"2026 2025 2026 2025\n\n{row}", source="R2", value=value, prior=prior, unit="USD")[1] == stored
+
+
+@pytest.mark.parametrize("quote, more, item, change", [
+    ("Cloud revenues increased 25% to $40 million", "Search revenues grew 25% year over year.", {"name": "Cloud revenues"}, None),
+    ("Revenue increased 25% to $40 million", "Services revenue grew 25% year over year.", {}, None),
+    ("Revenue increased 25% to $40 million", "Total revenue grew 25% year over year.", {}, 25),
+    ("Revenue increased 25% to $40 million from March", "Total revenue grew 25% year over year.", {}, None),
+    ("Net loss improved 25% year over year to $40 million", "", {"name": "net loss"}, None),
+    ("Backlog was up 25% from the end of last year to $40 million", "", {}, None),
+])
+def test_a_change_is_the_numbers_own(quote, more, item, change):
+    assert judged(quote, more=f". {more}", value=40, change=25, **item)[2] == change
+
+
+def test_a_fourth_quarter_ends_with_last_years_balance_a_year_before():
+    assert judged("Backlog was up 25% from the end of last year to $40 million", "2025Q4", value=40, change=25)[2] == 25
+
+
 def test_a_row_of_cells_is_quoted_over_its_paragraphs():
     message = cr.build_user("ACME", "2026Q2", [], {"text": "Total revenue\n\n$\n\n1,590\n\n$\n\n1,406\n\n13.1%"})
     row = {"name": "revenue", "value": 1590, "unit": "USD", "period": "quarter", "source": "R3",

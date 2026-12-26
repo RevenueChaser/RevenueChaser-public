@@ -57,6 +57,15 @@ def test_a_risk_is_managements_and_new_is_true_or_nothing():
     assert [r["new"] for r in got["risks"]] == [True, False] and why(got) == ["source is analyst"]
 
 
+def test_a_risk_the_quote_calls_known_is_not_new():
+    quote = "A new tariff may cost us $30 million"
+    risk = {"risk": "tariff", "new": True, "source": "T1", "quote": quote}
+    assert [x["new"] for x in read(risks=[risk])["risks"]] == [True]
+    turns = [{**TURNS[1], "content": "As we have discussed for several quarters, tariffs weigh on us"}]
+    answer = cr.parse(json.dumps({"risks": [{**risk, "source": "T0", "quote": turns[0]["content"]}]}))
+    assert [x["new"] for x in cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))["risks"]] == [False]
+
+
 def test_no_guide_is_never_said_beside_guide_rows():
     guide = {"metric": "tariff cost", "period": "Q3", "low": 30, "high": 30, "unit": "USD million", "source": "T1",
              "quote": "A new tariff may cost us $30 million"}

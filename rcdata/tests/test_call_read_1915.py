@@ -163,7 +163,6 @@ def test_a_guide_said_only_on_the_call_and_one_the_release_contradicts_are_marke
 @pytest.mark.parametrize("release, guide, marks", [
     ("Q3 EPS guidance is $0.931 to $0.98.", {}, (True, False)),                                       # a rounding
     ("Buybacks were 0.93 million shares.\n\nx\n\ny\n\nTax was 0.98 million.", {}, (False, False)),    # not the metric's
-    ("Outlook\n\nQ3 EPS\n\n$0.93 to $0.98", {}, (True, False)),                                     # a table's cells
     ("We had a good quarter.", {"low": None, "high": None, "words": "$0.93 to $0.98"}, (False, False)),  # words alone
 ])
 def test_a_guide_said_on_the_call_is_looked_up_at_its_metric(release, guide, marks):
@@ -175,12 +174,34 @@ def test_a_guide_said_on_the_call_is_looked_up_at_its_metric(release, guide, mar
     assert (got["in_release"], got["release_conflict"]) == marks
 
 
+def test_a_result_of_the_same_size_is_no_guide_in_the_release():
+    row = item(metric="free cash flow", low=300, high=300, unit="USD million", source="T0",
+               quote="we expect free cash flow of $300 million")
+    def marked(release):
+        msg = cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": row["quote"]}], {**RELEASE, "text": release})
+        return cr.check(cr.parse(json.dumps({"guide": [row]})), msg)["guide"][0]["in_release"]
+    assert marked("Free cash flow was $300 million.") is False
+    assert marked("Outlook\n\nFree cash flow\n\n$300 million") is True                      # a table's cells
+
+
+@pytest.mark.parametrize("low, high, marks", [(4.0, 4.2, (True, False)), (4.1, 4.3, (False, True))])
+def test_a_guide_is_held_against_the_release_in_one_scale_and_one_name_of_the_year(low, high, marks):
+    release, call = "We expect fiscal 2026 revenue of $4,000 to $4,200 million", f"we see revenue of ${low} to ${high} billion"
+    rows = [item(metric="revenue", period="fiscal 2026", low=4000, high=4200, unit="USD million", source="R1", quote=release),
+            item(metric="revenue", period="FY26", low=low, high=high, unit="USD billion", source="T0", quote=call)]
+    msg = cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": call}], {**RELEASE, "text": release})
+    got = cr.check(cr.parse(json.dumps({"guide": rows})), msg)["guide"][1]
+    assert (got["in_release"], got["release_conflict"]) == marks
+
+
 def test_a_guide_in_millions_may_be_told_in_billions():
     turns = [{**TURNS[1], "content": "We expect revenue of $975 million to $1.025 billion"}]
     row = item(metric="revenue", low=975, high=1025, unit="USD million", source="T0", quote=turns[0]["content"])
     got = cr.check(cr.parse(json.dumps({f: [] for f in cr.LIST_FIELDS} | {"guide": [row, {**row, "unit": "USD"}]})),
                    cr.build_user("ACME", "2026Q2", turns, None))
     assert [g["unit"] for g in got["guide"]] == ["USD million"]
+    got = cr.check(cr.parse(json.dumps({"guide": [{**row, "high": 1.025}]})), cr.build_user("ACME", "2026Q2", turns, None))
+    assert (got["guide"][0]["low"], got["guide"][0]["high"]) == (975, 1025)
 
 
 def test_an_unanswered_question_keeps_its_label():
