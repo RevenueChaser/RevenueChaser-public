@@ -321,3 +321,14 @@ it('back on SPX without a page to draw, the address no longer names the stock (#
   await waitFor(() => expect(screen.getByText('No SPX day.')).toBeTruthy());
   expect(window.location.search).not.toContain('stock');
 });
+
+it("a stock's sentence is not shown under another name that could not be read (#62)", async () => {
+  open('&stock=MRK', [[/\/v2\/stock\?ticker=AAPL$/, LOCKED, 503], ...STOCKS]);
+  await waitFor(() => expect(screen.getByText('No option chain is stored for MRK yet.')).toBeTruthy());
+  const box = screen.getByRole('combobox', { name: 'Stock' });
+  fireEvent.change(box, { target: { value: 'aapl' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(notices()).toContain('The board did not load'));
+  expect(window.location.search).toContain('stock=AAPL');
+  expect(screen.queryByText('No option chain is stored for MRK yet.')).toBeNull();
+});

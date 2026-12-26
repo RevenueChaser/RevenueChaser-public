@@ -4,6 +4,7 @@ import { roundSteps } from './Charts';
 import { monthsOf } from '../components/days';
 import { between, cumulativeBody, spread, tornadoBody, type Answer, type Block, type Day, type Page } from './data';
 import file from './spxgamma.sample.json';
+import stocks from './stock.sample.json';
 
 const sample = file as unknown as { uw: Page; chain: Page; days: { days: Day[] } } & Record<string, Answer>;
 const find = <K extends Block['kind']>(page: Page, kind: K) =>
@@ -52,7 +53,17 @@ it('the calendar stands in months of five days', () => {
 });
 
 it("a stock's strikes keep their halves and its levels their cents", () => {
-  const body = tornadoBody({ kind: 'tornado', title: 'T', range: 5, strikes: [390, 392.5, 400], values: [-1, 1, 4], texts: ['', '', ''], levels: [{ label: 'Close', value: 393.52 }] });
-  expect(body.categories).toEqual(['390', '392.5', '400']);
-  expect(body.markers!.map((m) => m.label)).toEqual(['Close 393.52']);
+  const t = find(stocks.whole as unknown as Page, 'tornado');
+  const body = tornadoBody(t);
+  expect(body.categories!.slice(16, 18)).toEqual(['390', '392.5']);
+  expect(body.markers!.map((m) => m.label)).toEqual(['Close 393.52', 'Call wall 400', 'Put wall 390', 'Gamma flip 370.44']);
+  expect(tornadoBody({ ...t, levels: [{ label: 'Gamma flip', value: 2134.57 }] }).markers![0].label).toBe('Gamma flip 2,134.57');
+});
+
+it("a stock's chart says nothing about the dealers' side and names one unit", () => {
+  const body = tornadoBody(find(stocks.whole as unknown as Page, 'tornado'));
+  expect(body.series.map((s) => s.name)).toEqual(['Calls outweigh puts', 'Puts outweigh calls']);
+  expect(body.method).toContain('Unit: $ per 1% move.');
+  expect(body.method).not.toContain('notional');
+  expect(tornadoBody(find(sample.uw, 'tornado')).series.map((s) => s.name)).toEqual(['Positive GEX (long gamma)', 'Negative GEX (short gamma)']);
 });
