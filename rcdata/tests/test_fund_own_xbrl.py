@@ -193,6 +193,28 @@ def test_of_two_tags_of_one_figure_the_exact_one_is_served():
     assert _values(_typed())[("revenue", YEAR[1])] == 333_124_560
 
 
+def test_a_written_no_never_beats_the_figure_whatever_the_order():
+    no = _tag("Revenue", "No", fmt="numwordsen")
+    for tags in ((no, _tag("Revenue", "50,000,000")), (_tag("Revenue", "50,000,000"), no)):
+        _on_disk(_report(*tags))
+        assert _values(_typed())[("revenue", YEAR[1])] == 500_000_000_000
+
+
+def test_two_tags_that_disagree_beyond_rounding_are_not_chosen_between():
+    # A parent-only revenue tagged like the group's. For a year the SEC holds, only that figure is left out.
+    _on_disk(_report(REVENUE, _tag("Revenue", "7,312,456")))
+    assert ("revenue", YEAR[1]) not in _typed()
+    _on_disk(_report(REVENUE, _tag("Revenue", "7,312,456", "b"), _tag("Revenue", "9,000,000", "b")))
+    rows = _values(_typed())
+    assert ("revenue", YEAR[1]) in rows and rows[("revenue", BEFORE[1])] == 480_000_000_000
+
+
+def test_a_figure_with_the_sign_lost_leaves_the_secs_own():
+    _on_disk(_report(REVENUE, _tag("Revenue", "48,000,000", "b", more='sign="-"')))
+    rows = _values(_typed())
+    assert ("revenue", YEAR[1]) in rows and rows[("revenue", BEFORE[1])] == 480_000_000_000
+
+
 def test_only_a_20f_is_read():
     for form in ("10-K", "40-F"):
         _on_disk(_report(REVENUE), form=form)

@@ -16,8 +16,10 @@ its statements in an exhibit that is not stored. Skipped whole, with the reason 
 - a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
   company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
   the new year alone is not seen;
-- a report with a served figure in a number format ``ixbrl.number`` does not know, for a period the SEC's answer lacks:
-  without its current debt, a total debt would be served too low.
+- a report with a served figure nobody can read (a number format ``ixbrl.number`` does not know, two tags that disagree
+  beyond rounding), for a period the SEC's answer lacks: without its current debt, a total debt would be served too low.
+
+One figure is left out alone when the SEC holds it with the opposite sign.
 """
 from __future__ import annotations
 
@@ -39,7 +41,7 @@ HYPERINFLATION = frozenset({"ARS", "TRY"})
 SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT}),
           "us-gaap": frozenset(tag for tags, _ in sec_edgar.CONCEPTS.values() for tag in tags)}
 #: A dash line written out: "no borrowings" tagged as a figure (``ixt-sec:numwordsen``). Other number words stay unread.
-_NO = frozenset({"no", "none", "nil"})
+_NO = frozenset({"no", "none", "zero"})
 _DOCUMENT = re.compile(r"(\d{10}-\d{2}-\d{6})\.html\.gz")
 # Layout tags are cut out first: the parser then sees only the tags it reads, and is several times faster.
 _OTHER_TAGS = re.compile(r"<(?!/?(?:ix:nonfraction|(?:\w+:)?(?:context|explicitmember|typedmember|startdate|enddate"
@@ -106,16 +108,27 @@ class _Reader(HTMLParser):
 
 
 def _digits(value: float) -> int:
-    return len(f"{abs(value):.14e}".split("e")[0].rstrip("0"))         # 33.3 x 10^9 has three, float noise or not
+    if not value:
+        return 0                           # a written "no" in a note never beats the statement's figure
+    return len(f"{abs(value):.14e}".split("e")[0].replace(".", "").rstrip("0"))     # 33.3 x 10^9: 3, float noise or not
+
+
+def _agree(exact: float, rounded: float) -> bool:
+    """Whether ``rounded`` is ``exact`` with fewer digits (one step of its last digit is allowed, for a cut figure)."""
+    if not rounded:
+        return True
+    step = 10 ** (math.floor(math.log10(abs(rounded))) - _digits(rounded) + 1)
+    return abs(exact - rounded) <= step * 1.0001
 
 
 def figures(html: str) -> tuple[dict, dict]:
     """``{(taxonomy, concept, unit, start, end): value}`` of the report's undimensioned facts, and ``{the same key:
-    format}`` of those no tag of which could be read (never guessed)."""
+    format}`` of those no tag of which could be read, or whose tags disagree beyond rounding (never guessed)."""
     reader = _Reader()
     reader.feed(_OTHER_TAGS.sub("", html))
     out: dict[tuple, float] = {}
     unread: dict[tuple, str] = {}
+    torn = set()
     for name, context, unit, fmt, value in reader.facts:
         taxonomy, _, concept = name.partition(":")
         c = reader.contexts.get(context)
@@ -126,8 +139,12 @@ def figures(html: str) -> tuple[dict, dict]:
             unread[key] = ixbrl.local(fmt)
             continue
         # A figure tagged twice with other rounding: the one with more digits.
-        out[key] = max((out[key], value), key=_digits) if key in out else value
-    return out, {key: fmt for key, fmt in unread.items() if key not in out}
+        exact, rounded = sorted((out.get(key, value), value), key=_digits, reverse=True)
+        out[key] = exact
+        if not _agree(exact, rounded):
+            torn.add(key)
+    unread = {key: fmt for key, fmt in unread.items() if key not in out} | dict.fromkeys(torn, "two values")
+    return {key: value for key, value in out.items() if key not in torn}, unread
 
 
 def _lost(body: dict, unread: dict) -> str | None:
@@ -176,7 +193,7 @@ def reports(cik: str) -> dict[str, Path]:
 
 
 def read_sidecar(folder: Path) -> dict:
-    """What the last typing of a company's partition did: ``{"reports", "merged", "skipped"}``."""
+    """What the last typing of a company's partition did: ``{"reports", "merged", "skipped", "signs"}``."""
     try:
         return json.loads((folder / SIDECAR).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -188,7 +205,7 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
     the ones it has); the sidecar's record. ``reports`` in it is every 20-F that was on disk, held or not."""
     on_disk = reports(cik)
     lacking = {accn: path for accn, path in on_disk.items() if accn not in held}
-    done = {"reports": sorted(on_disk), "merged": [], "skipped": {}}
+    done = {"reports": sorted(on_disk), "merged": [], "skipped": {}, "signs": []}
     lists = filings._subs_raws(cik) if lacking else []
     listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
     filed = {f["accession"]: f["filing_date"] for f in listed}
@@ -211,7 +228,12 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
             done["skipped"][accn] = f"unread: {lost}"
         else:
             day = filed[accn].isoformat()
-            for (taxonomy, concept, unit, start, end), value in found.items():
+            for key, value in found.items():
+                taxonomy, concept, unit, start, end = key
+                sec = _secs(body, key)
+                if sec and abs(sec + value) <= 0.005 * abs(sec):       # the same figure, the sign lost
+                    done["signs"].append(f"{accn} {concept} {end}")
+                    continue
                 units = body["facts"].setdefault(taxonomy, {}).setdefault(concept, {}).setdefault("units", {})
                 units.setdefault(unit, []).append({
                     **({"start": start} if start else {}), "end": end, "val": value, "accn": accn,
