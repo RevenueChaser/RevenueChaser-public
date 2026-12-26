@@ -112,6 +112,25 @@ def test_a_name_that_leaves_the_universe_keeps_its_bars(live, monkeypatch):
     assert _snapshot() == got
 
 
+def test_a_stored_name_the_spine_no_longer_links_to_compustat_keeps_getting_its_bars(live, monkeypatch):
+    """25 Dec 2026: SLTE, CSTE and LVWR lost their spine ``gvkey`` and left the universe on one day. Their CUSIP then led
+    their Compustat series to the spine's ``figi:`` id, which no build stores: a whole build carried the stored bars
+    over without a new one, and the next build on the live copy lost their 2026 and was refused."""
+    _respine([{**r, "gvkey": None, "iid": None, "tier": "C"} if r["ticker"] == "AAPL" else r for r in SPINE])
+    before = _q("SELECT count(*) AS n FROM price_bar_daily WHERE security_id = ?", [AAPL])[0]["n"]
+    rows = _secd_rows(2026)
+    for more, close in ((1, 203.0), (2, 204.0)):
+        day = date(2026, 10, 27 + more)
+        rows = rows + [_aapl_day(day, close)]
+        _write_secd(2026, rows)
+        _clock(day)
+        row = _serve()
+        assert row["result"] != "failed" and "built on the live file" in _note(row), row
+        assert _q("SELECT count(*) AS n, max(session_date) AS last FROM price_bar_daily WHERE security_id = ?",
+                  [AAPL]) == [{"n": before + more, "last": day}]
+    _same_as_whole(monkeypatch, row)
+
+
 @pytest.mark.parametrize("where", [f"security_id = '{AAPL}' AND session_date = (SELECT min(session_date) "
                                    f"FROM l.price_bar_daily WHERE security_id = '{AAPL}')"],
                          ids=["one row"])

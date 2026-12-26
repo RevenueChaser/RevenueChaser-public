@@ -17,6 +17,7 @@
 
 .rc-spx-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .rc-spx-top p { flex-basis: 100%; }
+.rc-spx-top .rc-suggest { flex: 0 1 200px; }
 .rc-spx-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--sp-3); }
 .rc-spx-panel { grid-column: 1 / -1; min-width: 0; padding: var(--sp-3); background: var(--card); border: 1px solid var(--border); border-radius: var(--r-md); }
 .rc-spx-panel:is([data-rc='spxgamma-g3'], [data-rc='spxgamma-g4']) { grid-column: auto; height: 100%; }
