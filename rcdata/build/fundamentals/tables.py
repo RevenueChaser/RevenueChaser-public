@@ -1225,7 +1225,7 @@ class FundamentalsTables:
         # The next build compares with a live file that is empty already, so a lost company stays named while it is.
         empty = ctx.pending.get(EMPTY, frozenset())
         ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id,
-                        keep=lambda kind, key: kind == "annual_figures_lost" and key in empty)
+                        keep=None)
 
 
 DATASET = FundamentalsTables()
