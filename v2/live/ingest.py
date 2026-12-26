@@ -368,7 +368,7 @@ class Ingest:
                 if self.options_fault_at is not None and now - self.options_fault_at > SETTLE_S:
                     self.options_fault_at = None
             elif kind == "late":
-                self.flow.late.update(ev[2])
+                self.flow.late_price.update(ev[2])
             elif kind == "late_error":
                 _, _sym, code, text = ev
                 if code == COMPETING:

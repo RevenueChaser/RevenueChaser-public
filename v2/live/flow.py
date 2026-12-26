@@ -121,7 +121,7 @@ class OptionFlow:
         self.strikes = STRIKES
         self.centre = self.chosen_at = 0.0
         self.spot: float | None = None
-        self.late: dict[str, float] = {}   # an index's "last" and "close", 15 minutes late
+        self.late_price: dict[str, float] = {}   # an index's "last" and "close", 15 minutes late
         self.no_index = ""                 # why IBKR refused even that
         self.since: float | None = None
         self.error = ""
@@ -145,7 +145,7 @@ class OptionFlow:
             return {}
         self.open = self.is_open()
         q = quotes.get(sym, {})
-        self.spot = q.get("last") or q.get("bid") or self._level() or self.late.get("last") or self.late.get("close") or self.spot
+        self.spot = q.get("last") or q.get("bid") or self._level() or self.late_price.get("last") or self.late_price.get("close") or self.spot
         strikes = max(1, min(STRIKES, room // (EXPIRIES * 2)))
         if self.open and self.rows and self.spot and (not self.chosen or strikes != self.strikes or self._moved(now)):
             self.strikes = strikes
