@@ -264,17 +264,17 @@ def _parties(values, with_share: bool) -> list[dict]:
         key = resolve_key(name)
         if not key or key in seen:
             continue
-        seen.add(key)
         row = {"name": name, "type": _tag(p.get("type")), "quote": _quote(p.get("quote")),
                "parent": _name(p.get("parent")), "public": _flag(p.get("public"))}
         if with_share:
             what = _text(p.get("what"), 40).lower()
-            if what in NO_CUSTOMER and not (what == "kind" and name.lower() in _PROGRAMMES):    # the model's own word (v3i)
-                continue
+            if what in NO_CUSTOMER and not (what == "kind" and _PAYS_ITSELF.fullmatch(name)):
+                continue                        # the model's own word (v3i)
             row["share"] = _share(p.get("share"))
             year = _year(p.get("share_year"))
             if year is not None and row["share"] is not None:     # a year without a share says nothing (v3e)
                 row["share_year"] = year
+        seen.add(key)
         out.append(row)
     return out[:MAX_LIST]
 
@@ -339,7 +339,7 @@ _GROUP = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d
                     r"(customers|clients|distributors)\b", re.I)
 _EACH = re.compile(r"\beach\b", re.I)
 #: "Two customers accounted for 35%", not "one of our two customers accounted for 35%".
-_GROUP_HAS = re.compile(r"(?<!one of )(?<!one of our )(?<!one of the )(?<!one of these )" + _GROUP.pattern
+_GROUP_HAS = re.compile(r"(?<!\bof )(?<!\bof our )(?<!\bof the )(?<!\bof these )" + _GROUP.pattern
                         + r"\s+(?:\w+\s+){0,2}?(?:accounted|represented|comprised|contributed|made up)\b", re.I)
 #: A customer's label in a sentence ("Customer B"), and the words of a sentence that may give a customer's share.
 _LABEL = re.compile(r"\b(?:customer|client|distributor)\s+(?:[a-z]|\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b",
@@ -385,6 +385,9 @@ _KIND_WORDS = frozenset(
     "aviation automotive medical construction restaurants food service foreign government".split())
 #: A government programme that pays by itself is a payer the filings name as a customer.
 _PROGRAMMES = frozenset({"medicare", "medicaid", "government", "governments"})
+#: One customer even when the model calls it a kind.
+_PAYS_ITSELF = re.compile(r"(?:the\s+)?(?:u\.?\s?s\.?\s+|united states\s+|federal\s+)*(?:medicare|governments?)"
+                          r"(?:\s+program(?:me)?)?", re.I)
 #: A table heading that gives percentages of a part of the sales, a country's among them; the nearest heading counts.
 _HEADING = re.compile(r"(?:percentages?|%|per\s?cent)\s+of\s+[^.:%]{0,60}?(?:revenues?|sales|income)\b", re.I)
 _PART_OF_SALES = re.compile(r"\b(?:regulated|aeronautical|passenger|lease|rental|segment|division|"
@@ -408,7 +411,7 @@ MAX_ROWS = 5
 #: A quote that says so gives its one share to each of the customers it names.
 _APIECE = re.compile(r"\b(each|both|individually|apiece)\b", re.I)
 #: "22% of our trade accounts receivable".
-_OF_RECEIVABLES = re.compile(_PERCENT.pattern + r"\s+of\s+(?:\w+\s+){0,4}receivables?\b", re.I)
+_OF_RECEIVABLES = re.compile(_PERCENT.pattern + r"\s+of\s+(?:(?!both\b)\w+\s+){0,4}receivables?\b", re.I)
 #: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
 SAME_PERCENT = 0.6
 #: A label's share this close to a named customer's, in points, is that customer's unless each has its own figure in the
@@ -525,7 +528,7 @@ def _text_says(party: dict, message: str) -> str:
         return bool(labels - {resolve_key(name)})
 
     told = [x for x in _SENTENCE.split(message) if _TAG_QUOTE not in x and _BUYS.search(x) and not of_another(x)]
-    if any(_together(share, x) for x in told if not _APIECE.search(x)):
+    if any(_together(share, x) for x in told if not _APIECE.search(x) and not _of_receivables(share, x)):
         return "several customers"
     if not _tag_only(party):
         return ""

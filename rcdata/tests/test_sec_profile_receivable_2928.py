@@ -313,6 +313,9 @@ def test_a_customer_the_model_calls_a_kind_a_group_or_a_region_is_dropped():
     got = _customers(*({"name": f"Channel {i}", "what": "kind"} for i in range(25)), {"name": "Medicare", "what": "kind"},
                      *({"name": f"Firm {i}", "what": "company"} for i in range(20)), message="Company: X")
     assert [c["name"] for c in got][:2] == ["Medicare", "Firm 0"] and len(got) == 21
+    got = _customers({"name": "U.S. Government", "what": "kind"}, {"name": "Medicaid", "what": "kind"},
+                     {"name": "Acme", "what": "kind"}, {"name": "Acme", "what": "company"}, message="Company: X")
+    assert [c["name"] for c in got] == ["U.S. Government", "Acme"]
 
 
 def test_a_tagged_share_that_the_text_gives_to_something_else_is_taken_out():
@@ -333,6 +336,11 @@ def test_a_tagged_share_that_the_text_gives_to_something_else_is_taken_out():
     assert share("One customer", 35, both) is None and share("One customer", 11.5, both) == 0.115
     assert share("One customer", 35, "Two customers accounted for approximately 35% of net revenues.") is None
     assert share("One customer", 35, "One of our two customers accounted for 35% of net revenues.") == 0.35
+    assert share("One customer", 35, "The largest of our three customers accounted for 35% of net revenues.") == 0.35
+    assert share("Customer 2", 14, "Customer 2 accounted for 14% of both revenue and accounts receivable.") == 0.14
+    own = "Customer A accounted for 35% of revenue."
+    assert _customers({"name": "Customer A", "share": 0.35, "quote": own}, message=own + "\nTwo customers accounted for 35% "
+                      "of accounts receivable.")[0]["share"] == 0.35
     assert share("Customer 1", 32, "In 2026, three customers accounted for 32%, 19% and 16% of revenue.") == 0.32
     assert share("Customer A", 10, "Our top 10 customers combined accounted for 62% of revenue.") == 0.1
     assert share("One customer", 10, "One customer accounted for greater than 10% of revenue.") is None
