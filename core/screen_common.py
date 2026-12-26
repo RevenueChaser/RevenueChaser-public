@@ -306,17 +306,17 @@ def stale_names(tickers, reference: date | None) -> set[str]:
 
 
 def bars_reference_session() -> date | None:
-    """SPY's newest complete D01 session: the session every scored name must have a bar of (S1, #434 review).
+    """SPY's newest stored session with a close: the session every scored name must have a bar of (S1, #434 review).
 
-    ``None`` when D01 holds no SPY bar or cannot be read: then no name drops as ``stale_bars`` (the freeze's SPY
-    anchor decides that day).
+    ``None`` when the prices store holds no SPY bar or cannot be read: then no name drops as ``stale_bars`` (the
+    freeze's SPY anchor decides that day). A SPY row without a close is no session: nothing can be measured against it.
     """
-    last = ledger.d01_last_bars(["SPY"]).get("SPY")
-    if last is None:
-        return None
+    from revenuechaser.rcdata import read
     try:
-        return date.fromisoformat(last[0])
-    except (TypeError, ValueError):
+        # Not ``ledger.d01_last_bars``: the view it reads takes 12 to 27 s and 1.4 GB for this one date (#2943).
+        return read.last_sessions(["SPY"]).get("SPY")
+    except Exception as exc:  # noqa: BLE001 - as in d01_last_bars: no prices is no reference, never a failed Fetch
+        logger.warning("SPY's newest stored session could not be read (%s)", exc)
         return None
 
 
