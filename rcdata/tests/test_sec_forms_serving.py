@@ -341,6 +341,18 @@ def test_a_build_after_this_files_own_code_changed_reloads_the_live_copy_whole(s
     assert q("SELECT count(*) FROM filing_section") == before
 
 
+def test_a_pair_added_later_serves_the_old_ciks_annual_report_under_the_new_one(sec, monkeypatch):
+    """#2950: SYY's annual report would have stayed under its old CIK, because a new pair touches no partition."""
+    successor = "1341439"
+    _stored(sec)
+    _cut()
+    assert q("SELECT count(*) FROM filing_section WHERE cik = ?", successor) == [(0,)]
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {successor: [MSFT]})
+    check = _cut()
+    assert check["result"] != "failed", check.get("note")
+    assert q("SELECT DISTINCT form FROM filing_section WHERE cik = ?", successor) == [("10-K",)]
+
+
 # ── the swap's own checks ───────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_gone_partition_is_cut_again_rather_than_shrinking_the_file(sec):
