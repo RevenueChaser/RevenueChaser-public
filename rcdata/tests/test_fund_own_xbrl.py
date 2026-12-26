@@ -216,7 +216,8 @@ def test_two_round_figures_disagree_by_the_rounding_the_filer_states():
                  (_tag("Revenue", "48,000,000", more=to_million), _tag("Revenue", "50,000,000", more=to_million))):
         _on_disk(_report(*tags))
         assert ("revenue", YEAR[1]) not in _typed()
-    _on_disk(_report(_tag("Revenue", "49,600,000", more=to_million), _tag("Revenue", "50", scale="12", more=to_trillion)))
+    _on_disk(_report(_tag("Revenue", "49,600,000", more=to_million),
+                     _tag("Revenue", "50", scale="12", more=to_trillion)))
     assert _values(_typed())[("revenue", YEAR[1])] == 496_000_000_000
 
 
@@ -230,7 +231,7 @@ def test_a_lost_sign_in_a_part_of_a_sum_costs_the_report_not_the_part_alone():
              _tag(minority, "1,000", "b", more=minus))
     _on_disk(_report(*parts))
     assert ("revenue", YEAR[1]) not in _typed(body)
-    _on_disk(_report(*parts, _tag("ProfitLossAttributableToOwnersOfParent", "8,800")))      # Guardforce AI: told by itself
+    _on_disk(_report(*parts, _tag("ProfitLossAttributableToOwnersOfParent", "8,800")))    # as Guardforce AI tells it
     assert _values(_typed(body))[("net_income", YEAR[1])] == 88_000_000
 
 

@@ -19,7 +19,8 @@ its statements in an exhibit that is not stored. Skipped whole, with the reason 
 - a report with a served figure nobody can read (a number format ``ixbrl.number`` does not know, two tags that disagree
   beyond rounding), for a period the SEC's answer lacks: without its current debt, a total debt would be served too low.
 
-A tag's figures are left out alone when the SEC holds one of them with the opposite sign (``_lost_signs``).
+A tag's figures are left out alone when the SEC holds one of them with the opposite sign (``_lost_signs``); the whole
+report is, when the tag is a part of a sum that would then be served without it (``_broken_sum``).
 """
 from __future__ import annotations
 
@@ -37,8 +38,9 @@ from . import common, facts, filings, ixbrl
 SIDECAR = "own_xbrl.json"
 FORM = "20-F"
 HYPERINFLATION = frozenset({"ARS", "TRY"})
-#: The tags the served fields are read from, per taxonomy.
-SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT}),
+#: The tags the served fields are read from, per taxonomy; the last three make a bank's top line (``facts``).
+SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT,
+                                  "InterestRevenueExpense", "FeeAndCommissionIncomeExpense", "RevenueFromInterest"}),
           "us-gaap": frozenset(tag for tags, _ in sec_edgar.CONCEPTS.values() for tag in tags)}
 #: A dash line written out: "no borrowings" tagged as a figure (``ixt-sec:numwordsen``). Other number words stay unread.
 _NO = frozenset({"no", "none", "nil", "zero"})
@@ -56,7 +58,7 @@ class _Reader(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.contexts: dict[str, dict] = {}
         self.units: dict[str, list[str]] = {}
-        self.facts: list[tuple] = []          # (name, context, unit, format, value or None)
+        self.facts: list[tuple] = []          # (name, context, unit, format, value or None, decimals)
         self._open: list[tuple[dict, list[str]]] = []
         self._context: dict | None = None
         self._unit: str | None = None
@@ -93,7 +95,8 @@ class _Reader(HTMLParser):
             if not any(ixbrl.local(k) == "nil" and str(v).lower() in ("true", "1") for k, v in a.items()):
                 said_no = ixbrl.local(fmt) == "numwordsen" and text.lower() in _NO
                 self.facts.append((a.get("name") or "", a.get("contextref"), a.get("unitref"), fmt,
-                                   0.0 if said_no else ixbrl.number(text, fmt, a.get("scale"), a.get("sign"))))
+                                   0.0 if said_no else ixbrl.number(text, fmt, a.get("scale"), a.get("sign")),
+                                   a.get("decimals")))
         elif name == self._field:
             if name == "measure":
                 self.units[self._unit].append(ixbrl.local(text))
@@ -113,11 +116,15 @@ def _digits(value: float) -> int:
     return len(f"{abs(value):.14e}".split("e")[0].replace(".", "").rstrip("0"))     # 33.3 x 10^9: 3, float noise or not
 
 
-def _agree(exact: float, rounded: float) -> bool:
-    """Whether ``rounded`` is ``exact`` with fewer digits (one step of its last digit is allowed, for a cut figure)."""
+def _agree(exact: float, rounded: float, decimals: str | None) -> bool:
+    """Whether ``rounded`` is ``exact`` with fewer digits (one step of its last digit is allowed, for a cut figure). The
+    step is the filer's own (``decimals``: -6 is the million); ``INF`` or none, and it is read off the digits."""
     if not rounded:
         return True
-    step = 10 ** (math.floor(math.log10(abs(rounded))) - _digits(rounded) + 1)
+    try:
+        step = 10.0 ** -int(decimals)
+    except (TypeError, ValueError):
+        step = 10 ** (math.floor(math.log10(abs(rounded))) - _digits(rounded) + 1)
     return abs(exact - rounded) <= step * 1.0001
 
 
@@ -126,10 +133,10 @@ def figures(html: str) -> tuple[dict, dict]:
     format}`` of those no tag of which could be read, or whose tags disagree beyond rounding (never guessed)."""
     reader = _Reader()
     reader.feed(_OTHER_TAGS.sub("", html))
-    out: dict[tuple, float] = {}
+    out: dict[tuple, tuple[float, str | None]] = {}
     unread: dict[tuple, str] = {}
     torn = set()
-    for name, context, unit, fmt, value in reader.facts:
+    for name, context, unit, fmt, value, decimals in reader.facts:
         taxonomy, _, concept = name.partition(":")
         c = reader.contexts.get(context)
         if taxonomy not in SERVED or c is None or c["dims"] or not c["end"]:
@@ -139,12 +146,13 @@ def figures(html: str) -> tuple[dict, dict]:
             unread[key] = ixbrl.local(fmt)
             continue
         # A figure tagged twice with other rounding: the one with more digits.
-        exact, rounded = sorted((out.get(key, value), value), key=_digits, reverse=True)
+        new = (value, decimals)
+        exact, rounded = sorted((out.get(key, new), new), key=lambda v: _digits(v[0]), reverse=True)
         out[key] = exact
-        if not _agree(exact, rounded):
+        if not _agree(exact[0], *rounded):
             torn.add(key)
     unread = {key: fmt for key, fmt in unread.items() if key not in out} | dict.fromkeys(torn, "two values")
-    return {key: value for key, value in out.items() if key not in torn}, unread
+    return {key: value for key, (value, _) in out.items() if key not in torn}, unread
 
 
 def _lost(body: dict, unread: dict) -> str | None:
@@ -176,6 +184,19 @@ def _lost_signs(body: dict, found: dict) -> set[tuple]:
     agreed = {(*key[:2], sec > 0) for key, sec in held.items() if sec * found[key] > 0}
     lost = {(*key[:2], found[key] > 0) for key in flipped} - agreed
     return flipped | {key for key, value in found.items() if (*key[:2], value > 0) in lost}
+
+
+def _broken_sum(body: dict, found: dict, signs: set[tuple]) -> str | None:
+    """The first of ``signs`` for a year the SEC's answer lacks that a sum cannot do without, or None: a debt line, or
+    the minority owners' part where the report does not tell the shareholders' profit by itself."""
+    for key in signs:
+        taxonomy, concept, *span = key
+        tag = {**facts.IFRS_AS_GAAP, **facts.IFRS_COLLECT}.get(concept, concept)
+        own = "ProfitLossAttributableToOwnersOfParent" if taxonomy == "ifrs-full" else "NetIncomeLoss"
+        if _secs(body, key) is None and (tag in facts.DEBT_TAGS or tag == sec_edgar._MINORITY_PART
+                                         and (taxonomy, own, *span) not in found):
+            return concept
+    return None
 
 
 def _wrong_scale(body: dict, found: dict) -> str | None:
@@ -237,8 +258,10 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
             done["skipped"][accn] = f"scale: {wrong}"
         elif lost := _lost(body, unread):
             done["skipped"][accn] = f"unread: {lost}"
+        elif broken := _broken_sum(body, found, signs := _lost_signs(body, found)):
+            done["skipped"][accn] = f"sign: {broken}"
         else:
-            day, signs = filed[accn].isoformat(), _lost_signs(body, found)
+            day = filed[accn].isoformat()
             done["signs"] += sorted(f"{accn} {key[1]} {key[4]}" for key in signs if key[1] in SERVED[key[0]])
             for (taxonomy, concept, unit, start, end), value in found.items():
                 if (taxonomy, concept, unit, start, end) in signs:
