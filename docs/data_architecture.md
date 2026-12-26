@@ -2518,13 +2518,13 @@ measure. Read through `rcdata.read`: `option_chain`, `option_strikes`, `option_e
 `uw/option_screener`'s status, an IBKR row of `iv_daily` `ibkr/iv_history`'s.
 
 **The cards' earnings date (G6).** The next earnings date on the Asymmetric Growth, Fundamentals and Swing cards,
-their earnings-week filter (and so the Relatedness and Value Chain filters, which read Asymmetric Growth's
-`ticker_scores` dates through `universe.filter_fields`), and LEAPS' near-term event flag come from
-`core/earnings_dates.py`. It reads
-`option_screener_daily`'s newest session when that session is at most `MAX_AGE_DAYS` (4) calendar days old and not
-after today (New York), each name's `report_date` on or after today. With no options file, a stale session or a failed
-read, it reads the stored D26 `earnings_calendar` as before (#304), and Yahoo's `earningsTimestampStart` where neither
-has the name.
+their earnings-week filter, and the date `universe.filter_fields` gives every other board (Relatedness, Value Chain,
+Co-movement, Financials, Implied Probability; until #3021 it read Asymmetric Growth's `ticker_scores`, so a name that board
+does not score had no date) come from `core/earnings_dates.py`: the served calendars of `fundamentals.earnings_event`
+(`calendar_next_dates`: Finnhub's, then Alpha Vantage's), and over them `option_screener_daily`'s newest session while it
+is within the `earnings.next` need's `max_lag` (`stored_next_dates`). Only a date on or after today (New York) counts. A
+failed read is logged and gives no date; `filter_fields` keeps an answer until a store file or the day changes, never an
+empty one.
 
 **The Earnings Radar calendar (#1860, 9 Dec 2026).** The Radar asks no provider: its job is registered with
 `requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of

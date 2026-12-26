@@ -39,7 +39,6 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
-from . import rawstore
 from .identity.types import EXCLUDED_TYPES, OPERATING_TYPES
 
 if TYPE_CHECKING:
@@ -576,22 +575,20 @@ def gics_of(ticker: str, spine: dict[str, GicsPath]) -> GicsPath:
 def filter_fields(tickers: list[str] | None = None) -> dict[str, dict]:
     """Per-ticker fields the universal dashboard filters need (ADR-2 contract).
 
-    Joins the spine universe (name/sector/industry/market_cap) with ``ticker_scores``
-    (earnings_date), the index membership via ``annotate_cards`` (``index_registry``, the spine's)
+    Joins the spine universe (name/sector/industry/market_cap) with the earnings
+    calendar (``earnings_date``, epoch seconds, #3021), the index membership via ``annotate_cards``
+    (``index_registry``, the spine's)
     and the pinned theme run. Every row carries ``gics`` (the filter path: sector, then the industry group's
     name when there is one, then the GICS industry and sub-industry codes when Compustat gave them, K6) and ``theme_ids`` (all levels; empty = unthemed).
     Tickers not on the spine still get a row so a picker never drops a known
     name.
     """
+    from . import earnings_dates, spine_reads
     from .gics_map import UNCLASSIFIED, canonical_sector, sector_path
     from .index_registry import annotate_cards
 
     by = {r["ticker"]: r for r in _spine_universe()}
-    try:
-        earnings = {r["ticker"]: r["v"] for r in rawstore.query(
-            "SELECT ticker, earnings_date v FROM ticker_scores", db="asymmetric_growth")}
-    except Exception:  # noqa: BLE001 - table may be absent on a fresh store
-        earnings = {}
+    earnings = {t: earnings_dates.epoch(day) for t, day in spine_reads.next_earnings().items()}
     wanted = {(t or "").upper() for t in tickers} if tickers is not None else None
     cards: list[dict] = []
     seen: set[str] = set()
