@@ -96,7 +96,7 @@ SYSTEM = (
     "put the scale in unit (\"USD\", \"USD million\", \"USD billion\", \"%\", \"bp\"). Never compute, convert or "
     "estimate a number. Leave a field empty when the text does not state it.\n"
     "Ranges stay ranges: \"0.93 to 0.98\" is low 0.93, high 0.98; \"12.2 plus or minus 5%\" is low = high = 12.2 "
-    "with spread 5 and spread_unit \"%\"; \"1 to 2 basis points\" is low 1, high 2 and no spread; a range only in words around one number (\"mid- to high-6%\") has low and "
+    "with spread 5 and spread_unit \"%\"; \"at least 5\" is low 5 and high null, \"below 500\" low null and high 500; \"1 to 2 basis points\" is low 1, high 2 and no spread; a range only in words around one number (\"mid- to high-6%\") has low and "
     "high null and the words in words. Never keep one end of a range as the whole.\n"
     "Fields:\n"
     "  guide: list of the company's forward guidance: {metric (revenue, EPS, operating margin, ...), period "
@@ -107,9 +107,10 @@ SYSTEM = (
     "say whose it is. An annualized rate says so in metric. Release first, then management and IR turns; do not repeat on "
     "a call turn what the release guides with the same numbers.\n"
     "  guide_direction: {value, source, quote}: the guide against the previous guide, value one of raise, cut, "
-    "reaffirm, withdraw, mixed (one metric up, another down), initiate (a first guide), none (only when guide is empty). An explicit "
-    "verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"none\" takes no quote.\n"
-    "  not_in_guide: list of what management says the guide leaves out: {item, source, quote}.\n"
+    "reaffirm, withdraw, mixed (one of the company's own metrics up, another down), initiate (a first guide), none (only when guide is empty). An explicit "
+    "verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"we continue to expect\" or \"no change to our targets\" is reaffirm; \"none\" takes no quote.\n"
+    "  not_in_guide: list of what management says the guide leaves OUT (\"excludes any effect of the merger\"): {item, source, "
+    "quote}. What the guide includes or assumes is no item.\n"
     "  key_numbers: the 3 numbers that matter most for this quarter, most important first, at most 3: RESULTS, never an "
     "expectation: {name, period, value (the level, or null when only a change is stated), value_high (the top of a "
     "range, else null), unit, change (the change against the SAME PERIOD LAST YEAR, only when the quote states it, else "
@@ -125,17 +126,17 @@ SYSTEM = (
     "its segment's name when the sentence is about a segment), direction (up or down), reason (at most 200 characters, "
     "only from its quote), source, quote}. A reason is something that happened: price, volume, a customer, an event, a "
     "cost program, currency. No item for a split of the number into its parts (\"driven by 10% growth in segment X\", \"due "
-    "to lower SG&A\"), for praise, or for the number said again.\n"
+    "to lower SG&A\", \"led by strong growth in options and equities\"), for praise, or for the number said again.\n"
     "  risks: what management itself says is going wrong or may go wrong for the business from here on, at most 5, the "
     "largest first: {risk (at most 200 characters, only from its quote), new (true when it happened or came up in this "
     "quarter or is first told here; false when it was there before or the text says it was discussed before), source, "
     "quote}. Regulators' findings, delays, lost customers, weaker demand, rising costs. No item for a weak spot of the "
-    "past quarter that is over, for demand above supply told as a strength, or for the legal safe-harbor list.\n"
+    "past quarter that is over, for demand above supply told as a strength, or for the legal safe-harbor list and usual closing conditions.\n"
     "  unanswered: list of analyst questions management did not answer: {topic, label, question_source (an analyst turn), "
     "question_quote (the part that was not answered), answer_source (the management turn that should have answered), "
-    "answer_quote}. First read EVERY management turn up to the next question, and look whether a later turn answers it. No "
+    "answer_quote}. Most questions are answered; name only those a listener would call dodged. First read EVERY management turn up to the next question, and look whether a later turn answers it. No "
     "item when the answer gives a direction, a time or a reason that settles the question, even without a number, unless "
-    "the analyst asked for the number itself. label: no_number (the question asks for a number or a date and the answer has "
+    "the analyst asked for the number itself; and none when the answer gives the number asked for, also a rough one. label: no_number (the question asks for a number or a date and the answer has "
     "none), range_only (a number was asked, only a wide range came), follow_up (\"we'll come back to you\"), deflected "
     "(speaks of something else or declines), unclear (speaks of it and settles nothing).\n"
     "  management_change: list of CEO, CFO or other officer changes, also a new officer who speaks for the "
@@ -143,7 +144,7 @@ SYSTEM = (
     "interim, transition), person, effective (date or text as stated, or \"\"), source, quote}.\n"
     "  promises: list of non-numeric commitments with a date or period (\"plant online by year-end\", \"deal closes "
     "in H2\"): {promise (with its condition, if it has one), due (as stated), source, quote}. A hope (\"we're hopeful\"), "
-    "\"as soon as we can\" or a financial guide is no promise.\n"
+    "\"as soon as we can\", a planning assumption or a financial guide is no promise.\n"
     "  promise_status: for each PREVIOUS PROMISE [P<n>] listed, if any: {ref (\"P1\"), status (kept, slipped, "
     "dropped, not_mentioned), source, quote}; not_mentioned takes no source or quote.\n"
     "  call_format: {prepared_separately (true when the call says its prepared remarks were published separately and "
@@ -170,7 +171,7 @@ _SCALE_WORD = re.compile(r"\s*(?:(?i:(thousand|million|billion|trillion)s?)\b|([
 #: The rest of a range whose scale is said once, at its end ("$0.9 to $1.1 billion").
 _RANGE_REST = re.compile(rf"\s*(?:to|-|–)\s*[^\w\s]?(?:{_NUMBER.pattern})")
 _SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12, "M": 1e6, "B": 1e9}
-_PERCENT = re.compile(r"\s*(?:%|percent\b)", re.I)
+_PERCENT = re.compile(r"\s*\)?\s*(?:%|percent\b)", re.I)
 _SPACE = re.compile(r"\s+")
 #: A line tag of the message copied into a quote ("Gross profit [R385] $ 76,155").
 _TAG = re.compile(r"\s*\[[RTPF]\d{1,4}\]\s*")
@@ -230,6 +231,7 @@ _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct",
 #: A call's own fiscal year and quarter, and the day that quarter ended, when the text says it.
 Call = tuple[int, int, date | None]
 _NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
+_QUARTER_WORDS = {"1": "first", "2": "second", "3": "third", "4": "fourth"}
 #: A change against the quarter before, or against the last balance sheet.
 _SEQUENTIAL = re.compile(r"\bsequential|quarter[- ](?:over|on)[- ]quarter|\bq/?o/?q\b|(?:prior|previous|last|preceding) quarter|"
                          r"\bfrom (?:january|february|march|april|may|june|july|august|september|october|november|december)\b(?! 20)", re.I)
@@ -253,6 +255,10 @@ _FIGURE_CELL = re.compile(r"\W*(?!20\d\d\s+[a-z]|\d\d?\.\s)\d[\d.,]*\W*(?:[a-z]+
 _ENDS_A_ROW = re.compile(r"\s(?:[$€£]\s*\(?\d[\d.,]*|\(?\d[\d.,]+)\)?\s*%?$|%\)?$|:$")
 #: A number with no currency, percent or scale: a name's, not an amount.
 _NAME_NUMBER = re.compile(r"(?<![\d.,$€£])\b\d{3}(?:-\d\d?)?\b(?!-?[\d.,]*\d|\s*(?:%|percent|basis|bps?|thousand|million|billion|items?|people|employees|stores))", re.I)
+#: An amount in an answer: "around $4 billion each year", "3% to 4%".
+_AMOUNT = re.compile(r"[$€£]\s?\d|\d[\d.,]*\s*(?:%|percent\b|basis points|bps\b|million\b|billion\b)", re.I)
+_REFUSED = re.compile(r"too early|more (?:colou?r|detail|to share)|\b(?:won['’]t|can['’]t|cannot|not going to|not ready|not able|don['’]t (?:have|want|give|guide))\b"
+                      r"|get back to you|come back to you", re.I)
 _PLUS_MINUS = re.compile(r"plus or minus|±|\+/-", re.I)
 #: A list's bullet, at the start of a release paragraph.
 _BULLET = re.compile(r"\s*([•▪◦●■‣∙·*–-]|l(?= [A-Z]))\s")
@@ -726,6 +732,8 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         q, a = src.get(item["question_source"]), src.get(item["answer_source"])
         if q is None or a is None:
             return "unknown source"
+        if item["label"] == "no_number" and _AMOUNT.search(item["answer_quote"]) and not _REFUSED.search(item["answer_quote"]):
+            return "the answer gives a number"
         if not fits(item["question_source"], ("analyst",)) or not fits(item["answer_source"], ("management",)):
             return "question not from an analyst or answer not from management"
         if not quoted(item["question_quote"], q[1], True) or not quoted(item["answer_quote"], a[1], True):
@@ -1081,18 +1089,40 @@ def quote_period(quote: str) -> str:
     return "full_year" if _YEAR_SPAN.search(said) else ""
 
 
-def _in_release(g: dict, release: list[str]) -> bool:
-    """Whether a paragraph of the release (with the next two: a table's cells) names the metric and gives the guide's
-    figures, or its words when it has none."""
-    name = [w for w in re.findall(r"[a-z]{4,}|eps", _fold(g["metric"])) if w not in _PLAIN_WORDS]
-    figures = [v for v in (g.get("low"), g.get("high")) if v is not None]
-    for n, text in enumerate(release):
-        if not name or any(w in _fold(text) for w in name):
-            near = " ".join(release[n:n + 3])
-            if not _AHEAD.search(near) and not any(len(t) < 120 and _AHEAD.search(t) for t in release[max(0, n - 12):n]):
-                continue                                                    # last quarter's own figure, not the guide's
-            if numbers_written(figures, near, g.get("unit") or "") if figures else quoted(g.get("words") or "", near):
+def _in_release(g: dict, release: list[str], call: Call | None) -> bool:
+    """Whether a paragraph of the release (a short one with the next two: a table's cells) names the metric and the period and
+    gives the guide's figures in its unit, or its words when it has none."""
+    words = [w for w in re.findall(r"[a-z]{4,}|eps", _fold(g["metric"])) if w not in _PLAIN_WORDS]
+    names = [w for w in re.findall(r"\b\d{3}\b", g["metric"])]                    # "787 production rate"
+    figures = [abs(v) for v in (g.get("low"), g.get("high")) if v is not None]
+    unit, period = g.get("unit") or "", _guided(g)[1]
+    year, quarter = re.search(r"20\d\d", period), re.search(r"q([1-4])", period)
+
+    def says(value: float, text: str) -> bool:
+        for m in _NUMBER.finditer(text):
+            rest = text[m.end():]
+            of_range = _RANGE_REST.match(rest)
+            is_percent = bool(_PERCENT.match(rest, of_range.end() if of_range else 0) or _PERCENT.match(rest))
+            scale_missing = _unit_scale(unit) and _scale(rest) is None and len(text.split()) > 25      # not a table's row
+            have = round(float(m[0].replace(",", "")) * _to_unit(rest, unit), 6)
+            if abs(have - value) <= 1e-9 * max(1.0, value) and is_percent == ("%" in unit) and not scale_missing:
                 return True
+        return False
+
+    for n, text in enumerate(release):
+        near = text if len(text.split()) > 25 else " ".join(release[n:n + 3])
+        low = _fold(near)
+        if sum(w in low for w in words) * 2 < len(words) or not all(w in low for w in names):
+            continue
+        heads = " ".join(t for t in release[max(0, n - 12):n] if len(t) < 120)
+        if not _AHEAD.search(f"{near} {heads}"):
+            continue                                                        # last quarter's own figure, not the guide's
+        if year and year[0] not in f"{near} {heads}" and (re.search(r"\b20\d\d\b", near) or call and int(year[0]) != call[0]):
+            continue                                                        # another year's guide
+        if quarter and not re.search(rf"\bq{quarter[1]}\b|\b{_QUARTER_WORDS[quarter[1]]}[- ](?:fiscal )?quarter", _fold(f"{near} {heads}")):
+            continue
+        if all(says(v, near) for v in figures) if figures else quoted(g.get("words") or "", near):
+            return True
     return False
 
 
@@ -1108,7 +1138,7 @@ def _guided(g: dict) -> tuple[str, str]:
     return _fold(g["metric"]), "".join(re.sub(r"(?<!\d)([1-3]\d)(?!\d)", r"20\1", period).split())
 
 
-def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]]) -> None:
+def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]], call: Call | None) -> None:
     """Each guide item stated on the call gets ``in_release``: whether the release says it too (None when no release is
     paired), and ``release_conflict``: whether the release guides the same metric and period with other numbers, a
     rounding aside ("$179 million" for $179.4 million). A guide figure said only on the call is what the release does not
@@ -1129,7 +1159,7 @@ def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]]) -> None:
         other = from_release.get(_guided(g))
         agrees = other is not None and same(g, other, "low") and same(g, other, "high")
         g["release_conflict"] = other is not None and not agrees
-        g["in_release"] = (agrees or other is None and _in_release(g, release)) if release else None
+        g["in_release"] = (agrees or other is None and _in_release(g, release, call)) if release else None
 
 
 def check(answer: dict | None, message: str) -> dict | None:
@@ -1182,7 +1212,7 @@ def check(answer: dict | None, message: str) -> dict | None:
                       **_who(item, src, who, read_as, "answer_source", "answer_")})
             kept.append({**item, "from": origin, **named})
         out[field] = kept
-    _mark_guide(out["guide"], src)
+    _mark_guide(out["guide"], src, when)
     for it in out["cause"]:
         it["direction"] = it["direction"] if it["direction"] == _one_way(it["quote"]) else ""
     first = min((int(sid[1:]) for sid, (role, _) in src.items() if sid in who and role == "analyst"), default=None)

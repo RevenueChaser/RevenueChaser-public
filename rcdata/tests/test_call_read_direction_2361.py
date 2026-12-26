@@ -215,6 +215,7 @@ def test_a_quarter_named_by_its_last_day_is_last_years_a_year_before(ended, call
     ("Net revenues $6,760 $5,743 18%", "USD million", (6760, 5743, 18, "%"), 18),
     ("Net revenues $6,760 $5,743 12%", "USD million", (6760, 5743, 12, "%"), None),                 # another row's change
     ("Operating margin 19.9% 20.3% (40) bps", "%", (19.9, 20.3, 40, "bps"), -40),
+    ("Operating margin 1.5 % (20.5) % 22.0 Pts", "%", (1.5, -20.5, 22, "Pts"), None),              # last year's was a loss
     ("Diluted EPS 1.15 1.43 (20)%", "USD", (1.15, 1.43, 20, "%"), -20),
 ])
 def test_a_rows_change_takes_its_side_from_the_two_figures(row, unit, item, stored):

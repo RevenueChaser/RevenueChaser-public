@@ -208,16 +208,36 @@ def test_a_guide_in_millions_may_be_told_in_billions():
     assert (got["guide"][0]["low"], got["guide"][0]["high"]) == (900, 1100)
 
 
-@pytest.mark.parametrize("low, high, unit, quote, stored", [
-    (4.7, 4.9, "USD billion", "Revenue of $4.8 billion, plus or minus $100 million", (4.8, 4.8, 0.1)),
-    (9.0, 9.4, "USD", "EPS of $9.20, plus or minus $0.20", (9.2, 9.2, 0.2)),
-    (9.0, 9.6, "USD", "EPS of $9.20, plus or minus $0.20", None),                                   # not what was said
-])
-def test_the_two_ends_of_a_plus_or_minus_become_its_middle_and_spread(low, high, unit, quote, stored):
-    turns = [{**TURNS[1], "content": quote}]
-    answer = cr.parse(json.dumps({"guide": [item(low=low, high=high, unit=unit, source="T0", quote=quote)]}))
-    got = [(g["low"], g["high"], g["spread"]) for g in cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))["guide"]]
-    assert got == ([stored] if stored else [])
+def test_the_two_ends_of_a_plus_or_minus_become_its_middle_and_spread():
+    def stored(low, high, unit, quote):
+        turns = [{**TURNS[1], "content": quote}]
+        answer = cr.parse(json.dumps({"guide": [item(low=low, high=high, unit=unit, source="T0", quote=quote)]}))
+        return [(g["low"], g["high"], g["spread"]) for g in cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))["guide"]]
+    assert stored(4.7, 4.9, "USD billion", "Revenue of $4.8 billion, plus or minus $100 million") == [(4.8, 4.8, 0.1)]
+    assert stored(9.0, 9.4, "USD", "EPS of $9.20, plus or minus $0.20") == [(9.2, 9.2, 0.2)]
+    assert stored(9.0, 9.6, "USD", "EPS of $9.20, plus or minus $0.20") == []                       # not what was said
+
+
+def test_an_answer_with_the_number_asked_for_is_no_number_missing():
+    turns = [{**TURNS[1], "title": "Analyst", "content": "What is the capital plan for 2028?"},
+             {**TURNS[1], "content": "It would be around $4 billion. We will see for 2029."}]
+    row = {"topic": "capital plan", "label": "no_number", "question_source": "T0", "question_quote": "What is the capital plan",
+           "answer_source": "T1", "answer_quote": "We will see for 2029"}
+    answer = cr.parse(json.dumps({"unanswered": [row, {**row, "answer_quote": "around $4 billion"}]}))
+    got = cr.check(answer, cr.build_user("ACME", "2026Q2", turns, None))
+    assert len(got["unanswered"]) == 1 and got["dropped"][0]["why"] == "the answer gives a number"
+
+
+def test_another_period_or_another_unit_in_the_release_is_not_the_calls_guide():
+    def marked(release, **fields):
+        row = item(**{"metric": "free cash flow", "period": "2028", "low": 3, "high": 3, "unit": "USD billion", "source": "T0",
+                      "quote": "we expect free cash flow of $3 billion or 3%", **fields})
+        msg = cr.build_user("ACME", "2026Q2", [{**TURNS[1], "content": row["quote"]}], {**RELEASE, "text": release})
+        return cr.check(cr.parse(json.dumps({"guide": [row]})), msg)["guide"][0]["in_release"]
+    assert marked("We expect 2028 free cash flow of $3 billion.") is True
+    assert marked("We expect free cash flow of $3 billion.") is False                               # this year's
+    assert marked("We expect 2028 free cash flow to grow by 3%.") is False                          # another unit
+    assert marked("Third quarter free cash flow is expected at $3 billion.", period="Q4 2026") is False
 
 
 def test_an_unanswered_question_keeps_its_label():
