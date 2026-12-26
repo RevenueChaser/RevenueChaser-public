@@ -74,7 +74,7 @@ def decide(day: date, session: str | None, seen: Evidence, today: date, source: 
     if result is not None and result < day:
         return None                                                # it was out before the calendar's day: ``shown.own_report``
     trades, during = traded(late) if late else (None, False)
-    if late and (late.date() == day or trades <= first):           # the calendar and the 8-K agree, also against a later stored day
+    if late and (late.date() == day or trades <= first and result != late.date()):   # both agree, also against a later stored day
         return Decided(day, session, OUT, f"{filed} The result is stored for {result}." if result and result > day else "")
     if result is not None and result > day:
         own = result if calendar.is_trading_day(result) else calendar.next_trading_day(result)

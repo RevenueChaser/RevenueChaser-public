@@ -105,6 +105,8 @@ def test_a_stored_result_says_the_day_against_a_later_8k(monkeypatch):
     Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, datetime(2026, 12, 16, 16, 15)], results=[THU])
     assert _is(_event()) == (WED, "AMC", "out"), "the calendar and the 8-K agree"
     assert _event()["day_note"].endswith("at 16:15 New York time. The result is stored for 2026-12-17.")
+    Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, datetime(2026, 12, 17, 7, 35)], results=[THU])
+    assert _is(_event()) == (THU, "BMO", "out"), "the 8-K and the stored result name the next morning"
     Store(monkeypatch, TUE, "pre-market", accepted=[LAST_QUARTER, datetime(2026, 12, 16, 18, 5)], results=[THU])
     assert _is(_event()) == (THU, "BMO", "out"), "the evening before: the stored day is the first session that trades it"
     Store(monkeypatch, WED, "post-market", results=[date(2026, 12, 19)])
