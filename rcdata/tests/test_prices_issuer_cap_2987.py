@@ -25,6 +25,7 @@ LISTED = {
     "500002:02": ("PSNXW", "", "2", 0.1, 20_000_000),            # its warrant: the only class with a cap
     "500003:01": ("DUAX", None, "0", 10.0, 5_000_000),           # untyped in the spine: Compustat's type decides
     "500003:02": ("DUAX-B", "common", None, 11.0, 6_000_000),    # typed in the spine: Compustat need not know it
+    "500003:03": ("DUAX-PA", "preferred", "1", 20.0, 1_000_000),
 }
 
 
