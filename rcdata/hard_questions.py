@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 
 from . import call_read as cr
 
@@ -146,8 +147,7 @@ def _checked(item: dict, text: str) -> dict:
 
 def sentence(words: str, text: str) -> str:
     """The fewest whole sentences of ``text`` that hold ``words``; when they are longer than :data:`MAX_SENTENCE`, the
-    part of them around the words, with "…" where it is cut. "" when ``words`` are not in ``text``,
-    or are longer than that themselves."""
+    part of them around the words, with "…" where it is cut. "" when ``words`` are not in ``text``."""
     pieces, long = _SENTENCE.split(text), ""
     for size in range(1, len(pieces) + 1):
         for at in range(len(pieces) - size + 1):
@@ -160,13 +160,16 @@ def sentence(words: str, text: str) -> str:
 
 
 def _around(words: str, run: str) -> str:
-    """``words`` in ``run`` with as many whole words on both sides as fit in :data:`MAX_SENTENCE`."""
+    """``words`` in ``run`` with as many whole words on both sides as fit in :data:`MAX_SENTENCE`. Words quoted in two
+    pieces ("a ... b") can stand further apart than that: then the start and the end of the stretch, which hold them."""
     tokens = run.split()
     end = next(n for n in range(1, len(tokens) + 1) if cr.quoted(words, " ".join(tokens[:n])))
     start = next(n for n in range(end - 1, -1, -1) if cr.quoted(words, " ".join(tokens[n:end])))
     room = MAX_SENTENCE - len(" ".join(tokens[start:end])) - 2       # the two "…"
     if room < 0:
-        return ""
+        stretch, half = " ".join(tokens[start:end]), (MAX_SENTENCE - 5) // 2            # "…" + half + " … " + half + "…"
+        head, tail = (textwrap.shorten(t, half, placeholder="", break_on_hyphens=False) for t in (stretch, stretch[::-1]))
+        return f"{'…' if start else ''}{head} … {tail[::-1]}{'…' if end < len(tokens) else ''}"
     grew = True
     while grew:
         grew = False
