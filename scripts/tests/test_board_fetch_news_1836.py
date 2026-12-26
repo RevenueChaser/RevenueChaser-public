@@ -12,6 +12,7 @@ import json
 import pytest
 
 from revenuechaser.app import activity
+from revenuechaser.app.jobs import GAPS
 from revenuechaser.core import automations, datasets
 from revenuechaser.scripts import board_fetch as cli
 
@@ -61,6 +62,16 @@ def test_the_news_fetch_posts_the_board_s_own_route_without_waiting_for_a_sessio
     assert seams["form"] == {"mode": "fetch"}
     assert _line(capsys)["status"] == "done"
     assert "news" not in cli.NEEDS_SESSION
+
+
+def test_a_fetch_that_is_done_with_gaps_is_not_a_clean_run(seams, capsys):
+    """Audit of 27 Dec 2026: 138 of 315 finished runs had read no or not all headlines, and every one ended green."""
+    seams["job"] = {"status": "done", "notes": [], "message": f"{GAPS}: 2 of 9 Interactive Brokers reads failed"}
+    assert cli.main(["news"]) == cli.EXIT_GAPS
+    assert _line(capsys)["status"] == "done"
+    assert cli.main(["rotation"]) == cli.EXIT_NOT_READY         # no session bar in this fixture: as before
+    seams["job"] = {"status": "done", "notes": [], "message": None}
+    assert cli.main(["news"]) == 0
 
 
 def test_a_store_busy_past_its_window_skips_the_hour_with_exit_3(seams, monkeypatch, capsys):
