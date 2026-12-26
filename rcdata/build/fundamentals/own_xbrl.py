@@ -1,0 +1,203 @@
+"""The figures of a 20-F the SEC's companyfacts answer lacks, read from the report's own inline XBRL (#2174).
+
+The SEC's answer holds no ``ifrs-full`` figure of a report filed after 3 April 2026 (measured 26 Dec 2026: 210
+companies, TSM's 20-F of 16 April among them), while the report itself is on disk (``raw/sec/filings/documents``,
+fetched by ``sec/filings``) and tags every figure. ``merge`` adds them to the SEC's answer in the SEC's own shape while
+``sec/companyfacts`` types a company, so every rule after it reads them as it reads the SEC's. The raw answer is never
+changed: the accession still counts as missing, the SEC is asked again, and its answer replaces ours once it carries the
+report. Measured against the SEC's quarterly data set: 7,031 of 7,032 values equal; against companyfacts on 40 10-Ks:
+18,481 of 18,481 (claude-coordinator ``store_fundamentals/logs/2026-12-26_1300_2174-own-xbrl-measure``).
+
+Only a 20-F. A 10-K reaches companyfacts within days, and one that stays out is a joint report (#2743); a 40-F keeps
+its statements in an exhibit that is not stored. Skipped whole, with the reason in the sidecar:
+
+- a report in a currency of ``HYPERINFLATION``: it restates earlier years to today's purchasing power, and those would
+  be converted at the old year's rate;
+- a report that repeats a served money figure at a thousandth (or a thousand times) of what the SEC holds for it: the
+  company typed a wrong scale (GRFS, 316,000 for 318.2 million), and its new year cannot be trusted. A wrong scale on
+  the new year alone is not seen.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import Counter
+from html.parser import HTMLParser
+from pathlib import Path
+
+from ....core.providers import sec_edgar
+from .. import base
+from . import common, facts, filings, ixbrl
+
+SIDECAR = "own_xbrl.json"
+FORM = "20-F"
+HYPERINFLATION = frozenset({"ARS", "TRY"})
+#: The tags the served fields are read from, per taxonomy.
+SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT}),
+          "us-gaap": frozenset(tag for tags, _ in sec_edgar.CONCEPTS.values() for tag in tags)}
+_DOCUMENT = re.compile(r"(\d{10}-\d{2}-\d{6})\.html\.gz")
+# Layout tags are cut out first: the parser then sees only the tags it reads, and is several times faster.
+_OTHER_TAGS = re.compile(r"<(?!/?(?:ix:nonfraction|(?:\w+:)?(?:context|explicitmember|typedmember|startdate|enddate"
+                         r"|instant|unit|measure))\b)[^>]*>", re.I)
+
+
+class _Reader(HTMLParser):
+    """Every numeric fact with its context and unit. Unlike ``ixbrl._Reader`` it reads a fact nested in another one
+    (one figure tagged twice), a typed member as a dimension, and a per-share unit."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.contexts: dict[str, dict] = {}
+        self.units: dict[str, list[str]] = {}
+        self.facts: list[tuple] = []          # (name, context, unit, value; None for a format ``ixbrl`` does not know)
+        self._open: list[tuple[dict, list[str]]] = []
+        self._context: dict | None = None
+        self._unit: str | None = None
+        self._field: str | None = None
+        self._text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a, name = dict(attrs), ixbrl.local(tag)
+        if tag == "ix:nonfraction":
+            self._open.append((a, []))
+        elif name == "context":
+            self._context = {"id": a.get("id"), "dims": 0, "start": None, "end": None}
+        elif name in ("explicitmember", "typedmember") and self._context is not None:
+            self._context["dims"] += 1
+        elif name == "unit":
+            self._unit = a.get("id")
+            self.units[self._unit] = []
+        elif (name in ("startdate", "enddate", "instant") and self._context is not None
+              or name == "measure" and self._unit is not None):
+            self._field, self._text = name, []
+
+    def handle_data(self, data):
+        for _, text in self._open:
+            text.append(data)
+        if self._field:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        name, text = ixbrl.local(tag), "".join(self._text).strip()
+        if tag == "ix:nonfraction" and self._open:
+            a, parts = self._open.pop()
+            if str(a.get("xsi:nil") or "").lower() != "true":
+                self.facts.append((a.get("name") or "", a.get("contextref"), a.get("unitref"),
+                                   ixbrl.number("".join(parts), a.get("format"), a.get("scale"), a.get("sign"))))
+        elif name == self._field:
+            if name == "measure":
+                self.units[self._unit].append(ixbrl.local(text))
+            else:
+                self._context["start" if name == "startdate" else "end"] = text[:10]
+            self._field = None
+        elif name == "context" and self._context is not None:
+            self.contexts[self._context["id"]] = self._context
+            self._context = None
+        elif name == "unit":
+            self._unit = None
+
+
+def _digits(value: float) -> int:
+    return len(f"{value:.6f}".rstrip("0").rstrip(".").rstrip("0"))
+
+
+def figures(html: str) -> tuple[dict, set[str]]:
+    """``{(taxonomy, concept, unit, start, end): value}`` of the report's undimensioned facts, and the served concepts
+    with a figure in a format that is not known (left out, never guessed)."""
+    reader = _Reader()
+    reader.feed(_OTHER_TAGS.sub("", html))
+    out: dict[tuple, float] = {}
+    unread = set()
+    for name, context, unit, value in reader.facts:
+        taxonomy, _, concept = name.partition(":")
+        c = reader.contexts.get(context)
+        if taxonomy not in SERVED or c is None or c["dims"] or not c["end"]:
+            continue
+        if value is None:
+            if concept in SERVED[taxonomy]:
+                unread.add(concept)
+            continue
+        key = (taxonomy, concept, "/".join(reader.units.get(unit) or []), c["start"], c["end"])
+        # A figure tagged twice with other rounding: the one with more digits.
+        out[key] = max((out[key], value), key=_digits) if key in out else value
+    return out, unread
+
+
+def _money(unit: str) -> str:
+    """The currency of a plain money unit; a per-share unit and a share count have none here."""
+    return "" if "/" in unit else facts._money_unit(unit)
+
+
+def _wrong_scale(body: dict, found: dict) -> str | None:
+    """The served money concept the report repeats about 10^3 (10^6 ...) away from the SEC's newest value, or None."""
+    for (taxonomy, concept, unit, start, end), value in found.items():
+        if concept not in SERVED[taxonomy] or not _money(unit) or not value:
+            continue
+        units = (((body["facts"].get(taxonomy) or {}).get(concept) or {}).get("units") or {}).get(unit) or []
+        same = [f for f in units if (f.get("start"), f.get("end")) == (start, end)
+                and isinstance(f.get("val"), (int, float))]
+        sec = max(same, key=lambda f: f.get("filed") or "")["val"] if same else 0
+        if sec:
+            power = math.log10(abs(sec / value))
+            step = 3 * round(power / 3)
+            if step and 0.9 <= 10 ** (power - step) <= 1.1:
+                return concept
+    return None
+
+
+def reports(cik: str) -> dict[str, Path]:
+    """The 20-F documents of ``cik`` on disk, by accession."""
+    folder = filings._doc_path(cik, "x").parent
+    out = {}
+    for path in sorted(folder.glob("*.html.gz")) if folder.is_dir() else []:
+        name = _DOCUMENT.fullmatch(path.name)
+        meta = common.meta_path(path)
+        if name and meta.exists() and base.read_raw_json(meta).get("form") == FORM:
+            out[name[1]] = path
+    return out
+
+
+def read_sidecar(folder: Path) -> dict:
+    """What the last typing of a company's partition did: ``{"reports", "merged", "skipped", "unread"}``."""
+    try:
+        return json.loads((folder / SIDECAR).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def merge(body: dict, cik: str, held: set[str]) -> dict:
+    """Add to ``body`` (the SEC's answer, changed in place) the figures of the 20-Fs whose accession it lacks (``held``:
+    the ones it has); the sidecar's record. ``reports`` in it is every 20-F that was on disk, held or not."""
+    on_disk = reports(cik)
+    lacking = {accn: path for accn, path in on_disk.items() if accn not in held}
+    done = {"reports": sorted(on_disk), "merged": [], "skipped": {}, "unread": {}}
+    lists = filings._subs_raws(cik) if lacking else []
+    listed = filings.parse(cik, base.read_raw_json(lists[-1])) if lists else []
+    filed = {f["accession"]: f["filing_date"] for f in listed}
+    for accn, path in sorted(lacking.items(), key=lambda r: (str(filed.get(r[0])), r[0])):
+        try:
+            found, unread = figures(base.read_raw(path).decode("utf-8", "replace"))
+        except Exception as e:  # noqa: BLE001 - one unreadable report must not keep the SEC's own facts untyped
+            done["skipped"][accn] = f"unreadable: {type(e).__name__}: {e}"[:200]
+            continue
+        currencies = Counter(cur for key in found if (cur := _money(key[2])))
+        if filed.get(accn) is None:
+            done["skipped"][accn] = "not on the filing list"
+        elif not currencies:
+            done["skipped"][accn] = "no tagged figure"
+        elif currencies.most_common(1)[0][0] in HYPERINFLATION:
+            done["skipped"][accn] = "hyperinflation"
+        elif wrong := _wrong_scale(body, found):
+            done["skipped"][accn] = f"scale: {wrong}"
+        else:
+            day = filed[accn].isoformat()
+            for (taxonomy, concept, unit, start, end), value in found.items():
+                units = body["facts"].setdefault(taxonomy, {}).setdefault(concept, {}).setdefault("units", {})
+                units.setdefault(unit, []).append({
+                    **({"start": start} if start else {}), "end": end, "val": value, "accn": accn,
+                    "fy": filed[accn].year, "fp": "FY", "form": FORM, "filed": day})
+            done["merged"].append(accn)
+            if unread:
+                done["unread"][accn] = sorted(unread)
+    return done

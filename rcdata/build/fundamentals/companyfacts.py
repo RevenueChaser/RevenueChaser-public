@@ -23,10 +23,15 @@ facts answer holds the whole history) and ``.../company.parquet`` (name, filer k
 ``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
 company from its held raw at the next fetch, with no SEC request.
 
+A 20-F the SEC's answer lacks is read from the report's own inline XBRL while a company is typed (#2174,
+``own_xbrl.py``); ``.../own_xbrl.json`` says which report, and a company with a new one is typed again with no request.
+The SEC is asked for such a company again every ``ASK_AGAIN_DAYS``: the daily index names a filing for a week only.
+
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -37,11 +42,12 @@ from ....core import calendar
 from ....core.providers import sec_edgar
 from .. import base, cik_history
 from .. import dirty as dirty_set
-from . import KIND, common, facts, fx_rates, sec_index
+from . import KIND, common, facts, fx_rates, own_xbrl, sec_index
 
 NAME = "sec/companyfacts"
 NEW_PER_RUN = 9000
 ABSENT_DAYS = 30
+ASK_AGAIN_DAYS = 30
 STALE_DAYS = 120
 STAGING = {"facts": "stg_sec_facts", "company": "stg_sec_company"}
 
@@ -66,7 +72,7 @@ def _newest_read(cik: str) -> date | None:
 
 def _untyped(cik: str) -> Path | None:
     """The newest raw of ``cik`` when its Parquet was not typed from it: missing, written before the raw, or typed
-    under a missing, unreadable or older ``extract_version`` sidecar."""
+    under a missing, unreadable or older ``extract_version`` sidecar, or before a 20-F on disk now (#2174)."""
     raws = _raws(cik)
     if not raws:
         return None
@@ -79,7 +85,18 @@ def _untyped(cik: str) -> Path | None:
         version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return raws[-1]
-    return raws[-1] if version < sec_edgar.EXTRACT_VERSION else None
+    if version < sec_edgar.EXTRACT_VERSION:
+        return raws[-1]
+    return raws[-1] if sorted(own_xbrl.reports(cik)) != own_xbrl.read_sidecar(folder).get("reports", []) else None
+
+
+def _ask_again(cik: str, as_of: date) -> bool:
+    """True when the SEC's answer lacked a 20-F of ``cik`` and the SEC was last asked ``ASK_AGAIN_DAYS`` ago (#2174)."""
+    report = own_xbrl.read_sidecar(common.parquet_dir(NAME) / f"cik={cik}")
+    if not report.get("merged") and not report.get("skipped"):
+        return False
+    asked = max(filter(None, (_newest_read(cik), _absent_since(cik))), default=None)
+    return asked is None or as_of - asked >= timedelta(days=ASK_AGAIN_DAYS)
 
 
 def _absent_since(cik: str) -> date | None:
@@ -181,12 +198,15 @@ class CompanyFacts:
             raw = read_company(ctx, cik, as_of)
             if raw is not None:
                 out.append(raw)
+        again = [c for c in companies if c not in due and _ask_again(c, as_of)]
+        out += [raw for cik in again if (raw := read_company(ctx, cik, as_of)) is not None]
         # A raw file is the resume marker, so a re-read a stopped or raw-only run left untyped is neither due nor
         # new again: type it here, with no request (#659).
         untyped = [r for c in companies if c not in due and (r := _untyped(c)) and r not in out]
         out += untyped
         ctx.notes.append(f"{len(due)} companies filed a statement, {min(len(new), NEW_PER_RUN)} new companies read"
                          + (f", {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
+                         + (f", {len(again)} asked again for a 20-F the SEC lacks" if again else "")
                          + (f", {len(untyped)} read earlier typed now" if untyped else ""))
         if pending:
             ctx.notes.append(f"{len(pending)} accession(s) not in the XBRL API yet, asked again next run: "
@@ -231,10 +251,11 @@ class CompanyFacts:
         out = []
         dropped = 0
         failed = []
+        own: dict[str, list[str]] = {}
         fx = fx_rates.held_rates() if newest else {}
         for cik, raw in sorted(newest.items()):
             try:
-                dropped += self._type_company(cik, raw, out, fx)
+                dropped += self._type_company(cik, raw, out, fx, own)
             except Exception as e:  # noqa: BLE001 - one company's unreadable raw must not stop the others
                 # A raw the typing cannot read (a truncated or half-written file, a shape the rules refuse) is
                 # returned by ``_untyped`` every run: without this guard that one company would stop every later
@@ -243,15 +264,26 @@ class CompanyFacts:
                 ctx.issue("type_failed", cik, f"{raw.name}: {type(e).__name__}: {e}"[:400])
         if dropped:
             ctx.notes.append(f"{dropped} value(s) without an accession left out")
+        if own:
+            ctx.notes.append("20-F the SEC lacks, read from the report itself: "
+                             + "; ".join(f"{why} {len(c)} ({', '.join(c[:5])})" for why, c in sorted(own.items())))
         if failed:
             ctx.notes.append(f"{len(failed)} company(ies) not typed from their raw: " + ", ".join(failed[:5]))
         return out
 
     @staticmethod
-    def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None) -> int:
-        """Write one company's two Parquet files from ``raw``; the number of values without an accession."""
+    def _type_company(cik: str, raw: Path, out: list[Path], fx: dict | None = None,
+                      own: dict[str, list[str]] | None = None) -> int:
+        """Write one company's two Parquet files from ``raw``; the number of values without an accession. ``own``
+        collects the companies with a 20-F the SEC lacks, by what was done with it (``own_xbrl.merge``)."""
         meta = base.read_raw_json(common.meta_path(raw))
-        rows, company, counts = facts.fact_rows(base.read_raw_json(raw), cik, fx)
+        body = base.read_raw_json(raw)
+        # From the facts, not the raw's own list: one read before 14 Dec 2026 names a filing held by its cover facts.
+        report = own_xbrl.merge(body, cik, _accessions(body))
+        for why in (["merged"] if report["merged"] else []) + sorted(set(report["skipped"].values())):
+            if own is not None:
+                own.setdefault(why, []).append(cik)
+        rows, company, counts = facts.fact_rows(body, cik, fx)
         stamps = {"preliminary": False, "source": facts.SOURCE, "source_as_of": date.fromisoformat(meta["as_of"]),
                   "fetched_at": float(meta["fetched_at"]), "run_id": meta["run_id"]}
         folder = common.parquet_dir(NAME) / f"cik={cik}"
@@ -267,6 +299,7 @@ class CompanyFacts:
         finally:
             con.close()
         if not base.raw_only():
+            (folder / own_xbrl.SIDECAR).write_text(json.dumps(report), encoding="utf-8")
             (folder / "extract_version").write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
         out.extend(written)
         return counts.get("no_provenance", 0)
