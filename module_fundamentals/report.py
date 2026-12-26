@@ -450,7 +450,7 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     turn = {"turnaround": payload.get("turnaround") or [], "turnaround_pool": payload.get("turnaround_pool") or []}
     if payload.get("long_term"):            # #61: v2's third tab; v1 does not read it
         turn["long_term"] = payload["long_term"][:_config.LT_SHOWN]
-    data = {"rows": rows, **turn} if rows or turn["turnaround"] or turn["turnaround_pool"] else None
+    data = {"rows": rows, **turn} if rows or any(turn.values()) else None
     # Inline: the rows ride in the page. No rows: an empty boot, so the page keeps its message and fetches nothing.
     boot = (data or {"rows": []}) if (inline or data is None) else None     # None: the page fetches the payload
 

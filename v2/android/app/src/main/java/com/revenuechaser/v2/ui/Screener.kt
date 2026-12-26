@@ -331,5 +331,5 @@ fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: 
 /** The Long-term tab's footer (#61): `N of C ranked names · <each source's own day> · build <run_id, 8>`. */
 fun longTermFooter(shown: Int, total: Int, head: JsonObject?, runId: String): String {
     val ranked = head?.obj("long_term_summary")?.num("ranked")?.toInt() ?: total
-    return "$shown of ${"%,d".format(Locale.US, ranked)} ranked names · ${head?.str("long_term_dates") ?: ""} · build ${runId.take(8)}"
+    return listOfNotNull("$shown of ${"%,d".format(Locale.US, ranked)} ranked names", head?.str("long_term_dates"), "build ${runId.take(8)}").joinToString(" · ")
 }

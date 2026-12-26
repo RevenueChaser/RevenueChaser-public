@@ -27,6 +27,12 @@
    "stale_ohlc": 12,
    "ifrs_quality_unjudged": 2
   },
+  "long_term_summary": {
+   "scanned": 1800,
+   "ranked": 1500,
+   "three_parts": 600
+  },
+  "long_term_dates": "Statements build 9 Dec 2026 · Prices 8 Dec 2026 · LEAPS 1 Dec 2026 to 8 Dec 2026 (6 of 20 sessions)",
   "data_quality": {
    "non_usd_measured": 40,
    "no_cik": 1

@@ -350,6 +350,11 @@ fun RcRowCard(
                         Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
                         Spacer(Modifier.width(4.dp))
                         Text(l.value.ifEmpty { DASH }, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
+                        // #61: a marked figure says why ("2/3"), so the colour does not say it alone.
+                        if (l.partial && l.detail != null) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(l.detail, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                        }
                     }
                 }
             }
