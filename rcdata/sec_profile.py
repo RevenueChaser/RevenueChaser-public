@@ -343,16 +343,19 @@ _THEM = re.compile(r"\b(?:them|they|these|those)\b", re.I)
 #: "Two customers accounted for 35%", not "one of our two customers accounted for 35%".
 _GROUP_HAS = re.compile(r"(?<!\bof )(?<!\bof our )(?<!\bof the )(?<!\bof these )" + _GROUP.pattern
                         + r"\s+(?:\w+\s+){0,2}?(?:accounted|represented|comprised|contributed|made up)\b", re.I)
+#: What a filer calls a customer it does not name, always with a letter or a number: "Charterer A" (TEN), "Licensee One".
+_CALLED = "charterer|licensee|partner|tenant|purchaser|buyer|offtaker|payor|payer|wholesaler"
 #: A customer's label in a sentence ("Customer B"), and the words of a sentence that may give a customer's share.
-_LABEL = re.compile(r"\b(?:customer|client|distributor)\s+(?:[a-z]|\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b",
-                    re.I)
+_LABEL = re.compile(rf"\b(?:customer|client|distributor|{_CALLED})\s+"
+                    r"(?:[a-z]|\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.I)
 _BUYS = re.compile(r"\b(?:customers?|clients?|distributors?|sales|revenues?|receivables?)\b", re.I)
 _TAGGED = re.compile(r"^- (.+): (\d+\.\d)% of revenue in the year ended ", re.M)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
 _PLACEHOLDER = re.compile(r"(?:(?:one|our|the|largest|major|single|significant|unnamed)\s+)*"
                           r"(?:customer|client|distributor)s?"
-                          r"(?:\s+(?:no\.?\s*|#\s*)?(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten))?", re.I)
+                          r"(?:\s+(?:no\.?\s*|#\s*)?(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten))?"
+                          rf"|(?:{_CALLED})\s+(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten)", re.I)
 #: A stand-in whose own quote speaks so is a customer beside the named one, not the same one.
 _BESIDE = re.compile(r"\b(other|another|each|both|second|third(?![\s-]+part)|additional)\b", re.I)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -404,6 +407,10 @@ _PART_NAMED = re.compile(
     r"\b(?:(?:aeronautical|regulated|lease|rental)\s+(?:(?:income\s+)?(?:revenues?|sales)\b|income\b)"
     r"|(?:segment|division)['\u2019]?s?['\u2019]?\s+(?:(?:total|net|external)\s+)*(?:revenues?|sales)\b"
     r"|(?:revenues?|sales)\s+(?:of|in|from|for|within)\s+(?:our|the|its)\s+(?:\w+\s+){1,3}(?:segment|division)\b)", re.I)
+#: "Our Component Products Segment's largest customers accounted for 52% of its consolidated net sales" (VHI): "its" is the
+#: segment's.
+_ITS_SEGMENT = re.compile(r"\b(?:[Oo]ur|[Tt]he)\s+(?:[A-Z][\w&'\u2019-]*\s+){1,4}(?:[Ss]egment|[Dd]ivision)\b[^.;]*?\bof\s+its\s+"
+                          r"(?:(?:total|operating|net|consolidated|annual)\s+)*(?:revenues?|sales)\b")
 _WHOLE = r"(?:(?:total|operating|net|consolidated|annual)\s+)*(?:revenues?|sales)\b"
 _WHOLE_NAMED = re.compile(rf"\b(?:total|our|its|net|consolidated|company['\u2019]s)\s+{_WHOLE}", re.I)
 #: "22% of revenue": plain revenue is the whole for that figure, not for another one of the sentence.
@@ -467,6 +474,8 @@ def _part_of_sales(share: float, quote: str, message: str) -> bool:
     own = _own_percents(quote)
     if own and not any(_same(share, x) for x in own):
         return False
+    if _ITS_SEGMENT.search(quote) and not re.search(rf"\b(?:our|company['\u2019]s)\s+{_WHOLE}", quote, re.I):
+        return True
     beside = _PART_NAMED.sub(" ", quote)
     if beside != quote and not _WHOLE_NAMED.search(beside) and not any(
             _same(share, float(x.replace(",", "."))) for x in _OF_WHOLE.findall(beside)):
@@ -605,8 +614,8 @@ def _one_each(customers: list[dict]) -> list[dict]:
     """``customers`` without the shorter name of one that is there twice with one quote and share: its words are all in the
     other's ("Vivid Army developer", "Vivid Army and related developer"), or it is the other's initials (KPLC). A name
     without a share goes beside "it and another" with one (Nevada Power Company), beside a name that gives it in
-    brackets ("AeroRepública S.A. (COPA Airlines)") or that is it with brackets, and beside its initials ("LSEG",
-    "London Stock Exchange Group plc")."""
+    brackets ("AeroRepública S.A. (COPA Airlines)") or that is it with brackets, beside a name whose own quote shortens it
+    so ("Teva Pharmaceutical Industries Ltd. (Teva)"), and beside its initials ("LSEG", "London Stock Exchange Group plc")."""
     def words(c: dict) -> list[str]:
         return [w for w in re.split(r"[^\w]+", str(c.get("name") or "").lower()) if w and w != "and"]
 
@@ -639,6 +648,8 @@ def _one_each(customers: list[dict]) -> list[dict]:
 
     aliases = [(o, resolve_key(m.group(2)), resolve_key(m.group(1))) for o in customers
                if (m := re.fullmatch(r"(.*?)\s*\(([^()]{3,})\)\s*", o.get("name") or ""))]
+    aliases += [(o, resolve_key(m.group(1)), resolve_key(o["name"])) for o in customers if o.get("name")
+                if (m := re.search(re.escape(o["name"]) + r"\s*\(\W{0,2}([^()]{3,40}?)\W{0,2}\)", o.get("quote") or ""))]
     pairs = [x for x in (re.split(r"\s+(?:and|&)\s+", o.get("name") or "", flags=re.I) for o in customers
                          if o.get("share") is not None) if len(x) > 1]
     return [c for c in customers if not goes(c)]

@@ -277,6 +277,15 @@ def test_a_share_of_a_part_of_the_sales_is_taken_out():
     assert _checked(quote, 0.205, f"Company: X\n{tagged}{quote}")["share"] == 0.205
 
 
+def test_a_segments_share_of_its_sales_is_a_share_of_a_part():
+    """Valhi: "its" is the segment's; a company with one segment speaks of its own sales."""
+    part = ("Our Component Products Segment\u2019s largest ten customers accounted for approximately 52% of its consolidated net "
+            "sales, with a single customer accounting for 26% of its consolidated net sales.")
+    assert _checked(part, share=0.26)["share"] is None
+    whole = "The Company operates in one segment and Acme accounted for 26% of its consolidated net sales."
+    assert _checked(whole, share=0.26)["share"] == 0.26
+
+
 def test_one_share_of_two_customers_together_is_no_share_of_each():
     def shares(quote: str) -> list:
         rows = ({"name": n, "share": 0.138, "quote": quote} for n in ("Sierra", "Nevada"))
@@ -371,6 +380,24 @@ def test_a_label_rounded_apart_from_a_named_customer_is_that_customer():
                      {"name": "Customer 1", "share": 0.11, "quote": tags[0]},
                      {"name": "Customer 2", "share": 0.115, "quote": tags[1]}, message="\n".join(tags) + " Acme was 11% of revenue.")
     assert [c["name"] for c in got] == ["Acme", "Customer 2"]
+
+
+def test_a_label_of_another_word_beside_the_name_of_its_share_is_that_customer():
+    """Tsakos tags its charterers twice, by letter and by name; "Charterer A" (17.0%) is Equinor (16.7%)."""
+    tags = [f"{n}: {p}% of revenue in the year ended 2026-06-30" for n, p in
+            (("Charterer A", "17.0"), ("Charterer B", "12.0"), ("Equinor ASA", "16.7"), ("Exxon", "12.1"))]
+    rows = [{"name": n, "share": s, "quote": t}
+            for (n, s), t in zip((("Charterer A", 0.17), ("Charterer B", 0.12), ("Equinor ASA", 0.167), ("Exxon", 0.121)), tags)]
+    assert [c["name"] for c in _customers(*rows, message="\n".join(tags))] == ["Equinor ASA", "Exxon"]
+    alone = _customers(rows[0], {"name": "Tenant Solutions Inc", "share": 0.3}, message="\n".join(tags))
+    assert [c["name"] for c in alone] == ["Charterer A", "Tenant Solutions Inc"]
+
+
+def test_a_customer_its_own_quote_shortens_is_one():
+    long = {"name": "Teva Pharmaceutical Industries Ltd.", "share": None,
+            "quote": "We won a contract with Teva Pharmaceutical Industries Ltd. (\u201cTeva\u201d) for its fleet."}
+    got = _customers({"name": "Teva", "share": None}, long, {"name": "Cemex", "share": None}, message=long["quote"])
+    assert [c["name"] for c in got] == [long["name"], "Cemex"]
 
 
 def test_a_customer_named_again_in_brackets_is_one():
