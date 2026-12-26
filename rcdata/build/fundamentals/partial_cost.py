@@ -47,7 +47,8 @@ def unnamed_share(revenue: dict, cost: dict | None, index) -> float | None:
     """The part of one year's revenue that went to operating costs the income statement does not name; None when the
     year gives no total to hold the names against. Of two totals the smaller one counts; a cost named under two tags,
     or in a line that holds another, counts once (Six Flags 2025: 1,518 m of impairments hold the 1,343 m of goodwill;
-    Chord 2025: one charge of 539 m, tagged as goodwill and as oil and gas properties)."""
+    Chord 2025: one charge of 539 m, tagged as goodwill and as oil and gas properties). Two separate impairments with no
+    total of their own count as the larger one, which takes the larger share: rare, and it has to happen twice."""
     start, end = str(revenue["period_start"]), str(revenue["period_end"])
 
     def tag(concept: str) -> float | None:

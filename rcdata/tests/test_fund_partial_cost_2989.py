@@ -114,7 +114,7 @@ def test_one_charge_under_two_names_counts_once():
 def test_an_ifrs_filer_whose_other_costs_the_build_does_not_read_keeps_its_margin():
     # Ferrari 2021: research 768 and overhead 348 are on its income statement, and in no concept the build maps.
     ferrari = {"Revenue": (3_460, 4_271), "CostOfSales": (1_686, 2_081), "ProfitLossFromOperatingActivities": (716, 1_075),
-               "DepreciationAndAmortisationExpense": (427, 456), "ProfitLoss": (609, 833)}
+               "ProfitLoss": (609, 833)}
     assert _served(ferrari, 2020, taxonomy="ifrs-full")[("gross_profit", "annual", "2021-12-31")] == 2_190
     same = {REVENUE: ferrari["Revenue"], COST: ferrari["CostOfSales"], EBIT: ferrari["ProfitLossFromOperatingActivities"]}
     assert _served(same, 2020) == {}
