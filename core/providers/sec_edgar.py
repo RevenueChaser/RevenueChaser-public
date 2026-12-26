@@ -554,6 +554,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    restated in USD since, is unknown (facts._not_a_part, #2758).
 # 12: net_income is the shareholders' own part in every period (``_net_income``), and the group's profit is a field of
 #    its own, net_income_incl_minority; no quarter is derived from a proxy statement's fact (#2897).
+#    Released with it, all in ``facts.py``: a year the 10-K dates as its last quarter is the year (#2731), a debt balance
+#    a later report dates a year too early is left out (#2902), IFRS ``Borrowings`` and its short-term part are not added
+#    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
 EXTRACT_VERSION = 12
 
 
