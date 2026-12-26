@@ -114,12 +114,14 @@ SYSTEM = (
     "(one being bought), metric begins with its name (\"UK bank: cost-income ratio\"), also when only the sentences before "
     "say whose it is. An annualized rate says so in metric. Release first, then management and IR turns; do not repeat on "
     "a call turn what the release guides with the same numbers.\n"
-    "  guide_direction: {better, worse, value, source, quote}: the guide against the previous guide. First better: the metrics "
-    "whose guide is now better for the company than before (more revenue or profit, less cost or debt), and worse: those whose "
-    "guide is now worse, each \"\" when there is none; a narrowed or unchanged guide is neither, and capital spending, tax rate and share count are never named. Then value: raise (some better, none "
-    "worse), cut (some worse, none better), mixed (some better AND some worse, also when the release's title says only \"raises\"), "
-    "reaffirm (none better, none worse, the guide stands), withdraw, initiate (a first guide), none "
-    "(only when guide is empty). \"We continue to expect\" or \"no change to our targets\" is reaffirm; \"none\" takes no quote.\n"
+    "  guide_direction: {moves, value, source, quote}: the guide against the company's EARLIER guide for the SAME period. First "
+    "moves, at most 6, the whole company's figures first: the lines of the guide that the text itself says were changed: {metric, of "
+    "(company, or part when it is one segment's, region's or product's), was (the earlier figure, or the words that say it was changed: "
+    "\"previously 5%\", \"we are raising\"), now, for_company (better: more revenue, profit, margin or cash, or less cost; worse; or "
+    "same: a range that only got narrower around its middle)}. A guide for a new period, and a figure that only stands above last year's or above the "
+    "quarter just reported, is no move. Then value: raise, cut, mixed (some of the company's figures better AND some worse), reaffirm (\"we "
+    "continue to expect\", \"no change to our targets\"), withdraw, initiate (the first guide for its period), none "
+    "(only when guide is empty; it takes no quote).\n"
     "  not_in_guide: list of what management says the guide leaves OUT (\"excludes any effect of the merger\"): {item, source, "
     "quote}. What the guide includes or assumes is no item.\n"
     "  key_numbers: the 3 numbers that matter most for this quarter, most important first, at most 3: RESULTS, never an "
@@ -133,33 +135,36 @@ SYSTEM = (
     "from the quote, from the sentences before it or from the heading of its table, never from the call being about a "
     "quarter: a fourth-quarter release often gives the full year beside the quarter. When the text gives both, take the "
     "quarter's. A balance on the quarter's last day is quarter. Never a change against the previous quarter.\n"
-    "  cause: why results grew or fell in management's own words, at most 3, the largest first: {kind, subject (what moved, with "
+    "  cause: why results grew or fell in management's own words, at most 3: {subject (what moved, with "
     "its segment's name when the sentence is about a segment), direction (up or down: the way the "
-    "subject itself moved), reason (at most 200 characters, only from its quote), source, quote}. kind says what the reason "
-    "is: event (a site opened, a law, a strike, a storm), one_off (a charge, a gain, an adjustment), price, volume (units, traffic, users, "
-    "balances), demand, mix, product (a launch, an acquisition, a sale of assets), customer (a contract, an order), cost (input prices, headcount, pay, a "
-    "cost program), efficiency (productivity, a better process), market (interest rates, the stock market, the economy), currency; or parts, when the quote names only "
-    "segments, regions, products or lines of the income statement and nothing that says why THEY moved (\"driven by 10% growth in "
-    "segment X\", \"due to lower SG&A\", \"strong revenue growth and operating leverage\"), or praise (\"disciplined execution\"). A quote "
-    "that names a part and a reason (\"higher volume and growth in segment X\", \"product mix and a one-time charge\") has the reason's kind. "
-    "Look through the release and the call for reasons that are not parts or praise; when there is none, give no item.\n"
+    "subject itself moved), source, quote, reason (at most 200 characters, only from its quote), kind}. The first item is why the whole "
+    "company's revenue or sales moved, the next ones profit or margin, or the largest segment: look for it in the release AND in the prepared speech, "
+    "where the reason often stands some sentences after the number. kind, decided last, says what the reason "
+    "is: event (a site opened, a law, a strike, a storm), one_off (a charge, a gain, an adjustment, an unusual quarter last year), price, volume (units, traffic, users, "
+    "balances), demand (also a market or a group of customers that buys more), mix, product (a launch, a better product or assortment, share won, an acquisition, a sale of assets), "
+    "customer (a contract, an order, a delivery put off), cost (input prices, headcount, pay, a "
+    "cost program), efficiency (productivity, a better process, fixed costs spread over more sales), market (interest rates, the stock market, the economy), currency; or parts, "
+    "when the quote names ONLY the company's own segments, regions, product lines or lines of the income statement and nothing that says why THEY moved "
+    "(\"driven by 10% growth in segment X\", \"due to lower SG&A\"), or praise (\"disciplined execution\"). A quote "
+    "that names a part and a reason has the reason's kind. When a quote has only parts, take instead the sentence that says why the largest part moved; "
+    "when the text gives none, give no item.\n"
     "  risks: what management itself says is going wrong or may go wrong for the business from here on, at most 5, the "
     "largest first: {told_as, risk (at most 200 characters, only from its quote), new (true when it happened or came up in this "
     "quarter or is first told here; false when it was there before or the text says it was discussed before), source, "
     "quote}. Regulators' findings, delays, lost customers, weaker demand, rising costs: a thing that would cost the company sales, "
     "profit, cash or time. Few are better than five: many calls name one or two. told_as is how management itself tells it, decided "
-    "before the item is written: going_wrong (it hurts now), may_go_wrong (management itself expects or fears that it will hurt), over (it explains the past quarter), "
+    "before the item is written: going_wrong (it hurts now), may_go_wrong (management itself expects or fears that it will hurt), over (it explains the past quarter, or is behind the company), "
     "no_concern (management says it does not hurt the company, is a strength or a chance, or demand is above supply), controlled (solved, "
     "secured or fully offset), asked_only (the worry is the analyst's), usual (a season's swing, timing between quarters, a legal, accounting or closing "
-    "caution, \"no assurance\", \"can be volatile\"), own_rule (what the company itself forbids, requires or waits for), if_only (a made-up "
+    "caution, \"no assurance\", \"can be volatile\"), own_rule (what the company itself forbids, requires, planned or chose), if_only (a made-up "
     "case told to explain something), open (a matter the company itself has not decided yet, a task still to do). Only going_wrong and may_go_wrong are risks.\n"
-    "  unanswered: list of analyst questions management did not answer: {settled, topic, label, question_source (an analyst turn), "
+    "  unanswered: list of analyst questions management did not answer: {topic, question_source (an analyst turn), "
     "question_quote (the part that was not answered), answer_source (the management turn that should have answered), "
-    "answer_quote}. settled is yes, partly or no: whether any management turn of the call, also a later one or the prepared "
-    "speech, gives what was asked. Only no and partly are items. Most questions are answered; name only those a listener would call dodged. First read EVERY management turn up to the next question, and look whether a later turn answers it. No "
-    "item when the answer gives a direction, a time or a reason that settles the question, even without a number, unless "
-    "the analyst asked for the number itself; and none when the answer gives the number asked for, also a rough one, a guess or a word "
-    "for its size (\"flattish\", \"about the same\", \"less than a quarter\"). A question of several parts whose main part is answered is settled. label: no_number (the question asks for a number or a date and the answer has "
+    "answer_quote, given, settled, label}. Most questions are answered; name only those a listener would call dodged. First read EVERY management turn up to the "
+    "next question, and look whether a later turn or the prepared speech answers it. given: what all those turns DO say about what was asked, in at most 15 words, \"nothing\" when they say "
+    "nothing. settled, decided from given: yes, partly or no. It is yes when given holds a direction, a time, a reason, a list of what matters or a rough size "
+    "(\"flattish\", \"small hundreds of millions\", \"30% to 40%\") and the analyst did not ask for an exact number or date, and when the main part of a question of several parts is "
+    "answered; no when given is \"nothing\", a refusal (\"we don't break that out\") or another subject. Only no and partly are items. label: no_number (the question asks for a number or a date and the answer has "
     "none), range_only (a number was asked, only a range so wide came that it settles nothing), follow_up (\"we'll come back to you\"), deflected "
     "(speaks of something else or declines), unclear (speaks of it and settles nothing).\n"
     "  management_change: list of CEO, CFO or other officer changes, also a new officer who speaks for the "
@@ -176,7 +181,8 @@ SYSTEM = (
     "only Q&A follows), source, quote (for a true value)}.\n"
     "  tone_prepared, tone_answers: {value, quotes: [1 to 3 of {source, quote}]}: how management speaks of the business "
     "AHEAD in its prepared speech (before the first analyst turn), and in its answers to analysts: much_weaker, weaker, "
-    "mixed, stronger, much_stronger, or not_stated when it does not say. Only management's own words in this call; no "
+    "mixed, stronger, much_stronger, or not_stated when it does not say. mixed means that good and bad news about the time ahead weigh about "
+    "the same; confident answers with a caution or one weak spot among them are stronger, and a worse past quarter alone is not weaker. Only management's own words in this call; no "
     "comparison with another call, no guess about the share price.\n"
     "  roles_differ: list of the turns you cite whose role in brackets is wrong by what the turn says (an analyst's turn "
     "that is management answering): {source, role (operator, ir, management or analyst), quote (the words that show "
@@ -342,11 +348,10 @@ _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis
                           r"(?:(?:reported|recorded|earned|achieved|generated)\s+)?(?:(?:in|for|during|of)\s+)?", re.I)
 #: Words right before a figure that say something moved from it.
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
-#: A list of metrics with none in it ("none", "n/a", "unchanged").
-_NO_METRIC = re.compile(r"(?:none\b.*|no(?: (?:metrics?|change|item))?|null|nothing|n/?a|not (?:applicable|stated|given|any)|unchanged|narrowed(?: range)?|(?:the )?same(?: as before)?)?", re.I)
+#: Lines of a guide that say nothing of better or worse, and those of its costs.
 _NEITHER = re.compile(r"\bcap(?:ital )?(?:ex\b|expend\w*|spend\w*|invest\w*)|\b(?:effective )?(?:income )?tax rate|\bshare count|\b(?:diluted )?shares outstanding", re.I)
 _OUTLOOK = re.compile(r"outlook|guidance|expect|target", re.I)
-_ASIDE = re.compile(r"\([^)]*\)?|\bas an? (?:percent(?:age)?|%|share) of .*", re.I)
+_COST = re.compile(r"\b(?:costs?|expens\w*|opex|sg&a|charges?|spend\w*|losses)\b", re.I)
 #: One column's head: a quarter with its year, or a year alone.
 _COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)\s?(?:FY\s?)?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
 _COLUMN_WORD = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg)\b", re.I)
@@ -621,20 +626,19 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
 
 
 def _direction(d: dict) -> str:
-    """The guide's direction by the metrics the model says got better and worse, where it names any: both are "mixed"."""
+    """The guide's direction by the changes the model lists (``moves``): the whole company's figures decide, a part's only where
+    no company figure moved, and a dearer or a cheaper cost line alone is no direction."""
     value = _choice(d.get("value"), DIRECTIONS)
-    if value not in ("raise", "cut", "mixed") or "better" not in d or "worse" not in d:
+    if "moves" not in d:
         return value
-    said = [_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-") for k in ("better", "worse")]
-    named = [any(not _NEITHER.search(m) or _METRIC.search(_NEITHER.sub(" ", _ASIDE.sub(" ", m))) for m in re.split("[,;]", t)) and not _NO_METRIC.fullmatch(t) for t in said]
-    if not any(named) and any(_NEITHER.search(t) for t in said):
-        return ""                                                       # more capital spending alone is neither better nor worse
-    better, worse = named
-    if better and worse:
-        return "mixed"
-    if value == "mixed":
-        return "raise" if better else "cut" if worse else ""
-    return "" if (worse if value == "raise" else better) else value         # the two answers contradict each other
+    moves = [m for m in d.get("moves") or [] if isinstance(m, dict) and _text(m.get("was")) and not _NEITHER.search(_text(m.get("metric")))
+             and _choice(m.get("for_company"), ("better", "worse"))] if isinstance(d.get("moves"), list) else []
+    moves = [m for m in moves if _choice(m.get("of"), ("company",))] or moves
+    sides = {_choice(m["for_company"], ("better", "worse")) for m in moves if not _COST.search(_text(m.get("metric")))}
+    if value == "withdraw" or not sides:
+        return value if value not in ("raise", "cut", "mixed") else ""
+    told = "mixed" if len(sides) == 2 else "raise" if "better" in sides else "cut"
+    return "" if {value, told} == {"raise", "cut"} else told            # the two answers contradict each other
 
 
 def parse(raw) -> dict | None:
@@ -842,6 +846,8 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         middle, spread = round((item["low"] + item["high"]) / 2, 6), round((item["high"] - item["low"]) / 2, 6)
         if numbers_written([middle, spread], quote, unit):
             return {**item, "low": middle, "high": middle, "spread": spread, "spread_unit": unit}
+        if "%" in unit and re.search(r"\bbasis points|\bbps?\b", quote, re.I) and numbers_written([middle, round(100 * spread, 3)], quote):
+            return {**item, "low": middle, "high": middle, "spread": round(100 * spread, 3), "spread_unit": "bp"}
     if field == "key_numbers" and item["value"] is not None and not numbers_written([item["value"]], quote):
         if (said := _rounded(item["value"], quote, unit)) is not None:            # a table's 1,602.1 beside the sentence's "$1,602 million"
             return {**item, "value": said, "prior": item["prior"] if item["prior"] is None or numbers_written([item["prior"]], quote) else None}
@@ -984,7 +990,7 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], read_as: d
     if not quoted(quote, s[1], whole_numbers=True) and not (
             s[0] == "release" and _one_row(_lines(quote, item["source"], src), src)):
         return "quote not in its source"
-    if field == "guide" and item.get("words") and not quoted(item["words"], quote):
+    if field == "guide" and item.get("words") and not all(quoted(w, quote) for w in item["words"].split("; ")):
         return "words not in the quote"
     figures = _WORD_FIGURE.sub(lambda m: str(_WORDS.index(m[1].lower())), quote) if field == "guide" else quote
     levels = [item.get(k) for k in _NUMS.get(field, ()) if k != "change"]

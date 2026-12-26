@@ -150,26 +150,47 @@ def test_a_guides_basis_and_unit_come_from_its_quote_or_the_head_of_its_table():
         ("unspecified", "USD billion"), ("adjusted", "%"), ("adjusted", "%"), ("unspecified", "billion shares")]
 
 
-def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
+def direction(value: str, *moves: tuple[str, str, str]) -> str:
     said = "We now expect EPS of $2 and sales of $5 billion."
-    got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": "mixed", "source": "T0",
-                                             "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
-           for better, worse in (("EPS", ""), ("", "sales"), ("EPS", "sales"), ("none", []))]
-    assert got == ["raise", "cut", "mixed", ""]
-    title = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0",
-                                               "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
-             for better, worse, value in (("sales", "EPS", "raise"), ("sales", "narrowed", "raise"), ("", "EPS", "raise"), ("unchanged", "EPS", "cut"),
-                                            ("revenue", "same-store sales", "mixed"))]
-    assert title == ["mixed", "raise", "", "cut", "mixed"], "two answers that contradict each other are no answer"
+    listed = [{"metric": metric, "of": of, "was": "now expect", "now": "", "for_company": side} for metric, of, side in moves]
+    return check(said=said, guide_direction={"moves": listed, "value": value, "source": "T0", "quote": "We now expect EPS of $2"})["guide_direction"]["value"]
 
 
-def test_more_capital_spending_alone_is_no_worse_guide():
-    said = "We now expect capital expenditures of $105 million."
-    got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0", "quote": said})["guide_direction"]["value"]
-           for better, worse, value in (("", "capital expenditures", "cut"), ("", "capex, revenue", "cut"), ("revenue, tax rate", "", "raise"),
-                                         ("revenue and capital expenditures", "EPS", "mixed"), ("EPS (lower tax rate)", "revenue", "mixed"),
-                                         ("", "effective income tax rate", "cut"), ("", "capex as a percent of revenue", "cut"))]
-    assert got == ["", "cut", "raise", "mixed", "mixed", "", ""]
+def test_the_guides_direction_is_what_its_changed_lines_say():
+    eps_up, sales_down = ("EPS", "company", "better"), ("sales", "company", "worse")
+    assert [direction("mixed", eps_up), direction("mixed", sales_down), direction("raise", eps_up, sales_down)] == ["raise", "cut", "mixed"]
+    assert direction("raise", ("EPS", "company", "same")) == "", "a raise that no line of the guide shows"
+    assert direction("raise", sales_down) == "", "two answers that contradict each other are no answer"
+    assert direction("reaffirm") == "reaffirm" and direction("initiate") == "initiate"
+
+
+def test_a_parts_guide_does_not_turn_the_companys():
+    assert direction("mixed", ("revenue", "company", "better"), ("Imbruvica: sales", "part", "worse")) == "raise"
+    assert direction("cut", ("UK sales", "part", "worse")) == "cut", "no company figure moved"
+
+
+def test_a_dearer_cost_line_or_more_capital_spending_alone_is_no_direction():
+    assert direction("cut", ("total operating expenses", "company", "worse"), ("capital expenditures", "company", "worse")) == ""
+    assert direction("mixed", ("revenue", "company", "better"), ("operating expenses", "company", "worse"), ("tax rate", "company", "worse")) == "raise"
+
+
+def test_a_change_the_text_does_not_tell_is_none():
+    got = check(said="We expect Q4 sales of $5 billion.", guide_direction={
+        "moves": [{"metric": "sales", "of": "company", "was": "", "now": "$5 billion", "for_company": "better"}],
+        "value": "mixed", "source": "T0", "quote": "We expect Q4 sales of $5 billion."})
+    assert got["guide_direction"]["value"] == "", "a new quarter's guide stands against no earlier one"
+
+
+def test_a_margins_spread_in_basis_points_and_words_from_two_places_stay():
+    said = "Gross margin is expected to be 40.5%, plus or minus 100 basis points. We expect a minor fluctuation in profitability, still within a healthy range."
+    row = {"period": "Q4", "source": "T0", "low": None, "high": None}
+    got = check(said=said, guide=[
+        {**row, "metric": "gross margin", "low": 39.5, "high": 41.5, "unit": "%", "spread": 100, "spread_unit": "bp",
+         "quote": "Gross margin is expected to be 40.5%, plus or minus 100 basis points"},
+        {**row, "metric": "profitability", "words": "minor fluctuation; within a healthy range",
+         "quote": "We expect a minor fluctuation in profitability, still within a healthy range"},
+        {**row, "metric": "profitability", "words": "minor fluctuation; strong", "quote": "We expect a minor fluctuation in profitability"}])["guide"]
+    assert [(g["low"], g["high"], g["spread"], g["spread_unit"]) for g in got] == [(40.5, 40.5, 100, "bp"), (None, None, None, "")]
 
 
 def test_a_row_under_its_tables_heads_or_heading_is_one_row():
