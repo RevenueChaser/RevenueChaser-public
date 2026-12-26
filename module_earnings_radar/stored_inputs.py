@@ -164,6 +164,15 @@ def results_before_filing(rows, filed: dict) -> dict[tuple[str, date], date]:
 FILES_RESULTS_DAYS = 460
 
 
+def _filings_run_day() -> date | None:
+    """The newest filing list of the last good ``sec/filings`` run; None when the run log cannot be read."""
+    try:
+        return _as_date((ops.latest_good_check("sec/filings") or {}).get("source_as_of"))
+    except Exception as exc:  # noqa: BLE001 - each company's own list day stands then
+        _note_once("the day of the filing lists", exc)
+        return None
+
+
 def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], report_day.Evidence]:
     """``{(cik, calendar day): what the store holds about it}`` of the calendar ``rows`` whose day has come, for
     ``report_day.decide`` (#2990). ``later`` holds the day and session a second calendar names, by the same key. A company one of
@@ -186,7 +195,7 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                     periodic.setdefault(str(f["cik"]), []).append((filing, form, period))
         # A list is read again only when the company files, so a quiet one is as fresh as the newest list of the last good run
         # (``module_fundamentals.events``): CAG's was of 3 December, and nothing filed since is what the card has to say.
-        run = _as_date((ops.latest_good_check("sec/filings") or {}).get("source_as_of"))
+        run = _filings_run_day()
         listed = {str(c["cik"]): max(own_list, run or own_list)
                   for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()})
                   if c.get("cik") and (own_list := _as_date(c.get("submissions_as_of")))}
