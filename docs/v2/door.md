@@ -145,8 +145,9 @@ board). Both only re-cluster stored prices; `/run/module_comovement`, which Fetc
 And the Relatedness board's REFRESH: `/run/module_relatedness/refresh`, a dashboard route that can only queue the
 store-only run; `/run/module_relatedness`, the weekly Fetch that may be paid, stays Guarded.
 And the SEC 13F board's REFRESH: `/run/module_sec_13f`, v1's own job route. The job reads the store and asks no provider,
-so there is no Fetch to keep apart. The Lifecycle board's is the same kind of press: `/run/module_lifecycle` (#65);
-from v2 it is refused while any job or store build runs, because one scan reads every stored price.
+so there is no Fetch to keep apart. The Lifecycle board's (`/run/module_lifecycle`, #65) and the Chart Setups board's
+(`/run/module_chart_setups`, #68) are the same kind of press; from v2 they are refused while any job or store build runs,
+because one scan reads every stored price.
 And two Fetches, v1's own job routes (parity with v1, 24 Dec 2026): `/run/spxgamma` (one day) and `/run/earnings` (the
 picked days). Both read the stores and call no provider; SPX Gamma's also asks the builder for its two datasets. The door
 forwards them only with `X-RC-Panel: v2` and a form that is `date=YYYY-MM-DD` or `dates=YYYY-MM-DD,...` alone (else 400),

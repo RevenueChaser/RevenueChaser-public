@@ -218,6 +218,15 @@ def test_every_column_a_screener_draws_is_found_in_its_rows(monkeypatch, tmp_pat
         assert {label.split()[0] for label, _ in counts["turnaround"]["cols"].values()} == {"Turnaround"}
 
 
+def test_each_list_of_chart_setups_is_counted_under_its_own_name(monkeypatch, tmp_path):
+    page = tmp_path / "board.html"
+    monkeypatch.setattr(runners, "CHART_SETUPS_LATEST", page)
+    _write(envelope_path(page), json.loads((SCREENS / "chartSetups.sample.json").read_text(encoding="utf-8"))["envelope"])
+    counts = column_fill.count("module_chart_setups")
+    assert {table: c["rows"] for table, c in counts.items()} == {"episodic_pivot": 3, "squeeze": 2, "ema200_touch": 2}
+    assert [c for t in counts.values() for c, (_, n) in t["cols"].items() if n == 0] == []
+
+
 def test_asymmetric_growths_packed_cards_are_counted(monkeypatch, tmp_path):
     from revenuechaser.module_asymmetric_growth import report
     page = tmp_path / "ag.html"
