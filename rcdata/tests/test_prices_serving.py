@@ -114,6 +114,16 @@ def _shares_and_floats(raw=None, skip=(), extra=None):
                           ["ticker"], base.parquet_root() / "tradingview" / "float" / "date=2026-10-27" / "part-0.parquet")
 
 
+def seed_tpci(types: dict[str, str]) -> None:
+    """Compustat's ``comp.security`` snapshot of the spine's ``wrds/sec_idhist``: ``gvkey:iid`` to its issue type."""
+    from revenuechaser.rcdata.build.prices import stage
+    from revenuechaser.rcdata.build.spine import wrds
+    stage.write_rows([{"gvkey": sid.split(":")[0], "iid": sid.split(":")[1], "tpci": t, "exchg": 11,
+                       "source_as_of": date(2026, 10, 27), "fetched_at": 1.0, "run_id": "seed"}
+                      for sid, t in types.items()], wrds.SECURITY + wrds.PROVENANCE,
+                     wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "security.parquet")
+
+
 @pytest.fixture
 def built():
     _shares_and_floats()
@@ -339,6 +349,7 @@ def test_a_listed_class_the_spine_lacks_gets_bars_and_counts_in_the_issuer_cap(h
     _bars_answer(http_mock, {**RAW, "BRK.A": [720_000.0 + i for i in range(6)]},
                  {**ALL, "BRK.A": [720_000.0 + i for i in range(6)]})
     _shares_and_floats(extra={"072726:01": ("BRK.A", [(d, 720_000.0 + i) for i, d in enumerate(DAYS)], 540_000)})
+    seed_tpci({"072726:01": "0"})
     a, b = "us-gaap:CommonClassAMember", "us-gaap:CommonClassBMember"
     base.upsert_partition([{"cik": "1067983", "accession": "0001067983-26-000040", "form": "10-Q",
                             "filed": date(2026, 8, 3), "period_end": date(2026, 6, 30), "class_member": m,

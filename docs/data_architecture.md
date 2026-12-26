@@ -1215,10 +1215,10 @@ restated on the live copy and the rest of the kind keeps its dirty set, which th
 (`rcdata/build/prices/incremental.py`) rebuilds every served row on or after one day — the first day of each changed
 WRDS year partition or Alpaca bar session, and at the latest the day after the live file's newest session — and,
 per security, a whole history (a name that joined or left the universe, a changed issuer CIK, PERMNO link or
-Compustat alias) or the rows from a changed cover's `as_of` or Alpaca action's ex-date, closed over the issuer. The
+Compustat alias, or a class that became or stopped being common stock) or the rows from a changed cover's `as_of` or Alpaca action's ex-date, closed over the issuer. The
 identity a build used is recorded in the file's own `build_identity` table, bookkeeping like `build_manifest`, so the
 next build sees what moved. It reads the WRDS history whole only through
-views, for the identity (`_universe`, `_permno_link`, `_gvkey_alias`), and stages from the January of the year before
+views, for the identity (`_universe`, `_permno_link`, `_gvkey_alias`, `_common_class`), and stages from the January of the year before
 that day; a whole build staged forty years of `comp.secd` into TEMP tables (homesrv, 9 Nov 2026: 6 h 12 min, 92 GB
 of spill). `wrds_price_diff` is kept from the last whole build, which the monthly WRDS refresh (a new
 `comp.sec_split` snapshot) forces; so do a change of `wrds/sec_idhist`, of the build code, and `RC_BUILD_WHOLE=1`.
@@ -1845,7 +1845,7 @@ applied on read.
 | `adj_factor` | per security, the periods between two ex-dates and their `split_factor` (the product of `1 / ratio` of every later split and stock dividend) and `tr_factor` (that, times `1 - amount / close before the ex-date` of every later cash dividend, the close at most 7 days before) |
 | `shares_class` | `outstanding` per class from the SEC covers (an unlisted class keyed `class:<CIK>:<member>`, and so is an ADR issuer's count of ordinary shares) and, for a single-class issuer, every past cover's count from its company facts (source `sec/companyfacts`), `float` from TradingView (the main one) and from Yahoo (its check) |
 | `security_symbol` | the symbols a security traded under and when |
-| `market_cap_daily` | close times shares per security and session (the bar's own shares, else a WRDS source's of that session, else the newest cover on or before it moved over the splits between); `issuer_market_cap` sums the issuer's listed classes, each at its newest cap at most 14 days old (a class with no bar that session still counts); a Compustat class the spine lacks (BRK-A) is the issuer's of the spine classes that share its gvkey A share count of 0 is none; an ADR has no cap until an ADS ratio is read (#711): both keep their row, `market_cap` and `shares` NULL, `shares_source` `zero_count` or `adr_no_ratio` (S18: the store narrows nothing). |
+| `market_cap_daily` | close times shares per security and session (the bar's own shares, else a WRDS source's of that session, else the newest cover on or before it moved over the splits between); `issuer_market_cap` sums the issuer's listed common classes, each at its newest cap at most 14 days old (a class with no bar that session still counts), by the spine's `security_type`, else Compustat's `tpci`: a preferred, note, unit, warrant or fund share keeps its own row and `market_cap` and is not in the sum, and an issuer with no common class with a cap has NULL (#2987); a Compustat class the spine lacks (BRK-A) is the issuer's of the spine classes that share its gvkey. A share count of 0 is none; an ADR has no cap until an ADS ratio is read (#711): both keep their row, `market_cap` and `shares` NULL, `shares_source` `zero_count` or `adr_no_ratio` (S18: the store narrows nothing). |
 | `price_revision` | the values a later read replaced: Alpaca's re-read and the monthly WRDS refresh, with `revised_at` and `revised_by` |
 | `wrds_price_diff` | the WRDS difference report, one row per comparison: CRSP against Compustat and each against Alpaca on the closes of the sessions both have, and each WRDS source's own day return (Compustat's `COMP_RETURN`, CRSP's `dlyret`) against the store's on consecutive sessions; a difference over 1 bp counts; on the `wrds/prices` Settings card |
 
@@ -1940,7 +1940,7 @@ expected rows, with no login. Every query names its columns (no `SELECT *`).
 `split`: today's share basis, `total_return`: the cash dividends taken out too; each row says its basis and factors),
 `rcdata.read.actions(...)`, `rcdata.read.shares(..., measure)`, `rcdata.read.market_cap(...)`, and
 `rcdata.read.latest_market(tickers)`: per ticker its newest nominal close and market cap (the class's own and the
-issuer's sum over its listed classes), each only when it is at most 14 days before the store's newest session. The
+issuer's sum over its listed common classes), each only when it is at most 14 days before the store's newest session. The
 spine universe takes its market cap and price from it (`core/universe.py`): the issuer's cap for a company, as
 Yahoo's was, a fund's own (one trust's CIK files many funds), and the old `equity_universe` value by ticker where the
 prices store has none.

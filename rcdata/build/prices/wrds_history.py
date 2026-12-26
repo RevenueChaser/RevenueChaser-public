@@ -663,7 +663,8 @@ class WrdsPrices:
                                revision_path(table, year, ctx.run_id))
             ctx.notes.append(f"{TABLES[table]['wrds']} {year}: {n} replaced value row(s) kept as revisions")
 
-    #: The spine's exchange history (``stg_wrds_exchg``) is read here: a change to it is seen (``dirty.read_dirs``).
+    #: The spine's exchange history (``stg_wrds_exchg``) and Compustat's issue types (``stg_wrds_tpci``) are read
+    #: here: a change to them is seen (``dirty.read_dirs``).
     parquet_reads = ("wrds/sec_idhist",)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
@@ -686,6 +687,11 @@ class WrdsPrices:
                      select="SELECT gvkey, iid, TRY_CAST(TRY_CAST(itemvalue AS DOUBLE) AS INTEGER) AS exchg, efffrom, "
                             "effthru FROM {src} WHERE item = 'EXCHG' AND efffrom IS NOT NULL QUALIFY row_number() "
                             "OVER (PARTITION BY gvkey, iid, efffrom ORDER BY fetched_at DESC) = 1")
+        # Compustat's issue type of every security, delisted ones too (``serving.COMMON_CLASS_SQL``, #2987).
+        stage.create(con, "stg_wrds_tpci", [("gvkey", "TEXT"), ("iid", "TEXT"), ("tpci", "TEXT")],
+                     wrds.parquet_files("wrds/sec_idhist", "security"),
+                     select="SELECT gvkey, iid, trim(tpci) AS tpci FROM {src} QUALIFY row_number() "
+                            "OVER (PARTITION BY gvkey, iid ORDER BY fetched_at DESC) = 1")
         for table in SNAPSHOTS:
             snaps = _snapshots(table)
             stage.create(con, STAGING[table], TABLES[table]["schema"] + PROVENANCE, [snaps[-1][1]] if snaps else [],
