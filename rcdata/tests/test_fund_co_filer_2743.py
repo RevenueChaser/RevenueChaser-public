@@ -322,6 +322,16 @@ def test_the_search_stops_when_the_sec_keeps_failing(sec, monkeypatch):
     assert "stopped at 753308" in check["note"] and not taken.exists(), check["note"]
 
 
+def test_the_search_stops_at_the_first_429(sec):
+    """A 429 is the SEC slowing us down, not one bad address: the companies after it are not asked for in this run."""
+    taken = _two_companies(sec, {})
+    sec.add(f"companyfacts/CIK{int(S):010d}.json", "too many requests", status=429)
+    check = fx.run(companyfacts.NAME, "2026-11-10")
+    assert "stopped at 753308" in check["note"] and not taken.exists(), check["note"]
+    assert check["result"] in ("changed", "unchanged") and _asked(sec, OTHER_SUB) == 0, check
+    assert not (companyfacts.cik_dir(P) / "co_filer").exists()                       # not written off: asked again
+
+
 def test_a_companys_unreadable_marker_stops_neither_the_run_nor_the_next_company(sec):
     taken = _two_companies(sec, {S: _body(S, "FLORIDA POWER & LIGHT CO", [OCTOBER])})
     base.write_raw_json(companyfacts.cik_dir(P) / "co_filer" / f"{Q3}.none.json", {})

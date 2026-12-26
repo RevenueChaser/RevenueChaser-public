@@ -216,10 +216,11 @@ class Search:
     def _skipped(self, cik: str, e: base.SourceError) -> None:
         """Record ``e`` and go on, when it is about one object: an answer that cannot be read, or a request that failed
         in passing (#1123: one EDGAR document answering 504 must not stop the rest, every day). Raise it when it is
-        about the SEC: a 403, the day cap, or the ``MAX_FAILED``-th failed request."""
+        about the SEC: a 403, a 429 (it asks us to slow down, and the request was already sent again with a pause),
+        the day cap, or the ``MAX_FAILED``-th failed request."""
         if not isinstance(e, _Unreadable):
             self.failed += 1
-            if not e.transient or self.failed >= MAX_FAILED:
+            if not e.transient or e.status == 429 or self.failed >= MAX_FAILED:
                 raise e
         self.ctx.issue("co_filer_search_failed", cik, str(e)[:400])
 
