@@ -141,7 +141,7 @@ def _checked(item: dict, text: str) -> dict:
         return {"label": "plain", "words": ""}
     if not (item["words"].strip() and cr.quoted(item["words"], text)):
         return {"label": "plain", "words": "", "was": item["label"]}
-    return {**item, "sentence": sentence(item["words"], text)}
+    return {**item, "sentence": sentence(item["words"], text.split(": ", 1)[-1])}     # without "<speaker>: "
 
 
 def sentence(words: str, text: str) -> str:

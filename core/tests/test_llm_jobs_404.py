@@ -77,7 +77,9 @@ def test_every_job_defaults_to_evren_and_no_job_defaults_to_a_paid_writer(monkey
     for job_id in llm_jobs.JOBS:
         provider, model = llm_jobs.pair(job_id)
         assert provider == "evren", job_id
-        assert model == "evren-deepseek-v4.1-flash", job_id
+        # the hard questions were tried with thinking off, so that model is their default (#2889)
+        off = "-nothink" if job_id == "sec_reads.earnings.hard" else ""
+        assert model == f"evren-deepseek-v4.1-flash{off}", job_id
         assert llm_writers.get(provider).paid is False, job_id
 
 

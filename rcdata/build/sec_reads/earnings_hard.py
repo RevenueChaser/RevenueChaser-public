@@ -24,7 +24,7 @@ from .questions import Input, Question, register, writer_for
 
 ALL_ID, FIVE_ID, ID = "earnings.hard.all", "earnings.hard.five", "earnings.hard"
 OWNER = "module_news"
-CARDS_BEFORE = datetime(2026, 12, 27, tzinfo=timezone.utc)
+CARDS_BEFORE = datetime(2026, 12, 26, 2, 4, tzinfo=timezone.utc)
 #: What the trial sent (``evren.MIN_OUTPUT_TOKENS``); a cut reply gets twice the room, once (``asker.CUT_RETRY_TIMES``).
 MAX_TOKENS = 4_096
 #: Why a company has no input.

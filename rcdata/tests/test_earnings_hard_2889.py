@@ -28,9 +28,9 @@ def _call(ticker: str) -> questions.Input:
     return questions.Input(f"{ticker}:2026Q3+0001-26-9", "ex991.htm", None, text, messages=(text,))
 
 
-def _store_call(cik: str, fetched_at: float, status: str = "ok") -> None:
+def _store_call(cik: str, fetched_at: float, status: str = "ok", quarter: str = "2026Q3") -> None:
     row = {c: None for c, _ in reads.SCHEMA}
-    row.update(question="earnings.call", prompt_version="earnings.call-4", cik=cik, accession="X:2026Q3", document="",
+    row.update(question="earnings.call", prompt_version="earnings.call-4", cik=cik, accession=f"X:{quarter}", document="",
                input_hash="h", provider="evren", model="m", status=status, attempts=1, answer="{}", raw="[]",
                fetched_at=fetched_at, run_id="r")
     base.upsert_partition([row], reads.SCHEMA, reads.KEY, reads.partition_path("earnings.call"))
@@ -44,7 +44,6 @@ def env(monkeypatch):
     monkeypatch.setattr(evren, "_sleep", lambda s: None)
     monkeypatch.setattr(questions, "QUESTIONS", {})
     monkeypatch.setattr(reads, "QUESTIONS", questions.QUESTIONS)
-    monkeypatch.setattr(earnings_call, "ask_order", lambda ciks: list(ciks))
     monkeypatch.setattr(earnings_call, "inputs", lambda ciks: ({"1": _call("ACME")}, {}))
     earnings_hard.register_all()
     _store_call("1", earnings_hard.CARDS_BEFORE.timestamp() - 1)
@@ -84,13 +83,13 @@ def test_a_turn_is_kept_only_when_both_reads_and_the_second_look_call_it_weak(en
     http_mock.add("/chat/completions", _reply(sent))
     fx.run(reads.NAME, reread=True)
 
-    turns = {f"T{n}": text for n, text in SAID.items()}
+    turns = {f"T{n}": f"Analyst {n}: {text}" for n, text in SAID.items()}
     whole = "\n".join(f"[{s}] {t}" for s, t in turns.items()).split("\n")
     asked = [(s, u) for s, u, _m, _t in sent]
     assert sorted(asked) == sorted([
         (hq.ALL, "\n".join(whole)), (hq.FIVE, "\n".join(whole[:5])), (hq.FIVE, whole[5]),      # the analysts' turns alone
-        (hq.AGAIN, f"Turn: {SAID[1]}\nFirst reader's words: Orders fell 8% in Europe"),         # T4: the first read alone
-        (hq.AGAIN, f"Turn: {SAID[3]}\nFirst reader's words: looks light")])                     # T6: its words are not there
+        (hq.AGAIN, f"Turn: {turns['T1']}\nFirst reader's words: Orders fell 8% in Europe"),         # T4: the first read alone
+        (hq.AGAIN, f"Turn: {turns['T3']}\nFirst reader's words: looks light")])                     # T6: its words are not there
     assert {(m, t) for _s, _u, m, t in sent} == {("evren-deepseek-v4.1-flash-nothink", 4096)}
 
     (row,) = read.sec_reads(["1"], "earnings.hard")
@@ -125,7 +124,7 @@ def test_only_the_cards_of_the_day_avo_chose_are_in_scope(env):
     _store_call("2", day + 1)
     _store_call("3", day - 1, status="empty")
     assert earnings_hard.scope() == ["1"]
-    _store_call("1", day + 90 * 86400)          # its later calls stay in: the older row is never deleted
+    _store_call("1", day + 90 * 86400, quarter="2026Q4")          # its later calls stay in: the older row is never deleted
     assert earnings_hard.scope() == ["1"]
 
 

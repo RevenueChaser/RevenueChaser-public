@@ -19,11 +19,12 @@ def store(monkeypatch):
     from revenuechaser.rcdata import read
     s = {"earnings.call": {"accession": ACC, "prompt_version": "earnings.call-4", "answer": CALL},
          "earnings.against": {"accession": ACC, "prompt_version": "earnings.against-3", "answer": OLD},
-         "earnings.hard": {"accession": "ACME:2026Q3", "document": "T9,T12,T30", "prompt_version": "earnings.hard-1",
+         "earnings.hard": {"status": "ok", "accession": "ACME:2026Q3", "document": "T9,T12,T30", "prompt_version": "earnings.hard-1",
+                           "model": "evren-deepseek-v4.1-flash-nothink",
                            "answer": ASKED}}
     monkeypatch.setattr(read, "fundamental_companies", lambda ts: [{"ticker": "ACME", "cik": "1"}])
     monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [])
-    monkeypatch.setattr(read, "sec_reads", lambda ciks, q, **kw: [{"cik": "1", **s[q]}] if q in s else [])
+    monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [{"cik": "1", **s[q]}] if q in s else [])
     return s
 
 
@@ -42,8 +43,9 @@ def test_a_hard_question_shows_the_analysts_sentence_and_its_weak_point_behind_t
     assert all(r["tags"] == [] for r in got["Hard questions"])
 
 
-@pytest.mark.parametrize("change", [{"accession": "ACME:2026Q2"}, {"prompt_version": "earnings.hard-0"}, None])
-def test_another_call_an_untried_prompt_or_no_read_shows_no_section(store, change):
+@pytest.mark.parametrize("change", [{"accession": "ACME:2026Q2"}, {"prompt_version": "earnings.hard-0"},
+                                    {"model": "evren-deepseek-v4.1-flash"}, {"status": "partial"}, None])
+def test_another_call_an_untried_prompt_or_model_or_no_complete_read_shows_no_section(store, change):
     assert "Hard questions" in _sections()
     if change is None:
         del store["earnings.hard"]

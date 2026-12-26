@@ -2662,7 +2662,7 @@ for the evidence against the quarter only, each item quoted and checked the same
 since #2889. Then the analysts' hard questions (#2889; `sec_reads/earnings_hard.py`, prompts, parse and check in
 `rcdata/hard_questions.py`): `earnings.hard.all` and `earnings.hard.five` read the analysts' turns twice and
 `earnings.hard` asks each turn both kept once more; the News card shows it, for the companies whose call was read
-before 27 Dec 2026. The Value
+before 26 Dec 2026 03:04 Amsterdam. The Value
 Chain board reads `company.profile` the same way (#894 step 4, `module_value_chain/engine._service_profiles`),
 keyed by the CIK its own corpus row states, so both share classes of one issuer see one answer. Each further
 question is its own change. **Each is written by its own chosen writer** (`core/llm_jobs.py`, jobs `sec_reads.*`, #404), read once per

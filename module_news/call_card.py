@@ -35,10 +35,10 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
 #: Fields no section draws, under any prompt: the foot counts none of them (#2790 point 4).
 UNDRAWN = ("reported", "reconciliation", "call_format")
-#: The analysts' hard questions (#2889), shown only for a prompt version that was tried on unused calls: ``-1`` showed 78
-#: turns of 29 calls, 8 of them plain questions (25 Dec 2026); avo chose it for the cards on 26 Dec 2026.
+#: The analysts' hard questions (#2889), shown only for a prompt version and model that were tried on unused calls:
+#: ``-1`` showed 78 turns of 29 calls, 8 of them plain questions (25 Dec 2026); avo chose it for the cards on 26 Dec 2026.
 HARD = "earnings.hard"
-AUDITED_HARD = frozenset({"earnings.hard-1"})
+AUDITED_HARD = frozenset({("earnings.hard-1", "evren-deepseek-v4.1-flash-nothink")})
 #: The most peers the note names.
 PEER_LIMIT = 6
 
@@ -211,9 +211,9 @@ def card(ticker: str) -> dict:
 def hard(cik: str, accession) -> list[dict]:
     """The hard questions of the same call (``accession`` without its release), [] when it has no complete read."""
     from revenuechaser.rcdata import read
-    rows = read.sec_reads([cik], HARD, statuses=("ok",))
+    rows = read.sec_reads([cik], HARD)
     row = rows[0] if rows else None
-    if (row is None or row.get("prompt_version") not in AUDITED_HARD
+    if (row is None or row.get("status") != "ok" or (row.get("prompt_version"), row.get("model")) not in AUDITED_HARD
             or row.get("accession") != str(accession or "").split("+")[0]):
         return []
     return hard_questions.shown(row["document"], row["answer"])
