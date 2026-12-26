@@ -209,10 +209,31 @@ def test_two_tags_that_disagree_beyond_rounding_are_not_chosen_between():
     assert ("revenue", YEAR[1]) in rows and rows[("revenue", BEFORE[1])] == 480_000_000_000
 
 
-def test_a_figure_with_the_sign_lost_leaves_the_secs_own():
+def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():
     _on_disk(_report(REVENUE, _tag("Revenue", "48,000,000", "b", more='sign="-"')))
     rows = _values(_typed())
     assert ("revenue", YEAR[1]) in rows and rows[("revenue", BEFORE[1])] == 480_000_000_000
+    minus = 'sign="-"'
+    _on_disk(_report(_tag("Revenue", "50,000,000", more=minus), _tag("Revenue", "48,000,000", "b", more=minus),
+                     _tag("ProfitLoss", "9,000")))
+    rows = _values(_typed())
+    assert ("net_income", YEAR[1]) in rows and ("revenue", YEAR[1]) not in rows
+    assert rows[("revenue", BEFORE[1])] == 480_000_000_000
+
+
+def test_one_years_slip_of_a_sign_costs_that_year_only():
+    body, equity = fx.tm_facts(), "EquityAttributableToOwnersOfParent"
+    ends = {"2024-03-31": 3e12, BEFORE[1]: -2e12}                    # Polestar: the older year typed with a minus
+    body["facts"]["ifrs-full"][equity] = {"units": {"JPY": [
+        {"end": end, "val": val, "accn": OLD, "form": "20-F", "fp": "FY", "fy": 2025, "filed": "2025-06-25"}
+        for end, val in ends.items()]}}
+    minus = 'sign="-"'
+    report = _report(REVENUE, _tag(equity, "5,000,000", "end", more=minus), _tag(equity, "2,000,000", "bend", more=minus),
+                     _tag(equity, "3,000,000", "older", more=minus))
+    _on_disk(report.replace("</ix:resources>", _context("older", None, "2024-03-31") + "</ix:resources>"))
+    own = companyfacts.own_xbrl.merge(body, CIK, {OLD})
+    held = {f["end"]: f["val"] for f in body["facts"]["ifrs-full"][equity]["units"]["JPY"] if f["accn"] == NEW}
+    assert held == {YEAR[1]: -5e12, BEFORE[1]: -2e12} and own["signs"] == [f"{NEW} {equity} 2024-03-31"]
 
 
 def test_only_a_20f_is_read():

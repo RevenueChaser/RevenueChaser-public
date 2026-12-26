@@ -19,7 +19,7 @@ its statements in an exhibit that is not stored. Skipped whole, with the reason 
 - a report with a served figure nobody can read (a number format ``ixbrl.number`` does not know, two tags that disagree
   beyond rounding), for a period the SEC's answer lacks: without its current debt, a total debt would be served too low.
 
-One figure is left out alone when the SEC holds it with the opposite sign.
+A tag's figures are left out alone when the SEC holds one of them with the opposite sign (``_lost_signs``).
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ HYPERINFLATION = frozenset({"ARS", "TRY"})
 SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT}),
           "us-gaap": frozenset(tag for tags, _ in sec_edgar.CONCEPTS.values() for tag in tags)}
 #: A dash line written out: "no borrowings" tagged as a figure (``ixt-sec:numwordsen``). Other number words stay unread.
-_NO = frozenset({"no", "none", "zero"})
+_NO = frozenset({"no", "none", "nil", "zero"})
 _DOCUMENT = re.compile(r"(\d{10}-\d{2}-\d{6})\.html\.gz")
 # Layout tags are cut out first: the parser then sees only the tags it reads, and is several times faster.
 _OTHER_TAGS = re.compile(r"<(?!/?(?:ix:nonfraction|(?:\w+:)?(?:context|explicitmember|typedmember|startdate|enddate"
@@ -167,6 +167,17 @@ def _secs(body: dict, key: tuple) -> float | None:
     return max(same, key=lambda f: f.get("filed") or "")["val"] if same else None
 
 
+def _lost_signs(body: dict, found: dict) -> set[tuple]:
+    """The figures whose sign cannot be trusted: one the SEC's answer holds with the opposite sign, and with it every
+    figure of the same tag and sign in this report, in any unit (the new year of SABESP's depreciation and of NaaS's
+    EPS), unless another year of that sign agrees with the SEC (Polestar's equity: one year's slip)."""
+    held = {key: sec for key in found if (sec := _secs(body, key))}
+    flipped = {key for key, sec in held.items() if abs(sec + found[key]) <= 0.005 * abs(sec)}
+    agreed = {(*key[:2], sec > 0) for key, sec in held.items() if sec * found[key] > 0}
+    lost = {(*key[:2], found[key] > 0) for key in flipped} - agreed
+    return flipped | {key for key, value in found.items() if (*key[:2], value > 0) in lost}
+
+
 def _wrong_scale(body: dict, found: dict) -> str | None:
     """The served money concept the report repeats about 10^3 (10^6 ...) away from the SEC's newest value, or None."""
     for key, value in found.items():
@@ -227,12 +238,10 @@ def merge(body: dict, cik: str, held: set[str]) -> dict:
         elif lost := _lost(body, unread):
             done["skipped"][accn] = f"unread: {lost}"
         else:
-            day = filed[accn].isoformat()
-            for key, value in found.items():
-                taxonomy, concept, unit, start, end = key
-                sec = _secs(body, key)
-                if sec and abs(sec + value) <= 0.005 * abs(sec):       # the same figure, the sign lost
-                    done["signs"].append(f"{accn} {concept} {end}")
+            day, signs = filed[accn].isoformat(), _lost_signs(body, found)
+            done["signs"] += sorted(f"{accn} {key[1]} {key[4]}" for key in signs if key[1] in SERVED[key[0]])
+            for (taxonomy, concept, unit, start, end), value in found.items():
+                if (taxonomy, concept, unit, start, end) in signs:
                     continue
                 units = body["facts"].setdefault(taxonomy, {}).setdefault(concept, {}).setdefault("units", {})
                 units.setdefault(unit, []).append({
