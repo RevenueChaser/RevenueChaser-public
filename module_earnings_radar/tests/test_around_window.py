@@ -3,6 +3,7 @@ on either side of it, and that its first figure is the one the card shows. Offli
 from __future__ import annotations
 
 from datetime import date, datetime
+from unittest import mock
 
 import pytest
 
@@ -87,10 +88,11 @@ def test_a_window_that_holds_a_second_report_names_it():
     assert [r["also"] for r in got[:3]] == [["2026-10-08"], ["2026-10-22"], []]
 
 
-def test_the_closes_are_the_cards_splits_taken_out_and_dividends_left_in(monkeypatch):
+def test_the_closes_are_the_cards_splits_taken_out_and_dividends_left_in():
     asked = []
     with rows.stores():
         real = around.prices.daily_bars
-        monkeypatch.setattr(around.prices, "daily_bars", lambda names, basis, start: asked.append(basis) or real(names, basis=basis, start=start))
-        around.answer(rows.TICKER, rows.CARD, rows.TODAY)
+        # undone before the made-up stores are, or the next test file reads them
+        with mock.patch.object(around.prices, "daily_bars", lambda names, basis, start: asked.append(basis) or real(names, basis=basis, start=start)):
+            around.answer(rows.TICKER, rows.CARD, rows.TODAY)
     assert asked == ["nominal"]

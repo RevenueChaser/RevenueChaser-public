@@ -3,6 +3,7 @@ company is read against and the priced move. Offline; every price is invented.""
 from __future__ import annotations
 
 from datetime import date
+from unittest import mock
 
 import pytest
 
@@ -70,11 +71,10 @@ def test_against_the_fund_of_the_industry_group_then_the_sectors():
     assert alone["sector"] is None and alone["reports"][0]["rel"] is None and alone["windows"]["8"]["rel"]["all"]["n"] == 0
 
 
-def test_without_the_industry_list_the_companys_own_lines_stand(monkeypatch):
+def test_without_the_industry_list_the_companys_own_lines_stand():
     def unreadable():
         raise around.read.JobListUnreadable("no list")
-    with rows.stores():
-        monkeypatch.setattr(around.rotation_reference, "industry_groups", unreadable)
+    with rows.stores(), mock.patch.object(around.rotation_reference, "industry_groups", unreadable):
         got = around.answer(rows.TICKER, rows.CARD, rows.TODAY)
     assert got["sector"] is None and got["windows"]["8"]["own"]["all"]["n"] == 8
 
