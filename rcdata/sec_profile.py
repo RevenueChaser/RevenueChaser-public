@@ -81,7 +81,8 @@ SYSTEM = (
     "a named company, never a category (\"government entities\", \"distributors\"), with one exception: one customer whose "
     "share of total sales the text or the tagged list states without its name is listed too, under the text's own label "
     "(\"Customer A\", \"One customer\"), or as \"Customer 1\", \"Customer 2\" when one sentence gives several such "
-    "customers a share each; several customers with one share together are not listed for it; its type says what it is (\"distributor\", \"oem\", \"government\"); its "
+    "customers a share each; an unnamed customer without such a share, or several customers with one share together, are "
+    "not listed; type says what the party is (\"distributor\", \"oem\", \"government\"); its "
     "share is the stated fraction of the company's total sales (revenue), else null: a percentage of accounts "
     "receivable, or of any other balance, is never a share, nor is a percentage of only a part of the sales (one segment, "
     "product, country or subsidiary, or one kind of revenue such as aeronautical, regulated or lease revenue) or of "
@@ -311,8 +312,13 @@ _EACH = re.compile(r"\beach\b", re.I)
 _TAGGED = re.compile(r"^- (.+): (\d+\.\d)% of revenue in the year ended ", re.M)
 _YEAR_END = "Newest fiscal year: the one that ended "
 #: "Customer A", "Customer One", "Distributor 2": a name the filer uses in place of the real one.
-_PLACEHOLDER = re.compile(r"(customer|client|distributor)s?\s+(no\.?\s*)?"
-                          r"([a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten)|one\s+customer", re.I)
+_PLACEHOLDER = re.compile(r"(?:(?:one|our|the|largest|major|single|significant|unnamed)\s+)*"
+                          r"(?:customer|client|distributor)s?"
+                          r"(?:\s+(?:no\.?\s*|#\s*)?(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten))?", re.I)
+#: A stand-in whose own quote speaks so is a customer beside the named one, not the same one.
+_BESIDE = re.compile(r"\b(other|another|each)\b", re.I)
+#: "22% of our trade accounts receivable".
+_OF_RECEIVABLES = re.compile(_PERCENT.pattern + r"\s+of\s+(?:\w+\s+){0,4}receivables?\b", re.I)
 #: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
 SAME_PERCENT = 0.6
 
@@ -333,9 +339,22 @@ def _another_percent(party: dict, message: str) -> bool:
     if len(stated) == 1 and _GROUP.search(quote) and not _EACH.search(quote):
         return False
     me = resolve_key(party.get("name"))
-    if any(resolve_key(name) == me and pct == f"{100 * share:.1f}" for name, pct in _TAGGED.findall(message)):
+    if any(resolve_key(name) == me and _same(share, float(pct)) for name, pct in _TAGGED.findall(message)):
         return False
-    return round(min(abs(x - 100 * share) for x in stated), 6) > SAME_PERCENT
+    return not any(_same(share, x) for x in stated)
+
+
+def _same(share: float, percent: float) -> bool:
+    return round(abs(percent - 100 * share), 6) <= SAME_PERCENT
+
+
+def _of_receivables(share: float, quote: str) -> bool:
+    """Whether ``quote`` speaks of receivables and of no sales, or gives ``share`` only as a percentage of receivables."""
+    if not _RECEIVABLE.search(quote):
+        return False
+    owed = [float(x.replace(",", ".")) for x in _OF_RECEIVABLES.findall(quote)]
+    rest = [float(x.replace(",", ".")) for x in _PERCENT.findall(_OF_RECEIVABLES.sub(" ", quote))]
+    return not _SALES.search(quote) or (any(_same(share, x) for x in owed) and not any(_same(share, x) for x in rest))
 
 
 def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
@@ -345,11 +364,11 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
     year is before the report's. A year that ends from January to May may be named after the calendar year before
     ("fiscal 2025" ending 31 March 2026), so that one stands there.
 
-    shortcut: a quote with both words ("10% of revenue and 22% of accounts receivable") is left to the prompt."""
+    shortcut: "10% and 22% of revenue and receivables, respectively" is left to the prompt."""
     if party.get("share") is None:
         return ""
     quote, year = party.get("quote") or "", party.get("share_year")
-    if _RECEIVABLE.search(quote) and not _SALES.search(quote):
+    if _of_receivables(party["share"], quote):
         return "receivables"
     if _another_percent(party, message):
         return "another percent"
@@ -359,9 +378,10 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
 
 
 def _no_stand_ins(customers: list[dict]) -> list[dict]:
-    """``customers`` without a "Customer A" that is one of the named ones: exactly one named customer has its share."""
+    """``customers`` without a "Customer A" that is one of the named ones: exactly one named customer has its share, and
+    its own quote does not speak of another customer ("Acme and one other customer each accounted for 12%")."""
     def stands_in(c: dict) -> bool:
-        return bool(_PLACEHOLDER.fullmatch(c.get("name") or ""))
+        return bool(_PLACEHOLDER.fullmatch(c.get("name") or "")) and not _BESIDE.search(c.get("quote") or "")
 
     named = [c.get("share") for c in customers if not stands_in(c)]
     return [c for c in customers if not (stands_in(c) and c.get("share") is not None and named.count(c["share"]) == 1)]
@@ -404,7 +424,7 @@ def is_shell(prof: dict | None, sic=None) -> bool:
 
 
 # A company suffix dropped before two names are compared ("Apple Inc." and "Apple" are one counterparty).
-_SUFFIX = re.compile(r"[\s,.]+(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|llc|lp|l\.p|ag|sa|s\.a|"
+_SUFFIX = re.compile(r"(?:[\s,]+|(?<=\bco)\.)(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|llc|lp|l\.p|ag|sa|s\.a|"
                      r"nv|n\.v|se|gmbh|holdings?|group)\.?$", re.I)
 
 

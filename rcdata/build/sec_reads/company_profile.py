@@ -218,7 +218,7 @@ def _day(value) -> date | None:
 
 
 #: Compustat's word for a customer whose name the filing withholds, and the label the message gives it instead.
-NOT_REPORTED, UNNAMED = "not reported", "One customer"
+NOT_REPORTED = "not reported"
 #: Real estate investment trusts: Compustat's customer amounts are a tenant's yearly base rent there, not revenue (PINE).
 REIT_SIC = "6798"
 
@@ -229,8 +229,8 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
     A share of accounts receivable, or of a base the filer did not state, is left out: sent, it came back as a share of
     sales (#2928). So is every line when the newest year is not the report's own (``year_end``, None when not known).
     Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`; the filing's own share
-    wins over its. An unnamed customer of Compustat's is sent as "One customer", only with a share of 10% or more; a
-    REIT's Compustat share is not sent, the tenant's name is."""
+    wins over its. Compustat's unnamed customers are sent as "One customer", or "Customer 1", "Customer 2", only with a
+    share of 10% or more; a REIT's Compustat share is not sent, the tenant's name is."""
     def days(a, b) -> int:
         return abs((a - b).days)
 
@@ -240,18 +240,22 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
         return []
     rows = [r for r in rows if r.get("period_end") and days(newest, _day(r["period_end"])) <= SAME_YEAR_DAYS]
     rows.sort(key=lambda r: r.get("source") != "sec/filings")
-    share = {r.get("customer"): r["share"] for r in reversed(rows)
-             if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)
-             and not (sic == REIT_SIC and r.get("source") != "sec/filings")}
-    out = []
-    for name in dict.fromkeys(r.get("customer") for r in rows):
-        label = str(name)
-        if label.strip().lower() == NOT_REPORTED:
-            if share.get(name, 0) < 0.1:
-                continue
-            label = UNNAMED
-        out.append(f"{label}: {share[name]:.1%} of revenue in the year ended {newest}" if name in share else label)
-    return out[:MAX_XBRL_CUSTOMERS]
+    of_sales = [r for r in rows if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)
+                and not (sic == REIT_SIC and r.get("source") != "sec/filings")]
+
+    def unnamed(r: dict) -> bool:
+        return str(r.get("customer")).strip().lower() == NOT_REPORTED
+
+    share = {str(r.get("customer")): r["share"] for r in reversed(of_sales) if not unnamed(r)}
+    names = list(dict.fromkeys(str(r.get("customer")) for r in rows if not unnamed(r)))
+    withheld = [r["share"] for r in of_sales if unnamed(r) and r["share"] >= 0.1]
+    for i, x in enumerate(withheld, 1):
+        label = f"Customer {i}" if len(withheld) > 1 else "One customer"
+        if label not in share:
+            share[label] = x
+            names.append(label)
+    return [f"{n}: {share[n]:.1%} of revenue in the year ended {newest}" if n in share else n
+            for n in dict.fromkeys(names)][:MAX_XBRL_CUSTOMERS]
 
 
 def _extras(cik: str, text: str, year_end=None, sic: str = "") -> dict:
