@@ -1,7 +1,7 @@
 """The questions ``business.locate`` and ``company.profile`` (#894; plan 2026-11-15_1722 §12.3 step 2).
 
 ``company.profile`` is the structured profile of a company, read from the business section of its newest annual
-report (``rcdata/sec_profile.py``, prompt ``v3e``); the Relatedness and Value Chain boards read its answer.
+report (``rcdata/sec_profile.py``, prompt ``v3i``); the Relatedness and Value Chain boards read its answer.
 ``business.locate`` asks where that section is, from the document's heading list, for a filing whose rule cut is
 suspect (``rcdata/sec_locator.py``); only ``company.profile`` reads its answer.
 
@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import replace
+from datetime import date
 
 from ... import read, sec_forms_label, sec_locator, sec_profile
 from ...sec_profile_input import MAX_XBRL_CUSTOMERS, clean_input, filing_sentences, text_status
@@ -51,6 +53,8 @@ NOT_IN_DOCUMENT = ("crossref",)
 NOTE_BLOCKS = (("segment_block", "SegmentReportingDisclosureTextBlock"),
                ("concentration_block", "ConcentrationRiskDisclosureTextBlock"))
 MAX_SEGMENT_LINES = 15
+#: Two period ends this close are one fiscal year (``read.customer_shares`` uses the same 31 days).
+SAME_YEAR_DAYS = 31
 #: Companies whose business sections one read holds at once (each is up to ~50 KB of prose).
 BATCH = 200
 #: Business rows cut off the pin that :func:`survey` skips one by one; more is a pin move in progress and stops the run.
@@ -210,7 +214,65 @@ def _note_block(cik: str, local_name: str) -> str:
     return "\n".join(p for p in parts if p).strip()
 
 
-def _extras(cik: str, text: str) -> dict:
+def _day(value) -> date | None:
+    return date.fromisoformat(str(value)[:10]) if value else None
+
+
+#: Compustat's word for a customer whose name the filing withholds, and the label the message gives it instead.
+NOT_REPORTED = "not reported"
+#: Real estate investment trusts: Compustat's customer amounts are a tenant's yearly base rent there, not revenue (PINE).
+REIT_SIC = "6798"
+#: A vendor or supplier without its name, which some filers tag on the customers' axis: "Vendor A", "Two Supplier".
+VENDOR = re.compile(r"(?:(?:first|second|third|one|two|three|major)\s+)*(?:vendor|supplier)s?"
+                    r"(?:\s+(?:[a-z]|\d+|one|two|three|four|five))?", re.I)
+
+
+#: A row its own source calls no customer: Compustat's market segments and regions (``customer_type``), and a country, a
+#: state or a member of the SEC's own list, which names no company ("srt:NorthAmericaMember"), tagged on the customers' axis.
+NO_CUSTOMER_TYPES = ("MARKET", "GEOREG")
+NO_CUSTOMER_MEMBERS = ("country:", "stpr:", "srt:")
+
+
+def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
+    """The newest year's customers as lines: a share only when it is one of revenue, any other customer by name.
+
+    A share of accounts receivable, or of a base the filer did not state, is left out: sent, it came back as a share of
+    sales (#2928). So is every line when the newest year is not the report's own (``year_end``, None when not known).
+    Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`; the filing's own share
+    wins over its. Compustat's unnamed customers are sent as "One customer", or "Customer 1", "Customer 2", only with a
+    share of 10% or more; a REIT's Compustat share is not sent, the tenant's name is. Groups, kinds of customer and the vendors
+    some filers tag on the same axis are not sent, nor what the row itself calls a market or a region."""
+    def days(a, b) -> int:
+        return abs((a - b).days)
+
+    newest = _day(rows[0].get("period_end")) if rows else None
+    year_end = _day(year_end)
+    if newest is None or (year_end and days(newest, year_end) > SAME_YEAR_DAYS):
+        return []
+    rows = [r for r in rows if r.get("period_end") and days(newest, _day(r["period_end"])) <= SAME_YEAR_DAYS]
+    rows = [r for r in rows if str(r.get("customer_type") or "").strip().upper() not in NO_CUSTOMER_TYPES
+            and not str(r.get("member") or "").startswith(NO_CUSTOMER_MEMBERS)]
+    rows.sort(key=lambda r: r.get("source") != "sec/filings")
+    of_sales = [r for r in rows if r.get("benchmark") == "revenue" and isinstance(r.get("share"), float)
+                and not (sic == REIT_SIC and r.get("source") != "sec/filings")]
+
+    def unnamed(r: dict) -> bool:
+        return str(r.get("customer")).strip().lower() == NOT_REPORTED
+
+    share = {str(r.get("customer")): r["share"] for r in reversed(of_sales) if not unnamed(r)}
+    names = [n for n in dict.fromkeys(str(r.get("customer")) for r in rows if not unnamed(r))
+             if not sec_profile.no_party(n, share.get(n)) and not VENDOR.fullmatch(n)]
+    withheld = [r["share"] for r in of_sales if unnamed(r) and r["share"] >= 0.1]
+    for i, x in enumerate(withheld, 1):
+        label = f"Customer {i}" if len(withheld) > 1 else "One customer"
+        if label not in share:
+            share[label] = x
+            names.append(label)
+    return [f"{n}: {share[n]:.1%} of revenue in the year ended {newest}" if n in share else n
+            for n in dict.fromkeys(names)][:MAX_XBRL_CUSTOMERS]
+
+
+def _extras(cik: str, text: str, year_end=None, sic: str = "") -> dict:
     """The filing's customer sentences that ``text`` does not hold, its two note blocks and its XBRL customers."""
     out: dict = {}
     sents = filing_sentences((_whole(cik) or {}).get("text") or "", text)
@@ -224,11 +286,7 @@ def _extras(cik: str, text: str) -> dict:
             continue
         if block:
             out[key] = block
-    rows = read.customers(cik)
-    newest = rows[0].get("period_end") if rows else None
-    lines = [f"{r.get('customer')}: {r['share']:.1%} of {r.get('benchmark') or 'revenue'}"
-             if isinstance(r.get("share"), float) else str(r.get("customer"))
-             for r in rows if r.get("period_end") == newest][:MAX_XBRL_CUSTOMERS]
+    lines = _customer_lines(read.customers(cik), year_end, sic)
     if lines:
         out["xbrl_customers"] = lines
     return out
@@ -239,6 +297,9 @@ def _context(cik: str, company: dict, got: dict) -> dict:
     it, as the board does; each part is optional, and a read that fails gives none of it."""
     out = {k: str(company[k]) for k in ("sic", "sector", "industry") if company.get(k)}
     doc = got["doc"] or {}
+    year_end = _day(doc.get("report_date"))
+    if year_end:
+        out["fiscal_year_end"] = str(year_end)
     try:
         note = _segment_note(doc.get("cik") or cik, doc.get("accession"))
         if note:
@@ -246,7 +307,7 @@ def _context(cik: str, company: dict, got: dict) -> dict:
     except Exception:  # noqa: BLE001 - optional context
         logger.debug("%s: no segment note for cik %s", PROFILE_ID, cik, exc_info=True)
     try:
-        out.update(_extras(cik, got["text"]))
+        out.update(_extras(cik, got["text"], year_end, str(company.get("sic") or "")))
     except Exception:  # noqa: BLE001 - optional context, as the rest of it
         logger.debug("%s: no filing extras for cik %s", PROFILE_ID, cik, exc_info=True)
     return out
