@@ -244,6 +244,9 @@ def test_earnings_radar_is_read_live_and_v1s_refresh_stays_closed():
     d = proxy.decide("GET", "/api/earnings/v2", {})
     assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2"
     assert proxy.decide("POST", "/api/earnings/v2", LOGIN).status == 405
+    d = proxy.decide("GET", "/api/earnings/v2/around", {})
+    assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == "/api/earnings/v2/around"
+    assert proxy.decide("POST", "/api/earnings/v2/around", LOGIN).status == 405
     for path in ("/run/earnings/refresh", "/run/module_earnings_radar/refresh"):
         for method in ("GET", "POST"):
             assert proxy.decide(method, path, LOGIN).status == 404, path

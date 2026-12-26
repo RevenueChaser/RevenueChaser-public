@@ -986,6 +986,27 @@ def api_company_v2():
     return jsonify(answer)
 
 
+@app.route("/api/earnings/v2/around")
+def api_earnings_around():
+    """The price path around the last eight reports of ``?ticker=`` and around its coming one, for the company panel of v2's
+    Earnings Radar (C47, ``module_earnings_radar/around.py``). The coming report's day, session and expected move are the
+    ones of the board's own page, so the panel and the row cannot disagree. Worked out from the stores when the panel
+    opens and re-used while they are the same. Starts nothing, writes nothing and asks no provider."""
+    from revenuechaser.module_earnings_radar import around
+    if _from_another_site():
+        return jsonify(ok=False, error="not requested from this dashboard"), 403
+    ticker = (request.args.get("ticker") or "").strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify(ok=False, error="bad ticker"), 400
+    try:
+        card = around.card_of(_earnings_answer(False), ticker)
+        answer = _memo_render("module_earnings_radar_around", (ticker, *(card or {}).values()), lambda: around.answer(ticker, card))
+    except Exception as exc:  # noqa: BLE001 - one part of the panel: it says so, and nothing is kept
+        logger.warning("moves around earnings of %s failed: %s: %s", ticker, type(exc).__name__, exc)
+        return jsonify(ok=False, error="the stored prices or reports could not be read"), 503
+    return jsonify(ok=True, **answer)
+
+
 @app.route("/api/earnings/v2/before-fetch")
 def api_earnings_before_fetch():
     """For the Fetch window of v2 (#2873): the companies on the board, at most how many ``?dates=`` (ISO days) would bring,
