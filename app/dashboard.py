@@ -2819,6 +2819,18 @@ def api_build_datasets():
     return jsonify({"ok": True, "datasets": metrics.datasets_list()})
 
 
+@app.route("/api/build/on-without-run")
+def api_build_on_without_run():
+    """The datasets that are on and do no work (``newdata.on_without_run``, #2953), for home-server's Grafana Home."""
+    from revenuechaser.module_settings import newdata
+
+    try:
+        return jsonify(ok=True, datasets=newdata.on_without_run())
+    except Exception as exc:                # noqa: BLE001 - an unreadable ops store is an answer, not a 500
+        logger.warning("on without run: %s", exc)
+        return jsonify(ok=False, error=type(exc).__name__)
+
+
 @app.route("/api/build/state")
 def api_build_state():
     """How each served DuckDB file's **last** build was made (#446 step 8), one row per kind.
