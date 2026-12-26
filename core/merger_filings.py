@@ -60,8 +60,12 @@ def _signing(tickers: Iterable[str], as_of: date) -> set[str]:
 
 
 def tied(tickers: Iterable[str], as_of: date) -> set[str]:
-    """The tickers whose price is tied to an offer on ``as_of``: a merger filing or a fresh signing, and a flat price."""
+    """The tickers whose price is tied to an offer on ``as_of``: a merger filing or a fresh signing, and a flat price.
+
+    Raises when no ticker has a stored company: the store then cannot say that nobody is being bought."""
     tickers = list(tickers)
+    if tickers and not _companies(tickers):
+        raise LookupError("no stored company for any of the tickers")
     deal = _signing(tickers, as_of) | set(newest(tickers, as_of))
     if not deal:
         return set()

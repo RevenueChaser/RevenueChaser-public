@@ -205,7 +205,8 @@ export function statementsFoot(head: Obj | null): string {
 export function fundFooter(a: { from?: string; shown: number; total: number; head: Obj | null; asof: string | null; nowMs: number; runId: string }): string {
   if (a.from === 'long_term') {
     const ranked = (a.head?.long_term_summary as Obj | undefined)?.ranked;
-    return `${a.shown} of ${typeof ranked === 'number' ? ranked.toLocaleString('en-US') : a.total} ranked names · ${String(a.head?.long_term_dates ?? '')} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
+    const names = typeof ranked === 'number' ? `${a.shown} of ${ranked.toLocaleString('en-US')} ranked names` : `${a.shown} names shown`;
+    return [names, a.head?.long_term_dates, `build ${a.runId.slice(0, 8)}`, DISCLAIMER].filter(Boolean).join(' · ');
   }
   return `${a.shown} of ${a.total} names · Fundamentals: ${statementsFoot(a.head)} · ${whenText(a.asof, a.nowMs)} · build ${a.runId.slice(0, 8)} · ${DISCLAIMER}`;
 }

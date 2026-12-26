@@ -155,6 +155,9 @@ describe('footer (W19, avo D6 = A)', () => {
     expect(fundFooter({ from: 'long_term', shown: 200, total: 200, head, asof: '2026-12-23', nowMs: NOW, runId: '64a92a3992bbff' })).toBe(
       '200 of 1,735 ranked names · Statements build 25 Dec 2026 · Prices 23 Dec 2026 · build 64a92a39 · For information only, not financial advice.',
     );
+    expect(fundFooter({ from: 'long_term', shown: 200, total: 200, head: null, asof: null, nowMs: NOW, runId: '64a92a3992bbff' })).toBe(
+      '200 names shown · build 64a92a39 · For information only, not financial advice.',      // the head part is not there yet
+    );
   });
 });
 

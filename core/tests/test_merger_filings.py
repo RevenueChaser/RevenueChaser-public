@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pandas as pd
+import pytest
 
 from revenuechaser.core import merger_filings
 from revenuechaser.rcdata.tests import fund_store
@@ -41,6 +42,7 @@ def test_a_price_is_tied_with_a_deal_in_the_filings_and_ten_flat_closes(monkeypa
     asked = []
 
     def bars(tickers, start, end):
+        assert end == AS_OF and start < AS_OF - timedelta(days=16)      # nothing after the day, and room for ten sessions
         asked.extend(tickers)
         return pd.DataFrame([{"ticker": t, "close": 200.0 if i == 0 else 100.0 + (i % 2) * (2.0 if t == "MOVES" else 1.4)}
                              for t in tickers for i in range(10 if t == "SHORT" else 11) if not (t == "SHORT" and i == 5)])
@@ -50,3 +52,5 @@ def test_a_price_is_tied_with_a_deal_in_the_filings_and_ten_flat_closes(monkeypa
     assert sorted(asked) == ["FRESH", "MOVES", "PROXY", "SHORT"]          # prices are read for names with a deal only
     assert merger_filings.tied(["QUIET"], AS_OF) == set()
     assert merger_filings.tied(names, AS_OF - timedelta(days=400)) == set()
+    with pytest.raises(LookupError):
+        merger_filings.tied(["NOBODY"], AS_OF)

@@ -124,7 +124,7 @@ val FUND_KIT = ScreenKit(
     problems = ::problems,
     about = ::aboutLines,
     sideLists = mapOf("turnaround" to SideList(TURN_NOTE, NO_TURN_TEXT), "long_term" to SideList(LT_NOTE, NO_LT_TEXT)),
-    footer = { from, shown, total, head, asof, nowMs, runId -> if (from == "long_term") longTermFooter(shown, total, head, runId) else fundFooter(shown, total, head, asof, nowMs, runId) },
+    footer = { from, shown, total, head, asof, nowMs, runId -> if (from == "long_term") longTermFooter(shown, head, runId) else fundFooter(shown, total, head, asof, nowMs, runId) },
     sections = { row, detail, _, nowMs -> FundSections(row, detail, nowMs) },
 )
 

@@ -222,7 +222,7 @@ const RAIL_KEYS = ['ticker', 'period', 'quality_basis', 'quality_period_end', 'a
 function rowCells(c: Payload, drawn: Row['cells'], from: string | undefined, nowMs: number): Row['cells'] {
   const cells: Row['cells'] = {};
   const merger = mergerDay(c, nowMs);
-  if (merger !== null) cells.name = `Merger filing ${merger} · ${String(c.name)}`;
+  if (merger !== null) cells.name = [`Merger filing ${merger}`, c.name].filter(Boolean).join(' · ');
   if (typeof drawn.period === 'string') cells.period = periodShort(drawn.period);
   if ('fy0' in drawn && !isMissing(c.fy0 as Value)) cells.fy0 = `FY${String(c.fy0)}`;
   if (from === 'turnaround' && 'status' in drawn && drawn.status === null) cells.status = 'Selected';

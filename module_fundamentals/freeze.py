@@ -6,7 +6,9 @@ shown candidates to ``forecast_ledger``. The mapping lives here, in the module, 
 """
 from __future__ import annotations
 
-from revenuechaser.core import fiscal_year, ledger, merger_filings
+from datetime import timedelta
+
+from revenuechaser.core import calendar, fiscal_year, ledger, merger_filings
 from revenuechaser.module_fundamentals import config
 from revenuechaser.module_fundamentals import debt as _debt
 from revenuechaser.module_swing_potential import config as swing_config
@@ -125,13 +127,14 @@ def freeze_turnaround(payload: dict, *, run_id: str | None = None, now=None) -> 
 LT_SOURCE = "fundamentals_long_term"
 LT_LABEL = "Fundamentals long-term"
 _LT_HASHED = ("LT_F_MIN_INPUTS", "LT_NEUTRAL", "LT_SESSIONS", "LT_MIN_SESSIONS", "LT_MIN_NOTIONAL", "LT_MAX_ONE_CONTRACT",
-              "LT_GAP_MAX_SHARE")
+              "LT_LEAPS_MAX_LAG", "LT_GAP_MAX_SHARE")
 
 
 def long_term_model_version(overrides: dict | None = None) -> str:
     """The list ranks the board's own scan, so the board's version and saved settings are part of its version."""
     return ledger.model_version(config.LT_SELECTION_VERSION, {**{name: getattr(config, name) for name in _LT_HASHED},
-                                                              "FLAT": [merger_filings.FLAT_SESSIONS, merger_filings.FLAT_RANGE],
+                                                              "OFFERS": [merger_filings.FLAT_SESSIONS, merger_filings.FLAT_RANGE, merger_filings.PAIR.days,
+                                                                         merger_filings.LASTS.days, *merger_filings.FORMS],
                                                               "SELECTION_VERSION": config.SELECTION_VERSION, **effective_config(overrides)})
 
 
@@ -153,9 +156,17 @@ def freeze_long_term(payload: dict, *, run_id: str | None = None, now=None) -> l
     gaps: dict[str, str] = {}
 
     def refused(session) -> str | None:
-        if not (payload.get("long_term_summary") or {}).get("leaps_days"):
-            return "the LEAPS part was not read"
-        if payload["long_term_summary"].get("left_out") is None:
+        if (scanned := str(payload.get("data_as_of"))[:10]) != session.isoformat():
+            return f"the scan holds {scanned}, not {session}"
+        summary = payload.get("long_term_summary") or {}
+        if (summary.get("leaps_days") or 0) < config.LT_MIN_SESSIONS:       # fewer: no name can have a reading
+            return "the LEAPS part was not read, or its store holds too few sessions"
+        oldest = session
+        for _ in range(config.LT_LEAPS_MAX_LAG):
+            oldest = calendar.previous_trading_day(oldest - timedelta(days=1))
+        if summary["leaps_last"] < oldest.isoformat():
+            return f"the newest LEAPS evening is {summary['leaps_last']}, more than {config.LT_LEAPS_MAX_LAG} sessions before {session}"
+        if summary.get("left_out") is None:
             return "the offers were not read, so a name being bought could be in the list"
         if why := ledger.spy_anchor_problem(session):
             return why

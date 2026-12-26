@@ -123,7 +123,7 @@ class ScreenerTest {
         assertTrue(board.tabs[2].rows[2].lines.none { it.partial })
         assertEquals("12,500 more far calls than puts opened, over 12 sessions.", leapsLine(board.tabs[2].rows[2].payload))
         assertTrue(leapsLine(r.payload).startsWith("No reading"))
-        assertEquals("3 of 3 ranked names · build 01234567", longTermFooter(3, 3, null, board.runId))
+        assertEquals("3 names shown · build 01234567", longTermFooter(3, null, board.runId))
     }
 
     @Test fun formsMatchJsRounding() {

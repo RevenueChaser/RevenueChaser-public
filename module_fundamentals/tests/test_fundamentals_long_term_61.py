@@ -162,7 +162,7 @@ def test_a_payload_stored_before_the_list_draws_no_key():
 # ── the frozen list ──────────────────────────────────────────────────────────
 
 def test_the_long_term_model_version_is_golden_and_moves_with_a_saved_setting():
-    assert freeze.long_term_model_version({}) == "1+73eaedfb"        # a changed number or board version: bump and update
+    assert freeze.long_term_model_version({}) == "1+f63516e0"        # a changed number or board version: bump and update
     assert freeze.long_term_model_version({"RO40_MIN": 30.0}) != freeze.long_term_model_version({})
 
 
@@ -175,7 +175,8 @@ def january(monkeypatch):
     monkeypatch.setattr(ledger, "ohlc_gaps", lambda _day, _names: now["gaps"])
     rows = [{"ticker": f"T{i}", "rank": i, "score": 90 - i / 10, "f": 80.0, "m": 70.5, **({"l": 60.0} if i % 2 else {})}
             for i in range(1, 101)]
-    payload = {"data_quality": {}, "setting_overrides": {}, "long_term": rows, "long_term_summary": {"leaps_days": 13, "left_out": 1}}
+    payload = {"data_quality": {}, "setting_overrides": {}, "long_term": rows, "data_as_of": "2027-01-05",
+               "long_term_summary": {"leaps_days": 13, "leaps_last": "2027-01-04", "left_out": 1}}
     return now, payload
 
 
@@ -190,12 +191,23 @@ def test_the_whole_list_freezes_every_session_with_its_parts(january):
                     {"subject": "T4", "rank": 4, "bucket": "F80.0 M70.5 L-"}]
     assert not freeze.freeze_long_term(payload, run_id="t61b").frozen          # the first Fetch of a session stays
     now["session"] = date(2027, 1, 6)
-    assert freeze.freeze_long_term(payload, run_id="t61").frozen == 99
+    assert freeze.freeze_long_term({**payload, "data_as_of": "2027-01-06"}, run_id="t61").frozen == 99
 
 
 def test_what_refuses_the_day(january):
     now, payload = january
     assert "LEAPS part was not read" in freeze.freeze_long_term({**payload, "long_term_summary": {}}).reason
-    assert "offers were not read" in freeze.freeze_long_term({**payload, "long_term_summary": {"leaps_days": 13}}).reason
+    with_ = lambda **kw: {**payload, "long_term_summary": {**payload["long_term_summary"], **kw}}
+    assert "too few sessions" in freeze.freeze_long_term(with_(leaps_days=config.LT_MIN_SESSIONS - 1)).reason
+    assert "offers were not read" in freeze.freeze_long_term(with_(left_out=None)).reason
+    assert "the scan holds 2027-01-04" in freeze.freeze_long_term({**payload, "data_as_of": "2027-01-04"}).reason
+    assert "newest LEAPS evening is 2026-12-29" in freeze.freeze_long_term(with_(leaps_last="2026-12-29")).reason
     now["gaps"] = {f"T{i}": ledger.NO_SESSION_BAR for i in (1, 2, 3)}
     assert "3 of 100 names lack" in freeze.freeze_long_term(payload).reason
+
+
+def test_two_in_a_hundred_gaps_and_a_leaps_evening_three_sessions_old_still_freeze(january):
+    now, payload = january
+    now["gaps"] = {f"T{i}": ledger.NO_SESSION_BAR for i in (1, 2)}
+    old = {**payload, "long_term_summary": {**payload["long_term_summary"], "leaps_last": "2026-12-30"}}      # 31 Dec, 4 Jan
+    assert freeze.freeze_long_term(old, run_id="t61").frozen == 98
