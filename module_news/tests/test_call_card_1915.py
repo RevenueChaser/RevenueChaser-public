@@ -95,10 +95,10 @@ def test_the_foot_counts_only_the_rows_the_card_draws(store):
     assert "1 items, each checked against its source; 1 the text did not support" in _page()
 
 
-def test_the_six_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
+def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
     """#2719: ``-5``; a read of its own shape, no second read beside it, and what no page shows stays out."""
     monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
-    monkeypatch.setattr(call_card, "against", lambda cik, accession: pytest.fail("the read asks for objections itself"))
+    monkeypatch.setattr(call_card, "against", lambda cik, accession: pytest.fail("not beside a -5 read"))
     row = {"source": "T3", "quote": "words", "speaker": "Ann Lee", "role": "management"}
     answer = {"guide": [], "guide_direction": {"value": "none"}, "checked": {"kept": 9, "dropped": 0},
               "key_numbers": [{**row, "name": "Revenue", "value": 40, "unit": "USD million", "change": -8,
@@ -107,8 +107,6 @@ def test_the_six_questions_stand_on_the_card_with_the_speaker(store, monkeypatch
                                "period": "quarter"}],
               "cause": [{**row, "subject": "Demand", "direction": "down", "reason": "fewer stores"}],
               "risks": [{**row, "risk": "A tariff", "new": True}],
-              "pushes": [{**row, "kind": "objection", "topic": "Margin"}, {**row, "kind": "hard", "topic": "Orders"}],
-              "questions": {"turns": 9, "objection": 1, "hard": 1, "plain": 5, "none": 2, "unlabelled": 0},
               "tone_prepared": {"value": "stronger", "quotes": [{**row, "quote": "Tonewords"}]}}
     store["reads"]["1"] = _row("1", answer, version="earnings.call-5")
     b = call_card.blocks(call_card.card("ACME"))
@@ -117,21 +115,9 @@ def test_the_six_questions_stand_on_the_card_with_the_speaker(store, monkeypatch
     assert shown == {
         "Main numbers": [(["Revenue", "40 USD million", "−8 % vs last year"], ["full year"]),
                          (["Orders", "+5 % vs last year"], [])],
-        "Why": [(["Demand", "fewer stores"], ["down"])], "Risks": [(["A tariff"], ["new"])],
-        "Analysts pushed on": [(["Margin"], ["objection"]), (["Orders"], ["hard question"]),
-                               (["5 of 7 analyst questions were plain questions."], [])]}
+        "Why": [(["Demand", "fewer stores"], ["down"])], "Risks": [(["A tariff"], ["new"])]}
     assert b["sections"][0]["rows"][0]["cites"][0]["quote"] == "Ann Lee: “words”"
-    assert "Tonewords" not in _flat(b) and b["foot"].startswith("6 items, each checked")
-
-
-def test_questions_without_a_label_are_never_counted_as_not_plain(store, monkeypatch):
-    monkeypatch.setattr(call_card, "AUDITED", frozenset({"earnings.call-5"}))
-    counts = {"turns": 9, "objection": 0, "hard": 0, "plain": 5, "none": 2}
-    for unlabelled, said in ((2, ["5 of 5 analyst questions were plain questions; 2 more were not sorted."]), (7, [])):
-        questions = {**counts, "plain": min(5, 7 - unlabelled), "unlabelled": unlabelled}
-        store["reads"]["1"] = _row("1", {"guide": [], "pushes": [], "questions": questions}, version="earnings.call-5")
-        b = call_card.blocks(call_card.card("ACME"))
-        assert [p["t"] for s in b["sections"] for r in s["rows"] for p in r["parts"]] == said
+    assert "Tonewords" not in _flat(b) and b["foot"].startswith("4 items, each checked")
 
 
 def test_items_on_another_role_can_be_hidden(store, monkeypatch):

@@ -2656,9 +2656,9 @@ in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/
 `rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
 item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. Since
 `earnings.call-5` (#2719) one reading serves the News call card and Earnings Radar's call tone: the guide, at most three
-main numbers against last year, management's reason, the risks, what the analysts pushed on, the questions left unclear,
+main numbers against last year, management's reason, the risks, the questions left unclear,
 and management's tone before and in its answers. The code, never the model, writes on each item who said it (`speaker`,
-`role`), and counts the analysts' questions by kind (`questions`). Then `earnings.against` (#1932;
+`role`). Then `earnings.against` (#1932;
 `sec_reads/earnings_against.py`, prompt, parse and check in `rcdata/against_read.py`): the same call and release read
 for the evidence against the quarter only, each item quoted and checked the same way, never a score; shown under its
 own audit. The Value

@@ -15,8 +15,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 * **A change carries its sign.** A KPI figure its quote calls a move ("declined 26%", "rose by $5.6 million") shows as
   ``−26 %`` or ``+5.6 USD million`` (:func:`change_sign`), never as if it were the level.
 * **A figure its quote gives for a longer span says so** (#2889): "full year" or "year to date".
-* **Prompt ``-5`` answers avo's six questions** (#2719, 25 Dec 2026): the guide, the three main numbers against last
-  year, the reason, the risks, what the analysts pushed on and what stayed unanswered, each quote with its speaker.
+* **Prompt ``-5`` answers avo's questions** (#2719, 25 Dec 2026): the guide, the three main numbers against last year,
+  the reason, the risks and what stayed unanswered, each quote with its speaker.
   An older read keeps its own sections until its company is read again.
 * **The case against of an older read is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
   shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
@@ -35,7 +35,7 @@ AUDITED = frozenset({"earnings.call-2", "earnings.call-4"})
 HIDDEN_PARTS = {"earnings.call-4": ("analyst_figures", "capital_actions", "one_offs")}
 #: What the foot calls a hidden part.
 _PART = {"analyst_figures": "analyst figures", "capital_actions": "capital actions", "one_offs": "one-offs",
-         "cause": "reasons", "risks": "risks", "pushes": "analysts' objections", "unanswered": "unanswered questions",
+         "cause": "reasons", "risks": "risks", "unanswered": "unanswered questions",
          "key_numbers": "main numbers"}
 #: Whether an item is shown whose turn the provider gives another role than the model read; the sample decides (#2719).
 SHOW_ROLE_DIFFERS = True
@@ -181,8 +181,8 @@ def card(ticker: str) -> dict:
                              "dropped": int(answer["checked"].get("dropped") or 0) - len(dropped)}
     return {**base, "state": "shown", "answer": answer,
             "hidden": list(hidden), "peers": peers(ticker),
-            # ``-5`` asks for the analysts' objections itself; the second read is the older ones' (#2719).
-            "against": None if "pushes" in row["answer"] else against(cik, row.get("accession"))}
+            # The second read stands beside the older reads only: half of its pushback rows were plain questions (#2889).
+            "against": None if "key_numbers" in row["answer"] else against(cik, row.get("accession"))}
 
 
 def against(cik: str, accession) -> dict | None:
@@ -267,19 +267,6 @@ def _risk_rows(a: dict) -> list[dict]:
     return [_row([_t(x.get("risk"))], _tags(("new" if x.get("new") else "", "bad")), _cite(x)) for x in a.get("risks") or []]
 
 
-def _push_rows(a: dict) -> list[dict]:
-    """The objections and the hard questions; under them, how many analyst questions were plain."""
-    out = [_row([_t(x.get("topic"))], _tags(("objection", "bad") if x.get("kind") == "objection" else
-                                           ("hard question", "warn")), _cite(x)) for x in a.get("pushes") or []]
-    q = a.get("questions") or {}
-    unsorted = int(q.get("unlabelled") or 0)
-    asked = int(q.get("turns") or 0) - int(q.get("none") or 0) - unsorted
-    if "pushes" in a and asked > 0:
-        out.append(_row([_t(f"{int(q.get('plain') or 0)} of {asked} analyst questions were plain questions"
-                            + (f"; {unsorted} more were not sorted." if unsorted else "."), "muted")]))
-    return out
-
-
 def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[dict]:
     return [_row([_t(it.get(text_key)), _t(_amount(it.get(amount_key), it.get("unit") or "") if amount_key else "",
                                            "val")], [], _cite(it))
@@ -342,7 +329,6 @@ def blocks(c: dict) -> dict | None:
     sections = [{"title": t, "rows": rows} for t, rows in (
         ("Guide", _guide_rows(a)), ("Left out of the guide", _simple(a, "not_in_guide", "item")),
         ("Main numbers", _number_rows(a)), ("Why", _cause_rows(a)), ("Risks", _risk_rows(a)),
-        ("Analysts pushed on", _push_rows(a)),
         ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
         ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
         ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),

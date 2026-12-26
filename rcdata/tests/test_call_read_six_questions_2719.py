@@ -1,9 +1,7 @@
-"""``earnings.call-5`` (#2719): avo's six questions in one reading, each item with its speaker, every rule in code."""
+"""``earnings.call-5`` (#2719): avo's questions in one reading, each item with its speaker, every rule in code."""
 from __future__ import annotations
 
 import json
-
-import pytest
 
 from revenuechaser.rcdata import call_read as cr
 
@@ -59,46 +57,6 @@ def test_a_risk_is_new_only_when_the_quote_says_so():
     assert [r["new"] for r in got["risks"]] == [True, False] and why(got) == ["source is analyst"]
 
 
-OBJECTION = {"kind": "objection", "topic": "margin", "challenge": "looks light against your peers", "source": "T2",
-             "quote": "That margin looks light against your peers"}
-
-
-@pytest.mark.parametrize("change, reason", [
-    ({}, None),
-    ({"challenge": ""}, "an objection without the analyst's words of doubt"),
-    ({"challenge": "looks weak to us"}, "an objection without the analyst's words of doubt"),
-    ({"quote": "Why should we believe the second half?", "challenge": "Why should we believe the second half?"},
-     "a question is not an objection"),
-    ({"kind": "hard", "quote": "Why should we believe the second half?", "challenge": ""}, None),
-    ({"source": "T3", "quote": "We see softer orders ahead", "challenge": "softer orders"}, "source is management"),
-])
-def test_an_objection_holds_the_analysts_own_words_of_doubt(change, reason):
-    got = read(pushes=[{**OBJECTION, **change}])
-    assert why(got) == ([reason] if reason else [])
-    assert [p["speaker"] for p in got["pushes"]] == ([] if reason else ["Bob Lee"])
-
-
-@pytest.mark.parametrize("words, asks", [
-    ("was weaker than we expected", False), ("is hard to believe given the backlog", False),
-    ("If I look at your peers, that seems light", False), ("was the weakest in years", False),
-    ("is that sustainable", True), ("could you give more color", True), ("If you could walk us through it", True),
-    ("that looks light, no?", True), ("what drove the decline", True),
-])
-def test_words_of_doubt_may_open_like_a_question(words, asks):
-    turns = [turn("Analyst", "Bob Lee", f"The margin {words}")]
-    got = cr.check(cr.parse(json.dumps({"pushes": [{**OBJECTION, "source": "T0", "quote": f"The margin {words}",
-                                                    "challenge": words}]})), cr.build_user("ACME", "2026Q2", turns, None))
-    assert why(got) == (["a question is not an objection"] if asks else [])
-
-
-def test_every_analyst_turn_is_counted_once_and_a_row_agrees_with_its_turns_label():
-    got = read(pushes=[OBJECTION], question_kinds={"T2": "objection", "T4": "plain", "T6": "none", "T3": "hard",
-                                                    "T99": "plain", "T5": "nonsense"})
-    assert got["questions"] == {"turns": 4, "objection": 1, "hard": 0, "plain": 1, "none": 1, "unlabelled": 1}
-    assert why(read(pushes=[OBJECTION], question_kinds={"T2": "plain"})) == ["its turn has another label"]
-    assert len(read(pushes=[OBJECTION])["pushes"]) == 1, "no label is no disagreement"
-
-
 def test_the_short_lists_keep_the_first_that_pass():
     row = {"name": "x", "value": 30, "unit": "USD million", "source": "T1", "quote": "A new tariff may cost us $30 million"}
     got = read(key_numbers=[{**row, "value": 31}, row, row, row, row])
@@ -122,9 +80,10 @@ def test_an_item_on_another_role_is_counted_and_an_unknown_label_is_unclear():
     q = {"topic": "margins", "label": "evasive", "question_source": "T4", "question_quote": "How should we think",
          "answer_source": "T5", "answer_quote": "close to last year"}
     role = {"source": "T5", "role": "management", "quote": "They will be close to last year"}
-    got = read(unanswered=[q], roles_differ=[role], pushes=[OBJECTION])
+    got = read(unanswered=[q], roles_differ=[role],
+               risks=[{"risk": "a tariff", "source": "T1", "quote": "A new tariff may cost us $30 million"}])
     assert got["unanswered"][0]["label"] == "unclear"
-    assert got["checked"]["role_differs"] == 1 and [cr.role_differs(got[f][0]) for f in ("unanswered", "pushes")] == [True, False]
+    assert got["checked"]["role_differs"] == 1 and [cr.role_differs(got[f][0]) for f in ("unanswered", "risks")] == [True, False]
 
 
 def test_a_tone_stands_on_managements_words_of_its_own_part_of_the_call():
@@ -145,4 +104,3 @@ def test_a_call_without_analysts_has_no_answers_to_judge():
     message = cr.build_user("ACME", "2026Q2", TURNS[:2], None)
     got = cr.check(cr.parse(json.dumps({"guide": [], "tone_answers": {"value": "stronger", "quotes": []}})), message)
     assert got["qa_start"] is None and got["tone_answers"] == {"value": "not_stated", "quotes": []}
-    assert got["questions"]["turns"] == 0

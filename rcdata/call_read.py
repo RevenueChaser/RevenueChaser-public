@@ -18,7 +18,7 @@ before the call.
 
 **Nothing is taken on trust** (:func:`check`). An item is kept only when its ``quote`` is in the text of the source it
 names (case and spacing aside), every number it carries is written in that quote, and its source has the role the
-field needs (an analyst's objection from an analyst turn, an unanswered question asked by an analyst and answered by
+field needs (an unanswered question asked by an analyst and answered by
 management). Who said it is never asked: the code writes the turn's ``speaker`` and ``role`` on the item. A failed item is dropped with its reason, never repaired; a field the text does not support stays
 empty. When the call's prepared remarks were published separately (a Q&A-only call, CPB), a guide item must come
 from the release.
@@ -43,11 +43,11 @@ import unicodedata
 #: ``-4`` (#1931, the TradingAgents review of 7 Dec 2026: its real runs estimated a prior-year figure and called a
 #: beat a miss when the release was missing): a call with no paired release says so in the message
 #: (:data:`NO_RELEASE_NOTE`) and the prompt, so reported numbers and a beat or miss never come from memory.
-#: ``-5`` (#2719, avo 25 Dec 2026: one reading of a call for the News card and Earnings Radar R8): his six questions.
-#: New: the three main numbers against last year, the reason, the risks, the analysts' objections, and how management
-#: speaks before and in the answers. Gone, because no page showed them: the long KPI list (the audits of 25 Dec found
-#: full-year figures standing as the quarter's), ``reported``, ``reconciliation``, analyst figures, capital actions and
-#: one-offs.
+#: ``-5`` (#2719, avo 25 Dec 2026: one reading of a call for the News card and Earnings Radar R8): five of his six
+#: questions; the analysts' hard questions are asked on their own (#2889). New: the three main numbers against last year,
+#: the reason, the risks, and how management speaks before and in the answers. Gone, because no page showed them: the long
+#: KPI list (the audits of 25 Dec found full-year figures standing as the quarter's), ``reported``, ``reconciliation``,
+#: analyst figures, capital actions and one-offs.
 PROMPT_VERSION = "earnings.call-5"
 #: The version of the rules that keep or drop an item, here and in ``against_read``; an answer holds it in ``checked``
 #: (#2790). Raise it with every such change: the prompt's version does not move with the check. No value: before 2.
@@ -67,7 +67,7 @@ MAX_ITEMS = 40
 #: Why an item past its list's cap is left out: not a failed check, so ``checked`` does not count it.
 OVER = "over MAX_ITEMS"
 #: The lists avo asked for short (25 Dec 2026): the first ones that pass their check.
-CAPS = {"key_numbers": 3, "cause": 3, "risks": 5, "pushes": 12}
+CAPS = {"key_numbers": 3, "cause": 3, "risks": 5}
 
 ROLES = ("operator", "ir", "management", "analyst", "unknown")
 BASES = ("gaap", "adjusted", "unspecified")
@@ -78,26 +78,10 @@ CHANGES = ("departure", "appointment", "interim", "transition")
 UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected", "unclear")
 PROMISE_STATUSES = ("kept", "slipped", "dropped", "not_mentioned")
 #: The list fields, in the order the answer holds them.
-LIST_FIELDS = ("guide", "not_in_guide", "key_numbers", "cause", "risks", "pushes", "unanswered", "management_change",
-               "promises", "promise_status", "roles_differ")
-PUSH_KINDS = ("objection", "hard")
-#: What an analyst's turn asks. ``none``: a greeting or a thank-you, no question.
-QUESTION_KINDS = (*PUSH_KINDS, "plain", "none")
+LIST_FIELDS = ("guide", "not_in_guide", "key_numbers", "cause", "risks", "unanswered", "management_change", "promises",
+               "promise_status", "roles_differ")
 TONES = ("much_weaker", "weaker", "mixed", "stronger", "much_stronger", "not_stated")
 TONE_FIELDS = ("tone_prepared", "tone_answers")
-
-#: Question 5 (what the analysts pushed on). B's trial of 25 Dec 2026 decides these words (#2889, #2719).
-Q5_INSTRUCTION = (
-    "  pushes: list of the analyst turns that push management: {kind (objection or hard), topic, challenge, source (an "
-    "analyst turn), quote}. objection: the analyst SAYS that a result, the outlook or an answer is weak, "
-    "disappointing, inconsistent or hard to believe; challenge is those words of doubt, copied EXACTLY from the quote, "
-    "such as \"that looks light against your peers\". hard: a question that asks management to defend or explain a "
-    "weak point named in the question; challenge is \"\". An analyst who only asks for a number, an update, a cause, an "
-    "outlook or more detail gives NO item, also on a weak subject (\"how should we think about margins\", \"what drove "
-    "the decline\").\n"
-    "  question_kinds: {\"T14\": kind, ...}: ONE label for EVERY analyst turn: objection, hard, plain (every other "
-    "question) or none (a greeting or a thank-you with no question). A turn in pushes has the same kind here.\n"
-)
 
 SYSTEM = (
     "You read one company's earnings call and its earnings release and return ONE JSON object of fixed fields.\n"
@@ -133,7 +117,6 @@ SYSTEM = (
     "  risks: problems or risks management names for the business, at most 5, the largest first: {risk (at most 200 "
     "characters, only from its quote), new (true only when the words say it is new or has just begun), source, quote}. "
     "Never the legal safe-harbor list.\n"
-    + Q5_INSTRUCTION +
     "  unanswered: list of analyst questions management did not answer clearly: {topic, label (no_number: a number or a "
     "date was asked and the answer has none; range_only: only a wide range; follow_up: \"we'll follow up\"; deflected: "
     "answers another question; unclear: talks about it and settles nothing), question_source (an analyst turn), "
@@ -230,13 +213,6 @@ _HELD_AGAINST = re.compile(r"\b(?:above|below|ahead of|exceed\w*|beat(?:ing|s)?|
 _CLAUSE = re.compile(r";|\.(?=\s|$)")
 #: Words that say a risk is new.
 _NEW = re.compile(r"\b(?:new|newly|first time|emerg\w*|beg[au]n|begin\w*|start(?:ed|ing)|recent(?:ly)?|just)\b", re.I)
-#: A question, which is no doubt of the analyst's own (#2889): it ends in "?", or opens as one. "Was weaker than we
-#: expected" and "if I look at your peers, that seems light" open with such a word and are statements.
-_ASKS = re.compile(r".*\?\W*$|\W*(?:and |so |just |then )*(?:(?:how|what|when|where|which|who|why|whether|any)\b|"
-                   r"if you (?:could|can|would|might)\b|"
-                   r"(?:can|could|would|will|should|do|does|did|is|are|was|were|has|have)(?:n't)? (?:you|we|i|it|they|he|she|"
-                   r"there|this|that|these|those|your|our|any|the(?! (?:\w+est|worst|most|least|first|second|third)\b))\b)",
-                   re.I | re.S)
 #: Period and year labels a line may name without its quote writing them ("Q3", "FY2026", "2026"); ``against_read`` too.
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 #: What a result is compared with (``against_read``'s miss and decline rules).
@@ -427,11 +403,6 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(risk=_text(item.get("risk"), 200), new=item.get("new") is True)
         if not out["risk"]:
             return None, "no risk"
-    elif field == "pushes":
-        out.update(kind=_choice(item.get("kind"), PUSH_KINDS), topic=_text(item.get("topic"), 200),
-                   challenge=quote_text(item.get("challenge")))
-        if not out["kind"]:
-            return None, "unknown kind"
     elif field == "roles_differ":
         out["role"] = _choice(item.get("role"), ROLES[:-1])
         if not out["role"] or not out["source"].startswith("T"):
@@ -506,9 +477,6 @@ def parse(raw) -> dict | None:
     f = data.get("call_format") if isinstance(data.get("call_format"), dict) else {}
     out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True, "source": _source(f.get("source")),
                           "quote": quote_text(f.get("quote"))}
-    kinds = data.get("question_kinds") if isinstance(data.get("question_kinds"), dict) else {}
-    out["question_kinds"] = {sid: kind for k, v in kinds.items()
-                             if (sid := _source(k)).startswith("T") and (kind := _choice(v, QUESTION_KINDS))}
     for field in TONE_FIELDS:
         t = data.get(field) if isinstance(data.get(field), dict) else {}
         said_ = t.get("quotes") if isinstance(t.get("quotes"), list) else []
@@ -570,7 +538,7 @@ def numbers_written(values, quote: str) -> bool:
 #: IR may carry the guide: on many calls the IR officer reads it (the first pass dropped 25 items as "source is ir").
 _COMPANY = ("release", "management", "ir")
 _ROLES = {"guide": _COMPANY, "guide_direction": _COMPANY, "not_in_guide": _COMPANY, "key_numbers": _COMPANY,
-          "cause": _COMPANY, "risks": _COMPANY, "pushes": ("analyst",),
+          "cause": _COMPANY, "risks": _COMPANY,
           "management_change": ("release", "management", "operator", "ir"),
           "call_format": ("operator", "ir", "management", "release"), "promises": ("release", "management"),
           "promise_status": ("release", "management"), "roles_differ": ROLES}
@@ -614,12 +582,6 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
     if not numbers_written([item.get(k) for k in _NUMS.get(field, ())]
                            + numbers_in(_PERIOD.sub(" ", item.get("reason") or item.get("risk") or "")), quote):
         return "a number is not in the quote"
-    if field == "pushes" and item["kind"] == "objection":
-        words = item.get("challenge") or ""
-        if len(words.split()) < 2 or not quoted(words, quote):
-            return "an objection without the analyst's words of doubt"
-        if _ASKS.match(words):
-            return "a question is not an objection"
     return ""
 
 
@@ -741,13 +703,6 @@ def _tone(t: dict, field: str, src: dict[str, tuple[str, str]], who: dict[str, s
     return {"value": value if kept or value == "not_stated" else "", "quotes": kept}
 
 
-def _questions(kinds: dict[str, str], src: dict[str, tuple[str, str]]) -> dict:
-    """The analysts' turns counted by kind; ``unlabelled`` are those the reply left out, so the counts add up."""
-    turns = [sid for sid, (role, _) in src.items() if sid.startswith("T") and role == "analyst"]
-    count = {k: sum(1 for t in turns if kinds.get(t) == k) for k in QUESTION_KINDS}
-    return {"turns": len(turns), **count, "unlabelled": len(turns) - sum(count.values())}
-
-
 def a_range(quote: str) -> bool:
     """Whether ``quote`` gives a range (:data:`_RANGE`), a percent change to a dollar level aside (#2266 LA4-F3).
     Read when an item is shown, not stored, so every held answer follows the rule of today (#2363).
@@ -811,15 +766,12 @@ def check(answer: dict | None, message: str) -> dict | None:
             fmt = {"prepared_separately": None, "source": "", "quote": ""}
     out["call_format"] = fmt
     separately = bool(fmt.get("prepared_separately"))
-    kinds = answer.get("question_kinds") or {}
     read_as = {d["source"]: d["role"] for d in answer.get("roles_differ") or []
                if not _why_not("roles_differ", d, src, separately, {}) and d["role"] != src[d["source"]][0]}
     for field in LIST_FIELDS:
         kept = []
         for i, item in enumerate(answer.get(field) or []):
             why = _why_not(field, item, src, separately, read_as)
-            if not why and field == "pushes" and kinds.get(item["source"], item["kind"]) != item["kind"]:
-                why = "its turn has another label"
             if not why and field == "key_numbers":
                 item = dict(item)
                 why = _mark_number(item, quarter)
@@ -837,7 +789,6 @@ def check(answer: dict | None, message: str) -> dict | None:
         it["direction"] = it["direction"] if it["direction"] == _one_way(it["quote"]) else ""
     for it in out["risks"]:
         it["new"] = it["new"] and bool(_NEW.search(it["quote"]))
-    out["questions"] = _questions(kinds, src)
     first = min((int(sid[1:]) for sid, (role, _) in src.items() if sid in who and role == "analyst"), default=None)
     out["qa_start"] = None if first is None else f"T{first}"
     for field in TONE_FIELDS:
