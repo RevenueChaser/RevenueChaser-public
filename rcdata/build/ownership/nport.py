@@ -114,6 +114,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.identity.types import OPERATING_TYPES
 from ... import private_names, serving
 from .. import base, dirty, secd
 from ..spine import ncen
@@ -170,6 +171,12 @@ DEBT_COLUMNS = ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE",
 #: quarter's (#1925). Counted from the quarter and never from its newest report: a few funds file a month early, and
 #: three months back from 31 May is 28 Feb, which cut February whole (#3017).
 DEBT_LEAD_MONTHS = 2
+#: The spine types that are a company's stock (#3018): its debt is named after one of these, never after its listed note
+#: (``etp``), preferred, unit or warrant while it has one. An ADR is the US stock of its company, so it counts here;
+#: the issuer's market cap (#2987) leaves it out, because its share count is the ordinary shares'.
+STOCK_TYPES = OPERATING_TYPES | {"spac", "cef"}
+#: The spine tiers of a listed security (``spine.tier``): A, and B for a listed SPAC or closed-end fund.
+LISTED_TIERS = ("A", "B")
 MF_TICKER = "mf_ticker_ownership"
 MF_TICKER_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("kind", "TEXT"), ("funds", "INTEGER"),
                     ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("report_date", "DATE")]
@@ -693,11 +700,46 @@ def _gleif_sql() -> str:
             else "SELECT NULL::TEXT AS isin, NULL::TEXT AS lei WHERE false")
 
 
+def _stocks(con: duckdb.DuckDBPyConnection) -> None:
+    """Temp table ``_np_stock (ticker, company, own, stock, listed)`` (#3018): per spine ticker its registrant (the
+    SEC's CIK), whether it is itself a stock (:data:`STOCK_TYPES`), and the registrant's stock: itself, else the first of
+    the same CIK, a listed one before one over the counter. T-Mobile's bonds and its listed notes carry the CUSIP-6 of
+    T-Mobile USA, TMUS another, and the CIK is what ties the two."""
+    common.temp_rows(con, "_np_listing", [("ticker", "TEXT"), ("cik", "TEXT"), ("security_type", "TEXT"),
+                                          ("tier", "TEXT")], common.spine_listings())
+    types = ", ".join(f"'{t}'" for t in sorted(STOCK_TYPES))
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _np_stock AS
+        WITH s AS (SELECT ticker, cik, coalesce(security_type IN ({types}), false) AS own,
+                          coalesce(tier IN {LISTED_TIERS}, false) AS listed FROM _np_listing),
+             r AS (SELECT cik, first(ticker ORDER BY listed DESC, ticker) AS ticker, bool_or(listed) AS listed
+                   FROM s WHERE own AND cik IS NOT NULL GROUP BY 1)
+        SELECT s.ticker, coalesce(s.cik, s.ticker) AS company, s.own,
+               CASE WHEN s.own THEN s.ticker ELSE r.ticker END AS stock,
+               CASE WHEN s.own THEN s.listed ELSE r.listed END AS listed
+        FROM s LEFT JOIN r ON r.cik = s.cik""")
+    con.execute("DROP TABLE _np_listing")
+
+
+def _stock_of(keyed: str) -> str:
+    """SQL ``(key, stock)`` over ``keyed``'s ``(key, ticker)``, an issuer's number (a CUSIP-6 or an LEI) and each spine
+    ticker that carries it: the stock among them, else the stock of the one registrant they share (``_np_stock``). Two
+    share classes are one company and the first by ticker names it (GOOG for GOOGL), a listed class before any other;
+    several of which none is listed, or stocks of two registrants, name nothing."""
+    return f"""
+        SELECT key, first(stock ORDER BY listed DESC, stock) AS stock
+        FROM (SELECT k.key, s.*, bool_or(s.own) OVER (PARTITION BY k.key) AS has_stock
+              FROM ({keyed}) k JOIN _np_stock s USING (ticker))
+        WHERE own OR NOT has_stock GROUP BY key
+        HAVING count(DISTINCT company) = 1 AND (count(DISTINCT stock) = 1 OR bool_or(listed))"""
+
+
 def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
-    """Temp table ``_np_lei (lei, ticker)``: a spine ticker's LEI, as :func:`_local_listings` reads it -- GLEIF's for
-    its in-force ISIN, or the one more than half of its CUSIP's long-equity lines report, at least
-    :data:`LOCAL_MIN_LINES` of them; an LEI two tickers carry names neither (#1925). shortcut: today's map, the
-    newest quarter's lines, used for every quarter."""
+    """Temp table ``_np_lei (lei, ticker, stock)``: a spine ticker's LEI, as :func:`_local_listings` reads it -- GLEIF's
+    for its in-force ISIN, or the one more than half of its CUSIP's long-equity lines report, at least
+    :data:`LOCAL_MIN_LINES` of them. ``ticker`` is the LEI's one ticker, NULL where two carry it (#1925); ``stock`` is
+    its company's stock (:func:`_stock_of`, #3018). shortcut: today's map, the newest quarter's lines, used for every
+    quarter."""
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE _np_lei AS
         WITH h AS (SELECT h.cusip, h.issuer_lei AS lei FROM read_parquet({base.sql_path(holdings)}) h
@@ -709,8 +751,11 @@ def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
                  SELECT lei, ticker FROM (
                      SELECT c.ticker, h.lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY c.ticker) AS total
                      FROM h JOIN _np_cusip c USING (cusip) WHERE length(h.lei) = 20 GROUP BY 1, 2)
-                 WHERE n >= {LOCAL_MIN_LINES} AND 2 * n > total)
-        SELECT lei, min(ticker) AS ticker FROM spine_lei GROUP BY 1 HAVING count(DISTINCT ticker) = 1""")
+                 WHERE n >= {LOCAL_MIN_LINES} AND 2 * n > total),
+             one AS (SELECT lei, CASE WHEN count(DISTINCT ticker) = 1 THEN min(ticker) END AS ticker
+                     FROM spine_lei GROUP BY 1)
+        SELECT one.lei, one.ticker, s.stock FROM one
+        LEFT JOIN ({_stock_of("SELECT lei AS key, ticker FROM spine_lei")}) s ON s.key = one.lei""")
 
 
 def _parent_leis(con: duckdb.DuckDBPyConnection) -> None:
@@ -1151,6 +1196,7 @@ class Nport:
         ctx.notes.append(f"{PRIVATE}: {private} private companies two or more registered funds hold")
         mf, mf_tickers = self._mutual_funds(con, newest)
         ctx.notes.append(f"{MF}: {mf} holdings of mutual funds in {mf_tickers} tickers, quarter {newest.name[8:]}")
+        _stocks(con)
         _lei_tickers(con, newest / "holdings.parquet")
         _parent_leis(con)
         debt = self._debt_holding(con, [f for f in held if (f / "debt.parquet").exists()])
@@ -1160,6 +1206,7 @@ class Nport:
         ctx.notes.append(f"{DEBT}: {parents} GLEIF parent links (#1925), {via or 0:,.0f} USD named through a parent")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
                     "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei; DROP TABLE _np_parent; "
+                    "DROP TABLE _np_stock; "
                     "DROP TABLE _np_mixed; DROP TABLE _np_share; DROP TABLE _np_rest")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
@@ -1218,10 +1265,12 @@ class Nport:
         """``fund_debt_holding`` (#1925) from every typed quarter with ``debt.parquet``, one quarter at a time: each
         fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends no
         earlier than :data:`DEBT_LEAD_MONTHS` before the quarter's first day, and its long holdings with a debt row
-        and a value other than 0, summed per listed company. The company is the spine ticker of the holding's CUSIP-6
-        (``_np_cusip``; one issuer number, so a share class is one company), else of its LEI (``_np_lei``), else the
-        spine ticker of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that started
-        on or before the report date, else the direct parent). ``via_parent_usd`` is the value of the lines named
+        and a value other than 0, summed per listed company under **one ticker, its stock's** (#3018): the stock of
+        the holding's CUSIP-6 (:func:`_stock_of`: the issuer number's own stock, else its registrant's), else of its
+        LEI (``_np_lei``), else of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that
+        started on or before the report date, else the direct parent). Only a line none of them gives a stock is named
+        after a ticker that is none, in the same order: an issuer whose only listing is a note or a preferred. Two share
+        classes are one row, under the first by ticker. ``via_parent_usd`` is the value of the lines named
         through a parent, 0 for the rest; ``funds`` counts fund keys; ``convertible_usd`` is what converts, mandatory
         or contingent; ``issuer_names`` keeps the funds' own filing names.
 
@@ -1231,12 +1280,16 @@ class Nport:
         rows stand in for dated relationships (a child with two parents of one kind names none, and a relationship
         later marked INACTIVE stops naming older reports); the parent's LEI must be one ``_np_lei`` gives a ticker.
         Upgrade to dated periods if an inactive parent is seen to be needed by older quarters."""
-        # the parent's ticker when the relationship had started by the report: ultimate, else direct (#1925)
-        pt = ("coalesce(CASE WHEN pu.start_date <= fw.report_date THEN lu.ticker END, "
-              "CASE WHEN pd.start_date <= fw.report_date THEN ld.ticker END)")
+        # the parent's name when the relationship had started by the report: ultimate, else direct (#1925)
+        def pt(name: str) -> str:
+            return (f"coalesce(CASE WHEN pu.start_date <= fw.report_date THEN lu.{name} END, "
+                    f"CASE WHEN pd.start_date <= fw.report_date THEN ld.{name} END)")
         common.create_table(con, DEBT, DEBT_SERVED)
-        con.execute("CREATE OR REPLACE TEMP TABLE _np_c6 AS SELECT left(cusip, 6) AS c6, min(ticker) AS ticker "
-                    "FROM _np_cusip GROUP BY 1")
+        con.execute(f"""
+            CREATE OR REPLACE TEMP TABLE _np_c6 AS
+            WITH k AS (SELECT left(cusip, 6) AS key, ticker FROM _np_cusip)
+            SELECT t.key AS c6, t.ticker, s.stock FROM (SELECT key, min(ticker) AS ticker FROM k GROUP BY 1) t
+            LEFT JOIN ({_stock_of("SELECT key, ticker FROM k")}) s USING (key)""")
         names = ", ".join(f'"{c}"' for c, _ in DEBT_SERVED)
         for q in held:
             funds, holds, debt = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "debt.parquet"))
@@ -1250,9 +1303,8 @@ class Nport:
                      fw AS (SELECT * FROM f WHERE report_date >= DATE '{first_day(q)}'
                                                                  - INTERVAL {DEBT_LEAD_MONTHS} MONTH),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
-                                  coalesce(c.ticker, l.ticker, {pt}) AS ticker,
-                                  CASE WHEN c.ticker IS NULL AND l.ticker IS NULL AND {pt} IS NOT NULL
-                                       THEN h.currency_value ELSE 0 END AS via_parent
+                                  coalesce(c.stock, l.stock) AS own_stock, {pt("stock")} AS parent_stock,
+                                  coalesce(c.ticker, l.ticker) AS own_other, {pt("ticker")} AS parent_other
                            FROM fw JOIN read_parquet({holds}) h ON h.accession = fw.accession
                            JOIN read_parquet({debt}) d ON d.accession = h.accession AND d.holding_id = h.holding_id
                            -- equality-only joins: a condition on another table's column in a LEFT JOIN's ON makes
@@ -1264,7 +1316,10 @@ class Nport:
                            LEFT JOIN _np_lei lu ON lu.lei = pu.parent_lei
                            LEFT JOIN _np_parent pd ON pd.lei = upper(h.issuer_lei) AND pd.kind = 'direct'
                            LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
-                           WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0)
+                           WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0),
+                     n AS (SELECT *, coalesce(own_stock, parent_stock, own_other, parent_other) AS ticker,
+                                  CASE WHEN own_stock IS NULL AND (parent_stock IS NOT NULL OR own_other IS NULL)
+                                       THEN v ELSE 0 END AS via_parent FROM x)
                 SELECT '{q.name[8:]}' AS quarter, ticker, CAST(count(DISTINCT fund_key) AS INTEGER) AS funds,
                        sum(v) AS value_usd, coalesce(sum(via_parent), 0) AS via_parent_usd,
                        coalesce(sum(v) FILTER (WHERE NOT convertible), 0) AS straight_usd,
@@ -1272,7 +1327,7 @@ class Nport:
                        min(report_date) AS period_from, max(report_date) AS period_to,
                        CAST(count(*) AS INTEGER) AS lines,
                        string_agg(DISTINCT issuer_name, ' | ' ORDER BY issuer_name) AS issuer_names
-                FROM x WHERE ticker IS NOT NULL GROUP BY ticker)""")
+                FROM n WHERE ticker IS NOT NULL GROUP BY ticker)""")
         con.execute("DROP TABLE _np_c6")
         return common.count(con, DEBT)
 

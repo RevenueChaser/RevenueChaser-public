@@ -686,6 +686,86 @@ def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
         ("MSFT", 100.0, 100.0, "Control Note")]
 
 
+# ── #3018: a company's debt stands under its stock, never under its listed note ─────────────────────────────────
+
+def _stock_debt(sets, monkeypatch, spine, holds, shares=(), parents=()):
+    """``{ticker: (value_usd, via_parent_usd)}`` of one fund's one report (31 Jul 2026) with the debt lines ``holds``
+    ``[(cusip, value, lei)]``, over a spine file of ``[(ticker, cik, cusip, security_type, tier)]``. Each of ``shares``
+    ``(cusip, lei)`` is held on three long-equity lines, which ties the LEI to the CUSIP's ticker."""
+    path = serving.live_path("spine")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect(str(path)) as con:
+        con.execute("CREATE TABLE security (ticker TEXT, cik TEXT, cusip TEXT, security_type TEXT, tier TEXT, "
+                    "name TEXT)")
+        con.executemany("INSERT INTO security VALUES (?, ?, ?, ?, ?, NULL)", spine)
+    debt = [_ph(f"D{i}", f"Issuer {i}", cusip, value, lei) for i, (cusip, value, lei) in enumerate(holds)]
+    equity = [(PARENT_ACC, f"E{i}{n}", "Share", lei, "Share", cusip, "1", "NS", "USD", "10", "0.1", "Long", "EC",
+               "CORP", "US") for i, (cusip, lei) in enumerate(shares) for n in range(3)]
+    rows = {"SUBMISSION": [(PARENT_ACC, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026")],
+            "REGISTRANT": [(PARENT_ACC, "36405", "FUND ONE")],
+            "FUND_REPORTED_INFO": [(PARENT_ACC, "Income One", "S000000001", "100", "100")],
+            "FUND_REPORTED_HOLDING": debt + equity, "IDENTIFIERS": [],
+            "DEBT_SECURITY": [(h[1], "01-JUN-2030", "Fixed", "9.25", "N", "", "") for h in debt]}
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, rows), 200, {}))
+    _run()
+    if parents:
+        _write_parent_parquet([(c, p, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))
+                               for c, p in parents])
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="s3018", dataset=nport.NAME), con)
+    return {t: (v, via) for t, v, via in con.execute(f"SELECT ticker, value_usd, via_parent_usd FROM {nport.DEBT}"
+                                                     ).fetchall()}
+
+
+DTE = [("DTE", "936340", "233331107", "common", "A"), ("DTB", "936340", "233331842", "etp", "B")]
+TMUS = [("TMUS", "1283699", "872590104", "common", "A"), ("TMUSI", "1283699", "87264A101", "etp", "B")]
+L1, L2, L3 = "L0000000000000000001", "L0000000000000000002", "L0000000000000000003"
+
+
+def test_a_companys_debt_stands_under_its_stock_not_its_listed_note(sets, monkeypatch):
+    """DTE Energy's stock and its listed note DTB share the issuer number 233331. Red on base: the first ticker by the
+    alphabet, DTB, took the bonds and DTE had no row."""
+    assert _stock_debt(sets, monkeypatch, DTE, [("233331AA1", "100", "N/A")]) == {"DTE": (100.0, 0.0)}
+
+
+def test_a_note_with_an_issuer_number_of_its_own_is_its_registrants_stock(sets, monkeypatch):
+    """T-Mobile USA's bonds and the listed note TMUSI carry 87264A, TMUS carries 872590: only the SEC registrant ties
+    them. Red on base: TMUSI had the bonds."""
+    assert _stock_debt(sets, monkeypatch, TMUS, [("87264AAA1", "100", "N/A"), ("872590AA1", "4", "N/A")]) == {
+        "TMUS": (104.0, 0.0)}
+
+
+def test_two_share_classes_are_one_company_under_the_first_listed_one(sets, monkeypatch):
+    """GOOG names Alphabet's bonds by the issuer number and, new, by the LEI both classes carry (red on base: the LEI
+    named neither); an ordinary share over the counter (``AAOTC``) does not come before the listed ADR."""
+    spine = [("GOOGL", "1652044", "02079K305", "common", "A"), ("GOOG", "1652044", "02079K107", "common", "A"),
+             ("NVO", "353278", "670100205", "adr", "A"), ("AAOTC", "353278", "K72807132", "common", "C")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("02079KAA1", "100", "N/A"), ("N/A", "20", L1), ("N/A", "7", L2)],
+                       [("02079K305", L1), ("02079K107", L1), ("670100205", L2), ("K72807132", L2)]) == {
+        "GOOG": (120.0, 0.0), "NVO": (7.0, 0.0)}
+
+
+def test_a_note_names_the_debt_only_of_an_issuer_with_no_listed_stock(sets, monkeypatch):
+    """NRUC's issuer has no stock anywhere: the note names it, as before. Entergy Arkansas (EAI) has none of its own,
+    but its GLEIF parent has: ETR, counted as named through a parent. Red on base: EAI had the $30."""
+    spine = [("NRUC", "70502", "637432105", "etp", "B"), ("EAI", "7323", "29364D100", "etp", "B"),
+             ("ETR", "65984", "29364G103", "common", "A")]
+    assert _stock_debt(sets, monkeypatch, spine, [("637432AA1", "50", "N/A"), ("29364DAA1", "30", L1)],
+                       [("29364G103", L2)], [(L1, L2)]) == {"NRUC": (50.0, 0.0), "ETR": (30.0, 30.0)}
+
+
+def test_debt_is_not_named_after_another_registrants_stock(sets, monkeypatch):
+    """An LEI the funds report on the shares of two registrants names neither, and a note whose registrant has no stock
+    does not borrow one from a note beside it: its bonds keep the note's ticker."""
+    spine = [("AAA", "1", "111111100", "common", "A"), ("BBB", "2", "222222200", "common", "A"),
+             ("NNA", "3", "333333300", "etp", "B"), ("NNB", "1", "333333400", "etp", "B")]
+    assert _stock_debt(sets, monkeypatch, spine,
+                       [("N/A", "9", L3), ("333333AA1", "5", "N/A"), ("111111AA1", "1", "N/A")],
+                       [("111111100", L3), ("222222200", L3)]) == {"NNA": (5.0, 0.0), "AAA": (1.0, 0.0)}
+
+
 class _Explaining:
     """The build's connection, which EXPLAINs every ``INSERT`` with a ``LEFT JOIN`` before it runs it (#2448)."""
 
