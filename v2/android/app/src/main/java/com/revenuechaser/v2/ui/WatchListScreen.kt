@@ -724,7 +724,7 @@ private fun SectionCard(
             Text("No symbols", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 4.dp))
         }
         // By the figures at the press: the rows do not jump while the quotes move.
-        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values) { QuoteHub.currentQuote(it)?.last } }.forEachIndexed { i, row ->
+        remember(sec.rows, sort, values) { watchSorted(sec.rows, sort, values, QuoteHub.feed.value, QuoteHub::currentQuote) }.forEachIndexed { i, row ->
             val sym = row.str("t") ?: ""
             val rowKey = "${sec.id}:${row.str("sym") ?: sym}"
             if (i > 0) HorizontalDivider(color = c.border)
@@ -772,6 +772,7 @@ private fun WatchRow(
     val merged = remember(row, values, raw, sym) { mergedRow(row, values) }
     val flow = remember(sym) { QuoteHub.quote(sym) }
     val quote by flow.collectAsState()
+    val feed by QuoteHub.feed.collectAsState()
     val quoteOrBoard = quote?.last ?: merged.num("last")
     val unit = row.str("unit")
     val figCols = columns.filter { it.key != "t" && it.kind != "sym" }.take(3)
@@ -802,7 +803,7 @@ private fun WatchRow(
                         color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
                     // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.
-                    val d1 = liveChgp(merged.num("last"), merged.num("chgp"), quote?.last)?.let(::JsonPrimitive)
+                    val d1 = liveChgp(merged, quote, feed)?.let(::JsonPrimitive)
                     Text(
                         cellText("pct", d1),
                         color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },

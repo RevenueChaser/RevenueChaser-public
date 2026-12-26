@@ -244,13 +244,14 @@ suspend fun watchPost(
 fun encodedWatchPath(s: String): String = enc(s)
 
 /**
- * The session % beside a live last: measured from the previous close that the board's own last and % imply, so a live
- * price never sits next to the stored move. Without a live last the board's % stands. shortcut: assumes a positive
- * previous close (the board divides by its absolute value); a negative close gives no % until one exists.
+ * The change beside a row's price, percent: always of one session, the one the price is from. [row] is the board's row
+ * (`day` the session of its stored close, `split` the ex-date of a split after it), [feed] knows the calendar.
  */
-fun liveChgp(boardLast: Double?, chgp: Double?, live: Double?): Double? {
-    if (live == null) return chgp
-    if (boardLast == null || chgp == null || chgp <= -100.0) return null
-    val prev = boardLast / (1 + chgp / 100)
+fun liveChgp(row: JsonObject, quote: Quote?, feed: Feed): Double? {
+    val stored = row.num("chgp")
+    val live = quote?.last ?: return stored
+    val close = row.num("last")
+    if (close == null || stored == null || stored <= -100.0) return null
+    val prev = close / (1 + stored / 100)
     return if (prev > 0) (live - prev) / prev * 100 else null
 }

@@ -1695,7 +1695,7 @@ class ScreenShotsTest {
         {"ok":true,"payload":{"lists":[{"id":"mine","name":"Mine","symbols":4,"job":false,"fed":""}],
           "list":{"id":"mine","name":"Mine","description":"Invented names","job":"","fed":"","map":false,"served":null},
           "sections":[{"id":"a","name":"Ideas","rows":[
-             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
+             {"sym":"NASDAQ:ALDR","t":"ALDR","nm":"Alder Systems","cov":"us_equity","day":"2026-12-09","last":103.4,"chgp":1.5,"chg":1.53,"cap":5000000000},
              {"sym":"NYSE:CASK","t":"CASK","nm":"Cask Holdings","cov":"us_equity","last":20.1,"chgp":-3.25,"chg":-0.68,"cap":900000000},
              {"sym":"NYSE:DUNE","t":"DUNE","nm":"Dune Energy","cov":"us_equity","last":61.75,"chgp":4.1,"chg":2.43,"cap":12000000000},
              {"sym":"XETR:ECHO","t":"ECHO","why":"no source for a foreign listing","cov":"foreign"}]}],
@@ -1760,6 +1760,15 @@ class ScreenShotsTest {
     @Test fun watchListPrice() {
         watchList()
         capture()
+    }
+
+    @Test fun `a row with a live price says the change from yesterday's close`() {
+        val ts = Instant.parse("2026-12-10T16:00:00Z").epochSecond
+        QuoteHub.applyFrame(
+            """{"seq":1,"feed":{"state":"live","trading_day":true,"prior":["2026-12-09","2026-12-08"]},"quotes":{"ALDR":{"last":104.434,"ts":$ts,"seq":1}}}""",
+        )
+        watchList()
+        compose.onNodeWithText("1.00%").assertExists()
     }
 
     @Test fun `a watch list sorted by the day's change ends with the name without figures`() {
