@@ -1,7 +1,7 @@
 """The questions ``business.locate`` and ``company.profile`` (#894; plan 2026-11-15_1722 §12.3 step 2).
 
 ``company.profile`` is the structured profile of a company, read from the business section of its newest annual
-report (``rcdata/sec_profile.py``, prompt ``v3g``); the Relatedness and Value Chain boards read its answer.
+report (``rcdata/sec_profile.py``, prompt ``v3h``); the Relatedness and Value Chain boards read its answer.
 ``business.locate`` asks where that section is, from the document's heading list, for a filing whose rule cut is
 suspect (``rcdata/sec_locator.py``); only ``company.profile`` reads its answer.
 
@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import replace
 from datetime import date
 
@@ -221,6 +222,8 @@ def _day(value) -> date | None:
 NOT_REPORTED = "not reported"
 #: Real estate investment trusts: Compustat's customer amounts are a tenant's yearly base rent there, not revenue (PINE).
 REIT_SIC = "6798"
+#: A vendor or supplier without its name, which some filers tag on the customers' axis: "Vendor A", "Two Supplier".
+VENDOR = re.compile(r"(?:(?:first|second|third|one|two|three|major)\s+)*(?:vendor|supplier)s?(?:\s+\w+)?", re.I)
 
 
 def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
@@ -230,7 +233,8 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
     sales (#2928). So is every line when the newest year is not the report's own (``year_end``, None when not known).
     Compustat dates a 52-week filer's year at the month's end, hence :data:`SAME_YEAR_DAYS`; the filing's own share
     wins over its. Compustat's unnamed customers are sent as "One customer", or "Customer 1", "Customer 2", only with a
-    share of 10% or more; a REIT's Compustat share is not sent, the tenant's name is."""
+    share of 10% or more; a REIT's Compustat share is not sent, the tenant's name is. Groups, kinds of customer and the vendors
+    some filers tag on the same axis are not sent."""
     def days(a, b) -> int:
         return abs((a - b).days)
 
@@ -247,7 +251,8 @@ def _customer_lines(rows: list[dict], year_end, sic: str = "") -> list[str]:
         return str(r.get("customer")).strip().lower() == NOT_REPORTED
 
     share = {str(r.get("customer")): r["share"] for r in reversed(of_sales) if not unnamed(r)}
-    names = list(dict.fromkeys(str(r.get("customer")) for r in rows if not unnamed(r)))
+    names = [n for n in dict.fromkeys(str(r.get("customer")) for r in rows if not unnamed(r))
+             if not sec_profile.no_party(n) and not VENDOR.fullmatch(n)]
     withheld = [r["share"] for r in of_sales if unnamed(r) and r["share"] >= 0.1]
     for i, x in enumerate(withheld, 1):
         label = f"Customer {i}" if len(withheld) > 1 else "One customer"

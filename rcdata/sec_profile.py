@@ -40,8 +40,11 @@ from datetime import date
 # regions are no segments. Every older answer reads stale and is asked again on a request with reread.
 # v3g (#2928, after the first trial of 200, 26 Dec 2026): a customer the text gives a share but no name is listed under a
 # label (21 of the 23 missed customers of 10% or more), and a percentage of a part of the sales (an airport's
-# aeronautical revenue, one country's, a lease income) is no share (ASR, OMAB). v3f was never stored.
-PROMPT_VERSION = "v3g"
+# aeronautical revenue, one country's, a lease income) is no share (ASR, OMAB).
+# v3h (#2928, after the second trial of 227, 26 Dec 2026): the tagged list no longer names groups ("10 Customers") and
+# kinds of customer ("Managed Care"), 20 of the 37 wrong shares; the check takes out what still comes back. v3f and v3g
+# were never stored.
+PROMPT_VERSION = "v3h"
 MAX_KEYWORDS = 15
 MAX_LIST = 30
 # A customer's or supplier's quote: one sentence, kept short so a reply of 30 parties fits ``token_budget``.
@@ -317,6 +320,40 @@ _PLACEHOLDER = re.compile(r"(?:(?:one|our|the|largest|major|single|significant|u
                           r"(?:\s+(?:no\.?\s*|#\s*)?(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten))?", re.I)
 #: A stand-in whose own quote speaks so is a customer beside the named one, not the same one.
 _BESIDE = re.compile(r"\b(other|another|each)\b", re.I)
+#: The stand-ins without a letter or number of their own.
+_BARE = re.compile(r"(?:(?:one|our|the|largest|major|single|significant|unnamed)\s+)*(?:customer|client)", re.I)
+_MANY = (r"(?:(?:[2-9]|\d\d+)|two|three|four|five|six|seven|eight|nine|ten|twenty|top|all|other|no|primary|principal|major|"
+         r"largest|third[- ]party|unrelated|single)")
+#: "10 Customers", "Top Five Customer", "Three Largest Clearing Members", "No Single Customer", "Customers". A tag's
+#: "Two Customer" is the second one, no group.
+_GROUP_NAME = re.compile(rf"(?:our\s+|the\s+)?(?:{_MANY}\s+)*(?:clearing\s+)?(?:customers|clients|distributors|suppliers|vendors|"
+                         rf"members)|(?:top|all|no)\s+(?:{_MANY}\s+)*(?:customer|client|supplier|vendor|member)", re.I)
+#: Words that name kinds of customers, sales channels and revenue lines: a name of these words alone is no party.
+_KINDS = frozenset(
+    "all other others various and or of the to non sales revenue revenues income services products customers clients "
+    "distributor distributors distribution wholesaler wholesalers wholesale retail retailers retailer reseller resellers "
+    "dealers brokers stores store convenience grocery pharmacies drugstore drug chains online direct indirect channel channels "
+    "partners digital marketplace enterprise enterprises business businesses consumer consumers commercial residential "
+    "industrial government governments governmental entities agencies public private sector companies state local "
+    "patients patient self pay managed care medicare advantage workers workers' worker's compensation insurance payor payors "
+    "payer payers third party third-party contracted non-contracted noncontracted hospitals clinics institutions "
+    "healthcare health education financial telecommunications transportation manufacturing energy subcontractors "
+    "contractors oem oems original equipment manufacturer manufacturers end users b2b b2c not reported "
+    "pharmaceutical defense aerospace aviation automotive medical infrastructure construction restaurants food service "
+    "domestic foreign".split())
+#: A government programme that pays by itself is a payer the filings name as a customer.
+_PROGRAMMES = frozenset({"medicare", "medicaid", "government", "governments"})
+#: A share of these is a share of a part of the sales, whatever the table's column says.
+_PART_OF_SALES = re.compile(r"percentages?\s+of\s+(?:[\w'\u2019]+\s+){0,4}?(?:regulated|aeronautical|passenger|lease|rental|segment|"
+                            r"division|[a-z]{3,}(?:ian|ican|ean|ish|ese))\s+(?:[\w'\u2019]+\s+){0,2}?(?:revenues?|sales|income)", re.I)
+#: "Of the total aeronautical revenues", "of the segment's total net revenues": the sentence itself names a part, and no
+#: whole.
+_PART_NAMED = re.compile(r"\b(?:(?:aeronautical|regulated|lease|rental)\s+(?:income\s+)?|segment['\u2019]?s?['\u2019]?\s+"
+                         r"(?:(?:total|net|external)\s+)*)(?:revenues?|sales)\b", re.I)
+_WHOLE_NAMED = re.compile(r"\b(?:total|our|its|net|consolidated)\s+(?:(?:operating|net|consolidated|annual)\s+)*(?:revenues?|sales)\b",
+                          re.I)
+#: How far above a table's row its heading is looked for, in characters.
+HEADING_REACH = 2500
 #: "22% of our trade accounts receivable".
 _OF_RECEIVABLES = re.compile(_PERCENT.pattern + r"\s+of\s+(?:\w+\s+){0,4}receivables?\b", re.I)
 #: A quote's percent this close to the share, in points, is the share, rounded ("33%" for 32.4%).
@@ -327,6 +364,42 @@ def _year_end(message: str) -> date | None:
     """The fiscal year end the message names (:func:`_context_lines`), or None."""
     m = re.search(re.escape(_YEAR_END) + r"(\d{4}-\d\d-\d\d)", message or "")
     return date.fromisoformat(m.group(1)) if m else None
+
+
+def no_party(name: str) -> bool:
+    """Whether ``name`` is a group ("10 Customers") or a kind of customer ("Managed Care", "Distributors"), no one party."""
+    name = re.sub(r"\s+", " ", str(name or "")).strip(" .")
+    words = [w for w in re.split(r"[\s,/&()]+", name.lower()) if w]
+    if _GROUP_NAME.fullmatch(name):
+        return True
+    return bool(words) and set(words) <= _KINDS and name.lower() not in _PROGRAMMES
+
+
+def _own_percents(quote: str) -> list[float]:
+    """The percentages ``quote`` states that are no threshold."""
+    return [float(x.replace(",", ".")) for x in _PERCENT.findall(_FLOOR.sub(" ", quote))]
+
+
+def _only_a_floor(share: float, quote: str) -> bool:
+    """Whether ``quote`` gives ``share`` only as a threshold: "accounted for more than 10%" is no share of 10%."""
+    floors = [float(x.replace(",", ".")) for m in _FLOOR.finditer(quote) for x in _PERCENT.findall(m.group(0))]
+    return any(round(x - 100 * share, 6) == 0 for x in floors) and not any(_same(share, x) for x in _own_percents(quote))
+
+
+def _part_of_sales(share: float, quote: str, message: str) -> bool:
+    """Whether ``quote`` speaks of a part of the sales only (OMAB: "of the total aeronautical revenues"), or is a row of a
+    table under a heading that does (ASR: "based on the percentage of regulated revenues"). A quote whose own percent is
+    another one says nothing of ``share`` ("CoreWeave is 100% of our Colocation segment revenue", tagged 20.5%)."""
+    own = _own_percents(quote)
+    if own and not any(_same(share, x) for x in own):
+        return False
+    if _PART_NAMED.search(quote) and not _WHOLE_NAMED.search(_PART_NAMED.sub(" ", quote)):
+        return True
+    if len(re.findall(r"\d\s*%", quote)) < 2 or _SALES.search(quote):
+        return False
+    message, quote = (re.sub(r"[\s\u200b]+", " ", x) for x in (message, quote))      # a table's cells stand apart
+    rows = [m.start() for m in re.finditer(re.escape(quote[:20]), message)]
+    return any(_PART_OF_SALES.search(message, max(0, at - HEADING_REACH), at) for at in rows)
 
 
 def _another_percent(party: dict, message: str) -> bool:
@@ -372,19 +445,69 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
         return "receivables"
     if _another_percent(party, message):
         return "another percent"
+    if _only_a_floor(party["share"], quote):
+        return "a threshold"
+    if _part_of_sales(party["share"], quote, message):
+        return "a part of the sales"
     if year and year_end and year < (year_end.year if year_end.month > 5 else year_end.year - 1):
         return "earlier year"
     return ""
 
 
+def _no_joint_shares(customers: list[dict]) -> list[dict]:
+    """``customers`` with a share that one quote gives two of them together taken out of both: "Sierra Pacific Power and
+    Nevada Power 13.8" is no 13.8% each. A quote that says "each", or gives the figure as often as it is used, stays."""
+    def joint(c: dict) -> bool:
+        quote, share = c.get("quote") or "", c.get("share")
+        if share is None or not quote or _EACH.search(quote):
+            return False
+        used = sum(o.get("quote") == quote and o.get("share") == share for o in customers)
+        return used > 1 and len(re.findall(rf"(?<![\d.]){re.escape(f'{100 * share:g}')}(?![\d]|\.\d)", quote)) == 1
+
+    return [{**{k: v for k, v in c.items() if k != "share_year"}, "share": None} if joint(c) else c for c in customers]
+
+
+def _one_each(customers: list[dict]) -> list[dict]:
+    """``customers`` without the shorter name of one that is there twice with one share: its words are all in the other's
+    ("Vivid Army developer", "Vivid Army and related developer"), or it is the other's initials (KPLC). A name without a
+    share goes beside "it and another" with one (Nevada Power Company)."""
+    def words(c: dict) -> list[str]:
+        return [w for w in re.split(r"[^\w]+", str(c.get("name") or "").lower()) if w and w != "and"]
+
+    def shorter(c: dict, o: dict) -> bool:
+        a, b = words(c), words(o)
+        return len(a) < len(b) and (set(a) <= set(b) or (
+            len(a) == 1 and len(a[0]) > 2 and "".join(w[0] for w in b).startswith(a[0])))
+
+    def goes(c: dict) -> bool:
+        if _PLACEHOLDER.fullmatch(c["name"]):
+            return False
+        if c.get("share") is None:
+            return any(resolve_key(c["name"]) in map(resolve_key, parts) for parts in joint)
+        return any(o.get("share") == c["share"] and shorter(c, o) for o in customers)
+
+    joint = [x for x in (re.split(r"\s+(?:and|&)\s+", o["name"], flags=re.I) for o in customers
+                         if o.get("share") is not None) if len(x) > 1]
+    return [c for c in customers if not goes(c)]
+
+
 def _no_stand_ins(customers: list[dict]) -> list[dict]:
-    """``customers`` without a "Customer A" that is one of the named ones: exactly one named customer has its share, and
-    its own quote does not speak of another customer ("Acme and one other customer each accounted for 12%")."""
+    """``customers`` without a "Customer A" that is one of the named ones: a named customer has its share, and its
+    own quote does not speak of another customer ("Acme and one other customer each accounted for 12%"). "One
+    customer" without a letter goes beside any other customer of about its share: two sources round one customer apart."""
     def stands_in(c: dict) -> bool:
         return bool(_PLACEHOLDER.fullmatch(c.get("name") or "")) and not _BESIDE.search(c.get("quote") or "")
 
+    def bare(c: dict) -> bool:
+        return bool(_BARE.fullmatch(c.get("name") or ""))
+
+    def repeats(i: int, c: dict) -> bool:
+        return bare(c) and any(o.get("share") is not None and _same(o["share"], 100 * c["share"])
+                               and (not bare(o) or j < i) for j, o in enumerate(customers))
+
     named = [c.get("share") for c in customers if not stands_in(c)]
-    return [c for c in customers if not (stands_in(c) and c.get("share") is not None and named.count(c["share"]) == 1)]
+    return [c for i, c in enumerate(customers) if not (stands_in(c) and c.get("share") is not None
+                                                       and (c["share"] in named or repeats(i, c)))]
 
 
 def check(prof: dict | None, message: str) -> dict | None:
@@ -392,7 +515,8 @@ def check(prof: dict | None, message: str) -> dict | None:
     #2266 LA1-F2): the name, type and share stay, ``quotes_dropped`` counts what was emptied. The message holds the
     context lines too, so a quote taken from them is kept; a quote cut at :data:`MAX_QUOTE` is its own prefix.
 
-    A customer's share that is not one of the newest year's sales is taken out with its year (:func:`_why_no_share`),
+    A group or a kind of customer is dropped (:func:`no_party`). A customer's share that is not one of the newest year's
+    sales is taken out with its year (:func:`_why_no_share`, :func:`_no_joint_shares`),
     and a stand-in name beside the real one is dropped (:func:`_no_stand_ins`, #2928)."""
     if prof is None:
         return None
@@ -401,13 +525,15 @@ def check(prof: dict | None, message: str) -> dict | None:
     for key in ("customers", "suppliers"):
         rows = []
         for p in prof.get(key) or []:
+            if no_party(p.get("name")):
+                continue
             if _why_no_share(p, message, year_end):
                 p = {**{k: v for k, v in p.items() if k != "share_year"}, "share": None}
             if p.get("quote") and not quoted(p["quote"], message):
                 p, dropped = {**p, "quote": ""}, dropped + 1
             rows.append(p)
         out[key] = rows
-    out["customers"] = _no_stand_ins(out["customers"])
+    out["customers"] = _no_stand_ins(_no_joint_shares(_one_each(out["customers"])))
     if dropped:
         out["quotes_dropped"] = dropped
     return out
@@ -428,6 +554,10 @@ _SUFFIX = re.compile(r"(?:[\s,]+|(?<=\bco)\.)(inc|incorporated|corp|corporation|
                      r"nv|n\.v|se|gmbh|holdings?|group)\.?$", re.I)
 
 
+#: "S.A. de C.V.", "SA De CV", "S.A.P.I. de C.V." at the end of a name.
+_MEXICAN = re.compile(r"[\s,]+s\.?\s*a\.?\s*(p\.?\s*i\.?\s*)?de\s+c\.?\s*v\.?\s*$")
+
+
 def resolve_key(name: str) -> str:
     """The key two spellings of one company share: lower case, accents and punctuation folded, legal suffixes dropped.
 
@@ -435,7 +565,7 @@ def resolve_key(name: str) -> str:
     is #410's resolver."""
     s = "".join(c for c in unicodedata.normalize("NFKD", str(name or "")) if not unicodedata.combining(c))
     s = re.sub(r"\s+", " ", s.strip().lower())
-    s = s.replace("&", " and ")
+    s = _MEXICAN.sub("", s.replace("&", " and "))
     prev = None
     while prev != s:
         prev = s
@@ -620,7 +750,7 @@ def merge_chunks(chunks: list[tuple[dict | None, int]]) -> tuple[dict | None, di
         out["segments"], labels["segments"] = list(table[1]["segments"]), f"table:chunk:{table[0]}"
     else:
         out["segments"], labels["segments"] = _union_segments(profs), "union"
-    out["customers"] = _no_stand_ins(_union_parties(profs, "customers", with_share=True))
+    out["customers"] = _no_stand_ins(_one_each(_union_parties(profs, "customers", with_share=True)))
     out["suppliers"] = _union_parties(profs, "suppliers", with_share=False)
     named: dict[str, str] = {}
     for _i, p, _n in profs:

@@ -158,7 +158,12 @@ def test_a_stand_in_name_goes_when_one_named_customer_has_its_share():
     got = _customers({"name": "Acme", "share": 0.12}, {"name": "One customer", "share": 0.12, "quote": beside},
                      message=beside)
     assert [c["name"] for c in got] == ["Acme", "One customer"]
-    assert names(("Acme", 0.11), ("Bolt", 0.11), ("Customer B", 0.11)) == ["Acme", "Bolt", "Customer B"]
+    assert names(("Acme", 0.11), ("Bolt", 0.11), ("Customer B", 0.11)) == ["Acme", "Bolt"]           # Liberty Energy
+    # Two sources round one customer apart (NIO 18% and 18.5%, YB twice 34%); a lettered one is a customer of its own.
+    assert names(("Customer A", 0.18), ("One customer", 0.185)) == ["Customer A"]
+    assert names(("Customer", 0.34), ("One customer", 0.34)) == ["Customer"]
+    assert names(("Customer A", 0.18), ("Customer B", 0.18), ("One customer", 0.3)) == [
+        "Customer A", "Customer B", "One customer"]
     assert names(("Acme", None), ("Customer B", None), ("Customer C", 0.2)) == ["Acme", "Customer B", "Customer C"]
 
 
@@ -168,6 +173,71 @@ def test_two_spellings_of_one_customer_are_one():
     got = _customers(*({"name": n} for n in names), message="Company: X")
     assert [c["name"] for c in got] == ["AeroRep\u00fablica S.A.", "Haisu Machinery Co., Ltd", "Amazon.com, Inc.",
                                         "U.S.A."]
+
+
+def test_one_customer_under_a_short_and_a_long_name_stays_once():
+    def names(*rows) -> list[str]:
+        return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message="Company: X")]
+
+    assert names(("Kenya Power & Lighting Co Ltd", 0.119), ("KPLC", 0.119)) == ["Kenya Power & Lighting Co Ltd"]
+    assert names(("Vivid Army developer", 0.2), ("Vivid Army and related developer", 0.2)) == [
+        "Vivid Army and related developer"]
+    assert names(("Servicios Liverpool, S.A. de C.V.", None), ("Servicios Liverpool SA De CV", None)) == [
+        "Servicios Liverpool, S.A. de C.V."]
+    assert names(("Nevada Power", None), ("Sierra Power and Nevada Power", 0.138)) == ["Sierra Power and Nevada Power"]
+    assert names(("Acme", 0.1), ("Acme Pacific", 0.2), ("Bolt", 0.1)) == ["Acme", "Acme Pacific", "Bolt"]
+
+
+@pytest.mark.parametrize("name", ["10 Customers", "Top Five Customer", "Three Largest Clearing Members", "Customers",
+                                  "No Single Customer", "Managed Care", "Medicare Advantage", "Distributors",
+                                  "Other third-party payors", "Consumer & Retail", "State and local government"])
+def test_a_group_or_a_kind_of_customer_is_no_party_and_is_not_sent(context, name):
+    assert _customers({"name": name, "share": 0.2}, {"name": "Acme", "share": 0.1}, message="Company: X")[0]["name"] == "Acme"
+    assert f"- {name}" not in context([_row(name, 0.2), _row("Acme", 0.1)])
+
+
+@pytest.mark.parametrize("name", ["Customer 1", "One customer", "Two Customer", "U.S. Government", "Medicare", "Walmart Inc",
+                                  "BJ's Wholesale Club", "Best Buy", "Department of War", "7-Eleven Inc", "Dollar Tree"])
+def test_a_party_with_a_name_or_a_label_stays(context, name):
+    assert _customers({"name": name, "share": 0.2}, message="Company: X")[0]["share"] == 0.2
+    assert f"- {name}: 20.0% of revenue" in context([_row(name, 0.2)])
+
+
+def test_a_vendor_tagged_among_the_customers_is_not_sent(context):
+    user = context([_row("Vendor A", 0.2), _row("Two Supplier", 0.2), _row("Acme", 0.1)])
+    assert "Vendor A" not in user and "Two Supplier" not in user and "- Acme: 10.0%" in user
+
+
+def test_a_threshold_is_no_share():
+    assert _checked("Acme and Bolt each accounted for more than 10% of revenue.", 0.1)["share"] is None
+    assert _checked("Customers that were 10% or more of revenue: Acme.", 0.1)["share"] is None
+    assert _checked("Acme was 10% of revenue; no other customer was more than 10%.", 0.1)["share"] == 0.1
+    assert _checked("Customers that were 10% or more of revenue: Acme.", 0.11)["share"] == 0.11
+
+
+def test_a_share_of_a_part_of_the_sales_is_taken_out():
+    assert _checked("Acme was 41.4% of the total aeronautical revenues.", 0.414)["share"] is None
+    assert _checked("Acme was 34.8% of the segment's total net revenues.", 0.348)["share"] is None
+    assert _checked("Acme, in the lease revenue line, was 12% of our total revenues.", 0.12)["share"] == 0.12
+    row = "Acme 13.4 % 14.3 % 14.6 %"
+    head = "Customers {} Year ended December 31, 2023 2024 2025\u200b\n"
+    for base, kept in (("based on the percentage of regulated revenues", None), ("Percentage of Asur Colombian Revenues", None),
+                       ("percentage of total revenues", 0.146), ("", 0.146)):
+        assert _checked(row, 0.146, f"Company: X\n{head.format(base)}{row}")["share"] == kept
+    # The quote's own percent is another one: it says nothing against the tagged share (CoreWeave of Core Scientific).
+    tagged = "- Acme: 20.5% of revenue in the year ended 2026-06-30\n"
+    quote = "Acme is 100% of our Colocation segment revenue."
+    assert _checked(quote, 0.205, f"Company: X\n{tagged}{quote}")["share"] == 0.205
+
+
+def test_one_share_of_two_customers_together_is_no_share_of_each():
+    def shares(quote: str) -> list:
+        rows = ({"name": n, "share": 0.138, "quote": quote} for n in ("Sierra", "Nevada"))
+        return [c["share"] for c in _customers(*rows, message=quote)]
+
+    assert shares("Sierra and Nevada 136,730 13.8 133,108 15.1") == [None, None]
+    assert shares("Sierra and Nevada each accounted for 13.8% of revenue.") == [0.138, 0.138]
+    assert shares("Sierra and Nevada were 13.8% and 13.8% of revenue.") == [0.138, 0.138]
 
 
 def test_a_stand_in_and_the_name_from_two_chunks_become_one():
@@ -185,7 +255,7 @@ def test_a_receivables_quote_the_message_does_not_hold_loses_both_share_and_quot
 
 def test_the_prompt_states_the_two_rules_under_a_new_version():
     from revenuechaser.module_relatedness import config
-    assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3g"
+    assert sec_profile.PROMPT_VERSION == config.PROMPT_VERSION == cp.PROFILE.prompt_version == "v3h"
     assert "accounts receivable" in sec_profile.SYSTEM and "never an earlier year's" in sec_profile.SYSTEM
     assert "never list regions as segments" in sec_profile.SYSTEM
     assert "without its name is listed too" in sec_profile.SYSTEM and "only a part of the sales" in sec_profile.SYSTEM
