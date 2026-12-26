@@ -1,0 +1,239 @@
+"""The price path around a company's reports, for v2's Earnings Radar (avo, 26 Dec 2026, decision C47).
+
+One line per report: the closes from 20 sessions before the last untouched close to 20 after it, as the change from the
+first of them. Beside them the coming report's own line, the averages of all reports, of those that beat and of those that
+did not, the same against the fund of the company's industry group, and the move the options price for the report. It says
+what happened before: no rule, gate or order of the cards reads it.
+
+The day a report was traded is the one Edge uses (``shown.reaction_session``); where the filing times do not decide it, the
+path leaves the report day's own close out, as the card's two-day "Report move" does. So the first figure after a report is
+always one the card shows too.
+"""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from revenuechaser.core import calendar, prices, rotation_reference
+from revenuechaser.core.gics_map import canonical_sector
+from revenuechaser.core.reaction_anchor import timing_kind
+from revenuechaser.rcdata import read
+
+from . import shown
+from .stored_inputs import _as_date
+
+#: Sessions on either side of the last untouched close: four weeks.
+SPAN = 20
+DAYS = list(range(-SPAN, SPAN + 1))
+#: The table's figures: the change up to the last untouched close over the last 4, 2 and 1 weeks, and after it.
+BEFORE, AFTER = (-20, -10, -5), (1, 5, 10, 20)
+#: The panel shows the last four or eight reports.
+WINDOWS = (4, 8)
+#: Reports an average needs: all of them together, and each side of the split by beat.
+NEEDS, SIDE_NEEDS = 4, 2
+#: Eight reports with a year between the first and the fifth, the last one up to a quarter old, and the window before the first.
+_HISTORY = timedelta(days=900)
+
+Closes = dict[date, float]
+
+
+def _before(day: date) -> date:
+    return calendar.previous_trading_day(day - timedelta(days=1))
+
+
+def frame(report_day: date, first: date | None) -> tuple[date, date, bool]:
+    """``(last untouched close, first close after, known)`` of a report. ``first`` is the session that traded it first; when
+    nothing decides it, both sessions the report can have moved lie between the two closes and ``known`` is False."""
+    if first is not None:
+        return _before(first), first, True
+    return _before(report_day), calendar.next_trading_day(report_day), False
+
+
+def sessions(day0: date, first: date) -> list[date]:
+    """The sessions of ``DAYS``: 20 up to ``day0``, ``day0``, and 20 from ``first`` on."""
+    before, after = [day0], [first]
+    while len(before) <= SPAN:
+        before.append(_before(before[-1]))
+    while len(after) < SPAN:
+        after.append(calendar.next_trading_day(after[-1]))
+    return before[::-1] + after
+
+
+def path(closes: Closes, days: list[date]) -> list[float | None] | None:
+    """Each session's close as the change from the first one; a session without a close is a gap. None without the first."""
+    start = closes.get(days[0])
+    return [closes[d] / start - 1 if d in closes else None for d in days] if start else None
+
+
+def moves(closes: Closes, days: list[date]) -> list[float | None]:
+    """The table's figures of one report, in the order of ``BEFORE`` and ``AFTER``."""
+    def change(start: int, end: int) -> float | None:
+        a, b = closes.get(days[start + SPAN]), closes.get(days[end + SPAN])
+        return b / a - 1 if a and b else None
+    return [change(n, 0) for n in BEFORE] + [change(0, n) for n in AFTER]
+
+
+def _less(own: list | None, fund: list | None) -> list | None:
+    """``own`` minus ``fund``, day by day."""
+    if own is None or fund is None:
+        return None
+    return [a - b if a is not None and b is not None else None for a, b in zip(own, fund)]
+
+
+def _mean(lines: list[list], least: int) -> list[float | None]:
+    """The mean of ``lines`` on each place that ``least`` of them have."""
+    out = []
+    for place in zip(*lines):
+        have = [v for v in place if v is not None]
+        out.append(sum(have) / len(have) if len(have) >= least else None)
+    return out
+
+
+def average(reports: list[dict], basis: str) -> dict:
+    """What ``reports`` add up to on ``basis`` (``own`` or ``rel``): the mean line of all of them and of the two sides, with
+    the number behind each, and the table's mean and "rose" rows. A report counts when its line can be drawn and its day is
+    sure."""
+    counted = [r for r in reports if r["counts"] and r[basis] and r[basis]["line"]]
+
+    def side(those: list[dict], needs: int) -> dict:
+        lines = [r[basis]["line"] for r in those]
+        enough = len(those) >= needs
+        return {"n": len(those), "line": _mean(lines, SIDE_NEEDS) if enough else None,
+                "partial": next((i for i, place in enumerate(zip(*lines)) if i > SPAN and None in place), None) if enough else None}
+
+    figures = [r[basis]["moves"] for r in counted]
+    have = [[v for v in place if v is not None] for place in zip(*figures)] if figures else [[] for _ in BEFORE + AFTER]
+    return {"all": side(counted, NEEDS), "beat": side([r for r in counted if r["beat"] is True], SIDE_NEEDS),
+            "not": side([r for r in counted if r["beat"] is False], SIDE_NEEDS),
+            "mean": [sum(v) / len(v) if len(counted) >= NEEDS and len(v) >= SIDE_NEEDS else None for v in have],
+            "rose": [[sum(x > 0 for x in v), len(v)] for v in have]}
+
+
+# ── the reads ────────────────────────────────────────────────────────────────
+
+def _closes(names: set[str], start: date) -> dict[str, Closes]:
+    """The stored daily closes, splits taken out and dividends left in: the basis of the card's own moves."""
+    out: dict[str, Closes] = {name: {} for name in names}
+    for rec in prices.daily_bars(sorted(names), basis="nominal", start=start).to_dict("records"):
+        day, close = _as_date(rec.get("session_date")), rec.get("close")
+        if day is not None and close is not None and close > 0:
+            out[str(rec["ticker"]).upper()][day] = float(close)
+    return out
+
+
+def _funds(ticker: str) -> list[tuple[str, str]]:
+    """``(fund, what it holds)`` the company can be read against, the closest first: the first fund of its industry group,
+    then its sector's."""
+    row = next(iter(read.identity([ticker])), {})
+    code, sector = str(row.get("ggroup") or ""), canonical_sector(row.get("sector"))
+    out = [(etfs[0], name) for group, name, _sector, etfs in rotation_reference.industry_groups() if group == code and etfs]
+    if sector in (by_sector := rotation_reference.sector_etf()):
+        out.append((by_sector[sector], sector))
+    return [f for f in out if f[0] != ticker]
+
+
+def _result_times(cik: str, since: date) -> list:
+    """When EDGAR accepted the company's 8-Ks with results, oldest first (UTC)."""
+    return sorted(r["accepted_at"] for r in read.filing_items([cik], "8-K", since)
+                  if r.get("item") == "2.02" and r.get("accepted_at") is not None)
+
+
+def _other_days(cik: str, since: date) -> dict[str, date]:
+    """``{quarter end: report day}`` by the day history, which asks Compustat first."""
+    return {str(r["period_end"])[:10]: _as_date(r["report_date"])
+            for r in read.earnings_report_history(cik, since)}
+
+
+# ── the answer ───────────────────────────────────────────────────────────────
+
+def _view(closes: Closes, fund: Closes | None, days: list[date]) -> dict:
+    """One report's line and figures, on its own and against the fund. No line without the first close, or without the last
+    untouched one of a session that is over; ``rel`` is None without a fund."""
+    line = path(closes, days)
+    if line and line[SPAN] is None and days[SPAN] <= max(closes):
+        line = None
+    figures = moves(closes, days)
+    return {"own": {"line": line, "moves": figures},
+            "rel": {"line": _less(line, path(fund, days)), "moves": _less(figures, moves(fund, days))} if fund else None}
+
+
+def _coming(card: dict, times: list, closes: Closes, fund: Closes | None, today: date) -> tuple[dict | None, str]:
+    """``(the card's own report, why there is none)``: the coming one, or the one that is out and has no stored result yet."""
+    day = date.fromisoformat(card["day"])
+    decided = shown.reaction_session(card["day"], times) if day <= today else None
+    kind = timing_kind(card["session"])
+    first = (date.fromisoformat(decided) if decided else None if kind is None or not calendar.is_trading_day(day)
+             else day if kind == "bmo" else calendar.next_trading_day(day))
+    day0, first, known = frame(day, first)
+    days = sessions(day0, first)
+    if days[0] > max(closes):
+        return None, f"The next report, {day:%d %b %Y}, is more than four weeks away."
+    view = _view(closes, fund, days)
+    if view["own"]["line"] is None:
+        return None, "The stored prices do not reach four weeks before the next report."
+    return {"day": card["day"], "out": day < today, "day0": day0.isoformat(), "known": known, **view}, ""
+
+
+def _implied(pct: float, line: list | None) -> dict | None:
+    """The move the options price for the card's report, as the two levels it reaches from the last untouched close, or from
+    the newest close while the report is still to come. It is as large up as down and holds for the report alone."""
+    level = next((v for v in reversed(line[:SPAN + 1]) if v is not None), None) if line else None
+    if not pct or pct <= 0 or level is None:
+        return None
+    return {"pct": pct / 100, "up": (1 + level) * (1 + pct / 100) - 1, "down": (1 + level) * (1 - pct / 100) - 1}
+
+
+def answer(ticker: str, card: dict | None, today: date | None = None) -> dict:
+    """What the panel draws of ``ticker``. ``card``: ``{day, session, implied}`` of its row on the Radar's page, None when it
+    has none. A read that fails raises, so a half answer is never kept."""
+    today = today or calendar.today_ny()
+    start = today - _HISTORY
+    cik = next((str(r["cik"]) for r in read.fundamental_companies([ticker]) if r.get("cik")), None)
+    rows = shown.past_reports(read.earnings_reported(cik) if cik else [], [], today)[:max(WINDOWS)]
+    funds = _funds(ticker)
+    closes = _closes({ticker, *(f for f, _ in funds)}, start)
+    own, fund = closes.pop(ticker), next((f for f in funds if closes[f[0]]), None)
+    against = closes[fund[0]] if fund else None
+    times = _result_times(cik, start) if rows else []
+    other = _other_days(cik, start) if rows else {}
+
+    reports = []
+    for r in rows if own else []:
+        day = date.fromisoformat(r["report_date"])
+        decided = shown.reaction_session(r["report_date"], times)
+        day0, first, known = frame(day, date.fromisoformat(decided) if decided else None)
+        view = _view(own, against, sessions(day0, first))
+        said = other.get(r["ending_fiscal_quarter"])
+        unsure = said is not None and not _before(day) <= said <= calendar.next_trading_day(day)
+        eps, est = r["actual_eps"], r["street_mean_est"]
+        reports.append({"day": r["report_date"], "day0": day0.isoformat(), "known": known, "eps": eps, "est": est,
+                        "beat": None if est is None else eps > est, "basis": r["eps_basis"],
+                        "unsure": said.isoformat() if unsure else "", "counts": view["own"]["line"] is not None and not unsure, **view})
+    for i, report in enumerate(reports):                          # the EPS numbers change kind below this row (#2777)
+        report["cut"] = i + 1 < len(reports) and report["basis"] != reports[i + 1]["basis"]
+    coming, why, lead = None, "", reports[0] if reports else None
+    # the card's report, once its result is stored, is the newest of the past ones
+    stored = card is not None and lead is not None and abs(
+        (date.fromisoformat(card["day"]) - date.fromisoformat(lead["day"])).days) <= shown.OWN_REPORT_DAYS
+    if card is None:
+        why = "This company is not on the Radar's page, so no coming report is drawn."
+    elif own and not stored:
+        coming, why = _coming(card, times, own, against, today)
+    lead = coming or lead
+    return {
+        "ticker": ticker, "days": DAYS, "before": list(BEFORE), "after": list(AFTER), "needs": NEEDS, "side_needs": SIDE_NEEDS,
+        "asof": max(own).isoformat() if own else None,
+        "none": "" if reports else "No price is stored for this company." if not own else "No past report is stored for this company.",
+        "sector": {"fund": fund[0], "name": fund[1]} if fund else None,
+        "reports": reports, "coming": coming, "why": why,
+        "implied": _implied(card["implied"], lead["own"]["line"]) if coming or stored else None,
+        "windows": {str(n): {basis: average(reports[:n], basis) for basis in ("own", "rel")} for n in WINDOWS},
+        "flow": None,                                             # option buying and selling per day: the second step of C47
+    }
+
+
+def card_of(page: dict, ticker: str) -> dict | None:
+    """The row of ``ticker`` on the Radar's page (``v2_split.answer``) as ``answer`` reads it."""
+    row = next((r for s in page.get("sections") or () for r in s["rows"] if r["ticker"] == ticker), None)
+    if row is None or not row["sort"].get("date"):
+        return None
+    return {"day": str(row["sort"]["date"])[:10], "session": row["session"], "implied": row["sort"].get("em") or 0}
