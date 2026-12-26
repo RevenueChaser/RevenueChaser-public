@@ -558,7 +558,7 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    Released with it, all in ``facts.py``: a year the 10-K dates as its last quarter is the year (#2731), a debt balance
 #    a later report dates a year too early is left out (#2902), IFRS ``Borrowings`` and its short-term part are not added
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
-# 13: a quarter that files only the group's profit keeps it where the quarters next to it show no minority part
+# 13: a quarter that files only the group's profit keeps it where the nearest quarters that show both have no minority part
 #    (``_net_income``, #2981).
 EXTRACT_VERSION = 13
 
@@ -1095,11 +1095,12 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
     """``(net income by period, where it comes from when not from its own tag)``: the shareholders' own part (#2894).
 
     Per period: ``NetIncomeLoss``; else ``ProfitLoss`` less the minority owners' part of the same span; else
-    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the nearest periods on either side
-    in which the filer shows both are within ``_NO_MINORITY_TOL`` of each other, or the period is newer than every value
-    of the first two steps. Any other period stays empty. The second mapping says ``LESS_MINORITY`` for the second step
-    and ``GROUP_ALONE`` for the third. Only the neighbours count (#2981): a gap of years ago emptied Parker-Hannifin's
-    quarters of 2025, which tag no minority part because there was none.
+    ``ProfitLoss`` alone, but only where it cannot put two quantities in one series: the filer never shows the two more
+    than ``_NO_MINORITY_TOL`` apart, or not in the nearest period before and the nearest after that show both, or the
+    period is newer than every value of the first two steps. Any other period stays empty, so the quarters before a
+    listing do. The second mapping says ``LESS_MINORITY`` for the second step and ``GROUP_ALONE`` for the third.
+    A gap of years ago does not count (#2981): it emptied Parker-Hannifin's quarters of 2025, which tag no minority part
+    because there was none. The year to date beside such a quarter is the group's too.
     Measured 25 Dec 2026 on the SEC facts of 1,356 filers: the longest-series pick gave 313 of them the
     group's figure in the newest year or quarter (Interactive Brokers 2025: 4,357 m, its shareholders' part 984 m)."""
     own, whole = (facts_fn(facts, [concept], "USD", non_usd) for concept in CONCEPTS["net_income"][0])
@@ -1117,8 +1118,11 @@ def _net_income(facts_fn, facts: dict, non_usd: set[str] | None = None) -> tuple
              for p, fact in whole.items() if p in out and out[p][1] == fact[1]}
     shown = sorted(apart)
     for period, fact in whole.items():
+        if period in out:
+            continue
         at = bisect.bisect(shown, period)
-        if period not in out and (period > newest or not any(apart[p] for p in shown[max(at - 1, 0):at + 1])):
+        between = 0 < at < len(shown) and not apart[shown[at - 1]] and not apart[shown[at]]
+        if between or period > newest or not any(apart.values()):
             out[period], source[period] = fact, GROUP_ALONE
     return out, source
 

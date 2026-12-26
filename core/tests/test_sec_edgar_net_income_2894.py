@@ -89,19 +89,19 @@ def _joined(*parts: dict) -> dict:
     return _facts(**{tag: [f for part in parts for f in part.get(tag, [])] for tag in (OWN, GROUP, PART)})
 
 
-def test_a_gap_of_years_ago_does_not_empty_a_quarter_whose_neighbours_show_none():
-    """#2981: Parker-Hannifin files only the group's 845 m for the quarter to 31 Dec 2025, and the quarters next to it
+def test_the_nearest_quarters_that_show_both_decide_not_a_gap_of_years_ago():
+    """#2981: Parker-Hannifin files only the group's 845 m for the quarter to 31 Dec 2025, and the quarters around it
     show the two figures equal. A real minority part years earlier left it empty, and the trailing year with it."""
-    facts = _joined(_both(2021, 1, 700.0, 900.0), _both(2025, 3, 808.0, 808.0),
-                    {GROUP: [_quarter(2025, 4, 845.0)]}, _both(2026, 1, 904.0, 904.0))
-    rec = _q(facts)["2025-12-31"]
-    assert (rec["net_income"], rec["net_income_from"]) == (845.0, se.GROUP_ALONE)
-
-
-@pytest.mark.parametrize("before, after", [((808.0, 1_000.0), (904.0, 904.0)), ((808.0, 808.0), (904.0, 1_000.0))])
-def test_a_gap_in_either_neighbour_keeps_the_quarter_empty(before, after):
-    facts = _joined(_both(2025, 3, *before), {GROUP: [_quarter(2025, 4, 845.0)]}, _both(2026, 1, *after))
-    assert "2025-12-31" not in _quarterly(facts)
+    filled = {}
+    for before, after in ((808.0, 904.0), (820.0, 904.0), (830.0, 904.0), (808.0, 917.0), (808.0, 930.0)):
+        facts = _joined(_both(2021, 1, 700.0, 900.0), _both(2025, 3, 808.0, before),
+                        {GROUP: [_quarter(2025, 4, 845.0)]}, _both(2026, 1, 904.0, after))
+        rec = _q(facts).get("2025-12-31") or {}
+        filled[before, after] = (rec.get("net_income"), rec.get("net_income_from"))
+    yes, no = (845.0, se.GROUP_ALONE), (None, None)
+    # 2 % is the line: 820 and 917 are 1.5 % and 1.4 % off, 830 and 930 are 2.7 % and 2.8 %.
+    assert filled == {(808.0, 904.0): yes, (820.0, 904.0): yes, (830.0, 904.0): no, (808.0, 917.0): yes,
+                      (808.0, 930.0): no}
 
 
 def test_a_neighbour_counts_through_the_minority_part_it_files():
@@ -112,10 +112,12 @@ def test_a_neighbour_counts_through_the_minority_part_it_files():
     assert _quarterly(facts) == {"2025-06-30": 125.0, "2025-12-31": 200.0, "2026-03-31": 205.0, "2026-06-30": 221.0}
 
 
-def test_the_quarters_before_a_listing_stay_empty():
-    """Andersen: before its listing only the group's profit exists, and the first quarter with both shows a wide gap."""
-    facts = _joined({GROUP: [_quarter(2025, 3, 111.0)]}, _both(2026, 1, 0.5, 17.7))
-    assert _quarterly(facts) == {"2026-03-31": 0.5}
+def test_a_year_is_judged_the_same_way_and_one_before_the_first_to_show_both_stays_empty():
+    """Before a listing only the group's profit exists: Westlake Chemical Partners' first quarter of 2014 is 143.9 m,
+    its shareholders' part of that whole year 13.6 m."""
+    facts = _facts(**{OWN: [_year(y, 10.0) for y in (2020, 2021, 2022, 2024)],
+                      GROUP: [_year(y, 40.0 if y == 2021 else 10.0) for y in range(2019, 2025)]})
+    assert _annual(facts) == {"2020": 10.0, "2021": 10.0, "2022": 10.0, "2023": 10.0, "2024": 10.0}
 
 
 def test_the_newer_periods_of_a_filer_that_stopped_filing_the_shareholders_part_stay_filled():
