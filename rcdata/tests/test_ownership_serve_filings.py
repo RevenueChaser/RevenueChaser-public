@@ -343,6 +343,67 @@ def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monk
         ("share_row_replaced", "2000004"), ("share_row_replaced", "2000005"), ("value_row_replaced", "2000006")}
 
 
+def test_a_repeated_report_counts_once_and_a_confidential_one_is_no_sale(monkeypatch, http_mock):
+    """#2957, live JPMorgan 2025 Q3: filer 5's NEW HOLDINGS amendment is its whole report again with one count changed
+    and a name added. Filer 6's repeats one line only and adds nothing; filer 7's adds a name and half of its two lines
+    are repeats, but not of most of the report, so both count. #2958, live Norges Bank 2026 Q3: filer 4's report is one
+    line of the six its cover counts, the rest confidential: it sold nothing. Filer 3 left out one of six: it reported,
+    so its missing MSFT is an exit."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    msft, aapl, gme, heico = "594918104", "037833100", "36467W109", "422806109"
+    e.add_day("2026-08-10", [_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-08-10", _book(), period="06-30-2026")
+                             for i in range(1, 8)])
+
+    def more(i, n, holdings):
+        return _f(f"000200000{i}-26-00001{n}", 2000000 + i, "2026-10-27", holdings, form="13F-HR/A",
+                  amendment_type="NEW HOLDINGS", amendment_no=1)
+    again = [_h("ISSUER GME", gme, 5_000, 200) if h["cusip"] == gme else h for h in _book()]
+    e.add_day("2026-10-27", [
+        *(_f(f"000200000{i}-26-00001{i}", 2000000 + i, "2026-10-27", _book()) for i in (1, 2, 5, 6, 7)),
+        _f("0002000003-26-000013", 2000003, "2026-10-27", _book()[1:], confidential=True, entries=6),
+        _f("0002000004-26-000014", 2000004, "2026-10-27", [_h("CONFIDENTIAL", "000000000", 0, 0)], confidential=True,
+           entries=6),
+        more(5, 8, [*again, _h("HEICO CORP", heico, 20_000, 100)]),
+        more(6, 9, [_h("ISSUER AAPL", aapl, 23_000, 100)]),
+        more(7, 0, [_h("ISSUER AAPL", aapl, 23_000, 100), _h("HEICO CORP", heico, 20_000, 100)])])
+    e.install(http_mock)
+    for when in ("2026-08-10", "2026-10-27"):
+        _thirteen_f(mode="backfill", **{"from": when, "to": when})
+    _serve("2026-11-20")
+    got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map WHERE period = ?", Q3)}
+    assert got[msft] == 40_000 * 5 and got[gme] == 2_500 * 5 + 5_000 and got[heico] == 20_000 * 2
+    assert got[aapl] == 23_000 * 7
+    assert _served("SELECT exited_holders, exited_no_filing, sell_flow, stopped_shares FROM sec13f_ticker_period "
+                   "WHERE ticker = 'MSFT' AND period = ?", Q3) == [(1, 1, 100.0, 100.0)]
+    assert _served("SELECT cik, kind, shares FROM sec13f_filer_breaks WHERE ticker = 'MSFT' AND period = ?", Q3) == [
+        ("2000004", "stopped", 100.0)]
+
+
+def test_a_line_worth_more_than_its_whole_report_has_a_wrong_count_2959(monkeypatch, http_mock):
+    """#2959, live Regions' BRK-A 2025 Q3: 1,000 times off as a wrong unit is, but at its price the line is worth more
+    than the report's own total. Filer 6 writes the same line and has too few priced names to trust its total."""
+    monkeypatch.setattr(serve, "DOUBT_USD", 5e6)
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    odd = _h("ISSUER 594918104", "594918104", 40_000, 100_000)
+    e.add_day("2026-10-27", [
+        *(_f(f"000200000{i}-26-00000{i}", 2000000 + i, "2026-10-27", _book()) for i in range(1, 5)),
+        _f("0002000005-26-000005", 2000005, "2026-10-27", [odd, *_book()[1:]]),
+        _f("0002000006-26-000006", 2000006, "2026-10-27", [odd, *_book(names=3)[1:]])])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT shares, value FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [
+        (100_500.0, 40_200_000.0)]
+    assert {(k, key.split("|")[0]) for k, key in _issues() if k.endswith("_row_replaced")} == {
+        ("share_row_replaced", "2000005"), ("value_row_replaced", "2000006")}
+
+
 def test_a_price_set_by_filers_who_wrote_dollars_too_early_is_taken_again(monkeypatch, http_mock):
     """#2850, live MS-PG 2019 Q4: the few holders of a small preferred all wrote dollars while the rule said thousands,
     so its price stood at $25,000 for $25 and their lines were priced up to it."""
