@@ -102,7 +102,7 @@ NOW = datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc)
 
 def _saved(tmp_path, monkeypatch, **extra):
     payload = {"as_of": NOW.isoformat(), "n": 2, "companies": [{"ticker": "AAA"}, {"ticker": "BBB"}],
-               "peers": {"AAA": [], "BBB": []}, **extra}
+               "peers": {"AAA": [], "BBB": []}, "score_rule": engine.config.SCORE_RULE, **extra}
     path = tmp_path / "relatedness_latest.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
     monkeypatch.setattr(engine.config, "RELATEDNESS_JSON", path)

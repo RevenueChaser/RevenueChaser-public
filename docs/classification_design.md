@@ -14,7 +14,8 @@ single work order.
   then deleted.
 - Boards: Fetch = network + store update; Refresh = store only, **zero network**
 - Relatedness scoring is incremental (#1132): a whole-board Refresh whose profiles are all older than the
-  saved payload renders it as it is (#884); one whose are not scores the rows a changed profile touches -- the
+  saved payload renders it as it is (#884), unless `config.SCORE_RULE` was raised since: then every pair is scored
+  again (#2952); one whose are not scores the rows a changed profile touches -- the
   changed profiles plus every profile whose saved top list named one -- and carries the rest of the lists.
   Exact on the embedding path, where a pair's score is built from the two profiles and the vector mean of the last
   full run, which the payload keeps (`vector_mean`, #2669); the tag cosine's idf is run-wide, so it always scores
