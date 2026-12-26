@@ -387,18 +387,25 @@ def test_a_customer_with_and_without_its_brackets_or_by_its_initials_is_one():
     assert names((f"{air} (VivaAerobus)", None), (air, None)) == [f"{air} (VivaAerobus)"]
     assert names(("LSEG", 0.05), ("London Stock Exchange Group", None)) == ["LSEG"]
     assert names(("LSEG", None), ("London Stock Exchange Group", None)) == ["London Stock Exchange Group"]
+    assert names(("LSEG", 0.05), ("London Stock Exchange Group plc", None)) == ["LSEG"]
+    assert names(("TSMC", None), ("Taiwan Semiconductor Manufacturing Company Limited", 0.2)) == [
+        "Taiwan Semiconductor Manufacturing Company Limited"]
+    assert names((f"{air} (VivaAerobus)", None), (air, 0.1)) == [air]
     assert names((air, None), ("LSEG", None), ("Legal Services", None)) == [air, "LSEG", "Legal Services"]
 
 
 def test_a_label_without_a_share_goes_only_beside_a_customer_it_may_be():
-    def names(*rows) -> list[str]:
-        return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message="Company: X")]
+    def names(*rows, message: str = "Company: X") -> list[str]:
+        return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message=message)]
 
-    assert names(("CoreWeave", 0.205), ("One customer", 0.718), ("Customer J", None)) == ["CoreWeave", "One customer"]
+    tag = "- Customer J: 100.0% of revenue in the year ended 2026-06-30"
+    core = (("CoreWeave", 0.205), ("One customer", 0.718), ("Customer J", None))
+    assert names(*core, message=tag) == ["CoreWeave", "One customer"]
+    assert names(*core) == [n for n, _ in core]                             # the text gives no figure of it: another one
     assert names(("Customer C", 0.47), ("One Customer", None)) == ["Customer C"]
-    assert names(("Customer A", 0.16), ("Customer B", None)) == ["Customer A", "Customer B"]
-    assert names(("Customer A", None), ("Customer B", None), ("Acme", None)) == ["Customer A", "Customer B", "Acme"]
-    assert names(("One customer", None)) == ["One customer"]
+    assert names(("Largest customer", None), ("One customer", 0.3)) == ["One customer"]
+    assert names(("Customer A", 0.16), ("Customer J", None), message=tag) == ["Customer A", "Customer J"]
+    assert names(("Acme", None), ("One customer", None)) == ["Acme", "One customer"]
 
 
 def test_the_third_customer_is_no_group_unless_the_text_adds_them_up():
@@ -410,6 +417,9 @@ def test_the_third_customer_is_no_group_unless_the_text_adds_them_up():
     assert shares("Three Customer", 14) == [0.14] and shares("Three Customers", 14) == []
     assert shares("Four Customer", 88, "The Company had 4 customers accounting for more than 10% of its revenue each (the "
                   "combination of them represented 88 %).") == []
+    assert shares("One customer", 22) == [] and _customers(
+        {"name": "One customer", "share": 0.22}, message="One customer together with its affiliates accounted for 22% of "
+        "revenue, and our five largest customers accounted for 50%.")[0]["share"] == 0.22
 
 
 def test_a_market_or_a_region_of_the_customer_rows_is_not_sent(context):

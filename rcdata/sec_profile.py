@@ -339,6 +339,7 @@ _TOGETHER = re.compile(r"\b(together|combined|combination|collectively|aggregate
 _GROUP = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d)\s+(\w+\s+){0,3}"
                     r"(customers|clients|distributors)\b", re.I)
 _EACH = re.compile(r"\beach\b", re.I)
+_THEM = re.compile(r"\b(?:them|they|these|those)\b", re.I)
 #: "Two customers accounted for 35%", not "one of our two customers accounted for 35%".
 _GROUP_HAS = re.compile(r"(?<!\bof )(?<!\bof our )(?<!\bof the )(?<!\bof these )" + _GROUP.pattern
                         + r"\s+(?:\w+\s+){0,2}?(?:accounted|represented|comprised|contributed|made up)\b", re.I)
@@ -550,8 +551,9 @@ def _together(share: float, sentence: str) -> bool:
 
     if len(_own_percents(sentence)) == 1 and _GROUP_HAS.search(sentence) and not _APIECE.search(sentence):
         return says(sentence)
-    return bool(_GROUP.search(sentence)) and any(says(x) and _TOGETHER.search(x) and not _APIECE.search(x)
-                                                 for x in re.split(r"[,;]\s|[()]", sentence))
+    of = [_GROUP] + [_THEM] * bool(_GROUP.search(sentence))         # "(the combination of them represented 88%)"
+    return any(says(x) and _TOGETHER.search(x) and any(g.search(x) for g in of) and not _APIECE.search(x)
+               for x in re.split(r"[,;]\s|[()]", sentence))
 
 
 def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
@@ -603,7 +605,8 @@ def _one_each(customers: list[dict]) -> list[dict]:
     """``customers`` without the shorter name of one that is there twice with one quote and share: its words are all in the
     other's ("Vivid Army developer", "Vivid Army and related developer"), or it is the other's initials (KPLC). A name
     without a share goes beside "it and another" with one (Nevada Power Company), beside a name that gives it in
-    brackets ("AeroRepública S.A. (COPA Airlines)") or that is it with brackets, and beside its initials (LSEG)."""
+    brackets ("AeroRepública S.A. (COPA Airlines)") or that is it with brackets, and beside its initials ("LSEG",
+    "London Stock Exchange Group plc")."""
     def words(c: dict) -> list[str]:
         return [w for w in re.split(r"[^\w]+", str(c.get("name") or "").lower()) if w and w != "and"]
 
@@ -618,6 +621,9 @@ def _one_each(customers: list[dict]) -> list[dict]:
             return False
         if c.get("share") is None and any(resolve_key(name) in (a, b) for o, a, b in aliases if o is not c):
             return True
+        if c.get("share") is None and any(b == resolve_key(o.get("name")) and o.get("share") is not None
+                                          for x, _a, b in aliases if x is c for o in customers):
+            return True
         if c.get("share") is None and any(
                 initials(c, o) or (o.get("share") is not None and initials(o, c)) for o in customers if o is not c):
             return True
@@ -628,7 +634,8 @@ def _one_each(customers: list[dict]) -> list[dict]:
 
     def initials(c: dict, o: dict) -> bool:
         a, b = words(c), words(o)
-        return len(a) == 1 and len(b) > 2 and a[0] == "".join(w[0] for w in b)
+        return len(a) == 1 and len(a[0]) > 2 and len(a[0]) >= len(resolve_key(o.get("name")).split()) and (
+            len(b) > 2 and "".join(w[0] for w in b).startswith(a[0]))
 
     aliases = [(o, resolve_key(m.group(2)), resolve_key(m.group(1))) for o in customers
                if (m := re.fullmatch(r"(.*?)\s*\(([^()]{3,})\)\s*", o.get("name") or ""))]
@@ -637,16 +644,20 @@ def _one_each(customers: list[dict]) -> list[dict]:
     return [c for c in customers if not goes(c)]
 
 
-def _no_stand_ins(customers: list[dict]) -> list[dict]:
+def _no_stand_ins(customers: list[dict], message: str = "") -> list[dict]:
     """``customers`` without a "Customer A" that is one of the named ones: exactly one named customer has its share, and
     its own quote does not speak of another customer ("Acme and one other customer each accounted for 12%").
 
     One that only the tagged list gives goes beside any named customer of about its share (Liberty Energy; PLBY: 17% and
     16.5%), and without a letter beside any other customer of it: two sources round one customer apart (NIO). A label
-    without a share says only that there is a customer. Without a letter it goes beside any other; with one, when the
-    shares stand under names (Core Scientific: "Customer J" is CoreWeave), not beside "Customer A" with a share."""
+    without a share and without a letter goes beside any label or any share. One with a letter goes when ``message`` tags
+    it with a share that did not stand and the shares are of names (Core Scientific: "Customer J", 100% of a segment, is
+    CoreWeave); a "Customer A" of whom the text gives no figure is a customer of its own (ECX)."""
+    def label(c: dict) -> bool:
+        return bool(_PLACEHOLDER.fullmatch(c.get("name") or ""))
+
     def stands_in(c: dict) -> bool:
-        return bool(_PLACEHOLDER.fullmatch(c.get("name") or "")) and not _BESIDE.search(c.get("quote") or "")
+        return label(c) and not _BESIDE.search(c.get("quote") or "")
 
     def bare(c: dict) -> bool:
         return bool(_BARE.fullmatch(c.get("name") or ""))
@@ -661,11 +672,12 @@ def _no_stand_ins(customers: list[dict]) -> list[dict]:
                                            or not any(_same(o["share"], x) for x in own))
 
     def goes(i: int, c: dict) -> bool:
-        if c.get("share") is None and _PLACEHOLDER.fullmatch(c.get("name") or ""):
+        if c.get("share") is None and label(c):
             if bare(c):
-                return any(not bare(o) or j < i for j, o in enumerate(customers))
+                return any(o.get("share") is not None or (label(o) and (not bare(o) or j < i))
+                           for j, o in enumerate(customers))
             shared = [o for o in customers if o.get("share") is not None and not bare(o)]
-            return bool(shared) and not any(_PLACEHOLDER.fullmatch(o.get("name") or "") for o in shared)
+            return bool(shared) and not any(map(label, shared)) and resolve_key(c["name"]) in tagged
         if c.get("share") is None or not stands_in(c):
             return False
         of = [o for o in named if is_it(c, o)]
@@ -676,6 +688,7 @@ def _no_stand_ins(customers: list[dict]) -> list[dict]:
             o.get("share") is not None and _same(o["share"], 100 * c["share"]) and (not bare(o) or j < i)
             for j, o in enumerate(customers))
 
+    tagged = {resolve_key(n) for n, _pct in _TAGGED.findall(message)}
     named = [c for c in customers if not stands_in(c) and c.get("share") is not None]
     labels = [c["share"] for c in customers if stands_in(c) and c.get("share") is not None]
     return [c for i, c in enumerate(customers) if not goes(i, c)]
@@ -707,7 +720,7 @@ def check(prof: dict | None, message: str) -> dict | None:
                 p, dropped = {**p, "quote": ""}, dropped + 1
             rows.append(p)
         out[key] = rows
-    out["customers"] = _no_stand_ins(_no_joint_shares(_one_each(out["customers"])))
+    out["customers"] = _no_stand_ins(_no_joint_shares(_one_each(out["customers"])), message)
     if dropped:
         out["quotes_dropped"] = dropped
     return out
