@@ -30,17 +30,17 @@ ALIASES: dict[str, str] = {
     "zenpayroll": "gusto",
     # #3023, all measured on the 2026q3 set (level-3 holdings, "price" is value over shares). A shared first word is no
     # proof: VAST Data (AI storage) and Vast, Inc. (space stations) are both in the set and stay apart.
-    # Crusoe Energy Systems LLC, GLEIF 549300W4OD94I5O9DV29 (Denver, before that Crusoe Energy Systems Inc.): the
-    # series E holders write either name.
+    # Crusoe Energy Systems LLC (GLEIF 549300W4OD94I5O9DV29, before that Inc.) is the company behind crusoe.ai by its
+    # own website privacy notice. Funds hold its series E under either name; no LEI or price is shared.
     "crusoe energy systems": "crusoe",
     "crusoe 2": "crusoe",                        # one fund's second line, "Crusoe, Inc. - 2", at the same 108.00
-    # Stripe Global Holdings Inc., GLEIF 254900VYCQ4K0SLSXF22, at the address of Stripe, LLC (549300CLHGIPTCYHQ143);
+    # Stripe Global Holdings Inc. (GLEIF 254900VYCQ4K0SLSXF22) is the parent of Stripe, LLC (549300CLHGIPTCYHQ143);
     # class B at 63.00 under both names.
     "stripe global": "stripe",
-    # "PLAID INC/CA" is EDGAR's state suffix; its LEI 98450079AA92C0CDB189 is PLAID INC. at GLEIF. Class A at 278.21
-    # and 279.27.
+    # "PLAID INC/CA" is EDGAR's state suffix; its LEI 98450079AA92C0CDB189 is PLAID INC. at GLEIF. Class A at 278
+    # and 296 a share, 259 and 279 under "Plaid, Inc.".
     "plaid ca": "plaid",
-    # Canva Australia Holdings Pty Ltd, the parent before Canva, Inc.; both at 1,646.14.
+    # Canva Australia Holdings Pty Ltd, the parent before Canva, Inc. (Wikipedia, "Canva"); both at 1,646.14.
     "canva australia pty": "canva",
     # "OPENAI GROUP PCB" is a typing error for PBC, "Open AI Group PBC" a space; all at 687.69. Not joined: OpenAI
     # Global LLC and OpenAI Foundation, other legal entities.
@@ -56,7 +56,8 @@ ALIASES: dict[str, str] = {
     "databricks private placement": "databricks",
     "databricks 2": "databricks",
     "databricks 3": "databricks",
-    # "EPIC GAMES, INC. PRIVATE COMMON STOCK": the full legal name, then security text.
+    # "EPIC GAMES, INC. PRIVATE COMMON STOCK": the full legal name, then security text
+    # (at 228.84, the others at 385 to 557).
     "epic games private": "epic games",
 }
 

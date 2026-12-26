@@ -1006,7 +1006,10 @@ def private_spellings() -> list[dict]:
     """The held company keys that start with a chip company's key and are not judged yet (#3023: Crusoe's chip showed
     192M while 211M more stood under "crusoe energy systems"), biggest value first. A shared start is no proof, so
     nothing is joined here: a key proven to be the same company goes into ``rcdata.private_names.ALIASES``, another
-    company's into ``config.PRIVATE_DENIED``."""
+    company's into ``config.PRIVATE_DENIED``.
+
+    shortcut: the table holds keys of two or more funds, and only a shared start is looked at, so a spelling one fund
+    writes or one that starts otherwise ("open ai") is not seen; widen it when a chip is found short again."""
     from revenuechaser.rcdata import read
 
     return [{"chip": chip, **{c: r.get(c) for c in _MARK_COLUMNS}}
