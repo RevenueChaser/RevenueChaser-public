@@ -38,6 +38,8 @@ HYPERINFLATION = frozenset({"ARS", "TRY"})
 #: The tags the served fields are read from, per taxonomy.
 SERVED = {"ifrs-full": frozenset({*facts.IFRS_AS_GAAP, *facts.IFRS_ADD_ONLY, *facts.IFRS_COLLECT}),
           "us-gaap": frozenset(tag for tags, _ in sec_edgar.CONCEPTS.values() for tag in tags)}
+#: A dash line written out: "no borrowings" tagged as a figure (``ixt-sec:numwordsen``). Other number words stay unread.
+_NO = frozenset({"no", "none", "nil"})
 _DOCUMENT = re.compile(r"(\d{10}-\d{2}-\d{6})\.html\.gz")
 # Layout tags are cut out first: the parser then sees only the tags it reads, and is several times faster.
 _OTHER_TAGS = re.compile(r"<(?!/?(?:ix:nonfraction|(?:\w+:)?(?:context|explicitmember|typedmember|startdate|enddate"
@@ -84,9 +86,12 @@ class _Reader(HTMLParser):
         name, text = ixbrl.local(tag), "".join(self._text).strip()
         if tag == "ix:nonfraction" and self._open:
             a, parts = self._open.pop()
-            if str(a.get("xsi:nil") or "").lower() != "true":
-                self.facts.append((a.get("name") or "", a.get("contextref"), a.get("unitref"), a.get("format"),
-                                   ixbrl.number("".join(parts), a.get("format"), a.get("scale"), a.get("sign"))))
+            text, fmt = "".join(parts).strip(), a.get("format")
+            # An empty cell: the prefix is the filer's own (``xs:nil`` in 16 of the 210 reports, #2174).
+            if not any(ixbrl.local(k) == "nil" and str(v).lower() in ("true", "1") for k, v in a.items()):
+                said_no = ixbrl.local(fmt) == "numwordsen" and text.lower() in _NO
+                self.facts.append((a.get("name") or "", a.get("contextref"), a.get("unitref"), fmt,
+                                   0.0 if said_no else ixbrl.number(text, fmt, a.get("scale"), a.get("sign"))))
         elif name == self._field:
             if name == "measure":
                 self.units[self._unit].append(ixbrl.local(text))

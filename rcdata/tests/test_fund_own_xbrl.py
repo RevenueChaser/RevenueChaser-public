@@ -176,6 +176,18 @@ def test_a_report_with_a_served_line_nobody_can_read_is_left_out():
     assert ("revenue", YEAR[1]) in _typed()
 
 
+def test_an_empty_cell_and_a_written_no_do_not_make_a_report_unreadable():
+    # 16 of the 210 reports write an empty cell as xs:nil, two write "no borrowings" as a figure. "two" stays unread.
+    empty = _tag("ShorttermBorrowings", "", "end", more='xs:nil="true"')
+    none = _tag("LongtermBorrowings", "no", "end", fmt="numwordsen")
+    _on_disk(_report(REVENUE, empty, none))
+    rows = _typed()
+    assert ("revenue", YEAR[1]) in rows and rows[("lt_debt_total", YEAR[1])]["value"] == 0
+    assert ("short_term_borrowings", YEAR[1]) not in rows
+    _on_disk(_report(REVENUE, _tag("LongtermBorrowings", "two", "end", fmt="numwordsen")))
+    assert ("revenue", YEAR[1]) not in _typed()
+
+
 def test_of_two_tags_of_one_figure_the_exact_one_is_served():
     _on_disk(_report(_tag("Revenue", "33.3", scale="9"), _tag("Revenue", "33,312,456", scale="3")))
     assert _values(_typed())[("revenue", YEAR[1])] == 333_124_560
