@@ -102,8 +102,8 @@
   quarter they are unknown (NULL), never 0. An exit need not be a sale (ownership_review.md), so two counts say how
   many may not be: ``exited_confidential``, the filer's report for the quarter left holdings out under confidential
   treatment (``isConfidentialOmitted``; a later ``NEW HOLDINGS`` amendment adds them back), and ``exited_no_filing``,
-  the filer has no holdings report for the quarter (not filed yet, a notice that another manager reports them, or no
-  longer filing).
+  the filer has no holdings report for the quarter (not filed yet, a notice that another manager reports them, no
+  longer filing, or its whole list left out in confidence, #2958).
 - *Continuing filers only* (#732, owner 12 Nov 2026): new and exited holders and the buy and sell flow count only the
   filers with a holdings report in **both** quarters. A filer with no report in the quarter before (a first report,
   or one back after a gap) is not buying, and one with no report in the quarter is not selling: they are counted
@@ -253,7 +253,6 @@ DOUBT_USD = 1e9
 AGREE_BAND = 3.0                         # a line this near its consensus price agrees with it
 AGREE_HOLDERS = 25                       # measured: 202 or more for the real cases, 0 to 2 where the price was wrong
 REPEATED = 0.5                           # an amendment with more of a report's lines than this restates it (#2957)
-LISTED = 0.5                             # a confidential report with less of its cover's lines than this lists nothing
 NEAR = 10.0                              # a count this near the filer's next quarter is the same position
 NEIGHBOUR_DAYS = 100                     # a consensus price is checked against the quarters on either side (#780)
 ROWS_TOP = 50
@@ -1234,12 +1233,12 @@ class OwnershipServe:
         twice = _repeated(con, files, rows, active)
         common.temp_rows(con, "_active", [("accession", "TEXT")], [{"accession": a} for a in active if a not in twice])
         # A filer's holdings report for the period, and whether it left holdings out under confidential treatment. One
-        # that left out most of what its cover counts lists nothing yet: it is no report (#2958, Norges Bank's one blank
-        # line of 1,490 in 2026 Q3), so nothing it held reads as sold.
+        # that left out its whole list is no report yet (#2958: Norges Bank's one blank line where its cover counts 1,490,
+        # 2026 Q3), so nothing it held reads as sold. A share of the cover's count would not do: some covers count dollars.
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _conf AS
             SELECT f.cik, {common.quarter_end('f.period')} AS period, bool_or(f.confidential_omitted) AS omitted
             FROM {sec13f.TABLE} f JOIN _active a ON a.accession = f.accession GROUP BY ALL
-            HAVING (omitted AND sum(f.holdings) < {LISTED!r} * max(f.entry_total)) IS NOT TRUE""")
+            HAVING (omitted AND sum(f.holdings) <= 1 AND max(f.entry_total) > 1) IS NOT TRUE""")
         long_cols = [("accession", "TEXT"), ("cik", "TEXT"), ("period", "DATE"), ("cusip", "TEXT"),
                      ("name_of_issuer", "TEXT"), ("shares", "DOUBLE"), ("value_usd", "DOUBLE"),
                      ("value_scale", "INTEGER"), ("filer_name", "TEXT"), ("cover_value", "DOUBLE")]
