@@ -14,6 +14,7 @@ import pytest
 
 from revenuechaser.core import funnel, price_hygiene as ph
 from revenuechaser.core import screen_common as sc
+from revenuechaser.rcdata import read
 
 from revenuechaser.core.tests.test_screen_common_147 import Board, board  # noqa: F401 - #147's fake board
                                                                          # and its fixture
@@ -183,6 +184,7 @@ def test_the_gates_add_no_store_read_and_no_provider_call(monkeypatch):
             m.setattr(sc, "load_bars_many",
                       lambda tickers, now=None: {t: (frames[t], frames[t]) for t in tickers})
             m.setattr(sc.ledger, "d01_last_bars", lambda n: reads.append(1) or {})
+            m.setattr(read, "last_sessions", lambda n: reads.append(1) or {})
             if not gates_on:
                 m.setattr(sc.price_hygiene, "evaluate", lambda *a, **k: None)
             payload = b.run()
