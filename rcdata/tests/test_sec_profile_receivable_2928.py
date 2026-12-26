@@ -292,8 +292,9 @@ def test_a_share_of_a_part_of_the_year_is_none_of_the_year():
     """Prairie Operating: tagged as Customer One, 83%."""
     assert _checked("During the second half of 2025, two of our largest customers accounted for 83% and 10% of our revenues.",
                     share=0.83)["share"] is None
-    assert _checked("Acme accounted for 12% of revenue in the year ended June 30, 2026 and 15% in the second half of 2025.",
-                    share=0.12)["share"] == 0.12
+    for whole in ("Acme accounted for 12% of revenue in the year ended June 30, 2026 and 15% in the second half of 2025.",
+                  "Acme accounted for 12% of our revenue in 2026. In the fourth quarter of 2026, Acme renewed its agreement."):
+        assert _checked(whole, share=0.12)["share"] == 0.12
 
 
 def test_a_share_sold_to_several_customers_is_no_ones_share():
@@ -305,7 +306,9 @@ def test_a_share_sold_to_several_customers_is_no_ones_share():
 
     assert shares("The Company sold 100 % of its crude oil production to four and two customers for the years ended June 30, "
                   "2026 and 2025, respectively.") in ([], [None])
-    assert shares("The Company sold 100 % of its crude oil production to one of its four customers.") == [1.0]
+    for one in ("The Company sold 100 % of its crude oil production to one of its four customers.",
+                "We sell primarily to three customers, the largest of which accounted for 100% of revenue."):
+        assert shares(one) == [1.0]
 
 
 def test_one_share_of_two_customers_together_is_no_share_of_each():

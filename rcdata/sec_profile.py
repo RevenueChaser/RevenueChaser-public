@@ -344,12 +344,15 @@ _THEM = re.compile(r"\b(?:them|they|these|those)\b", re.I)
 _GROUP_HAS = re.compile(r"(?<!\bof )(?<!\bof our )(?<!\bof the )(?<!\bof these )" + _GROUP.pattern
                         + r"\s+(?:\w+\s+){0,2}?(?:accounted|represented|comprised|contributed|made up)\b", re.I)
 #: "Sold 100% of its production to four and two customers" (EONR), "derived 45% of revenue from three customers".
-_GROUP_OF = re.compile(r"\b(?:to|from)\s+(?:(?:our|its|the|only|just)\s+)?(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d)"
+_GROUP_OF = re.compile(r"%[^%.,;]*?\b(?:to|from)\s+(?:(?:our|its|only|just)\s+)?"
+                       r"(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d\d)"
                        r"(?:\s+and\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|\d))?\s+(?:\w+\s+){0,3}"
                        r"(?:customers|clients|distributors)\b", re.I)
 #: "During the second half of 2025, two customers accounted for 83% and 10%" (PROP): no share of the year.
-_PART_YEAR = re.compile(r"\b(?:(?:first|second)\s+half|(?:first|second|third|fourth|last)\s+(?:fiscal\s+)?quarter|"
-                        r"(?:three|six|nine)[\s-]+months?(?:\s+period)?\s+ended)\b", re.I)
+_PART_YEAR = re.compile(r"^\W*(?:during|in|for)\s+the\s+(?:(?:first|second)\s+half|(?:first|second|third|fourth|last)\s+"
+                        r"(?:fiscal\s+)?quarter|(?:three|six|nine)[\s-]+months?(?:\s+period)?\s+ended)\b"
+                        r"(?:\s+of\s+(?:the\s+)?(?:fiscal\s+)?(?:year\s+)?\d{4})?", re.I)
+_YEAR = re.compile(r"\b(?:fiscal|years?|annual|full[\s-]year|twelve\s+months|weeks)\b", re.I)
 #: What a filer calls a customer it does not name, always with a letter or a number: "Charterer A" (TEN), "Licensee One".
 _CALLED = "charterer|licensee|partner|tenant|purchaser|buyer|offtaker|payor|payer|wholesaler"
 #: A customer's label in a sentence ("Customer B"), and the words of a sentence that may give a customer's share.
@@ -593,7 +596,8 @@ def _why_no_share(party: dict, message: str, year_end: date | None) -> str:
         return "a threshold"
     if _part_of_sales(party["share"], quote, message):
         return "a part of the sales"
-    if _PART_YEAR.search(quote) and not re.search(r"\b(?:fiscal|years?|annual|full[\s-]year)\b", _PART_YEAR.sub(" ", quote), re.I):
+    if any(_PART_YEAR.search(x) and not _YEAR.search(_PART_YEAR.sub(" ", x)) and any(
+            _same(party["share"], y) for y in _own_percents(x)) for x in _SENTENCE.split(quote)):
         return "a part of the year"
     if why := _text_says(party, message):
         return why
