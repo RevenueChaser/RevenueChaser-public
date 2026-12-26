@@ -536,10 +536,12 @@ class Reads:
             links = [(old, new) for old, news in _heirs().items() for new in news]
             if links:
                 take = ", ".join("m.new" if c == "cik" else f't."{c}"' for c, _ in SCHEMA)
-                same = " AND ".join(f'o."{c}" = ' + ("m.new" if c == "cik" else f't."{c}"') for c in KEY)
+                same = " AND ".join(f'o."{c}" IS NOT DISTINCT FROM ' + ("m.new" if c == "cik" else f't."{c}"') for c in KEY)
                 con.execute(f"INSERT INTO {TABLE} SELECT {take} FROM {TABLE} t "
                             f"JOIN (SELECT unnest(?) AS old, unnest(?) AS new) m ON t.cik = m.old "
-                            f"WHERE NOT EXISTS (SELECT 1 FROM {TABLE} o WHERE {same})",
+                            f"WHERE NOT EXISTS (SELECT 1 FROM {TABLE} o WHERE {same}) QUALIFY row_number() OVER ("
+                            f"PARTITION BY m.new, {', '.join(f't.{c}' for c in KEY if c != 'cik')} "
+                            f"ORDER BY t.fetched_at DESC) = 1",
                             [[o for o, _ in links], [n for _, n in links]])
         return {TABLE: con.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0]}
 

@@ -134,6 +134,24 @@ def test_a_company_with_a_new_sec_number_keeps_its_answers_and_is_not_asked_agai
     assert [r["accession"] for r in read.sec_reads([new], "test.products")] == ["acc-own"]
 
 
+def test_a_company_that_moved_twice_or_was_asked_under_both_numbers_has_one_row_a_key(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
+    question(ciks=("1", "2", "3"), inputs=lambda wanted: {
+        c: questions.Input("acc", "a.htm", date(2026, 2, 1), "Sysco sells food.", "ours-2") for c in wanted})
+    run()                                                  # each number asked on its own, before the pairs were known
+    con = base.scratch_con()
+    try:
+        path = reads.partition_path("test.products")
+        base.write_parquet(con, f"SELECT * FROM read_parquet({base.sql_path(path)}) WHERE cik <> '3'", path)
+    finally:
+        con.close()
+    serving.live_path("sec_reads").unlink()                # so the smaller tree is not refused as a loss
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {"3": ["1", "2"]})
+    run()
+    assert rows() == [("1", "ok", 1), ("2", "ok", 1), ("3", "ok", 1)]
+    assert len(http_mock.requests) == 3
+
+
 def test_a_successor_that_leaves_the_universe_does_not_read_as_a_lost_answer(http_mock, monkeypatch):
     http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
     monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {"2134688": ["96021"]})
