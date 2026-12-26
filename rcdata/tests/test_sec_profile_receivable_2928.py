@@ -379,6 +379,39 @@ def test_a_customer_named_again_in_brackets_is_one():
     assert [c["name"] for c in got] == ["AeroRepublica S.A. (COPA Airlines)", "Avianca"]
 
 
+def test_a_customer_with_and_without_its_brackets_or_by_its_initials_is_one():
+    def names(*rows) -> list[str]:
+        return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message="Company: X")]
+
+    air = "Aeroenlaces Nacionales, S. A. de C. V."
+    assert names((f"{air} (VivaAerobus)", None), (air, None)) == [f"{air} (VivaAerobus)"]
+    assert names(("LSEG", 0.05), ("London Stock Exchange Group", None)) == ["LSEG"]
+    assert names(("LSEG", None), ("London Stock Exchange Group", None)) == ["London Stock Exchange Group"]
+    assert names((air, None), ("LSEG", None), ("Legal Services", None)) == [air, "LSEG", "Legal Services"]
+
+
+def test_a_label_without_a_share_goes_only_beside_a_customer_it_may_be():
+    def names(*rows) -> list[str]:
+        return [c["name"] for c in _customers(*({"name": n, "share": s} for n, s in rows), message="Company: X")]
+
+    assert names(("CoreWeave", 0.205), ("One customer", 0.718), ("Customer J", None)) == ["CoreWeave", "One customer"]
+    assert names(("Customer C", 0.47), ("One Customer", None)) == ["Customer C"]
+    assert names(("Customer A", 0.16), ("Customer B", None)) == ["Customer A", "Customer B"]
+    assert names(("Customer A", None), ("Customer B", None), ("Acme", None)) == ["Customer A", "Customer B", "Acme"]
+    assert names(("One customer", None)) == ["One customer"]
+
+
+def test_the_third_customer_is_no_group_unless_the_text_adds_them_up():
+    def shares(name: str, pct: float, text: str = "") -> list:
+        tag = f"{name}: {pct:.1f}% of revenue in the year ended 2026-06-30"
+        got = _customers({"name": name, "what": "group", "share": pct / 100, "quote": tag}, message=f"- {tag}\n{text}")
+        return [c["share"] for c in got]
+
+    assert shares("Three Customer", 14) == [0.14] and shares("Three Customers", 14) == []
+    assert shares("Four Customer", 88, "The Company had 4 customers accounting for more than 10% of its revenue each (the "
+                  "combination of them represented 88 %).") == []
+
+
 def test_a_market_or_a_region_of_the_customer_rows_is_not_sent(context):
     user = context([{**_row("Dealer", 0.89), "customer_type": "MARKET"}, {**_row("Overseas", 0.4), "customer_type": "GEOREG"},
                     {**_row("North America", 0.3), "member": "srt:NorthAmericaMember"},
