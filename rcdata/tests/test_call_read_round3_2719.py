@@ -163,16 +163,51 @@ def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
     assert title == ["mixed", "raise", "", "cut", "mixed"], "two answers that contradict each other are no answer"
 
 
+def test_more_capital_spending_alone_is_no_worse_guide():
+    said = "We now expect capital expenditures of $105 million."
+    got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0", "quote": said})["guide_direction"]["value"]
+           for better, worse, value in (("", "capital expenditures", "cut"), ("", "capex, revenue", "cut"), ("revenue, tax rate", "", "raise"))]
+    assert got == ["", "cut", "raise"]
+
+
+def test_a_row_under_its_tables_heads_or_heading_is_one_row():
+    heads = "\n\n".join(["GAAP", "Q1FY27 Q4FY26 Q1FY26 Q/Q Y/Y", "Revenue", "$4,381 $3,747 $2,818 +17% +55%", "Gross Margin 57.8% 54.1% 43.5% +370 bps +1430 bps",
+                         "Operating Income $2,046 $1,563 $792 +31% +158%"])
+    got = number(heads, "Revenue $4,381 $3,747 $2,818 +17% +55%", 4381, "R4", name="revenue", unit="USD million", prior=2818, change=55, change_unit="%")
+    assert got is not None and (got["source"], got["value"], got["prior"], got["change"]) == ("R3", 4381, 2818, 55)
+    guide = "\n\n".join(["2026 Non-GAAP 1,2 Line-Item Guidance", "Gross Margin % ~69% - 70% No change", "Operating Expenses 3", "~$16.5 billion No change",
+                         "Effective tax rate ~18% No change", "Fourth Quarter 2026 Guidance", "Net Daily Production (Bcfe/d)", "4.3",
+                         "Realized Price ($/Mcf)", "($0.15) to ($0.25)"])
+    row = {"period": "FY2026", "basis": "unspecified", "currency": ""}
+    kept = check(guide, guide=[{**row, "metric": "operating expenses", "unit": "USD billion", "low": 16.5, "high": 16.5, "source": "R4",
+                                "quote": "Operating Expenses 3 ~$16.5 billion No change"},
+                               {**row, "metric": "net daily production", "unit": "Bcfe/d", "low": 4.3, "high": 4.3, "source": "R8",
+                                "quote": "Net Daily Production (Bcfe/d) 4.3"}])["guide"]
+    assert [(g["low"], g["basis"]) for g in kept] == [(16.5, "adjusted"), (4.3, "unspecified")]
+    stack = "\n\n".join(["Total assets", "Net income", "$ 976", "$ 1,025", "$ 12", "$ 15"])
+    assert number(stack, "Net income $ 976 $ 1,025", 976, "R2", name="net income") is None, "the figures below two labels are the first one's"
+    stack = "\n\n".join(["Total assets", "Net income", "$ 976", "$ 12", "Total liabilities $ 512 $ 498"])
+    assert number(stack, "Net income $ 976", 976, "R2", name="net income") is None
+
+
+def test_a_tables_figure_beside_the_sentences_rounded_one_takes_the_sentences():
+    text = "Net sales increased 1.0% to $1,602 million in the third quarter."
+    got = number(text, text, 1602.1, "R1", name="net sales", unit="USD million", prior=1585.6)
+    other = number(text, text, 1604.1, "R1", name="net sales", unit="USD million")
+    assert got is not None and (got["value"], got["prior"]) == (1602, None) and other is None
+
+
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
     said = "Sales grew on strong growth in cloud. We raised prices in May. Costs may rise next year. We will open Ohio by June."
     grew, may, plan = "Sales grew on strong growth in cloud", "Costs may rise next year", "We will open Ohio by June"
     asked = {"topic": "rate", "label": "unclear", "question_source": "T1", "question_quote": "What will the rate be?",
              "answer_source": "T2", "answer_quote": "Stay tuned."}
     got = check(said=said,
-                cause=[{"subject": "sales", "direction": "up", "reason": "growth in cloud", "kind": k, "source": "T0", "quote": grew} for k in ("parts", "praise", "product")],
-                risks=[{"risk": "costs may rise", "told_as": k, "source": "T0", "quote": may} for k in ("no_concern", "asked_only", "may_go_wrong", "")],
-                unanswered=[{**asked, "settled": k} for k in ("yes", "no")],
+                cause=[{"subject": "sales", "direction": "up", "reason": "growth in cloud", "kind": k, "source": "T0", "quote": grew} for k in ("parts", "praise", "mix")],
+                risks=[{"risk": "costs may rise", "told_as": k, "source": "T0", "quote": may} for k in ("no_concern", "asked_only", "usual", "own_rule", "if_only", "open", "may_go_wrong", "")],
+                unanswered=[*({**asked, "settled": k} for k in ("yes", "no")), {**asked, "settled": "partly", "label": "range_only"}],
                 promises=[{"promise": "open Ohio", "due": "June", "kind": k, "source": "T0", "quote": plan} for k in ("figure", "other_party", "action")])
     assert {f: len(got[f]) for f in ("cause", "risks", "unanswered", "promises")} == {"cause": 1, "risks": 2, "unanswered": 1, "promises": 1}
-    assert {d["why"] for d in got["dropped"]} == {"kind: parts", "kind: praise", "told_as: no_concern", "told_as: asked_only", "settled: yes",
+    assert {d["why"] for d in got["dropped"]} == {"kind: parts", "kind: praise", "told_as: no_concern", "told_as: asked_only", "told_as: usual", "told_as: own_rule",
+                                                  "told_as: if_only", "told_as: open", "settled: yes", "settled: a range",
                                                   "kind: figure", "kind: other_party"}

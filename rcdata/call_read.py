@@ -81,8 +81,10 @@ CHANGES = ("departure", "appointment", "interim", "transition")
 UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected", "unclear")
 #: What the model says an item is before it writes it. A number's parts, praise, a worry management waves off, a question that
 #: was settled and another company's plan are told apart there, and :func:`_shape` takes them out.
-KINDS = {"cause": ("kind", ("event", "price", "volume", "product", "customer", "cost", "currency"), ("parts", "praise")),
-         "risks": ("told_as", ("going_wrong", "may_go_wrong"), ("over", "no_concern", "asked_only", "controlled")),
+KINDS = {"cause": ("kind", ("event", "one_off", "price", "volume", "demand", "mix", "product", "customer", "cost", "efficiency",
+                            "market", "currency"), ("parts", "praise")),
+         "risks": ("told_as", ("going_wrong", "may_go_wrong"),
+                   ("over", "no_concern", "asked_only", "controlled", "usual", "own_rule", "if_only", "open")),
          "unanswered": ("settled", ("no", "partly"), ("yes", "true")),
          "promises": ("kind", ("action",), ("figure", "other_party", "no_commitment"))}
 PROMISE_STATUSES = ("kept", "slipped", "dropped", "not_mentioned")
@@ -114,7 +116,7 @@ SYSTEM = (
     "a call turn what the release guides with the same numbers.\n"
     "  guide_direction: {better, worse, value, source, quote}: the guide against the previous guide. First better: the metrics "
     "whose guide is now better for the company than before (more revenue or profit, less cost or debt), and worse: those whose "
-    "guide is now worse, each \"\" when there is none; a narrowed or unchanged guide is neither. Then value: raise (some better, none "
+    "guide is now worse, each \"\" when there is none; a narrowed or unchanged guide is neither, and capital spending, tax rate and share count are never named. Then value: raise (some better, none "
     "worse), cut (some worse, none better), mixed (some better AND some worse, also when the release's title says only \"raises\"), "
     "reaffirm (none better, none worse, the guide stands), withdraw, initiate (a first guide), none "
     "(only when guide is empty). \"We continue to expect\" or \"no change to our targets\" is reaffirm; \"none\" takes no quote.\n"
@@ -134,23 +136,30 @@ SYSTEM = (
     "  cause: why results grew or fell in management's own words, at most 3, the largest first: {kind, subject (what moved, with "
     "its segment's name when the sentence is about a segment), direction (up or down: the way the "
     "subject itself moved), reason (at most 200 characters, only from its quote), source, quote}. kind says what the reason "
-    "is: event, price, volume, product (a launch, an acquisition), customer, cost (a cost program, input prices), currency; or parts, when the quote only "
-    "says which segments, products or lines of the income statement moved (\"driven by 10% growth in segment X\", \"due to lower "
-    "SG&A\", \"strong revenue growth and operating leverage\"), or praise (\"disciplined execution\"). Look for a reason that is "
-    "not parts or praise; when there is none, give no item.\n"
+    "is: event (a site opened, a law, a strike, a storm), one_off (a charge, a gain, an adjustment), price, volume (units, traffic, users, "
+    "balances), demand, mix, product (a launch, an acquisition, a sale of assets), customer (a contract, an order), cost (input prices, headcount, pay, a "
+    "cost program), efficiency (productivity, scale), market (share prices, interest rates, the economy), currency; or parts, when the quote names only "
+    "segments, regions, products or lines of the income statement and nothing that says why THEY moved (\"driven by 10% growth in "
+    "segment X\", \"due to lower SG&A\", \"strong revenue growth and operating leverage\"), or praise (\"disciplined execution\"). A quote "
+    "that names a part and a reason (\"higher volume and growth in segment X\", \"product mix and a one-time charge\") has the reason's kind. "
+    "Look through the release and the call for reasons that are not parts or praise; when there is none, give no item.\n"
     "  risks: what management itself says is going wrong or may go wrong for the business from here on, at most 5, the "
     "largest first: {told_as, risk (at most 200 characters, only from its quote), new (true when it happened or came up in this "
     "quarter or is first told here; false when it was there before or the text says it was discussed before), source, "
-    "quote}. Regulators' findings, delays, lost customers, weaker demand, rising costs. No item for a weak spot of the "
-    "past quarter that is over, for demand above supply told as a strength, or for the legal safe-harbor list and usual closing conditions. told_as is how management itself tells it: "
-    "going_wrong, may_go_wrong, over (it explains the past quarter), no_concern (management says it does not hurt the company or is a "
-    "strength), controlled (solved or secured), asked_only (the worry is the analyst's). Only going_wrong and may_go_wrong are risks.\n"
+    "quote}. Regulators' findings, delays, lost customers, weaker demand, rising costs: a thing that would cost the company sales, "
+    "profit, cash or time. Few are better than five: many calls name one or two. told_as is how management itself tells it, decided "
+    "before the item is written: going_wrong (it hurts now), may_go_wrong (management itself expects or fears that it will hurt), over (it explains the past quarter), "
+    "no_concern (management says it does not hurt the company, is a strength or a chance, or demand is above supply), controlled (solved, "
+    "secured or offset), asked_only (the worry is the analyst's), usual (a season's swing, timing between quarters, a legal, accounting or closing "
+    "caution, \"no assurance\", \"can be volatile\"), own_rule (what the company itself forbids, requires or waits for), if_only (a made-up "
+    "case told to explain something), open (a matter not decided yet, a task still to do). Only going_wrong and may_go_wrong are risks.\n"
     "  unanswered: list of analyst questions management did not answer: {settled, topic, label, question_source (an analyst turn), "
     "question_quote (the part that was not answered), answer_source (the management turn that should have answered), "
     "answer_quote}. settled is yes, partly or no: whether any management turn of the call, also a later one or the prepared "
     "speech, gives what was asked. Only no and partly are items. Most questions are answered; name only those a listener would call dodged. First read EVERY management turn up to the next question, and look whether a later turn answers it. No "
     "item when the answer gives a direction, a time or a reason that settles the question, even without a number, unless "
-    "the analyst asked for the number itself; and none when the answer gives the number asked for, also a rough one. label: no_number (the question asks for a number or a date and the answer has "
+    "the analyst asked for the number itself; and none when the answer gives the number asked for, also a rough one, a guess or a word "
+    "for its size (\"flattish\", \"about the same\", \"less than a quarter\"). A question of several parts whose main part is answered is settled. label: no_number (the question asks for a number or a date and the answer has "
     "none), range_only (a number was asked, only a wide range came), follow_up (\"we'll come back to you\"), deflected "
     "(speaks of something else or declines), unclear (speaks of it and settles nothing).\n"
     "  management_change: list of CEO, CFO or other officer changes, also a new officer who speaks for the "
@@ -309,7 +318,7 @@ _METRIC = re.compile(r"\b(?:revenues?|sales|income|profits?|earnings|eps|ebitda|
                      r"customers|deposits|loans|assets)\b", re.I)
 #: A metric that is told on a GAAP and on an adjusted basis, and the head over a table that says which ("Non-GAAP (1)").
 _HAS_BASIS = re.compile(r"margin|expens|income|earnings|\beps\b|ebitda|\btax|profit|\bcosts?\b", re.I)
-_BASIS_HEAD = re.compile(r"\W*(?:non-)?gaap\W*(?:\d\W*)?$", re.I)
+_BASIS_HEAD = re.compile(r"\W*(?:non-)?gaap\W*(?:\d\W*)?$|(?=.{0,40}\bnon-gaap\b).{0,60}\b(?:guidance|outlook)\W*$", re.I)
 #: "One to two points of margin": a small figure written as a word.
 _WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 _WORD_FIGURE = re.compile(rf"\b({'|'.join(_WORDS[1:])})\b(?= (?:to|or|and) (?:{'|'.join(_WORDS[1:])})\b| (?:(?:percentage|basis|full) )?points?\b| percent\b)", re.I)
@@ -326,9 +335,15 @@ _AFTER_PRIOR = re.compile(r"^[\s)%]*(?:(?:thousand|million|billion|percent|basis
 _FROM = re.compile(r"\b(?:from|versus|vs\.?|compared (?:to|with))\s+(?:a |an )?(?:loss of |income of )?[^\w\s]*\s*$", re.I)
 #: A list of metrics with none in it ("none", "n/a", "unchanged").
 _NO_METRIC = re.compile(r"(?:none\b.*|no(?: (?:metrics?|change|item))?|null|nothing|n/?a|not (?:applicable|stated|given|any)|unchanged|narrowed(?: range)?|(?:the )?same(?: as before)?)?", re.I)
+_NEITHER = re.compile(r"\bcap(?:ital )?(?:ex\b|expend|spend|invest)|\btax rate|\bshare count|\b(?:diluted )?shares outstanding", re.I)
 _OUTLOOK = re.compile(r"outlook|guidance|expect|target", re.I)
 #: One column's head: a quarter with its year, or a year alone.
 _COLUMN = re.compile(r"\b(?:F?Q([1-4])|([1-4])Q)\s?(?:FY\s?)?['’]?((?:20)?[1-3]\d)\b|\b(?:FY\s?)?(20[1-3]\d)\b", re.I)
+_COLUMN_WORD = re.compile(r"\b(?:[qy]/[qy]|yoy|qoq|change|chg)\b", re.I)
+#: The last cell of a guidance table's row: "~$16.5 billion No change".
+_NO_CHANGE = re.compile(r"\s*\b(?:no change|unchanged)\W*$", re.I)
+#: A heading over a table, which is no row's label: "Fourth Quarter 2026 Guidance".
+_HEADING = re.compile(r"\b(?:guidance|outlook|highlights|results)\W*(?:\d\W*)?$", re.I)
 #: A footnote's mark in a row's label: "Net income per share (1)".
 _FOOTNOTE = re.compile(r"[a-z]\)? ?\($", re.I)
 #: A date's month, over a table's columns or in a sentence.
@@ -519,6 +534,8 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         words = re.findall(r"[a-z_]+", str(item.get(key) or "").lower().replace("-", "_").replace("no concern", "no_concern").replace("other party", "other_party"))
         if (kind := next((w for w in words if w in kept + out_of_it), "")) in out_of_it:
             return None, f"{key}: {kind}"
+        if field == "unanswered" and kind == "partly" and _choice(item.get("label"), UNANSWERED_LABELS) == "range_only":
+            return None, f"{key}: a range"                              # partly settled by a range is answered
     if field == "guide":
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
                    unit=_text(item.get("unit"), 40), basis=_choice(item.get("basis"), BASES) or "unspecified",
@@ -591,8 +608,11 @@ def _direction(d: dict) -> str:
     value = _choice(d.get("value"), DIRECTIONS)
     if value not in ("raise", "cut", "mixed") or "better" not in d or "worse" not in d:
         return value
-    better, worse = (not _NO_METRIC.fullmatch(_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-"))
-                     for k in ("better", "worse"))
+    said = [_text(d[k] if not isinstance(d[k], list) else ", ".join(map(str, d[k]))).strip(" .-") for k in ("better", "worse")]
+    named = [any(not _NEITHER.search(m) for m in re.split("[,;]", t)) and not _NO_METRIC.fullmatch(t) for t in said]
+    if not any(named) and any(_NEITHER.search(t) for t in said):
+        return ""                                                       # more capital spending alone is neither better nor worse
+    better, worse = named
     if better and worse:
         return "mixed"
     if value == "mixed":
@@ -739,7 +759,9 @@ def _beside(n: int, step: int, src: dict[str, tuple[str, str]]) -> int | None:
 def _is_cell(text: str) -> bool:
     """A table's figure, sign or head ("$ 76,155", "100 basis points", "%", "% Chg.", "2026"), not a label ("EPS",
     "2026 Notes", "1. Revenue")."""
-    text = _SCALE_WORD.sub("", text)
+    if _COLUMN.search(text) and not re.search(r"[^\W\d_]", _COLUMN_WORD.sub("", _COLUMN.sub("", text))):
+        return True                                                     # the columns' heads in one paragraph
+    text = _SCALE_WORD.sub("", _NO_CHANGE.sub("", text))
     letters = len(re.findall(r"[^\W\d_]", text))
     if not letters or re.fullmatch(r"\W*(?:n/?[am]|nm\w?)\W*", text, re.I):
         return True
@@ -769,10 +791,15 @@ def _one_row(lines: list[str], src: dict[str, tuple[str, str]]) -> bool:
     first = int(lines[0][1:])
     before = _beside(first, -1, src)
     above = src[f"R{before}"][1] if before is not None else ""
-    if not above or _is_cell(above) or _ENDS_A_ROW.search(above) or above.endswith((".", "!", ";")) and len(above.split()) > 3:
+    if not above or _is_cell(above) or _ENDS_A_ROW.search(_NO_CHANGE.sub("", above)) or _HEADING.search(above) or above.endswith((".", "!", ";")) and len(above.split()) > 3:
         return True
-    own, after = figures(_beside(first, 1, src))
-    return own == (figures(_beside(after, 1, src))[0] if after is not None else 0)
+    under = _beside(first, 1, src)
+    own, after = figures(under)
+    if after is None:
+        return own == 0
+    if under is not None and own > 1 and after == _beside(under, 1, src) and _ENDS_A_ROW.search(row := src[f"R{after}"][1]):
+        return own == len(_NUMBER.findall(row))                 # all figures in one paragraph, as the next row's: "Margin 57.8% 54.1%"
+    return own == figures(_beside(after, 1, src))[0]
 
 
 def _line_stands(line: str, quote: str, text: str) -> bool:
@@ -799,6 +826,8 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         if numbers_written([middle, spread], quote, unit):
             return {**item, "low": middle, "high": middle, "spread": spread, "spread_unit": unit}
     if field == "key_numbers" and item["value"] is not None and not numbers_written([item["value"]], quote):
+        if (said := _rounded(item["value"], quote)) is not None:            # a table's 1,602.1 beside the sentence's "$1,602 million"
+            return {**item, "value": said, "prior": item["prior"] if item["prior"] is None or numbers_written([item["prior"]], quote) else None}
         smaller = {"billion": "million", "million": "thousand"}
         word = next((w for w in smaller if w in unit.lower()), "")
         if word and numbers_written([round(item["value"] * 1000, 3)], quote):
@@ -807,6 +836,15 @@ def _as_written(field: str, item: dict, src: dict[str, tuple[str, str]]) -> dict
         if item["change"] is not None and not numbers_written([item["value"]], quote, unit) and numbers_written([item["change"]], quote) and _tells(item["name"], quote, abs(item["change"])):
             return {**item, "value": None, "value_high": None, "prior": None}   # the level is another sentence's; the change is this one's
     return item
+
+
+def _rounded(value: float, quote: str) -> float | None:
+    """The figure of ``quote`` that is ``value`` told with fewer decimals, at least three digits of it, or None."""
+    for m in _NUMBER.finditer(quote):
+        said = float(m[0].replace(",", ""))
+        if said != value and said >= 100 and round(value, _digits(said)) == said:
+            return said
+    return None
 
 
 def one_end(value: float, quote: str, unit: str = "") -> str:
