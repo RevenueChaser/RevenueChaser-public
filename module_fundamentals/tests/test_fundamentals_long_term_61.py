@@ -159,10 +159,10 @@ def test_a_payload_stored_before_the_list_draws_no_key():
     assert report.render_fundamental_board({"candidates": []})[1] is None
 
 
-# ── the monthly frozen list ──────────────────────────────────────────────────
+# ── the frozen list ──────────────────────────────────────────────────────────
 
 def test_the_long_term_model_version_is_golden_and_moves_with_a_saved_setting():
-    assert freeze.long_term_model_version({}) == "1+ac0170a0"        # a changed number or board version: bump and update
+    assert freeze.long_term_model_version({}) == "1+73eaedfb"        # a changed number or board version: bump and update
     assert freeze.long_term_model_version({"RO40_MIN": 30.0}) != freeze.long_term_model_version({})
 
 
@@ -179,7 +179,7 @@ def january(monkeypatch):
     return now, payload
 
 
-def test_the_whole_list_freezes_once_a_month_with_its_parts(january):
+def test_the_whole_list_freezes_every_session_with_its_parts(january):
     now, payload = january
     now["gaps"] = {"T3": ledger.NO_SESSION_BAR}
     assert freeze.freeze_long_term(payload, run_id="t61").frozen == 99
@@ -188,17 +188,14 @@ def test_the_whole_list_freezes_once_a_month_with_its_parts(january):
     assert rows == [{"subject": "T1", "rank": 1, "bucket": "F80.0 M70.5 L60.0"},
                     {"subject": "T2", "rank": 2, "bucket": "F80.0 M70.5 L-"},
                     {"subject": "T4", "rank": 4, "bucket": "F80.0 M70.5 L-"}]
+    assert not freeze.freeze_long_term(payload, run_id="t61b").frozen          # the first Fetch of a session stays
     now["session"] = date(2027, 1, 6)
-    assert "already frozen this month" in freeze.freeze_long_term(payload, run_id="t61").reason
-    now["session"] = date(2027, 2, 2)
     assert freeze.freeze_long_term(payload, run_id="t61").frozen == 99
 
 
-def test_what_refuses_the_month(january):
+def test_what_refuses_the_day(january):
     now, payload = january
     assert "LEAPS part was not read" in freeze.freeze_long_term({**payload, "long_term_summary": {}}).reason
     assert "offers were not read" in freeze.freeze_long_term({**payload, "long_term_summary": {"leaps_days": 13}}).reason
     now["gaps"] = {f"T{i}": ledger.NO_SESSION_BAR for i in (1, 2, 3)}
     assert "3 of 100 names lack" in freeze.freeze_long_term(payload).reason
-    now.update(gaps={}, session=date(2027, 1, 11))
-    assert "first 10 days" in freeze.freeze_long_term(payload).reason

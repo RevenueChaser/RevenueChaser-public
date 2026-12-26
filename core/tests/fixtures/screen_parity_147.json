@@ -1065,6 +1065,8 @@
     }
    ],
    "long_term_summary": {
+    "left_out": 0,
+    "left_out_top": [],
     "ranked": 7,
     "scanned": 8,
     "three_parts": 0

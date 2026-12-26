@@ -121,11 +121,11 @@ def freeze_turnaround(payload: dict, *, run_id: str | None = None, now=None) -> 
         bar_gaps=ledger.ohlc_gaps)
 
 
-# ── Long-term list (#61): every ranked name, once a month, for a forward test fixed before any return is read ──
+# ── Long-term list (#61): every ranked name of every session, for a forward test fixed before any return is read ──
 LT_SOURCE = "fundamentals_long_term"
 LT_LABEL = "Fundamentals long-term"
 _LT_HASHED = ("LT_F_MIN_INPUTS", "LT_NEUTRAL", "LT_SESSIONS", "LT_MIN_SESSIONS", "LT_MIN_NOTIONAL", "LT_MAX_ONE_CONTRACT",
-              "LT_FREEZE_LAST_DAY", "LT_GAP_MAX_SHARE")
+              "LT_GAP_MAX_SHARE")
 
 
 def long_term_model_version(overrides: dict | None = None) -> str:
@@ -146,18 +146,13 @@ def long_term_picks(items: list[dict]) -> list[dict]:
 
 
 def freeze_long_term(payload: dict, *, run_id: str | None = None, now=None) -> ledger.Outcome:
-    """Freeze the whole ranked list once in a calendar month, in its first ``LT_FREEZE_LAST_DAY`` days.
+    """Freeze the whole ranked list of every session, as the board's other two lists (avo, 26 Dec 2026: daily, not monthly).
 
     Unlike the board, a few names without the session's bar do not refuse the day (1,735 names would hardly ever be
     complete): they are left out, the others keep their rank, and the job note counts them."""
     gaps: dict[str, str] = {}
 
     def refused(session) -> str | None:
-        if session.day > config.LT_FREEZE_LAST_DAY:
-            return f"it freezes in the first {config.LT_FREEZE_LAST_DAY} days of a month only"
-        newest = ledger.newest_day(LT_SOURCE)
-        if newest and newest["forecast_date"][:7] == session.isoformat()[:7]:
-            return f"already frozen this month, for {newest['forecast_date']}"
         if not (payload.get("long_term_summary") or {}).get("leaps_days"):
             return "the LEAPS part was not read"
         if payload["long_term_summary"].get("left_out") is None:

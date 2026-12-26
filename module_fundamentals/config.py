@@ -102,7 +102,6 @@ LT_SESSIONS = 20                     # the LEAPS part's window, in matched eveni
 LT_MIN_SESSIONS = 5                  # sessions of it a name needs for a LEAPS reading
 LT_MIN_NOTIONAL = MIN_DOLLAR_VOLUME * LT_MIN_SESSIONS  # $ of shares behind the opened contracts, below it no LEAPS reading
 LT_MAX_ONE_CONTRACT = 0.5            # one contract holding more than this share of the opened ones: no reading
-LT_FREEZE_LAST_DAY = 10              # the monthly list freezes on a session in the month's first 10 days, else not that month
 LT_GAP_MAX_SHARE = 0.02              # more names than this share without the session's bar: a prices outage, no freeze
 # Bump by hand when the list's scoring changes in a way the numbers above do not show (as ``SELECTION_VERSION``).
 LT_SELECTION_VERSION = "1"
