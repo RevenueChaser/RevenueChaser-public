@@ -263,8 +263,8 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     off, no error of units (Squarepoint's BRK-A 2022 Q3), and its small second line goes with the large one. Filer 6
     has three swapped lines and a fourth at another day's price (Wealth Quarterback 2019 Q4). Filer 7's MSFT is 1,000
     times off, as units are, and no more than the others hold; its BF-B is 1,450 times off, but small. Of the note's
-    two lines of $10M, held by too few to compare, filer 5's is 1,250 times off and its VALUE stands; filer 7's is
-    1,000 times off and is read at its price."""
+    two lines of $10M, held by too few to compare, filer 5's is 1,250 times off and its VALUE stands; so does filer 7's,
+    1,000 times off, since at its price the line is worth more than all filer 7 reports (#2959)."""
     monkeypatch.setattr(serve, "AGREE_HOLDERS", 4)
     monkeypatch.setattr(serve, "DOUBT_USD", 5e6)
     monkeypatch.setattr(sec, "_shared_pace", lambda: True)
@@ -293,19 +293,19 @@ def test_a_share_count_is_corrected_only_where_it_is_proven_wrong(monkeypatch, h
     assert _served("SELECT count(*) FROM sec13f_filer_period WHERE value_factor <> 1") == [(0,)]
     got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map")}
     assert got[msft] == 40_000 * 6 + 350 * 400 and got[aapl] == 23_000 * 7 and got[brk] == 45_000 * 7
-    assert got[note] == 5_000 * 3 + 8_000 + 200_000 * 50
+    assert got[note] == 5_000 * 3 + 8_000 + 10_000
     assert got[gme] == 2_500 * 5 + 27_000 + 100_000 * 25 and got[bfa] == 6_000 * 7 and got[bfb] == 5_800 * 7 + 4
     assert _served("SELECT shares FROM sec13f_ticker_period WHERE ticker = 'MSFT'") == [(950.0,)]
     issues = _issues()
     named = {(kind, f"{key[6]} {key.split('|')[2]}") for kind, key in issues
              if kind in ("share_row_replaced", "value_row_replaced")}
     assert {k for kind, k in named if kind == "share_row_replaced"} == {
-        f"5 {msft}", f"5 {bfb}", f"5 {note}", f"6 {msft}", f"6 {aapl}", f"6 {brk}", f"6 {gme}"}
+        f"5 {msft}", f"5 {bfb}", f"5 {note}", f"7 {note}", f"6 {msft}", f"6 {aapl}", f"6 {brk}", f"6 {gme}"}
     assert issues[("share_row_replaced", f"2000005|2026-09-30|{msft}")] == (
         f"MANAGER 2000005, 2026-09-30, {msft}: 100,000 shares read as 100 ($40,000)")
     assert {k for kind, k in named if kind == "value_row_replaced"} == {
-        f"5 {gme}", f"7 {msft}", f"7 {bfb}", f"7 {note}"}
-    assert "8 holdings whose share count was wrong by 300 times or more" in row["note"]
+        f"5 {gme}", f"7 {msft}", f"7 {bfb}"}
+    assert "9 holdings whose share count was wrong by 300 times or more" in row["note"]
 
 
 def test_the_quarters_around_it_say_whether_the_count_or_the_value_is_wrong(monkeypatch, http_mock):
@@ -372,7 +372,7 @@ def test_a_repeated_report_counts_once_and_a_confidential_one_is_no_sale(monkeyp
     e.install(http_mock)
     for when in ("2026-08-10", "2026-10-27"):
         _thirteen_f(mode="backfill", **{"from": when, "to": when})
-    _serve("2026-11-20")
+    _serve("2026-11-20", allow_shrink=True)                       # filer 4 has no names left to read a style from
     got = {c: v for c, v in _served("SELECT cusip, value FROM sec13f_cusip_map WHERE period = ?", Q3)}
     assert got[msft] == 40_000 * 5 and got[gme] == 2_500 * 5 + 5_000 and got[heico] == 20_000 * 2
     assert got[aapl] == 23_000 * 7
