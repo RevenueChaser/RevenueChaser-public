@@ -129,7 +129,7 @@ def _agree(con: duckdb.DuckDBPyConnection, old: str, new: str) -> tuple[int, int
 def _judge(con: duckdb.DuckDBPyConnection, old: str, new: str, moved: date) -> tuple[str, str, date | None]:
     """``(status, why, the 8-K12B's day)`` of a pair no row of the hand list speaks of."""
     forms = [f for f in _filed(con, new, (SUCCESSOR_FORM,))
-             if f[0] - timedelta(MOVED_BEFORE) <= moved]
+             if f[0] - timedelta(MOVED_BEFORE) <= moved <= f[0] + timedelta(MOVED_AFTER)]
     if not forms:
         return LOOK, f"no {SUCCESSOR_FORM} under {new} around the ticker's move of {moved}", None
     day, _, accession = forms[0]
@@ -139,10 +139,10 @@ def _judge(con: duckdb.DuckDBPyConnection, old: str, new: str, moved: date) -> t
         return LOOK, f"{old} shows no end of its registration around the {SUCCESSOR_FORM} of {day}", day
     if not _annual_before(con, old, day):
         return LOOK, f"no annual figures held under {old}", day
-    if False and _annual_before(con, new, day):
+    if _annual_before(con, new, day):
         return LOOK, f"{new} has annual figures of its own from before {day}", day
     both, same = _agree(con, old, new)
-    if both and same * 2 < both:
+    if both and same * 2 <= both:
         return LOOK, f"only {same} of {both} figures of the same periods agree", day
     return JOINED, (f"{SUCCESSOR_FORM} {accession} of {day}, {old} ended {ends[0]}, "
                     + (f"{same} of {both} figures agree" if both else "no figure to compare yet")), day
@@ -163,7 +163,7 @@ def review(rows: Iterable[dict]) -> list[Move]:
                 move = Move(tickers, old, new, DENIED, "marked no in the list")
             elif cik_history.successor(old, seed) == new:
                 move = Move(tickers, old, new, LISTED, "in the list")
-            elif old in seed:
+            elif old in seed or olds.count(old) > 1:
                 move = Move(tickers, old, new, LOOK, f"{old} has another successor")
             else:
                 move = Move(tickers, old, new, *_judge(con, old, new, moved))
