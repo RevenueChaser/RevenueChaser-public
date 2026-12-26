@@ -208,16 +208,21 @@ def test_a_tables_figure_beside_the_sentences_rounded_one_takes_the_sentences():
 
 def test_what_may_go_wrong_must_name_a_harm_and_not_only_that_nobody_knows():
     kept = ("Holiday promotions will put some pressure on gross margin.", "That timing could slip into next year.", "We expect input costs to rise in 2027.",
-            "We have not yet seen the typical seasonal improvement in volumes.", "Elevated freight rates will stay through June.")
+            "We have not yet seen the typical seasonal improvement in volumes.", "Elevated freight rates will stay through June.", "Revenue will decrease as the contract expires.", "We expect fewer orders from our largest customer.",
+            "Credit quality may deteriorate.", "Volatile commodity prices will pressure margins.", "Beyond normal seasonality, demand is weakening.",
+            "Customers are delaying orders longer than they typically do.")
     left = {"told_as: a caution": ("The rate could be higher or lower next quarter.", "Rent spreads can be volatile when leases slip.", "Q4 is our toughest quarter.",
-                                   "The used car market typically softens in Q4.", "We can offer no assurance on the sale, which may be delayed.", "If we fall behind, our share drops."),
-            "told_as: no harm named": ("The market is becoming more selective about how demand is financed.", "Our cost per unit will be 10% down.")}
+                                   "The used car market typically softens in Q4.", "We can offer no assurance on the sale, which may be delayed.", "If we fall behind, our share drops.",
+                                   "We see no risk to the timeline.", "We expect lower costs next year."),
+            "told_as: no harm named": ("The market is becoming more selective about how demand is financed.", "The new model has a different profile than licensing.")}
     said = [*kept, *(t for ts in left.values() for t in ts)]
     risk = lambda t, k: {"risk": t, "told_as": k, "source": "T0", "quote": t}
     got = [check(said=" ".join(said), risks=[risk(t, "may_go_wrong")]) for t in said]
     assert [t for t, g in zip(said, got) if g["risks"]] == list(kept)
     assert {t: g["dropped"][0]["why"] for t, g in zip(said, got) if not g["risks"]} == {t: why for why, ts in left.items() for t in ts}
     assert all(check(said=" ".join(said), risks=[risk(t, "going_wrong")])["risks"] for t in said)
+    long = {**risk("a maturity wall in a much different market", "may_go_wrong"), "quote": "The maturity wall could show areas of stress, though spreads can be volatile."}
+    assert check(said=long["quote"], risks=[long])["risks"]          # the harm may stand in the quote; a caution there drops nothing
 
 
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
