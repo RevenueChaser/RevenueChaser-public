@@ -204,6 +204,24 @@ def test_a_refused_session_says_ibkrs_reason_and_closes_the_socket(monkeypatch):
     assert sock.closed
 
 
+def test_an_indexs_late_price_is_asked_alone_and_is_never_a_quote(lane):
+    src, sock = lane
+    src.subscribe_late("SPX")
+    src.subscribe("AAPL")
+    src.poll()
+    kinds = [m for _, m in sock.sent if m[0] in ("1", "59")]
+    assert [m[0] for m in kinds] == ["59", "1", "59", "1"]                  # late for this one request only
+    assert (kinds[0][2], kinds[2][2]) == ("3", "1") and kinds[1][4:6] == ["SPX", "IND"] and kinds[3][4] == "AAPL"
+    rid = kinds[1][2]
+    sock.chunks.append(frame(1, 6, rid, 68, 7240.55, 0, 0) + frame(1, 6, rid, 75, 7200.0, 0, 0) + frame(1, 6, rid, 67, -1, 0, 0)
+                       + frame(4, 2, rid, 10167, "Displaying delayed market data", ""))
+    assert src.poll() == [("late", "SPX", {"last": 7240.55}), ("late", "SPX", {"close": 7200.0}),
+                          ("late_error", "SPX", 10167, "Displaying delayed market data")]
+    src.unsubscribe_late("SPX")
+    src.poll()
+    assert sock.sent[-1][1] == ["2", "2", rid]
+
+
 def test_an_option_line_gives_its_quote_and_its_trades(lane):
     src, sock = lane
     contract = ibkr_tws.OptionContract(777, "AAPL", "20270115", 250.0, "C", "AAPL")

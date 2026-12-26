@@ -7,15 +7,19 @@ An expiry has few strikes when it opens and IBKR adds more as the price moves, s
 the near ones again, the longest unread first, and adds the contracts the list does not hold. Nothing is removed. A
 failure there ends the run as done (0): the loop around this script restarts the gateway on 3, which would cut the live
 prices.
+An index (INDEXES) is read for its nearest INDEX_EXPIRIES expiries only: the live option flow needs four, and the whole
+SPX chain alone is 30,520 contracts (8 Dec). A failure there costs that index a night, nothing else.
 The nightly run uses the copy in the data folder, beside the three csv files it reads and writes."""
 import csv, datetime as dt, sys
 from pathlib import Path
-from ib_async import IB, Stock, Option
+from ib_async import IB, Index, Stock, Option
 
 OUT = Path(__file__).resolve().parent
 NAMES, CONTRACTS, DONE = OUT / "names.csv", OUT / "contracts_all.csv", OUT / "done_all.csv"  # every strike from 3 Dec 21:40 (avo); contracts.csv/done.csv are the +-30 % first pass
 MAX_DAYS = None  # no filter at all (avo 3 Dec 22:19: "hic filtre yapmadan")
 REREAD_DAYS = 28
+INDEXES = {"SPX": "CBOE", "NDX": "NASDAQ", "RUT": "RUSSELL", "VIX": "CBOE"}  # core/providers/ibkr_tws.py INDEXES; this file runs alone
+INDEX_EXPIRIES = 8
 REREAD_CONTRACTS = 15_000  # a night, the new expiries counted in; the gateway hung after 34 to 37 thousand (3-4 Dec), and 28 days hold about 66,500
 FIELDS = ["conId", "symbol", "expiry", "right", "strike", "tradingClass", "multiplier", "added"]
 
@@ -80,6 +84,18 @@ def main():
                 except Exception as err:  # timeout: the contract service stalled
                     log(f"{sym} {e}: failed ({err!r}); stopping, {added} contracts added"); return 3
             log(f"{sym}: {len(exps)} expiries, total added so far {added}")
+        for sym, exchange in INDEXES.items():
+            try:
+                idx = Index(sym, exchange, "USD"); ib.qualifyContracts(idx)
+                chs = [x for x in ib.reqSecDefOptParams(sym, "", "IND", idx.conId) if x.exchange == "SMART"]
+                exps = sorted({e for x in chs for e in x.expirations if e >= today.strftime("%Y%m%d")})[:INDEX_EXPIRIES]
+                for e in exps:
+                    if (sym, e) not in done:
+                        got, new = read(sym, e)
+                        seen, added = seen + got, added + new
+                log(f"{sym}: the nearest {len(exps)} expiries, total added so far {added}")
+            except Exception as err:
+                log(f"{sym}: failed ({err!r}); its other expiries wait for the next night")
         queue, reads, late, failed = reread_queue(done_rows, today), 0, 0, 0
         for sym, e in queue:
             if seen >= REREAD_CONTRACTS or failed == 2:     # one pair that always fails must not hold up the others

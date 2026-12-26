@@ -9,6 +9,8 @@
   ingest's heartbeat would go stale. A frame cut by the window stays in the client's buffer for the next poll.
 - A price that is missing, negative or 0 is dropped, so "no bid now" never overwrites a real bid. Delayed ticks (66-68)
   are not read: a late price is never shown as live.
+- The one place a late price is asked for is ``subscribe_late``: an index the account has no live price of. It comes as its
+  own event, never as a quote.
 - An answer for a request id no longer held (after a cancel) is dropped.
 
 Framing read off ``ib_async`` 2.1.0: ``HISTORICAL_DATA`` (17) rows are ``date, open, high, low, close, volume, average,
@@ -31,8 +33,10 @@ POLL_WINDOW_S = 0.25
 OPEN_TIMEOUT_S = 10.0
 CANCEL_HISTORICAL_DATA, HISTORICAL_DATA_UPDATE = 25, "90"
 TICK_STRING, TICK_RT_VOLUME, RT_VOLUME_GENERIC = "46", 48, "233"
-ERRORS = {"quote": "error", "bars": "bar_error", "option": "option_error"}
+ERRORS = {"quote": "error", "bars": "bar_error", "option": "option_error", "late": "late_error"}
 PRICES = {tws.TICK_BID: "bid", tws.TICK_ASK: "ask", tws.TICK_LAST: "last"}
+LATE_PRICES = {tws.TICK_LAST: "last", tws.TICK_CLOSE: "close", **tws.DELAYED_TICKS}
+LIVE, DELAYED = 1, 3         # market data types
 
 
 class IbkrSource:
@@ -66,6 +70,15 @@ class IbkrSource:
 
     def unsubscribe(self, sym: str) -> None:
         self._cancel("quote", sym)
+
+    def subscribe_late(self, sym: str) -> None:
+        """The price 15 minutes late. The three messages leave in one send, so every other request stays live."""
+        self._ask("late", sym, tws.contract_for(sym), lambda rid, c: (tws.REQ_MKT_DATA, 11, rid, *c.fields(), False, "", False, False, ""))
+        self.queue.append(tws.encode(tws.REQ_MARKET_DATA_TYPE, 1, DELAYED) + self.queue.pop()
+                          + tws.encode(tws.REQ_MARKET_DATA_TYPE, 1, LIVE))
+
+    def unsubscribe_late(self, sym: str) -> None:
+        self._cancel("late", sym)
 
     def subscribe_bars(self, sym: str) -> None:
         self._ask("bars", sym, tws.contract_for(sym), lambda rid, c: (
@@ -147,8 +160,9 @@ class IbkrSource:
                     return (what, sym, {PRICES[tick]: None})     # nobody bids: the old bid must not set a midpoint
                 if not sym or value is None:
                     return None
-                if kind == tws.TICK_PRICE and tick in PRICES and value > 0:
-                    return (what, sym, {PRICES[tick]: value})
+                prices = LATE_PRICES if what == "late" else PRICES
+                if kind == tws.TICK_PRICE and tick in prices and value > 0:
+                    return (what, sym, {prices[tick]: value})
                 if kind == tws.TICK_SIZE and tick == tws.TICK_VOLUME:
                     return (what, sym, {"vol": value})
             elif kind == TICK_STRING and int(f[2]) in self.held and int(f[3]) == TICK_RT_VOLUME:
