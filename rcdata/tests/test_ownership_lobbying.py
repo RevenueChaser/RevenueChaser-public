@@ -204,6 +204,22 @@ def test_an_alias_the_spine_does_not_hold_is_said(lda):
     assert "alias ticker(s) the spine does not hold, left unnamed: amazoncom services (AMZN)" in _run()["note"]
 
 
+def test_an_alias_follows_its_company_to_a_new_ticker_2784(lda, monkeypatch):
+    """Paramount's PSKY became SKYD, and its 66 reports lost their company. An alias the spine holds stays."""
+    con = duckdb.connect(str(serving.live_path("spine")))
+    con.execute("CREATE TABLE security_history (ticker TEXT, gvkey TEXT, iid TEXT, field TEXT, value TEXT, "
+                "valid_from DATE, valid_to DATE, source TEXT)")
+    con.executemany("INSERT INTO security_history VALUES (?, ?, '01', 'tic', ?, ?, ?, 'wrds/sec_idhist')", [
+        ["TWIN", "3", "OLDT", date(2001, 1, 1), date(2005, 1, 1)],
+        ["ACME", "1", "OLDT", date(2020, 1, 1), date(2026, 10, 6)],
+        ["ACME", "1", "GOOG", date(1999, 1, 1), date(2001, 1, 1)]])
+    con.close()
+    monkeypatch.setitem(lobbying.ALIASES, "acme services", "OLDT")
+    monkeypatch.setitem(lobbying.ALIASES, "search", "GOOG")
+    assert lobbying.key_tickers({"acme services", "search"}) == {"acme services": ("ACME", "lda:alias"),
+                                                                 "search": ("GOOG", "lda:alias")}
+
+
 def test_a_source_that_knows_no_first_page_hides_no_stored_page(lda, http_mock):
     _run()
     http_mock.routes[:] = [("lda.gov/api/v1/filings/", b"{}", 404, {})]
@@ -260,7 +276,7 @@ def test_a_client_name_is_cleaned(name, key):
     ("TARGA RESOURCES PARTNERS LP", "TRGP"), ("ENERGY TRANSFER PARTNERS", "ET"),
     ("GENERAL DYNAMICS LAND SYSTEMS INC.", "GD"), ("CONSOLIDATED EDISON COMPANY OF NEW YORK INC", "ED"),
     ("BERKSHIRE HATHAWAY ENERGY", "BRK-B"), ("RAI SERVICES COMPANY", "BTI"),
-    ("PARAMOUNT SKYDANCE CORPORATION", "PSKY"), ("PARAMOUNT GLOBAL (FORMERLY VIACOMCBS INC.)", "PSKY"),
+    ("PARAMOUNT SKYDANCE CORPORATION", "SKYD"), ("PARAMOUNT GLOBAL (FORMERLY VIACOMCBS INC.)", "SKYD"),
     ("HONEYWELL TECHNOLOGIES, FORMERLY REPORTED AS, HONEYWELL INTERNATIONAL INC.", "HON")])
 def test_the_large_filers_have_an_alias(name, ticker):
     assert lobbying.ALIASES[lobbying.client_key(name)] == ticker

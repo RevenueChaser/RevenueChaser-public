@@ -46,7 +46,7 @@ import duckdb
 from ....core import calendar
 from ....core.biotech.sponsor import normalise_sponsor
 from ... import retried_issues
-from .. import base
+from .. import base, ticker_history
 from ..spine.stage import partitions
 from . import KIND, common
 
@@ -92,7 +92,7 @@ ALIASES: dict[str, str | None] = {
     "johnson and johnson services": "JNJ", "live oak bank": "LOB", "lyondell chemical": "LYB",
     "mastercard worldwide": "MA", "molson coors beverage company usa": "TAP", "national grid usa": "NGG",
     "northrop grumman systems": "NOC", "oracle america": "ORCL", "pacific gas and electric": "PCG",
-    "paramount global": "PSKY", "paramount skydance": "PSKY", "parker meggitt": "PH", "pmi us corporate services": "PM",
+    "paramount global": "SKYD", "paramount skydance": "SKYD", "parker meggitt": "PH", "pmi us corporate services": "PM",
     "polaris industries": "PII", "rai services": "BTI", "rio tinto services": "RIO", "rocket lab usa": "RKLB",
     "sanofi us services": "SNY", "santander holdings usa": "SAN", "sap america": "SAP", "shell usa": "SHEL",
     "spotify usa": "SPOT", "state street bank and trust": "STT", "sylvamo north america": "SLVM", "t mobile": "TMUS",
@@ -198,13 +198,15 @@ def mark_effective(rows: list[dict]) -> list[dict]:
 
 
 def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
-    """``{client_key: (ticker, ticker_source)}``: the alias, else the one spine company with that cleaned name (of its
+    """``{client_key: (ticker, ticker_source)}``: the alias (a renamed ticker as its company's of today: PSKY is SKYD
+    since 6 Oct 2026, #2784), else the one spine company with that cleaned name (of its
     share classes one on avo's own list first: Comcast is CMCSA, not its note CCZ; with none there, the first by the
     alphabet), else none."""
     from ... import read
 
     names, ciks = common.spine_names(), common.spine_ciks() or {}
     mine = set(read.my_universe_tickers() or ())
+    renamed = {p.symbol: p.ticker for p in ticker_history.periods()}       # by date, so the last company to hold it
     companies: dict[str, dict[str, list[str]]] = {}
     for ticker, name in names.items():
         key = normalise_sponsor(name)
@@ -213,7 +215,7 @@ def key_tickers(keys: set[str]) -> dict[str, tuple[str | None, str | None]]:
     out: dict[str, tuple[str | None, str | None]] = {}
     for key in keys:
         if key in ALIASES:
-            ticker = ALIASES[key]
+            ticker = ALIASES[key] if ALIASES[key] in names else renamed.get(ALIASES[key])
             out[key] = (ticker, BY_ALIAS) if ticker in names else (None, None)
         else:
             hits = list(companies.get(key, {}).values())
