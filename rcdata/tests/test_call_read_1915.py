@@ -184,7 +184,7 @@ def test_a_result_of_the_same_size_is_no_guide_in_the_release():
     assert marked("Outlook\n\nFree cash flow\n\n$300 million") is True                      # a table's cells
 
 
-@pytest.mark.parametrize("low, high, marks", [(4.0, 4.2, (True, False)), (4.1, 4.3, (False, True))])
+@pytest.mark.parametrize("low, high, marks", [(4.0, 4.2, (True, False)), (4.1, 4.3, (False, True)), (4.1, 4.2, (False, True))])
 def test_a_guide_is_held_against_the_release_in_one_scale_and_one_name_of_the_year(low, high, marks):
     release, call = "We expect fiscal 2026 revenue of $4,000 to $4,200 million", f"we see revenue of ${low} to ${high} billion"
     rows = [item(metric="revenue", period="fiscal 2026", low=4000, high=4200, unit="USD million", source="R1", quote=release),
@@ -202,6 +202,10 @@ def test_a_guide_in_millions_may_be_told_in_billions():
     assert [g["unit"] for g in got["guide"]] == ["USD million"]
     got = cr.check(cr.parse(json.dumps({"guide": [{**row, "high": 1.025}]})), cr.build_user("ACME", "2026Q2", turns, None))
     assert (got["guide"][0]["low"], got["guide"][0]["high"]) == (975, 1025)
+    turns = [{**TURNS[1], "content": "We expect revenue of $0.9 to $1.1 billion"}]              # the scale said once
+    row = {**row, "low": 0.9, "high": 1.1, "quote": turns[0]["content"]}
+    got = cr.check(cr.parse(json.dumps({"guide": [row]})), cr.build_user("ACME", "2026Q2", turns, None))
+    assert (got["guide"][0]["low"], got["guide"][0]["high"]) == (900, 1100)
 
 
 def test_an_unanswered_question_keeps_its_label():

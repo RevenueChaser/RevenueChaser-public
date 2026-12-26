@@ -211,6 +211,10 @@ def test_a_quarter_named_by_its_last_day_is_last_years_a_year_before(ended, call
     assert judged(quote, call, more, value=40, change=3)[2] == change
 
 
+def test_cents_beside_dollars_are_dollars():
+    assert judged("EPS was $1.02 versus 97 cents a year ago", name="EPS", value=1.02, prior=97, unit="USD")[1] == 0.97
+
+
 def test_a_quote_takes_the_heading_of_the_paragraph_it_stands_in():
     text = ("Highlights, year over year:\n\n• Stores rose\n\n• Costs rose\n\nCompared to the first quarter of 2026:\n\n"
             "• Revenue increased 8% to $40 million")

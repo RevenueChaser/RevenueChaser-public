@@ -165,6 +165,8 @@ _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 #: A figure's scale, right behind it, in words or as the letter the releases write ("$7.1B").
 _SCALE_WORD = re.compile(r"\s*(?:(?i:(thousand|million|billion|trillion)s?)\b|([MB])\b)")
+#: The rest of a range whose scale is said once, at its end ("$0.9 to $1.1 billion").
+_RANGE_REST = re.compile(rf"\s*(?:to|-|–)\s*[^\w\s]?(?:{_NUMBER.pattern})")
 _SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9, "trillion": 1e12, "M": 1e6, "B": 1e9}
 _BILLIONS = re.compile(rf"({_NUMBER.pattern})\s*(?:billion|bn)\b", re.I)
 _PERCENT = re.compile(r"\s*(?:%|percent\b)", re.I)
@@ -700,16 +702,25 @@ def _figure(value: float, quote: str, percent: bool = False, unit: str = "") -> 
     the quote writes another scale (:func:`_in_unit`)."""
     def same(m: re.Match) -> bool:
         have = float(m[0].replace(",", ""))
-        own, of = _scale(quote[m.end():]), _unit_scale(unit)
-        return abs((round(have * own / of, 6) if own and of else have) - value) <= 1e-9 * max(1.0, value)
+        return abs((round(have * _to_unit(quote[m.end():], unit), 6) if unit else have) - value) <= 1e-9 * max(1.0, value)
 
     at = [m for m in _NUMBER.finditer(quote) if same(m) and not (m.start() and quote[m.start() - 1].isalpha())]
     return next((m for m in at if percent and _PERCENT.match(quote, m.end())), at[0] if at else None)
 
 
 def _scale(text: str) -> float | None:
-    m = _SCALE_WORD.match(text)
+    """The scale of the figure that ``text`` follows, or None when none is written."""
+    rest = _RANGE_REST.match(text)
+    m = _SCALE_WORD.match(text, rest.end() if rest else 0)
     return _SCALES[(m[1] or "").lower() or m[2]] if m else None
+
+
+def _to_unit(text: str, unit: str) -> float:
+    """What a figure is multiplied by to stand in ``unit``; ``text`` is what follows it in the quote."""
+    if re.match(r"\s*cents?\b", text, re.I) and re.fullmatch(r"[A-Z]{3}|\$", unit.strip()):
+        return 0.01
+    own, of = _scale(text), _unit_scale(unit)
+    return own / of if own and of else 1.0
 
 
 def _unit_scale(unit: str) -> float | None:
@@ -719,8 +730,8 @@ def _unit_scale(unit: str) -> float | None:
 def _in_unit(value: float | None, quote: str, unit: str) -> float | None:
     """``value`` in the item's ``unit``: "$970 million" beside a unit of USD billion is 0.97."""
     at = _figure(abs(value), quote) if value is not None else None
-    own, of = _scale(quote[at.end():]) if at else None, _unit_scale(unit)
-    return round(value * own / of, 6) if own and of and own != of else value
+    ratio = _to_unit(quote[at.end():], unit) if at else 1.0
+    return value if ratio == 1.0 else round(value * ratio, 6)
 
 
 def move_sign(value, quote: str, percent: bool = False) -> str:
@@ -906,7 +917,7 @@ def _mark_number(it: dict, call: Call | None, src: dict[str, tuple[str, str]]) -
         size = abs(it["change"])
         percent = "%" in it["change_unit"] or "percent" in it["change_unit"].lower()
         sign = _change_sign(size, quote, percent)
-        if "loss" in it["name"].lower() and re.search(r"improv|better|worse", quote, re.I):
+        if "loss" in f"{it['name']} {quote}".lower() and re.search(r"improv|better|worse", quote, re.I):
             sign = ""                                                       # "net loss improved 8%": up or down?
         if sign and not _vs_last_year(size, quote, percent, call, _list_heading(it["source"], src)):
             bare = percent and not re.search(r"\b(?:from|versus|vs|compared)\b", quote, re.I) and not _SEQUENTIAL.search(_NAMED_QUARTER.sub(" sequential ", quote)) and not _LAST_YEAR.search(quote)
@@ -980,7 +991,7 @@ def _in_release(g: dict, release: list[str]) -> bool:
     for n, text in enumerate(release):
         if not name or any(w in _fold(text) for w in name):
             near = " ".join(release[n:n + 3])
-            if not _AHEAD.search(near) and not any(len(t) < 120 and _AHEAD.search(t) for t in release[max(0, n - 12):n]):
+            if not _AHEAD.search(near) and not any(len(t) < 120 and _AHEAD.search(t) for t in release[max(0, n - 40):n]):
                 continue                                                    # last quarter's own figure, not the guide's
             if numbers_written(figures, near, g.get("unit") or "") if figures else quoted(g.get("words") or "", near):
                 return True
@@ -990,7 +1001,7 @@ def _in_release(g: dict, release: list[str]) -> bool:
 def _rounds_to(short: float, long: float) -> bool:
     """Whether ``short`` is ``long`` told with fewer digits ("$179 million" for $179.4 million)."""
     digits = len(repr(short).partition(".")[2].rstrip("0"))
-    return abs(round(long, digits) - short) < 1e-9 * max(1.0, abs(short))
+    return abs(round(long, digits) - short) < 1e-9 * max(1.0, abs(short)) and abs(long - short) <= 0.003 * abs(long)
 
 
 def _guided(g: dict) -> tuple[str, str]:
