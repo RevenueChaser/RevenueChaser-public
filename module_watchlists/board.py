@@ -8,7 +8,7 @@ What a row's numbers are, by the symbol's ``coverage`` (``module_watchlists/symb
 
 - ``us_equity`` — the prices store's split-basis bars (``prices.bars``): last close, the change against the close
   before it, that session's volume and the average over the last ``VOLUME_SESSIONS`` bars with a volume. The market
-  cap is the company's, the sum over its listed classes, as TradingView shows it (``prices.latest``
+  cap is the company's, the sum over its listed common classes, as TradingView shows it (``prices.latest``
   ``issuer_market_cap``; the class's own where that is missing, #2407). The company name is the spine's
   (``identity.security``).
 - ``market_series`` — the series' own newest two observations (``market.series``): a level and its change, with no

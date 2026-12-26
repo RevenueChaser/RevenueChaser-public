@@ -24,7 +24,7 @@ from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.prices import actions, bars, cover_shares, floats, serving as prices_serving, wrds_history
 
-from .prices_fixture import ALPHABET, SPINE, BarsAnswer, bar, seed_secd, write_spine
+from .prices_fixture import ALPHABET, SPINE, BarsAnswer, bar, seed_secd, seed_tpci, write_spine
 
 DAYS = [date(2026, 10, 20), date(2026, 10, 21), date(2026, 10, 22), date(2026, 10, 23), date(2026, 10, 26),
         date(2026, 10, 27)]
@@ -339,6 +339,7 @@ def test_a_listed_class_the_spine_lacks_gets_bars_and_counts_in_the_issuer_cap(h
     _bars_answer(http_mock, {**RAW, "BRK.A": [720_000.0 + i for i in range(6)]},
                  {**ALL, "BRK.A": [720_000.0 + i for i in range(6)]})
     _shares_and_floats(extra={"072726:01": ("BRK.A", [(d, 720_000.0 + i) for i, d in enumerate(DAYS)], 540_000)})
+    seed_tpci({"072726:01": "0"})
     a, b = "us-gaap:CommonClassAMember", "us-gaap:CommonClassBMember"
     base.upsert_partition([{"cik": "1067983", "accession": "0001067983-26-000040", "form": "10-Q",
                             "filed": date(2026, 8, 3), "period_end": date(2026, 6, 30), "class_member": m,

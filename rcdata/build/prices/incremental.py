@@ -204,8 +204,8 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     ``shares_class`` (``rebuild_shares``: the dataset's own step, run here because the covers are an input to the
     scope), and narrow the WRDS staging to the slice the rebuilt rows need (:func:`restrict`).
 
-    Called after the identity (``_universe``, ``_permno_link``, ``_gvkey_alias``, Alpaca's ``_act``) is built over
-    the whole history and before anything served is replaced: the served tables are still the live file's."""
+    Called after the identity (``_universe``, ``_permno_link``, ``_gvkey_alias``, ``_common_class``, Alpaca's ``_act``)
+    is built over the whole history and before anything served is replaced: the served tables are still the live file's."""
     from . import serving as s
     from . import split_days
     plan = ctx.incremental
@@ -248,6 +248,8 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
         alias = con.execute(f"SELECT security_id FROM ({diff}) WHERE what IN ('alias', 'predecessor') "
                             f"UNION SELECT key FROM ({diff}) WHERE what IN ('alias', 'predecessor')").fetchall()
         link = con.execute(f"SELECT DISTINCT security_id FROM ({diff}) WHERE what = 'link'").fetchall()
+        # A class that became or stopped being common stock (a corrected type) restates its issuer's cap on every day.
+        common = con.execute(f"SELECT DISTINCT security_id FROM ({diff}) WHERE what = 'common'").fetchall()
     else:
         # A live file built before its identity was recorded: what it serves stands in for it, once. A name that
         # joined is one the live file serves nothing of though Compustat prices it (a member with no Compustat
@@ -265,11 +267,12 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
                             "UNION SELECT DISTINCT security_id FROM _gvkey_alias "
                             "WHERE security_id IN (SELECT security_id FROM _universe) "
                             "UNION SELECT DISTINCT gid FROM _gvkey_alias").fetchall()
-        link = []
+        link = common = []
         words.append("no identity recorded in the live file (a PERMNO link change is not seen this once)")
     add(universe)
     add(alias)
     add(link)
+    add(common)
     # Yahoo's bars (``yfinance/bars``): one file per ticker holds its whole history (``period="max"``), rewritten
     # only when its bars changed, so the name of a changed file is rebuilt whole, keyed as ``serving.YAHOO_BARS`` is.
     from .. import base
@@ -420,7 +423,8 @@ IDENTITY_SQL = """
     SELECT 'universe' AS what, CAST(NULL AS TEXT) AS key, security_id, CAST(NULL AS TEXT) AS how FROM _universe
     UNION ALL SELECT 'link', CAST(permno AS TEXT), security_id, how FROM _permno_link
     UNION ALL SELECT 'alias', gid, security_id, NULL FROM _gvkey_alias
-    UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}"""
+    UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}
+    UNION ALL SELECT 'common', NULL, security_id, NULL FROM _common_class"""
 
 
 def identity_sql() -> str:

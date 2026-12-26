@@ -136,6 +136,16 @@ def seed_secd(series: dict, run_id: str = "seed") -> None:
                          wrds_history.partition_path("secd", year), order="gvkey, iid, datadate")
 
 
+def seed_tpci(types: dict[str, str]) -> None:
+    """Compustat's ``comp.security`` snapshot of the spine's ``wrds/sec_idhist``: ``gvkey:iid`` to its issue type."""
+    from revenuechaser.rcdata.build.prices import stage
+    from revenuechaser.rcdata.build.spine import wrds
+    stage.write_rows([{"gvkey": sid.split(":")[0], "iid": sid.split(":")[1], "tpci": t, "exchg": 11,
+                       "source_as_of": date(2026, 10, 27), "fetched_at": 1.0, "run_id": "seed"}
+                      for sid, t in types.items()], wrds.SECURITY + wrds.PROVENANCE,
+                     wrds.parquet_dir("wrds/sec_idhist") / "snapshot=2026-10-27" / "security.parquet")
+
+
 def master_index(lines) -> bytes:
     """``daily-index/<year>/QTR<n>/master.<YYYYMMDD>.idx``: the preamble, the header, the dashes, the rows."""
     head = ["Description:           Master Index of EDGAR Dissemination Feed",
