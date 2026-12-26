@@ -5,7 +5,7 @@ by CIK would start empty (Sysco, 16 Dec 2026). The hand list ``successor_ciks.cs
 the pairs a person wrote; this module finds the others. The spine's ``security_history`` says that a ticker's CIK
 changed, and the Parquet the fetch already holds says whether the two are one company:
 
-(a) the new number filed an 8-K12B, the SEC's successor form;
+(a) the new number filed an 8-K12B, the SEC's successor form, around the day the ticker moved;
 (b) the old number ended its registration around that day: a 25-NSE, 15-12B or 15-12G;
 (c) the old number has annual figures filed before that day, and the new one has none;
 (d) where both report the same figure for the same period, most of them agree.
@@ -14,8 +14,11 @@ Read on the SEC's lists on 26 Dec 2026: (a) and (b) hold for all 11 pairs of the
 the old number ending 0 to 6 days after the 8-K12B. A ticker another company took over fails (a) or (c): SUPN's new
 holder, the former Indivior, has older annual reports of its own.
 
-Anything less is never joined: it is a build issue that names the ticker and both numbers (:func:`issues`). So is a
-pair this module joined, until a person writes its row into the hand list, which always wins.
+One case they cannot tell apart until the new number's first report: a new holding company that took the ticker of
+a company it bought, not its predecessor's. So a joined pair stays a build issue too.
+
+Anything less is never joined: it is a build issue that names the ticker and both numbers (:func:`issues`). A row
+in the hand list settles either kind and always wins.
 """
 from __future__ import annotations
 
@@ -34,6 +37,9 @@ SUCCESSOR_FORM = "8-K12B"
 END_FORMS = ("25-NSE", "15-12B", "15-12G")
 #: How many days before and after the 8-K12B the old number's end is looked for. Viper's 15-12G came after 58 days.
 END_BEFORE, END_AFTER = 5, 60
+#: How many days the ticker file may show the new CIK before and after the 8-K12B. A move an old, sparse snapshot
+#: dates later than that is left to a person.
+MOVED_BEFORE, MOVED_AFTER = 5, 30
 #: The figures compared in (d), and how far two may lie apart: a successor's first report may round to millions.
 COMPARED = ("total_assets", "net_income", "revenue")
 COMPARE_WITHIN = 0.01
@@ -52,8 +58,9 @@ class Move:
     day: date | None = None
 
 
-def changed(rows: Iterable[dict]) -> dict[tuple[str, str], tuple[str, ...]]:
-    """``{(old CIK, new CIK): tickers}`` of the companies of ``rows`` whose ticker had another CIK in an earlier SEC
+def changed(rows: Iterable[dict]) -> dict[tuple[str, str], tuple[tuple[str, ...], date]]:
+    """``{(old CIK, new CIK): (tickers, the day the last of them left the old one)}`` of the
+    companies of ``rows`` whose ticker had another CIK in an earlier SEC
     snapshot. A CIK that some ticker holds today is no old number: its company goes on under another ticker."""
     now = {r["ticker"]: cik for r in rows if (cik := common.norm_cik(r.get("cik")))}
     if not now:
@@ -66,16 +73,18 @@ def changed(rows: Iterable[dict]) -> dict[tuple[str, str], tuple[str, ...]]:
         if not con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = 'security_history'").fetchone():
             return {}
         found = con.execute("""
-            SELECT DISTINCT ticker, value FROM security_history
-            WHERE field = 'cik' AND valid_to IS NOT NULL AND value IS NOT NULL ORDER BY ticker, value""").fetchall()
+            SELECT ticker, value, max(valid_to) FROM security_history
+            WHERE field = 'cik' AND valid_to IS NOT NULL AND value IS NOT NULL
+            GROUP BY ticker, value ORDER BY ticker, value""").fetchall()
         held = {common.norm_cik(r[0]) for r in con.execute("SELECT DISTINCT cik FROM security").fetchall()}
     finally:
         con.close()
-    out: dict[tuple[str, str], tuple[str, ...]] = {}
-    for ticker, value in found:
+    out: dict[tuple[str, str], tuple[tuple[str, ...], date]] = {}
+    for ticker, value, left in found:
         old, new = common.norm_cik(value), now.get(ticker)
         if old and new and old != new and old not in held:
-            out[(old, new)] = (*out.get((old, new), ()), ticker)
+            tickers, last = out.get((old, new), ((), left))
+            out[(old, new)] = ((*tickers, ticker), max(last, left))
     return out
 
 
@@ -117,11 +126,12 @@ def _agree(con: duckdb.DuckDBPyConnection, old: str, new: str) -> tuple[int, int
     return len(both), sum(abs(a[k] - b[k]) <= COMPARE_WITHIN * max(abs(a[k]), abs(b[k])) for k in both)
 
 
-def _judge(con: duckdb.DuckDBPyConnection, old: str, new: str) -> tuple[str, str, date | None]:
+def _judge(con: duckdb.DuckDBPyConnection, old: str, new: str, moved: date) -> tuple[str, str, date | None]:
     """``(status, why, the 8-K12B's day)`` of a pair no row of the hand list speaks of."""
-    forms = _filed(con, new, (SUCCESSOR_FORM,))
+    forms = [f for f in _filed(con, new, (SUCCESSOR_FORM,))
+             if f[0] - timedelta(MOVED_BEFORE) <= moved <= f[0] + timedelta(MOVED_AFTER)]
     if not forms:
-        return LOOK, f"no {SUCCESSOR_FORM} under {new}", None
+        return LOOK, f"no {SUCCESSOR_FORM} under {new} around the ticker's move of {moved}", None
     day, _, accession = forms[0]
     ends = [d for d, _, _ in _filed(con, old, END_FORMS)
             if day - timedelta(END_BEFORE) <= d <= day + timedelta(END_AFTER)]
@@ -134,7 +144,8 @@ def _judge(con: duckdb.DuckDBPyConnection, old: str, new: str) -> tuple[str, str
     both, same = _agree(con, old, new)
     if both and same * 2 <= both:
         return LOOK, f"only {same} of {both} figures of the same periods agree", day
-    return JOINED, f"{SUCCESSOR_FORM} {accession} of {day}, {old} ended {ends[0]}", day
+    return JOINED, (f"{SUCCESSOR_FORM} {accession} of {day}, {old} ended {ends[0]}, "
+                    + (f"{same} of {both} figures agree" if both else "no figure to compare yet")), day
 
 
 def review(rows: Iterable[dict]) -> list[Move]:
@@ -147,7 +158,7 @@ def review(rows: Iterable[dict]) -> list[Move]:
     out = []
     con = duckdb.connect()
     try:
-        for (old, new), tickers in sorted(pairs.items()):
+        for (old, new), (tickers, moved) in sorted(pairs.items()):
             if (old, new) in denied:
                 move = Move(tickers, old, new, DENIED, "marked no in the list")
             elif cik_history.successor(old, seed) == new:
@@ -155,7 +166,7 @@ def review(rows: Iterable[dict]) -> list[Move]:
             elif old in seed or olds.count(old) > 1:
                 move = Move(tickers, old, new, LOOK, f"{old} has another successor")
             else:
-                move = Move(tickers, old, new, *_judge(con, old, new))
+                move = Move(tickers, old, new, *_judge(con, old, new, moved))
             out.append(move)
     finally:
         con.close()

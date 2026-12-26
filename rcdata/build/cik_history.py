@@ -10,7 +10,7 @@ Two sources, read together:
   but only as far back as our snapshots go. The ownership naming reads it (``ownership/common.py``).
 - **The seed file** ``successor_ciks.csv``, this module's data: hand-reviewed pairs that predate our snapshots.
   It is edgartools' ``edgar/reference/data/successor_registrants.csv`` at upstream ``479d350`` (MIT), copied
-  column for column, and the note of each row is theirs; the rows from Navient on (Oct 2026) are ours, each with
+  as it was, and the note of each row is theirs; the rows from Navient on (Oct 2026) are ours, each with
   the accession that proves it. It is a short list of known pairs, never a census, and
   nothing in this repository has to be kept in step with it. A row whose ``join`` says ``no`` is a ticker another
   company took over: looked at, and never joined (#2950).

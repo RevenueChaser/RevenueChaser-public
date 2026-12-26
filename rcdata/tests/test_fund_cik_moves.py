@@ -84,6 +84,29 @@ def test_with_no_successor_form_it_is_named_and_never_joined():
     assert kind == "cik_needs_a_look" and "no 8-K12B" in detail and "no annual figures now" in detail
 
 
+@pytest.mark.parametrize("left, status", [(date(2026, 12, 11), "joined"), (date(2026, 12, 10), "look"),
+                                          (date(2027, 1, 15), "joined"), (date(2027, 1, 16), "look")])
+def test_the_successor_form_has_to_be_of_the_days_the_ticker_moved(left, status):
+    """An 8-K12B from an older reorganisation of the company that took the ticker over proves nothing."""
+    a_real_move()
+    fx.spine(rows=[SYY], history=[{**MOVED, "valid_to": left}])
+    assert only().status == status, only().why
+
+
+def test_a_pair_the_spine_alone_ends_leaves_the_served_file_too():
+    """No partition changes when a second ticker is found to have left the same number, so nothing but the open move
+    itself can mark the company."""
+    a_real_move()
+    fx.run(tables.NAME, "2026-12-18")
+    served = "SELECT count(*) FROM fundamental_fact WHERE cik = ? AND field = 'revenue'"
+    assert fx.q(served, NEW) == [(2,)]
+    fx.spine(rows=[SYY, {**SYY, "ticker": "NEXT", "cik": OTHER}],
+             history=[MOVED, {**MOVED, "ticker": "NEXT", "cik": OTHER}])
+    check = fx.run(tables.NAME, "2026-12-19", allow_shrink=True)
+    assert "built on the live file" in (check.get("note") or ""), check
+    assert fx.q(served, NEW) == [(0,)]
+
+
 @pytest.mark.parametrize("end", [date(2026, 12, 10), date(2027, 2, 15)])
 def test_an_old_number_that_did_not_end_around_that_day_is_not_joined(end):
     a_real_move()
@@ -159,6 +182,25 @@ def test_the_old_numbers_files_are_read_before_it_can_be_judged():
     (common.parquet_dir(filings.NAME) / f"cik={OLD}" / "filings.parquet").unlink()
     assert only().status == "look"
     assert cik_moves.to_read(common.universe()) == {OLD: DAY}
+
+
+def test_a_build_on_the_live_file_serves_a_joined_company_once():
+    """A joined company is built again every time, so its copied years, filings and report days must not pile up."""
+    a_real_move()
+    _write(common.parquet_dir(filings.NAME) / f"cik={OLD}" / "filings.parquet", filings.FILING, [
+        {"cik": OLD, "accession": "0-1", "form": "8-K", "item": "2.02", "filing_date": date(2026, 7, 28)},
+        {"cik": OLD, "accession": "0-2", "form": "25-NSE", "filing_date": DAY}])
+
+    def served() -> list[int]:
+        return [fx.q(f"SELECT count(*) FROM {t} WHERE cik = ?", NEW)[0][0]
+                for t in ("fundamental_fact", "filing_item", "earnings_event")]
+
+    fx.run(tables.NAME, "2026-12-18")
+    first = served()
+    assert first[0] == 2 and first[2] == 1
+    check = fx.run(tables.NAME, "2026-12-19")
+    assert "built on the live file" in (check.get("note") or ""), check
+    assert served() == first
 
 
 def test_the_old_numbers_list_is_read_again_for_its_end(monkeypatch, http_mock):

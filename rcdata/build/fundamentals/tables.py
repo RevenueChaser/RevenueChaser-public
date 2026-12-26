@@ -383,11 +383,10 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         LEFT JOIN (SELECT cik, min(coalesce(first_filed, filed)) AS first_filed FROM {companyfacts.STAGING['facts']}
                    GROUP BY cik) w ON w.cik = m.cik
         WHERE f.period_type <> '{facts.YTD}'
-          AND (s.earliest IS NULL OR f.period_end < s.earliest
-               OR (f.filed < w.first_filed AND NOT EXISTS (
-                       SELECT 1 FROM fundamental_fact o
-                       WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
-                         AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})))""")
+          AND (s.earliest IS NULL OR f.period_end < s.earliest OR f.filed < w.first_filed)
+          AND NOT EXISTS (SELECT 1 FROM fundamental_fact o
+                          WHERE o.cik = m.cik AND o.field = f.field AND o.period_type = f.period_type
+                            AND abs(date_diff('day', o.period_end, f.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 

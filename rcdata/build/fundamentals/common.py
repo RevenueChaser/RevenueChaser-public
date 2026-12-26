@@ -338,6 +338,7 @@ def dirty_ciks(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> frozense
     if plan is None:
         return None
     if "ciks" not in plan.memo:
+        from . import cik_moves
         keys: set[str] = set()
         everything = False
         for name in KEYED:
@@ -362,6 +363,9 @@ def dirty_ciks(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> frozense
         # older periods (``tables._facts``), so they have to be built again (#749).
         pairs = predecessor_ciks(rows)
         keys |= {cik for cik, pres in pairs.items() if keys & set(pres)}
+        # #2950: a changed CIK no person has settled may be joined or let go by the spine alone, with no partition
+        # changed, so its company is built again every time until its row is in the seed file. A handful at most.
+        keys |= {m.new for m in cik_moves.review(rows) if m.status in (cik_moves.JOINED, cik_moves.LOOK)}
         # #2126: and the other way: a dirty company's predecessors are reloaded with it, so
         # ``tables._predecessor_facts`` finds their rows in the staging (it reads only the staging) and the copied
         # older periods come back.
