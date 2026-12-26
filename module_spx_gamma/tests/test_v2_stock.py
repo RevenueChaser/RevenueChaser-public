@@ -14,6 +14,8 @@ from revenuechaser.core import calendar
 from revenuechaser.module_spx_gamma import v2_stock
 from revenuechaser.rcdata import read
 
+from . import stock_rows
+
 DAY, BEFORE = date(2026, 10, 26), date(2026, 10, 23)
 DATA_TS = Path(__file__).resolve().parents[2] / "v2" / "web" / "src" / "spxgamma" / "data.ts"
 
@@ -32,7 +34,7 @@ LEVELS = [
     _level("FULL", BEFORE, call_wall=120.0), _level("FULL"),
     _level("NOFLIP", gamma_flip=None), _level("BARE", call_wall=None, put_wall=None, gamma_flip=None),
     _level("THIN"), _level("FAR", call_wall=130.0), _level("LATE", BEFORE),
-    _level("OLDUW", source="uw"),
+    _level("OLDUW", source="uw"), _level("NOCOUNT", call_open_interest=None),
 ]
 CHAINS = {"THIN": [_contract(80), _contract(20, None)], "BARE": [], "FULL": [_contract(90), _contract(10, None)]}
 
@@ -141,3 +143,15 @@ def test_nothing_says_what_a_level_will_do(stored):
             assert page["banners"][0] == v2_stock.UNTESTED
             assert {b["kind"] for g in page["groups"] for b in g["blocks"]} <= kinds
         json.dumps(page, allow_nan=False)
+
+
+def test_an_unknown_open_interest_is_a_dash_and_the_chart_names_its_unit_once(stored):
+    page = _get("?ticker=NOCOUNT")
+    assert page["groups"][0]["blocks"][1]["rows"][0]["v"] == "— / 1,000"
+    chart = page["groups"][1]["blocks"][0]
+    assert chart["unit"] == "$ per 1% move" and "$" not in chart["title"]
+
+
+def test_the_sample_of_the_screens_is_what_the_route_answers():
+    sample = DATA_TS.with_name("stock.sample.json")
+    assert sample.read_text(encoding="utf-8") == stock_rows.sample_text(), "write stock_rows.sample_text() to the file"

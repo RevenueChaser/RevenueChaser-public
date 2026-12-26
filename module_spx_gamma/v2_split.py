@@ -232,8 +232,9 @@ def _map_chart(snapshot: dict) -> dict | None:
             "dates": list(trace.x), "closes": closes, "levels": levels, "zones": zones}
 
 
-def bars(title: str, rows: list[dict], levels: list[dict]) -> dict | None:
-    """The strike chart of ``rows`` (``tornado.tornado_rows``); None without one."""
+def bars(title: str, rows: list[dict], levels: list[dict], unit: str = "") -> dict | None:
+    """The strike chart of ``rows`` (``tornado.tornado_rows``); None without one. ``unit`` marks a single stock's chart: v1's words of
+    dealer gamma are not said of it, and its strikes and levels keep their cents."""
     _, top = tornado.tornado_range(rows)
     if top is None:
         return None
@@ -243,7 +244,7 @@ def bars(title: str, rows: list[dict], levels: list[dict]) -> dict | None:
             "strikes": [r["strike"] for r in rows], "values": [r["net_gamma"] for r in rows],
             "texts": [(marks[r["net_gamma"] > 0] if tornado.bar_value_and_overflow(r["net_gamma"], cap)[1] else "")
                       + compact(r["net_gamma"]) for r in rows],
-            "levels": [{"label": e["label"], "value": e["value"]} for e in levels]}
+            "levels": [{"label": e["label"], "value": e["value"]} for e in levels], **({"unit": unit} if unit else {})}
 
 
 def _tornado_chart(snapshot: dict) -> dict | None:

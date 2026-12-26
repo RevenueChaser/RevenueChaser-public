@@ -167,7 +167,9 @@ import com.revenuechaser.v2.ui.FetchNow
 import com.revenuechaser.v2.ui.SpxAnswer
 import com.revenuechaser.v2.ui.SpxDaySheet
 import com.revenuechaser.v2.ui.SpxGammaScreen
+import com.revenuechaser.v2.ui.SpxNameSheet
 import com.revenuechaser.v2.ui.SpxPicked
+import com.revenuechaser.v2.ui.SpxStock
 import com.revenuechaser.v2.ui.SpxUiState
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parsePart
@@ -1220,6 +1222,43 @@ class ScreenShotsTest {
 
     @Test fun spxNoDay() {
         shot { SpxGammaScreen(spxFresh, SpxAnswer(null, "No SPX Gamma day is stored yet. The nightly run stores the first one."), null, spxDays(), null, coNow) }
+        capture()
+    }
+
+    // One stock of the option watch list, on the web's invented names.
+    private fun stockShot(stock: SpxStock) = shot { SpxGammaScreen(spxFresh, spxAnswer("uw"), null, spxDays(), null, coNow, stock = stock) }
+
+    @Test fun spxStockTop() {
+        stockShot(spxStockSample("whole", "DEMO"))
+        compose.onNodeWithText("Untested: we have not checked whether price reacts at these levels. Not a forecast.").assertExists()
+        compose.onNodeWithText("Fetch…").assertDoesNotExist()
+        capture()
+    }
+
+    @Test fun spxStockStrikes() {
+        stockShot(spxStockSample("whole", "DEMO"))
+        scrollTo("Stored levels of the nightly option chain")
+        capture()
+    }
+
+    @Test fun spxStockPartial() {
+        stockShot(spxStockSample("partial", "THIN"))
+        capture()
+    }
+
+    @Test fun spxStockNoChain() {
+        stockShot(spxStockSample("none", "NEW"))
+        capture()
+    }
+
+    @Test fun spxStockFailed() {
+        stockShot(spxStockSample("whole", "DEMO").let { SpxStock("THIN", it.page, "", it.names, failed = "HTTP 503") })
+        compose.onNodeWithText("THIN could not be read (HTTP 503). DEMO stays open.").assertExists()
+        capture()
+    }
+
+    @Test fun spxStockNames() {
+        shot { SpxNameSheet(spxStockSample("whole", "DEMO").names, "DEMO") {} }
         capture()
     }
 

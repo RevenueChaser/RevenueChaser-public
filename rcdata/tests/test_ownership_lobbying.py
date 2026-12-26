@@ -190,6 +190,20 @@ def test_a_count_that_does_not_fit_is_an_issue_and_asks_for_one_second_reading(l
     assert _open_issues() == [] and lobbying._reread("2026q3") == {"page": None, "gap": 0}
 
 
+def test_the_issue_closes_when_only_the_sources_count_is_put_right(lda):
+    lda.extra = 1
+    _run()
+    _run("2026-11-23")
+    lda.extra = 0
+    _run("2026-11-24")
+    assert _open_issues() == [] and lobbying._reread("2026q3") == {"page": None, "gap": 0}
+
+
+def test_an_alias_the_spine_does_not_hold_is_said(lda):
+    lda.filings.append(_f("d", client="AMAZON.COM SERVICES LLC", registrant=3))
+    assert "alias ticker(s) the spine does not hold, left unnamed: amazoncom services (AMZN)" in _run()["note"]
+
+
 def test_a_source_that_knows_no_first_page_hides_no_stored_page(lda, http_mock):
     _run()
     http_mock.routes[:] = [("lda.gov/api/v1/filings/", b"{}", 404, {})]
@@ -246,7 +260,8 @@ def test_a_client_name_is_cleaned(name, key):
     ("TARGA RESOURCES PARTNERS LP", "TRGP"), ("ENERGY TRANSFER PARTNERS", "ET"),
     ("GENERAL DYNAMICS LAND SYSTEMS INC.", "GD"), ("CONSOLIDATED EDISON COMPANY OF NEW YORK INC", "ED"),
     ("BERKSHIRE HATHAWAY ENERGY", "BRK-B"), ("RAI SERVICES COMPANY", "BTI"),
-    ("PARAMOUNT SKYDANCE CORPORATION", "PSKY")])
+    ("PARAMOUNT SKYDANCE CORPORATION", "PSKY"), ("PARAMOUNT GLOBAL (FORMERLY VIACOMCBS INC.)", "PSKY"),
+    ("HONEYWELL TECHNOLOGIES, FORMERLY REPORTED AS, HONEYWELL INTERNATIONAL INC.", "HON")])
 def test_the_large_filers_have_an_alias(name, ticker):
     assert lobbying.ALIASES[lobbying.client_key(name)] == ticker
 
