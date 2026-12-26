@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 from revenuechaser.core import calendar
 from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALENDAR_SOURCE, calendar_rows  # noqa: F401
 from revenuechaser.core.reaction_anchor import timing_kind
+from revenuechaser.rcdata import ops
 from revenuechaser.rcdata import read as market_read
 
 from . import report_day, store_reads
@@ -183,8 +184,12 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                 filing, period = _as_date(f.get("filing_date")), _as_date(f.get("report_date"))
                 if filing is not None and period is not None and filing <= today:
                     periodic.setdefault(str(f["cik"]), []).append((filing, form, period))
-        listed = {str(c["cik"]): _as_date(c.get("submissions_as_of"))
-                  for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()}) if c.get("cik")}
+        # A list is read again only when the company files, so a quiet one is as fresh as the newest list of the last good run
+        # (``module_fundamentals.events``): CAG's was of 3 December, and nothing filed since is what the card has to say.
+        run = _as_date((ops.latest_good_check("sec/filings") or {}).get("source_as_of"))
+        listed = {str(c["cik"]): max(own_list, run or own_list)
+                  for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()})
+                  if c.get("cik") and (own_list := _as_date(c.get("submissions_as_of")))}
         reported: dict[str, list[date]] = {}
         for r in market_read.earnings_reported(since=first - timedelta(days=report_day.SAME_REPORT_DAYS)):
             if r.get("eps_reported") is not None:

@@ -26,7 +26,7 @@ class Evidence(NamedTuple):
     accepted: tuple[datetime, ...] = ()       # New York times of the company's 8-Ks with results, oldest first
     periodic: tuple[tuple[date, str], ...] = ()     # (filing day, form) of its 10-Q or 10-K of the awaited period, oldest first
     results: tuple[date, ...] = ()            # the days of its stored results
-    listed: date | None = None                # the day its list of filings was last read
+    listed: date | None = None                # the day up to which its list of filings is complete
     later: tuple[date, str | None] | None = None    # the day and session a second calendar names
 
 

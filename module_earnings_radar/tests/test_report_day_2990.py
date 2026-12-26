@@ -178,6 +178,14 @@ def test_nothing_is_claimed_where_the_store_cannot_know(monkeypatch, why, more):
     assert _is(_event()) == (THU, "BMO", ""), why
 
 
+def test_a_quiet_companys_old_list_is_as_fresh_as_the_last_run(monkeypatch):
+    """CAG's list was read on 3 December, its last filing; the runs since then found nothing new of it."""
+    Store(monkeypatch, THU, "pre-market", accepted=[LAST_QUARTER], listed=date(2026, 12, 3), second=date(2027, 1, 6))
+    for day, state in ((None, ""), ("2026-12-18", ""), ("2026-12-23", "coming")):
+        monkeypatch.setattr(stored_inputs.ops, "latest_good_check", lambda name, day=day: {"source_as_of": day} if day else None)
+        assert _event()["day_state"] == state, day
+
+
 def test_a_coming_day_and_a_failed_read_leave_the_calendar_alone(monkeypatch):
     Store(monkeypatch, date(2026, 12, 28), "pre-market", accepted=[LAST_QUARTER])
     assert _is(_event([date(2026, 12, 28)])) == (date(2026, 12, 28), "BMO", "")
