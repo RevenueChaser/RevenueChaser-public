@@ -209,6 +209,31 @@ def test_two_tags_that_disagree_beyond_rounding_are_not_chosen_between():
     assert ("revenue", YEAR[1]) in rows and rows[("revenue", BEFORE[1])] == 480_000_000_000
 
 
+def test_two_round_figures_disagree_by_the_rounding_the_filer_states():
+    # Few digits say nothing here: 50 and 48 trillion are two figures when both are given to the million.
+    to_million, to_trillion = 'decimals="-6"', 'decimals="-12"'
+    for tags in ((_tag("Revenue", "50,000,000", more=to_million), _tag("Revenue", "48,000,000", more=to_million)),
+                 (_tag("Revenue", "48,000,000", more=to_million), _tag("Revenue", "50,000,000", more=to_million))):
+        _on_disk(_report(*tags))
+        assert ("revenue", YEAR[1]) not in _typed()
+    _on_disk(_report(_tag("Revenue", "49,600,000", more=to_million), _tag("Revenue", "50", scale="12", more=to_trillion)))
+    assert _values(_typed())[("revenue", YEAR[1])] == 496_000_000_000
+
+
+def test_a_lost_sign_in_a_part_of_a_sum_costs_the_report_not_the_part_alone():
+    # Without the minority owners' part the group's profit would be served as the shareholders'.
+    minority, minus = "ProfitLossAttributableToNoncontrollingInterests", 'sign="-"'
+    body = fx.tm_facts()
+    body["facts"]["ifrs-full"][minority] = {"units": {"JPY": [
+        fx._fact(1e9, BEFORE[1], OLD, "2025-06-25", "20-F", "FY", 2025, BEFORE[0])]}}
+    parts = (REVENUE, _tag("ProfitLoss", "10,000"), _tag(minority, "1,200", more=minus),
+             _tag(minority, "1,000", "b", more=minus))
+    _on_disk(_report(*parts))
+    assert ("revenue", YEAR[1]) not in _typed(body)
+    _on_disk(_report(*parts, _tag("ProfitLossAttributableToOwnersOfParent", "8,800")))      # Guardforce AI: told by itself
+    assert _values(_typed(body))[("net_income", YEAR[1])] == 88_000_000
+
+
 def test_a_figure_with_the_sign_lost_leaves_the_secs_own_and_the_new_year_open():
     _on_disk(_report(REVENUE, _tag("Revenue", "48,000,000", "b", more='sign="-"')))
     rows = _values(_typed())
