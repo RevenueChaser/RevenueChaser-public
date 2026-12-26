@@ -342,7 +342,7 @@ def test_a_proxied_key_goes_only_through_its_own_proxy():
         "alphavantage-7": "http://127.0.0.1:8894", "alphavantage-8": "http://127.0.0.1:8895",
         "alphavantage-9": "http://127.0.0.1:8896", "alphavantage-10": "http://127.0.0.1:8897",
         **{f"alphavantage-{n}": f"http://127.0.0.1:{8900 + n}" for n in range(11, 139)},
-        **{f"alphavantage-{n}": f"http://127.0.0.1:{19000 + n}" for n in range(139, 249)}}
+        **{f"alphavantage-{n}": f"http://127.0.0.1:{19000 + n}" for n in range(139, 289)}}
     # Ports of life-vpn-uw, Prometheus and its node exporter.
     assert not {f"http://127.0.0.1:{p}" for p in (8898, 9090, 9100)} & {p for _, _, p in av_keys.KEYS}
     from revenuechaser.rcdata import caps
