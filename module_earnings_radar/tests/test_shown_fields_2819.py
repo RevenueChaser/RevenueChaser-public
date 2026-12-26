@@ -89,7 +89,7 @@ def test_the_past_quarters_and_their_two_day_moves_come_from_the_store(time, aft
     assert all(q["implied"] is None and (q["eps_actual"], q["eps_est"]) == (1.1, 1.0) for q in quarters)
     assert (card.earn_m1_pct, card.earn_m2_pct, card.earn_note) == ("+0.0%", "+10.0%", "")      # after its own reaction
     assert card.earn_days == sorted(REPORTS, reverse=True) and "Return since the report of 2026-06-18: +10%" in _er_spark_cell(card)
-    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and "gives only two-day moves" in _edge_cell(card)
+    assert (card.edge_ratio, card.edge_median_realized) == (0.0, 0.0) and ">N/A<" in _edge_cell(card)       # no 8-K time (#2825)
 
 
 def test_no_close_after_the_report_yet_is_said_in_the_cell():
@@ -203,7 +203,7 @@ def test_a_name_without_options_says_so_beside_its_price():
 
 # ── no rule reads it ─────────────────────────────────────────────────────────
 
-SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "earn_note", "earn_days", "gex_call_wall",
+SHOWN = {"current_price", "price_as_of", "shown_price", "detail_json", "badges_json", "edge_ratio", "edge_median_realized", "edge_note", "earn_note", "earn_days", "gex_call_wall",
          "gex_put_wall", "gex_gamma_flip", "gex_gamma_magnet", "gex_structure", "gex_spot", "gex_as_of", "last_beat"} | {
     f"earn_m{i}_{k}" for i in range(1, 5) for k in ("pct", "eps")}
 

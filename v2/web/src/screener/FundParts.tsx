@@ -25,6 +25,9 @@ import {
   geoMark,
   geoTip,
   helpText,
+  leapsLine,
+  mergerDay,
+  mergerLine,
   money,
   problems,
   provenance,
@@ -520,6 +523,13 @@ function Countries({ g }: { g: Obj }) {
  * null), `countries` its `fund-countries` entry. */
 export function RailSections({ row, countries, nowMs }: { row: Obj | null; countries: Obj | null; nowMs: number }) {
   const c: Obj = row ?? {};
+  // #61: a ranked row carries no gates, period or audit, so the Long-term tab has its own one section.
+  if ('rank' in c) {
+    const day = mergerDay(c, nowMs);
+    const leaps = <p>{leapsLine(c)}</p>;
+    return day === null ? <RailList titles={['LEAPS'] as const} body={{ LEAPS: leaps }} />
+      : <RailList titles={['Merger', 'LEAPS'] as const} body={{ Merger: <p>{mergerLine(day)}</p>, LEAPS: leaps }} />;
+  }
   const gates = (c.gates ?? {}) as Record<string, Gate | undefined>;
   const period = qualityAsOf(c) || String(c.period ?? '');
   const gateList = GATES.map((k) => gates[k]).filter((g): g is Gate => g !== undefined);

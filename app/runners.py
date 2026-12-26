@@ -1123,6 +1123,7 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
         fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source
+        fundamentals_freeze.freeze_long_term(payload, run_id=_freeze_run_id())      # #61, its own source
     _end_empty_fetch(payload, no_fetch)
     return FUNDAMENTALS_LATEST
 

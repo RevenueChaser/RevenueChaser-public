@@ -15,9 +15,9 @@ from revenuechaser.module_relatedness.tests import service_fixture as svc
 NOW = datetime(2026, 11, 15, 15, 5, 1, tzinfo=timezone.utc)
 
 
-def _saved(tmp_path, monkeypatch, writer=("deepseek", "deepseek-flash")):
+def _saved(tmp_path, monkeypatch, writer=("deepseek", "deepseek-flash"), score_rule=engine.config.SCORE_RULE):
     payload = {"as_of": NOW.isoformat(), "writer": {"provider": writer[0], "model": writer[1]}, "n": 1,
-               "companies": [{"ticker": "AAPL"}], "peers": {"AAPL": []}}
+               "companies": [{"ticker": "AAPL"}], "peers": {"AAPL": []}, "score_rule": score_rule}
     path = tmp_path / "relatedness_latest.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
     monkeypatch.setattr(engine.config, "RELATEDNESS_JSON", path)
@@ -46,6 +46,14 @@ def test_a_newer_profile_rescored(tmp_path, monkeypatch):
     _profiles(monkeypatch, (NOW + timedelta(seconds=1)).timestamp())
     monkeypatch.setattr(engine, "_run", lambda *a, **k: {"n": 0, "rescored": True})
     assert engine.run(no_fetch=True, provider="deepseek", model="deepseek-flash")["rescored"]
+
+
+def test_a_payload_of_another_score_rule_is_rescored(tmp_path, monkeypatch):
+    """#2952: no profile is newer, but the saved scores are another rule's."""
+    _saved(tmp_path, monkeypatch, score_rule="an older rule")
+    _profiles(monkeypatch, (NOW - timedelta(seconds=13)).timestamp())
+    monkeypatch.setattr(engine, "_run", lambda *a, **k: {"n": 0, "rescored": True})
+    assert engine.run(no_fetch=True).get("rescored")
 
 
 def test_another_board_writer_still_renders_the_saved_payload(tmp_path, monkeypatch):

@@ -72,7 +72,7 @@ def av(monkeypatch, http_mock):
     # the calls, so the answers are taken as held. ``test_a_company_with_no_av_answer_...`` asks one for real.
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
     # The estimates lane of the same run has its own tests (``test_fund_av_estimates_2778``).
-    monkeypatch.setattr(av_estimates, "companies", lambda: [])
+    monkeypatch.setattr(av_estimates, "companies", lambda *a: [])
     return http_mock
 
 
@@ -291,7 +291,8 @@ def test_no_two_alpha_vantage_calls_go_in_the_same_second():
     for _ in range(6):
         pacer.wait()
         sent.append(now[0])
-    assert all(b - a >= 1.0 for a, b in zip(sent, sent[1:])), sent
+    assert all(b - a >= 1.05 for a, b in zip(sent, sent[1:])), sent
+    assert sent[-1] <= 6.0, sent                    # avo, 26 Dec 2026: one second, no longer two
 
 
 def test_the_company_reporting_soonest_is_asked_first():
@@ -341,7 +342,7 @@ def test_a_proxied_key_goes_only_through_its_own_proxy():
         "alphavantage-7": "http://127.0.0.1:8894", "alphavantage-8": "http://127.0.0.1:8895",
         "alphavantage-9": "http://127.0.0.1:8896", "alphavantage-10": "http://127.0.0.1:8897",
         **{f"alphavantage-{n}": f"http://127.0.0.1:{8900 + n}" for n in range(11, 139)},
-        **{f"alphavantage-{n}": f"http://127.0.0.1:{19000 + n}" for n in range(139, 209)}}
+        **{f"alphavantage-{n}": f"http://127.0.0.1:{19000 + n}" for n in range(139, 249)}}
     # Ports of life-vpn-uw, Prometheus and its node exporter.
     assert not {f"http://127.0.0.1:{p}" for p in (8898, 9090, 9100)} & {p for _, _, p in av_keys.KEYS}
     from revenuechaser.rcdata import caps
@@ -582,7 +583,7 @@ def test_a_refused_key_is_closed_and_its_counter_holds_only_the_requests_sent(fo
     state = av_keys.rotation()
     assert state[2] == {"calls": 1, "ready": False, "refused": True}
     assert state[3] == {"calls": 2, "ready": True, "refused": False}      # in the middle of its 25: still open
-    assert len(state) == 207 and state[208] == {"calls": 0, "ready": True, "refused": False}
+    assert len(state) == 247 and state[248] == {"calls": 0, "ready": True, "refused": False}
 
 
 def _age(counter: str, what: str, hours: float) -> None:

@@ -258,8 +258,21 @@ STALE_HARD_MAX_SHARE = STALE_DROP_MAX_SHARE   # ... unless more than that: an ou
 #   (measured 13 Dec 2026: 236 of 9230 names with a bar in the last year, 2.6 %, had none in the week before)
 
 
+def _last_sessions(tickers) -> dict[str, date]:
+    """``rcdata.read.last_sessions``, with ``{}`` for a store that cannot be read.
+
+    Not ``ledger.d01_last_bars``: the view it reads takes 14 s and 1.4 GB for one name or for all (#2943).
+    """
+    from revenuechaser.rcdata import read
+    try:
+        return read.last_sessions(tickers)
+    except Exception as exc:  # noqa: BLE001 - as in d01_last_bars: no prices is no date, never a failed Fetch
+        logger.warning("the newest stored sessions could not be read (%s)", exc)
+        return {}
+
+
 def stale_names(tickers, reference: date | None) -> set[str]:
-    """The names whose newest D01 bar is before ``reference`` (SPY's newest session): one store read.
+    """The names whose newest stored session with a close is before ``reference`` (SPY's newest session): one store read.
 
     A name more than ``STALE_HARD_SESSIONS`` sessions behind ``reference`` always drops as ``stale_bars``: a real
     data gap, never a few halted names (#2265 IN2-F5). The rest (soft-stale) drop only while they are a few
@@ -271,22 +284,21 @@ def stale_names(tickers, reference: date | None) -> set[str]:
     if reference is None:
         return set()
     names = [str(t).strip().upper() for t in tickers if t]
-    last = ledger.d01_last_bars(names)
+    last = _last_sessions(names)
     from revenuechaser.rcdata.needs.serve import lag_sessions   # lazy: the needs layer is not needed at import
 
-    lag_by_day: dict[str, int] = {}
+    lag_by_day: dict[date, int] = {}
     stale: set[str] = set()
     hard: set[str] = set()
-    ref_iso = reference.isoformat()
     for t in names:
-        if t not in last or last[t][0] >= ref_iso:
+        if t not in last or last[t] >= reference:
             continue
         stale.add(t)
-        last_day = last[t][0]
+        last_day = last[t]
         lag = lag_by_day.get(last_day)
         if lag is None:
             try:
-                lag = lag_sessions(date.fromisoformat(last_day), reference)
+                lag = lag_sessions(last_day, reference)
             except Exception:  # noqa: BLE001 - an unreadable day or calendar never fails the Fetch
                 lag = 0                     # an unreadable day is never proof of a long gap: soft at most
             lag_by_day[last_day] = lag
@@ -306,18 +318,12 @@ def stale_names(tickers, reference: date | None) -> set[str]:
 
 
 def bars_reference_session() -> date | None:
-    """SPY's newest complete D01 session: the session every scored name must have a bar of (S1, #434 review).
+    """SPY's newest stored session with a close: the session every scored name must have a bar of (S1, #434 review).
 
-    ``None`` when D01 holds no SPY bar or cannot be read: then no name drops as ``stale_bars`` (the freeze's SPY
-    anchor decides that day).
+    ``None`` when the prices store holds no SPY bar or cannot be read: then no name drops as ``stale_bars`` (the
+    freeze's SPY anchor decides that day). A SPY row without a close is no session, as in the bar reads.
     """
-    last = ledger.d01_last_bars(["SPY"]).get("SPY")
-    if last is None:
-        return None
-    try:
-        return date.fromisoformat(last[0])
-    except (TypeError, ValueError):
-        return None
+    return _last_sessions(["SPY"]).get("SPY")
 
 
 def _score(compute_row: Callable[..., dict | None], ticker: str, bars, *args):

@@ -66,12 +66,13 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 23 Dec 2026 (#2666): the company names come from the spine, identity.security; the stored calendar has none.
     # 23 Dec 2026 (#2350): R3 and R7 read the SEC statements through core.fundamentals_layer: fundamentals.companies,
     # fundamentals.statements, and sec.read, which the layer asks for the debt notes.
+    # 25 Dec 2026 (#2822): the expected move of a report that is out comes from the evening before it, options.quotes.
     # 24 Dec 2026 (#2830): a report whose 10-Q or 10-K is out stands on its filing day, fundamentals.filings.
     assert boards.all_reads()["module_earnings_radar"] == (
         "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.companies",
         "fundamentals.earnings_event", "fundamentals.earnings_reported", "fundamentals.estimates", "fundamentals.filings",
         "fundamentals.statements", "identity.security", "macro.dgs10",
-        "market.economic_calendar", "options.liquidity", "options.screener", "ownership.insider",
+        "market.economic_calendar", "options.liquidity", "options.quotes", "options.screener", "ownership.insider",
         "ownership.periods_13f", "ownership.short_interest", "ownership.shortable", "sec.read", "sec.release")
 
 

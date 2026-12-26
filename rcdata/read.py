@@ -22,7 +22,7 @@ import logging
 import os
 import re
 from datetime import date, timedelta
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from ..core import calendar
 from . import ops, serving
@@ -2352,6 +2352,30 @@ def option_quotes(ticker: str, session_date=None) -> list[dict]:
                                  "ORDER BY expiry, strike, option_type", [t, *params], missing_table_ok=True)
 
 
+def straddles_before(report_days: Mapping[str, date], reach_days: int) -> list[dict]:
+    """The at-the-money call and put mid of every expiry on each name's newest ``option_quote`` session strictly before its
+    day in ``report_days``, at most ``reach_days`` calendar days back (#2822), by ticker and expiry. The fields, the mid and
+    the strike (nearest the spot with both mids) are ``option_expiry_liquidity``'s, which serves the last 5 sessions only;
+    this table serves 30. A name with no such session has no row; an expiry with no strike of two mids has a NULL one."""
+    days = [(str(t).strip().upper(), _day(d)) for t, d in report_days.items()]
+    if not days:
+        return []
+    usable = "bid > 0 AND ask >= bid"
+    return _rows("option_quote", f"""
+        WITH report(ticker, day) AS (VALUES {', '.join(['(?, CAST(? AS DATE))'] * len(days))}),
+        evening AS (SELECT q.ticker, max(q.session_date) AS session_date FROM option_quote q JOIN report r ON r.ticker = q.ticker
+                    WHERE q.session_date < r.day AND q.session_date >= r.day - CAST(? AS INTEGER) GROUP BY q.ticker),
+        pair AS (SELECT q.ticker, q.session_date, q.expiry, q.strike, max(q.spot) AS spot,
+                        max((bid + ask) / 2) FILTER (WHERE option_type = 'call' AND {usable}) AS call_mid,
+                        max((bid + ask) / 2) FILTER (WHERE option_type = 'put' AND {usable}) AS put_mid
+                 FROM option_quote q JOIN evening e ON e.ticker = q.ticker AND e.session_date = q.session_date
+                 GROUP BY q.ticker, q.session_date, q.expiry, q.strike)
+        SELECT ticker, session_date, expiry, spot, strike AS atm_strike, call_mid AS atm_call_mid, put_mid AS atm_put_mid
+        FROM pair QUALIFY row_number() OVER (PARTITION BY ticker, expiry
+            ORDER BY (call_mid IS NULL OR put_mid IS NULL), abs(strike - spot), strike) = 1
+        ORDER BY ticker, expiry""", [v for pair in days for v in pair] + [int(reach_days)], missing_table_ok=True)
+
+
 def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 365,
                          max_rel_spread: float = 0.5) -> list[str]:
     """Tickers that hold an ``option_quote`` row on the table's newest session, sorted.
@@ -2516,6 +2540,28 @@ def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[
     # A live file built before options 3 has no such table: "no rows yet", not a 500.
     return _far_status(_rows("option_far_contract", sql + " ORDER BY session_date, ticker, option_symbol", params,
                              missing_table_ok=True))
+
+
+def far_opened(sessions: int) -> list[dict]:
+    """Per ticker, the far contracts opened over the newest ``sessions`` matched evening sessions of
+    ``option_far_contract``: ``net`` (calls minus puts), ``gross`` (every change by size), ``largest`` (the one contract
+    that changed most, by size), the name's own ``sessions``, and the window's ``first``, ``last`` and ``days``.
+
+    A row whose open interest moved by more than its volume is no opening and is left out. #61, the Long-term list."""
+    return _rows("option_far_contract",
+                 "WITH good AS (SELECT * FROM option_far_contract WHERE oi_status = 'matched' "
+                 "AND source IN ('ibkr', 'thetadata') AND abs(oi_change) <= volume), "
+                 "span AS (SELECT DISTINCT session_date FROM good ORDER BY session_date DESC LIMIT ?), "
+                 "one AS (SELECT ticker, option_symbol, "
+                 "sum(CASE WHEN option_type = 'call' THEN oi_change ELSE -oi_change END) AS net, "
+                 "sum(abs(oi_change)) AS gross FROM good JOIN span USING (session_date) GROUP BY ticker, option_symbol), "
+                 "seen AS (SELECT ticker, count(DISTINCT session_date) AS sessions "
+                 "FROM good JOIN span USING (session_date) GROUP BY ticker) "
+                 "SELECT ticker, sum(net) AS net, sum(gross) AS gross, max(gross) AS largest, any_value(sessions) AS sessions, "
+                 "(SELECT min(session_date) FROM span) AS first, (SELECT max(session_date) FROM span) AS last, "
+                 "(SELECT count(*) FROM span) AS days "
+                 "FROM one JOIN seen USING (ticker) GROUP BY ticker ORDER BY ticker",
+                 [int(sessions)], missing_table_ok=True)
 
 
 def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None,
