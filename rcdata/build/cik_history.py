@@ -10,9 +10,13 @@ Two sources, read together:
   but only as far back as our snapshots go. The ownership naming reads it (``ownership/common.py``).
 - **The seed file** ``successor_ciks.csv``, this module's data: hand-reviewed pairs that predate our snapshots.
   It is edgartools' ``edgar/reference/data/successor_registrants.csv`` at upstream ``479d350`` (MIT), copied
-  column for column, and the note of each row is theirs; the rows from Navient on (Oct 2026) are ours, each with
+  as it was, and the note of each row is theirs; the rows from Navient on (Oct 2026) are ours, each with
   the accession that proves it. It is a short list of known pairs, never a census, and
-  nothing in this repository has to be kept in step with it.
+  nothing in this repository has to be kept in step with it. A row whose ``join`` says ``no`` is a ticker another
+  company took over: looked at, and never joined (#2950).
+
+The fundamentals build reads the spine's history as well, and joins a pair the filings prove
+(``fundamentals/cik_moves.py``); a row of this file always wins over that.
 
 A pair is ``(predecessor cik -> successor cik)``, so a ticker is never named here: who holds the successor CIK is
 the spine's business, and a reused ticker cannot be inherited by mistake. Pairs chain (a company that moved twice),
@@ -38,30 +42,45 @@ def _cik(value) -> str | None:
     return str(int(text)) if text.isdigit() else None
 
 
+def _rows() -> list[tuple[str, str, bool]]:
+    """``(predecessor, successor, joined)`` of each row of the seed file whose two CIKs read as different numbers."""
+    if not SEED_FILE.exists():
+        return []
+    out = []
+    with SEED_FILE.open(newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            pre, suc = _cik(row.get("predecessor_cik")), _cik(row.get("successor_cik"))
+            if pre and suc and pre != suc:
+                out.append((pre, suc, (row.get("join") or "").strip().lower() != "no"))
+    return out
+
+
 @lru_cache(maxsize=1)
 def seed() -> dict[str, str]:
     """``{predecessor cik: successor cik}`` of the seed file; empty when the file is gone.
 
     A row whose two CIKs do not both read as numbers, or that points a CIK at itself, is left out. A predecessor
     that the file gives two successors for is left out as well: an ambiguous pair would move history to the wrong
-    company, and no guess is better than none here.
+    company, and no guess is better than none here. A row marked ``no`` is no pair (:func:`denied`).
     """
-    if not SEED_FILE.exists():
-        return {}
     seen: dict[str, set[str]] = {}
-    with SEED_FILE.open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            pre, suc = _cik(row.get("predecessor_cik")), _cik(row.get("successor_cik"))
-            if pre and suc and pre != suc:
-                seen.setdefault(pre, set()).add(suc)
+    for pre, suc, joined in _rows():
+        if joined:
+            seen.setdefault(pre, set()).add(suc)
     return {pre: next(iter(sucs)) for pre, sucs in seen.items() if len(sucs) == 1}
+
+
+@lru_cache(maxsize=1)
+def denied() -> frozenset[tuple[str, str]]:
+    """The ``(predecessor, successor)`` pairs a person looked at and marked ``no``: one ticker, two companies."""
+    return frozenset((pre, suc) for pre, suc, joined in _rows() if not joined)
 
 
 def seed_state() -> str:
     """A hash of the pairs, for a dataset's ``rules_state()``: a new pair restates rows that no Parquet file marks as
     changed, and the list is no code, so ``dirty.code_files`` never sees it. Of the pairs and not of the file, so a
     reworded note builds nothing again."""
-    return hashlib.sha256(repr(sorted(seed().items())).encode()).hexdigest()
+    return hashlib.sha256(repr((sorted(seed().items()), sorted(denied()))).encode()).hexdigest()
 
 
 def successor(cik: str, pairs: dict[str, str] | None = None) -> str | None:

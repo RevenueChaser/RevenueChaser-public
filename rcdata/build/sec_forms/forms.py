@@ -607,6 +607,11 @@ class Forms:
             con.close()
         return out
 
+    def rules_state(self) -> str:
+        """The predecessor pairs: a successor with no document of its own has no partition that could mark it, so a
+        new pair reloads the two tables (#2950: SYY's annual-report text would have stayed under its old CIK)."""
+        return common.pairs_state()
+
     def dirty(self, ctx: base.RunContext):
         """The companies whose ``cik=<cik>`` partitions changed since the live file was built (#446)."""
         return dirty_set.keyed(ctx, self)
