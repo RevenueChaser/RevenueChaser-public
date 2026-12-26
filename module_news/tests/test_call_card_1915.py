@@ -167,10 +167,10 @@ def test_stored_text_reaches_the_page_as_plain_text(store):
     ({"low": 18, "high": 18, "unit": "USD billion", "range_in_quote": True, "quote": "grow 77% to $18 billion"},
      "18 USD billion", False),
     ({"low": 1, "high": 1, "unit": "USD billion", "spread": 5, "spread_unit": "%"}, "1 USD billion ± 5 %", False),
-    ({"low": 5, "high": None, "unit": "%", "quote": "at least 5% growth"}, "at least 5 %", False),
-    ({"low": None, "high": 500, "unit": "USD million", "quote": "below $500 million"}, "up to 500 USD million", False),
     ({"low": None, "high": None, "words": "mid- to high-6%", "quote": "mid- to high-6% growth"},
      "mid- to high-6%", True),
+    ({"low": 5, "high": None, "unit": "%", "quote": "at least 5% growth"}, "at least 5 %", False),
+    ({"low": None, "high": 500, "unit": "USD million", "quote": "below $500 million"}, "up to 500 USD million", False),
 ])
 def test_a_guide_range_stays_whole(item, shown, worded):
     assert call_card.guide_value(item) == (shown, worded)
