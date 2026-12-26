@@ -17,6 +17,7 @@ from revenuechaser.core import job_lock
 from revenuechaser.core.providers import deepseek, evren
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.fundamentals import common
 from revenuechaser.rcdata.build.sec_reads import asker, questions, reads
 from revenuechaser.rcdata.needs import serve
 
@@ -101,6 +102,46 @@ def test_a_question_is_asked_once_stored_served_and_never_asked_again(http_mock)
 
     run()
     assert len(http_mock.requests) == 2                    # same bytes, same key: no new call
+
+
+def test_a_company_with_a_new_sec_number_keeps_its_answers_and_is_not_asked_again(http_mock, monkeypatch):
+    # #2950: Sysco moved from CIK 96021 to 2134688 on 16 Dec 2026, its profile stayed under the old number, and
+    # Relatedness dropped SYY.
+    http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
+    old, new = "96021", "2134688"
+    question(ciks=(old,), text={old: "Sysco sells food."})
+    run()
+    assert read.sec_reads([new], "test.products") == []
+    asked = len(http_mock.requests)
+
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {new: [old]})
+    questions.QUESTIONS.clear()
+    question(ciks=(new,), inputs=lambda wanted: {          # the same annual report, now under the new number
+        c: questions.Input(f"acc-{old}", f"{old}.htm", date(2026, 2, 1), "Sysco sells food.", "ours-2") for c in wanted})
+    run()
+    run()
+    assert len(http_mock.requests) == asked                # read once, whatever the number
+    assert rows() == [(new, "ok", 1), (old, "ok", 1)]
+    got = read.sec_reads([new], "test.products")
+    assert [(r["cik"], r["answer"], r["accession"]) for r in got] == [(new, {"products": ["food"]}, f"acc-{old}")]
+
+    # Its own first annual report is a new filing, asked by itself, and is the one served from then on.
+    questions.QUESTIONS.clear()
+    question(ciks=(new,), inputs=lambda wanted: {
+        c: questions.Input("acc-own", "own.htm", date(2027, 8, 1), "Sysco Holdings sells food.", "ours-2") for c in wanted})
+    run(reread=False)
+    assert len(http_mock.requests) == asked + 1
+    assert [r["accession"] for r in read.sec_reads([new], "test.products")] == ["acc-own"]
+
+
+def test_a_successor_that_leaves_the_universe_does_not_read_as_a_lost_answer(http_mock, monkeypatch):
+    http_mock.add("/chat/completions", chat('{"products": ["food"]}'))
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {"2134688": ["96021"]})
+    q = question(ciks=("96021",), text={"96021": "Sysco sells food."})
+    run()
+    assert len(rows()) == 2
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
+    assert reads.tree_behind(q, reads.held(q.id)) is None
 
 
 def test_a_read_answer_keeps_its_own_status_not_the_datasets_freshness(http_mock):
