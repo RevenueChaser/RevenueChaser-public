@@ -759,11 +759,15 @@ def test_a_note_names_the_debt_only_of_an_issuer_with_no_listed_stock(sets, monk
 
 def test_an_untyped_company_keeps_its_debt_from_its_parent_and_its_note(sets, monkeypatch):
     """A listed name the spine leaves untyped may be the stock: its bonds stay with it and not with its GLEIF parent
-    (XYZ), and it comes before its own note, whatever the alphabet says (red on base: ``BNOTE`` had the $5)."""
+    (XYZ), and it comes before its own note, whatever the alphabet says (red on base: ``BNOTE`` had the $5). An untyped
+    line over the counter stands for no company: the subsidiary's bonds go to its parent."""
     spine = [("XYZ", "1", "111111100", "unknown", "A"), ("PAR", "2", "222222200", "common", "A"),
-             ("CSTK", "3", "333333300", None, "A"), ("BNOTE", "3", "333333400", "etp", "B")]
-    assert _stock_debt(sets, monkeypatch, spine, [("111111AA1", "30", L1), ("333333AA1", "5", "N/A")],
-                       [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"XYZ": (30.0, 0.0), "CSTK": (5.0, 0.0)}
+             ("CSTK", "3", "333333300", None, "A"), ("BNOTE", "3", "333333400", "etp", "B"),
+             ("SUBN", "4", "444444400", "etp", "B"), ("SUBPF", "4", "555555500", "unknown", "C")]
+    assert _stock_debt(sets, monkeypatch, spine, [("111111AA1", "30", L1), ("333333AA1", "5", "N/A"),
+                                                  ("444444AA1", "7", L3)],
+                       [("222222200", L2)], [(L1, L2, "ULTIMATELY"), (L3, L2, "ULTIMATELY")]
+                       ) == {"XYZ": (30.0, 0.0), "CSTK": (5.0, 0.0), "PAR": (7.0, 7.0)}
 
 
 def test_an_ultimate_parent_two_tickers_carry_does_not_take_a_direct_parents_name(sets, monkeypatch):
@@ -778,13 +782,14 @@ def test_an_ultimate_parent_two_tickers_carry_does_not_take_a_direct_parents_nam
 
 
 def test_a_line_over_the_counter_is_the_companys_listed_stock(sets, monkeypatch):
-    """HSBC's bonds on the issuer number of its ordinary share (HBCYF, over the counter) stand under the listed HSBC, in
-    one row. Red on base: two rows. A company with none listed keeps its own ticker."""
+    """HSBC's bonds on the issuer number of its two lines over the counter stand under the listed HSBC, in one row. Red
+    on base: two rows. A company with two classes and none listed keeps its own ticker, and not its parent's."""
     spine = [("HSBC", "1089113", "404280406", "adr", "A"), ("HBCYF", "1089113", "G4634U169", "common", "C"),
-             ("OTCY", "5", "555555500", "adr", "C")]
+             ("HBCYG", "1089113", "G4634U201", "common", "C"), ("PAR", "2", "222222200", "common", "A"),
+             ("OTCA", "5", "555555500", "common", "C"), ("OTCB", "5", "555555609", "common", "C")]
     assert _stock_debt(sets, monkeypatch, spine, [("404280AA1", "100", "N/A"), ("G4634UAA1", "6", "N/A"),
-                                                  ("555555AA1", "3", "N/A")]) == {
-        "HSBC": (106.0, 0.0), "OTCY": (3.0, 0.0)}
+                                                  ("555555AA1", "3", L1)],
+                       [("222222200", L2)], [(L1, L2, "ULTIMATELY")]) == {"HSBC": (106.0, 0.0), "OTCA": (3.0, 0.0)}
 
 
 def test_debt_is_not_named_after_another_registrants_stock(sets, monkeypatch):

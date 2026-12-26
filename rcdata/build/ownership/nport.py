@@ -175,8 +175,8 @@ DEBT_LEAD_MONTHS = 2
 #: (``etp``), preferred, unit or warrant while it has one. An ADR is the US stock of its company, so it counts here;
 #: the issuer's market cap (#2987) leaves it out, because its share count is the ordinary shares'.
 STOCK_TYPES = OPERATING_TYPES | {"spac", "cef"}
-#: The spine types that are never the stock. A name the spine leaves untyped is neither: it stands for the company only
-#: where no security of :data:`STOCK_TYPES` does.
+#: The spine types that are never the stock. A listed name the spine leaves untyped is neither: it stands for the
+#: company only where no security of :data:`STOCK_TYPES` does. An untyped line over the counter never does.
 NOT_STOCK_TYPES = EXCLUDED_TYPES - STOCK_TYPES
 #: The spine tiers of a listed security (``spine.tier``): A, and B for a listed SPAC or closed-end fund.
 LISTED_TIERS = ("A", "B")
@@ -707,7 +707,7 @@ def _stocks(con: duckdb.DuckDBPyConnection) -> None:
     """Temp table ``_np_stock (ticker, company, typed, listed, stock)`` (#3018): per spine ticker its registrant (the
     SEC's CIK) and its company's stock. A stock (``typed``, :data:`STOCK_TYPES`) is its own, unless it trades over the
     counter while the registrant has a listed one (HBCYF is HSBC). Any other ticker takes the registrant's: a typed
-    stock before an untyped name, a listed one before one over the counter, then the first by ticker; NULL where the
+    stock (a listed one before one over the counter), else a listed untyped name, the first by ticker; NULL where the
     registrant has none. T-Mobile's bonds and its listed notes carry the CUSIP-6 of T-Mobile USA, TMUS another, and the
     CIK is what ties the two."""
     common.temp_rows(con, "_np_listing", [("ticker", "TEXT"), ("cik", "TEXT"), ("security_type", "TEXT"),
@@ -721,7 +721,7 @@ def _stocks(con: duckdb.DuckDBPyConnection) -> None:
                           coalesce(tier IN {LISTED_TIERS}, false) AS listed FROM _np_listing),
              r AS (SELECT company, first(ticker ORDER BY typed DESC, listed DESC, ticker) AS ticker,
                           first(listed ORDER BY typed DESC, listed DESC, ticker) AS listed
-                   FROM s WHERE NOT never GROUP BY company)
+                   FROM s WHERE typed OR (listed AND NOT never) GROUP BY company)
         SELECT s.ticker, s.company, s.typed, s.listed,
                CASE WHEN s.typed AND (s.listed OR NOT r.listed) THEN s.ticker ELSE r.ticker END AS stock
         FROM s LEFT JOIN r ON r.company = s.company""")
@@ -731,14 +731,14 @@ def _stocks(con: duckdb.DuckDBPyConnection) -> None:
 def _stock_of(keyed: str) -> str:
     """SQL ``(key, stock)`` over ``keyed``'s ``(key, ticker)``, an issuer's number (a CUSIP-6 or an LEI) and each spine
     ticker that carries it: the company's stock (``_np_stock``) by the stocks among them, else by the rest. Two share
-    classes are one company and the first by ticker names it (GOOG for GOOGL). Tickers of two registrants name nothing,
-    and neither do several of which none is listed."""
+    classes are one company and the first by ticker names it (GOOG for GOOGL). Tickers of two registrants give no
+    stock."""
     return f"""
         SELECT key, first(stock ORDER BY listed DESC, stock) AS stock
         FROM (SELECT k.key, s.*, bool_or(s.typed) OVER (PARTITION BY k.key) AS has_stock
               FROM ({keyed}) k JOIN _np_stock s USING (ticker))
         WHERE typed OR NOT has_stock GROUP BY key
-        HAVING count(DISTINCT company) = 1 AND (count(DISTINCT ticker) = 1 OR bool_or(listed))"""
+        HAVING count(DISTINCT company) = 1"""
 
 
 def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
@@ -1280,7 +1280,8 @@ class Nport:
         line none of them gives a stock is named after a ticker that is none, in the same order: an issuer whose only
         listing is a note or a preferred. Two share classes are one row, under the first by ticker.
         ``via_parent_usd`` is the value of the lines named through a parent, 0 for the rest; ``funds`` counts fund
-        keys; ``convertible_usd`` is what converts, mandatory or contingent; ``issuer_names`` keeps the funds' own filing names.
+        keys; ``convertible_usd`` is what converts, mandatory or contingent; ``issuer_names`` keeps the funds' own
+        filing names.
 
         This rule reproduces TickerInside's 2026q3 figures for Beignet Investor and CoreWeave from the same set
         (claude-coordinator ``store_ownership/notes/2026-12-11_1636_1925-nport-debt-vs-tickerinside.md``).
