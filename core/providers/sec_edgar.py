@@ -557,7 +557,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    Released with it, all in ``facts.py``: a year the 10-K dates as its last quarter is the year (#2731), a debt balance
 #    a later report dates a year too early is left out (#2902), IFRS ``Borrowings`` and its short-term part are not added
 #    (#2853), a quarter's debt gives way to its yearly balance sheet (#2857), and property income is no ebit (#2749).
-EXTRACT_VERSION = 12
+# 13: a cost of revenue that is one part of the cost of sales is not served, nor the gross profit derived from it
+#    (rcdata/build/fundamentals/partial_cost.py, #2989).
+EXTRACT_VERSION = 13
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

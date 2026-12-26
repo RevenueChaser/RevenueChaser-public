@@ -58,6 +58,7 @@ import bisect
 from datetime import date
 
 from ....core.providers import sec_edgar
+from . import partial_cost
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
 # The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
@@ -1117,6 +1118,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
     rows = _drop_property_income(rows, index)
+    rows = partial_cost.drop_partial_cost(rows, index)
     for r in rows:
         r["cik"] = cik
         if facts.get("bank_top_line_summed") and r["field"] == "revenue_net_of_interest_expense":
