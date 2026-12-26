@@ -7,9 +7,9 @@ sold, beside 314 bn of benefits paid), and the margin came out near 100 %.
 The check adds up what the income statement names: the cost line, selling and overhead, research, depreciation, and
 one-off charges. What is left of all operating costs is a cost the margin does not see. Above ``UNNAMED_MAX`` of
 revenue, in a year and in the nearest year before or after it that can be asked, the line is a part: the cost and the
-gross profit derived from it are not served. Two years, because a charge under a tag of the filer's own comes once and a
-cost of sales comes every year; the only year of a new filer is judged alone. An IFRS filer is not asked: the build reads none of its overhead,
-research or impairment lines, so all of them would count as unnamed (Ferrari).
+gross profit derived from it are not served. Two years, because a charge under a tag of the filer's own comes once and
+a cost of sales comes every year; the only year of a new filer is judged alone. An IFRS filer is not asked: the build
+reads none of its overhead, research or impairment lines, so all of them would count as unnamed (Ferrari).
 """
 from __future__ import annotations
 
