@@ -8,7 +8,7 @@ import pytest
 
 from revenuechaser.app import runners
 from revenuechaser.core import calendar
-from revenuechaser.module_earnings_radar import stored_inputs
+from revenuechaser.module_earnings_radar import stored_inputs, v2_split
 from revenuechaser.module_earnings_radar.report import _edge_cell, _trade_by_iso
 from revenuechaser.module_earnings_radar.tests import radar_rows
 from revenuechaser.module_earnings_radar.tests.test_shown_fields_2819 import NOW, ROWS, _pipeline
@@ -29,9 +29,10 @@ class Store:
     """One company's rows, as the four readers of ``rcdata.read`` answer them."""
 
     def __init__(self, monkeypatch, day, when="", *, accepted=(), filed=(), results=(), listed=TODAY, second=None, awaited=None):
-        self.asked = []
         rows = [{"cik": "1", "ticker": "ZQAA", "report_date": day, "report_time": when, "eps_estimate": 1.0, "confirmed": False,
                  "source": FINNHUB, "source_as_of": TODAY, "fiscal_period_end": awaited}]
+        rows += [{**rows[0], "report_date": date(2027, 3, 18), "report_time": ""},          # its next quarter, and another company
+                 {**rows[0], "cik": "2", "ticker": "ZQZZ", "report_date": date(2027, 1, 20)}]
         if second:
             rows.append({**rows[0], "report_date": second, "report_time": "pre-market", "source": AV})
         utc = [a.replace(tzinfo=calendar.NY).astimezone(timezone.utc).replace(tzinfo=None) if a else None for a in accepted]
@@ -44,7 +45,8 @@ class Store:
         monkeypatch.setattr(read, "earnings_events", lambda start=None, end=None, **_: [
             r for r in rows if r["report_date"] >= start and (end is None or r["report_date"] <= end)])
         monkeypatch.setattr(read, "filing_items", items)
-        monkeypatch.setattr(read, "earnings_reported", lambda cik=None: [{"cik": "1", "report_date": d, "eps_reported": 1.1} for d in results])
+        monkeypatch.setattr(read, "earnings_reported", lambda cik=None, since=None: [
+            {"cik": "1", "report_date": d, "eps_reported": 1.1} for d in results if since is None or d >= since])
         monkeypatch.setattr(read, "fundamental_companies", lambda names: [{"ticker": t, "cik": "1", "submissions_as_of": listed} for t in names])
 
 
@@ -63,7 +65,7 @@ LATE = {
     "NKE": (WED, "post-market", datetime(2026, 12, 17, 16, 15), (THU, "AMC")),
     "PAYX": (THU, "pre-market", datetime(2026, 12, 22, 8, 35), (TUE2, "BMO")),
     "FCEL": (WED, "pre-market", datetime(2026, 12, 17, 7, 35), (THU, "BMO")),
-    "the evening of a morning's day": (WED, "pre-market", datetime(2026, 12, 16, 16, 5), (WED, "AMC")),
+    "after the close of a half day": (TUE2, "pre-market", datetime(2026, 12, 24, 13, 5), (TODAY, "AMC")),
     "a Saturday": (THU, "pre-market", datetime(2026, 12, 19, 9, 0), (date(2026, 12, 21), "BMO")),
     "during a session, days later": (TUE, "pre-market", datetime(2026, 12, 18, 11, 0), (FRI, "Other")),
 }
@@ -72,6 +74,7 @@ LATE = {
 @pytest.mark.parametrize("case", LATE)
 def test_the_8k_moves_the_card_to_the_reports_own_day(monkeypatch, case):
     day, when, accepted, (own, session) = LATE[case]
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 12, 24, 19, 0, tzinfo=timezone.utc))
     Store(monkeypatch, day, when, accepted=[LAST_QUARTER, accepted])
     event = _event()
     assert _is(event) == (own, session, "out") and event["calendar_date"] == day.isoformat()
@@ -87,6 +90,22 @@ def test_the_reports_day_finds_the_company_when_the_calendars_was_not_asked_for(
     assert _event([THU]) is None
 
 
+def test_a_stored_result_says_the_day_against_a_later_8k(monkeypatch):
+    """Counted 27 Dec 2026: where the two disagree by two sessions or more, the stored day is the right one two times in three."""
+    eight = datetime(2026, 12, 21, 7, 0)
+    Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, eight], results=[WED])
+    event = _event()
+    assert _is(event) == (WED, "AMC", "out") and event["calendar_date"] == ""
+    assert event["day_note"] == ("The result is stored for 2026-12-16, as the calendar said. The 8-K with results was accepted on "
+                                 "2026-12-21 at 07:00 New York time.")
+    Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, eight], results=[FRI])
+    assert _is(_event()) == (FRI, "Other", "out") and _event()["day_note"].endswith("The result is stored for 2026-12-18.")
+    Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, datetime(2026, 12, 18, 16, 30)], results=[FRI])
+    assert _is(_event()) == (FRI, "AMC", "out")
+    Store(monkeypatch, THU, "pre-market", accepted=[LAST_QUARTER, eight], results=[WED])
+    assert _is(_event()) == (THU, "BMO", ""), "out before the calendar's day: as before"
+
+
 def test_the_10q_moves_the_card_where_no_8k_with_results_is_stored(monkeypatch):
     quarter = date(2026, 10, 31)
     Store(monkeypatch, WED, "post-market", filed=[("10-Q", FRI, quarter)])
@@ -96,6 +115,8 @@ def test_the_10q_moves_the_card_where_no_8k_with_results_is_stored(monkeypatch):
     assert _is(_event()) == (WED, "AMC", ""), "a stored result says the day; the 10-Q often follows days later"
     Store(monkeypatch, WED, "post-market", filed=[("10-Q", FRI, date(2026, 7, 31))], awaited=quarter)
     assert _is(_event()) == (WED, "AMC", ""), "the 10-Q of the quarter before"
+    Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, datetime(2026, 12, 14, 7, 0)], filed=[("10-Q", FRI, quarter)])
+    assert _is(_event()) == (WED, "AMC", ""), "an early 8-K is stored: the 10-Q's day is not the report's"
 
 
 # ── the calendar's day stands ────────────────────────────────────────────────
@@ -105,6 +126,7 @@ STANDS = {
     "the next morning, before the first session that trades it": (WED, "post-market", [datetime(2026, 12, 17, 8, 0)], "out"),
     "filed late, during that session": (WED, "post-market", [datetime(2026, 12, 17, 11, 20)], "out"),
     "filed late, during the session after a morning report": (WED, "pre-market", [datetime(2026, 12, 17, 11, 20)], "out"),
+    "the evening of a morning's day": (WED, "pre-market", [datetime(2026, 12, 16, 16, 5)], "out"),
     "an early 8-K alone moves nothing (avo, 24 Dec 2026)": (THU, "pre-market", [datetime(2026, 12, 8, 7, 0)], ""),
     "eleven days later is another matter": (date(2026, 12, 11), "pre-market", [datetime(2026, 12, 22, 7, 0)], ""),
 }
@@ -174,14 +196,11 @@ def _r1(card) -> list[str]:
 
 def test_every_cell_of_a_late_report_stands_on_one_day(monkeypatch, rawstore_tmp_db):
     Store(monkeypatch, WED, "post-market", accepted=[LAST_QUARTER, datetime(2026, 12, 17, 16, 15)])
-    stored = {**ROWS[0], "report_date": WED, "period_end": date(2026, 11, 30)}      # the result's source has the calendar's day
-    for rows in (ROWS, [*ROWS, stored]):
-        p, card = _card(_event(), rows, evening=WED)
-        assert (card.earnings_date, card.report_time_label, _trade_by_iso(card)) == (THU, "PM", "2026-12-17")
-        assert card.earn_days[:2] == ["2026-12-17", "2026-09-17"] and card.last_er_label.startswith("12-17")
-        assert p._options_stored == {"ZQAA"}, "R4 lost the evening that was fetched for the calendar's day"
-        assert card.day_note.startswith("Finnhub's calendar named 2026-12-16.") and card.day_state == "out"
-    assert '"date": "2026-12-17"' in card.detail_json and "2026-12-16" not in card.detail_json
+    p, card = _card(_event(), evening=WED)
+    assert (card.earnings_date, card.report_time_label, _trade_by_iso(card)) == (THU, "PM", "2026-12-17")
+    assert card.earn_days[:2] == ["2026-12-17", "2026-09-17"] and card.last_er_label.startswith("12-17")
+    assert p._options_stored == {"ZQAA"}, "R4 lost the evening that was fetched for the calendar's day"
+    assert card.day_note.startswith("Finnhub's calendar named 2026-12-16.") and card.day_state == "out"
 
 
 def test_an_unconfirmed_card_claims_no_report(monkeypatch, rawstore_tmp_db, tmp_path):
@@ -189,11 +208,12 @@ def test_an_unconfirmed_card_claims_no_report(monkeypatch, rawstore_tmp_db, tmp_
     _, card = _card(_event())
     assert (card.earnings_date, card.earn_days[0], card.earn_m1_pct, card.return_since_er) == (THU, "", "", "")
     assert card.earn_note == card.day_note and "nothing says that this report is out" in card.day_note
-    assert "This one is out" not in _edge_cell(card) and "EPS estimate +20.0% over 30 days" in _r1(card)[0]
+    assert card.edge_note == card.day_note and "This one is out" not in _edge_cell(card) and "EPS estimate +20.0% over 30 days" in _r1(card)[0]
     cards = radar_rows.cards()[:2]
     cards[0].day_state = "unconfirmed"
-    page = radar_rows.write_page(tmp_path / "page.html", cards)
-    assert page.count("12/24 AM not confirmed") == 1
+    sections = v2_split.read_page(radar_rows.write_page(tmp_path / "page.html", cards))["sections"]
+    assert {r["ticker"]: r["cells"]["datetime"]["t"] for s in sections for r in s["rows"]} == {
+        "ZQAA": "12/24 AM unconfirmed", "ZQBB": "12/24 AM"}
 
 
 # ── R1 once the report is out (#3006) ────────────────────────────────────────

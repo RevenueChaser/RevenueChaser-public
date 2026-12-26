@@ -1988,7 +1988,8 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                          ("neutral" if "WATCH" in action_display else "muted")))
             cells = {
                 "datetime": (f'<span style="font-size:10px;color:#a5d6ff"{f' title="{esc(card.day_note)}"' if card.day_note else ""}>'
-                             f'{ed_str} {time_lbl}{" not confirmed" if card.day_state == "unconfirmed" else ""}</span>'),
+                             f'{ed_str} {time_lbl}</span>'
+                             + (' <br><span style="font-size:9px;color:#d29922">unconfirmed</span>' if card.day_state == "unconfirmed" else "")),
                 "tradeBy": _trade_by_cell(card),
                 "ticker": f'<span class="ticker">{th}</span>{_hard_block_icon(card)}{excl_tag}',
                 "name": name,

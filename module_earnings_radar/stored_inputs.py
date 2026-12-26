@@ -185,6 +185,10 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                     periodic.setdefault(str(f["cik"]), []).append((filing, form, period))
         listed = {str(c["cik"]): _as_date(c.get("submissions_as_of"))
                   for c in market_read.fundamental_companies({str(r["ticker"]) for r in past.values()}) if c.get("cik")}
+        reported: dict[str, list[date]] = {}
+        for r in market_read.earnings_reported(since=first - timedelta(days=report_day.SAME_REPORT_DAYS)):
+            if r.get("eps_reported") is not None:
+                reported.setdefault(str(r["cik"]), []).append(_as_date(r["report_date"]))
         out = {}
         for (cik, day), row in past.items():
             if None in accepted.get(cik, ()):
@@ -194,10 +198,8 @@ def report_evidence(rows, later: dict, today: date) -> dict[tuple[str, date], re
                    and (abs(period - awaited).days <= OWN_REPORT_DAYS if awaited
                         else (day - period).days <= SAME_PERIOD_DAYS and (filing - day).days <= OWN_REPORT_DAYS)]
             times = sorted(a.replace(tzinfo=timezone.utc).astimezone(NY) for a in accepted.get(cik, ()))
-            results = tuple(d for r in market_read.earnings_reported(cik) if (d := _as_date(r.get("report_date"))) is not None
-                            and r.get("eps_reported") is not None)
-            out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own), results, listed.get(cik),
-                                                later.get((cik, day)))
+            out[cik, day] = report_day.Evidence(tuple(a for a in times if a.date() <= today), tuple(own),
+                                                tuple(d for d in reported.get(cik, ()) if d <= today), listed.get(cik), later.get((cik, day)))
     except Exception as exc:  # noqa: BLE001 - the calendar's own day stands then
         _note_once("the signs of a report", exc)
         return {}
@@ -256,9 +258,8 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     out = {(d, s): [] for d in wanted if d <= last for s in ("premarket", "afterhours")}
     filed = reports_already_filed([r for r, _ in used], today)
     results = results_before_filing([r for r, _ in used], filed)
-    names = {str(r["ticker"]).upper() for r, _ in used}
     used += [(r, label) for r, label in calendar_rows(rows, today)[0]      # its day was not asked for, its report's may be
-             if _as_date(r["report_date"]) < min(wanted) and str(r["ticker"]).upper() not in names]
+             if _as_date(r["report_date"]) < min(wanted)]
     seen = report_evidence([r for r, _ in used], _second_calendar(rows, used, today), today)
     placed: set[tuple[str, date]] = set()
     for r, label in used:
@@ -280,7 +281,7 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
                 "report_time": "" if moved else r.get("report_time") or "", "source": label}
         if own:
             item |= {"day_state": own.state, "day_note": own.note}
-            if own.note and own.state != report_day.UNCONFIRMED:
+            if own.day != day:
                 item |= {"report_day": own.day, "calendar_date": day.isoformat(), "report_time": own.session or ""}
         if moved:
             item |= {"report_day": moved[0], "calendar_date": day.isoformat(), "filed_form": moved[1]}

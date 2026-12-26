@@ -737,10 +737,8 @@ class EarningsPipeline:
         if hist:
             earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
         else:
-            decided = cal_raw.get("day_state") == report_day.OUT
-            shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny(),
-                                            own=report_date if decided and cal_raw.get("calendar_date") else "")
-            confirmed = (report_date,) if decided else (self._confirmed or {}).get(ticker.upper()) or ()
+            shown_hist = shown.past_reports((self._reported or {}).get(ticker.upper()), past_closes, today_ny())
+            confirmed = (report_date,) if cal_raw.get("day_state") == report_day.OUT else (self._confirmed or {}).get(ticker.upper()) or ()
             # An 8-K with results long before the filing is the report's own day only where a stored result stands on it (#2890).
             early = cal_raw.get("results_date") or ""
             stored_day, stored = shown.own_report(early, shown_hist)
@@ -805,7 +803,8 @@ class EarningsPipeline:
         edge_note = ""
         if not hist:                 # shown only, and set after R4's field: no rule reads it (#2825)
             edge_median, edge_ratio, edge_note = shown.edge(shown_hist, past_closes, (self._releases or {}).get(ticker.upper()), em_pct,
-                                                            "" if unconfirmed else report_date, today_ny())
+                                                            report_date, today_ny())
+            edge_note = cal_raw["day_note"] if unconfirmed else edge_note
         r2 = rule2_guidance.score(ticker, r2_hist)
         r3 = _score_financials(ticker, cluster, fin_records, no_financials)
         r4 = rule4_volatility.score(opt) if em_pct else rule4_volatility.score(None)
