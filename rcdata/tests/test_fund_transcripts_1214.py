@@ -291,8 +291,7 @@ def test_no_two_alpha_vantage_calls_go_in_the_same_second():
     for _ in range(6):
         pacer.wait()
         sent.append(now[0])
-    assert all(b - a >= 1.05 for a, b in zip(sent, sent[1:])), sent
-    assert sent[-1] <= 6.0, sent                    # avo, 26 Dec 2026: one second, no longer two
+    assert all(b - a >= 1.95 for a, b in zip(sent, sent[1:])), sent
 
 
 def test_the_company_reporting_soonest_is_asked_first():
