@@ -104,6 +104,8 @@ def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
               "key_numbers": [{**row, "name": "Revenue", "value": 40, "unit": "USD million", "change": -8,
                                "change_unit": "%", "period": "full_year"},
                               {**row, "name": "Orders", "value": None, "unit": "", "change": 5, "change_unit": "%",
+                               "period": "quarter"},
+                              {**row, "name": "EPS", "value": 0.77, "unit": "USD", "change": None, "prior": 0.68,
                                "period": "quarter"}],
               "cause": [{**row, "subject": "Demand", "direction": "down", "reason": "fewer stores"}],
               "risks": [{**row, "risk": "A tariff", "new": True}],
@@ -114,10 +116,10 @@ def test_the_questions_stand_on_the_card_with_the_speaker(store, monkeypatch):
              for s in b["sections"]}
     assert shown == {
         "Main numbers": [(["Revenue", "40 USD million", "−8 % vs last year"], ["full year"]),
-                         (["Orders", "+5 % vs last year"], [])],
+                         (["Orders", "+5 % vs last year"], []), (["EPS", "0.77 USD", "0.68 USD a year ago"], [])],
         "Why": [(["Demand", "fewer stores"], ["down"])], "Risks": [(["A tariff"], ["new"])]}
     assert b["sections"][0]["rows"][0]["cites"][0]["quote"] == "Ann Lee: “words”"
-    assert "Tonewords" not in _flat(b) and b["foot"].startswith("4 items, each checked")
+    assert "Tonewords" not in _flat(b) and b["foot"].startswith("5 items, each checked")
 
 
 def test_items_on_another_role_can_be_hidden(store, monkeypatch):

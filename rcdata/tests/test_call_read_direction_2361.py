@@ -117,6 +117,8 @@ def test_a_figure_is_found_however_the_quote_writes_it():
     ("Highlights (second-quarter 2026 versus second-quarter 2025):", "• Revenue increased 8% to $40 million", 8),
     ("Highlights, year over year:", "• Revenue increased 8% sequentially to $40 million", None),
     ("Highlights versus the first quarter of 2026:", "• Revenue increased 8% to $40 million", None),
+    ("(Note: unless otherwise noted, changes are relative to the three months ended June 30, 2025).",
+     "• Revenue increased 8% to $40 million", 8),
     ("We grew year over year.", "• Revenue increased 8% to $40 million", None),                    # no heading
     ("Highlights, year over year:", "Revenue increased 8% to $40 million", None),                   # not in its list
 ])
@@ -128,6 +130,67 @@ def test_a_bullet_takes_the_comparison_of_its_lists_heading(heading, line, chang
            "source": source, "quote": line.removeprefix("• ")}
     (got,) = cr.check(cr.parse(json.dumps({"key_numbers": [row]})), message)["key_numbers"]
     assert got["change"] == change
+
+
+@pytest.mark.parametrize("quote, value, prior, stored", [
+    ("EPS was $0.77 for the second quarter of 2026, compared to $0.68 for the second quarter of 2025", 0.77, 0.68, 0.68),
+    ("EPS was $1.15 per share, compared to $1.13 per share in 2025", 1.15, 1.13, 1.13),
+    ("Net loss was CHF 1.1 million compared to CHF 0.7 million in Q2 2025", 1.1, 0.7, 0.7),
+    ("EPS was $0.04, compared with negative $0.05 in Q2 2025", 0.04, -0.05, -0.05),
+    ("Revenue was $40 million, up from $38 million a year ago", 40, 38, 38),
+    ("Revenue was $40 million, compared to $38 million in the first quarter", 40, 38, None),
+    ("Cash was $40 million, compared to $38 million at the end of December 2025", 40, 38, None),
+    ("Revenue was $40 million, up from $38 million", 40, 38, None),
+    ("Revenue was $40 million, up from a year ago", 40, 38, None),                                  # not in the quote
+])
+def test_last_years_figure_is_kept_when_the_quote_says_it_is(quote, value, prior, stored):
+    assert number(quote, value=value, prior=prior)[0]["prior"] == stored
+
+
+@pytest.mark.parametrize("head, row, value, prior, stored", [
+    ("Three Months Ended June 30,\n\n2026 2025 2026 2025", "Net sales $ 1,872.5 $ 1,502.4 $ 5,101.0 $ 4,351.9", 1872.5, 1502.4, 1502.4),
+    ("Quarter Ended June 30,\n\n2025 2026", "Diluted EPS $ 2.87 $ 2.12", 2.12, 2.87, 2.87),
+    ("Q2 2026\n\nQ1 2026\n\nQ2 2025", "Income $ 50 $ 40 $ 30", 50, 40, None),
+    ("Q2 2026\n\nQ1 2026\n\nQ2 2025", "Income $ 50 $ 40 $ 30", 50, 30, 30),
+    ("June 30, 2026 December 31, 2025", "Cash $ 50 $ 40", 50, 40, None),                            # two balance days
+    ("Three months", "Income $ 50 $ 40", 50, 40, None),                                             # no years over it
+    ("Highlights, year over year:", "• EPS was $0.27, a 6.9% decrease from $0.29", 0.27, 0.29, 0.29),
+])
+def test_last_years_figure_in_a_table_is_the_one_under_last_year(head, row, value, prior, stored):
+    message = cr.build_user("ACME", "2026Q2", [], {"text": f"{head}\n\n{row}"})
+    source = max(cr.sources(message), key=lambda sid: int(sid[1:]))
+    item = {"name": "x", "value": value, "prior": prior, "unit": "USD", "period": "quarter", "source": source,
+            "quote": row.removeprefix("• ")}
+    (got,) = cr.check(cr.parse(json.dumps({"key_numbers": [item]})), message)["key_numbers"]
+    assert got["prior"] == stored
+
+
+@pytest.mark.parametrize("quote, change, stored", [
+    ("Revenue was $40 million, an increase of $8 million or 22% as compared to the prior year quarter", 22, 22),
+    ("Revenue was $40 million, compared to $90 million for the second quarter of 2025, a decrease of $50 million, or 56%", 56, -56),
+])
+def test_a_move_told_in_money_and_in_percent(quote, change, stored):
+    assert number(quote, value=40, change=change)[0]["change"] == stored
+
+
+@pytest.mark.parametrize("other, change", [
+    ("Alphabet revenues are growing 25% year over year.", 25), ("Alphabet revenues are growing 25% sequentially.", None),
+    ("Alphabet costs grew. Cloud orders grew 25% year over year.", None),
+])
+def test_a_change_alone_may_be_told_whole_in_another_sentence(other, change):
+    quote = "Alphabet revenues increased 25% to $40 million"
+    turns = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": f"{quote}. {other}"}]
+    row = {"name": "Alphabet revenues", "value": 40, "unit": "USD million", "change": 25, "change_unit": "%",
+           "period": "quarter", "source": "T0", "quote": quote}
+    (got,) = cr.check(cr.parse(json.dumps({"key_numbers": [row]})), cr.build_user("ACME", "2026Q2", turns, None))["key_numbers"]
+    assert got["change"] == change
+
+
+def test_a_row_of_cells_is_quoted_over_its_paragraphs():
+    message = cr.build_user("ACME", "2026Q2", [], {"text": "Total revenue\n\n$\n\n1,590\n\n$\n\n1,406\n\n13.1%"})
+    row = {"name": "revenue", "value": 1590, "unit": "USD", "period": "quarter", "source": "R3",
+           "quote": "Total revenue $ 1,590 $ 1,406 13.1%"}
+    assert len(cr.check(cr.parse(json.dumps({"key_numbers": [row]})), message)["key_numbers"]) == 1
 
 
 def test_a_word_the_releases_file_breaks_is_still_quoted():

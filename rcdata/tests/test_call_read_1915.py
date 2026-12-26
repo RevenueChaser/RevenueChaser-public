@@ -160,6 +160,29 @@ def test_a_guide_said_only_on_the_call_and_one_the_release_contradicts_are_marke
     assert answer(guide=[item()])["guide"][0]["in_release"] is False    # no 0.93/0.98 in the release text
 
 
+@pytest.mark.parametrize("release, guide, marks", [
+    ("Q3 EPS guidance is $0.931 to $0.98.", {}, (True, False)),                                       # a rounding
+    ("Buybacks were 0.93 million shares.\n\nx\n\ny\n\nTax was 0.98 million.", {}, (False, False)),    # not the metric's
+    ("Outlook\n\nQ3 EPS\n\n$0.93 to $0.98", {}, (True, False)),                                     # a table's cells
+    ("We had a good quarter.", {"low": None, "high": None, "words": "$0.93 to $0.98"}, (False, False)),  # words alone
+])
+def test_a_guide_said_on_the_call_is_looked_up_at_its_metric(release, guide, marks):
+    rows = [item(**guide)]
+    if "guidance" in release:
+        rows.append(item(source="R1", quote="Q3 EPS guidance is $0.931 to $0.98", low=0.931))
+    msg = cr.build_user("ACME", "2026Q2", TURNS, {**RELEASE, "text": release})
+    got = cr.check(cr.parse(json.dumps({f: [] for f in cr.LIST_FIELDS} | {"guide": rows})), msg)["guide"][0]
+    assert (got["in_release"], got["release_conflict"]) == marks
+
+
+def test_a_guide_in_millions_may_be_told_in_billions():
+    turns = [{**TURNS[1], "content": "We expect revenue of $975 million to $1.025 billion"}]
+    row = item(metric="revenue", low=975, high=1025, unit="USD million", source="T0", quote=turns[0]["content"])
+    got = cr.check(cr.parse(json.dumps({f: [] for f in cr.LIST_FIELDS} | {"guide": [row, {**row, "unit": "USD"}]})),
+                   cr.build_user("ACME", "2026Q2", turns, None))
+    assert [g["unit"] for g in got["guide"]] == ["USD million"]
+
+
 def test_an_unanswered_question_keeps_its_label():
     q = {"topic": "trough", "label": "follow_up", "question_source": "T2", "question_quote": "trough",
          "answer_source": "T3", "answer_quote": "too early"}

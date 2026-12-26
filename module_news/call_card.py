@@ -245,15 +245,16 @@ def _kpi_rows(a: dict) -> list[dict]:
 
 
 def _number_rows(a: dict) -> list[dict]:
-    """The main numbers: the level, its change against last year, and the span when it is not the quarter."""
+    """The main numbers: the level, its change against last year or last year's figure, and the span when it is not the quarter."""
     out = []
     for k in a.get("key_numbers") or []:
         change = k.get("change")
         side = "" if change is None else "−" if change < 0 else "+"
-        vs = f"{side}{_amount(abs(change), k.get('change_unit') or '')} vs last year" if side else ""
+        vs = [f"{side}{_amount(abs(change), k.get('change_unit') or '')} vs last year"] if side else []
+        vs += [f"{_amount(k['prior'], k.get('unit') or '')} a year ago"] if k.get("prior") is not None else []
         span = _PERIOD_WORD.get(k.get("period") or "", "period not stated" if k.get("period") == "unclear" else "")
         out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")), "val"),
-                         _t(vs, "muted")], _tags((span, "warn")), _cite(k)))
+                         _t(", ".join(vs), "muted")], _tags((span, "warn")), _cite(k)))
     return out
 
 

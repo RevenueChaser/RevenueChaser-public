@@ -49,12 +49,19 @@ def test_a_reason_takes_its_side_and_its_numbers_from_its_quote():
     assert [c["direction"] for c in got["cause"]] == ["up", "", "up"] and why(got) == ["a number is not in the quote"]
 
 
-def test_a_risk_is_new_only_when_the_quote_says_so():
+def test_a_risk_is_managements_and_new_is_true_or_nothing():
     got = read(risks=[{"risk": "a tariff of $30 million", "new": True, "source": "T1",
                        "quote": "A new tariff may cost us $30 million"},
-                      {"risk": "competition", "new": True, "source": "T1", "quote": "Competition stays a risk"},
+                      {"risk": "competition", "new": "maybe", "source": "T1", "quote": "Competition stays a risk"},
                       {"risk": "margins", "source": "T2", "quote": "That margin looks light"}])
     assert [r["new"] for r in got["risks"]] == [True, False] and why(got) == ["source is analyst"]
+
+
+def test_no_guide_is_never_said_beside_guide_rows():
+    guide = {"metric": "tariff cost", "period": "Q3", "low": 30, "high": 30, "unit": "USD million", "source": "T1",
+             "quote": "A new tariff may cost us $30 million"}
+    assert read(guide_direction={"value": "none"})["guide_direction"]["value"] == "none"
+    assert read(guide=[guide], guide_direction={"value": "none"})["guide_direction"]["value"] == ""
 
 
 def test_the_short_lists_keep_the_first_that_pass():
