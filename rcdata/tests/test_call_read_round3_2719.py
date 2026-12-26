@@ -166,8 +166,9 @@ def test_a_mixed_guide_names_what_got_better_and_what_got_worse():
 def test_more_capital_spending_alone_is_no_worse_guide():
     said = "We now expect capital expenditures of $105 million."
     got = [check(said=said, guide_direction={"better": better, "worse": worse, "value": value, "source": "T0", "quote": said})["guide_direction"]["value"]
-           for better, worse, value in (("", "capital expenditures", "cut"), ("", "capex, revenue", "cut"), ("revenue, tax rate", "", "raise"))]
-    assert got == ["", "cut", "raise"]
+           for better, worse, value in (("", "capital expenditures", "cut"), ("", "capex, revenue", "cut"), ("revenue, tax rate", "", "raise"),
+                                         ("revenue and capital expenditures", "EPS", "mixed"), ("EPS (lower tax rate)", "revenue", "mixed"))]
+    assert got == ["", "cut", "raise", "mixed", "mixed"]
 
 
 def test_a_row_under_its_tables_heads_or_heading_is_one_row():
@@ -184,6 +185,10 @@ def test_a_row_under_its_tables_heads_or_heading_is_one_row():
                                {**row, "metric": "net daily production", "unit": "Bcfe/d", "low": 4.3, "high": 4.3, "source": "R8",
                                 "quote": "Net Daily Production (Bcfe/d) 4.3"}])["guide"]
     assert [(g["low"], g["basis"]) for g in kept] == [(16.5, "adjusted"), (4.3, "unspecified")]
+    both = "\n\n".join(["2026 Non-GAAP Guidance", "Operating margin 21% to 22%", "2026 GAAP Guidance", "Operating margin 15% to 16%"])
+    margin = check(both, guide=[{**row, "metric": "operating margin", "unit": "%", "low": low, "high": low + 1, "source": source,
+                                 "quote": f"Operating margin {low}% to {low + 1}%"} for source, low in (("R2", 21), ("R4", 15))])["guide"]
+    assert [g["basis"] for g in margin] == ["adjusted", "unspecified"]
     stack = "\n\n".join(["Total assets", "Net income", "$ 976", "$ 1,025", "$ 12", "$ 15"])
     assert number(stack, "Net income $ 976 $ 1,025", 976, "R2", name="net income") is None, "the figures below two labels are the first one's"
     stack = "\n\n".join(["Total assets", "Net income", "$ 976", "$ 12", "Total liabilities $ 512 $ 498"])
@@ -195,6 +200,9 @@ def test_a_tables_figure_beside_the_sentences_rounded_one_takes_the_sentences():
     got = number(text, text, 1602.1, "R1", name="net sales", unit="USD million", prior=1585.6)
     other = number(text, text, 1604.1, "R1", name="net sales", unit="USD million")
     assert got is not None and (got["value"], got["prior"]) == (1602, None) and other is None
+    for text, value in (("Net sales in fiscal 2026 rose 4%.", 2026.3), ("Margin improved 150 basis points on net sales growth of 3%.", 150.2),
+                        ("Net sales rose as units shipped rose to 1,602 thousand.", 1602.1)):
+        assert number(text, text, value, "R1", name="net sales", unit="USD million") is None
 
 
 def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out():
@@ -204,7 +212,7 @@ def test_what_the_model_itself_calls_no_reason_no_risk_or_answered_is_left_out()
              "answer_source": "T2", "answer_quote": "Stay tuned."}
     got = check(said=said,
                 cause=[{"subject": "sales", "direction": "up", "reason": "growth in cloud", "kind": k, "source": "T0", "quote": grew} for k in ("parts", "praise", "mix")],
-                risks=[{"risk": "costs may rise", "told_as": k, "source": "T0", "quote": may} for k in ("no_concern", "asked_only", "usual", "own_rule", "if_only", "open", "may_go_wrong", "")],
+                risks=[{"risk": "costs may rise", "told_as": k, "source": "T0", "quote": may} for k in ("no_concern", "asked_only", "usual", "own rule", "if_only", "open", "may_go_wrong", "")],
                 unanswered=[*({**asked, "settled": k} for k in ("yes", "no")), {**asked, "settled": "partly", "label": "range_only"}],
                 promises=[{"promise": "open Ohio", "due": "June", "kind": k, "source": "T0", "quote": plan} for k in ("figure", "other_party", "action")])
     assert {f: len(got[f]) for f in ("cause", "risks", "unanswered", "promises")} == {"cause": 1, "risks": 2, "unanswered": 1, "promises": 1}
