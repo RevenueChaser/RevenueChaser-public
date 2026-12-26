@@ -95,6 +95,29 @@ def test_the_etf_route_answers_the_quarters_and_the_view(monkeypatch):
     assert body["quarter"] == Q3 and body["view"]["holdings"][0]["change"] == 1_634_174
 
 
+def test_a_split_between_the_reports_is_not_buying(monkeypatch):
+    """#3036, live VOO: a 10-for-1 KLAC read as +17.84M shares bought, +0.69M in truth, and BKNG, sold across its split,
+    as bought. The factors are read at the fund's report dates, not at the quarter ends, under this quarter's ticker."""
+    day, was = "2026-08-31", "2026-05-31"
+    now = [_h("KLAC", "KLA Corp", 1_050, 9.0, cusip="1"), _h("BKNG", "Booking", 2_490, 8.0, cusip="2"),
+           _h("HELD", "Held Inc", 300, 7.0, cusip="3"), _h("SCCO", "Southern Copper", 1_010_603, 6.5, cusip="4"),
+           _h(None, "Foreign", 20, 6.0, isin="X")]
+    before = [_h(None, "KLA Corp", 100, 9.0, cusip="1"), _h("BKNG", "Booking", 100, 8.0, cusip="2"),
+              _h("HELD", "Held Inc", 100, 7.0, cusip="3"), _h("SCCO", "Southern Copper", 1_000_003, 6.5, cusip="4"),
+              _h(None, "Foreign", 10, 6.0, isin="X")]
+    data = {"quarters": [{"quarter": Q3}, {"quarter": Q2}], "quarter": Q3, "prev_quarter": Q2,
+            "rows": [r | {"report_date": day} for r in now], "prev_rows": [r | {"report_date": was} for r in before]}
+    client, _ = _client(monkeypatch, data)
+    asked = []
+    factors = {"KLAC": {was: 0.1, day: 1.0}, "BKNG": {was: 0.04, day: 1.0}, "HELD": {was: 1 / 3, day: 1.0},
+               "SCCO": {was: 1 / 1.0106, day: 1.0}}       # a stock dividend: the fraction of a share is no sale
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or factors)
+    holdings = client.get("/api/sec_13f/etfs/VOO").get_json()["view"]["holdings"]
+    assert [(h["shares"], h["change"]) for h in holdings] == [(1_050, 50), (2_490, -10), (300, 0), (1_010_603, 0),
+                                                                (20, 10)]
+    assert asked == [{t: [was, day] for t in ("BKNG", "HELD", "KLAC", "SCCO")}]
+
+
 def test_the_etf_route_refuses_a_bad_ticker_and_answers_404_without_a_quarter(monkeypatch):
     client, asked = _client(monkeypatch, {"quarters": [], "quarter": None, "rows": [], "prev_rows": []})
     assert client.get("/api/sec_13f/etfs/<script>").status_code == 400

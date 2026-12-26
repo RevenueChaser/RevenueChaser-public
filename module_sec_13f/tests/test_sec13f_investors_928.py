@@ -84,6 +84,23 @@ def test_the_filer_route_answers_the_chart_holdings_style_and_tags(monkeypatch):
     assert len(client.get("/api/sec_13f/filers/1067983").get_json()["fig"]["data"][0]["x"]) == 3   # 20 > 3 stored
 
 
+def test_a_split_between_the_quarters_is_not_buying(monkeypatch):
+    """#3036, live T. Rowe Price in APH: +125.2 % after a 2-for-1 split, +12.6 % in truth. Of the names here A was sold
+    across its split, B held across a 3-for-1, C has no factor and D's split came after both quarters."""
+    rows = [_row(Q2, t, 10.0, i, 100.0) for i, t in enumerate("ABCD")] + [
+        _row(Q3, "A", 10.0, 0, 389.0), _row(Q3, "B", 10.0, 1, 300.0), _row(Q3, "C", 10.0, 2, 150.0),
+        _row(Q3, "D", 10.0, 3, 80.0)]
+    client, _ = _client(monkeypatch, {"holdings": rows, "style": None, "tags": []})
+    factors = {"A": {Q2: 0.25, Q3: 1.0}, "B": {Q2: 1 / 3, Q3: 1.0}, "D": {Q2: 0.1, Q3: 0.1}}
+    asked = []
+    monkeypatch.setattr(ownership, "split_factors_13f", lambda periods: asked.append(periods) or factors)
+    by = {h["ticker"]: h for h in client.get("/api/sec_13f/filers/1").get_json()["holdings"]}
+    assert by["A"]["change"] == pytest.approx(-2.75) and by["B"]["change"] == 0
+    assert by["C"]["change"] == pytest.approx(50.0) and by["D"]["change"] == pytest.approx(-20.0)
+    assert by["A"]["shares"] == 389.0                       # the count shown stays the filed one
+    assert asked == [{t: [Q2, Q3] for t in "ABCD"}]         # the two quarters compared, not the whole history
+
+
 def test_the_filer_route_refuses_a_bad_cik_and_answers_404_for_an_unknown_one(monkeypatch):
     client, asked = _client(monkeypatch, {"holdings": [], "style": None, "tags": []})
     assert client.get("/api/sec_13f/filers/abc").status_code == 400
