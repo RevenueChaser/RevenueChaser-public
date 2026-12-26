@@ -156,7 +156,7 @@ def review(rows: Iterable[dict]) -> list[Move]:
     seed, denied = cik_history.seed(), cik_history.denied()
     olds = [old for old, _ in pairs]
     out = []
-    con = duckdb.connect()
+    con = base.scratch_con()
     try:
         for (old, new), (tickers, moved) in sorted(pairs.items()):
             if (old, new) in denied:
