@@ -40,12 +40,15 @@ def _quarter(val, year):
     return fx._fact(val * M, f"{year}-03-31", f"Q{year}", f"{year}-05-01", "10-Q", "Q1", year, f"{year}-01-01")
 
 
-def _served(lines: dict[str, tuple], first_year: int = 2024, quarters: dict[str, dict[int, float]] | None = None) -> dict:
+def _served(lines: dict[str, tuple], first_year: int = 2024, quarters: dict[str, dict[int, float]] | None = None,
+            taxonomy: str = "us-gaap", more: dict[str, list[dict]] | None = None) -> dict:
     """``{(field, period type, end): value in millions}`` of the cost and gross profit rows; None in a line: not tagged."""
     tags = {t: [_year(v, first_year + i) for i, v in enumerate(vals) if v is not None] for t, vals in lines.items()}
     for t, vals in (quarters or {}).items():
         tags.setdefault(t, []).extend(_quarter(v, y) for y, v in vals.items())
-    body = {"cik": 5, "entityName": "X", "facts": {"us-gaap": {t: {"units": {"USD": f}} for t, f in tags.items()}}}
+    for t, found in (more or {}).items():
+        tags.setdefault(t, []).extend(found)
+    body = {"cik": 5, "entityName": "X", "facts": {taxonomy: {t: {"units": {"USD": f}} for t, f in tags.items()}}}
     rows = facts.fact_rows(body, "5")[0]
     assert {r["period_end"] for r in rows if r["field"] == "revenue"} >= {date(first_year, 12, 31)}
     return {(r["field"], r["period_type"], str(r["period_end"])): r["value"] / M for r in rows if r["field"] in FIELDS}
@@ -97,3 +100,41 @@ def test_a_year_with_no_total_to_check_follows_its_neighbour_and_a_filer_without
     assert _served(no_total)[("gross_profit", "annual", "2025-12-31")] == 396_912
     unh = {t: (*v, None) for t, v in UNH.items()} | {REVENUE: (*UNH[REVENUE], 460_000), COST: (*UNH[COST], 52_000)}
     assert _served(unh) == {}
+
+
+def test_one_charge_under_two_names_counts_once():
+    # Six Flags: 1,518 of impairments hold the 1,343 of goodwill. Taken off twice, 2025 looked like a whole cost line.
+    lines = {REVENUE: (2_709, 3_100), COST: (222, 270), ALL: (2_400, 4_475), EBIT: (309, -1_375), SGA: (400, 420),
+             DA: (318, 490), "GoodwillImpairmentLoss": (None, 1_343), "GoodwillAndIntangibleAssetImpairment": (None, 1_518)}
+    assert _served(lines) == {}
+    whole = _served({**lines, COST: (1_600, 1_900)})
+    assert whole[("gross_profit", "annual", "2025-12-31")] == 1_200
+
+
+def test_an_ifrs_filer_whose_other_costs_the_build_does_not_read_keeps_its_margin():
+    # Ferrari 2021: research 768 and overhead 348 are on its income statement, and in no concept the build maps.
+    ferrari = {"Revenue": (3_460, 4_271), "CostOfSales": (1_686, 2_081), "ProfitLossFromOperatingActivities": (716, 1_075),
+               "DepreciationAndAmortisationExpense": (427, 456), "ProfitLoss": (609, 833)}
+    assert _served(ferrari, 2020, taxonomy="ifrs-full")[("gross_profit", "annual", "2021-12-31")] == 2_190
+    same = {REVENUE: ferrari["Revenue"], COST: ferrari["CostOfSales"], EBIT: ferrari["ProfitLossFromOperatingActivities"]}
+    assert _served(same, 2020) == {}
+
+
+def test_a_reported_gross_profit_stays_in_a_quarter_taken_from_two_year_to_date_figures():
+    def to_date(val, end, accn, fp):
+        return fx._fact(val * M, end, accn, f"{end[:4]}-{int(end[5:7]) + 1:02d}-10", "10-Q", fp, 2025, "2025-01-01")
+
+    def halves(q1, half):
+        return [to_date(q1, "2025-03-31", "Q1", "Q1"), to_date(half, "2025-06-30", "Q2", "Q2")]
+    more = {REVENUE: halves(100, 220), COST: halves(12, 25)}
+    assert _served(UNH, more=more) == {}
+    kept = _served(UNH, more={**more, "GrossProfit": halves(40, 90)})
+    assert kept[("gross_profit", "quarterly", "2025-06-30")] == 50
+    assert {k[1:] for k in kept} == {("quarterly", "2025-03-31"), ("quarterly", "2025-06-30")}
+
+
+def test_a_cost_without_a_filing_leaves_the_year_unasked():
+    year = {t: v for t, v in UNH.items() if t != COST}
+    unfiled = [{k: v for k, v in _year(c, y).items() if k != "accn"} for y, c in zip((2024, 2025), UNH[COST])]
+    assert not any(k[0] == "cost_of_revenue" for k in _served(year, more={COST: unfiled}))
+    assert _served(UNH) == {}
